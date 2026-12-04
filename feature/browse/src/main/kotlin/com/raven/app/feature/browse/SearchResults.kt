@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -85,15 +84,12 @@ internal fun SingleSiteResultsError(
     onRetry: () -> Unit,
     activeSite: SiteDescriptor,
 ) {
-    val canVerifyChallenge =
-        com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
-    RavenErrorState(
+    BrowseSiteErrorState(
         message = uiState.singleSiteError ?: "搜索失败",
+        navigator = navigator,
         onRetry = onRetry,
-        secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
-        onSecondaryActionClick = if (canVerifyChallenge) {
-            { navigator.openSiteChallenge(activeSite.id) }
-        } else null,
+        site = activeSite,
+        connectionIssue = uiState.singleSiteConnectionIssue,
     )
 }
 

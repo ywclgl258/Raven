@@ -491,7 +491,7 @@ internal class PlayerMediaLoader(
             session.localState.update {
                 it.copy(
                     isLoadingDetail = false,
-                    loadError = "本地视频文件不存在或已被移除",
+                    isLocalVideoMissing = true,
                 )
             }
             return

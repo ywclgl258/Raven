@@ -15,10 +15,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenWindowClass
+import com.raven.app.core.designsystem.theme.rememberRavenWindowClass
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -65,9 +68,7 @@ internal fun SearchDestination(
     val siteShortNames = remember(uiState.allSites) {
         uiState.allSites.associate { it.id to it.shortName }
     }
-    val isCustomSort = uiState.sort != uiState.nativeSorts.firstOrNull()
-    val hasDateFilter = uiState.advancedFilters.hasDateFilter
-    val dateChipLabel = uiState.advancedFilters.dateChipLabel
+    val compactFilters = rememberRavenWindowClass() == RavenWindowClass.COMPACT || LocalDensity.current.fontScale >= 1.5f
 
     val hasActiveResults = when (uiState.mode) {
         SearchMode.SINGLE_SITE -> uiState.hasSearchedSingleSite
@@ -83,7 +84,7 @@ internal fun SearchDestination(
     SearchPageLayout(
         queryActions, sites, saved, pagination, uiState, pluginResolver, navigator, modifier,
         actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, onNavigateBack, overlays,
-        activeSite, siteShortNames, isCustomSort, hasDateFilter, dateChipLabel,
+        activeSite, siteShortNames, compactFilters,
         controlsVisible, resultsAtTop, autoHideScrollConnection, headerEnter, headerExit,
     )
 
@@ -120,9 +121,7 @@ internal fun SearchPageLayout(
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
     siteShortNames: Map<SiteId, String>,
-    isCustomSort: Boolean,
-    hasDateFilter: Boolean,
-    dateChipLabel: String,
+    compactFilters: Boolean,
     controlsVisible: MutableState<Boolean>,
     resultsAtTop: MutableState<Boolean>,
     autoHideScrollConnection: NestedScrollConnection,
@@ -143,19 +142,20 @@ internal fun SearchPageLayout(
                 onDismiss = onDismissActionMessage,
             )
         }
-        // Header: Mode toggle pill + Site switcher / 从链接打开 button
         SearchModeHeader(
             uiState.mode, queryActions.onSetMode, activeSite, safeCoverMode, onToggleSafeCoverMode,
             onOpenSites = { overlays.open(SearchOverlay.Sites) },
             onOpenLink = { overlays.open(SearchOverlay.OpenLink) },
             onNavigateBack = onNavigateBack,
             onEditControls = if (controlsVisible.value) null else { { controlsVisible.value = true } },
+            selectedCrossSiteCount = uiState.selectedCrossSiteIds.size,
+            searchableCrossSiteCount = uiState.searchableSites.size,
+            onOpenSources = { overlays.open(SearchOverlay.Sources) },
         )
 
-        // Auto-collapsible search controls (search field, suggestions, sort/date/source filters)
         SearchCollapsibleControls(
-            queryActions, sites, saved, uiState, overlays, activeSite, isCustomSort, hasDateFilter,
-            dateChipLabel, controlsVisible, headerEnter, headerExit,
+            queryActions, sites, saved, uiState, overlays, activeSite, compactFilters,
+            controlsVisible, headerEnter, headerExit,
         )
 
         // Body: Discovery panel (before search) or Live Search Results

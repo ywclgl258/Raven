@@ -21,4 +21,7 @@
     <string name="player_video_download_site_files">Site file downloads</string>
     <string name="player_video_download_playback_streams">Offline playback streams</string>
     <string name="player_video_download_unavailable">Download source unavailable</string>
+    <string name="player_local_video_missing">Local video file is missing.</string>
+    <string name="player_open_local_library">Open local imports</string>
+    <string name="player_retry_restored_video">Retry after restoring</string>
 </resources>

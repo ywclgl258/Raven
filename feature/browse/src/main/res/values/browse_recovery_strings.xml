@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_offline_downloads_action">查看离线下载</string>
+    <string name="browse_network_diagnostics_action">网络诊断</string>
+    <string name="browse_security_verification_action">打开安全验证</string>
+    <string name="browse_site_login_action">前往登录</string>
+    <string name="browse_cross_site_connection_failure">无法连接所选站点，请重试或切换来源。</string>
+</resources>

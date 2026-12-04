@@ -29,10 +29,9 @@ internal fun ReaderReadingSurface(
         ReaderMode.STRIP -> {
             StripReaderViewport(
                 uiState = uiState,
-                events = viewModel.events,
+                requests = viewModel.stripScrollRequests,
                 scrollTouch = scrollTouch,
                 onStripProgressChanged = viewModel::onStripViewportProgress,
-                onConsumePendingOffset = viewModel::consumePendingStripRestoreOffset,
                 onSingleTap = viewModel::toggleChrome,
                 onRetryPage = viewModel::retryAppendedChapterPage,
                 onRetryAppendChapter = viewModel::retryAppendNextChapter,

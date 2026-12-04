@@ -36,6 +36,8 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.selectionFill
+import com.raven.app.core.designsystem.theme.selectionInkOn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
@@ -132,12 +134,7 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     val position = remember { Animatable(target) }
     val stretch = remember { Animatable(0f) }
     val trackColor = animateColorAsState(
-        targetValue = when {
-            !enabled && checked -> colors.crimsonFill.copy(alpha = 0.42f)
-            !enabled -> colors.surface1
-            checked -> colors.crimson
-            else -> colors.surface3
-        },
+        targetValue = colors.selectionFill(active = checked, enabled = enabled, inactiveFill = colors.surface3),
         animationSpec = if (motionReduced) snap() else tween(SWITCH_TRACK_DURATION_MS),
         label = "ravenSwitchTrack",
     )
@@ -163,7 +160,8 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     ) {
         val progress = if (motionReduced) target else position.value
         val border = if (focused && enabled) colors.inkPrimary else colors.outlineSubtle
-        drawSwitchTrack(trackColor.value, border, focused && enabled)
+        val fill = trackColor.value
+        drawSwitchTrack(fill, border, focused && enabled)
         val thumb = computeRavenSwitchThumbBounds(
             trackWidthPx = size.width,
             trackHeightPx = size.height,
@@ -172,7 +170,7 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
             stretchFraction = if (motionReduced) 0f else stretch.value,
         )
         drawRoundRect(
-            color = if (enabled) colors.inkPrimary else colors.inkTertiary,
+            color = colors.selectionInkOn(fill, enabled),
             topLeft = Offset(thumb.leftPx, thumb.topPx),
             size = Size(thumb.widthPx, thumb.heightPx),
             cornerRadius = CornerRadius(thumb.cornerRadiusPx),

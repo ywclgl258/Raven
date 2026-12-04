@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -30,6 +31,7 @@ internal data class HomeFeedLoadState(
     val isLoadingMore: Boolean = false,
     val authGateRequired: Boolean = false,
     val errorMessage: String? = null,
+    val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
     val rawHeroItems: List<MediaItem> = emptyList(),
     val rawSections: List<FeedSection> = emptyList(),
@@ -53,6 +55,7 @@ internal class HomeFeedLoader(
     private val sites: BrowseSiteSelection,
     private val preferences: PreferencesRepository,
     private val sessionStore: SiteSessionStore?,
+    private val networkConnected: StateFlow<Boolean>?,
 ) {
     val state = MutableStateFlow(HomeFeedLoadState())
     private var loadJob: Job? = null
@@ -96,7 +99,10 @@ internal class HomeFeedLoader(
             }
             state.update { current ->
                 if (isRefresh && current.loadedKey == key) {
-                    current.copy(isRefreshing = true, isLoading = false, errorMessage = null, paginationErrorMessage = null, isLoadingMore = false)
+                    current.copy(
+                        isRefreshing = true, isLoading = false, isLoadingMore = false,
+                        errorMessage = null, connectionIssue = false, paginationErrorMessage = null,
+                    )
                 } else {
                     HomeFeedLoadState(loadedKey = key)
                 }
@@ -129,13 +135,20 @@ internal class HomeFeedLoader(
                 throw error
             } catch (error: Throwable) {
                 if (generation != requestGeneration) return@launch
-                val isAuth = error.isAuthError()
+                val failure = error.recordBrowseFailure("Home feed load failed", networkConnected?.value)
                 state.update { current ->
-                    if (isRefresh && current.loadedKey == key && !isAuth) {
-                        current.copy(isLoading = false, isRefreshing = false, errorMessage = error.toBrowseErrorMessage())
+                    val failed = if (isRefresh && current.loadedKey == key && !failure.authRequired) {
+                        current
                     } else {
-                        HomeFeedLoadState(loadedKey = key, isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
+                        HomeFeedLoadState(loadedKey = key)
                     }
+                    failed.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        authGateRequired = failure.authRequired,
+                        errorMessage = failure.message,
+                        connectionIssue = failure.connectionIssue,
+                    )
                 }
             }
         }
@@ -188,7 +201,7 @@ internal class HomeFeedLoader(
                 nextPage = paging.nextPage,
                 nextCursor = paging.cursor,
                 hasMore = paging.hasMore,
-                paginationErrorMessage = error?.toBrowseErrorMessage(),
+                paginationErrorMessage = error?.toBrowseFailure(networkConnected?.value)?.message,
             )
         }
     }

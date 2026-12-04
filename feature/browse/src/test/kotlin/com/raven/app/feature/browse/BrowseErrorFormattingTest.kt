@@ -5,8 +5,14 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.SiteHttpErrorMapper
 import com.raven.app.core.sitespi.SiteRegistry
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
@@ -28,6 +34,39 @@ class BrowseErrorFormattingTest {
         assertFalse(SiteException.Forbidden(isChallenge = true, message = "CF", siteId = SiteId.R34V).isAuthError())
         assertFalse(SiteException.RateLimited(retryAfterSeconds = 30L, siteId = SiteId.R34V).isAuthError())
         assertFalse(SiteException.Network("timeout", siteId = SiteId.R34V).isAuthError())
+    }
+
+    @Test
+    fun `network errors use the retained cause and require evidence before claiming the device is offline`() {
+        val cause = UnknownHostException("Unable to resolve host fixture.invalid")
+        val dnsError = SiteHttpErrorMapper.fromThrowable(cause)
+        assertTrue(dnsError.cause === cause)
+        assertTrue(dnsError.toBrowseFailure().message.contains("解析站点地址"))
+        assertTrue(dnsError.toBrowseFailure(deviceConnected = true).message.contains("解析站点地址"))
+        assertTrue(dnsError.toBrowseFailure(deviceConnected = false).message.contains("设备未连接网络"))
+        assertFalse(dnsError.toBrowseFailure().message.contains("fixture.invalid"))
+
+        val httpError = SiteException.Network("HTTP 503 for https://fixture.invalid")
+        assertFalse(httpError.toBrowseFailure(deviceConnected = false).message.contains("设备未连接网络"))
+        assertFalse(httpError.toBrowseFailure().message.contains("fixture.invalid"))
+    }
+
+    @Test
+    fun `timeouts login and human verification have distinct user messages`() {
+        val timeout = SiteHttpErrorMapper.fromThrowable(SocketTimeoutException("failed endpoint"))
+        val callTimeout = SiteHttpErrorMapper.fromThrowable(InterruptedIOException("timeout"))
+        assertTrue(timeout.toBrowseFailure().message.contains("超时"))
+        assertTrue(callTimeout.toBrowseFailure().message.contains("超时"))
+        val tls = SiteException.Network("wrapped", cause = SSLHandshakeException("certificate error"))
+        assertTrue(tls.toBrowseFailure().message.contains("安全连接验证失败"))
+        assertFalse(tls.toBrowseFailure().message.contains("certificate error"))
+        val auth = IllegalStateException("wrapped", SiteException.AuthRequired()).toBrowseFailure()
+        assertTrue(auth.authRequired)
+        assertTrue(auth.message.contains("登录"))
+        val challenge = SiteException.Forbidden(isChallenge = true, message = "403 raw response").toBrowseFailure()
+        assertFalse(challenge.authRequired)
+        assertTrue(challenge.message.contains("人机验证"))
+        assertFalse(challenge.message.contains("403"))
     }
 
     @Test
@@ -66,6 +105,7 @@ class BrowseErrorFormattingTest {
                 homeHandler = { throw nextError },
             )
             val registry = SiteRegistry(listOf(r34Plugin))
+            val connected = MutableStateFlow(true)
             val vm = HomeViewModel(
                 siteRegistry = registry,
                 preferencesRepository = harness.preferencesRepository,
@@ -74,6 +114,7 @@ class BrowseErrorFormattingTest {
                 shelfRepository = harness.shelfRepository,
                 browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
+                networkConnected = connected,
             )
 
             vm.uiState.test {
@@ -96,6 +137,15 @@ class BrowseErrorFormattingTest {
                 assertFalse("Plain 403 Forbidden must not show auth gate", forbiddenState.authGateRequired)
                 assertNotNull(forbiddenState.errorMessage)
                 assertTrue(forbiddenState.errorMessage!!.contains("路线") || forbiddenState.errorMessage.contains("节点"))
+
+                connected.value = false
+                nextError = SiteHttpErrorMapper.fromThrowable(UnknownHostException("private.invalid"))
+                vm.refresh()
+                advanceUntilIdle()
+                val offlineState = expectMostRecentItem()
+                assertTrue(offlineState.connectionIssue)
+                assertTrue(offlineState.errorMessage.orEmpty().contains("设备未连接网络"))
+                assertFalse(offlineState.errorMessage.orEmpty().contains("private.invalid"))
 
                 // Genuine AuthRequired still opens the auth gate.
                 nextError = SiteException.AuthRequired("此页面需要登录，请在设置中登录", siteId = SiteId.R34V)

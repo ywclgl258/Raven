@@ -13,6 +13,7 @@ internal class DownloadsGroupActions(
     private val downloadGateway: LibraryDownloadGateway,
     private val controls: MutableStateFlow<DownloadsControls>,
     private val uiState: StateFlow<DownloadsUiState>,
+    private val feedback: LibraryActionFeedback,
 ) {
     fun batchSetGroup(groupName: String) {
         val ids = uiState.value.selectedIds.toList()
@@ -33,11 +34,9 @@ internal class DownloadsGroupActions(
         scope.launch(dispatchers.io) {
             libraryActionResult { downloadGateway.setGroup(id, trimmed) }
                 .onSuccess {
-                    controls.update {
-                        it.copy(message = if (trimmed.isEmpty()) "已清除下载分组" else "已归入分组「$trimmed」")
-                    }
+                    feedback.show(if (trimmed.isEmpty()) "已清除下载分组" else "已归入分组「$trimmed」")
                 }
-                .onFailure { e -> controls.update { it.copy(message = e.message ?: "设置分组失败") } }
+                .onFailure { error -> feedback.showFailure(error, "设置分组失败") }
         }
     }
 
@@ -45,7 +44,7 @@ internal class DownloadsGroupActions(
         val normalized = groupName.trim()
         val targets = uiState.value.allItems.filter { it.id in itemIds }
         if (normalized.isEmpty() || targets.isEmpty()) {
-            controls.update { it.copy(message = "创建分组需要填写名称并至少选择一个下载项") }
+            feedback.show("创建分组需要填写名称并至少选择一个下载项")
             return
         }
         updateGroupMembers(targets.map { it.id }, normalized, "已创建分组「$normalized」，归入 ${targets.size} 项")
@@ -55,7 +54,7 @@ internal class DownloadsGroupActions(
         val normalized = newName.trim()
         val targets = uiState.value.allItems.filter { it.groupName.trim() == oldName }
         if (normalized.isEmpty() || targets.isEmpty()) {
-            controls.update { it.copy(message = "请输入新的分组名称") }
+            feedback.show("请输入新的分组名称")
             return
         }
         if (normalized == oldName) return
@@ -99,11 +98,9 @@ internal class DownloadsGroupActions(
             libraryActionResult { downloadGateway.setGroupForItems(ids, groupName) }
                 .onSuccess {
                     onCommitted()
-                    controls.update { it.copy(message = successMessage) }
+                    feedback.show(successMessage)
                 }
-                .onFailure { error ->
-                    controls.update { it.copy(message = error.message ?: "批量更新分组失败") }
-                }
+                .onFailure { error -> feedback.showFailure(error, "批量更新分组失败") }
         }
     }
 }

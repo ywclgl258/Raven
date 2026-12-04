@@ -109,7 +109,8 @@ internal fun resolveCompactPillColors(
 /**
  * Compact interactive pill with guaranteed `>= 48dp` invisible touch target wrapping a crisp
  * `28dp` visual capsule. Replaces ad-hoc `< 48dp` pills across player speed/quality controls,
- * reader HUD triggers, and dense action rows.
+ * reader HUD triggers, and dense action rows. Pass [selected] for a selectable option and omit it
+ * for a plain action.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -117,7 +118,7 @@ fun RavenCompactActionPill(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     emphasized: Boolean = false,
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
@@ -129,10 +130,11 @@ fun RavenCompactActionPill(
     val feedback = LocalRavenFeedback.current
     val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isSelected = selected == true
     val palette = resolveCompactPillColors(
         colors = colors,
         tone = tone,
-        selected = selected,
+        selected = isSelected,
         emphasized = emphasized,
         enabled = enabled,
         reduceTransparency = reduceTransparency,
@@ -151,14 +153,14 @@ fun RavenCompactActionPill(
                 role = Role.Button,
                 onLongClick = onLongClick?.let { action -> { feedback.perform(RavenFeedbackEffect.TAP); action() } },
                 onClick = {
-                    feedback.perform(if (selected || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
+                    feedback.perform(if (isSelected || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
                     onClick()
                 },
             )
-            .semantics { if (selected) this.selected = true },
+            .semantics { selected?.let { this.selected = it } },
         contentAlignment = Alignment.Center,
     ) {
-        RavenCompactPillVisualRow(text, palette, leadingIcon, trailingIcon, bold = selected || emphasized)
+        RavenCompactPillVisualRow(text, palette, leadingIcon, trailingIcon, bold = isSelected || emphasized)
     }
 }
 
@@ -168,7 +170,7 @@ fun RavenCompactTagPill(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    selected: Boolean = false,
+    selected: Boolean? = null,
     emphasized: Boolean = false,
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,

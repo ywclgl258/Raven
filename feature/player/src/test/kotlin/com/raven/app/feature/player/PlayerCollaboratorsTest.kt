@@ -3,12 +3,16 @@ package com.raven.app.feature.player
 import com.raven.app.core.media.cast.LanCastDevice
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.cast.LanCastSource
+import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -128,6 +132,43 @@ class PlayerCollaboratorsTest {
 
         assertEquals(SiteId.LOCAL, normalized.siteId)
         assertEquals(bookId, normalized.mediaId)
+    }
+
+    @Test
+    fun missingLocalVideoClearsWhenSwitchingToARetryableOnlineError() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val bookId = "a".repeat(64)
+        val local = PlayerLaunchArgs(SiteId.LOCAL, bookId, LocalLibraryImporter.buildLocalUri(bookId))
+        val online = sampleVideoItem(id = "retry-video")
+        val onlineError = "本地视频文件不存在或已被移除"
+        var firstAttempt = true
+        val plugin = FakeVideoSitePlugin(sampleVideoDescriptor(online.siteId), detailHandler = {
+            if (firstAttempt) {
+                firstAttempt = false
+                error(onlineError)
+            }
+            VideoDetail(item = online, streams = sampleStreams(online.id))
+        })
+        val vm = harness.createViewModel(SiteRegistry(listOf(plugin)), initialArgs = local)
+        // Collect eagerly so WhileSubscribed exposes state through every load.
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isLocalVideoMissing)
+        assertEquals(null, vm.uiState.value.loadError)
+        assertFalse(vm.uiState.value.isLoadingDetail)
+        assertTrue(harness.playbackPort.localLoads.isEmpty())
+
+        vm.open(PlayerLaunchArgs.fromMediaItem(online))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLocalVideoMissing)
+        assertEquals(onlineError, vm.uiState.value.loadError)
+
+        vm.retryLoad()
+        advanceUntilIdle()
+        assertEquals(listOf(online.url, online.url), plugin.detailRequests)
+        assertEquals(null, vm.uiState.value.loadError)
+        assertEquals(online.id, harness.playbackPort.onlineLoads.single().mediaId)
     }
 
     @Test

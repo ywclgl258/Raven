@@ -5,15 +5,18 @@ import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -28,10 +31,16 @@ import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 import org.koin.dsl.module
 
-internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugin, FeedSource, SearchSource, GallerySource {
+internal class BrowseFixture(
+    private val failLaterHomePage: Boolean = false,
+    siteId: SiteId = SITE_ID,
+    displayName: String = "Browse position fixture",
+    private val homeFailure: () -> Throwable? = { null },
+    private val onSearch: (FeedRequest) -> Unit = {},
+) : SitePlugin, FeedSource, SearchSource, GallerySource {
     override val descriptor = SiteDescriptor(
-        id = SITE_ID,
-        displayName = "Browse position fixture",
+        id = siteId,
+        displayName = displayName,
         primaryKind = MediaKind.COMIC,
         defaultHost = "example.test",
         sections = listOf(SiteSectionSpec(id = "country", title = "国漫", category = "country")),
@@ -43,13 +52,22 @@ internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugi
     override val feedSource = this
     override val searchSource = this
     override val gallerySource = this
+    override val supportedScopes = setOf(SearchScope.ALL, SearchScope.TAG)
+    override val supportedFilters = setOf(AdvancedFilterField.LANGUAGE)
+    override fun supportedSearchSorts(scope: SearchScope) = listOf(FeedSort.RELEVANCE, FeedSort.NEWEST)
 
-    override suspend fun loadHome(language: ComicLanguage) = HomeFeed(id, primaryFeedPage = page("Home", 1))
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        homeFailure()?.let { throw it }
+        return HomeFeed(id, primaryFeedPage = page("Home", 1))
+    }
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         check(request.page <= 2) { "Fixture pagination failed" }
         return page("Home", request.page)
     }
-    override suspend fun search(request: FeedRequest) = page(request.query ?: "First", request.page)
+    override suspend fun search(request: FeedRequest): FeedPage {
+        onSearch(request)
+        return page(request.query ?: "First", request.page)
+    }
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val (prefix, page, index) = url.substringAfterLast('/').split('-')
@@ -73,7 +91,7 @@ internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugi
 
     private fun item(prefix: String, page: Int, index: Int): MediaItem {
         val key = "$prefix-$page-$index"
-        return MediaItem(id, key, "https://example.test/$key", MediaKind.COMIC, "$prefix $page:$index")
+        return MediaItem(id, key, "https://example.test/$key", MediaKind.COMIC, "$prefix $page:$index", dateLabel = "2026-05-08")
     }
 
     companion object {
@@ -83,6 +101,8 @@ internal class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugi
 
 internal fun withBrowseFixture(
     failLaterHomePage: Boolean = false,
+    fixture: BrowseFixture = BrowseFixture(failLaterHomePage),
+    additionalSites: List<BrowseFixture> = emptyList(),
     test: (ActivityScenario<MainActivity>) -> Unit,
 ) {
     val koin = GlobalContext.get()
@@ -91,12 +111,13 @@ internal fun withBrowseFixture(
     val positions = koin.get<BrowsePositionRepository>()
     val searchHistory = koin.get<SearchHistoryRepository>()
     val originalSettings = runBlocking { preferences.currentSettings() }
-    val fixture = BrowseFixture(failLaterHomePage)
-    val fixtureRegistry = SiteRegistry(listOf(fixture))
+    val fixtures = listOf(fixture) + additionalSites
+    val fixtureRegistry = SiteRegistry(fixtures)
     koin.loadModules(listOf(module { single { fixtureRegistry } }))
     try {
         runBlocking {
             preferences.setActiveSiteId(fixture.id)
+            if (additionalSites.isNotEmpty()) preferences.setCrossSearchSiteIds(emptyList())
             preferences.markTutorialsSeen(FeatureTutorialIds.ALL)
             preferences.consumeSiteSwitchTutorial()
             // Keep the independent resume banner present throughout the home round trips.
@@ -107,8 +128,11 @@ internal fun withBrowseFixture(
     } finally {
         koin.loadModules(listOf(module { single { original } }))
         runBlocking {
-            positions.clearBySite(fixture.id)
-            searchHistory.clearSite(fixture.id)
+            fixtures.forEach { site ->
+                positions.clearBySite(site.id)
+                searchHistory.clearSite(site.id)
+            }
+            if (additionalSites.isNotEmpty()) preferences.setCrossSearchSiteIds(originalSettings.crossSearchSiteIds)
             preferences.setActiveSiteId(originalSettings.activeSiteId)
             preferences.resetAllTutorials()
             preferences.markTutorialsSeen(originalSettings.seenTutorials)

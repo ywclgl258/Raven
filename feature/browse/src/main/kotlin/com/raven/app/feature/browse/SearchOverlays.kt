@@ -17,7 +17,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 
-internal enum class SearchOverlay { Sites, OpenLink, Sort, Advanced, DateRange, SaveSearch, Sources }
+internal enum class SearchOverlay { Sites, OpenLink, Sort, Advanced, DateRange, SaveSearch, Sources, Filters }
 
 internal class SearchOverlays(private val shown: MutableState<List<SearchOverlay>>) {
     var actionTargetItem by mutableStateOf<MediaItem?>(null)
@@ -95,7 +95,7 @@ internal fun SearchTutorial(
                 RavenTutorialStep(
                     badge = "单站 / 跨站搜索",
                     title = "支持中文标签联想与跨站聚合",
-                    description = "输入中文或英文关键词会自动匹配标签词典；切到「跨站搜索」可一次在多个站点并行检索并按站点快速筛选结果。",
+                    description = "输入中文或英文关键词会自动匹配标签词典；切到「跨站」可一次在多个站点并行检索，并按站点筛选结果。",
                     icon = RavenIcons.Outlined.Search,
                 ),
                 RavenTutorialStep(
@@ -167,6 +167,17 @@ internal fun SearchFilterSheets(
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
 ) {
+    if (SearchOverlay.Filters in overlays) {
+        CompactSearchFiltersSheet(
+            uiState, queryActions, activeSite,
+            onOpenEditor = {
+                overlays.close(SearchOverlay.Filters)
+                overlays.open(it)
+            },
+            onDismiss = { overlays.close(SearchOverlay.Filters) },
+        )
+    }
+
     if (SearchOverlay.Advanced in overlays && uiState.mode == SearchMode.SINGLE_SITE &&
         uiState.hasAdvancedFilterSupport && activeSite != null
     ) {

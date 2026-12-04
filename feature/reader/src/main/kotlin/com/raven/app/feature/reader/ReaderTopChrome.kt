@@ -8,6 +8,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
@@ -104,11 +105,13 @@ internal fun BoxScope.ReaderTopChrome(
             .fillMaxWidth()
             .testTag(ReaderTestTags.READER_TOP_BAR),
     ) {
+        val emphasizePage = LocalDensity.current.fontScale >= 1.5f
         val subtitle = buildList {
             add(uiState.siteDisplayName)
             if (uiState.offlineOnly) add("离线")
             if (uiState.displayTotalPages > 0) {
-                add(RavenFormatters.formatPageProgress(uiState.displayCurrentPage, uiState.displayTotalPages))
+                val pages = RavenFormatters.formatPageProgress(uiState.displayCurrentPage, uiState.displayTotalPages)
+                add(if (emphasizePage) 0 else size, pages)
             }
         }.joinToString(" · ")
 

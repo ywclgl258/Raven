@@ -76,5 +76,6 @@ internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors 
         // Existing Raven buttons and badges use inkPrimary for both of these fills.
         crimsonFill = if (darkTheme) onPrimary else primaryContainer,
         errorFill = if (darkTheme) onError else errorContainer,
+        onCrimson = onPrimary,
     )
 }

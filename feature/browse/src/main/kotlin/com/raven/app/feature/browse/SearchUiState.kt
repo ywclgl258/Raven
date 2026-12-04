@@ -35,6 +35,7 @@ data class CrossSiteBucketState(
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
     internal val authEpoch: Long = 0L,
+    internal val connectionIssue: Boolean = false,
 )
 
 data class SearchUiState(
@@ -91,6 +92,7 @@ data class SearchUiState(
     val watchLaterKeys: Set<String> = emptySet(),
     val showSearchTutorial: Boolean = false,
     val lastSavedSearchNotice: String? = null,
+    internal val singleSiteConnectionIssue: Boolean = false,
 ) {
     val activeAdvancedFilterCount: Int
         get() = advancedFilters.activeFilterCount(

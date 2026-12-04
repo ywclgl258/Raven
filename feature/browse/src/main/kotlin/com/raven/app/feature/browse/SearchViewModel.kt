@@ -51,12 +51,13 @@ class SearchViewModel(
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
     sessionStore: SiteSessionStore? = null,
+    networkConnected: StateFlow<Boolean>? = null,
 ) : ViewModel() {
     private val browseSites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val sites = SearchSites(initialRoute, siteRegistry, browseSites, preferencesRepository, viewModelScope)
     private val session = SearchSession(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        privateLibrary, sites, sessionStore,
+        privateLibrary, sites, sessionStore, networkConnected,
     )
     private val input = SearchInputEditor(session, siteRegistry, preferencesRepository, sites, viewModelScope)
     private val history = SearchHistoryActions(

@@ -1,6 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -15,12 +14,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.computeWcagContrastRatio
 
 private val CheckboxCornerRadius = RavenShapes.BadgeRadius
+
+internal fun RavenExtendedColors.checkboxSelectedGradientEnd(): Color =
+    crimsonFill.takeIf { computeWcagContrastRatio(onCrimson, it) >= 3f } ?: crimson
 
 internal fun DrawScope.drawRavenCheckboxBox(
     colors: RavenExtendedColors,
     fillColor: Color,
+    selectedGradientEnd: Color,
     borderColor: Color,
     activeProgress: Float,
     isActive: Boolean,
@@ -41,9 +45,9 @@ internal fun DrawScope.drawRavenCheckboxBox(
         )
     }
 
-    if (isActive && enabled) {
+    if (isActive && enabled && selectedGradientEnd != fillColor) {
         drawRoundRect(
-            brush = Brush.verticalGradient(colors = listOf(fillColor, colors.crimsonFill)),
+            brush = Brush.verticalGradient(colors = listOf(fillColor, selectedGradientEnd)),
             topLeft = Offset.Zero,
             size = size,
             cornerRadius = corner,

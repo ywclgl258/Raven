@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -27,6 +28,7 @@ internal class SearchSession(
     private val privateLibrary: PrivateLibraryAccess?,
     private val sites: SearchSites,
     sessionStore: SiteSessionStore?,
+    networkConnected: StateFlow<Boolean>?,
 ) {
     val input = MutableStateFlow(
         SearchInputState(
@@ -39,10 +41,11 @@ internal class SearchSession(
     private var submitJob: Job? = null
     val single = SingleSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation }, sessionStore = sessionStore,
+        networkConnected = networkConnected,
     )
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, preferences, currentGeneration = { generation },
-        sessionStore = sessionStore,
+        sessionStore = sessionStore, networkConnected = networkConnected,
     )
 
     fun cancelPending() {

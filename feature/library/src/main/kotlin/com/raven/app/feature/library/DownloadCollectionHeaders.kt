@@ -39,16 +39,6 @@ internal fun downloadHeaders(
         }
     }
 
-    if (!uiState.message.isNullOrBlank()) {
-        header("dl_msg") {
-            DownloadsMessageBanner(
-                message = uiState.message,
-                onDismiss = viewModel::clearMessage,
-                horizontalPadding = horizontalPadding,
-            )
-        }
-    }
-
     header("dl_search_and_view") {
         DownloadsSearchAndPresentationRow(
             uiState = uiState,

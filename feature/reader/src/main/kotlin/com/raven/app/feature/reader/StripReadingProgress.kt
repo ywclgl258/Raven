@@ -1,67 +1,123 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.input.key.key
 import com.raven.app.core.model.MediaItem
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+
+internal typealias StripProgressListener = (
+    anchorChapterId: String,
+    anchorPage: Int,
+    visiblePagesByChapter: Map<String, Set<Int>>,
+    scrollOffsetPx: Int,
+    remainingItemsToBottom: Int,
+    request: StripScrollRequest?,
+) -> Unit
 
 @Composable
 internal fun StripReadingProgress(
+    uiState: ReaderUiState,
     stripEntries: List<StripFeedEntry>,
     listState: LazyListState,
     nextChapter: MediaItem?,
-    onStripProgressChanged: (
-        anchorChapterId: String,
-        anchorPage: Int,
-        visiblePagesByChapter: Map<String, Set<Int>>,
-        scrollOffsetPx: Int,
-        remainingItemsToBottom: Int,
-    ) -> Unit,
+    requests: StateFlow<StripScrollRequest?>,
+    transform: ReaderZoomState,
+    onStripProgressChanged: StripProgressListener,
 ) {
     val currentEntries by rememberUpdatedState(stripEntries)
-    val currentOnStripProgress by rememberUpdatedState(onStripProgressChanged)
-
-    // Pixel movement within the same visible range does not change the decode window.
-    // Report an exact pixel offset when the scroll settles, including a touch or lifecycle pause.
-    fun reportStripProgress(leaving: Boolean = false) {
-        val entries = currentEntries
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val byChapter = LinkedHashMap<String, MutableSet<Int>>()
-        var anchorOffset = 0
-        for (item in visible) {
-            val page = entries.getOrNull(item.index) as? StripFeedEntry.Page ?: continue
-            if (byChapter.isEmpty()) {
-                anchorOffset = (listState.layoutInfo.viewportStartOffset - item.offset).coerceAtLeast(0)
-            }
-            byChapter.getOrPut(page.chapterId) { LinkedHashSet() }.add(page.pageNumber)
-        }
-        val anchor = byChapter.entries.firstOrNull() ?: return
-        val lastIndex = visible.lastOrNull()?.index ?: return
-        val remaining = if (leaving) Int.MAX_VALUE else (entries.lastIndex - lastIndex).coerceAtLeast(0)
-        currentOnStripProgress(anchor.key, anchor.value.first(), byChapter, anchorOffset, remaining)
+    val currentNextChapterId by rememberUpdatedState(nextChapter?.id)
+    val currentOnProgress by rememberUpdatedState(onStripProgressChanged)
+    val progress = remember(listState) {
+        val index = resolveStripIndex(stripEntries, uiState.displayMediaId, uiState.displayCurrentPage)
+        StripProgressAnchor(stripEntries.getOrNull(index)?.key)
     }
 
-    LaunchedEffect(listState, stripEntries, nextChapter?.id) {
-        snapshotFlow {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            visible.firstOrNull()?.index to visible.lastOrNull()?.index
-        }.collect { reportStripProgress() }
+    fun report(frame: StripFrame, leaving: Boolean = false) {
+        progress.report(frame, currentEntries, leaving, currentOnProgress)
     }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) reportStripProgress()
+
+    LaunchedEffect(listState, requests, transform) {
+        requests.collectLatest { request ->
+            progress.ready = false
+            val selectedKey = applyStripScrollRequest(request, listState, transform) { currentEntries }
+            progress.start(request, selectedKey)
+            snapshotFlow {
+                StripFrame(listState.layoutInfo, listState.isScrollInProgress, currentNextChapterId)
+            }.collect { report(it) }
         }
     }
     DisposableEffect(listState) {
-        onDispose { reportStripProgress(leaving = true) }
+        onDispose {
+            report(StripFrame(listState.layoutInfo, listState.isScrollInProgress, currentNextChapterId), leaving = true)
+        }
     }
 }
+
+private data class StripFrame(val layout: LazyListLayoutInfo, val scrolling: Boolean, val nextChapterId: String?)
+
+private data class StripProgressKey(
+    val first: Any,
+    val last: Any,
+    val anchor: String,
+    val settledOffset: Int?,
+    val nextChapterId: String?,
+)
+
+private class StripProgressAnchor(private var selectedKey: String?) {
+    var ready = false
+    private var request: StripScrollRequest? = null
+    private var lastPosition: Pair<Any, Int>? = null
+    private var wasScrolling = false
+    private var lastReport: StripProgressKey? = null
+
+    fun start(request: StripScrollRequest?, selectedKey: String?) {
+        this.request = request
+        if (selectedKey != null) this.selectedKey = selectedKey
+        lastPosition = null
+        wasScrolling = false
+        lastReport = null
+        ready = true
+    }
+
+    fun report(frame: StripFrame, entries: List<StripFeedEntry>, leaving: Boolean, listener: StripProgressListener) {
+        if (!ready) return
+        val visible = frame.layout.visibleItemsInfo
+        val first = visible.firstOrNull() ?: return
+        val last = visible.last()
+        val position = first.key to first.offset
+        // A clamped jump can leave an earlier page at the top. Keep the chosen page until the strip moves.
+        if ((frame.scrolling || wasScrolling) && lastPosition?.let { it != position } == true) selectedKey = null
+        lastPosition = position
+        wasScrolling = frame.scrolling
+
+        val preferred = selectedKey?.let { key -> visible.firstOrNull { it.key == key && it.size > 0 } }
+        val anchorItem = preferred ?: visible.firstOrNull { entries.pageAt(it.index, it.key) != null } ?: return
+        val anchor = entries.pageAt(anchorItem.index, anchorItem.key) ?: return
+        val offset = (frame.layout.viewportStartOffset - anchorItem.offset).coerceAtLeast(0)
+        val key = StripProgressKey(first.key, last.key, anchor.key, offset.takeUnless { frame.scrolling }, frame.nextChapterId)
+        if (!leaving && key == lastReport) return
+        lastReport = key
+
+        val byChapter = LinkedHashMap<String, MutableSet<Int>>()
+        for (item in visible) {
+            val page = entries.pageAt(item.index, item.key) ?: continue
+            byChapter.getOrPut(page.chapterId) { LinkedHashSet() }.add(page.pageNumber)
+        }
+        val remaining = if (leaving) Int.MAX_VALUE else (entries.lastIndex - last.index).coerceAtLeast(0)
+        listener(anchor.chapterId, anchor.pageNumber, byChapter, offset, remaining, request)
+    }
+}
+
+private fun List<StripFeedEntry>.pageAt(index: Int, key: Any): StripFeedEntry.Page? =
+    (getOrNull(index) as? StripFeedEntry.Page)?.takeIf { it.key == key }
 
 @Composable
 internal fun StripEndEffect(

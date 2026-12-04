@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,6 +106,9 @@ fun FavoritesScreen(
         if (uiState.selectionMode) {
             FavoritesSelectionToolbar(uiState, viewModel, { shelfPickerTargets = it }, { showBulkRemoveConfirm = true })
         }
+        key(uiState.visibility) {
+            LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
+        }
     }
     val visibleTargets = shelfPickerTargets?.filter { favorite -> uiState.items.any { it.compositeKey == favorite.compositeKey } }
     FavoriteConfirmationDialogs(uiState, viewModel, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
@@ -130,7 +134,6 @@ data class FavoritesUiState(
     val shelves: List<ShelfWithSummary> = emptyList(),
     val selectionMode: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
-    val message: String? = null,
     internal val visibility: PrivateLibraryVisibility? = null,
 )
 

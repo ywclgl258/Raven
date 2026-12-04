@@ -19,6 +19,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.CoroutineScope
@@ -108,14 +109,17 @@ internal class GalleryPersonalStateObserver(
         bookmarks.observePageBookmarks(siteId, mediaId),
         shelves.observeContainingShelfIds(siteId, mediaId),
         downloads.observeByMedia(siteId, mediaId),
-        preferences.settings,
-    ) { progress, bookmarks, shelfIds, downloads, settings ->
+        combine(preferences.settings, preferences.observeEffectiveReaderPreferences(siteId, mediaId)) { settings, reader ->
+            settings.translateTags to reader.mode
+        },
+    ) { progress, bookmarks, shelfIds, downloads, display ->
         PersonalWorkSnapshot(
             progress = progress,
             bookmarks = bookmarks,
             containingShelfIds = shelfIds.toSet(),
             activeDownload = downloads.maxByOrNull { it.updatedAt },
-            translateTags = settings.translateTags,
+            translateTags = display.first,
+            readerMode = display.second,
         )
     }
 
@@ -128,6 +132,7 @@ internal class GalleryPersonalStateObserver(
                 isInWatchLater = Shelf.WATCH_LATER_ID in snapshot.containingShelfIds,
                 activeDownload = snapshot.activeDownload,
                 translateTags = snapshot.translateTags,
+                readerMode = snapshot.readerMode,
             )
         }
     }
@@ -230,6 +235,7 @@ internal class GalleryPersonalStateObserver(
         val containingShelfIds: Set<String>,
         val activeDownload: DownloadItem?,
         val translateTags: Boolean,
+        val readerMode: ReaderMode,
     )
 
     private data class SitePersonalSnapshot(

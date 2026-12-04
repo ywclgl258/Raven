@@ -99,7 +99,6 @@ private fun GallerySecondaryAuthorsRow(
         authors.drop(1).forEach { author ->
             RavenCompactTagPill(
                 label = author.name,
-                selected = false,
                 leadingIcon = RavenIcons.Outlined.Person,
                 onClick = { onOpenAuthor(author) },
                 onLongClick = { onLongPressAuthor(author) },

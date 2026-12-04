@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.network.NetworkMonitor
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -45,6 +46,7 @@ val browseFeatureModule: Module = module {
             privateLibrary = getOrNull(),
             sessionStore = get(),
             discoveryHome = get(),
+            networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
         )
     }
 
@@ -125,6 +127,7 @@ val browseFeatureModule: Module = module {
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
             sessionStore = get(),
+            networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
         )
     }
 }

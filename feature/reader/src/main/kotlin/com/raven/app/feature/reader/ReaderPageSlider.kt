@@ -15,6 +15,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
@@ -43,6 +47,8 @@ internal fun ReaderPageSlider(
     var scrubIndex by scrubIndexState
     var isScrubbing by isScrubbingState
     val direction = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val label = stringResource(R.string.reader_page_slider)
+    val pagePosition = stringResource(R.string.reader_page_slider_position, displayPage, totalPages)
     CompositionLocalProvider(LocalLayoutDirection provides direction) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -79,7 +85,10 @@ internal fun ReaderPageSlider(
                 activeTrackColor = colors.crimson,
                 inactiveTrackColor = colors.surface3,
                 thumbColor = colors.inkPrimary,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics {
+                    contentDescription = label
+                    stateDescription = pagePosition
+                },
             )
             Text(
                 text = totalPages.toString(),

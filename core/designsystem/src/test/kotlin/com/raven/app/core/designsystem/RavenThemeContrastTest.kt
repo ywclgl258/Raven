@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem
 
+import com.raven.app.core.designsystem.component.checkboxSelectedGradientEnd
 import com.raven.app.core.designsystem.theme.RavenDarkColorScheme
 import com.raven.app.core.designsystem.theme.RavenLightColorScheme
 import com.raven.app.core.designsystem.theme.computeWcagContrastRatio
@@ -44,6 +45,18 @@ class RavenThemeContrastTest {
             }
             val outlineContrast = computeWcagContrastRatio(scheme.outline, scheme.surface)
             assertTrue("outline, darkTheme=$darkTheme: $outlineContrast", outlineContrast >= 3f)
+        }
+    }
+
+    @Test
+    fun `selection ink contrasts with an enabled track and both checkbox gradient stops`() {
+        for ((darkTheme, scheme) in listOf(true to RavenDarkColorScheme, false to RavenLightColorScheme)) {
+            val colors = scheme.toRavenColors(darkTheme)
+            assertEquals(scheme.onPrimary, colors.onCrimson)
+            for (fill in listOf(colors.crimson, colors.checkboxSelectedGradientEnd())) {
+                val ratio = computeWcagContrastRatio(colors.onCrimson, fill)
+                assertTrue("Selection glyph against $fill, darkTheme=$darkTheme: $ratio", ratio >= 3f)
+            }
         }
     }
 

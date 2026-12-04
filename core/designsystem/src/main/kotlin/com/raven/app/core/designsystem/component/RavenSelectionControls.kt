@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.selectionFill
+import com.raven.app.core.designsystem.theme.selectionInkOn
 import kotlin.math.abs
 
 private val CheckboxBoxSize = 20.dp
@@ -71,69 +74,7 @@ fun RavenTriStateCheckbox(
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    val isActive = state != ToggleableState.Off
-    val targetCheck = if (state == ToggleableState.On) 1f else 0f
-    val targetDash = if (state == ToggleableState.Indeterminate) 1f else 0f
-    val checkProgressState = animateFloatAsState(
-        targetValue = targetCheck,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else if (state == ToggleableState.On) {
-            RavenMotion.interactiveSpringSpec()
-        } else {
-            tween(durationMillis = 120, easing = RavenMotion.HarmonyStandardEasing)
-        },
-        label = "ravenCheckboxStroke",
-    )
-    val dashProgressState = animateFloatAsState(
-        targetValue = targetDash,
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            RavenMotion.interactiveSpringSpec()
-        },
-        label = "ravenCheckboxIndeterminate",
-    )
-    val fillColor by animateColorAsState(
-        targetValue = when {
-            !enabled && isActive -> colors.crimsonFill.copy(alpha = 0.42f)
-            !enabled -> colors.surface1
-            isActive -> colors.crimson
-            else -> colors.surface2
-        },
-        animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
-        label = "ravenCheckboxFill",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            !enabled -> colors.hairline
-            isFocused -> colors.inkPrimary.copy(alpha = 0.88f)
-            isActive -> colors.crimson
-            else -> colors.outlineSubtle
-        },
-        animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
-        label = "ravenCheckboxBorder",
-    )
-    val isAnimating by remember(motionReduced, targetCheck, targetDash) {
-        derivedStateOf {
-            !motionReduced && (
-                abs(checkProgressState.value - targetCheck) > 0.002f ||
-                    abs(dashProgressState.value - targetDash) > 0.002f
-                )
-        }
-    }
-
-    // Reusable paths & measure allocated once per checkbox instance (zero per-frame allocations)
-    val fullCheckPath = remember { Path() }
-    val drawnCheckPath = remember { Path() }
-    val pathMeasure = remember { PathMeasure() }
-
     val interactiveModifier = if (onClick != null) {
         Modifier
             .minimumInteractiveComponentSize()
@@ -159,36 +100,86 @@ fun RavenTriStateCheckbox(
     } else {
         Modifier
     }
-
-    Box(
-        modifier = modifier.then(interactiveModifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(
-            modifier = Modifier
-                .size(CheckboxBoxSize)
-                .ravenMotionFrameRate(active = isAnimating),
-        ) {
-            val checkProgress = checkProgressState.value.coerceIn(0f, 1f)
-            val dashProgress = dashProgressState.value.coerceIn(0f, 1f)
-            drawRavenCheckboxBox(
-                colors = colors,
-                fillColor = fillColor,
-                borderColor = borderColor,
-                activeProgress = maxOf(checkProgress, dashProgress),
-                isActive = isActive,
-                enabled = enabled,
-                reduceTransparency = reduceTransparency,
-                isFocused = isFocused,
-            )
-            drawRavenCheckboxGlyph(
-                glyphColor = if (enabled) colors.inkPrimary else colors.inkTertiary,
-                checkProgress = checkProgress,
-                dashProgress = dashProgress,
-                fullCheckPath = fullCheckPath,
-                drawnCheckPath = drawnCheckPath,
-                pathMeasure = pathMeasure,
-            )
-        }
+    Box(modifier = modifier.then(interactiveModifier), contentAlignment = Alignment.Center) {
+        RavenCheckboxIndicator(state, enabled, interactionSource)
     }
 }
+
+@Composable
+private fun RavenCheckboxIndicator(
+    state: ToggleableState,
+    enabled: Boolean,
+    interactionSource: MutableInteractionSource,
+) {
+    val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val isActive = state != ToggleableState.Off
+    val targetCheck = if (state == ToggleableState.On) 1f else 0f
+    val targetDash = if (state == ToggleableState.Indeterminate) 1f else 0f
+    val checkProgressState = animateCheckboxMark(targetCheck, motionReduced, "ravenCheckboxStroke", quickRetraction = true)
+    val dashProgressState = animateCheckboxMark(targetDash, motionReduced, "ravenCheckboxIndeterminate")
+    val fillColor = animateColorAsState(
+        targetValue = colors.selectionFill(active = isActive, enabled = enabled, inactiveFill = colors.surface2),
+        animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
+        label = "ravenCheckboxFill",
+    )
+    val borderColor = animateColorAsState(
+        targetValue = when {
+            !enabled -> colors.hairline
+            isFocused -> colors.inkPrimary.copy(alpha = 0.88f)
+            isActive -> colors.crimson
+            else -> colors.outlineSubtle
+        },
+        animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
+        label = "ravenCheckboxBorder",
+    )
+    val isAnimating by remember(motionReduced, targetCheck, targetDash) {
+        derivedStateOf {
+            !motionReduced && (
+                abs(checkProgressState.value - targetCheck) > 0.002f ||
+                    abs(dashProgressState.value - targetDash) > 0.002f
+                )
+        }
+    }
+    val selectedGradientEnd = remember(colors) { colors.checkboxSelectedGradientEnd() }
+    val fullCheckPath = remember { Path() }
+    val drawnCheckPath = remember { Path() }
+    val pathMeasure = remember { PathMeasure() }
+
+    Canvas(Modifier.size(CheckboxBoxSize).ravenMotionFrameRate(active = isAnimating)) {
+        val checkProgress = checkProgressState.value.coerceIn(0f, 1f)
+        val dashProgress = dashProgressState.value.coerceIn(0f, 1f)
+        val fill = fillColor.value
+        val glyphColor = colors.selectionInkOn(fill, enabled)
+        drawRavenCheckboxBox(
+            colors = colors,
+            fillColor = fill,
+            selectedGradientEnd = if (glyphColor == colors.onCrimson) selectedGradientEnd else fill,
+            borderColor = borderColor.value,
+            activeProgress = maxOf(checkProgress, dashProgress),
+            isActive = isActive,
+            enabled = enabled,
+            reduceTransparency = reduceTransparency,
+            isFocused = isFocused,
+        )
+        drawRavenCheckboxGlyph(glyphColor, checkProgress, dashProgress, fullCheckPath, drawnCheckPath, pathMeasure)
+    }
+}
+
+@Composable
+private fun animateCheckboxMark(
+    target: Float,
+    motionReduced: Boolean,
+    label: String,
+    quickRetraction: Boolean = false,
+): State<Float> = animateFloatAsState(
+    targetValue = target,
+    animationSpec = when {
+        motionReduced -> snap()
+        quickRetraction && target == 0f -> tween(durationMillis = 120, easing = RavenMotion.HarmonyStandardEasing)
+        else -> RavenMotion.interactiveSpringSpec()
+    },
+    label = label,
+)

@@ -10,7 +10,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performTouchInput
@@ -25,7 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "mdpi")
+@Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-mdpi")
 class ReaderPageSliderDirectionTest {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -55,6 +57,7 @@ class ReaderPageSliderDirectionTest {
                 }
             }
             val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+            slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "第 6 页，共 9 页"))
             slider.performTouchInput { click(percentOffset(0.03f, 0.5f)) }
             compose.runOnIdle { assertEquals(if (rtl) pages.last() else pages.first(), current.intValue) }
             slider.performTouchInput { click(percentOffset(0.97f, 0.5f)) }

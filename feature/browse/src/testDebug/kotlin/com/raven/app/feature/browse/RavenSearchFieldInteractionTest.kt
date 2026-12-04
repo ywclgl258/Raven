@@ -6,6 +6,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -18,7 +21,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenTheme
@@ -54,19 +59,27 @@ class RavenSearchFieldInteractionTest {
                 focusRequester = focusRequester,
             )
         }
-        compose.runOnIdle { focusRequester.requestFocus() }
         val field = compose.onNode(hasSetTextAction())
+        val fieldHint = SemanticsMatcher.expectValue(SemanticsProperties.HintText, "Find a title")
+        field.assert(fieldHint).assertTextEquals("")
+        compose.onNodeWithText("Find a title", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+
+        compose.runOnIdle { focusRequester.requestFocus() }
         field.assertIsFocused()
         field.performTextInput("ra")
         field.performTextInput("ven")
+        field.performTextInputSelection(TextRange(1, 4))
 
         compose.runOnIdle { callerQuery.value = "ra" }
-        field.assertIsFocused().assertTextEquals("raven")
+        field.assertIsFocused().assertTextEquals("raven").assert(fieldHint)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(1, 4)))
         field.performImeAction()
         compose.runOnIdle { assertEquals(listOf("raven"), searches) }
 
         field.performKeyInput { pressKey(Key.Escape) }
-        field.assertIsFocused().assertTextEquals("")
+        field.assertIsFocused().assertTextEquals("").assert(fieldHint)
         compose.onNodeWithText("Find a title").assertIsDisplayed()
         field.performKeyInput { pressKey(Key.Escape) }
         field.assertIsNotFocused()

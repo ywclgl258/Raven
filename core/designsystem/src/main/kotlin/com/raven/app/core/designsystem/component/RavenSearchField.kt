@@ -12,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hintText
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import com.raven.app.core.designsystem.R
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
@@ -41,6 +45,7 @@ fun RavenSearchField(
     val focusManager = LocalFocusManager.current
     val feedback = LocalRavenFeedback.current
     val clearQuery = onClear ?: { onQueryChange("") }
+    val accessibilityHint = placeholder.ifBlank { stringResource(R.string.raven_nav_search) }
     SideEffect { input.syncExternalQuery(query) }
 
     val value = input.value
@@ -69,11 +74,14 @@ fun RavenSearchField(
             cursorBrush = SolidColor(colors.crimson),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke(input.value.text) }),
-            modifier = Modifier.fillMaxWidth().ravenSearchInput(
-                focusRequester = focusRequester,
-                onFocusChanged = { input.focused = it },
-                onEscape = { input.escape(clearFocus = { focusManager.clearFocus() }, onClear = clearQuery) },
-            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { hintText = accessibilityHint }
+                .ravenSearchInput(
+                    focusRequester = focusRequester,
+                    onFocusChanged = { input.focused = it },
+                    onEscape = { input.escape(clearFocus = { focusManager.clearFocus() }, onClear = clearQuery) },
+                ),
         )
     }
 }

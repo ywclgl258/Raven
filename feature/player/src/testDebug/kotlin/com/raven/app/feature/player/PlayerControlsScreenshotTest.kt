@@ -66,6 +66,7 @@ class PlayerControlsScreenshotTest : RavenScreenshotTest() {
                         onRequestPip = {},
                         onOpenSettingsSheet = {},
                         onRetry = {},
+                        onOpenLocalLibrary = {},
                         onOpenSiteAccount = {},
                         onOpenExternalPlayers = {},
                         onConfirmQueueNext = {},

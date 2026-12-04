@@ -45,12 +45,6 @@ internal fun FavoritesListContent(
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (!uiState.message.isNullOrBlank()) {
-                item(key = "fav_msg") {
-                    FavoritesMessage(uiState, viewModel::clearMessage, Modifier.padding(horizontal = 16.dp))
-                }
-            }
-
             item(key = "fav_kind_chips") {
                 FavoriteCollectionFilters(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
             }

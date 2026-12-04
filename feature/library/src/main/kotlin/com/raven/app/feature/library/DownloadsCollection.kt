@@ -107,5 +107,6 @@ internal fun DownloadsContent(
         )
 
         DownloadsSelectionToolbar(viewModel, uiState, controls)
+        LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
     }
 }

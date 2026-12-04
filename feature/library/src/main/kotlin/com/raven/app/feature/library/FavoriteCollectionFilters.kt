@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
@@ -63,15 +62,5 @@ internal fun FavoritesEmptyState(uiState: FavoritesUiState) {
             "尝试清除关键词或切换类型与站点筛选。"
         },
         icon = RavenIcons.Outlined.FavoriteBorder,
-    )
-}
-
-@Composable
-internal fun FavoritesMessage(uiState: FavoritesUiState, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    LibraryFeedbackBanner(
-        message = uiState.message.orEmpty(),
-        tone = RavenStatusTone.ACCENT,
-        onDismiss = onDismiss,
-        modifier = modifier,
     )
 }

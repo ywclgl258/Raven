@@ -33,6 +33,7 @@ internal class CrossSiteSearchRunner(
     preferences: PreferencesRepository,
     private val currentGeneration: () -> Long,
     private val sessionStore: SiteSessionStore?,
+    private val networkConnected: StateFlow<Boolean>?,
 ) {
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
@@ -55,7 +56,9 @@ internal class CrossSiteSearchRunner(
 
         val initial = initialBucket(plugin, input.scope)
         val existing = _state.value.bucketsBySite[siteId]?.takeIf { it.authEpoch == initial.authEpoch }
-        val loading = existing?.copy(status = CrossSiteStatus.LOADING, errorMessage = null, isLoadingMore = false)
+        val loading = existing?.copy(
+            status = CrossSiteStatus.LOADING, errorMessage = null, connectionIssue = false, isLoadingMore = false,
+        )
         updateBucket(loading ?: initial)
         loadFirstPage(plugin, input, initial, currentGeneration())
     }
@@ -95,7 +98,9 @@ internal class CrossSiteSearchRunner(
             } catch (error: Throwable) {
                 ensureActive()
                 if (!isCurrent(plugin, generation, epoch)) return@launchSite
-                updateBucket(existing.copy(isLoadingMore = false, errorMessage = error.toBrowseErrorMessage()))
+                updateBucket(existing.copy(
+                    isLoadingMore = false, errorMessage = error.toBrowseFailure(networkConnected?.value).message,
+                ))
             }
         }
     }
@@ -146,9 +151,13 @@ internal class CrossSiteSearchRunner(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                ensureActive()
+                if (!isCurrent(plugin, generation, epoch)) return@launchSite
+                val failure = error.recordBrowseFailure("Cross-site search failed", networkConnected?.value)
                 initial.copy(
-                    status = if (error.isAuthError()) CrossSiteStatus.AUTH_REQUIRED else CrossSiteStatus.ERROR,
-                    errorMessage = error.toBrowseErrorMessage(),
+                    status = if (failure.authRequired) CrossSiteStatus.AUTH_REQUIRED else CrossSiteStatus.ERROR,
+                    errorMessage = failure.message,
+                    connectionIssue = failure.connectionIssue,
                 )
             }
             ensureActive()

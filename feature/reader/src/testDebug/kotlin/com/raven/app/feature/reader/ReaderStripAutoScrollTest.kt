@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -16,11 +17,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,6 +63,51 @@ class ReaderStripAutoScrollTest {
                 state.value = state.value.copy(nextChapter = next, isChapterListReady = true)
             }
             compose.runOnIdle { assertEquals(1, endEvents) }
+        }
+    }
+
+    @Test
+    fun `short last page stays selected until manual scroll and long pages restore their offset`() {
+        val pages = listOf(1, 2, 3)
+        val mediaId = "book"
+        val state = ReaderUiState(SiteId.LOCAL, mediaId, "", offlineOnly = true, pageNumbers = pages)
+        val entries = pages.map { StripFeedEntry.PrimaryPage(mediaId, it) }
+        val requests = MutableStateFlow<StripScrollRequest?>(null)
+        var latest = Triple(0, emptySet<Int>(), 0)
+        lateinit var list: LazyListState
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    list = rememberLazyListState()
+                    StripReadingProgress(state, entries, list, null, requests, rememberReaderZoomState(Unit)) {
+                        _, page, visible, offset, _, request ->
+                        request?.applied = true
+                        latest = Triple(page, visible.getValue(mediaId), offset)
+                    }
+                    LazyColumn(state = list, modifier = Modifier.height(200.dp).testTag("strip")) {
+                        items(entries, key = { it.key }) { entry ->
+                            val height = listOf(320.dp, 150.dp, 110.dp)[entry.pageNumber - 1]
+                            Box(Modifier.fillMaxWidth().height(height))
+                        }
+                    }
+                }
+            }
+            compose.runOnIdle { requests.value = StripScrollRequest(ReaderEvent.ScrollToPage(3)) }
+            compose.runOnIdle {
+                assertEquals(1, list.firstVisibleItemIndex)
+                assertEquals(Triple(3, setOf(2, 3), 0), latest)
+            }
+
+            compose.onNodeWithTag("strip").performTouchInput {
+                swipeDown(startY = 60f, endY = 90f, durationMillis = 700L)
+            }
+            compose.runOnIdle {
+                assertEquals(2, latest.first)
+                assertEquals(setOf(2, 3), latest.second)
+                assertTrue(latest.third in 1 until 60)
+                requests.value = StripScrollRequest(ReaderEvent.ScrollToPage(1, scrollOffsetPx = 100))
+            }
+            compose.runOnIdle { assertEquals(Triple(1, setOf(1), 100), latest) }
         }
     }
 

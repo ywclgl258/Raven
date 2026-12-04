@@ -77,6 +77,7 @@ internal fun PlayerViewportControls(
         },
         onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
         onRetry = { viewModel.retryLoad() },
+        onOpenLocalLibrary = navigator::openLocalLibrary,
         onOpenSiteAccount = {
             uiState.siteId?.let(navigator::openSiteAccount)
         },

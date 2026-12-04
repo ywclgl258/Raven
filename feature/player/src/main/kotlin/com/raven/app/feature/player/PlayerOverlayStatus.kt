@@ -50,6 +50,7 @@ internal fun BoxScope.PlayerWaitingOverlay(waitingLabel: String?) {
 internal fun BoxScope.PlayerErrorOverlay(
     uiState: PlayerUiState,
     onRetry: () -> Unit,
+    onOpenLocalLibrary: () -> Unit,
     onOpenSiteAccount: () -> Unit,
     onOpenExternalPlayers: () -> Unit,
     activeError: String?,
@@ -68,6 +69,7 @@ internal fun BoxScope.PlayerErrorOverlay(
                 requiresAuth = uiState.requiresAuth,
                 hasExternalPlayers = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
                 onRetry = onRetry,
+                onOpenLocalLibrary = onOpenLocalLibrary.takeIf { uiState.isLocalVideoMissing },
                 onOpenSiteAccount = onOpenSiteAccount,
                 onOpenExternalPlayers = onOpenExternalPlayers,
             )

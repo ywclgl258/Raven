@@ -1,13 +1,18 @@
 package com.raven.app
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.raven.app.core.database.repository.HistoryRepository
@@ -28,33 +33,47 @@ class RavenHostSnackbarAndroidTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val history = GlobalContext.get().get<HistoryRepository>()
         val id = UUID.randomUUID().toString()
-        val fixture = WatchProgress(
-            siteId = SiteId.IWARA,
-            mediaId = id,
-            url = "https://example.invalid/$id",
-            title = "History fixture ${id.take(8)}",
-            positionMs = 8_500,
-            durationMs = 60_000,
-            updatedAt = System.currentTimeMillis(),
-        )
+        val now = System.currentTimeMillis()
+        val fixtures = (1..48).map { index ->
+            WatchProgress(
+                siteId = SiteId.IWARA,
+                mediaId = "$id-$index",
+                url = "https://example.invalid/$id/$index",
+                title = "History fixture ${id.take(8)} $index",
+                positionMs = 8_500,
+                durationMs = 60_000,
+                updatedAt = now - index,
+            )
+        }
+        val fixture = fixtures[32]
         try {
-            runBlocking { history.saveWatchProgress(fixture) }
+            runBlocking { fixtures.forEach { history.saveWatchProgress(it) } }
             val intent = MainActivityIntentContract.createNavigateIntent(context, RavenRoute.History)
             ActivityScenario.launch<MainActivity>(intent).use {
-                val remove = compose.onNode(hasContentDescription("删除历史") and hasAnyAncestor(hasText(fixture.title)))
-                compose.waitUntil(15_000) { remove.isDisplayed() }
-                remove.performClick()
+                val firstItem = compose.onNodeWithText(fixtures.first().title)
+                compose.waitUntil(15_000) { firstItem.isDisplayed() }
+                val target = hasText(fixture.title)
+                val list = compose.onNode(
+                    hasAnyAncestor(hasTestTag("history_screen")) and
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
+                )
+                val remove = compose.onNode(hasContentDescription("删除历史") and hasAnyAncestor(target))
+                check(!remove.isDisplayed())
+                list.performScrollToNode(target)
+                remove.assertIsDisplayed().performClick()
+                val feedback = compose.onNodeWithText("已删除该条历史记录")
                 val undo = compose.onNodeWithText("撤销")
-                compose.waitUntil(5_000) { undo.isDisplayed() }
-                check(runBlocking { history.getWatchProgress(fixture.siteId, id) } == null)
+                compose.waitUntil(5_000) { feedback.isDisplayed() && undo.isDisplayed() }
+                check(runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) } == null)
                 undo.performClick()
                 compose.waitUntil(5_000) {
-                    remove.isDisplayed() &&
-                        runBlocking { history.getWatchProgress(fixture.siteId, id) }?.positionMs == fixture.positionMs
+                    runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) }?.positionMs == fixture.positionMs
                 }
+                list.performScrollToNode(target)
+                remove.assertIsDisplayed()
             }
         } finally {
-            runBlocking { history.removeWatchProgress(fixture.siteId, id) }
+            runBlocking { fixtures.forEach { history.removeWatchProgress(it.siteId, it.mediaId) } }
         }
     }
 }

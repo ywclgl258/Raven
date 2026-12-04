@@ -75,6 +75,7 @@ data class HomeUiState(
     val featuredSections: List<SiteSectionSpec> = emptyList(),
     val isIncognito: Boolean = false,
     val primaryFeedRequest: FeedRequest? = null,
+    internal val connectionIssue: Boolean = false,
 ) {
     val isVideoHome: Boolean get() = activeSite?.primaryKind == MediaKind.VIDEO
     val isAudioHome: Boolean get() = activeSite?.primaryKind == MediaKind.AUDIO
@@ -99,10 +100,11 @@ class HomeViewModel(
     privateLibrary: PrivateLibraryAccess? = null,
     private val sessionStore: SiteSessionStore? = null,
     discoveryHome: DiscoveryHomeFeed? = null,
+    networkConnected: StateFlow<Boolean>? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore,
+        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore, networkConnected,
     )
     private val positions = HomeBrowsePosition(viewModelScope, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)

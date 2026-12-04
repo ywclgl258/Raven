@@ -193,13 +193,14 @@
       .brand img { width: 27px; height: 27px; }
       .nav { gap: 7px; }
     }
-    .feedback-form { display: grid; gap: 14px; max-width: 720px; }
-    .feedback-form label { display: grid; gap: 6px; color: var(--muted); font-size: .86rem; }
-    .feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); padding: 10px 12px; font: inherit; }
+    .feedback-form, .feedback-form label { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .feedback-form { gap: 14px; max-width: 720px; }
+    .feedback-form label { gap: 6px; color: var(--muted); font-size: .86rem; }
+    .feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-width: 0; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); padding: 10px 12px; font: inherit; }
     .feedback-form textarea { min-height: 140px; resize: vertical; }
-    .feedback-form .check { display: flex; align-items: center; gap: 10px; }
-    .feedback-form .check input { width: auto; min-height: 0; }
-    #feedback-status { min-height: 1.6em; }
+    .feedback-form :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .feedback-form .btn[aria-disabled="true"] { background: var(--raised); border-color: var(--line); color: var(--muted); cursor: wait; transform: none; }
+    #feedback-status { min-height: 1.6em; overflow-wrap: anywhere; }
     .hero-art::before {
       border-color: var(--orbit-edge);
       background: radial-gradient(circle at 43% 33%, var(--wash), transparent 67%);
@@ -617,10 +618,10 @@
             <option value="other">其他</option>
           </select>
         </label>
-        <label>标题<input name="title" required minlength="4" maxlength="120" placeholder="一句话说明问题"></label>
-        <label>描述<textarea name="body" required minlength="8" maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
+        <label>标题<input name="title" required maxlength="120" placeholder="一句话说明问题"></label>
+        <label>描述<textarea name="body" required maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
         <label>联系方式（可选）<input name="contact" maxlength="160" placeholder="邮箱或其他回复方式"></label>
-        <label class="check"><input name="log" type="file" accept=".txt,.log,text/plain"> 可选日志，最大 1.5 MB</label>
+        <label>可选日志，最大 1.5 MB<input name="log" type="file" accept=".txt,.log,text/plain"></label>
         <button class="btn btn-primary" type="submit">发送反馈</button>
         <p id="feedback-status" role="status"></p>
       </form>
@@ -673,30 +674,68 @@
 
     const feedbackForm = document.getElementById("feedback-form");
     const feedbackStatus = document.getElementById("feedback-status");
-    feedbackForm?.addEventListener("submit", async (event) => {
+    const feedbackSubmit = feedbackForm.querySelector('button[type="submit"]');
+    const maxFeedbackLogBytes = 1_500_000; // MAX_STORED_LOG_BYTES in deploy/feedback-server/store.py
+    const feedbackFailure = "提交失败，请稍后再试。";
+    let sendingFeedback = false;
+    let feedbackDraftRevision = 0;
+
+    feedbackForm.addEventListener("input", () => {
+      feedbackDraftRevision += 1;
+    });
+
+    feedbackForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const data = new FormData(feedbackForm);
-      const file = data.get("log");
-      const payload = {
-        source: "website",
-        category: String(data.get("category") || "bug"),
-        title: String(data.get("title") || "").trim(),
-        body: String(data.get("body") || "").trim(),
-        contact: String(data.get("contact") || "").trim(),
-        appVersion: "website",
-      };
-      const upload = new FormData();
-      upload.append("payload", JSON.stringify(payload));
-      if (file instanceof File && file.size > 0) upload.append("log", file, file.name);
-      if (feedbackStatus) feedbackStatus.textContent = "正在发送…";
+      if (sendingFeedback) return;
+      sendingFeedback = true;
+      const submittedRevision = feedbackDraftRevision;
+      let timeout;
       try {
-        const response = await fetch("/api/feedback", { method: "POST", body: upload });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || "提交失败");
-        if (feedbackStatus) feedbackStatus.textContent = "已收到，编号 " + result.id;
-        feedbackForm.reset();
-      } catch (error) {
-        if (feedbackStatus) feedbackStatus.textContent = error.message || "提交失败，请稍后再试";
+        const data = new FormData(feedbackForm);
+        const file = data.get("log");
+        if (file?.size > maxFeedbackLogBytes) {
+          feedbackStatus.textContent = "日志超过 1.5 MB，请选择较小的文件。";
+          return;
+        }
+        const payload = {
+          source: "website",
+          category: String(data.get("category") || "bug"),
+          title: String(data.get("title") || "").trim(),
+          body: String(data.get("body") || "").trim(),
+          contact: String(data.get("contact") || "").trim(),
+          appVersion: "website",
+        };
+        if (!payload.title || !payload.body) {
+          feedbackStatus.textContent = "请填写标题和描述。";
+          return;
+        }
+        const upload = new FormData();
+        upload.append("payload", JSON.stringify(payload));
+        if (file?.size > 0) upload.append("log", file, file.name);
+
+        feedbackSubmit.setAttribute("aria-disabled", "true");
+        feedbackStatus.textContent = "正在发送…";
+        const controller = new AbortController();
+        timeout = setTimeout(() => controller.abort(), 60_000);
+        const response = await fetch("/api/feedback", { method: "POST", body: upload, signal: controller.signal });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || result?.ok !== true || typeof result.id !== "string" || !result.id) {
+          feedbackStatus.textContent = result?.error || feedbackFailure;
+          return;
+        }
+        const receipt = `已收到，编号 ${result.id}`;
+        if (feedbackDraftRevision === submittedRevision) {
+          feedbackForm.reset();
+          feedbackStatus.textContent = receipt;
+        } else {
+          feedbackStatus.textContent = `${receipt}。发送期间的修改已保留，尚未发送。`;
+        }
+      } catch {
+        feedbackStatus.textContent = feedbackFailure;
+      } finally {
+        clearTimeout(timeout);
+        feedbackSubmit.removeAttribute("aria-disabled");
+        sendingFeedback = false;
       }
     });
   </script>

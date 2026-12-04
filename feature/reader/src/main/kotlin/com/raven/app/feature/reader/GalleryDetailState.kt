@@ -10,6 +10,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -102,6 +103,7 @@ data class GalleryDetailUiState(
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val offlineOnly: Boolean = false,
+    val readerMode: ReaderMode? = null,
 ) {
     val supportsOriginalDownloads: Boolean
         get() = siteDescriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true

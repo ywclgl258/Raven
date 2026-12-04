@@ -26,7 +26,7 @@ internal fun ReaderQuickActionBar(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         ReaderQuickBarButton(
             icon = RavenIcons.Outlined.GridView,
@@ -48,7 +48,7 @@ internal fun ReaderQuickActionBar(
                 } else {
                     RavenMorphIcons.BookmarkOutline
                 },
-                contentDescription = bookmarkLabel,
+                contentDescription = null,
                 tint = tint,
                 size = 20.dp,
                 springPreset = MorphSpringPreset.SNAPPY,

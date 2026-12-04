@@ -87,6 +87,12 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
         navigateBackToMain(RavenRoute.SiteAccount(siteId = siteId.value))
     }
 
+    override fun openLocalLibrary() {
+        if (isFinishing || appLockCoordinator.state.value.isLocked || !canAccessPlayback()) return
+        suppressAutoPipAndBackgroundOnce()
+        navigateBackToMain(RavenRoute.LocalLibrary)
+    }
+
     override fun requestPip(aspectRatio: Pair<Int, Int>?) {
         enterPipMode(aspectRatio)
     }

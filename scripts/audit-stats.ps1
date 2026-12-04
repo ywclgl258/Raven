@@ -159,8 +159,10 @@ if ($Verify) {
     Assert-DocPattern "README.md" "(?m)^## 支持的\s*$liveSites\s*个在线站点" "README.md 站点数"
     Assert-DocPattern "README.md" "Room\s*$entities\s*表" "README.md 表数"
     $unitDocCount = $unitTestCount.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
-    Assert-DocPattern "README.md" "\b$unitDocCount 处 JVM ``@Test``" "README.md JVM 测试注解数"
-    Assert-DocPattern "README.md" "\b$androidTestCount 处 ``androidTest`` ``@Test``" "README.md Android 测试注解数"
+    foreach ($doc in @('README.md', 'docs/ONBOARDING.md')) {
+        Assert-DocPattern $doc "\b$unitDocCount 处 JVM ``@Test``" "$doc JVM 测试注解数"
+        Assert-DocPattern $doc "\b$androidTestCount 处 ``androidTest`` ``@Test``" "$doc Android 测试注解数"
+    }
     Assert-DocPattern "AGENTS.md" "\b$($moduleRows.Count)\s*模块" "AGENTS.md 模块数"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$($moduleRows.Count)-Module" "ARCHITECTURE.md 模块数"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$entities\s*Room\s+entities[^\r\n]*schema\s+v$schemaVersion\b" "ARCHITECTURE.md Room 基线"

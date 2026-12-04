@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -36,6 +37,7 @@ internal fun PlayerControlsOverlay(
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
     onRetry: () -> Unit,
+    onOpenLocalLibrary: () -> Unit,
     onOpenSiteAccount: () -> Unit,
     onOpenExternalPlayers: () -> Unit,
     onConfirmQueueNext: () -> Unit,
@@ -53,7 +55,12 @@ internal fun PlayerControlsOverlay(
     onStopCast: () -> Unit = {},
 ) {
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-    val activeError = (uiState.loadError ?: uiState.playbackError).takeUnless { uiState.isRefreshingExpiredStream }
+    val errorMessage = if (uiState.isLocalVideoMissing) {
+        stringResource(R.string.player_local_video_missing)
+    } else {
+        uiState.loadError ?: uiState.playbackError
+    }
+    val activeError = errorMessage.takeUnless { uiState.isRefreshingExpiredStream }
     Box(modifier = modifier.fillMaxSize()) {
         if (uiState.isLocked) {
             PlayerLockedControls(uiState, unlockPillVisible, onToggleLock, activeError)
@@ -84,7 +91,7 @@ internal fun PlayerControlsOverlay(
         PlayerSkipOverlay(uiState, onExecuteSkipPrompt, onDismissSkipPrompt, activeError, showChrome, timelineHeight)
 
         PlayerWaitingOverlay(waitingLabel)
-        PlayerErrorOverlay(uiState, onRetry, onOpenSiteAccount, onOpenExternalPlayers, activeError)
+        PlayerErrorOverlay(uiState, onRetry, onOpenLocalLibrary, onOpenSiteAccount, onOpenExternalPlayers, activeError)
         PlayerQueueOverlay(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue, onCancelAutoContinue)
     }
 }

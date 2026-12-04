@@ -151,9 +151,7 @@ data class PlayerProgressSnapshot(
     val durationMs: Long = 0L,
 )
 
-/**
- * Complete reactive UI state for [VideoPlayerScreen].
- */
+/** Complete reactive UI state for [VideoPlayerScreen]. */
 @Immutable
 data class PlayerUiState(
     val launchArgs: PlayerLaunchArgs? = null,
@@ -166,6 +164,7 @@ data class PlayerUiState(
     val isLoadingDetail: Boolean = false,
     val detail: VideoDetail? = null,
     val loadError: String? = null,
+    val isLocalVideoMissing: Boolean = false,
     val requiresAuth: Boolean = false,
     // Engine playback snapshot
     val isInitialized: Boolean = false,

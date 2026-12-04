@@ -134,6 +134,5 @@ internal fun DownloadsSources.toUiState(
         integrityState = ctrl.integrityState,
         isCleaningCompleted = ctrl.isCleaningCompleted,
         isSyncingDisk = ctrl.isSyncingDisk,
-        message = ctrl.message,
     )
 }

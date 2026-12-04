@@ -70,6 +70,7 @@ internal data class SingleSiteResultState(
     val hasSearched: Boolean = false,
     val authRequired: Boolean = false,
     val errorMessage: String? = null,
+    val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
     val rawItems: List<MediaItem> = emptyList(),
     val fetchedSort: FeedSort? = null,

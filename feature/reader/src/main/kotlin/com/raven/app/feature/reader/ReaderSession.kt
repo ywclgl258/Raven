@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
@@ -62,15 +63,38 @@ internal class ReaderSession(
 
     private val mutableEvents = MutableSharedFlow<ReaderEvent>(extraBufferCapacity = 8)
     val events = mutableEvents.asSharedFlow()
+    private val mutableStripScrollRequests = MutableStateFlow<StripScrollRequest?>(null)
+    val stripScrollRequests = mutableStripScrollRequests.asStateFlow()
 
     val commands = ReaderPendingCommands<ReaderEvent>()
 
     fun update(transform: (ReaderUiState) -> ReaderUiState) = mutableState.update(transform)
     suspend fun emitEvent(event: ReaderEvent) {
-        if (event is ReaderEvent.ScrollToPage) mutableEvents.emit(event) else commands.publish(event)
+        if (event is ReaderEvent.ScrollToPage) {
+            rememberStripScrollRequest(event)
+            mutableEvents.emit(event)
+        } else {
+            commands.publish(event)
+        }
     }
-    fun tryEmitEvent(event: ReaderEvent): Boolean =
-        if (event is ReaderEvent.ScrollToPage) mutableEvents.tryEmit(event) else commands.publish(event)
+    fun tryEmitEvent(event: ReaderEvent): Boolean {
+        if (event !is ReaderEvent.ScrollToPage) return commands.publish(event)
+        rememberStripScrollRequest(event)
+        return mutableEvents.tryEmit(event)
+    }
+
+    private fun rememberStripScrollRequest(target: ReaderEvent.ScrollToPage) {
+        mutableStripScrollRequests.value = target.takeIf { state.preferences.mode == ReaderMode.STRIP }
+            ?.let(::StripScrollRequest)
+    }
+
+    fun acceptStripProgress(request: StripScrollRequest?): Boolean {
+        if (state.preferences.mode != ReaderMode.STRIP || stripScrollRequests.value !== request) return false
+        request?.applied = true
+        if (state.pendingStripRestoreOffsetPx != null) update { it.copy(pendingStripRestoreOffsetPx = null) }
+        return true
+    }
+
     fun notice(message: String) = update { it.copy(snackbarMessage = message) }
 
     fun protectOpenDownloads(activeReaderSessions: ActiveReaderSessions?): () -> Unit = activeReaderSessions?.register {

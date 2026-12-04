@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
@@ -35,7 +38,9 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.ReaderMode
 
 @Composable
 internal fun GalleryCover(
@@ -51,6 +56,8 @@ internal fun GalleryCover(
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
+    val savedPage = uiState.completedStripPage()
+    val savedPositionLabel = savedPage?.let { stringResource(R.string.gallery_last_read_position, it) }
     Box(
         modifier = Modifier
             .width(122.dp)
@@ -62,13 +69,18 @@ internal fun GalleryCover(
                 if (canReadImages) {
                     base
                         .ravenSpringPress(interactionSource = interactionSource)
-                        .clickable(interactionSource = interactionSource, indication = indication, role = Role.Button) {
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = indication,
+                            role = Role.Button,
+                            onClickLabel = savedPositionLabel,
+                        ) {
                             feedback.perform(RavenFeedbackEffect.TAP)
                             val resume = uiState.resumeTarget
-                            if (resume != null) {
-                                onOpenResumeTarget(resume)
-                            } else {
-                                onOpenReader(uiState.resumeStartPage, uiState.isLocal)
+                            when {
+                                savedPage != null -> onOpenReader(savedPage, uiState.isLocal)
+                                resume != null -> onOpenResumeTarget(resume)
+                                else -> onOpenReader(uiState.resumeStartPage, uiState.isLocal)
                             }
                         }
                 } else {
@@ -84,13 +96,30 @@ internal fun GalleryCover(
             modifier = Modifier.fillMaxSize(),
         )
         if (progressVal != null && progressVal.progressFraction > 0f) {
-            RavenCrimsonProgressBar(
-                fraction = progressVal.progressFraction,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-            )
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                if (savedPositionLabel != null) {
+                    Text(
+                        text = savedPositionLabel,
+                        modifier = Modifier.fillMaxWidth().background(colors.surface1).padding(4.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkPrimary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                RavenCrimsonProgressBar(fraction = progressVal.progressFraction, modifier = Modifier.fillMaxWidth())
+            }
         }
+    }
+}
+
+private fun GalleryDetailUiState.completedStripPage(): Int? {
+    val gallery = detail ?: return null
+    val progress = readingProgress ?: return null
+    if (readerMode != ReaderMode.STRIP || !workSeriesId.isNullOrBlank() ||
+        gallery.item.kind == MediaKind.SERIAL_COMIC || !gallery.chaptersUrl.isNullOrBlank()
+    ) return null
+    return progress.currentPage.takeIf {
+        progress.completed && progress.mediaId == gallery.item.id && it in 2..gallery.pageCount.coerceAtLeast(gallery.pages.size)
     }
 }
 

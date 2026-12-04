@@ -54,12 +54,6 @@ internal class ReaderViewportController(
         publishJump(target, scrollOffsetPx = 0, half = half)
     }
 
-    fun consumePendingStripRestoreOffset() {
-        if (session.state.pendingStripRestoreOffsetPx != null) {
-            session.update { it.copy(pendingStripRestoreOffsetPx = null) }
-        }
-    }
-
     fun jumpToPage(page: Int, scrollOffsetPx: Int = 0, closeOverlays: Boolean = false, chapterId: String = session.mediaId) {
         val state = session.state
         val safeOffset = scrollOffsetPx.coerceAtLeast(0)

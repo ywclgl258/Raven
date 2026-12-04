@@ -10,6 +10,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -29,6 +33,12 @@ class DownloadsViewModelTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    private fun TestScope.collectFeedback(vm: DownloadsViewModel): List<String> {
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.actionFeedback.toList(messages) }
+        return messages
+    }
 
     @Test
     fun `status tabs extra filters and batch controls operate cleanly across video and gallery items`() = runTest {
@@ -165,6 +175,7 @@ class DownloadsViewModelTest {
             tagDictionary = harness.runtimeDictionary,
         )
 
+        val feedback = collectFeedback(vm)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -190,6 +201,7 @@ class DownloadsViewModelTest {
             assertNull(repaired.integrityState)
             assertEquals(listOf("c-audit"), harness.downloadGateway.repairedIds)
             assertEquals(DownloadStatus.QUEUED, harness.downloadStateRepository.getById("c-audit")?.status)
+            assertEquals("已将缺失或损坏页加入修复队列", feedback.single())
 
             // Priority, group, and delete
             vm.movePriority("c-audit", +2)
@@ -432,6 +444,7 @@ class DownloadsViewModelTest {
             tagDictionary = harness.runtimeDictionary,
         )
 
+        val feedback = collectFeedback(vm)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -447,7 +460,7 @@ class DownloadsViewModelTest {
             assertEquals(0, cleaned.completedCount)
             assertEquals(0L, cleaned.totalCompletedBytes)
             assertEquals(4, cleaned.allCount)
-            assertEquals("已清理 2 个已完成下载，释放 3 MB", cleaned.message)
+            assertEquals("已清理 2 个已完成下载，释放 3 MB", feedback.single())
 
             assertEquals(DownloadStatus.DOWNLOADING, harness.downloadStateRepository.getById("active")?.status)
             assertEquals(DownloadStatus.PAUSED, harness.downloadStateRepository.getById("paused")?.status)
@@ -495,6 +508,7 @@ class DownloadsViewModelTest {
             tagDictionary = harness.runtimeDictionary,
         )
 
+        val feedback = collectFeedback(vm)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -502,14 +516,14 @@ class DownloadsViewModelTest {
 
             vm.retryAllFailed()
             advanceUntilIdle()
-            val retriedState = expectMostRecentItem()
+            assertEquals(0, expectMostRecentItem().attentionCount)
 
             assertEquals(setOf("failed", "cancelled"), harness.downloadGateway.retriedIds.toSet())
             assertEquals(DownloadStatus.QUEUED, harness.downloadStateRepository.getById("failed")?.status)
             assertEquals(DownloadStatus.QUEUED, harness.downloadStateRepository.getById("cancelled")?.status)
             assertEquals(DownloadStatus.DOWNLOADING, harness.downloadStateRepository.getById("active")?.status)
             assertEquals(DownloadStatus.COMPLETED, harness.downloadStateRepository.getById("done")?.status)
-            assertEquals("已重新加入 2 个需处理任务", retriedState.message)
+            assertEquals("已重新加入 2 个需处理任务", feedback.single())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -594,6 +608,7 @@ class DownloadsViewModelTest {
             tagDictionary = harness.runtimeDictionary,
         )
 
+        val feedback = collectFeedback(vm)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -606,16 +621,15 @@ class DownloadsViewModelTest {
             // Default cleanup skips pinnedKeep == true
             vm.deleteCompletedDownloads(includePinned = false)
             advanceUntilIdle()
-            val afterDefault = expectMostRecentItem()
             assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
             assertNotNull(harness.downloadStateRepository.getById("c-pinned"))
-            assertTrue(afterDefault.message.orEmpty().contains("已跳过 1 项标记保留"))
+            assertTrue(feedback.single().contains("已跳过 1 项标记保留"))
 
             // Second default cleanup with only pinned item remaining reports skip without deleting
             vm.deleteCompletedDownloads(includePinned = false)
             advanceUntilIdle()
             assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
-            assertTrue(expectMostRecentItem().message.orEmpty().contains("1 项标记保留"))
+            assertEquals("已跳过 1 项标记保留的下载，当前没有可清理的已完成下载", feedback.last())
 
             harness.downloadStateRepository.upsert(
                 sampleDownload(id = "late-pin", status = DownloadStatus.COMPLETED, title = "Recently pinned"),
@@ -626,7 +640,7 @@ class DownloadsViewModelTest {
             harness.downloadStateRepository.setPinnedKeep("late-pin", true)
             advanceUntilIdle()
             assertEquals(listOf("c-normal"), harness.downloadGateway.deletedIds)
-            assertTrue(expectMostRecentItem().message.orEmpty().contains("正在使用或状态已变化"))
+            assertTrue(feedback.last().contains("正在使用或状态已变化"))
             harness.downloadStateRepository.delete("late-pin")
             advanceUntilIdle()
             expectMostRecentItem()
@@ -685,6 +699,7 @@ class DownloadsViewModelTest {
             tagDictionary = harness.runtimeDictionary,
         )
 
+        val feedback = collectFeedback(vm)
         vm.uiState.test {
             awaitItem()
             advanceUntilIdle()
@@ -710,13 +725,21 @@ class DownloadsViewModelTest {
             advanceUntilIdle()
             assertEquals(listOf("q1"), harness.downloadGateway.cancelledIds)
             assertEquals(DownloadStatus.CANCELLED, harness.downloadStateRepository.getById("q1")?.status)
+            assertTrue(feedback.last().contains("可随时重试"))
+            vm.retry(comicItem.id)
+            advanceUntilIdle()
+            assertEquals(DownloadStatus.QUEUED, harness.downloadStateRepository.getById("q1")?.status)
+            assertEquals("已重新加入下载队列", feedback.last())
+            vm.retry(comicItem.id)
+            advanceUntilIdle()
+            assertEquals("任务暂时无法重试", feedback.last())
 
             // Toggle pinnedKeep emits feedback
             val videoItem = expectMostRecentItem().allItems.first { it.id == "d2" }
             vm.togglePinnedKeep(videoItem)
             advanceUntilIdle()
             assertTrue(harness.downloadStateRepository.getById("d2")?.pinnedKeep == true)
-            assertTrue(expectMostRecentItem().message.orEmpty().contains("标记保留"))
+            assertTrue(feedback.last().contains("标记保留"))
 
             // Multi-select drag range + batch delete skipping pinned items
             vm.selectRange(listOf("d1", "d2"))
@@ -725,7 +748,7 @@ class DownloadsViewModelTest {
             vm.batchDeleteSelected(includePinned = false)
             advanceUntilIdle()
             assertTrue(harness.downloadGateway.deletedIds.isEmpty())
-            assertTrue(expectMostRecentItem().message.orEmpty().contains("标记保留"))
+            assertTrue(feedback.last().contains("标记保留"))
 
             vm.batchDeleteSelected(includePinned = true)
             advanceUntilIdle()

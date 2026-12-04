@@ -21,4 +21,7 @@
     <string name="player_video_download_site_files">站点文件下载</string>
     <string name="player_video_download_playback_streams">播放流离线缓存</string>
     <string name="player_video_download_unavailable">没有可用的视频下载来源</string>
+    <string name="player_local_video_missing">本地视频文件不存在或已被移除</string>
+    <string name="player_open_local_library">前往本地导入</string>
+    <string name="player_retry_restored_video">补回后重试</string>
 </resources>

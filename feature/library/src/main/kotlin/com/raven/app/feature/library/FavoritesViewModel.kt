@@ -30,7 +30,6 @@ private data class FavoritesControls(
     val siteFilter: SiteId? = null,
     val selectionMode: Boolean = false,
     val selectedKeys: Set<String> = emptySet(),
-    val message: String? = null,
 )
 
 class FavoritesViewModel(
@@ -43,6 +42,8 @@ class FavoritesViewModel(
 ) : ViewModel() {
 
     private val controls = MutableStateFlow(FavoritesControls(siteFilter = initialSiteId))
+    private val feedback = LibraryActionFeedback(viewModelScope)
+    internal val actionFeedback = feedback.messages
 
     internal val visibility = privateLibrary?.observe() ?: flowOf(null)
     internal fun currentVisibility() = privateLibrary?.snapshot()
@@ -86,7 +87,6 @@ class FavoritesViewModel(
             shelves = shelves,
             selectionMode = ctrl.selectionMode,
             selectedKeys = ctrl.selectedKeys.intersect(validKeys),
-            message = ctrl.message,
             visibility = policy,
         )
     }
@@ -143,8 +143,9 @@ class FavoritesViewModel(
 
     fun removeFavorite(item: FavoriteItem) {
         viewModelScope.launch(dispatchers.io) {
-            favoriteRepository.remove(item.siteId, item.kind, item.targetId)
-            controls.update { it.copy(message = "已取消收藏") }
+            libraryActionResult { favoriteRepository.remove(item.siteId, item.kind, item.targetId) }
+                .onSuccess { feedback.show("已取消收藏") }
+                .onFailure { feedback.show("取消收藏失败，请重试") }
         }
     }
 
@@ -153,32 +154,32 @@ class FavoritesViewModel(
         val targets = snapshot.items.filter { it.compositeKey in snapshot.selectedKeys }
         if (targets.isEmpty()) return
         viewModelScope.launch(dispatchers.io) {
-            for (fav in targets) {
-                favoriteRepository.remove(fav.siteId, fav.kind, fav.targetId)
+            val removed = targets.filter { item ->
+                libraryActionResult { favoriteRepository.remove(item.siteId, item.kind, item.targetId) }.isSuccess
             }
-            controls.update {
-                it.copy(
-                    selectionMode = false,
-                    selectedKeys = emptySet(),
-                    message = "已移除 ${targets.size} 项收藏",
-                )
+            val failed = targets.size - removed.size
+            if (failed == 0) {
+                clearSelection()
+            } else {
+                val removedKeys = removed.mapTo(hashSetOf()) { it.compositeKey }
+                controls.update { it.copy(selectedKeys = it.selectedKeys - removedKeys) }
             }
+            feedback.show(when {
+                failed == 0 -> "已移除 ${removed.size} 项收藏"
+                removed.isEmpty() -> "移除收藏失败，请重试"
+                else -> "已移除 ${removed.size} 项收藏，$failed 项移除失败"
+            })
         }
     }
 
     fun clearSiteFavorites(siteId: SiteId) {
         viewModelScope.launch(dispatchers.io) {
-            libraryActionResult { favoriteRepository.clearBySite(siteId) }.onFailure { error ->
-                controls.update { it.copy(message = error.message ?: "清空收藏失败，请重试") }
-                return@launch
-            }
-            controls.update {
-                it.copy(
-                    selectionMode = false,
-                    selectedKeys = emptySet(),
-                    message = "已清空 ${siteRegistry.displayNameFor(siteId)} 当前可见的收藏",
-                )
-            }
+            libraryActionResult { favoriteRepository.clearBySite(siteId) }
+                .onSuccess {
+                    clearSelection()
+                    feedback.show("已清空 ${siteRegistry.displayNameFor(siteId)} 当前可见的收藏")
+                }
+                .onFailure { feedback.showFailure(it, "清空收藏失败，请重试") }
         }
     }
 
@@ -188,18 +189,16 @@ class FavoritesViewModel(
     ) {
         val shelfItems = items.mapNotNull { it.toShelfItemOrNull(shelfId) }
         if (shelfItems.isEmpty()) {
-            controls.update { it.copy(message = "仅支持将视频、漫画、写真作品加入片单") }
+            feedback.show("仅支持将视频、漫画、写真作品加入片单")
             return
         }
         viewModelScope.launch(dispatchers.io) {
-            val added = shelfRepository.addItems(shelfId, shelfItems)
-            controls.update {
-                it.copy(
-                    selectionMode = false,
-                    selectedKeys = emptySet(),
-                    message = if (added > 0) "已将 $added 项作品加入片单" else "所选作品已在目标片单中",
-                )
-            }
+            libraryActionResult { shelfRepository.addItems(shelfId, shelfItems) }
+                .onSuccess { added ->
+                    clearSelection()
+                    feedback.show(if (added > 0) "已将 $added 项作品加入片单" else "所选作品已在目标片单中")
+                }
+                .onFailure { feedback.showFailure(it, "加入片单失败，请重试") }
         }
     }
 
@@ -209,7 +208,7 @@ class FavoritesViewModel(
     ) {
         val shelfItems = items.mapNotNull { it.toShelfItemOrNull() }
         if (shelfItems.isEmpty()) {
-            controls.update { it.copy(message = "仅支持将视频、漫画、写真作品加入片单") }
+            feedback.show("仅支持将视频、漫画、写真作品加入片单")
             return
         }
         viewModelScope.launch(dispatchers.io) {
@@ -218,20 +217,11 @@ class FavoritesViewModel(
                 val added = shelfRepository.addItems(created.id, shelfItems)
                 created.name to added
             }.onSuccess { (name, added) ->
-                controls.update {
-                    it.copy(
-                        selectionMode = false,
-                        selectedKeys = emptySet(),
-                        message = "已创建「$name」并加入 $added 项作品",
-                    )
-                }
+                clearSelection()
+                feedback.show("已创建「$name」并加入 $added 项作品")
             }.onFailure { error ->
-                controls.update { it.copy(message = error.message ?: "创建片单失败") }
+                feedback.showFailure(error, "创建片单失败")
             }
         }
-    }
-
-    fun clearMessage() {
-        controls.update { it.copy(message = null) }
     }
 }

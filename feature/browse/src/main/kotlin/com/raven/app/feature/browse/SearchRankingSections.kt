@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -43,8 +44,8 @@ internal fun HotWorksShelf(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         RavenSectionHeader(
-            title = "热门作品排行",
-            subtitle = "${activeSite?.shortName ?: "当前站点"} · Top ${hotWorksRanking.size}",
+            title = stringResource(R.string.browse_search_discovery_works),
+            subtitle = activeSite?.shortName?.let { stringResource(R.string.browse_search_discovery_works_source, it) },
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -86,8 +87,8 @@ internal fun RankedTagsSection(
     onSelectTagSlug: (String) -> Unit,
 ) {
     RavenGroupedSection(
-        title = "热门标签排行 Top ${hotTagRanking.size}",
-        footer = "轻点任一标签立即搜索对应作品",
+        title = stringResource(R.string.browse_search_ranked_tags),
+        footer = stringResource(R.string.browse_search_ranked_tags_description),
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .testTag("search_hot_tag_ranking_section"),

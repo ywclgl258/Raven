@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -47,7 +48,7 @@ internal fun TrendingTagSection(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = "当前热门标签",
+                text = stringResource(R.string.browse_search_trending_tags),
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.inkPrimary,
             )

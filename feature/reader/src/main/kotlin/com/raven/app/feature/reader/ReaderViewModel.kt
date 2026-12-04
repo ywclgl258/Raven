@@ -110,6 +110,7 @@ class ReaderViewModel internal constructor(
 
     val uiState: StateFlow<ReaderUiState> = session.uiState
     val events: SharedFlow<ReaderEvent> = session.events
+    internal val stripScrollRequests = session.stripScrollRequests
     internal val pendingCommands = session.commands.state
 
     internal suspend fun handleCommand(id: Long, action: suspend (ReaderEvent) -> Unit) = session.commands.handle(id, action)
@@ -120,13 +121,17 @@ class ReaderViewModel internal constructor(
 
     internal fun protectOpenDownloads(): () -> Unit = session.protectOpenDownloads(activeReaderSessions)
     fun loadGallery(forceRefresh: Boolean = false) = controllers.loadGallery(forceRefresh)
-    fun onStripViewportProgress(
+    internal fun onStripViewportProgress(
         anchorChapterId: String,
         anchorPage: Int,
         visiblePagesByChapter: Map<String, Set<Int>>,
         scrollOffsetPx: Int,
         remainingItemsToBottom: Int,
-    ) = chapters.onStripViewportProgress(anchorChapterId, anchorPage, visiblePagesByChapter, scrollOffsetPx, remainingItemsToBottom)
+        request: StripScrollRequest? = stripScrollRequests.value,
+    ) {
+        if (!session.acceptStripProgress(request)) return
+        chapters.onStripViewportProgress(anchorChapterId, anchorPage, visiblePagesByChapter, scrollOffsetPx, remainingItemsToBottom)
+    }
     fun retryAppendedChapterPage(chapterMediaId: String, pageNumber: Int) = chapters.retryAppendedChapterPage(chapterMediaId, pageNumber)
     fun openPreviousChapter() = chapters.openPreviousChapter()
     fun openNextChapter() = chapters.openNextChapter()
@@ -145,7 +150,6 @@ class ReaderViewModel internal constructor(
         viewport.onVisiblePagesChanged(anchorPage, visiblePages, scrollOffsetPx)
     internal fun onLogicalPageChanged(page: Int, half: WidePageHalf) = viewport.onLogicalPageChanged(page, half)
     internal fun jumpToLogicalPage(page: Int, half: WidePageHalf) = viewport.jumpToLogicalPage(page, half)
-    fun consumePendingStripRestoreOffset() = viewport.consumePendingStripRestoreOffset()
     fun jumpToPage(page: Int, scrollOffsetPx: Int = 0, closeOverlays: Boolean = false, chapterId: String = session.mediaId) =
         viewport.jumpToPage(page, scrollOffsetPx, closeOverlays, chapterId)
     fun retryPage(pageNumber: Int) = viewport.retryPage(pageNumber)
@@ -236,9 +240,7 @@ class ReaderViewModel internal constructor(
     fun flushProgress() = controllers.progress.flush()
     suspend fun flushProgressNow() = controllers.progress.flushNow()
 
-    override fun onCleared() {
-        controllers.close()
-    }
+    override fun onCleared() = controllers.close()
 
     companion object {
         const val PROGRESS_SAVE_DEBOUNCE_MS: Long = 750L

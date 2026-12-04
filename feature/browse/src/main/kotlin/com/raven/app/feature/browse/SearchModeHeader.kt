@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -48,23 +49,27 @@ internal fun SearchModeHeader(
     onOpenLink: () -> Unit,
     onNavigateBack: (() -> Unit)?,
     onEditControls: (() -> Unit)?,
+    selectedCrossSiteCount: Int,
+    searchableCrossSiteCount: Int,
+    onOpenSources: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     Column(Modifier.fillMaxWidth()) {
         SearchModeTabs(
             mode = mode,
             onSelectMode = onSelectMode,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
         RavenTopBar(
             applyStatusBarsPadding = false,
             showBottomHairline = false,
-            title = if (mode == SearchMode.CROSS_SITE) "跨站搜索" else "单站搜索",
             navigationIcon = onNavigateBack?.let { { SearchBackButton(it) } },
-            titleContent = activeSite?.takeIf { mode == SearchMode.SINGLE_SITE }?.let { site ->
-                {
+            titleContent = {
+                if (mode == SearchMode.CROSS_SITE) {
+                    CrossSiteSourcesButton(selectedCrossSiteCount, searchableCrossSiteCount, onOpenSources)
+                } else if (activeSite != null) {
                     RavenSiteSwitcherPill(
-                        site = site, onClick = onOpenSites,
+                        site = activeSite, onClick = onOpenSites,
                         modifier = Modifier.testTag("site_switcher_pill"),
                     )
                 }
@@ -148,6 +153,7 @@ internal fun SearchQueryField(
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
     controlsVisible: MutableState<Boolean>,
+    compactFilters: Boolean,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -168,7 +174,9 @@ internal fun SearchQueryField(
                 controlsVisible.value = true
                 queryActions.onClearQuery()
             },
-            placeholder = if (uiState.mode == SearchMode.CROSS_SITE) {
+            placeholder = if (compactFilters) {
+                stringResource(R.string.browse_search_query_hint)
+            } else if (uiState.mode == SearchMode.CROSS_SITE) {
                 "跨站搜索 ${uiState.selectedCrossSiteIds.size} 个站点…"
             } else {
                 "在 ${activeSite?.shortName ?: "当前站点"} 中搜索作品、标签、作者…"
@@ -194,6 +202,10 @@ internal fun SearchQueryField(
             modifier = Modifier.weight(1f),
         )
 
-        SearchAdvancedFilterButton(uiState, overlays)
+        if (compactFilters) {
+            CompactSearchFiltersButton(uiState, onClick = { overlays.open(SearchOverlay.Filters) })
+        } else {
+            SearchAdvancedFilterButton(uiState, overlays)
+        }
     }
 }

@@ -26,6 +26,7 @@ internal data class PlayerLocalState(
     val isLoadingDetail: Boolean = false,
     val detail: VideoDetail? = null,
     val loadError: String? = null,
+    val isLocalVideoMissing: Boolean = false,
     val requiresAuth: Boolean = false,
     val siteDisplayName: String = "",
     val sessionUserSpeed: Float? = null,
@@ -53,7 +54,9 @@ internal data class PlayerLocalState(
     val dismissedIntroForKey: String? = null,
     val dismissedOutroForKey: String? = null,
     val autoSkippedIntroForKey: String? = null,
-)
+) {
+    val hasLoadFailure: Boolean get() = loadError != null || isLocalVideoMissing
+}
 
 /**
  * Session-wide state and scheduling primitives shared by the ViewModel and its collaborators.

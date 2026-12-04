@@ -19,6 +19,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.directorySections
@@ -129,8 +130,42 @@ class SiteChannelsAndroidTest {
         }
     }
 
+    @Test
+    fun homeErrorStillRoutesLoginAgeConfirmationAndSiteChallenge() {
+        val site = SiteDescriptor(SiteId.of("browse-access-test"), "Access test", primaryKind = MediaKind.COMIC, defaultHost = "example.test")
+        var state by mutableStateOf(HomeUiState(activeSite = site, allSites = listOf(site), isLoading = false, authGateRequired = true))
+        val navigator = ChannelNavigator()
+        compose.setContent {
+            RavenTheme {
+                HomeScreenContent(
+                    uiState = state, navigator = navigator, onSelectSite = {}, onTogglePinSite = {},
+                    onSelectLanguage = {}, onRefresh = {}, onLoadNextPage = {}, onToggleWatchLater = {},
+                    onDismissTutorial = {}, onSaveBrowsePosition = { _, _, _ -> }, onDismissRestoredPosition = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("auth_gate_login_button").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(RavenRoute.SiteAccount(site.id.value), navigator.last)
+            navigator.last = null
+            state = state.copy(activeSite = site.copy(capabilities = setOf(SiteCapability.AGE_CONFIRMATION)))
+        }
+        compose.onNodeWithTag("auth_gate_age_confirmation_button").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(RavenRoute.SiteAccount(site.id.value), navigator.last)
+            state = state.copy(
+                activeSite = site.copy(capabilities = setOf(SiteCapability.CHALLENGE_VERIFICATION)),
+                authGateRequired = false,
+                errorMessage = "站点要求完成人机验证。",
+            )
+        }
+        compose.onNodeWithText("打开安全验证").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(site.id, navigator.challengeSite) }
+    }
+
     private class ChannelNavigator : BrowseNavigator {
         var last: RavenRoute? = null
+        var challengeSite: SiteId? = null
         override fun openSiteFeed(route: RavenRoute.SiteFeed) { last = route }
         override fun openSiteDirectory(siteId: SiteId, section: String) { last = RavenRoute.SiteDirectory(siteId.value, section) }
         override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
@@ -143,7 +178,8 @@ class SiteChannelsAndroidTest {
         override fun openGallery(siteId: SiteId, mediaId: String, url: String) = unexpected()
         override fun openReader(siteId: SiteId, mediaId: String, url: String, startPage: Int, offlineOnly: Boolean) = unexpected()
         override fun openSiteFunctions(siteId: SiteId) = unexpected()
-        override fun openSiteAccount(siteId: SiteId) = unexpected()
+        override fun openSiteAccount(siteId: SiteId) { last = RavenRoute.SiteAccount(siteId.value) }
+        override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) { challengeSite = siteId }
         override fun openFavorites(siteId: SiteId?) = unexpected()
         override fun openHistory() = unexpected()
         override fun openDownloads(siteId: SiteId?) { last = RavenRoute.Downloads(siteId = siteId?.value) }

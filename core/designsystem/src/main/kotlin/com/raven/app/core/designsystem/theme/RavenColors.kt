@@ -110,9 +110,24 @@ data class RavenExtendedColors(
     val floatingBarScrim: Color = RavenColors.FloatingBarScrim,
     val crimsonFill: Color = RavenColors.CrimsonFill,
     val errorFill: Color = RavenColors.ErrorFill,
+    /** Foreground for enabled selection marks and thumbs on [crimson]. */
+    val onCrimson: Color = RavenColors.Canvas,
 )
 
 val LocalRavenColors = staticCompositionLocalOf { RavenExtendedColors() }
+
+internal fun RavenExtendedColors.selectionFill(active: Boolean, enabled: Boolean, inactiveFill: Color): Color = when {
+    enabled -> if (active) crimson else inactiveFill
+    active -> crimsonFill.copy(alpha = 0.42f)
+    else -> surface1
+}
+
+/** Resolves ink against the current control fill, including while it animates between states. */
+internal fun RavenExtendedColors.selectionInkOn(fill: Color, enabled: Boolean): Color = when {
+    !enabled -> inkTertiary
+    computeWcagContrastRatio(onCrimson, fill) >= 3f -> onCrimson
+    else -> inkPrimary
+}
 
 /**
  * Material 3 dark [ColorScheme] mapped strictly to Raven Obsidian tokens.

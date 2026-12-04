@@ -118,7 +118,6 @@ data class DownloadsUiState(
     val selectedIds: Set<String> = emptySet(),
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
-    val message: String? = null,
 ) {
     val activeExtraFilterCount: Int
         get() {
@@ -156,7 +155,6 @@ internal data class DownloadsControls(
     val dismissedBatchSignature: String? = null,
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
-    val message: String? = null,
     val isCleaningCompleted: Boolean = false,
 )
 

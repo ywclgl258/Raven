@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -95,7 +97,7 @@ internal fun ReaderQuickBarButton(
     ) { tint ->
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = tint,
             modifier = Modifier.size(20.dp),
         )
@@ -127,6 +129,7 @@ internal fun ReaderQuickBarButton(
 
     Column(
         modifier = modifier
+            .widthIn(min = 48.dp)
             .heightIn(min = 50.dp)
             .clip(RavenShapes.ControlShape)
             .ravenSpringPress(interactionSource = interactionSource)
@@ -134,6 +137,7 @@ internal fun ReaderQuickBarButton(
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
+                onClickLabel = label,
                 onClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
                     onClick()
@@ -148,7 +152,8 @@ internal fun ReaderQuickBarButton(
             text = label,
             style = MaterialTheme.typography.labelSmall.tabular(),
             color = labelColor,
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }

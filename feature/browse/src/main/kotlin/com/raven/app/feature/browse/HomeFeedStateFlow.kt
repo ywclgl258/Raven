@@ -120,6 +120,7 @@ internal class HomeFeedStateFlow(
             isLoadingMore = aligned && network.isLoadingMore,
             authGateRequired = aligned && network.authGateRequired,
             errorMessage = if (aligned) network.errorMessage else null,
+            connectionIssue = aligned && network.connectionIssue,
             paginationErrorMessage = if (aligned) network.paginationErrorMessage else null,
             heroItems = heroes,
             sections = sections,

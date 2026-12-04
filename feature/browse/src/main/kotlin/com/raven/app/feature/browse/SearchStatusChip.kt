@@ -25,6 +25,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
@@ -169,6 +171,7 @@ internal fun CrossSiteStatusChip(
             .background(containerColor)
             .border(0.5.dp, borderColor, RavenShapes.PillShape)
             .ravenSpringPress(interactionSource = interactionSource)
+            .semantics { bucket.errorMessage?.let { stateDescription = it } }
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
                 feedback.perform(RavenFeedbackEffect.TAP)
                 when (bucket.status) {

@@ -30,10 +30,10 @@ internal class SingleSiteSearchRunner(
     private val siteRegistry: SiteRegistry,
     private val currentGeneration: () -> Long,
     private val sessionStore: SiteSessionStore? = null,
+    private val networkConnected: StateFlow<Boolean>? = null,
 ) {
     private val _state = MutableStateFlow(SingleSiteResultState())
     val state: StateFlow<SingleSiteResultState> = _state.asStateFlow()
-
     private var searchJob: Job? = null
     private var paginateJob: Job? = null
     private var activeSubmittedRequest: FeedRequest? = null
@@ -134,7 +134,7 @@ internal class SingleSiteSearchRunner(
                         nextPage = nextPage,
                         nextCursor = nextCursor,
                         hasMore = hasMore,
-                        paginationErrorMessage = error.toBrowseErrorMessage(),
+                        paginationErrorMessage = error.toBrowseFailure(networkConnected?.value).message,
                     )
                 }
             }
@@ -237,9 +237,9 @@ internal class SingleSiteSearchRunner(
                 throw ce
             } catch (error: Throwable) {
                 if (!isCurrent(plugin, generation, epoch)) return@launch
+                val failure = error.recordBrowseFailure("Single-site search failed", networkConnected?.value)
                 _state.value = initial.copy(
-                    authRequired = error.isAuthError(),
-                    errorMessage = error.toBrowseErrorMessage(),
+                    authRequired = failure.authRequired, errorMessage = failure.message, connectionIssue = failure.connectionIssue,
                 )
             }
         }

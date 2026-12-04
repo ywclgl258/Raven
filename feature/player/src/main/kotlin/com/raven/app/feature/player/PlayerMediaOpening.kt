@@ -39,7 +39,7 @@ internal class PlayerMediaOpening(
             return
         }
         val previousTarget = activeTarget.value
-        if (!forceReload && previousTarget != null && previousTarget == args && localState.value.loadError == null) {
+        if (!forceReload && previousTarget == args && !localState.value.hasLoadFailure) {
             return
         }
 
@@ -89,6 +89,7 @@ internal class PlayerMediaOpening(
                         isLoadingDetail = true,
                         detail = null,
                         loadError = null,
+                        isLocalVideoMissing = false,
                         requiresAuth = false,
                         siteDisplayName = siteDisplay,
                         isTemporarySpeedActive = false,
@@ -108,7 +109,7 @@ internal class PlayerMediaOpening(
                     )
                 }
                 mediaLoader.load(normalizedArgs)
-                if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && localState.value.loadError == null) {
+                if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && !localState.value.hasLoadFailure) {
                     activeTarget.value?.let { subtitles.loadExternalSubtitle(it, null) }
                 }
             } finally {

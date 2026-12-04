@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browse_search_mode_single">当前站点</string>
-    <string name="browse_search_mode_cross">跨站搜索</string>
+    <string name="browse_search_mode_single">当前站</string>
+    <string name="browse_search_mode_cross">跨站</string>
+    <string name="browse_search_query_hint">搜索关键词…</string>
+    <string name="browse_search_sources_count">来源 %1$d 站</string>
+    <string name="browse_search_sources_selected">已选 %1$d / %2$d 个站点</string>
+    <string name="browse_search_filters">筛选</string>
+    <string name="browse_search_filters_count">筛选 %1$d</string>
+    <string name="browse_search_filters_title">排序与筛选</string>
+    <string name="browse_search_filters_selected">已选 %1$d 项</string>
+    <string name="browse_search_filter_sort">排序方式</string>
+    <string name="browse_search_filter_date">发布日期</string>
+    <string name="browse_search_filter_any_date">不限日期</string>
+    <string name="browse_search_filter_since">自 %1$s 起</string>
+    <string name="browse_search_filter_until">截至 %1$s</string>
+    <string name="browse_search_filter_between">%1$s 至 %2$s</string>
+    <string name="browse_search_filter_scope">搜索范围</string>
+    <string name="browse_search_filter_advanced">高级筛选</string>
+    <string name="browse_search_filter_exclude">插入排除标签</string>
+    <string name="browse_search_trending_tags">标签捷径</string>
+    <string name="browse_search_ranked_tags">标签热度排行</string>
+    <string name="browse_search_ranked_tags_description">根据站点作品和本地标签整理，点选标签即可搜索。</string>
+    <string name="browse_search_discovery_works">站点作品速览</string>
+    <string name="browse_search_discovery_works_source">来自 %1$s 的浏览内容</string>
 </resources>

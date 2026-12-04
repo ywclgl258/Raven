@@ -28,8 +28,11 @@ class DownloadsViewModel(
     initialSiteId: SiteId? = null,
 ) : ViewModel() {
     private val controls = MutableStateFlow(DownloadsControls(siteFilter = initialSiteId))
-    private val integrityActions = DownloadsIntegrityActions(viewModelScope, dispatchers, downloadGateway, controls)
-    private val transferActions = DownloadsTransferActions(viewModelScope, dispatchers, downloadGateway, controls)
+    private val feedback = LibraryActionFeedback(viewModelScope)
+    internal val actionFeedback = feedback.messages
+
+    private val integrityActions = DownloadsIntegrityActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
+    private val transferActions = DownloadsTransferActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
 
     private val sources = combine(
         downloadGateway.downloads,
@@ -52,8 +55,10 @@ class DownloadsViewModel(
         initialValue = DownloadsUiState(),
     )
 
-    private val batchActions = DownloadsBatchActions(viewModelScope, dispatchers, downloadGateway, siteRegistry, controls, uiState)
-    private val groupActions = DownloadsGroupActions(viewModelScope, dispatchers, downloadGateway, controls, uiState)
+    private val batchActions = DownloadsBatchActions(
+        viewModelScope, dispatchers, downloadGateway, siteRegistry, controls, uiState, feedback,
+    )
+    private val groupActions = DownloadsGroupActions(viewModelScope, dispatchers, downloadGateway, controls, uiState, feedback)
 
     fun selectTab(tab: DownloadStatusTab) {
         controls.update { it.copy(selectedTab = tab) }
@@ -113,7 +118,7 @@ class DownloadsViewModel(
     private fun persistLayout(action: suspend () -> Unit) {
         viewModelScope.launch(dispatchers.io) {
             libraryActionResult { action() }.onFailure { error ->
-                controls.update { it.copy(message = "当前页面已生效，但保存排列偏好失败：${error.message ?: "未知错误"}") }
+                feedback.show("当前页面已生效，但保存排列偏好失败：${error.message ?: "未知错误"}")
             }
         }
     }
@@ -222,8 +227,4 @@ class DownloadsViewModel(
     fun repairGallery(item: DownloadItem) = integrityActions.repair(item)
 
     fun dismissIntegritySheet() = integrityActions.dismiss()
-
-    fun clearMessage() {
-        controls.update { it.copy(message = null) }
-    }
 }

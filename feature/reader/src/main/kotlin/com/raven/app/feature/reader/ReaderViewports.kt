@@ -8,20 +8,14 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.reader.ReaderGeometry
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun StripReaderViewport(
     uiState: ReaderUiState,
-    events: SharedFlow<ReaderEvent>,
+    requests: StateFlow<StripScrollRequest?>,
     scrollTouch: StripScrollTouch?,
-    onStripProgressChanged: (
-        anchorChapterId: String,
-        anchorPage: Int,
-        visiblePagesByChapter: Map<String, Set<Int>>,
-        scrollOffsetPx: Int,
-        remainingItemsToBottom: Int,
-    ) -> Unit,
-    onConsumePendingOffset: () -> Unit,
+    onStripProgressChanged: StripProgressListener,
     onSingleTap: () -> Unit,
     onRetryPage: (chapterMediaId: String, pageNumber: Int) -> Unit,
     onRetryAppendChapter: () -> Unit,
@@ -59,15 +53,12 @@ internal fun StripReaderViewport(
         onRelease = onChapterPullReleased,
     )
 
-    StripScrollNavigation(
-        uiState, events, stripEntries, listState, pageNumbers, transform,
-        keyboardZoomSteps, onInteractionChanged, onConsumePendingOffset,
-    )
+    StripScrollNavigation(listState, transform, keyboardZoomSteps, onInteractionChanged)
+    StripReadingProgress(uiState, stripEntries, listState, nextChapter, requests, transform, onStripProgressChanged)
 
-    StripReadingProgress(stripEntries, listState, nextChapter, onStripProgressChanged)
-
-    // Observe the settled final frame too: an automatic scroll releases its mutation at the edge.
-    StripEndEffect(uiState, stripEntries, listState, scrollTouch, onEndReached)
+    StripEndEffect(uiState, stripEntries, listState, scrollTouch) {
+        if (requests.value?.applied != false) onEndReached()
+    }
 
     StripReaderFrame(
         uiState, onSingleTap, onRetryPage, onRetryAppendChapter, transform, isZoomed,

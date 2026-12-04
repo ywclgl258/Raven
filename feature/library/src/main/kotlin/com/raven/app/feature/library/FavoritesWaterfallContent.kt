@@ -51,12 +51,6 @@ internal fun FavoritesWaterfallContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 10.dp,
         ) {
-            if (!uiState.message.isNullOrBlank()) {
-                item(key = "fav_msg", span = StaggeredGridItemSpan.FullLine) {
-                    FavoritesMessage(uiState, viewModel::clearMessage)
-                }
-            }
-
             item(key = "fav_kind_chips", span = StaggeredGridItemSpan.FullLine) {
                 FavoriteCollectionFilters(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
             }

@@ -17,12 +17,10 @@ import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
-import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoStream
 import java.io.File
 import kotlinx.coroutines.flow.Flow
@@ -119,58 +117,6 @@ data class PlayerLaunchArgs(
 }
 
 /**
- * Decoupled navigation and host window contract for `:feature:player`.
- *
- * `:app`'s `PlayerActivity` wires these callbacks to PiP, orientation/system-bars fullscreen,
- * window brightness, external browser intents, and `MainActivity` (`FLAG_ACTIVITY_CLEAR_TOP`).
- */
-interface PlayerNavigator {
-    fun openTagFeed(siteId: SiteId, tag: TagRef)
-
-    fun openAuthorFeed(siteId: SiteId, author: AuthorRef)
-
-    fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {}
-
-    fun openAudioFromQueue(item: MediaItem, queueToken: String)
-
-    fun openExternalUrl(url: String)
-
-    fun openGallery(
-        siteId: SiteId,
-        mediaId: String,
-        url: String,
-        offlineOnly: Boolean = false,
-        queueToken: String? = null,
-    )
-
-    fun requestPip(aspectRatio: Pair<Int, Int>?)
-
-    fun requestFullscreen(landscape: Boolean)
-
-    fun exitFullscreen()
-
-    /** Prevent automatic PiP from covering the document picker. */
-    fun setDocumentPickerOpen(open: Boolean) {}
-
-    /** Sets Activity window brightness (`0.01f..1.0f`, or `< 0f` for system default). */
-    fun setWindowBrightness(value: Float)
-
-    fun onClose()
-
-    /** Optional hook when a site requires login before playing a video. */
-    fun openSiteAccount(siteId: SiteId) {}
-
-    /** Optional hook when switching videos in-place so the host Activity can keep metadata fresh. */
-    fun onActiveMediaChanged(args: PlayerLaunchArgs) {}
-
-    /**
-     * Suppresses the next automatic PiP or background-audio handoff (e.g., when handing playback
-     * off to an external system/third-party video player).
-     */
-    fun suppressAutoPipAndBackgroundOnce() {}
-}
-
-/**
  * Stable Compose `testTag` constants for UI automation and regression tests.
  */
 object PlayerTestTags {
@@ -191,6 +137,8 @@ object PlayerTestTags {
     const val PLAYER_SLEEP_INDICATOR: String = "player_sleep_indicator"
     const val PLAYER_TEMP_SPEED_PILL: String = "player_temp_speed_pill"
     const val PLAYER_NOTICE_BANNER: String = "player_notice_banner"
+    const val PLAYER_ERROR_OPEN_LOCAL_LIBRARY: String = "player_error_open_local_library"
+    const val PLAYER_ERROR_RETRY: String = "player_error_retry"
     const val PLAYER_SETTINGS_SHEET: String = "player_settings_sheet"
     const val PLAYER_SPEED_SHEET: String = "player_speed_sheet"
     const val PLAYER_QUALITY_SHEET: String = "player_quality_sheet"

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -19,6 +20,7 @@ internal class DownloadsBatchActions(
     private val siteRegistry: SiteRegistry,
     private val controls: MutableStateFlow<DownloadsControls>,
     private val uiState: StateFlow<DownloadsUiState>,
+    private val feedback: LibraryActionFeedback,
 ) {
     /** Batch actions target only downloads in the active site scope. */
     private fun scopedItems(): List<DownloadItem> {
@@ -50,7 +52,7 @@ internal class DownloadsBatchActions(
         action: suspend (String) -> Unit,
     ) {
         if (targets.isEmpty()) {
-            controls.update { it.copy(message = emptyMessage) }
+            feedback.show(emptyMessage)
             return
         }
         scope.launch(dispatchers.io) {
@@ -62,12 +64,10 @@ internal class DownloadsBatchActions(
             }
             val failed = targets.size - changed
             val site = scopePrefix()
-            controls.update {
-                it.copy(message = buildString {
-                    append("已$actionLabel ${site}$changed 项下载")
-                    if (failed > 0) append("，$failed 项失败")
-                })
-            }
+            feedback.show(buildString {
+                append("已$actionLabel ${site}$changed 项下载")
+                if (failed > 0) append("，$failed 项失败")
+            })
         }
     }
 
@@ -75,20 +75,18 @@ internal class DownloadsBatchActions(
         val targets = scopedItems().filter { it.status.needsAttention() }
         val emptyMessage = "当前没有可重试的需处理任务"
         if (targets.isEmpty()) {
-            controls.update { it.copy(message = emptyMessage) }
+            feedback.show(emptyMessage)
             return
         }
         scope.launch(dispatchers.io) {
             val retried = targets.count { attempt { downloadGateway.retryFailed(it.id) } }
             val skipped = targets.size - retried
             val site = scopePrefix()
-            controls.update {
-                it.copy(message = when {
-                    retried > 0 && skipped > 0 -> "已重新加入 ${site}$retried 个需处理任务，$skipped 项暂时无法重试"
-                    retried > 0 -> "已重新加入 ${site}$retried 个需处理任务"
-                    else -> emptyMessage
-                })
-            }
+            feedback.show(when {
+                retried > 0 && skipped > 0 -> "已重新加入 ${site}$retried 个需处理任务，$skipped 项暂时无法重试"
+                retried > 0 -> "已重新加入 ${site}$retried 个需处理任务"
+                else -> emptyMessage
+            })
         }
     }
 
@@ -103,16 +101,11 @@ internal class DownloadsBatchActions(
                 }
             }
             val failed = ids.size - updated
-            controls.update {
-                it.copy(
-                    selectionMode = false,
-                    selectedIds = emptySet(),
-                    message = buildString {
-                        append(if (pinned) "已标记保留 $updated 项下载" else "已取消保留 $updated 项下载")
-                        if (failed > 0) append("，$failed 项失败")
-                    },
-                )
-            }
+            controls.update { it.copy(selectionMode = false, selectedIds = emptySet()) }
+            feedback.show(buildString {
+                append(if (pinned) "已标记保留 $updated 项下载" else "已取消保留 $updated 项下载")
+                if (failed > 0) append("，$failed 项失败")
+            })
         }
     }
 
@@ -122,57 +115,38 @@ internal class DownloadsBatchActions(
         val targets = if (includePinned) selected else selected.filterNot { it.pinnedKeep }
         val skippedPinned = selected.size - targets.size
         if (targets.isEmpty()) {
-            controls.update { it.copy(message = "已跳过 $skippedPinned 项标记保留的下载，当前没有可删除的选中项") }
+            feedback.show("已跳过 $skippedPinned 项标记保留的下载，当前没有可删除的选中项")
             return
         }
         scope.launch(dispatchers.io) {
             val result = clean(targets, includePinned, completedOnly = false)
-            controls.update {
-                it.copy(
-                    selectionMode = false,
-                    selectedIds = emptySet(),
-                    message = buildString {
-                        append("已删除 ${result.deleted} 项下载")
-                        if (skippedPinned > 0) append("（已跳过 $skippedPinned 项标记保留的下载）")
-                        append(result.details())
-                    },
-                )
-            }
+            controls.update { it.copy(selectionMode = false, selectedIds = emptySet()) }
+            feedback.show(buildString {
+                append("已删除 ${result.deleted} 项下载")
+                if (skippedPinned > 0) append("（已跳过 $skippedPinned 项标记保留的下载）")
+                append(result.details())
+            })
         }
     }
 
     fun deleteCompletedDownloads(includePinned: Boolean) {
         val completed = scopedItems().filter { it.status == DownloadStatus.COMPLETED }
         if (completed.isEmpty()) {
-            controls.update { it.copy(message = "当前没有可清理的已完成下载") }
+            feedback.show("当前没有可清理的已完成下载")
             return
         }
         val targets = if (includePinned) completed else completed.filterNot { it.pinnedKeep }
         val skippedPinned = completed.size - targets.size
         if (targets.isEmpty()) {
-            controls.update {
-                it.copy(message = "已跳过 $skippedPinned 项标记保留的下载，当前没有可清理的已完成下载")
-            }
+            feedback.show("已跳过 $skippedPinned 项标记保留的下载，当前没有可清理的已完成下载")
             return
         }
-        var claimed = false
-        controls.update { current ->
-            if (current.isCleaningCompleted) current else {
-                claimed = true
-                current.copy(isCleaningCompleted = true)
-            }
-        }
-        if (!claimed) return
+        val previous = controls.getAndUpdate { it.copy(isCleaningCompleted = true) }
+        if (previous.isCleaningCompleted) return
         scope.launch(dispatchers.io) {
             try {
                 val result = clean(targets, includePinned, completedOnly = true)
-                val site = scopePrefix()
-                controls.update {
-                    it.copy(
-                        isCleaningCompleted = false,
-                        message = completedCleanupMessage(result, skippedPinned, site),
-                    )
-                }
+                feedback.show(completedCleanupMessage(result, skippedPinned, scopePrefix()))
             } finally {
                 controls.update { it.copy(isCleaningCompleted = false) }
             }

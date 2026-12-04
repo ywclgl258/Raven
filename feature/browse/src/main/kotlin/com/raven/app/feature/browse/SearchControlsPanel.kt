@@ -20,7 +20,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.SiteDescriptor
@@ -33,9 +32,7 @@ internal fun ColumnScope.SearchCollapsibleControls(
     uiState: SearchUiState,
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
-    isCustomSort: Boolean,
-    hasDateFilter: Boolean,
-    dateChipLabel: String,
+    compactFilters: Boolean,
     controlsVisible: MutableState<Boolean>,
     headerEnter: EnterTransition,
     headerExit: ExitTransition,
@@ -48,19 +45,12 @@ internal fun ColumnScope.SearchCollapsibleControls(
         modifier = Modifier.testTag("search_collapsible_controls"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Unified RavenSearchField + Advanced Filter & Save actions
-            SearchQueryField(queryActions, uiState, overlays, activeSite, controlsVisible)
-
+            SearchQueryField(queryActions, uiState, overlays, activeSite, controlsVisible, compactFilters)
             SearchSavedNotice(saved, uiState)
-
-            // Live TagDictionary suggestions bar
             SearchTagSuggestions(queryActions, uiState, controlsVisible)
-
-            // Mode-specific controls row (Sort + Date Range + Scope / Cross-Site sources)
-            SearchModeFilters(
-                queryActions, sites, uiState, overlays, activeSite, isCustomSort, hasDateFilter,
-                dateChipLabel, controlsVisible,
-            )
+            if (!compactFilters) {
+                SearchModeFilters(queryActions, sites, uiState, overlays, activeSite, controlsVisible)
+            }
 
             HorizontalDivider(
                 modifier = Modifier.padding(top = 4.dp),

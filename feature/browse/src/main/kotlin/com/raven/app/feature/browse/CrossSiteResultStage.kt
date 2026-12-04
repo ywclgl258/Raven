@@ -9,7 +9,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteCapability
@@ -50,17 +49,7 @@ internal fun ColumnScope.CrossSiteResultStage(
             }
         }
         uiState.crossSiteMediaItems.isEmpty() && !hasAnyDirectoryJumps && allCrossFailed -> {
-            val needsAgeConfirmation = uiState.crossSiteBuckets.any {
-                it.status == CrossSiteStatus.AUTH_REQUIRED && it.site.hasCapability(SiteCapability.AGE_CONFIRMATION)
-            }
-            RavenErrorState(
-                message = if (needsAgeConfirmation) {
-                    stringResource(R.string.browse_cross_site_age_gate_message)
-                } else {
-                    "所选站点请求失败或需要登录，请点击上方站点胶囊单独重试或登录后再搜"
-                },
-                onRetry = onRetryAll,
-            )
+            CrossSiteFailure(uiState.crossSiteBuckets, navigator, onRetryAll)
         }
         uiState.crossSiteMediaItems.isEmpty() &&
             !hasAnyDirectoryJumps &&
@@ -79,6 +68,22 @@ internal fun ColumnScope.CrossSiteResultStage(
             )
         }
     }
+}
+
+@Composable
+private fun CrossSiteFailure(buckets: List<CrossSiteBucketState>, navigator: BrowseNavigator, onRetry: () -> Unit) {
+    val connectionIssue = buckets.all { it.connectionIssue }
+    val needsAgeConfirmation = buckets.any {
+        it.status == CrossSiteStatus.AUTH_REQUIRED && it.site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+    }
+    val sharedMessage = buckets.map { it.errorMessage }.distinct().singleOrNull()
+    val message = when {
+        needsAgeConfirmation -> stringResource(R.string.browse_cross_site_age_gate_message)
+        sharedMessage != null -> sharedMessage
+        connectionIssue -> stringResource(R.string.browse_cross_site_connection_failure)
+        else -> "所选站点请求失败，请使用上方站点按钮重试或登录。"
+    }
+    BrowseSiteErrorState(message, navigator, onRetry, connectionIssue = connectionIssue)
 }
 
 @Composable

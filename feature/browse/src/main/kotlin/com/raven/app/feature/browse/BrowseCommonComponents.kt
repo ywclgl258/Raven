@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,9 +26,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonRow
+import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -141,5 +145,48 @@ internal fun BrowseAuthGateCard(
         Spacer(modifier = Modifier.height(4.dp))
 
         AccessGateActions(onOpenAccount, onRefreshStatus, isAgeConfirmation)
+    }
+}
+
+@Composable
+internal fun BrowseSiteErrorState(
+    message: String,
+    navigator: BrowseNavigator,
+    onRetry: () -> Unit,
+    site: SiteDescriptor? = null,
+    connectionIssue: Boolean = false,
+    allowAccountFallback: Boolean = false,
+) {
+    val secondary: Pair<String, () -> Unit>? = when {
+        connectionIssue -> stringResource(R.string.browse_offline_downloads_action) to { navigator.openDownloads(null) }
+        site != null && site.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) ->
+            stringResource(R.string.browse_security_verification_action) to { navigator.openSiteChallenge(site.id) }
+        site != null && allowAccountFallback && site.networkProfile.requiresAuthGate -> {
+            val label = if (site.hasCapability(SiteCapability.AGE_CONFIRMATION)) {
+                stringResource(R.string.browse_age_gate_action)
+            } else {
+                stringResource(R.string.browse_site_login_action)
+            }
+            label to { navigator.openSiteAccount(site.id) }
+        }
+        else -> null
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        RavenErrorState(
+            message = message,
+            onRetry = onRetry,
+            secondaryActionLabel = secondary?.first,
+            onSecondaryActionClick = secondary?.second,
+        )
+        if (connectionIssue && site != null) {
+            RavenTextButton(
+                text = stringResource(R.string.browse_network_diagnostics_action),
+                onClick = { navigator.openNetworkDiagnostics(site.id) },
+                modifier = Modifier.padding(bottom = 16.dp),
+            )
+        }
     }
 }

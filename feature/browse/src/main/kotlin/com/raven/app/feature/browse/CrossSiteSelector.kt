@@ -12,6 +12,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -27,17 +30,18 @@ internal fun LazyListScope.searchFilterItems(
     hasDateFilter: Boolean,
     onOpenSortSheet: () -> Unit,
     onOpenDateRangeSheet: () -> Unit,
+    mediaKind: MediaKind? = null,
 ) {
-    item(key = "search_sort_chip") {
+    item(key = "search_sort_chip", contentType = "search_filter") {
         RavenFilterChip(
-            label = "排序：${sort.displayLabel()}",
+            label = "排序：${sort.displayLabel(mediaKind)}",
             selected = isCustomSort,
             leadingIcon = RavenIcons.AutoMirrored.Sort,
             onClick = onOpenSortSheet,
             modifier = Modifier.testTag("search_sort_chip"),
         )
     }
-    item(key = "search_date_chip") {
+    item(key = "search_date_chip", contentType = "search_filter") {
         RavenFilterChip(
             label = dateChipLabel,
             selected = hasDateFilter,
@@ -70,6 +74,17 @@ internal fun LazyListScope.sourceKindItems(
 }
 
 @Composable
+internal fun CrossSiteSourcesButton(selected: Int, available: Int, onClick: () -> Unit) {
+    val selection = stringResource(R.string.browse_search_sources_selected, selected, available)
+    RavenFilterChip(
+        label = stringResource(R.string.browse_search_sources_count, selected),
+        selected = selected != available,
+        onClick = onClick,
+        modifier = Modifier.testTag("cross_site_source_chip").semantics { stateDescription = selection },
+    )
+}
+
+@Composable
 internal fun CrossSiteSourceSelectorBar(
     sort: FeedSort,
     isCustomSort: Boolean,
@@ -80,7 +95,6 @@ internal fun CrossSiteSourceSelectorBar(
     searchableSites: List<SiteDescriptor>,
     selectedSiteIds: List<SiteId>,
     onSelectAll: () -> Unit,
-    onOpenSourceSheet: () -> Unit,
     onToggleKind: (MediaKind) -> Unit,
 ) {
     val selectedSet = remember(selectedSiteIds) { selectedSiteIds.toSet() }
@@ -91,21 +105,6 @@ internal fun CrossSiteSourceSelectorBar(
             if (sites.isEmpty()) null else kind to sites
         }
     }
-    val sourceLabel = remember(selectedSet, kindGroups, allSelected) {
-        when {
-            allSelected -> "来源 · 全部"
-            kindGroups.size == 1 -> "来源 · ${selectedSet.size} 站"
-            else -> {
-                val fullySelected = kindGroups.filter { (_, sites) -> sites.all { it.id in selectedSet } }
-                if (fullySelected.size == 1 && selectedSet.size == fullySelected.first().second.size) {
-                    "来源 · ${fullySelected.first().first.displayLabel()}"
-                } else {
-                    "来源 · ${selectedSet.size} 站"
-                }
-            }
-        }
-    }
-
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -125,15 +124,6 @@ internal fun CrossSiteSourceSelectorBar(
                 selected = allSelected,
                 onClick = onSelectAll,
                 modifier = Modifier.testTag("cross_site_select_all"),
-            )
-        }
-        item(key = "cross_source_chip") {
-            RavenFilterChip(
-                label = sourceLabel,
-                selected = !allSelected,
-                leadingIcon = RavenIcons.Outlined.Tune,
-                onClick = onOpenSourceSheet,
-                modifier = Modifier.testTag("cross_site_source_chip"),
             )
         }
         sourceKindItems(onToggleKind, selectedSet, kindGroups)

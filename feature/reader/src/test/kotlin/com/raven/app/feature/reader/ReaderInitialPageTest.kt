@@ -10,6 +10,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -45,6 +47,22 @@ class ReaderInitialPageTest {
     fun omittedStartPageStillUsesSavedProgressOrPreference() {
         assertEquals(7, resolveInitialPage(route.startPage, pages, ReaderStartPosition.RESUME, progress))
         assertEquals(8, resolveInitialPage(route.startPage, pages, ReaderStartPosition.LAST, null))
+    }
+
+    @Test
+    fun lateViewportReportCannotReplaceANewerStripJump() {
+        val harness = ReaderTestHarness(mainDispatcher.dispatcher, tempFolder.newFolder())
+        val session = ReaderSession(route, SiteRegistry(emptyList()), harness.playbackQueueStore)
+        val jump = ReaderEvent.ScrollToPage(3, chapterId = route.mediaId)
+        session.tryEmitEvent(jump)
+        val oldRequest = session.stripScrollRequests.value
+        session.tryEmitEvent(jump)
+        val latestRequest = session.stripScrollRequests.value
+
+        assertFalse(session.acceptStripProgress(oldRequest))
+        assertTrue(session.acceptStripProgress(latestRequest))
+        assertFalse(session.acceptStripProgress(oldRequest))
+        assertFalse(session.acceptStripProgress(null))
     }
 
     @Test

@@ -223,6 +223,7 @@ internal fun buildSearchUiState(
         singleSiteHasMore = singleAligned && single.hasMore,
         singleSiteAuthRequired = singleAligned && single.authRequired,
         singleSiteError = if (singleAligned) single.errorMessage else null,
+        singleSiteConnectionIssue = singleAligned && single.connectionIssue,
         singleSitePaginationError = if (singleAligned) single.paginationErrorMessage else null,
         hasSearchedSingleSite = singleAligned && single.hasSearched,
         singleSiteFilteredOutCount = singleFilteredOutCount,

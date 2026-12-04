@@ -1,0 +1,154 @@
+package com.raven.app
+
+import android.Manifest
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.pressBack
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
+import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.SiteHttpErrorMapper
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.koin.core.context.GlobalContext
+
+@RunWith(AndroidJUnit4::class)
+class BrowseRecoveryAndroidTest {
+    private val compose = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = RuleChain.outerRule(GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)).around(compose)
+
+    @Test
+    fun homeConnectionActionsOpenDownloadsAndRetryWithoutDiscardingLoadedWorks() {
+        val fail = AtomicBoolean(true)
+        val error = SiteHttpErrorMapper.fromThrowable(UnknownHostException("Unable to resolve host fixture.invalid"))
+        val fixture = BrowseFixture(homeFailure = { error.takeIf { fail.get() } })
+        withBrowseFixture(fixture = fixture) { scenario ->
+            awaitTag("raven_error_state")
+            compose.onNodeWithText("fixture.invalid", substring = true).assertDoesNotExist()
+            awaitTag("raven_site_switcher_pill")
+            await(compose.onNodeWithText("查看离线下载")).performClick()
+            awaitTag("downloads_screen")
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitTag("raven_error_retry")
+            await(compose.onNodeWithText("网络诊断")).performClick()
+            val diagnostics = await(compose.onNodeWithText("网络与代理诊断"))
+            pressBack()
+            compose.waitUntil(15_000) { !diagnostics.isDisplayed() }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            awaitTag("raven_error_retry")
+            fail.set(false)
+            awaitTag("raven_error_retry").performClick()
+            val work = await(compose.onNodeWithText("Home 1:1"))
+
+            fail.set(true)
+            awaitTag("gallery_masonry_grid").performTouchInput { swipeDown(startY = centerY / 2f) }
+            await(compose.onNodeWithText("刷新失败，已保留当前内容。", substring = true))
+            work.assertIsDisplayed()
+            compose.onNodeWithTag("raven_error_state").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun searchRetainsDateAndUsesTheCurrentSiteOrSelectedCrossSiteSources() {
+        val requests = ConcurrentLinkedQueue<FeedRequest>()
+        val fixture = BrowseFixture(onSearch = { requests.add(it) })
+        val secondSite = BrowseFixture(siteId = SiteId.of("browse-search-second"), onSearch = { requests.add(it) })
+        val singleQuery = "BrowseScopeSingle"
+        val crossQuery = "BrowseScopeCross"
+        val history = GlobalContext.get().get<SearchHistoryRepository>()
+        try {
+            withBrowseFixture(fixture = fixture, additionalSites = listOf(secondSite)) { scenario ->
+                awaitTag("home_search_button").performClick()
+                awaitTag("search_mode_single").assertIsSelected()
+                awaitTag("site_switcher_pill")
+                val filters = awaitTag("search_filters_button")
+                filters.performClick()
+                awaitTag("search_advanced_filter_button").performClick()
+                awaitTag("advanced_search_filter_sheet")
+                compose.onNodeWithText("取消").performScrollTo().performClick()
+                filters.performClick()
+                awaitTag("search_date_chip").performClick()
+                awaitTag("date_range_from_input").performTextReplacement("20260101")
+                compose.onNodeWithTag("date_range_apply_button").performScrollTo().performClick()
+                filters.assertTextContains("筛选 1").assertIsSelected()
+                filters.performClick()
+                awaitTag("search_date_chip").assertTextContains("自 2026-01-01 起")
+                awaitTag("search_scope_tag").performClick()
+                filters.assertTextContains("筛选 2").performClick()
+                awaitTag("search_sort_chip").performClick()
+                awaitTag("search_sort_newest").performClick()
+                filters.assertTextContains("筛选 3")
+                submit(singleQuery, scenario)
+                await(compose.onNodeWithText("$singleQuery 1:1"))
+                assertEquals(setOf(fixture.id), requests.filter { it.query == singleQuery }.map { it.siteId }.toSet())
+                val singleRequest = requests.first { it.query == singleQuery }
+                assertEquals(SearchScope.TAG, singleRequest.scope)
+                assertEquals(FeedSort.NEWEST, singleRequest.sort)
+
+                awaitTag("search_mode_cross").performClick()
+                val sources = awaitTag("cross_site_source_chip")
+                sources.assertTextContains("来源 2 站").performClick()
+                compose.onNodeWithTag("source_site_${fixture.id.value}").performScrollTo().performClick()
+                compose.onNodeWithText("应用 · 1 个站点").performScrollTo().performClick()
+                await(compose.onNodeWithText("来源 1 站"))
+                filters.assertTextContains("筛选 2")
+                submit(crossQuery, scenario)
+                await(compose.onNodeWithText("$crossQuery 1:1"))
+                assertEquals(setOf(secondSite.id), requests.filter { it.query == crossQuery }.map { it.siteId }.toSet())
+                await(compose.onNodeWithContentDescription("返回")).performClick()
+                await(compose.onNodeWithText("Home 1:1"))
+            }
+        } finally {
+            runBlocking {
+                history.removeEntry(SiteId.GLOBAL, singleQuery, SearchScope.TAG)
+                history.removeEntry(SiteId.GLOBAL, crossQuery, SearchScope.TAG)
+            }
+        }
+    }
+
+    private fun submit(query: String, scenario: ActivityScenario<MainActivity>) {
+        val field = await(compose.onNode(hasSetTextAction()))
+        field.performTextReplacement(query)
+        field.performImeAction()
+        scenario.onActivity { activity ->
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(WindowInsetsCompat.Type.ime())
+        }
+    }
+
+    private fun awaitTag(tag: String) = await(compose.onNodeWithTag(tag))
+
+    private fun await(node: SemanticsNodeInteraction): SemanticsNodeInteraction {
+        compose.waitUntil(15_000) { node.isDisplayed() }
+        return node
+    }
+}

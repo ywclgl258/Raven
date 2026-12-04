@@ -106,7 +106,7 @@ internal fun buildPlayerUiState(
         likedTagWeights = personal.likedTagWeights,
     )
 
-    val currentEngine = engine.isInitialized && target != null &&
+    val currentEngine = !local.isLocalVideoMissing && engine.isInitialized && target != null &&
         engine.siteId == target.siteId && engine.mediaId == target.mediaId
     val combinedNotice = (if (currentEngine) engine.lastNotice else null) ?: local.localNotice
 
@@ -121,6 +121,7 @@ internal fun buildPlayerUiState(
         isLoadingDetail = local.isLoadingDetail,
         detail = detail,
         loadError = local.loadError,
+        isLocalVideoMissing = local.isLocalVideoMissing,
         requiresAuth = local.requiresAuth,
         isInitialized = currentEngine,
         isPlaying = currentEngine && engine.isPlaying,

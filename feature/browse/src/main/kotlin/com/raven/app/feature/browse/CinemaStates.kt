@@ -4,10 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
 /** Plugin navigation stays available while the network feed loads, fails or needs an account. */
@@ -58,26 +55,13 @@ internal fun HomeFeedError(
     navigator: BrowseNavigator,
     onRefresh: () -> Unit,
 ) {
-    val canVerifyChallenge = SiteCapability.CHALLENGE_VERIFICATION in activeSite.capabilities
-    RavenErrorState(
+    BrowseSiteErrorState(
         message = uiState.errorMessage.orEmpty(),
+        navigator = navigator,
         onRetry = onRefresh,
-        secondaryActionLabel = when {
-            canVerifyChallenge -> "打开安全验证"
-            activeSite.networkProfile.requiresAuthGate -> {
-                if (activeSite.hasCapability(SiteCapability.AGE_CONFIRMATION)) {
-                    stringResource(R.string.browse_age_gate_action)
-                } else {
-                    "前往登录"
-                }
-            }
-            else -> null
-        },
-        onSecondaryActionClick = when {
-            canVerifyChallenge -> { { navigator.openSiteChallenge(activeSite.id) } }
-            activeSite.networkProfile.requiresAuthGate -> { { navigator.openSiteAccount(activeSite.id) } }
-            else -> null
-        },
+        site = activeSite,
+        connectionIssue = uiState.connectionIssue,
+        allowAccountFallback = true,
     )
 }
 
