@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
@@ -39,6 +40,8 @@ fun LocalLibraryScreen(
             effectiveScrollSink?.invoke(scrollFraction)
         }
     }
+    LibraryReselectScrollEffect(gridState, enabled = embedded)
+    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
     val pickers = rememberImportPickers(viewModel)
     LocalLibraryLayout(uiState, viewModel, navigator, embedded, scrollFraction, modifier) { topPadding, gridModifier ->
         LocalLibraryContents(

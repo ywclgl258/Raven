@@ -91,7 +91,7 @@ internal fun HistoryList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = listTopPadding, bottom = 24.dp),
+        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
     historyFilters(viewModel, uiState)

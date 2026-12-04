@@ -29,42 +29,114 @@ internal fun LibraryHubTopBar(
     favoritesViewModel: FavoritesViewModel?,
     activeScrollFraction: Float,
     collectionLayout: MutableState<LibraryCollectionLayout>,
+    topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
 ) {
     val colors = LocalRavenColors.current
+    val resolvedTitle = resolveLibraryHubTopBarTitle(
+        selectedTab = selectedTab,
+        favoritesSelected = favoritesSelected,
+        showBackButton = topBarConfig.showBackButton,
+        explicitTitle = topBarConfig.explicitTitle,
+        tabChangedByUser = topBarConfig.tabChangedByUser,
+    )
+    val backIcon: (@Composable () -> Unit)? = if (topBarConfig.showBackButton && topBarConfig.onBack != null) {
+        {
+            RavenIconButton(
+                onClick = topBarConfig.onBack,
+                modifier = Modifier.testTag("library_hub_back_button"),
+                contentDescription = "返回",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                    contentDescription = null,
+                    tint = colors.inkPrimary,
+                )
+            }
+        }
+    } else {
+        null
+    }
     RavenTopBar(
-        title = "鸦巢",
+        title = resolvedTitle,
         frostedFraction = activeScrollFraction,
         collapseFraction = activeScrollFraction,
         showBottomHairline = activeScrollFraction > 0.05f,
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
+        navigationIcon = backIcon,
         actions = {
-            topBarSearchAction?.invoke()
-            if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) || selectedTab == LibraryHubTab.DOWNLOADS) {
-                LibraryCollectionLayoutButton(
-                    layout = collectionLayout.value,
-                    onToggle = { collectionLayout.value = collectionLayout.value.toggled() },
-                )
-            }
-            if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) && favoritesViewModel != null) {
-                val favoritesState = visibleFavoritesState(favoritesViewModel)
-                RavenIconButton(
-                    onClick = { favoritesViewModel.toggleSelectionMode() },
-                    modifier = Modifier.testTag("favorites_multiselect_button"),
-                    contentDescription = "批量管理",
-                ) {
-                    Icon(
-                        imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                        contentDescription = null,
-                        tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
-                    )
-                }
-            }
-            if (selectedTab == LibraryHubTab.DOWNLOADS) {
-                downloadsViewModel?.let { DownloadsSyncButton(viewModel = it) }
-            }
+            LibraryHubTopBarActions(
+                selectedTab = selectedTab,
+                favoritesSelected = favoritesSelected,
+                topBarSearchAction = topBarSearchAction,
+                downloadsViewModel = downloadsViewModel,
+                favoritesViewModel = favoritesViewModel,
+                collectionLayout = collectionLayout,
+            )
         },
     )
+}
+
+@Composable
+private fun LibraryHubTopBarActions(
+    selectedTab: LibraryHubTab,
+    favoritesSelected: Boolean,
+    topBarSearchAction: (@Composable () -> Unit)?,
+    downloadsViewModel: DownloadsViewModel?,
+    favoritesViewModel: FavoritesViewModel?,
+    collectionLayout: MutableState<LibraryCollectionLayout>,
+) {
+    val colors = LocalRavenColors.current
+    topBarSearchAction?.invoke()
+    if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) || selectedTab == LibraryHubTab.DOWNLOADS) {
+        LibraryCollectionLayoutButton(
+            layout = collectionLayout.value,
+            onToggle = { collectionLayout.value = collectionLayout.value.toggled() },
+        )
+    }
+    if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) && favoritesViewModel != null) {
+        val favoritesState = visibleFavoritesState(favoritesViewModel)
+        RavenIconButton(
+            onClick = { favoritesViewModel.toggleSelectionMode() },
+            modifier = Modifier.testTag("favorites_multiselect_button"),
+            contentDescription = "批量管理",
+        ) {
+            Icon(
+                imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                contentDescription = null,
+                tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
+            )
+        }
+    }
+    if (selectedTab == LibraryHubTab.DOWNLOADS && downloadsViewModel != null) {
+        DownloadsMultiSelectButton(viewModel = downloadsViewModel)
+        DownloadsSyncButton(viewModel = downloadsViewModel)
+    }
+}
+
+@Composable
+private fun DownloadsMultiSelectButton(viewModel: DownloadsViewModel) {
+    val colors = LocalRavenColors.current
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    if (state.items.isNotEmpty() || state.selectionMode) {
+        RavenIconButton(
+            onClick = {
+                if (state.selectionMode) {
+                    viewModel.clearSelection()
+                } else {
+                    viewModel.selectAllVisible()
+                }
+            },
+            modifier = Modifier.testTag("downloads_multi_select_button"),
+            contentDescription = if (state.selectionMode) "退出多选" else "批量整理",
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Checklist,
+                contentDescription = null,
+                tint = if (state.selectionMode) colors.crimson else colors.inkPrimary,
+            )
+        }
+    }
 }
 
 @Composable

@@ -47,7 +47,7 @@ internal fun DailyActivityBars(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(heightFraction)
-                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                    .clip(RoundedCornerShape(topStart = RavenShapes.MicroRadius, topEnd = RavenShapes.MicroRadius))
                     .background(if (point.count > 0) colors.crimson else colors.surface3),
             )
         }

@@ -24,7 +24,7 @@ internal fun DownloadPosterDetails(
     val subtitle = "$siteLabel · ${item.kind.displayLabel()}"
     val hasGroup = item.groupName.isNotBlank()
     Column(
-        modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 10.dp, top = 8.dp, end = 10.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(

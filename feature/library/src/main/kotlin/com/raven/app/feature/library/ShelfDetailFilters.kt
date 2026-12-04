@@ -26,7 +26,10 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 
@@ -50,7 +53,7 @@ internal fun ShelfDetailSearch(
             } else {
                 "筛选与分类 · 共 ${uiState.visibleEntries.size} 项"
             },
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
             modifier = Modifier.weight(1f),
         )
@@ -86,20 +89,26 @@ internal fun ShelfDetailFilterPanel(
     onResetFilters: () -> Unit,
     controls: ShelfDetailControls,
 ) {
-    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
+    val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = controls.showFilters,
         enter = if (motionReduced) {
             EnterTransition.None
         } else {
-            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160))
+            expandVertically(
+                tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeIn(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
         exit = if (motionReduced) {
             ExitTransition.None
         } else {
-            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120))
+            shrinkVertically(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeOut(
+                tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
     ) {
         Column(

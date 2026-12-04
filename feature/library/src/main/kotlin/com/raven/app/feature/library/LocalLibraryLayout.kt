@@ -32,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun LocalLibraryLayout(
@@ -169,7 +170,7 @@ private fun LocalLibraryEmbeddedHeader(
         leadingContent = {
             Text(
                 text = capacitySummary,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

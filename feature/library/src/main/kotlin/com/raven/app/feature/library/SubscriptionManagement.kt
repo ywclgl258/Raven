@@ -142,7 +142,12 @@ internal fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: Subs
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("${uiState.visibleSubscriptionGroups.size} 个标签订阅", modifier = Modifier.weight(1f), color = colors.inkSecondary)
+        Text(
+            text = "${uiState.visibleSubscriptionGroups.size} 个标签订阅",
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            color = colors.inkSecondary,
+            modifier = Modifier.weight(1f),
+        )
         RavenIconButton(
             onClick = onAdd,
             modifier = Modifier.testTag("subscriptions_add_button"),

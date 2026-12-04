@@ -1,21 +1,21 @@
 package com.raven.app.feature.library
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
-import androidx.compose.foundation.layout.ColumnScope
+import com.raven.app.core.designsystem.component.RavenFloatingToolbar
+import com.raven.app.core.designsystem.component.RavenToolbarAction
+import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
 internal fun HistoryUndoEffect(
@@ -58,40 +58,50 @@ internal fun ConfirmHistoryRemoval(
 }
 
 @Composable
-internal fun ColumnScope.HistorySelectionBar(
+internal fun BoxScope.HistorySelectionToolbar(
     viewModel: HistoryViewModel,
     uiState: HistoryUiState,
     onPickShelf: (List<HistoryEntryUi>) -> Unit,
     onConfirmRemove: () -> Unit,
 ) {
-    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
-    AnimatedVisibility(
-        visible = uiState.selectionMode,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160))
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120))
-        },
-    ) {
-        val selectedItems = uiState.entries.filter { it.compositeKey in uiState.selectedKeys }
-        LibrarySelectionActionBar(
+    if (uiState.selectionMode) {
+        val selectedItems = remember(uiState.entries, uiState.selectedKeys) {
+            uiState.entries.filter { it.compositeKey in uiState.selectedKeys }
+        }
+        RavenFloatingToolbar(
             selectedCount = selectedItems.size,
-            onSelectAll = viewModel::selectAllVisible,
             onClearSelection = viewModel::clearSelection,
-            onAddToShelf = {
-                if (selectedItems.isNotEmpty()) onPickShelf(selectedItems)
-            },
-            onDeleteSelected = {
-                // 批量移除会连带整部作品的全部章节，必须先让用户确认影响范围。
-                if (selectedItems.isNotEmpty()) onConfirmRemove()
-            },
+            actions = listOf(
+                RavenToolbarAction(
+                    id = "select_all",
+                    label = "全选",
+                    icon = RavenIcons.Outlined.SelectAll,
+                    enabled = uiState.entries.isNotEmpty(),
+                    onClick = viewModel::selectAllVisible,
+                ),
+                RavenToolbarAction(
+                    id = "add_to_shelf",
+                    label = "加入片单",
+                    icon = RavenIcons.Outlined.BookmarkBorder,
+                    enabled = selectedItems.isNotEmpty(),
+                    onClick = { if (selectedItems.isNotEmpty()) onPickShelf(selectedItems) },
+                ),
+                RavenToolbarAction(
+                    id = "delete",
+                    label = "移除",
+                    icon = RavenIcons.Outlined.DeleteOutline,
+                    destructive = true,
+                    enabled = selectedItems.isNotEmpty(),
+                    onClick = {
+                        // 批量移除会连带整部作品的全部章节，必须先让用户确认影响范围。
+                        if (selectedItems.isNotEmpty()) onConfirmRemove()
+                    },
+                ),
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .testTag("history_floating_toolbar"),
         )
     }
 }

@@ -133,6 +133,7 @@ internal fun LibraryHubLayout(
     localLibrary: @Composable () -> Unit,
     downloadsViewModel: DownloadsViewModel?,
     favoritesViewModel: FavoritesViewModel?,
+    topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
     shelvesContent: @Composable () -> Unit,
 ) {
     val collectionLayout = rememberSaveable(saver = LibraryCollectionLayoutSaver) {
@@ -151,7 +152,7 @@ internal fun LibraryHubLayout(
     ) {
         LibraryHubTopBar(
             selectedTab, favoritesSelected, topBarSearchAction, downloadsViewModel,
-            favoritesViewModel, activeScrollFraction, collectionLayout,
+            favoritesViewModel, activeScrollFraction, collectionLayout, topBarConfig,
         )
 
         librarySearch?.invoke()

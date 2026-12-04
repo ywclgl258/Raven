@@ -21,6 +21,7 @@ import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.SmartShelfFilterSpec
 import kotlinx.coroutines.flow.flowOf
@@ -43,7 +44,7 @@ internal fun SmartShelfPreview(
     Text(
         text = if (count >= 0) "当前匹配 $count 项" else "正在计算匹配数量…",
         color = LocalRavenColors.current.inkSecondary,
-        style = MaterialTheme.typography.bodyMedium,
+        style = MaterialTheme.typography.bodyMedium.tabular(),
     )
 }
 

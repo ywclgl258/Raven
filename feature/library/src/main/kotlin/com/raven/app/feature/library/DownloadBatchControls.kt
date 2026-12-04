@@ -15,9 +15,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenDangerButton
+import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
-import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -98,11 +98,13 @@ internal fun DownloadsStatusFilterTabs(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = 16.dp,
 ) {
-    RavenSegmentedTabs(
+    RavenFilterChipRow(
         items = DownloadStatusTab.entries,
         selectedItem = uiState.selectedTab,
         labelProvider = { tab -> "${tab.label} ${uiState.countForTab(tab)}" },
         onItemSelected = onSelectTab,
-        modifier = modifier.padding(horizontal = horizontalPadding),
+        keyProvider = { it.name },
+        contentPadding = PaddingValues(horizontal = horizontalPadding),
+        modifier = modifier,
     )
 }

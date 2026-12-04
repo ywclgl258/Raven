@@ -32,7 +32,9 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
 internal fun DownloadsTagAndGroupFilters(
@@ -107,20 +109,26 @@ internal fun DownloadsExtraFiltersPanel(
     horizontalPadding: Dp = 16.dp,
 ) {
     val colors = LocalRavenColors.current
-    val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current
+    val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.filtersExpanded,
         enter = if (motionReduced) {
             EnterTransition.None
         } else {
-            expandVertically(tween(200, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160))
+            expandVertically(
+                tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeIn(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
         exit = if (motionReduced) {
             ExitTransition.None
         } else {
-            shrinkVertically(tween(170, easing = com.raven.app.core.designsystem.theme.RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120))
+            shrinkVertically(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeOut(
+                tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
     ) {
         Column(

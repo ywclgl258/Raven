@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,26 +62,21 @@ fun FavoritesScreen(
     val gridState = rememberLazyStaggeredGridState()
     val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
     val gridScrollFraction by rememberRavenTopBarScrollFraction(gridState)
-    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) {
-        gridScrollFraction
-    } else {
-        listScrollFraction
-    }
+    val scrollFraction = if (activeLayout == LibraryCollectionLayout.WATERFALL) gridScrollFraction else listScrollFraction
     LaunchedEffect(embedded, scrollFraction, onScrollFractionChange) {
-        if (embedded) {
-            onScrollFractionChange?.invoke(scrollFraction)
-        }
+        if (embedded) onScrollFractionChange?.invoke(scrollFraction)
     }
+    LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
+    LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
+    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
 
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
-    val contentTopPadding = if (embedded) {
-        4.dp
-    } else if (topBarHeightPx > 0) {
-        with(density) { topBarHeightPx.toDp() } + 8.dp
-    } else {
-        fallbackTopPadding
+    val contentTopPadding = when {
+        embedded -> 4.dp
+        topBarHeightPx > 0 -> with(density) { topBarHeightPx.toDp() } + 8.dp
+        else -> fallbackTopPadding
     }
     val onFavoriteClick: (FavoriteItem) -> Unit = { favorite ->
         if (uiState.selectionMode) viewModel.toggleSelectItem(favorite)

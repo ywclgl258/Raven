@@ -33,20 +33,14 @@ internal fun FavoritesWaterfallContent(
     onAddToShelf: (FavoriteItem) -> Unit,
 ) {
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val columns = computeCollectionWaterfallColumns(maxWidth.value.toInt())
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
-                .libraryStaggeredDragSelect(
-                    staggeredGridState = gridState,
-                    orderedKeys = orderedKeys,
-                    onSelectKeys = viewModel::selectRange,
-                )
+                .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = viewModel::selectRange)
                 .testTag("favorites_waterfall_grid"),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -91,12 +85,14 @@ internal fun FavoritesWaterfallContent(
                 }
             }
         }
-        RavenScrollToTopButton(
-            staggeredGridState = gridState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
+        if (!uiState.selectionMode) {
+            RavenScrollToTopButton(
+                staggeredGridState = gridState,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 22.dp),
+            )
+        }
     }
 }
 

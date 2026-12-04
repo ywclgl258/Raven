@@ -121,12 +121,14 @@ internal fun DownloadsWaterfallContent(
 
             downloadGridSections(uiState, viewModel, navigator, onMenuTarget)
         }
-        RavenScrollToTopButton(
-            staggeredGridState = gridState,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 22.dp),
-        )
+        if (!uiState.selectionMode) {
+            RavenScrollToTopButton(
+                staggeredGridState = gridState,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 22.dp),
+            )
+        }
     }
 }
 

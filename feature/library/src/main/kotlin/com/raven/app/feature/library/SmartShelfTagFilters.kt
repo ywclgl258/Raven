@@ -6,14 +6,17 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -89,37 +92,44 @@ internal fun SmartShelfTriStateTagPill(
     val contentColor = when (state) {
         SmartShelfTagTriState.IGNORE -> colors.inkSecondary
         SmartShelfTagTriState.INCLUDE -> colors.canvas
-        SmartShelfTagTriState.EXCLUDE -> colors.error
+        SmartShelfTagTriState.EXCLUDE -> colors.inkPrimary
     }
     val prefix = when (state) {
         SmartShelfTagTriState.IGNORE -> ""
         SmartShelfTagTriState.INCLUDE -> "✓ "
         SmartShelfTagTriState.EXCLUDE -> "✕ "
     }
-    Row(
+    Box(
         modifier = modifier
-            .heightIn(min = 36.dp)
-            .clip(RavenShapes.PillShape)
-            .background(backgroundColor)
-            .border(if (state == SmartShelfTagTriState.IGNORE) 0.5.dp else 1.dp, borderColor, RavenShapes.PillShape)
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .ravenSpringPress(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
                 feedback.perform(RavenFeedbackEffect.TAP)
                 onClick()
-            }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "$prefix$label",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (state == SmartShelfTagTriState.IGNORE) FontWeight.Normal else FontWeight.SemiBold,
-                textDecoration = if (state == SmartShelfTagTriState.EXCLUDE) TextDecoration.LineThrough else TextDecoration.None,
-            ),
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .clip(RavenShapes.PillShape)
+                .background(backgroundColor)
+                .border(if (state == SmartShelfTagTriState.IGNORE) 0.5.dp else 1.dp, borderColor, RavenShapes.PillShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "$prefix$label",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (state == SmartShelfTagTriState.IGNORE) FontWeight.Normal else FontWeight.SemiBold,
+                    textDecoration = if (state == SmartShelfTagTriState.EXCLUDE) TextDecoration.LineThrough else TextDecoration.None,
+                ),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
