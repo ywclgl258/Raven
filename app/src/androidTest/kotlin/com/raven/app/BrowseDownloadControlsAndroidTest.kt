@@ -140,16 +140,16 @@ class BrowseDownloadControlsAndroidTest {
                 }
                 val viewport = collection.getUnclippedBoundsInRoot()
                 val start = relativeCenter(firstCard.getUnclippedBoundsInRoot(), viewport)
-                val end = relativeCenter(secondCard.getUnclippedBoundsInRoot(), viewport)
                 collection.performTouchInput { down(start) }
                 compose.mainClock.advanceTimeBy(700)
-                compose.onNodeWithText("已选 1").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onNodeWithText("已选 1").isDisplayed() }
+                val end = relativeCenter(secondCard.getUnclippedBoundsInRoot(), collection.getUnclippedBoundsInRoot())
                 collection.performTouchInput {
                     moveTo((start + end) / 2f)
                     moveTo(end)
                     up()
                 }
-                compose.onNodeWithText("已选 2").assertIsDisplayed()
+                compose.waitUntil(10_000) { compose.onNodeWithText("已选 2").isDisplayed() }
                 compose.onNodeWithContentDescription("取消选择").performClick()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("已选 ", substring = true).fetchSemanticsNodes().isEmpty()

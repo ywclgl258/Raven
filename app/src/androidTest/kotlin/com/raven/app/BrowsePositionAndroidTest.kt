@@ -196,11 +196,11 @@ class BrowsePositionAndroidTest {
             field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text == query
         }
         field.performImeAction()
-        await(compose.onNodeWithText("$query 1:1"))
         scenario.onActivity { activity ->
             WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 .hide(WindowInsetsCompat.Type.ime())
         }
+        await(compose.onNodeWithText("$query 1:1"))
     }
 
     private fun await(node: SemanticsNodeInteraction): SemanticsNodeInteraction {

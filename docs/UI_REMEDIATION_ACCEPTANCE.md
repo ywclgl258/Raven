@@ -171,6 +171,12 @@ adb -s $serial logcat -d -s BrowsePositionTest:I
 
 导航分组在两个提交上共启动三次，模拟器分别在第 1、3、4 个冒烟用例期间退出，ADB 报告设备消失、端口拒绝连接。三个用例并不相同。托管任务此前自动选择 Lavapipe / ANGLE，本地 API 34 实测使用 SwiftShader GLES / Vulkan。导航分组现显式选择 SwiftShader；两组的 API、窗口、ABI、测试列表与断言一致沿用。[导航分组复跑报告](https://github.com/ywclgl258/Raven/actions/runs/47274785857/job/144850411242)
 
-固定渲染器后，远端导航分组仍出现模拟器退出。导航门禁现在直接安装同一批 Gradle Debug APK，断开模拟器 Wi-Fi 与移动数据，以 AndroidJUnitRunner 执行完整导航冒烟类和整个数据库测试包。这样运行设备用例时可避免同时启动 Gradle 和 UTP。脚本保留详细仪器输出，要求出现非零用例的 JUnit 成功摘要以及正常的结束码。在实际 API 34 执行同一脚本，导航 5/5（30.454 秒）、数据库 20/20（18.306 秒），另外验证了零用例、失败和异常结束码均返回非零。运行时分组仍使用 Gradle connectedDebugAndroidTest。
+固定渲染器后，远端导航分组仍出现模拟器退出。导航门禁现在直接安装同一批 Gradle Debug APK，断开模拟器 Wi-Fi 与移动数据，以 AndroidJUnitRunner 执行完整导航冒烟类和整个数据库测试包。这样运行设备用例时可避免同时启动 Gradle 和 UTP。脚本保留详细仪器输出，要求出现非零用例的 JUnit 成功摘要以及正常的结束码。在实际 API 34 执行同一脚本，导航 5/5（30.454 秒）、数据库 20/20（18.306 秒），另外验证了零用例、失败和异常结束码均返回非零。该次候选的运行时分组沿用了 Gradle connectedDebugAndroidTest。
 
 远端运行时分组的库重选已通过。在下载菜单和 PIN 窗口两处，向全局分发返回后等待弹窗关闭曾超时。两处测试改用 Espresso 定位并等待获得焦点的实际 Dialog，再投递一次系统返回键。保持原有菜单消失、宿主与弹窗防截屏标志、解码播放等断言。在三个系统动画倍率均为 0 的 Android 14 下，手机完成卡与 PIN 连测 2/2（18.142 秒），1200dp PIN 1/1（9.170 秒）。
+
+`6bc3c365` 的托管导航与数据库门禁通过。运行时组连续两次记录到 Pixel Launcher 的 `am_anr` 事件，最近一次两个失败弹窗的窗口标志均为 `has-window-focus=false`。测试模拟器现隐藏系统进程的错误对话框，并在执行器启动时检查是否有已抢焦的 Launcher ANR。用例仍检查 Raven 弹窗的焦点、关闭和防截屏。两组都直接运行同样的 Debug APK，分别传入原来的 `class` 和 `notClass` 筛选，运行时继续执行整个媒体模块。门禁另外读取本轮事件，如果 Raven 或其测试进程崩溃或 ANR 会返回失败。系统错误窗的处理仅作用于专用 CI 模拟器。[失败设备记录](https://github.com/ywclgl258/Raven/actions/runs/47279136443/job/144860208022) · [Android 系统错误对话框设置](https://android.googlesource.com/platform/frameworks/base/+/cc6a215afedaad6bdca2866afaccce62a93aa740/services/core/java/com/android/server/wm/ActivityTaskManagerService.java)
+
+下载拖选用例现在在进入选择态、工具栏与卡片重排之后读取第二张卡的中心，继续断言真实手势选中两项。搜索的第二次提交在收起输入法后断言新查询首卡可见，并保留两种返回及分页检查。
+
+组合脚本在 CI 的 720×1600px / 280dpi、三个动画倍率均为 0 的本地 API 34 执行。运行时组使用可联网设备，普通套件 48 项零失败（141.770 秒），媒体 4/4。断网导航组 5/5（25.004 秒），数据库 20/20（18.814 秒），两组均返回 AndroidJUnitRunner 正常结束码。额外给事件检测输入 Raven 测试进程的 ANR 记录时，脚本返回 1。

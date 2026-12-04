@@ -394,4 +394,4 @@ jobs:
             app/build/reports/androidTests/
             core/database/build/reports/androidTests/
             core/media/build/reports/androidTests/
-            ${{ runner.temp }}/navigation-instrumentation/
+            ${{ runner.temp }}/device-instrumentation/
