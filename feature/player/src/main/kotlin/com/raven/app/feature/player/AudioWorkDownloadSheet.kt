@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.network.RavenOkHttpPool
 import org.koin.compose.koinInject
@@ -107,18 +107,14 @@ private fun AudioDownloadStatusContent(
             val modifier = Modifier.fillMaxWidth()
             val percent = current.percent
             if (percent == null) {
-                LinearProgressIndicator(modifier = modifier, color = colors.crimson, trackColor = colors.surface2)
+                RavenLinearProgress(modifier = modifier)
             } else {
-                LinearProgressIndicator(
-                    progress = { percent / 100f }, modifier = modifier,
-                    color = colors.crimson, trackColor = colors.surface2,
-                )
+                RavenLinearProgress(progress = { percent / 100f }, modifier = modifier)
             }
             RavenTextButton(text = stringResource(R.string.audio_download_cancel), onClick = onCancel)
         }
         AudioDownloadStatus.Idle -> if (!hasTracks) {
             Text(stringResource(R.string.audio_download_no_tracks), color = colors.inkPrimary)
-        }
-        else -> Unit
+        } else -> Unit
     }
 }

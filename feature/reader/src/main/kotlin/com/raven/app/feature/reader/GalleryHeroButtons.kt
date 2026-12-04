@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -162,7 +163,8 @@ internal fun GalleryTagChip(
 
     Row(
         modifier = Modifier
-            .defaultMinSize(minHeight = 36.dp)
+            // 外层 48 dp 触控热区，视觉胶囊保持紧凑
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .ravenSpringPress(interactionSource = interactionSource)
             .clip(RavenShapes.PillShape)
             .background(containerColor)

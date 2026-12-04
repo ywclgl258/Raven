@@ -36,9 +36,8 @@ internal fun PlayerMiniControlPill(
 ) {
     val colors = LocalRavenColors.current
     val bg = if (highlighted) colors.crimson.copy(alpha = 0.22f) else colors.badgeBackdrop
-    val border = if (highlighted) colors.crimson.copy(alpha = 0.55f) else colors.rimHighlight
-    val ink = if (highlighted) colors.crimson else colors.inkPrimary
-
+    val borderColor = if (highlighted) colors.crimson.copy(alpha = 0.55f) else colors.rimHighlight
+    val ink = colors.inkPrimary
     Box(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -55,7 +54,7 @@ internal fun PlayerMiniControlPill(
             modifier = Modifier
                 .clip(RavenShapes.PillShape)
                 .background(bg)
-                .border(0.5.dp, border, RavenShapes.PillShape)
+                .border(0.5.dp, borderColor, RavenShapes.PillShape)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),

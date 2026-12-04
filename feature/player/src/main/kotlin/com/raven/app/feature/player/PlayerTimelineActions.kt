@@ -1,6 +1,8 @@
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -47,7 +49,9 @@ private fun PlayerTimelineModeActions(
 
     RavenIconButton(
         onClick = onToggleFullscreen,
-        modifier = Modifier.testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
         contentDescription = if (uiState.isFullscreen) "退出全屏" else "全屏",
     ) {
         RavenMorphIcon(
@@ -126,7 +130,7 @@ internal fun PlayerTimelineActions(
             )
         }
 
-
+        Spacer(modifier = Modifier.weight(1f))
         PlayerTimelineModeActions(uiState, onOpenSpeedSheet, onOpenQualitySheet, onToggleFullscreen)
     }
 }

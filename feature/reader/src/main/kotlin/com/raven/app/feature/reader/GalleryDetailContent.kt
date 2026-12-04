@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.TagRef
 
 @Composable
 internal fun GalleryDetailContent(
@@ -49,7 +53,6 @@ internal fun GalleryDetailContent(
     val allTags = remember(detail.categories, detail.characters, detail.tags) {
         (detail.categories + detail.characters + detail.tags).distinctBy { "${it.namespace}:${it.slug}".lowercase() }
     }
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val containerMaxWidth = maxWidth
         val isWideTwoPane = containerMaxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp
@@ -77,7 +80,6 @@ internal fun GalleryDetailContent(
                 onOpenShelfPicker = viewModel::openShelfPicker,
                 onOpenDownloadSheet = viewModel::openDownloadSheet,
                 onExportCbz = { viewModel.exportCbz() },
-
             )
         }
 
@@ -86,20 +88,11 @@ internal fun GalleryDetailContent(
         }
 
         val detailBodyItems: LazyListScope.(includeTags: Boolean) -> Unit = { includeTags ->
-
-            galleryWorkItems(detail, navigation::openVideo, allTags, includeTags, tagsBlock, colors)
-
-            galleryChaptersItems(
-                uiState, detail, viewModel::refreshChapters, navigation::openChapter, navigation::openChapterDetail,
-                navigation::openReader, viewModel::deleteBookmark, isSerialComic,
-            )
-
-            galleryPreviewItems(
-                uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader, pagesByIndex,
+            galleryDetailBodyItems(
+                detail, uiState, viewModel, navigation, allTags, colors, pagesByIndex,
                 bookmarkedPages, totalPages, isSerialComic, gridColumns, previewRows,
+                showAllPreviewPages, onExpandAllPages, tagsBlock, showAllCommentsState, includeTags,
             )
-
-            galleryRelatedItems(uiState, detail, navigation::openRelated, showAllCommentsState)
         }
 
         if (isWideTwoPane) {
@@ -117,3 +110,38 @@ private val previewBreakpoints = listOf(960.dp to 6, 720.dp to 5, 520.dp to 4)
 
 private fun galleryPreviewColumns(width: Dp): Int =
     previewBreakpoints.firstOrNull { (minimum, _) -> width >= minimum }?.second ?: 3
+
+/** 作品详情主体条目：简介 / 内嵌视频 / 标签 / 章节 / 预览 / 相关推荐。 */
+private fun LazyListScope.galleryDetailBodyItems(
+    detail: GalleryDetail,
+    uiState: GalleryDetailUiState,
+    viewModel: GalleryDetailViewModel,
+    navigation: GalleryDetailNavigation,
+    allTags: List<TagRef>,
+    colors: RavenExtendedColors,
+    pagesByIndex: Map<Int, GalleryPage>,
+    bookmarkedPages: Set<Int>,
+    totalPages: Int,
+    isSerialComic: Boolean,
+    gridColumns: Int,
+    previewRows: List<List<Int>>,
+    showAllPreviewPages: Boolean,
+    onExpandAllPages: () -> Unit,
+    tagsBlock: @Composable (Boolean) -> Unit,
+    showAllCommentsState: MutableState<Boolean>,
+    includeTags: Boolean,
+) {
+    galleryWorkItems(detail, navigation::openVideo, allTags, includeTags, tagsBlock, colors)
+
+    galleryChaptersItems(
+        uiState, detail, viewModel::refreshChapters, navigation::openChapter, navigation::openChapterDetail,
+        navigation::openReader, viewModel::deleteBookmark, isSerialComic,
+    )
+
+    galleryPreviewItems(
+        uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader, pagesByIndex,
+        bookmarkedPages, totalPages, isSerialComic, gridColumns, previewRows,
+    )
+
+    galleryRelatedItems(uiState, detail, navigation::openRelated, showAllCommentsState)
+}
