@@ -17,7 +17,6 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSectionHeader
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
@@ -52,10 +51,10 @@ internal fun ExploreRecommendationSection(
                     subtitle = if (uiState.likedWorksCount > 0) {
                         "基于 ${uiState.likedWorksCount} 个点赞作品的端侧口味画像"
                     } else {
-                        "点赞作品后自动生成端侧推荐"
+                        "先看看公开站点的作品，点赞后会优先推荐相似内容"
                     },
-                    actionLabel = if (uiState.likedWorksCount > 0) "换一批" else null,
-                    onActionClick = if (uiState.likedWorksCount > 0) onRefresh else null,
+                    actionLabel = "换一批",
+                    onActionClick = onRefresh,
                     modifier = Modifier.testTag("explore_rec_header"),
                 )
             }
@@ -70,20 +69,13 @@ internal fun ExploreRecommendationSection(
             }
 
             when {
-                uiState.likedWorksCount == 0 -> item(key = "explore_rec_no_likes", span = StaggeredGridItemSpan.FullLine) {
-                    RavenEmptyState(
-                        title = "还没有可用的口味画像",
-                        message = "在浏览或阅读时点赞作品，渡鸦会在本地计算标签偏好并生成推荐。",
-                        icon = RavenIcons.Outlined.ThumbUp,
-                    )
-                }
                 uiState.isLoading && uiState.recommendations.isEmpty() -> items(columns * 2, key = { "loading_$it" }) {
                     RavenGalleryCardSkeleton()
                 }
                 uiState.recommendations.isEmpty() -> item(key = "explore_rec_empty", span = StaggeredGridItemSpan.FullLine) {
                     RavenEmptyState(
                         title = "暂无推荐",
-                        message = uiState.error ?: "点击「换一批」重新计算推荐。",
+                        message = uiState.error ?: "这批公开来源中没有可推荐的新作品，可以点击「换一批」重试。",
                     )
                 }
                 else -> items(uiState.recommendations, key = { it.item.compositeKey }) { card ->

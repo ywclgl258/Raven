@@ -1,12 +1,10 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
@@ -22,9 +20,7 @@ internal object HanimeParser {
     private val viewsLabelRegex = Regex("觀看次數：([^\\s]+)")
     private val dateLabelRegex = Regex("(\\d{4}-\\d{2}-\\d{2})")
     private val ratingPercentRegex = Regex("(\\d{1,3}(?:\\.\\d+)?)%")
-    private val genreParamRegex = Regex("[?&]genre=([^&#]+)")
     private val sourceLiteralRegex = Regex("""const\s+source\s*=\s*(['"])([^'"]+)\1""")
-    private val whitespaceRegex = Regex("\\s+")
 
     fun parseCards(doc: Document, baseUrl: String = HanimeSitePlugin.BASE_URL): List<MediaItem> =
         doc.select("div.video-item-container")
@@ -56,7 +52,7 @@ internal object HanimeParser {
         )
         val author = authorName.takeIf { it.isNotBlank() }?.let { name ->
             AuthorRef(
-                id = slugify(name),
+                id = hanimeSlug(name),
                 name = name,
                 role = "brand",
                 url = "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(name)}",
@@ -132,23 +128,15 @@ internal object HanimeParser {
             null
         }
 
-        val tags = parseDetailTags(doc, baseUrl)
-        val categories = parseDetailCategories(doc, baseUrl)
-        val authors = parseDetailAuthors(doc, baseUrl)
+        val sections = HanimeDetailSections(doc, baseUrl)
+        val tags = sections.tags()
+        val authors = sections.authors()
 
         val captionEl = doc.selectFirst("div[class^=video-caption-text]")
         val description = HtmlUrlCleaner.cleanText(
             captionEl?.ownText().orEmpty().ifBlank { captionEl?.text().orEmpty() },
         ).ifBlank { jsonLd?.description.orEmpty() }
 
-        val related = doc.getElementById("related-tabcontent")
-            ?.select("div.video-item-container")
-            .orEmpty()
-            .mapNotNull { parseCard(it, baseUrl) }
-            .filter { it.id != id }
-            .distinctBy { it.id }
-
-        val comments = parseComments(doc, baseUrl)
         val durationRaw = doc.selectFirst("meta[property=og:video:duration]")?.attr("content").orEmpty()
         val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationRaw) ?: jsonLd?.durationSeconds
         val downloadStreams = streams.filterNot { it.isHls }
@@ -176,9 +164,9 @@ internal object HanimeParser {
             downloadStreams = downloadStreams,
             tags = tags,
             authors = authors,
-            categories = categories,
-            comments = comments,
-            related = related,
+            categories = sections.categories(),
+            comments = sections.comments(),
+            related = sections.related(id),
         )
     }
 
@@ -255,88 +243,7 @@ internal object HanimeParser {
         else -> null
     }
 
-    private fun parseDetailTags(doc: Document, baseUrl: String): List<TagRef> =
-        doc.select("div.single-video-tag > a")
-            .map { HtmlUrlCleaner.cleanText(it.text()) }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .map { tag ->
-                TagRef(
-                    slug = slugify(tag),
-                    label = tag,
-                    url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
-                )
-            }
-
-    private fun parseDetailCategories(doc: Document, baseUrl: String): List<TagRef> =
-        doc.select("a[href*='genre=']").mapNotNull { anchor ->
-            val rawHref = anchor.attr("href")
-            val rawGenre = genreParamRegex.find(rawHref)?.groupValues?.get(1) ?: return@mapNotNull null
-            val decoded = HtmlUrlCleaner.cleanText(HtmlUrlCleaner.decodeUrlComponent(rawGenre))
-            if (decoded.isBlank() || decoded !in HanimeSitePlugin.genreKeys) return@mapNotNull null
-            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { decoded }
-            TagRef(
-                slug = decoded,
-                label = label,
-                namespace = "category",
-                url = "${baseUrl.trimEnd('/')}/search?genre=${HtmlUrlCleaner.encodeQueryParam(decoded)}",
-            )
-        }.distinctBy { it.slug }
-
-    private fun parseDetailAuthors(doc: Document, baseUrl: String): List<AuthorRef> {
-        val artistEl = doc.getElementById("video-artist-name")
-        val artistName = HtmlUrlCleaner.cleanText(artistEl?.text().orEmpty())
-        if (artistName.isBlank()) return emptyList()
-        val artistAvatar = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            doc.selectFirst("img#video-artist-avatar, .video-artist-avatar img")?.attr("src"),
-        )
-        val artistUrl = VideoSiteSupport.resolveAbsolute(baseUrl, artistEl?.attr("href"))
-            .ifBlank { "${baseUrl.trimEnd('/')}/search?brands[]=${HtmlUrlCleaner.encodeQueryParam(artistName)}" }
-        return listOf(
-            AuthorRef(
-                id = slugify(artistName),
-                name = artistName,
-                role = "brand",
-                url = artistUrl,
-                avatarUrl = artistAvatar,
-            ),
-        )
-    }
-
-    private fun parseComments(doc: Document, baseUrl: String): List<CommentItem> {
-        val commentEls = doc.select(
-            "#comment-tabcontent .comment-item, #comment-tabcontent .video-comment, .comment-index-text, .comment-list .comment",
-        )
-        return commentEls.mapIndexedNotNull { idx, el ->
-            val author = HtmlUrlCleaner.cleanText(
-                el.selectFirst(".comment-author, .author, .username, a[href*=channel]")?.text().orEmpty(),
-            )
-            val body = HtmlUrlCleaner.cleanText(
-                el.selectFirst(".comment-body, .comment-text, .content, p")?.text().orEmpty(),
-            )
-            if (body.isBlank()) return@mapIndexedNotNull null
-            val time = HtmlUrlCleaner.cleanText(
-                el.selectFirst(".comment-date, .date, time, .timestamp")?.text().orEmpty(),
-            )
-            val avatar = VideoSiteSupport.resolveAbsolute(
-                baseUrl,
-                el.selectFirst("img.avatar, .comment-avatar img, img")?.attr("src"),
-            )
-            val likes = VideoSiteSupport.parseCount(
-                el.selectFirst(".comment-likes, .like-count, .likes")?.text(),
-            )?.toInt()
-            CommentItem(
-                id = el.attr("data-comment-id").ifBlank { "hc-$idx" },
-                author = author.ifBlank { "用户" },
-                body = body,
-                timestampLabel = time,
-                avatarUrl = avatar,
-                likes = likes,
-            )
-        }.take(100)
-    }
-
-    private fun slugify(text: String): String =
-        text.lowercase(Locale.ROOT).replace(whitespaceRegex, "-")
 }
+
+private val whitespaceRegex = Regex("\\s+")
+internal fun hanimeSlug(text: String): String = text.lowercase(Locale.ROOT).replace(whitespaceRegex, "-")

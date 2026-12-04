@@ -17,6 +17,9 @@ sealed interface RavenRoute {
     data object Explore : RavenRoute
 
     @Serializable
+    sealed interface LookupResults : RavenRoute
+
+    @Serializable
     data class Search(
         val initialQuery: String? = null,
         val crossSite: Boolean = false,
@@ -28,7 +31,7 @@ sealed interface RavenRoute {
         val sourceSiteId: String? = null,
         val initialMediaKind: String? = null,
         val savedSearchId: String? = null,
-    ) : RavenRoute
+    ) : LookupResults
 
     @Serializable
     data class Library(val initialTab: String? = null, val siteId: String? = null) : RavenRoute
@@ -54,13 +57,13 @@ sealed interface RavenRoute {
         val page: Int? = null,
         val mediaKind: String? = null,
         val includeTags: List<String> = emptyList(),
-    ) : RavenRoute
+    ) : LookupResults
 
     @Serializable
     data class SiteDirectory(
         val siteId: String,
         val section: String,
-    ) : RavenRoute
+    ) : LookupResults
 
     @Serializable
     data class SiteFunctions(
@@ -98,6 +101,23 @@ sealed interface RavenRoute {
             const val UNSPECIFIED_START_PAGE = 0
         }
     }
+
+    /** Back-stack entry for a video whose dedicated Activity yielded to a metadata lookup. */
+    @Serializable
+    data class VideoDetail(
+        val siteId: String,
+        val mediaId: String,
+        val url: String,
+        val title: String = "",
+        val coverUrl: String = "",
+        val offlineOnly: Boolean = false,
+        val queueToken: String? = null,
+        val positionMs: Long? = null,
+    ) : RavenRoute
+
+    /** An internal navigation request, not a destination: push the detail, then its results. */
+    @Serializable
+    data class VideoLookup(val detail: VideoDetail, val results: LookupResults) : RavenRoute
 
     /** 音声（ASMR）作品播放页：宿主在主 Activity 导航内，离开页面后可继续后台播放。 */
     @Serializable

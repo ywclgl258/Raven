@@ -207,12 +207,13 @@ internal fun PendingNavigationEffects(
             latestConsumeNavigationRoute()
             return@LaunchedEffect
         }
-        if (target is RavenRoute.Reader) {
-            latestNavigateReaderRoute(target)
-        } else {
-            navController.navigate(target) {
-                launchSingleTop = true
+        when (target) {
+            is RavenRoute.Reader -> latestNavigateReaderRoute(target)
+            is RavenRoute.VideoLookup -> {
+                navController.navigate(target.detail)
+                navController.navigate(target.results)
             }
+            else -> navController.navigate(target) { launchSingleTop = true }
         }
         latestConsumeNavigationRoute()
     }

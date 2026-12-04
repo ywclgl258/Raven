@@ -15,15 +15,15 @@ import com.raven.app.feature.player.PlayerNavigator
 
 internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : PlayerNavigator {
     override fun openTagFeed(siteId: SiteId, tag: TagRef) {
-        navigateBackToMain(MainActivityIntentContract.resolveTagRoute(siteRegistry, siteId, tag))
+        openVideoLookup(MainActivityIntentContract.resolveTagRoute(siteRegistry, siteId, tag))
     }
 
     override fun openAuthorFeed(siteId: SiteId, author: AuthorRef) {
-        navigateBackToMain(MainActivityIntentContract.resolveAuthorFeedRoute(siteRegistry, siteId, author))
+        openVideoLookup(MainActivityIntentContract.resolveAuthorFeedRoute(siteRegistry, siteId, author))
     }
 
     override fun openCrossSiteWorkSearch(siteId: SiteId, query: String) {
-        navigateBackToMain(
+        openVideoLookup(
             RavenRoute.Search(
                 initialQuery = query,
                 crossSite = true,
@@ -131,6 +131,23 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
         finish()
     }
 }
+
+private fun PlayerActivity.openVideoLookup(results: RavenRoute.LookupResults) {
+    val args = activeLaunchArgs ?: initialLaunchArgs ?: return
+    val position = playbackController.state.value.takeIf {
+        it.isInitialized && it.siteId == args.siteId && it.mediaId == args.mediaId
+    }?.positionMs ?: args.startPositionMs
+    val detail = RavenRoute.VideoDetail(
+        args.siteId.value, args.mediaId, args.url, args.title, args.coverUrl,
+        args.offlineOnly, args.queueToken, position,
+    )
+    navigateBackToMain(RavenRoute.VideoLookup(detail, results))
+}
+
+internal fun RavenRoute.VideoDetail.toPausedPlayerArgs() = PlayerLaunchArgs(
+    siteId = SiteId.of(siteId), mediaId = mediaId, url = url, title = title, coverUrl = coverUrl,
+    autoplay = false, offlineOnly = offlineOnly, queueToken = queueToken, startPositionMs = positionMs,
+)
 
 private fun PlayerActivity.navigateBackToMain(route: RavenRoute) {
     suppressAutoPipOnce = true

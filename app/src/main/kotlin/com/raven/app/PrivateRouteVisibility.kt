@@ -9,6 +9,8 @@ internal fun PrivateLibraryVisibility.allows(route: RavenRoute): Boolean = when 
     is RavenRoute.GalleryDetail -> allowsRouteMedia(route.siteId, route.mediaId, route.parent?.seriesId)
     is RavenRoute.Reader -> allowsRouteMedia(route.siteId, route.mediaId, route.parent?.seriesId)
     is RavenRoute.AudioWork -> allowsRouteMedia(route.siteId, route.mediaId)
+    is RavenRoute.VideoDetail -> allowsRouteMedia(route.siteId, route.mediaId)
+    is RavenRoute.VideoLookup -> allows(route.detail) && allows(route.results)
     is RavenRoute.ShelfDetail -> allowsShelf(route.shelfId)
     is RavenRoute.SiteFeed -> allowsRouteSite(route.siteId)
     is RavenRoute.SiteDirectory -> allowsRouteSite(route.siteId)

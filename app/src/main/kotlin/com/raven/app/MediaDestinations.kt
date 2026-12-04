@@ -1,6 +1,9 @@
 package com.raven.app
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import com.raven.app.core.database.PrivateLibraryVisibility
@@ -9,6 +12,7 @@ import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.player.AudioWorkScreen
 import com.raven.app.feature.player.AudioWorkViewModel
+import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.reader.GalleryDetailScreen
 import com.raven.app.feature.reader.GalleryDetailViewModel
 import com.raven.app.feature.reader.ReaderNavigator
@@ -52,6 +56,8 @@ internal fun NavGraphBuilder.mediaDestinations(
         )
     }
 
+    videoDetailReturnDestination(navController, visibilityState, hostActions::launchPlayer)
+
     // ---- 音声（ASMR）播放路由 ----
     privateDestination<RavenRoute.AudioWork>(navController, visibilityState) { route ->
         val viewModel: AudioWorkViewModel = koinViewModel(
@@ -66,5 +72,23 @@ internal fun NavGraphBuilder.mediaDestinations(
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
             showDownloadOptions = route.showDownloadOptions,
         )
+    }
+}
+
+internal fun NavGraphBuilder.videoDetailReturnDestination(
+    navController: NavHostController,
+    visibilityState: State<PrivateLibraryVisibility?>,
+    launchPlayer: (PlayerLaunchArgs) -> Unit,
+) {
+    privateDestination<RavenRoute.VideoDetail>(navController, visibilityState) { route ->
+        // Predictive Back can compose this entry before the gesture commits.
+        val owner = LocalLifecycleOwner.current
+        LaunchedEffect(owner, route) {
+            owner.lifecycle.withResumed {
+                if (navController.currentBackStackEntry == owner && navController.popBackStack()) {
+                    launchPlayer(route.toPausedPlayerArgs())
+                }
+            }
+        }
     }
 }

@@ -31,6 +31,8 @@ internal data class RecommendationState(
     val lastLikesSignature: String? = null,
 )
 
+internal fun List<LikedMedia>.recommendationSignature(): String = joinToString("|") { "${it.compositeKey}:${it.likedAt}" }
+
 internal fun buildRecommendationUiState(
     likes: List<LikedMedia>,
     recState: RecommendationState,
@@ -40,11 +42,12 @@ internal fun buildRecommendationUiState(
     tagDictionary: TagDictionary,
     nowMs: Long,
 ): ExploreRecommendationsUiState {
-    val visibleItems = recState.items.filter { (item) ->
-        visibility?.allowsMedia(item.siteId, item.id) != false
+    val visibleLikes = likes.filter { visibility?.allowsMedia(it.siteId, it.mediaId) != false }
+    val visibleItems = if (recState.lastLikesSignature != visibleLikes.recommendationSignature()) emptyList() else {
+        recState.items.filter { (item) -> visibility?.allowsMedia(item.siteId, item.id) != false }
     }
     val rawWeights = LikeRecommendationEngine.computeTagWeights(
-        likes = likes, nowMs = nowMs, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
+        likes = visibleLikes, nowMs = nowMs, limit = if (adjustments.isEmpty()) 16 else Int.MAX_VALUE,
     )
     val weights = adjustedLibraryTagWeights(rawWeights, adjustments)
     val displayWeights = (weights.take(16) + weights.drop(16).filter {
@@ -63,7 +66,15 @@ internal fun buildRecommendationUiState(
             preference = adjustments[LikeRecommendationEngine.canonicalTagKey(tag)] ?: LibraryTagPreference.DEFAULT,
         )
     }
-    return ExploreRecommendationsUiState(recState.isLoading, likes.size, displayWeights, visibleItems, recState.error)
+    return ExploreRecommendationsUiState(recState.isLoading, visibleLikes.size, displayWeights, visibleItems, recState.error)
+}
+
+private const val CARD_LIMIT = 30
+
+private enum class FeedAffinity(val reason: String) {
+    SAME_SITE("与你点赞的作品来自同一站点"),
+    SAME_KIND("与你点赞的作品类型相同"),
+    GENERAL("来自站点的公开作品列表"),
 }
 
 internal fun rankRecommendationCards(
@@ -74,24 +85,33 @@ internal fun rankRecommendationCards(
     translateTags: Boolean,
     dictionary: TagDictionary,
     siteLabel: (SiteId) -> String,
-): List<SmartRecommendationCard> = LikeRecommendationEngine.rankSmartRecommendations(
-    likes = likes,
-    tagWeights = weights,
-    candidates = candidates,
-    cachedTagsByKey = cachedTagsByKey,
-    limit = 30,
-).map { rec ->
-    val matched = rec.matchedTags.map { raw ->
-        if (translateTags) dictionary.translate(raw, "") ?: raw else raw
+): List<SmartRecommendationCard> {
+    val matches = LikeRecommendationEngine.rankSmartRecommendations(
+        likes = likes, tagWeights = weights, candidates = candidates, cachedTagsByKey = cachedTagsByKey, limit = CARD_LIMIT,
+    ).map { rec ->
+        val tags = rec.matchedTags.map { raw -> if (translateTags) dictionary.translate(raw, "") ?: raw else raw }
+        SmartRecommendationCard(
+            item = rec.item, siteLabel = siteLabel(rec.item.siteId), matchedTags = tags, score = rec.score,
+            reason = if (tags.isEmpty()) rec.reason else "偏好匹配：${tags.joinToString(" · ")}",
+        )
     }
-    SmartRecommendationCard(
-        item = rec.item,
-        siteLabel = siteLabel(rec.item.siteId),
-        reason = if (matched.isEmpty()) rec.reason.ifBlank { "基于你的点赞偏好推荐" }
-        else "偏好匹配：${matched.joinToString(" · ")}",
-        matchedTags = matched,
-        score = rec.score,
-    )
+    if (matches.size == CARD_LIMIT) return matches
+
+    val excluded = likes.mapTo(mutableSetOf()) { it.compositeKey }
+    matches.mapTo(excluded) { it.item.compositeKey }
+    val likedSites = likes.mapTo(mutableSetOf()) { it.siteId }
+    val likedKinds = likes.mapTo(mutableSetOf()) { it.kind }
+    val supplement = candidates.asSequence().filterNot { it.compositeKey in excluded }.distinctBy { it.compositeKey }
+        .map { item ->
+            item to when {
+                item.siteId in likedSites -> FeedAffinity.SAME_SITE
+                item.kind in likedKinds -> FeedAffinity.SAME_KIND
+                else -> FeedAffinity.GENERAL
+            }
+        }.sortedBy { it.second }.take(CARD_LIMIT - matches.size).map { (item, affinity) ->
+            SmartRecommendationCard(item, siteLabel(item.siteId), affinity.reason, matchedTags = emptyList(), score = 0.0)
+        }
+    return matches + supplement
 }
 
 internal inline fun <T> readRecommendationInput(fallback: T, read: () -> T): T = try {
