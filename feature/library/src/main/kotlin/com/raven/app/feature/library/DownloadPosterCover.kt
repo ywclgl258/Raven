@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -119,6 +118,8 @@ internal fun DownloadPosterCover(
     selectionMode: Boolean,
     selected: Boolean,
     tone: RavenStatusTone,
+    onPrimaryClick: () -> Unit,
+    onMenuClick: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     Box(
@@ -150,6 +151,14 @@ internal fun DownloadPosterCover(
             )
             DownloadPosterBadge(item, selectionMode, selected)
             DownloadPosterProgress(item)
+            if (!selectionMode) {
+                DownloadPosterActions(
+                    item = item,
+                    onPrimaryClick = onPrimaryClick,
+                    onMenuClick = onMenuClick,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 3.dp),
+                )
+            }
         }
     }
 }

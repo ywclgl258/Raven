@@ -67,11 +67,9 @@ internal fun DownloadPosterCard(
     Column(
         modifier = modifier.downloadCardSurface(item, selectionMode, selected, onPrimaryClick, onLongClick),
     ) {
-        DownloadPosterCover(item, selectionMode, selected, tone)
+        DownloadPosterCover(item, selectionMode, selected, tone, onPrimaryClick, onMenuClick)
 
-        DownloadPosterDetails(
-            item, siteLabel, onPrimaryClick, onMenuClick, selectionMode, detailLine,
-        )
+        DownloadPosterDetails(item, siteLabel, detailLine)
     }
 }
 

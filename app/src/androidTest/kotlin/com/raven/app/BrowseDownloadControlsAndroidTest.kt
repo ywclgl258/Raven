@@ -2,11 +2,13 @@ package com.raven.app
 
 import android.Manifest
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -93,6 +95,8 @@ class BrowseDownloadControlsAndroidTest {
                 more.assertWidthIsAtLeast(48.dp)
                 if (layout == "downloads_list") {
                     assertTrue(firstCard.getUnclippedBoundsInRoot().height < 120.dp)
+                } else {
+                    assertCoverActions(firstTag, downloads[0].title, more)
                 }
                 val viewport = collection.getUnclippedBoundsInRoot()
                 val start = relativeCenter(firstCard.getUnclippedBoundsInRoot(), viewport)
@@ -111,11 +115,28 @@ class BrowseDownloadControlsAndroidTest {
                     compose.onAllNodesWithText("已选 ", substring = true).fetchSemanticsNodes().isEmpty()
                 }
             }
-            compose.onNode(hasAnyAncestor(hasTestTag(firstTag)) and hasContentDescription("更多选项")).performClick()
+            compose.onNode(hasAnyAncestor(hasTestTag(secondTag)) and hasContentDescription("更多选项"))
+                .performTouchInput { click(Offset(right - 4.dp.toPx(), centerY)) }
             awaitTag("download_item_sheet")
+            compose.onNode(hasAnyAncestor(hasTestTag("download_item_sheet")) and hasText(downloads[1].title))
+                .assertIsDisplayed()
+            assertEquals(DownloadStatus.PAUSED, runBlocking { repository.getById(downloads[1].id)?.status })
         } finally {
             runBlocking { downloads.forEach { repository.delete(it.id) } }
         }
+    }
+
+    private fun assertCoverActions(cardTag: String, title: String, more: SemanticsNodeInteraction) {
+        val insideCard = hasAnyAncestor(hasTestTag(cardTag))
+        val primary = compose.onNode(insideCard and hasContentDescription("继续下载"))
+            .assertHasClickAction().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        more.assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        val primaryBounds = primary.getUnclippedBoundsInRoot()
+        val moreBounds = more.getUnclippedBoundsInRoot()
+        val titleBounds = compose.onNode(insideCard and hasText(title), useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue("The primary and overflow touch targets overlap", primaryBounds.right <= moreBounds.left)
+        assertTrue("The action targets must sit above the title", maxOf(primaryBounds.bottom, moreBounds.bottom) <= titleBounds.top)
     }
 
     private fun awaitTag(tag: String) = compose.onNodeWithTag(tag).also { node ->
