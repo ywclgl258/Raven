@@ -4,6 +4,8 @@ import android.Manifest
 import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -85,6 +87,8 @@ class BrowseDownloadControlsAndroidTest {
         val repository = GlobalContext.get().get<DownloadStateRepository>()
         val marker = UUID.randomUUID().toString()
         val downloads = (1..24).map { fixtureDownload(marker, it) }
+        val cardTags = downloads.map { "download_card_${it.id}" }.toSet()
+        val fixtureCard = SemanticsMatcher("a seeded download card") { it.config.getOrNull(SemanticsProperties.TestTag) in cardTags }
         try {
             runBlocking { repository.upsertAll(downloads) }
             awaitTag("nav_library").performClick()
@@ -96,6 +100,8 @@ class BrowseDownloadControlsAndroidTest {
                     awaitTag("library_collection_layout_toggle").performClick()
                 }
                 val collection = awaitTag(layout)
+                val cards = compose.onAllNodes(fixtureCard and hasAnyAncestor(hasTestTag(layout)))
+                compose.waitUntil(15_000) { cards.fetchSemanticsNodes().isNotEmpty() }
                 collection.performScrollToIndex(15)
                 fun scrollPosition() = collection.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
                 assertTrue(scrollPosition() > 0f)
