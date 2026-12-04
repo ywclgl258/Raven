@@ -92,6 +92,37 @@ class NudeBirdSitePluginTest {
     }
 
     @Test
+    fun galleryDescribesReadablePhotosWhenTitleAdvertisesMore() = runTest {
+        val imageUrls = (1..36).map { "$BASE$UPLOADS_PATH/photo-$it.jpg" }
+        val links = imageUrls.toMutableList().apply { add(34, imageUrls.first()) }
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml(
+                POST_URL,
+                """
+                <article class="article">
+                  <h1>Meadow &amp; Sky (125 photos)</h1>
+                  <div class="entry-content"><div class="thecontent">
+                    <p>${links.joinToString("<br>") { """<a href="$it"><img data-lazy-src="$COVER"></a>""" }}</p>
+                  </div></div>
+                </article>
+                """.trimIndent(),
+            )
+        }
+        val gallery = NudeBirdSitePlugin(http).gallerySource
+        val detail = gallery.loadGalleryDetail(POST_URL)
+
+        assertEquals("Meadow & Sky (125 photos)", detail.item.title)
+        assertEquals(36, detail.item.pageCount)
+        assertEquals(36, detail.pageCount)
+        assertEquals(imageUrls, detail.pages.map { it.imageUrl })
+        val lastPage = gallery.loadGalleryPage(detail, 36)
+        assertEquals("$POST_URL#36-1-35", lastPage.pageUrl)
+        assertEquals(imageUrls.last(), NudeBirdSitePlugin(http).gallerySource.resolvePageImage(lastPage.pageUrl).imageUrl)
+        assertTrue(runCatching { gallery.loadGalleryPage(detail, 37) }.exceptionOrNull() is SiteException.ParseError)
+        assertEquals("可浏览 36 张", detail.description)
+    }
+
+    @Test
     fun sameSiteWorkLinksRequireAValidSlugAndSharedErrorsPropagate() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml(LATEST, "Checking your browser", code = 403, headers = mapOf("Cf-Mitigated" to listOf("challenge")))
