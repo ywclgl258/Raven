@@ -44,6 +44,10 @@ class SettingsPinWindowsAndroidTest {
         vault.setPin(pin)
         try {
             if (settings.appLockExplicitlyDisabled) runBlocking { preferences.setAppLockEnabled(true) }
+            // The fixture writes directly to the vault, without the normal PIN setup event.
+            // Let the real lock coordinator observe it before testing unrelated window settings.
+            val configured = runBlocking { preferences.currentSettings() }
+            onMain { lock.onSettingsLoaded(configured) }
             val intent = MainActivityIntentContract.createNavigateIntent(context, RavenRoute.Settings(section = "privacy"))
             ActivityScenario.launch<MainActivity>(intent).use { scenario ->
                 compose.waitUntil(10_000) { lock.state.value.lockInitialized }
@@ -65,6 +69,8 @@ class SettingsPinWindowsAndroidTest {
                 if (settings.appLockExplicitlyDisabled) preferences.setAppLockEnabled(false)
                 preferences.setPrivacyScreenSecure(settings.privacyScreenSecure)
             }
+            val restored = runBlocking { preferences.currentSettings() }
+            onMain { lock.onSettingsLoaded(restored) }
         }
     }
 
