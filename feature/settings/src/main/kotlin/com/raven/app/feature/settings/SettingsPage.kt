@@ -43,9 +43,9 @@ internal fun SettingsPage(
     }
     var accountsExpanded by rememberSaveable(route.section) { mutableStateOf(showAccounts) }
     LaunchedEffect(route) {
-        // Item 0 in compact single-pane mode is RavenLargeTitleHeader.
-        if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal + 1)
-        if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal + 1)
+        // Items 0 & 1 in compact single-pane mode are RavenLargeTitleHeader and the search bar.
+        if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal + 2)
+        if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal + 2)
         if (requestedDiagnostics != null) {
             actions.onOpenDiagnostics(requestedDiagnostics)
             activeSheet = SettingsSheetKind.DIAGNOSTICS

@@ -67,6 +67,7 @@ internal fun VerifyDisableAppLockSheet(
 ) {
     val form = rememberPinEditorState()
 
+    SecureWindowEffect()
     RavenBottomSheet(
         onDismissRequest = {
             form.signal?.cancel()
@@ -78,6 +79,7 @@ internal fun VerifyDisableAppLockSheet(
         subtitle = "为防止旁人误关或绕过锁定，关闭应用锁前需校验当前主 PIN 或生物识别",
         modifier = Modifier.testTag("settings_disable_app_lock_sheet"),
     ) {
+        SecureDialogWindowEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,17 +1,32 @@
 package com.raven.app.feature.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlin.math.roundToInt
 
 @Composable
@@ -68,9 +83,6 @@ internal fun SettingsReadingGroup(
     var sliderMemoryMb by remember(uiState.settings.readerMemoryBudgetMb) {
         mutableIntStateOf(uiState.settings.readerMemoryBudgetMb)
     }
-    var sliderConcurrency by remember(uiState.settings.imageLoadConcurrency) {
-        mutableIntStateOf(uiState.settings.imageLoadConcurrency)
-    }
 
     RavenGroupedSection(
         title = title,
@@ -103,17 +115,62 @@ internal fun SettingsReadingGroup(
             modifier = Modifier.testTag("settings_reader_memory_slider"),
         )
         RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedSliderRow(
-            title = "图集并发加载与下载线程",
-            subtitle = "建议 2–3 线程，自动按站点限流策略与浏览器节拍错峰请求",
-            icon = RavenIcons.Outlined.CloudDownload,
-            value = sliderConcurrency.toFloat(),
-            valueRange = 2f..3f,
-            steps = 0,
-            valueLabel = "$sliderConcurrency 线程",
-            onValueChange = { sliderConcurrency = it.roundToInt().coerceIn(2, 3) },
-            onValueChangeFinished = { onChangeImageLoadConcurrency(sliderConcurrency) },
-            modifier = Modifier.testTag("settings_image_concurrency_slider"),
+        ImageLoadConcurrencyRow(
+            selectedThreads = uiState.settings.imageLoadConcurrency.coerceIn(2, 3),
+            onSelectThreads = onChangeImageLoadConcurrency,
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImageLoadConcurrencyRow(
+    selectedThreads: Int,
+    onSelectThreads: (Int) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("settings_image_concurrency_chips"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.CloudDownload,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "图集并发加载与下载线程",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colors.inkPrimary,
+                )
+                Text(
+                    text = "建议 2–3 线程，自动按站点限流策略与浏览器节拍错峰请求",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(2, 3).forEach { threads ->
+                RavenFilterChip(
+                    label = "$threads 线程",
+                    selected = selectedThreads == threads,
+                    onClick = { onSelectThreads(threads) },
+                    modifier = Modifier.testTag("settings_image_concurrency_$threads"),
+                )
+            }
+        }
     }
 }

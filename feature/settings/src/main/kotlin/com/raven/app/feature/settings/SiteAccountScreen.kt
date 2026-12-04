@@ -2,18 +2,23 @@ package com.raven.app.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -33,6 +38,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.model.SiteDescriptor
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AccountToolbar(
@@ -178,30 +184,37 @@ private fun SiteAccountSignInContent(
     // Apply FLAG_SECURE whenever sensitive credentials or cookie import inputs are on screen.
     SecureWindowEffect(enabled = uiState.supportsCredentialForm || dialog == AccountDialog.COOKIES)
 
+    val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val authModeLabel = authModeLabels.getValue(uiState.authMode::class)
-    LazyColumn(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        accountStatus(colors, uiState, site, authModeLabel)
-        accountFeedback(uiState)
-        accountSignInOptions(
-            colors,
-            uiState,
-            navigator,
-            onUsernameChange,
-            onPasswordChange,
-            onLogin,
-            site,
-            passwordVisible,
-            onTogglePassword,
-            onImport,
-        )
-        site.nativeTagSettingsUrl?.let { url ->
-            item(key = "site_native_tag_settings") { SiteTagSettingsRow(url) }
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            accountStatus(colors, uiState, site, authModeLabel)
+            accountFeedback(uiState)
+            accountSignInOptions(
+                colors,
+                uiState,
+                navigator,
+                onUsernameChange,
+                onPasswordChange,
+                onLogin,
+                site,
+                passwordVisible,
+                onTogglePassword,
+                onImport,
+            )
+            site.nativeTagSettingsUrl?.let { url ->
+                item(key = "site_native_tag_settings") {
+                    SiteTagSettingsRow(url) { msg -> scope.launch { snackbarHost.showSnackbar(msg) } }
+                }
+            }
+            accountSessionControls(uiState, site, onAskLogout)
         }
-        accountSessionControls(uiState, site, onAskLogout)
+        SettingsSnackbarHost(snackbarHost, Modifier.align(Alignment.BottomCenter))
     }
 
     if (dialog == AccountDialog.COOKIES && uiState.supportsCookieImport) {

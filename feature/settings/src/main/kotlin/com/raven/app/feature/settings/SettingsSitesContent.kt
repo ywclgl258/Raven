@@ -81,12 +81,12 @@ internal fun SettingsAccountRows(
 
 internal fun LazyListScope.sitesGroup(
     content: SettingsListContent,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
     snackbarHost: SnackbarHostState,
 ) {
     val activeSite = content.uiState.activeSite
     val activeSiteId = activeSite?.id ?: content.uiState.settings.activeSiteId
-    settingsGroup(SettingsGroup.SITES, groupFilter) {
+    settingsGroup(SettingsGroup.SITES, visibleGroups) {
         RavenGroupedSection(
             title = SettingsGroup.SITES.label,
             footer = "所有站点 Cookie 与 Bearer 令牌统一经 AndroidKeyStore AES-256-GCM 加密隔离，绝不发往媒体 CDN 或更新服务器。",

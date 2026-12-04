@@ -167,14 +167,20 @@ internal fun DuplicateGroupCard(
             enter = if (motionReduced) {
                 EnterTransition.None
             } else {
-                expandVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
+                expandVertically(
+                    tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+                ) + fadeIn(
+                    tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+                )
             },
             exit = if (motionReduced) {
                 ExitTransition.None
             } else {
-                shrinkVertically(tween(170, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                    fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
+                shrinkVertically(
+                    tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+                ) + fadeOut(
+                    tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+                )
             },
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {

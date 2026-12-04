@@ -32,6 +32,7 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsSecondaryButton
 import androidx.compose.runtime.MutableState
@@ -92,7 +93,7 @@ internal fun LanMediaSelectionHeader(
     ) {
         Text(
             text = "共 ${uiState.mediaOffers.size} 项可选 · 已选 ${validSelection.size} 项",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

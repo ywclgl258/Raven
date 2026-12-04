@@ -1,70 +1,59 @@
 package com.raven.app.feature.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.designsystem.component.RavenListDetailItem
+import com.raven.app.core.designsystem.component.RavenListDetailLayout
+import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Icon
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filterNotNull
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
-import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenListDetailItem
-import com.raven.app.core.designsystem.component.RavenListDetailLayout
-import com.raven.app.core.designsystem.component.RavenScrollToTopButton
-import com.raven.app.core.designsystem.component.RavenTopBar
-import com.raven.app.core.designsystem.icon.RavenIcons
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.Density
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
 @Composable
 private fun SettingsDetailList(
     content: SettingsListContent,
     compactCollapseFraction: Float,
     expanded: Boolean,
-    selectedGroup: SettingsGroup,
-    detailListState: LazyListState,
-    compactListState: LazyListState,
+    visibleGroups: Set<SettingsGroup>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    listState: LazyListState,
     topBarClearance: Dp,
     snackbarHost: SnackbarHostState,
 ) {
-    val listState = if (expanded) detailListState else compactListState
-    val groupFilter = selectedGroup.takeIf { expanded }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -77,7 +66,15 @@ private fun SettingsDetailList(
                 .fillMaxSize()
                 .testTag("settings_list"),
         ) {
-            settingsListItems(content, groupFilter, compactCollapseFraction, expanded, snackbarHost)
+            settingsListItems(
+                content = content,
+                visibleGroups = visibleGroups,
+                compactCollapseFraction = compactCollapseFraction,
+                expanded = expanded,
+                searchQuery = searchQuery,
+                onSearchQueryChange = onSearchQueryChange,
+                snackbarHost = snackbarHost,
+            )
         }
         RavenScrollToTopButton(
             listState = listState,
@@ -85,19 +82,20 @@ private fun SettingsDetailList(
                 .align(Alignment.BottomEnd)
                 .padding(end = 18.dp, bottom = 22.dp),
         )
-        SnackbarHost(
+        SettingsSnackbarHost(
             hostState = snackbarHost,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 12.dp),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
 
 @Composable
 internal fun SettingsCategoryList(
-    selectedGroup: SettingsGroup,
+    groups: List<SettingsGroup>,
+    selectedGroup: SettingsGroup?,
     onSelectGroup: (SettingsGroup) -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     detailListState: LazyListState,
     topBarClearance: Dp,
 ) {
@@ -111,7 +109,15 @@ internal fun SettingsCategoryList(
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(SettingsGroup.entries, key = { it.key }) { group ->
+        item(key = "settings_wide_search_bar") {
+            RavenSearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+                placeholder = "搜索设置…",
+                modifier = Modifier.testTag("settings_search_field"),
+            )
+        }
+        items(groups, key = { it.key }) { group ->
             RavenListDetailItem(
                 label = group.label,
                 selected = selectedGroup == group,
@@ -127,54 +133,6 @@ internal fun SettingsCategoryList(
 }
 
 @Composable
-internal fun BoxScope.SettingsTopBar(
-    navigator: SettingsNavigator,
-    colors: RavenExtendedColors,
-    compactCollapseFraction: Float,
-    isWide: Boolean,
-    onMeasureTopBar: (Dp) -> Unit,
-    density: Density,
-) {
-    val topBarBackButton: @Composable () -> Unit = {
-        RavenIconButton(
-            onClick = navigator::navigateBack,
-            modifier = Modifier.testTag("settings_back_button"),
-            contentDescription = "返回",
-        ) {
-            Icon(
-                imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                contentDescription = null,
-                tint = colors.inkPrimary,
-            )
-        }
-    }
-    val topBarMeasureModifier = Modifier
-        .align(Alignment.TopCenter)
-        .onSizeChanged { size ->
-            if (size.height > 0) {
-                onMeasureTopBar(with(density) { size.height.toDp() })
-            }
-        }
-    if (isWide) {
-        RavenTopBar(
-            title = "设置",
-            subtitle = "渡鸦 Raven 偏好与安全中心",
-            frosted = true,
-            navigationIcon = topBarBackButton,
-            modifier = topBarMeasureModifier,
-        )
-    } else {
-        RavenCollapsingLargeTitleTopBar(
-            title = "设置",
-            subtitle = "渡鸦 Raven 偏好与安全中心",
-            collapseFraction = compactCollapseFraction,
-            navigationIcon = topBarBackButton,
-            modifier = topBarMeasureModifier,
-        )
-    }
-}
-
-@Composable
 internal fun SettingsPageLayout(
     content: SettingsListContent,
     modifier: Modifier,
@@ -186,14 +144,14 @@ internal fun SettingsPageLayout(
     val density = LocalDensity.current
     val isWide = resolveListDetailExpanded(rememberRavenWindowWidthDp())
     val detailListState = rememberLazyListState()
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val matchedGroups = remember(searchQuery) { filterSettingsGroups(searchQuery) }
+    val orderedMatchedGroups = remember(matchedGroups) { SettingsGroup.entries.filter { it in matchedGroups } }
+    val effectiveSelectedGroup = selectedGroup.takeIf { it in matchedGroups } ?: orderedMatchedGroups.firstOrNull()
     val compactCollapseFraction by rememberRavenLargeTitleCollapseFraction(listState = compactListState)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var measuredTopBarHeightDp by remember { mutableStateOf(0.dp) }
-    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
-        measuredTopBarHeightDp
-    } else {
-        statusBarTop + 60.dp
-    }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) measuredTopBarHeightDp else statusBarTop + 60.dp
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -216,12 +174,23 @@ internal fun SettingsPageLayout(
         RavenListDetailLayout(
             modifier = Modifier.fillMaxSize(),
             listPane = {
-                SettingsCategoryList(selectedGroup, onSelectGroup, detailListState, topBarClearance)
+                SettingsCategoryList(
+                    orderedMatchedGroups, effectiveSelectedGroup, onSelectGroup,
+                    searchQuery, { searchQuery = it }, detailListState, topBarClearance,
+                )
             },
         ) { expanded ->
+            val visibleGroups = if (expanded) effectiveSelectedGroup?.let(::setOf) ?: emptySet() else matchedGroups
             SettingsDetailList(
-                content, compactCollapseFraction, expanded, selectedGroup,
-                detailListState, compactListState, topBarClearance, snackbarHost,
+                content = content,
+                compactCollapseFraction = compactCollapseFraction,
+                expanded = expanded,
+                visibleGroups = visibleGroups,
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                listState = if (expanded) detailListState else compactListState,
+                topBarClearance = topBarClearance,
+                snackbarHost = snackbarHost,
             )
         }
 

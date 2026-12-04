@@ -53,6 +53,7 @@ internal fun PrivacyPinSetupSheet(
         MainPinClearConfirmation(onClearPin, form)
         return
     }
+    SecureWindowEffect()
     RavenBottomSheet(
         onDismissRequest = handleDismiss,
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
@@ -60,6 +61,7 @@ internal fun PrivacyPinSetupSheet(
         subtitle = "4 至 8 位数字，经加盐 PBKDF2 与 AndroidKeyStore 加密保存",
         modifier = Modifier.testTag("settings_pin_setup_sheet"),
     ) {
+        SecureDialogWindowEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

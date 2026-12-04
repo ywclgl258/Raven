@@ -1,9 +1,7 @@
 package com.raven.app.feature.settings
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -12,9 +10,12 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 
 @Composable
-internal fun SiteTagSettingsRow(url: String) {
+internal fun SiteTagSettingsRow(
+    url: String,
+    onOpenFailed: (String) -> Unit,
+) {
     val uriHandler = LocalUriHandler.current
-    val context = LocalContext.current
+    val failedMessage = stringResource(R.string.site_tag_settings_open_failed)
     RavenGroupedSection {
         RavenGroupedRow(
             title = stringResource(R.string.site_tag_settings_title),
@@ -26,7 +27,7 @@ internal fun SiteTagSettingsRow(url: String) {
                     uriHandler.openUri(url)
                 } catch (error: IllegalArgumentException) {
                     RavenLog.w("SiteTagSettings", "Unable to open original tag settings", error)
-                    Toast.makeText(context, R.string.site_tag_settings_open_failed, Toast.LENGTH_SHORT).show()
+                    onOpenFailed(failedMessage)
                 }
             },
         )

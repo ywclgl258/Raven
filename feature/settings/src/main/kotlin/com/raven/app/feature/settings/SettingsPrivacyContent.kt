@@ -43,14 +43,20 @@ internal fun SettingsLockTimeout(
         enter = if (pinTimeoutMotionReduced) {
             EnterTransition.None
         } else {
-            expandVertically(tween(200, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeIn(tween(160, easing = RavenMotion.HarmonyDecelerationEasing))
+            expandVertically(
+                tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeIn(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
         exit = if (pinTimeoutMotionReduced) {
             ExitTransition.None
         } else {
-            shrinkVertically(tween(170, easing = RavenMotion.HarmonyDecelerationEasing)) +
-                fadeOut(tween(120, easing = RavenMotion.HarmonyDecelerationEasing))
+            shrinkVertically(
+                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            ) + fadeOut(
+                tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
+            )
         },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -132,9 +138,9 @@ internal fun LazyListScope.privacyGroup(
     uiState: SettingsUiState,
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
-    groupFilter: SettingsGroup?,
+    visibleGroups: Set<SettingsGroup>,
 ) {
-    settingsGroup(SettingsGroup.PRIVACY, groupFilter) {
+    settingsGroup(SettingsGroup.PRIVACY, visibleGroups) {
         RavenGroupedSection(
             title = SettingsGroup.PRIVACY.label,
             footer = "无痕模式会停止写入新的搜索、观影与阅读历史；PIN 锁与访客 PIN 均使用加盐 PBKDF2 + AndroidKeyStore 加密校验，绝不纳入导出备份。",
