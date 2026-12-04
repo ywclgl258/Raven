@@ -16,6 +16,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:media"))
 
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.kotlinx.coroutines.android)

@@ -51,6 +51,12 @@ import kotlinx.serialization.builtins.serializer
 class SettingsDataStore(
     private val dataStore: DataStore<Preferences>,
 ) {
+    val discovery = DiscoverySettings(dataStore)
+
+    suspend fun selectDiscoveryScope(scope: DiscoveryScope) = discovery.selectScope(scope) { prefs ->
+        incrementSiteOpenIfAllowed(prefs, scope.siteId)
+    }
+
     private data class IncognitoPolicy(val global: Boolean, val siteIds: Set<String>) {
         fun appliesTo(siteId: String?): Boolean = global || (siteId != null && siteId in siteIds)
     }
@@ -186,7 +192,7 @@ class SettingsDataStore(
             ?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         val key = Keys.siteExploreFilter(siteId)
         dataStore.edit { prefs ->
-            if (prefs.incognitoPolicy().appliesTo(siteId.value)) return@edit
+            if (prefs.incognitoPolicy().appliesTo(siteId.value) || siteId.value in prefs[Keys.HIDDEN_SITE_IDS].orEmpty()) return@edit
             if (filter == null || filter.isEmpty) {
                 prefs.remove(key)
             } else {
@@ -881,29 +887,6 @@ class SettingsDataStore(
 
         private fun encodeStringSet(values: Set<String>): String =
             json.encodeToString(stringListSerializer, values.toList().sorted())
-
-        private fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId) {
-            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
-            val current = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]).toMutableMap()
-            val prev = current[siteId] ?: 0
-            current[siteId] = (prev + 1).coerceAtLeast(1)
-            prefs[Keys.SITE_OPEN_COUNTS] = encodeSiteOpenCounts(current)
-        }
-
-        private fun incrementSectionOpenIfAllowed(
-            prefs: MutablePreferences,
-            siteId: SiteId,
-            sectionId: String,
-        ) {
-            if (prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()) return
-            val outer = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
-                .mapValues { (_, inner) -> inner.toMutableMap() }
-                .toMutableMap()
-            val inner = outer.getOrPut(siteId) { LinkedHashMap() }
-            val prev = inner[sectionId] ?: 0
-            inner[sectionId] = (prev + 1).coerceAtLeast(1)
-            prefs[Keys.SECTION_OPEN_COUNTS] = encodeSectionOpenCounts(outer)
-        }
 
         fun createDataStore(context: Context): DataStore<Preferences> =
             PreferenceDataStoreFactory.create(

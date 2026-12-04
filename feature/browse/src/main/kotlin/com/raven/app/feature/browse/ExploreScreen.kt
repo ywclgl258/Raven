@@ -11,16 +11,12 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import org.koin.androidx.compose.koinViewModel
 
-/**
- * Explore destination featuring a single-row compact filter bar (Category / Sort / Language /
- * Directory / Refresh), persisted per-site filters with one-tap clear, and adaptive video or
- * comic/photo staggered grids.
- */
 @Composable
 fun ExploreScreen(
     navigator: BrowseNavigator,
@@ -47,6 +43,10 @@ fun ExploreScreen(
         onAdjustRecommendationTag = recommendationsViewModel::adjustRecommendationTag,
         onRecommendationPaneVisibility = recommendationsViewModel::setTabVisible,
         onOpenRecommendation = { navigator.openMedia(it) },
+        discovery = ExploreDiscoveryActions(
+            viewModel::selectKind, viewModel::openResults, viewModel::closeResults,
+            viewModel::saveInterest, viewModel::setInterestEnabled, viewModel::clearInterest,
+        ),
         onSelectSite = viewModel::selectSite,
         onTogglePinSite = viewModel::togglePinnedSite,
         onReorderPinnedSites = viewModel::reorderPinnedSites,
@@ -119,6 +119,7 @@ fun ExploreScreenContent(
     onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
+    discovery: ExploreDiscoveryActions = ExploreDiscoveryActions(),
 ) {
     val filters = ExploreFilterActions(
         onSelectSection, onSelectSort, onSelectLanguage, onClearFilters,
@@ -140,9 +141,18 @@ fun ExploreScreenContent(
     )
     ExploreDestination(
         filters, sites, feed, media, forYou, uiState, navigator, recommendations, modifier,
-        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode,
+        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, discovery,
     )
 }
+
+class ExploreDiscoveryActions(
+    val onSelectKind: (MediaKind) -> Unit = {},
+    val onOpenResults: () -> Unit = {},
+    val onCloseResults: () -> Unit = {},
+    val onSaveInterest: (SiteSectionSpec?, TagRef?) -> Unit = { _, _ -> },
+    val onSetInterestEnabled: (Boolean) -> Unit = {},
+    val onClearInterest: () -> Unit = {},
+)
 
 internal class ExploreFilterActions(
     val onSelectSection: (SiteSectionSpec?) -> Unit,

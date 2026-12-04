@@ -13,6 +13,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.state.enumStateSaver
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -53,7 +55,7 @@ internal fun ExploreSiteSwitcher(
 ) {
     if (overlays.showSiteSwitcher && activeSite != null) {
         SiteSwitcherSheet(
-            sites = uiState.allSites,
+            sites = uiState.allSites.filter { uiState.effectiveMediaKind in uiState.browsableKinds[it.id].orEmpty() },
             activeSiteId = activeSite.id,
             pinnedSiteIds = uiState.pinnedSiteIds,
             siteOpenCounts = uiState.siteOpenCounts,
@@ -155,8 +157,8 @@ internal fun ExploreFilterSheetHost(
                     supportedFilters = uiState.supportedFilters,
                     supportsExcludeTags = false,
                     supportsLanguageFilter = uiState.supportsLanguageFilter,
-                    initialFilters = uiState.filter.advancedFilters,
-                    initialLanguage = uiState.filter.language,
+                    initialFilters = if (uiState.isBrowsing) uiState.filter.advancedFilters else AdvancedSearchFilters(),
+                    initialLanguage = if (uiState.isBrowsing) uiState.filter.language else ComicLanguage.ALL,
                     onApply = filters.onApplyAdvancedFilters,
                     onReset = filters.onResetAdvancedFilters,
                     onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
@@ -165,8 +167,8 @@ internal fun ExploreFilterSheetHost(
         }
         ExploreSheetKind.DATE -> {
             SearchDateRangeSheet(
-                initialFrom = uiState.filter.advancedFilters.publishedFrom,
-                initialTo = uiState.filter.advancedFilters.publishedTo,
+                initialFrom = uiState.filter.advancedFilters.publishedFrom.takeIf { uiState.isBrowsing },
+                initialTo = uiState.filter.advancedFilters.publishedTo.takeIf { uiState.isBrowsing },
                 onApply = filters.onApplyDateRange,
                 onDismiss = { overlays.activeSheet = ExploreSheetKind.NONE },
             )

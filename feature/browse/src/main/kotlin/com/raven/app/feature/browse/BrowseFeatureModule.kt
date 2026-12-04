@@ -14,6 +14,7 @@ import org.koin.dsl.module
  */
 val browseFeatureModule: Module = module {
     single { ExploreTastePreferences(androidContext()) }
+    single { DiscoveryHomeFeed() }
 
     viewModel {
         ExploreRecommendationsViewModel(
@@ -43,6 +44,7 @@ val browseFeatureModule: Module = module {
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
             sessionStore = get(),
+            discoveryHome = get(),
         )
     }
 
@@ -60,6 +62,7 @@ val browseFeatureModule: Module = module {
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
             privateLibrary = getOrNull(),
             sessionStore = get(),
+            discoveryHome = get(),
         )
     }
 

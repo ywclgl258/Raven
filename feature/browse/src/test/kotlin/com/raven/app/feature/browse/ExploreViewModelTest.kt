@@ -34,6 +34,7 @@ class ExploreViewModelTest {
     fun `persists per-site explore filters across site switches and clears cleanly`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
             val r34Sections = listOf(
                 SiteSectionSpec(id = "latest", title = "最新更新", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec(id = "popular", title = "热门视频", category = "hot", defaultSort = FeedSort.VIEWS),
@@ -104,6 +105,7 @@ class ExploreViewModelTest {
                 val initial = expectMostRecentItem()
                 assertEquals(SiteId.R34V, initial.activeSite?.id)
                 assertEquals(1, initial.directorySections.size)
+                assertTrue(r34Plugin.feedRequests.isEmpty())
 
                 // Select section + sort on R34V -> persisted
                 vm.selectSection(r34Sections[1])
@@ -124,6 +126,8 @@ class ExploreViewModelTest {
                 vm.selectSort(FeedSort.VIEWS, siteId = SiteId.R34V)
                 advanceUntilIdle()
                 val afterSwitch = harness.preferencesRepository.currentSettings()
+                assertEquals(SiteId.R34V, afterSwitch.activeSiteId)
+                assertTrue(ehPlugin.feedRequests.isEmpty())
                 assertEquals(FeedSort.VIEWS, afterSwitch.exploreFilterFor(SiteId.R34V).sort)
                 assertTrue(afterSwitch.exploreFilterFor(SiteId.EHENTAI).isEmpty)
                 vm.selectLanguage(ComicLanguage.CHINESE)
@@ -210,6 +214,8 @@ class ExploreViewModelTest {
             )
 
             vm.uiState.test {
+                advanceUntilIdle()
+                vm.openResults()
                 advanceUntilIdle()
                 val p1 = expectMostRecentItem()
                 assertEquals(listOf("g1", "g2"), p1.items.map { it.id })
@@ -395,11 +401,14 @@ class ExploreViewModelTest {
                 assertTrue(initial.supportsAdvancedFilters)
                 assertFalse(AdvancedFilterField.EXCLUDE_TAGS in initial.supportedFilters)
                 assertFalse(initial.hasActiveFilter)
-                assertTrue(plugin.feedRequests.single().advancedFilters.isEmpty)
+                assertTrue(plugin.feedRequests.isEmpty())
                 assertEquals("latest", initial.requestedSectionSpec?.id)
                 assertEquals("最新更新", initial.requestedSectionSpec?.title)
                 assertNull(initial.selectedSectionSpec)
-                assertEquals(setOf("old_1", "new_1"), initial.items.map { it.id }.toSet())
+                vm.openResults()
+                advanceUntilIdle()
+                assertTrue(plugin.feedRequests.single().advancedFilters.isEmpty)
+                assertEquals(setOf("old_1", "new_1"), expectMostRecentItem().items.map { it.id }.toSet())
 
                 val filters = AdvancedSearchFilters(
                     includeTags = listOf("full_color"),

@@ -3,9 +3,9 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.database.model.ExploreFilterState
-import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -18,7 +18,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class ExploreLoadKey(val siteId: SiteId, val filter: ExploreFilterState, val authEpoch: Long)
+internal data class ExploreLoadKey(
+    val siteId: SiteId,
+    val kind: MediaKind?,
+    val filter: ExploreFilterState,
+    val authEpoch: Long,
+    val isBrowsing: Boolean,
+)
 
 internal data class ExploreLoadState(
     val loadedKey: ExploreLoadKey? = null,
@@ -42,7 +48,6 @@ internal class ExploreFeedLoader(
     private val registry: SiteRegistry,
     private val sites: BrowseSiteSelection,
     private val requests: ExploreFeedRequests,
-    private val preferences: PreferencesRepository,
     private val sessionStore: SiteSessionStore?,
 ) {
     val state = MutableStateFlow(ExploreLoadState())
@@ -51,6 +56,11 @@ internal class ExploreFeedLoader(
     private var requestGeneration = 0L
 
     fun loadIfNeeded(key: ExploreLoadKey) {
+        if (!key.isBrowsing) {
+            stop()
+            state.value = ExploreLoadState()
+            return
+        }
         val current = state.value
         if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
     }
@@ -63,14 +73,10 @@ internal class ExploreFeedLoader(
     }
 
     fun refresh() {
-        scope.launch {
-            val settings = preferences.currentSettings()
-            val siteId = sites.resolve(settings.activeSiteId)
-            val plugin = registry.get(siteId)
-            val filter = requests.normalize(plugin, settings.exploreFilterFor(siteId), settings.languageFor(siteId))
-            val key = ExploreLoadKey(siteId, filter, sessionStore.browseEpoch(plugin))
-            load(key, isRefresh = state.value.loadedKey == key && state.value.rawItems.isNotEmpty())
-        }
+        val current = state.value
+        val key = current.loadedKey ?: return
+        if (sites.visible().none { it.id == key.siteId } || key.authEpoch != sessionStore.browseEpoch(registry.get(key.siteId))) return
+        load(key, isRefresh = current.rawItems.isNotEmpty())
     }
 
     fun load(key: ExploreLoadKey, isRefresh: Boolean) {
@@ -103,7 +109,7 @@ internal class ExploreFeedLoader(
                 val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor)
+                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
                         withContext(dispatchers.io) { feedSource.loadFeed(request) }
                     },
                     isVisible = { items ->
@@ -157,7 +163,7 @@ internal class ExploreFeedLoader(
             try {
                 paging.append(
                     fetch = { page, cursor ->
-                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor)
+                        val request = requests.build(plugin, key.siteId, key.filter, page, cursor, key.kind)
                         withContext(dispatchers.io) { feedSource.loadFeed(request) }
                     },
                     countVisible = { items -> countVisible(items, key.filter.advancedFilters) },

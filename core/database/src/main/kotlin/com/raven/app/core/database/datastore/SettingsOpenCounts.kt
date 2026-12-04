@@ -1,6 +1,9 @@
 package com.raven.app.core.database.datastore
 
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.database.converter.RavenTypeConverters
+import com.raven.app.core.database.datastore.SettingsDataStore.Keys
 import com.raven.app.core.model.SiteId
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -11,6 +14,28 @@ private val sectionOpenCountsSerializer = MapSerializer(
     String.serializer(),
     MapSerializer(String.serializer(), Int.serializer()),
 )
+
+internal fun incrementSiteOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId) {
+    if (isIncognito(prefs, siteId)) return
+    val current = decodeSiteOpenCounts(prefs[Keys.SITE_OPEN_COUNTS]).toMutableMap()
+    val prev = current[siteId] ?: 0
+    current[siteId] = (prev + 1).coerceAtLeast(1)
+    prefs[Keys.SITE_OPEN_COUNTS] = encodeSiteOpenCounts(current)
+}
+
+internal fun incrementSectionOpenIfAllowed(prefs: MutablePreferences, siteId: SiteId, sectionId: String) {
+    if (isIncognito(prefs, siteId)) return
+    val outer = decodeSectionOpenCounts(prefs[Keys.SECTION_OPEN_COUNTS])
+        .mapValues { (_, inner) -> inner.toMutableMap() }
+        .toMutableMap()
+    val inner = outer.getOrPut(siteId) { LinkedHashMap() }
+    val prev = inner[sectionId] ?: 0
+    inner[sectionId] = (prev + 1).coerceAtLeast(1)
+    prefs[Keys.SECTION_OPEN_COUNTS] = encodeSectionOpenCounts(outer)
+}
+
+private fun isIncognito(prefs: Preferences, siteId: SiteId): Boolean =
+    prefs[Keys.INCOGNITO_MODE] == true || siteId.value in prefs[Keys.INCOGNITO_SITE_IDS].orEmpty()
 
 internal fun encodeSiteOpenCounts(counts: Map<SiteId, Int>): String =
     if (counts.isEmpty()) "{}"

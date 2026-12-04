@@ -28,14 +28,12 @@ internal class BrowseFeedPaging(
     var title: String? = null
         private set
 
-    private suspend fun advance(
-        allowEmptyBaseline: Boolean,
-        fetch: suspend (Int, String?) -> FeedPage,
-    ): FeedPage {
+    private suspend fun advance(fetch: suspend (Int, String?) -> FeedPage) {
         val requestedPage = nextPage ?: (page + 1)
         val result = fetch(requestedPage, cursor)
         val merged = mergeUniqueMediaItems(items, result.items)
-        val progressed = (allowEmptyBaseline && items.isEmpty()) || merged.size > items.size ||
+        val emptyPageHasNext = result.items.isEmpty() && result.nextPage?.let { it > requestedPage } == true
+        val progressed = merged.size > items.size || emptyPageHasNext ||
             (result.nextCursor != null && result.nextCursor != cursor)
         items = merged
         page = requestedPage
@@ -43,7 +41,6 @@ internal class BrowseFeedPaging(
         cursor = result.nextCursor
         hasMore = result.hasMore && progressed
         if (title == null) title = result.title
-        return result
     }
 
     suspend fun loadFirstVisible(
@@ -51,8 +48,8 @@ internal class BrowseFeedPaging(
         isVisible: (List<MediaItem>) -> Boolean = { it.isNotEmpty() },
     ) {
         repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
-            advance(allowEmptyBaseline = true, fetch = fetch)
-            if (items.isEmpty() || !hasMore || isVisible(items)) return
+            advance(fetch)
+            if (!hasMore || (items.isNotEmpty() && isVisible(items))) return
         }
     }
 
@@ -62,8 +59,8 @@ internal class BrowseFeedPaging(
     ) {
         val initialCount = countVisible(items)
         repeat(MAX_AUTO_SKIP_FILTERED_PAGES + 1) {
-            val result = advance(allowEmptyBaseline = false, fetch = fetch)
-            if (result.items.isEmpty() || !hasMore || countVisible(items) > initialCount) return
+            advance(fetch)
+            if (!hasMore || countVisible(items) > initialCount) return
         }
     }
 }

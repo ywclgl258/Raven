@@ -124,7 +124,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
             ),
             imageSpec = ImageExtractionSpec.DomImages(
                 containerSelectors = listOf("#image_div"),
-                imageSelector = """p > a.imageclick-imgbox[href~=(?i)^https://cdn\.foamgirl\.net/wp-content/uploads/[^?#\s]+\.jpe?g$]""",
+                imageSelector = """p > a.imageclick-imgbox[href~=(?i)^https://cdn\.foamgirl\.net/wp-content/uploads/[^?#\s]+\.(?:jpe?g|webp)$]""",
                 // The image links carry the full-size URL. Keep the reader scoped to their hrefs.
                 excludedContainerSelectors = ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS + "img",
                 allowedUrlSubstrings = setOf(UPLOADS_URL),

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -97,6 +98,7 @@ class HomeViewModel(
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
     privateLibrary: PrivateLibraryAccess? = null,
     private val sessionStore: SiteSessionStore? = null,
+    discoveryHome: DiscoveryHomeFeed? = null,
 ) : ViewModel() {
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
@@ -130,6 +132,10 @@ class HomeViewModel(
             preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKeys,
             historyRepository, shelfRepository, browsePositionRepository, tagDictionaryRepository,
         ).observeFeedRequests(siteKeyFlow, loader::loadIfNeeded, loader::stop)
+        .onEach { state ->
+            val publicVisibility = privateLibrary?.snapshot(includeUnlocked = false)
+            if (privateLibrary == null || publicVisibility != null) discoveryHome?.publish(state, publicVisibility)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
 
     init {

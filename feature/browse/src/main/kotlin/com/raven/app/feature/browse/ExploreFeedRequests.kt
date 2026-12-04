@@ -5,35 +5,33 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SitePlugin
 
 internal class ExploreFeedRequests {
-    fun supportedSorts(plugin: SitePlugin?, siteId: SiteId, filter: ExploreFilterState): List<FeedSort> {
-        val request = build(plugin, siteId, filter, page = 1, cursor = null)
+    fun supportedSorts(plugin: SitePlugin?, siteId: SiteId, filter: ExploreFilterState, kind: MediaKind?): List<FeedSort> {
+        val request = build(plugin, siteId, filter, page = 1, cursor = null, kind = kind)
         return plugin?.feedSource?.supportedSorts(request)?.takeIf { it.isNotEmpty() }
             ?: plugin?.descriptor?.feedSorts?.takeIf { it.isNotEmpty() }
             ?: listOf(FeedSort.NEWEST)
     }
 
-    fun normalize(plugin: SitePlugin?, stored: ExploreFilterState, siteLanguage: ComicLanguage): ExploreFilterState {
+    fun normalize(plugin: SitePlugin?, stored: ExploreFilterState, kind: MediaKind?): ExploreFilterState {
         val filter = stored.withoutTagExclusions()
         val descriptor = plugin?.descriptor ?: return filter
-        val effectiveLanguage = when {
-            !descriptor.hasCapability(SiteCapability.LANGUAGE_FILTER) -> ComicLanguage.ALL
-            filter.language != ComicLanguage.ALL -> filter.language
-            else -> siteLanguage
-        }
-        val validSectionIds = descriptor.sections.filterNot { it.isDirectory }.mapTo(HashSet()) { it.id }
-        val validCategories = descriptor.sections.mapNotNull { it.category.takeIf(String::isNotBlank) }.toSet()
+        val effectiveLanguage = filter.language.takeIf { descriptor.hasCapability(SiteCapability.LANGUAGE_FILTER) } ?: ComicLanguage.ALL
+        val sections = descriptor.sections.filter { !it.isDirectory && it.supportsDiscoveryKind(descriptor.primaryKind, kind) }
+        val validSectionIds = sections.mapTo(HashSet()) { it.id }
+        val validCategories = sections.mapNotNull { it.category.takeIf(String::isNotBlank) }.toSet()
         val provisional = filter.copy(
-            section = filter.section?.takeIf { validSectionIds.isEmpty() || it in validSectionIds },
-            category = filter.category?.takeIf { validCategories.isEmpty() || it in validCategories },
+            section = filter.section?.takeIf { it in validSectionIds },
+            category = filter.category?.takeIf { it in validCategories },
             language = effectiveLanguage,
         )
-        val supportedSorts = supportedSorts(plugin, descriptor.id, provisional)
+        val supportedSorts = supportedSorts(plugin, descriptor.id, provisional, kind)
         val safeSort = provisional.sort.takeIf { it == FeedSort.DEFAULT || it in supportedSorts } ?: FeedSort.DEFAULT
         return provisional.copy(sort = safeSort)
     }
@@ -44,9 +42,12 @@ internal class ExploreFeedRequests {
         filter: ExploreFilterState,
         page: Int,
         cursor: String?,
+        kind: MediaKind? = null,
     ): FeedRequest {
         val descriptor = plugin?.descriptor
-        val sections = descriptor?.sections?.filterNot { it.isDirectory }.orEmpty()
+        val sections = descriptor?.let { site ->
+            site.sections.filter { !it.isDirectory && it.supportsDiscoveryKind(site.primaryKind, kind) }
+        }.orEmpty()
         val matchedSpec = section(plugin, filter)
         val effectiveSort = filter.sort.takeUnless { it == FeedSort.DEFAULT }
             ?: matchedSpec?.defaultSort ?: descriptor?.feedSorts?.firstOrNull() ?: FeedSort.NEWEST
@@ -57,13 +58,13 @@ internal class ExploreFeedRequests {
         }
         return FeedRequest(
             siteId = siteId,
-            section = filter.section ?: sections.firstOrNull()?.id ?: "latest",
+            section = matchedSpec?.id ?: sections.firstOrNull()?.id ?: "latest",
             category = filter.category,
             sort = effectiveSort,
             language = effectiveLanguage,
             page = page,
             cursor = cursor,
-            mediaKind = matchedSpec?.mediaKind,
+            mediaKind = matchedSpec?.mediaKind ?: kind,
             advancedFilters = filter.advancedFilters.withoutTagExclusions(),
         )
     }
@@ -74,6 +75,9 @@ internal class ExploreFeedRequests {
             ?: sections.firstOrNull { !it.isDirectory && filter.category != null && it.category == filter.category }
     }
 }
+
+internal fun SiteSectionSpec.supportsDiscoveryKind(primary: MediaKind, selected: MediaKind?): Boolean =
+    selected == null || (isDirectory && mediaKind == null) || (mediaKind ?: primary) == selected
 
 internal fun ExploreFilterState.withoutTagExclusions(): ExploreFilterState =
     if (advancedFilters.excludeTags.isEmpty()) this else copy(advancedFilters = advancedFilters.withoutTagExclusions())
