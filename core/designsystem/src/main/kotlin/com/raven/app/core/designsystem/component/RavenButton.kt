@@ -17,21 +17,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -193,10 +187,8 @@ fun RavenSecondaryButton(
             disabledContainerColor = colors.surface1,
             disabledContentColor = colors.inkTertiary,
         ),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .widthIn(max = RavenLayout.ButtonMaxWidth)
-            .heightIn(min = size.minHeight)
+        modifier = Modifier
+            .ravenButtonTouchGuard(modifier, size.minHeight)
             .semantics {
                 if (loading) {
                     contentDescription = "$text，加载中"
@@ -360,10 +352,8 @@ fun RavenTextButton(
             contentColor = contentColor,
             disabledContentColor = colors.inkTertiary,
         ),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .widthIn(max = RavenLayout.ButtonMaxWidth)
-            .heightIn(min = size.minHeight)
+        modifier = Modifier
+            .ravenButtonTouchGuard(modifier, size.minHeight)
             .semantics {
                 if (loading) {
                     contentDescription = "$text，加载中"
@@ -424,10 +414,8 @@ fun RavenDangerButton(
         )
     }
 
-    val commonModifier = modifier
-        .minimumInteractiveComponentSize()
-        .widthIn(max = RavenLayout.ButtonMaxWidth)
-        .heightIn(min = size.minHeight)
+    val commonModifier = Modifier
+        .ravenButtonTouchGuard(modifier, size.minHeight)
         .semantics {
             if (loading) {
                 contentDescription = "$text，加载中"
@@ -554,12 +542,12 @@ fun RavenIconButton(
     containerColor: Color = Color.Transparent,
     contentColor: Color = LocalRavenColors.current.inkPrimary,
     contentDescription: String? = null,
+    visualSize: Dp? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
-    val reduceTransparency = LocalReduceTransparency.current
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -574,38 +562,34 @@ fun RavenIconButton(
             }
             else -> containerColor
         },
-        animationSpec = if (motionReduced) {
-            snap()
-        } else {
-            tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            )
-        },
+        animationSpec = if (motionReduced) snap() else tween(
+            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyDecelerationEasing,
+        ),
         label = "ravenIconButtonContainer",
     )
-    val borderModifier = if (enabled && isFocused) {
-        Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), shape)
-    } else if (enabled && isHovered) {
-        Modifier.border(0.75.dp, colors.hairline, shape)
+    val borderModifier = when {
+        enabled && isFocused -> Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), shape)
+        enabled && isHovered -> Modifier.border(0.75.dp, colors.hairline, shape)
+        else -> Modifier
+    }
+    val lightModifier = Modifier.ravenInteractiveLight(
+        interactionSource = interactionSource,
+        shape = shape,
+        enabled = enabled,
+        glowColor = colors.interactiveGlow,
+    )
+    val fullSurfaceModifier = if (visualSize == null) {
+        Modifier.clip(shape).background(resolvedContainer, shape).then(borderModifier).then(lightModifier)
     } else {
         Modifier
     }
 
     Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        modifier = Modifier
+            .ravenIconButtonTouchGuard(modifier)
             .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
-            .clip(shape)
-            .background(resolvedContainer, shape)
-            .then(borderModifier)
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = shape,
-                enabled = enabled,
-                glowColor = colors.interactiveGlow,
-            )
+            .then(fullSurfaceModifier)
             .semantics {
                 if (!contentDescription.isNullOrBlank()) {
                     this.contentDescription = contentDescription
@@ -623,11 +607,14 @@ fun RavenIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides if (enabled) contentColor else colors.inkTertiary,
-        ) {
-            content()
-        }
+        RavenIconButtonVisualSurface(
+            visualSize = visualSize,
+            shape = shape,
+            containerColor = resolvedContainer,
+            contentColor = if (enabled) contentColor else colors.inkTertiary,
+            modifier = borderModifier.then(lightModifier),
+            content = content,
+        )
     }
 }
 
@@ -645,6 +632,7 @@ fun RavenIconButton(
     containerColor: Color = Color.Transparent,
     tint: Color = LocalRavenColors.current.inkPrimary,
     iconSize: Dp = 22.dp,
+    visualSize: Dp? = null,
 ) {
     RavenIconButton(
         onClick = onClick,
@@ -654,6 +642,7 @@ fun RavenIconButton(
         containerColor = containerColor,
         contentColor = tint,
         contentDescription = contentDescription,
+        visualSize = visualSize,
     ) {
         Icon(
             imageVector = icon,

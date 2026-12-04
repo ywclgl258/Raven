@@ -8,11 +8,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -29,7 +26,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -76,10 +72,8 @@ fun RavenPrimaryButton(
             disabledContainerColor = containerColor,
             disabledContentColor = contentColor,
         ),
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .widthIn(max = RavenLayout.ButtonMaxWidth)
-            .heightIn(min = size.minHeight)
+        modifier = Modifier
+            .ravenButtonTouchGuard(modifier, size.minHeight)
             .semantics { if (loading) contentDescription = "$text，加载中" }
             .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
     ) {

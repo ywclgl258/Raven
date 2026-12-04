@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
 import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
+import kotlin.math.roundToInt
 
 /** Default master-list pane width on expanded tablet / unfolded foldable layouts (`840..1199dp`). */
 const val RAVEN_LIST_PANE_COMPACT_DP: Int = 304
@@ -68,10 +70,20 @@ fun ravenAdaptiveBoundsTransform(motionReduced: Boolean): BoundsTransform = if (
     BoundsTransform { _, _ -> RavenMotion.gentleSpatialSpringSpec() }
 }
 
+internal fun resolveListDetailAvailableWidthDp(
+    hasBoundedWidth: Boolean,
+    maxWidthDp: Float,
+    fallbackWindowWidthDp: Int,
+): Int = if (hasBoundedWidth && maxWidthDp.isFinite() && maxWidthDp > 0f) {
+    maxWidthDp.roundToInt()
+} else {
+    fallbackWindowWidthDp.coerceAtLeast(0)
+}
+
 /**
- * Adaptive two-pane list-detail layout supporting smooth Android 16/17 freeform & foldable resize
- * transitions via [LookaheadScope] + [Modifier.animateBounds], while respecting [LocalMotionReduced]
- * and LTPO high frame-rate voting during breakpoint transitions.
+ * Adaptive two-pane list-detail layout measuring its own available content width via
+ * [BoxWithConstraints] so a surrounding NavigationRail or PermanentDrawer never causes dual panes
+ * to squeeze the detail viewport.
  */
 @Composable
 fun RavenListDetailLayout(
@@ -79,17 +91,45 @@ fun RavenListDetailLayout(
     modifier: Modifier = Modifier,
     detailPane: @Composable (expanded: Boolean) -> Unit,
 ) {
-    val windowWidthDp = rememberRavenWindowWidthDp()
-    val expanded = resolveListDetailExpanded(windowWidthDp)
-    val paneWidthDp = resolveListDetailPaneWidthDp(windowWidthDp)
-    val colors = LocalRavenColors.current
+    val fallbackWindowWidthDp = rememberRavenWindowWidthDp()
     val motionReduced = LocalMotionReduced.current
     val boundsTransform = remember(motionReduced) { ravenAdaptiveBoundsTransform(motionReduced) }
-    val layoutBoost = rememberRavenMotionBoost(trigger = expanded to paneWidthDp)
 
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val availableWidthDp = resolveListDetailAvailableWidthDp(
+            hasBoundedWidth = constraints.hasBoundedWidth,
+            maxWidthDp = maxWidth.value,
+            fallbackWindowWidthDp = fallbackWindowWidthDp,
+        )
+        val expanded = resolveListDetailExpanded(availableWidthDp)
+        val paneWidthDp = resolveListDetailPaneWidthDp(availableWidthDp)
+        val layoutBoost = rememberRavenMotionBoost(trigger = expanded to paneWidthDp)
+        RavenListDetailPaneRow(
+            expanded = expanded,
+            paneWidthDp = paneWidthDp,
+            motionReduced = motionReduced,
+            layoutBoost = layoutBoost,
+            boundsTransform = boundsTransform,
+            listPane = listPane,
+            detailPane = detailPane,
+        )
+    }
+}
+
+@Composable
+private fun RavenListDetailPaneRow(
+    expanded: Boolean,
+    paneWidthDp: Int,
+    motionReduced: Boolean,
+    layoutBoost: Boolean,
+    boundsTransform: BoundsTransform,
+    listPane: @Composable () -> Unit,
+    detailPane: @Composable (expanded: Boolean) -> Unit,
+) {
+    val colors = LocalRavenColors.current
     LookaheadScope {
         Row(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .ravenMotionFrameRate(active = layoutBoost),
         ) {
@@ -98,26 +138,14 @@ fun RavenListDetailLayout(
                 enter = if (motionReduced) {
                     fadeIn(snap())
                 } else {
-                    expandHorizontally(
-                        animationSpec = RavenMotion.gentleSpatialSpringSpec(),
-                    ) + fadeIn(
-                        animationSpec = tween(
-                            durationMillis = RavenMotion.CONTENT_REVEAL_MS,
-                            easing = RavenMotion.HarmonyDecelerationEasing,
-                        ),
-                    )
+                    expandHorizontally(animationSpec = RavenMotion.gentleSpatialSpringSpec()) +
+                        fadeIn(tween(RavenMotion.CONTENT_REVEAL_MS, easing = RavenMotion.HarmonyDecelerationEasing))
                 },
                 exit = if (motionReduced) {
                     fadeOut(snap())
                 } else {
-                    shrinkHorizontally(
-                        animationSpec = RavenMotion.gentleSpatialSpringSpec(),
-                    ) + fadeOut(
-                        animationSpec = tween(
-                            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                            easing = RavenMotion.HarmonyStandardEasing,
-                        ),
-                    )
+                    shrinkHorizontally(animationSpec = RavenMotion.gentleSpatialSpringSpec()) +
+                        fadeOut(tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyStandardEasing))
                 },
             ) {
                 Row(modifier = Modifier.fillMaxHeight()) {
@@ -126,10 +154,7 @@ fun RavenListDetailLayout(
                         modifier = Modifier
                             .width(resolvedWidth)
                             .fillMaxHeight()
-                            .animateBounds(
-                                lookaheadScope = this@LookaheadScope,
-                                boundsTransform = boundsTransform,
-                            )
+                            .animateBounds(lookaheadScope = this@LookaheadScope, boundsTransform = boundsTransform)
                             .background(colors.surface1),
                     ) {
                         listPane()
@@ -141,10 +166,7 @@ fun RavenListDetailLayout(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
-                    .animateBounds(
-                        lookaheadScope = this@LookaheadScope,
-                        boundsTransform = boundsTransform,
-                    ),
+                    .animateBounds(lookaheadScope = this@LookaheadScope, boundsTransform = boundsTransform),
             ) {
                 detailPane(expanded)
             }

@@ -4,17 +4,14 @@ import android.os.Build
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /** Whether frosted blur layers should degrade to a clean opaque dark scrim (`#121216 @ 92%`). */
 val LocalReduceTransparency = staticCompositionLocalOf { false }
@@ -23,16 +20,10 @@ val LocalReduceTransparency = staticCompositionLocalOf { false }
 val LocalMotionReduced = staticCompositionLocalOf { false }
 
 /**
- * Computed artwork parallax offset, subtle zoom scale, and foreground copy alpha for a single
- * page inside a Hero carousel pager.
+ * Single source of truth for Raven's HarmonyOS motion curves, gravity springs, optical material
+ * tiers, and shared transition presets. Heavy math and transition builders live in
+ * `RavenMotionGeometry.kt` and `RavenMotionTransitions.kt`.
  */
-@Immutable
-data class RavenHeroPageTransform(
-    val parallaxFraction: Float,
-    val artworkScale: Float,
-    val contentAlpha: Float,
-)
-
 object RavenMotion {
     /** Crisp tactile press scale (`0.968f`) with natural gravity spring recovery. */
     const val SPRING_PRESSED_SCALE: Float = 0.968f
@@ -49,85 +40,14 @@ object RavenMotion {
     /** HarmonyOS Design standard optical easing curve `(0.2, 0.0, 0.0, 1.0)` for micro-emphasis fades and highlights. */
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 
-
-    /** Toolbars and transient controls over video and reading surfaces. */
-    fun mediaChromeEnter(motionReduced: Boolean): EnterTransition =
-        if (motionReduced) EnterTransition.None else fadeIn(tween(160, easing = HarmonyDecelerationEasing))
-
-    fun mediaChromeExit(motionReduced: Boolean): ExitTransition =
-        if (motionReduced) ExitTransition.None else fadeOut(tween(120, easing = HarmonyDecelerationEasing))
-
-    /** Finger-tracking / instant press-down gravity spring (`damping = 0.92`, `stiffness = 620`). */
-    fun <T> responsiveSpringSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.92f,
-        stiffness = 620f,
-    )
-
-    /** Control release & state-switch gravity spring (`damping = 0.82`, `stiffness = 380`). */
-    fun <T> interactiveSpringSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.82f,
-        stiffness = 380f,
-    )
-
-    /** Gentle spatial layout & container gravity spring (`damping = 0.88`, `stiffness = 280`). */
-    fun <T> gentleSpatialSpringSpec(): SpringSpec<T> = spring(
-        dampingRatio = 0.88f,
-        stiffness = 280f,
-    )
-
-    /** Maps each [RavenMaterialTier] to deterministic translucency and optical rim light parameters. */
-    fun materialSpec(tier: RavenMaterialTier): RavenMaterialSpec = when (tier) {
-        RavenMaterialTier.ULTRA_THIN -> RavenMaterialSpec(
-            topAlpha = 0.48f,
-            bottomAlpha = 0.60f,
-            rimTopAlpha = 0.22f,
-            rimBottomAlpha = 0.06f,
-            blurRadius = 14.dp,
-        )
-        RavenMaterialTier.THIN -> RavenMaterialSpec(
-            topAlpha = 0.60f,
-            bottomAlpha = 0.72f,
-            rimTopAlpha = 0.20f,
-            rimBottomAlpha = 0.05f,
-            blurRadius = 16.dp,
-        )
-        RavenMaterialTier.REGULAR -> RavenMaterialSpec(
-            topAlpha = 0.72f,
-            bottomAlpha = 0.84f,
-            rimTopAlpha = 0.18f,
-            rimBottomAlpha = 0.04f,
-            blurRadius = 18.dp,
-        )
-        RavenMaterialTier.THICK -> RavenMaterialSpec(
-            topAlpha = 0.80f,
-            bottomAlpha = 0.90f,
-            rimTopAlpha = 0.15f,
-            rimBottomAlpha = 0.04f,
-            blurRadius = 22.dp,
-        )
-        RavenMaterialTier.ULTRA_THICK -> RavenMaterialSpec(
-            topAlpha = 0.86f,
-            bottomAlpha = 0.94f,
-            rimTopAlpha = 0.12f,
-            rimBottomAlpha = 0.03f,
-            blurRadius = 26.dp,
-        )
-    }
-
-    /** Navigation choreography timing & parallax constants. */
+    /** Navigation choreography & rhythm timing constants. */
     const val TAB_TRANSITION_DURATION_MS: Int = 220
     const val PUSH_TRANSITION_DURATION_MS: Int = 320
-    const val POP_TRANSITION_DURATION_MS: Int = 280
     const val CHIP_TRANSITION_DURATION_MS: Int = 180
     const val MICRO_TRANSITION_DURATION_MS: Int = 120
     const val HUD_DISMISS_DURATION_MS: Int = 480
     const val IMAGE_CROSSFADE_MILLIS: Int = 220
 
-    /**
-     * Rhythm budget. Every state change gets the shortest animation that still reads as a change:
-     * taps answer instantly, labels swap within one glance, content reveals stay under ~0.3s so a
-     * list never feels like it is "loading itself" in front of the user.
-     */
     const val LABEL_EXIT_MS: Int = 110
     const val LABEL_SWAP_MS: Int = 180
     const val CONTENT_REVEAL_MS: Int = 260
@@ -135,39 +55,84 @@ object RavenMotion {
     const val STAGGER_MAX_ITEMS: Int = 8
     const val LABEL_SWAP_SLIDE_DP: Int = 6
 
-    /**
-     * Delay for the [index]th item in an initial reveal. Items past the budget use no delay.
-     */
-    fun listStaggerDelayMs(
-        index: Int,
-        stepMs: Int = STAGGER_STEP_MS,
-        maxItems: Int = STAGGER_MAX_ITEMS,
-    ): Int {
-        if (index <= 0 || stepMs <= 0 || maxItems <= 0) return 0
-        // Only the first screenful is choreographed; later rows (scrolled in) must appear instantly.
-        if (index >= maxItems) return 0
-        return stepMs * index
-    }
-
     const val TAB_ENTER_INITIAL_SCALE: Float = 0.985f
     const val TAB_SLIDE_OFFSET_FRACTION: Float = 0.055f
     const val PUSH_EXIT_PARALLAX_FRACTION: Float = 0.18f
     const val PUSH_EXIT_ALPHA: Float = 0.72f
-    const val PUSH_PARENT_EXIT_SCALE: Float = 0.965f
     const val POP_ENTER_PARALLAX_DIVISOR: Int = 5
-    const val MODAL_ENTER_DURATION_MS: Int = 300
-    const val MODAL_EXIT_DURATION_MS: Int = 240
-    const val MODAL_INITIAL_SCALE: Float = 0.965f
 
     /** Hero pager parallax tuning constants. */
     const val HERO_PARALLAX_FACTOR: Float = 0.22f
     const val HERO_MAX_EXTRA_SCALE: Float = 0.045f
 
+    /** Toolbars and transient controls over video and reading surfaces. */
+    fun mediaChromeEnter(motionReduced: Boolean): EnterTransition = ravenMediaChromeEnter(motionReduced)
+    fun mediaChromeExit(motionReduced: Boolean): ExitTransition = ravenMediaChromeExit(motionReduced)
+
+    /** Standard fade preset for HUDs, floating scrims, and inline overlays. */
+    fun overlayFadeEnter(
+        motionReduced: Boolean,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): EnterTransition = ravenOverlayFadeEnter(motionReduced, durationMillis)
+
+    fun overlayFadeExit(
+        motionReduced: Boolean,
+        durationMillis: Int = MICRO_TRANSITION_DURATION_MS,
+    ): ExitTransition = ravenOverlayFadeExit(motionReduced, durationMillis)
+
+    /** Standard vertical expand + fade preset for banners, filter panels, and collapsible sections. */
+    fun sectionExpandEnter(
+        motionReduced: Boolean,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): EnterTransition = ravenSectionExpandEnter(motionReduced, durationMillis)
+
+    fun sectionExpandExit(
+        motionReduced: Boolean,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): ExitTransition = ravenSectionExpandExit(motionReduced, durationMillis)
+
+    /** Standard color transition spec for chips, pills, and state-driven containers. */
+    fun chipColorTween(
+        motionReduced: Boolean = false,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): FiniteAnimationSpec<Color> = ravenChipColorTween(motionReduced, durationMillis)
+
+    /** Standard `HarmonyDecelerationEasing` route transition tween for `NavHost` and page fades. */
+    fun navTransitionSpec(durationMillis: Int = CHIP_TRANSITION_DURATION_MS): TweenSpec<Float> =
+        ravenNavTransitionSpec(durationMillis)
+
+    fun routeFadeEnter(
+        motionReduced: Boolean,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): EnterTransition = ravenRouteFadeEnter(motionReduced, durationMillis)
+
+    fun routeFadeExit(
+        motionReduced: Boolean,
+        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+    ): ExitTransition = ravenRouteFadeExit(motionReduced, durationMillis)
+
+    /** Finger-tracking / instant press-down gravity spring (`damping = 0.92`, `stiffness = 620`). */
+    fun <T> responsiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.92f, stiffness = 620f)
+
+    /** Control release & state-switch gravity spring (`damping = 0.82`, `stiffness = 380`). */
+    fun <T> interactiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.82f, stiffness = 380f)
+
+    /** Gentle spatial layout & container gravity spring (`damping = 0.88`, `stiffness = 280`). */
+    fun <T> gentleSpatialSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.88f, stiffness = 280f)
+
+    /** Maps each [RavenMaterialTier] to deterministic translucency and optical rim light parameters. */
+    fun materialSpec(tier: RavenMaterialTier): RavenMaterialSpec = resolveRavenMaterialSpec(tier)
+
+    /** Delay for the [index]th item in an initial reveal. Items past the budget use no delay. */
+    fun listStaggerDelayMs(
+        index: Int,
+        stepMs: Int = STAGGER_STEP_MS,
+        maxItems: Int = STAGGER_MAX_ITEMS,
+    ): Int = computeListStaggerDelayMs(index, stepMs, maxItems)
+
     /** Clamps any requested ambient hero glow alpha strictly into `0f..0.18f`. */
-    fun clampAmbientGlowAlpha(alpha: Float): Float {
-        if (!alpha.isFinite()) return 0f
-        return alpha.coerceIn(0f, AMBIENT_GLOW_MAX_ALPHA)
-    }
+    fun clampAmbientGlowAlpha(alpha: Float): Float =
+        if (!alpha.isFinite()) 0f else alpha.coerceIn(0f, AMBIENT_GLOW_MAX_ALPHA)
 
     /** Returns true when native API 31+ RenderEffect blur can be applied cleanly. */
     fun supportsNativeBlur(
@@ -175,69 +140,21 @@ object RavenMotion {
         reduceTransparency: Boolean = false,
     ): Boolean = !reduceTransparency && sdkInt >= Build.VERSION_CODES.S
 
-    /**
-     * Returns true when multi-stop optical translucent gradients and top specular refraction rims
-     * should be rendered. Pure optical gradients work on all API levels (24+) and are gated solely
-     * by [reduceTransparency].
-     */
-    fun supportsOpticalFrost(
-        reduceTransparency: Boolean = false,
-    ): Boolean = !reduceTransparency
+    /** Returns true when multi-stop optical translucent gradients and top specular rims should render. */
+    fun supportsOpticalFrost(reduceTransparency: Boolean = false): Boolean = !reduceTransparency
 
-    /**
-     * Computes horizontal parent offset in pixels during an iOS-style push transition (`-18%`).
-     */
-    fun computeNavPushParentExitOffset(fullWidth: Int): Int {
-        if (fullWidth <= 0) return 0
-        return -(fullWidth * PUSH_EXIT_PARALLAX_FRACTION).roundToInt()
-    }
+    /** Computes horizontal parent offset in pixels during an iOS-style push transition (`-18%`). */
+    fun computeNavPushParentExitOffset(fullWidth: Int): Int = computeNavPushParentExitOffsetPx(fullWidth)
 
-    /**
-     * Computes horizontal parent entry offset in pixels during an iOS-style pop transition (`-20%`).
-     */
-    fun computeNavPopParentEnterOffset(fullWidth: Int): Int {
-        if (fullWidth <= 0) return 0
-        return -(fullWidth / POP_ENTER_PARALLAX_DIVISOR)
-    }
+    /** Computes horizontal parent entry offset in pixels during an iOS-style pop transition (`-20%`). */
+    fun computeNavPopParentEnterOffset(fullWidth: Int): Int = computeNavPopParentEnterOffsetPx(fullWidth)
 
-    /**
-     * Computes signed direction (`1` forward, `-1` backward, `0` neutral) between two top-level tabs.
-     */
-    fun computeTabSlideDirection(fromIndex: Int?, toIndex: Int?): Int {
-        if (fromIndex == null || toIndex == null || fromIndex == toIndex) return 0
-        return if (toIndex > fromIndex) 1 else -1
-    }
+    /** Computes signed direction (`1` forward, `-1` backward, `0` neutral) between two top-level tabs. */
+    fun computeTabSlideDirection(fromIndex: Int?, toIndex: Int?): Int = computeTabSlideDirectionValue(fromIndex, toIndex)
 
-    /**
-     * Computes subtle pixel slide distance for directional top-level tab switching.
-     */
-    fun computeTabSlideOffset(fullWidth: Int, direction: Int): Int {
-        if (fullWidth <= 0 || direction == 0) return 0
-        return (fullWidth * TAB_SLIDE_OFFSET_FRACTION * direction).roundToInt()
-    }
+    /** Computes subtle pixel slide distance for directional top-level tab switching. */
+    fun computeTabSlideOffset(fullWidth: Int, direction: Int): Int = computeTabSlideOffsetPx(fullWidth, direction)
 
-    /**
-     * Computes Apple TV+ / Netflix Hero carousel artwork parallax fraction, subtle zoom scale, and
-     * foreground alpha from a signed page offset (`pagerState.getOffsetDistanceInPages(page)`).
-     *
-     * Because `|parallaxFraction| <= HERO_PARALLAX_FACTOR * |offset| < |offset|`, opposing artwork
-     * edges never enter the clipped viewport during swipes.
-     */
-    fun computeHeroPageTransform(pageOffset: Float): RavenHeroPageTransform {
-        if (!pageOffset.isFinite()) {
-            return RavenHeroPageTransform(
-                parallaxFraction = 0f,
-                artworkScale = 1f,
-                contentAlpha = 1f,
-            )
-        }
-        val clamped = pageOffset.coerceIn(-1f, 1f)
-        val absOffset = abs(clamped)
-        val rawParallax = -clamped * HERO_PARALLAX_FACTOR
-        return RavenHeroPageTransform(
-            parallaxFraction = if (rawParallax == 0f) 0f else rawParallax,
-            artworkScale = 1f + (absOffset * HERO_MAX_EXTRA_SCALE),
-            contentAlpha = (1f - absOffset * 0.65f).coerceIn(0.35f, 1f),
-        )
-    }
+    /** Computes Hero carousel artwork parallax fraction, subtle zoom scale, and foreground alpha. */
+    fun computeHeroPageTransform(pageOffset: Float): RavenHeroPageTransform = computeHeroPageTransformValue(pageOffset)
 }
