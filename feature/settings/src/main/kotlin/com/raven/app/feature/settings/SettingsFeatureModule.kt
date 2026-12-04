@@ -30,6 +30,7 @@ import org.koin.dsl.module
  * and Settings ViewModels for preferences, site accounts, backup, storage and duplicate scanning.
  */
 val settingsFeatureModule: Module = module {
+    includes(storageSettingsModule)
     single { LauncherAppearance(androidContext()) }
     single { PrivateSpaceCoordinator(get(named(PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME)), get(), get()) }
 
@@ -115,7 +116,6 @@ val settingsFeatureModule: Module = module {
             preferencesRepository = get(),
             appInfo = info,
             dispatchers = get(),
-            privateLibrary = getOrNull(),
             autoSyncScope = get<ApplicationScope>(),
         )
     }
@@ -215,38 +215,6 @@ val settingsFeatureModule: Module = module {
             webDavSyncClient = getOrNull(),
             preferencesRepository = getOrNull(),
             appLockCoordinator = get(),
-        )
-    }
-
-    viewModel {
-        StorageMigrationViewModel(
-            storageRootManager = get(),
-            migrationExecutor = get(),
-            dispatchers = get(),
-            preferencesRepository = getOrNull(),
-        )
-    }
-
-    viewModel { params ->
-        StorageHealthViewModel(
-            repository = StorageHealthRepository(
-                storage = get(),
-                downloads = get(),
-                downloadState = get(),
-                localLibrary = get(),
-                history = get(),
-                shelves = get(),
-                reader = get(),
-                playback = get(),
-                imageLoader = get(),
-                siteRegistry = get(),
-                diagnostics = get(),
-                clearDiagnosticLogs = params.get<() -> Unit>(),
-                dispatchers = get(),
-                privateLibrary = getOrNull(),
-                favorites = getOrNull(),
-                bookmarks = getOrNull(),
-            ),
         )
     }
 

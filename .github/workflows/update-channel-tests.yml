@@ -5,11 +5,15 @@ on:
     branches: [ main ]
     paths:
       - 'deploy/update-server/**'
+      - 'deploy/website/**'
+      - 'deploy/release-to-vps.ps1'
       - 'release.properties'
   pull_request:
     branches: [ main ]
     paths:
       - 'deploy/update-server/**'
+      - 'deploy/website/**'
+      - 'deploy/release-to-vps.ps1'
       - 'release.properties'
   workflow_dispatch:
 

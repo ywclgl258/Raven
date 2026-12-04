@@ -67,6 +67,35 @@ class FeedbackServiceTest(unittest.TestCase):
         self.assertEqual(1, len(self.store.list_tickets()["items"]))
         self.assertTrue((self.log_dir / (response.get_json()["id"] + ".log")).is_file())
 
+    def test_saving_deleted_ticket_leaves_connection_ready_for_submission(self):
+        payload = {"title": "反馈", "body": "提交描述"}
+        with patch("store.now_ms", return_value=1_700_000_000_000):
+            ticket_id = self.client.post("/api/feedback", json=payload).get_json()["id"]
+        self.client.post("/api/admin/login", json={"password": "correct-horse-battery"})
+        self.assertEqual(200, self.client.get(f"/api/admin/tickets/{ticket_id}").status_code)
+        self.store.maintain(self.log_dir)
+
+        saved = self.client.post(f"/api/admin/tickets/{ticket_id}", json={"status": "resolved"})
+        self.assertEqual(404, saved.status_code)
+        self.assertEqual(201, self.client.post("/api/feedback", json=payload).status_code)
+
+    def test_admin_filters_paginate_with_a_stable_order_for_equal_timestamps(self):
+        with patch("store.now_ms", return_value=1_700_000_000_000), patch("store.MAX_TICKETS_PER_WINDOW", 100):
+            matching = [
+                self.store.insert_ticket({"title": "matching", "body": "details", "source": "website"})["id"]
+                for _ in range(81)
+            ]
+            self.store.insert_ticket({"title": "matching", "body": "details", "source": "app"})
+        self.client.post("/api/admin/login", json={"password": "correct-horse-battery"})
+        url = "/api/admin/tickets?status=new&source=website&q=matching&limit=80"
+        first = self.client.get(url).get_json()
+        second = self.client.get(url + "&offset=80").get_json()
+        self.assertEqual(81, first["total"])
+        self.assertEqual(81, second["total"])
+        self.assertEqual(80, len(first["items"]))
+        self.assertEqual(1, len(second["items"]))
+        self.assertEqual(sorted(matching, reverse=True), [item["id"] for item in first["items"] + second["items"]])
+
     def test_rejects_oversized_log(self):
         response = self.client.post("/api/feedback", json={
             "title": "太大",

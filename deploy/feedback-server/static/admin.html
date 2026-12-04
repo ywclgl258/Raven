@@ -27,6 +27,7 @@
     button, input, select, textarea { font: inherit; color: inherit; }
     button, .linkish { border: 0; border-radius: 12px; min-height: 40px; padding: 8px 14px; background: var(--accent); color: #13090a; font-weight: 700; cursor: pointer; }
     button.ghost { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
+    button:disabled { opacity: .5; cursor: default; }
     input, select, textarea { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); padding: 10px 12px; }
     textarea { min-height: 92px; resize: vertical; }
     .login, .panel, .card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
@@ -81,7 +82,15 @@
         <input id="query" placeholder="搜索编号、标题、设备" style="max-width: 280px;">
       </div>
       <div class="layout">
-        <div class="list" id="list"></div>
+        <div>
+          <div class="list" id="list"></div>
+          <p id="listError" class="error" role="alert"></p>
+          <nav class="toolbar" aria-label="反馈分页">
+            <button class="ghost" id="previousPage" type="button" disabled>上一页</button>
+            <button class="ghost" id="nextPage" type="button" disabled>下一页</button>
+            <span id="pageSummary" class="muted" role="status"></span>
+          </nav>
+        </div>
         <section class="panel detail" id="detail"><p class="muted">选择一条反馈。</p></section>
       </div>
     </main>

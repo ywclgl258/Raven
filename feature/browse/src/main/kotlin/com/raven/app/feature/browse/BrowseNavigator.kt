@@ -45,7 +45,7 @@ interface BrowseNavigator {
         siteId: SiteId,
         mediaId: String,
         url: String,
-        startPage: Int = 1,
+        startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
         offlineOnly: Boolean = false,
     )
 
@@ -93,7 +93,7 @@ interface BrowseNavigator {
         when (item.destination()) {
             MediaDestination.VIDEO -> openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
             MediaDestination.AUDIO -> openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl)
-            MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage = 1)
+            MediaDestination.READER -> openReader(item.siteId, item.id, item.url)
             MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
         }
     }

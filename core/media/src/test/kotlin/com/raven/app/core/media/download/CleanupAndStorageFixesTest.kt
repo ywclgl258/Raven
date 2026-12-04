@@ -181,6 +181,44 @@ class CleanupAndStorageFixesTest {
     )
 
     @Test
+    fun manualCleanupRechecksOpenReadersPlayingVideosPinsAndStorageRoots() = runBlocking {
+        val comic = comicDownload("reader", "chapter", 1L, "/original")
+        val video = comicDownload("video:720p", "video", 2L, "/original").copy(kind = DownloadKind.VIDEO)
+        val latePin = comicDownload("pin", "pinned", 3L, "/original")
+        val moved = comicDownload("moved", "moved", 4L, "/original")
+        val dao = InMemoryDownloadDao(listOf(comic, video, latePin, moved), emptyList())
+        val readers = ActiveReaderSessions()
+        val attempts = mutableListOf<Pair<String, String>>()
+        val playing = mutableSetOf<String>()
+        val cleanup = OfflineAutoCleanup(
+            dao, testPreferences(), dummyCoordinator(),
+            activeMediaKeys = { readers.keys() + playing },
+            readingProgressDao = InMemoryReadingProgressDao(),
+            retentionDao = unusedRetention,
+            deleteAction = { id, root ->
+                attempts += id to root
+                dao.deleteById(id)
+            },
+        )
+
+        val closeReader = readers.register { setOf("${comic.siteId}:${comic.mediaId}") }
+        playing += "${video.siteId}:${video.mediaId}"
+        dao.setPinnedKeep(latePin.id, true)
+        dao.upsert(moved.copy(localPath = "/migrated"))
+
+        try {
+            assertFalse(cleanup.deleteManually(comic.id, includePinned = true))
+            assertFalse(cleanup.deleteManually(video.id, includePinned = true))
+            assertFalse(cleanup.deleteManually(latePin.id, includePinned = false))
+            assertTrue(cleanup.deleteManually(moved.id, includePinned = false))
+            assertTrue(cleanup.deleteManually(latePin.id, includePinned = true))
+            assertEquals(listOf(moved.id to "/migrated", latePin.id to "/original"), attempts)
+        } finally {
+            closeReader()
+        }
+    }
+
+    @Test
     fun cleanupPropagatesCancellationAndCountsFailedDeletesWithoutBlockingOtherItems() = runBlocking {
         val items = listOf("first", "second").map { comicDownload(it, it, 1L, "") }
         val dao = InMemoryDownloadDao(initial = items, ageCandidates = items)

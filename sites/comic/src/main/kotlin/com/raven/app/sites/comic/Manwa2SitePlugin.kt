@@ -582,28 +582,20 @@ class Manwa2SitePlugin(
         var emptyRetries = 0
         while (page <= totalPages && page <= MAX_IMAGE_PAGES) {
             val url = "https://$host/api/comic/image/$chapterId?page=$page&page_size=$IMAGE_PAGE_SIZE"
-            val data = fetchApiData(url, host) as? JsonObject
+            val data = fetchApiData(url, host, allowCache = false) as? JsonObject
                 ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
-            val imgs = data.safeArray("images").orEmpty().mapNotNull { el ->
+            val imageEntries = data.safeArray("images").orEmpty()
+            val imgs = imageEntries.mapNotNull { el ->
                 (el as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
             }
-            val tp = data.safeObject("pagination")?.safeInt("totalPages") ?: 1
-            totalPages = tp.coerceAtLeast(1)
-            if (imgs.isEmpty()) {
-                // Upstream still claims more pages: a transient empty page must not be read as
-                // "chapter over". Retry the SAME page a bounded number of times, then fail loudly
-                // instead of caching a prefix as a complete chapter.
-                if (page < totalPages && emptyRetries < MAX_EMPTY_PAGE_RETRIES) {
+            val declaredPages = data.safeObject("pagination")?.safeInt("totalPages")
+            totalPages = maxOf(totalPages, declaredPages ?: 1)
+            if (imgs.isEmpty() || imgs.size != imageEntries.size) {
+                if (emptyRetries < MAX_EMPTY_PAGE_RETRIES) {
                     emptyRetries++
                     continue
                 }
-                if (page < totalPages) {
-                    throw SiteException.ParseError(
-                        "漫蛙2章节第 $page 页为空但仍有 ${totalPages - page + 1} 页未取，章节不完整",
-                        siteId = SiteId.MANWA2,
-                    )
-                }
-                break
+                throw SiteException.ParseError("漫蛙2章节第 $page 页图片缺失，章节不完整", siteId = SiteId.MANWA2)
             }
             emptyRetries = 0
             collected += imgs
@@ -617,20 +609,22 @@ class Manwa2SitePlugin(
                 siteId = SiteId.MANWA2,
             )
         }
-        if (collected.isEmpty()) {
-            throw SiteException.ParseError("漫蛙2章节暂无可用图片", siteId = SiteId.MANWA2)
-        }
         chapterImageCache.put(chapterId, collected)
         return collected
     }
 
-    private suspend fun fetchApiData(url: String, host: String): kotlinx.serialization.json.JsonElement {
+    private suspend fun fetchApiData(
+        url: String,
+        host: String,
+        allowCache: Boolean = true,
+    ): kotlinx.serialization.json.JsonElement {
         val response = try {
             httpClient.getText(
                 url = url,
                 siteId = SiteId.MANWA2,
                 kind = SiteRequestKind.API,
                 headers = apiHeaders(host),
+                allowCache = allowCache,
             )
         } catch (ce: CancellationException) {
             throw ce

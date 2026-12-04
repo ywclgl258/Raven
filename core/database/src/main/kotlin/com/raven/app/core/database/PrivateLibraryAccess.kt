@@ -87,9 +87,23 @@ class PrivateLibraryAccess(
         }
     }
 
-    private suspend fun readPersistedPolicy(): PrivateLibraryVisibility {
+    /** Call inside the caller's Room transaction when using the policy with other library rows. */
+    internal suspend fun readPersistedPolicy(hiddenSites: Set<SiteId>? = null): PrivateLibraryVisibility {
         if (restoreJournal?.get() != null) return RESTORING
-        return libraryVisibility(settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
+        return libraryVisibility(hiddenSites ?: settings.readPersistedSettings().hiddenSiteIds, dao.readHiddenLibrary())
+    }
+
+    internal fun authorize(policy: PrivateLibraryVisibility, before: Session): PrivateLibraryVisibility {
+        val current = session.value
+        if (before.restoring || current.restoring || current.restoreEpoch != before.restoreEpoch) return RESTORING
+        return policy.copy(revealPrivate = before.unlocked && current == before)
+    }
+
+    internal suspend fun policyForBulkMutation(): PrivateLibraryVisibility {
+        val before = session.value
+        val policy = authorize(readPersistedPolicy(), before)
+        check(!policy.restoring) { "片库隐私设置正在恢复，请稍后重试" }
+        return policy
     }
 
     fun unlock() {

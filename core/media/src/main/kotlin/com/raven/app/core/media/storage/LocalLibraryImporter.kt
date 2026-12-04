@@ -6,6 +6,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.graphics.scale
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.NaturalSortComparator
@@ -63,7 +64,7 @@ class LocalLibraryImporter(
     private val rootDir: File,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val requireAndroidImageDecoder: Boolean = true,
-    private val freeSpaceProvider: (File) -> Long = { it.usableSpace },
+    private val freeSpaceProvider: (File) -> Long = ::availableStorageBytes,
     private val videoThumbExtractor: ((File, File) -> Boolean)? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val metadataDao: LocalMediaMetadataDao? = null,
@@ -76,7 +77,6 @@ class LocalLibraryImporter(
         context = context.applicationContext,
         rootDir = File(context.applicationContext.filesDir, "local-library"),
         dispatchers = dispatchers,
-        requireAndroidImageDecoder = true,
         metadataDao = metadataDao,
     )
 
@@ -85,8 +85,8 @@ class LocalLibraryImporter(
         encodeDefaults = true
     }
 
-    val libraryRoot: File
-        get() = rootDir.apply { mkdirs() }
+    val libraryRoot: File get() = rootDir.apply { mkdirs() }
+    fun availableSpaceBytes(): Long = freeSpaceProvider(libraryRoot)
 
     private val metadata = java.util.concurrent.ConcurrentHashMap<String, LocalMediaMetadata>()
     private val _books = MutableStateFlow<List<LocalBook>>(emptyList())
@@ -507,7 +507,7 @@ class LocalLibraryImporter(
                     output.write(buffer, 0, read)
                     digest.update(buffer, 0, read)
                     copied += read
-                    check(copied <= maxVideoBytes && freeSpaceProvider(libraryRoot) > minFreeSpaceBytes) {
+                    check(copied <= maxVideoBytes && availableSpaceBytes() > minFreeSpaceBytes) {
                         "视频超过 8 GiB 上限或应用剩余存储空间不足（需 >1 GiB）"
                     }
                     if (copied % (64L * 1024L * 1024L) < buffer.size) {
@@ -606,7 +606,7 @@ class LocalLibraryImporter(
                         check(
                             entryBytes <= maxSingleImageBytes &&
                                 totalBytes <= maxBookBytes &&
-                                freeSpaceProvider(libraryRoot) > MIN_FREE_SPACE_BOOK_BYTES,
+                                availableSpaceBytes() > MIN_FREE_SPACE_BOOK_BYTES,
                         ) { "导入空间不足或文件超过上限（单页 50 MiB，整本 1 GiB）" }
                         output.write(buffer, 0, count)
                     }
@@ -708,7 +708,7 @@ class LocalLibraryImporter(
         if (longEdge <= MAX_THUMB_EDGE_PX || longEdge <= 0) return source
         val dstW = (source.width * MAX_THUMB_EDGE_PX.toLong() / longEdge).toInt().coerceAtLeast(1)
         val dstH = (source.height * MAX_THUMB_EDGE_PX.toLong() / longEdge).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(source, dstW, dstH, true)
+        return source.scale(dstW, dstH, filter = true)
     }
 
     private fun queryDisplayName(uri: Uri, fallback: String): String {

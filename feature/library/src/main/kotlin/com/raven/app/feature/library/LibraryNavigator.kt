@@ -45,7 +45,7 @@ interface LibraryNavigator {
         siteId: SiteId,
         mediaId: String,
         url: String,
-        startPage: Int = 1,
+        startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
         offlineOnly: Boolean = false,
         queueToken: String? = null,
     )
@@ -69,6 +69,8 @@ interface LibraryNavigator {
         crossSite: Boolean = false,
         sourceSiteId: SiteId? = null,
     )
+
+    fun openSavedSearch(id: String)
 
     fun openShelfDetail(shelfId: String)
 
@@ -112,7 +114,7 @@ interface LibraryNavigator {
         item: MediaItem,
         offlineOnly: Boolean = false,
         queueToken: String? = null,
-        startPage: Int = 1,
+        startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
     ) {
         val local = offlineOnly || item.siteId.isLocal
         when (item.destination(openReader = local || queueToken != null || startPage > 1)) {
@@ -120,7 +122,7 @@ interface LibraryNavigator {
             MediaDestination.AUDIO -> if (!offlineOnly) {
                 openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl, queueToken)
             }
-            MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage.coerceAtLeast(1), local, queueToken)
+            MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage, local, queueToken)
             MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
         }
     }

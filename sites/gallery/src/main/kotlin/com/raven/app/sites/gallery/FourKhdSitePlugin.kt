@@ -104,6 +104,7 @@ class FourKhdSitePlugin(
 
         private val postRule = PostUrlRule(
             pathRegex = CONTENT_PATH_REGEX,
+            contentPageGroup = 3,
             canonicalBuilder = { baseUrl, match ->
                 "$baseUrl/content/${match.groupValues[1]}/${match.groupValues[2]}.html"
             },

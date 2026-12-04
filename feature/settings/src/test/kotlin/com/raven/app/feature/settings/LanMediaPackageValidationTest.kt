@@ -70,4 +70,54 @@ class LanMediaPackageValidationTest {
         assertEquals("original index", sidecar.readText())
         assertEquals(listOf(sidecar), temporary.root.listFiles()?.toList())
     }
+
+    @Test fun `a partial write restores the prior sidecar before retry`() {
+        val sidecar = temporary.newFile("download.json").apply { writeText("original index") }
+        val failure = assertThrows(IOException::class.java) {
+            runBlocking {
+                publishLanMediaSidecar(sidecar, {
+                    sidecar.writeText("partial index")
+                    throw IOException("write interrupted")
+                }) { error("must not commit an incomplete write") }
+            }
+        }
+
+        assertEquals("write interrupted", failure.message)
+        assertEquals("original index", sidecar.readText())
+        runBlocking {
+            publishLanMediaSidecar(sidecar, { sidecar.writeText("complete index") }) {}
+        }
+        assertEquals("complete index", sidecar.readText())
+        assertEquals(listOf(sidecar), temporary.root.listFiles()?.toList())
+    }
+
+    @Test fun `a failed row commit removes a newly created sidecar`() {
+        val sidecar = File(temporary.root, "download.json")
+        assertThrows(IOException::class.java) {
+            runBlocking {
+                publishLanMediaSidecar(sidecar, { sidecar.writeText("new index") }) {
+                    throw IOException("record unavailable")
+                }
+            }
+        }
+        assertFalse(sidecar.exists())
+        assertEquals(emptyList<File>(), temporary.root.listFiles()?.toList())
+    }
+
+    @Test fun `a blocked restore retains the original backup and reports the failure`() {
+        val sidecar = temporary.newFile("download.json").apply { writeText("original index") }
+        val failure = assertThrows(IOException::class.java) {
+            runBlocking {
+                publishLanMediaSidecar(sidecar, {
+                    check(sidecar.delete() && sidecar.mkdir())
+                    File(sidecar, "marker").writeText("leave this directory alone")
+                }) { throw IOException("record unavailable") }
+            }
+        }
+        assertEquals("record unavailable", failure.message)
+        assertTrue(failure.suppressed.any { it is IOException })
+        val backup = temporary.root.listFiles().orEmpty().single { it != sidecar }
+        assertEquals("original index", backup.readText())
+        assertEquals("leave this directory alone", File(sidecar, "marker").readText())
+    }
 }

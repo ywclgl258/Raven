@@ -187,8 +187,8 @@ internal fun FavoriteConfirmationDialogs(
         val label = uiState.siteLabels[siteId] ?: siteId.value
         RavenConfirmDialog(
             onDismissRequest = { onDismissClear() },
-            title = "清空「$label」的全部收藏？",
-            message = "该站点的所有收藏条目将被移除，此操作不可撤销。",
+            title = "清空「$label」的可见收藏？",
+            message = "该站点当前可见的收藏条目将被永久移除。",
             confirmLabel = "确认清空",
             destructive = true,
             onConfirm = {

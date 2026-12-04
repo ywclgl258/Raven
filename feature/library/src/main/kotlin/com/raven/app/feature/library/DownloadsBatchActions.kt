@@ -126,16 +126,15 @@ internal class DownloadsBatchActions(
             return
         }
         scope.launch(dispatchers.io) {
-            val deleted = targets.count { delete(it) }
-            val failed = targets.size - deleted
+            val result = clean(targets, includePinned, completedOnly = false)
             controls.update {
                 it.copy(
                     selectionMode = false,
                     selectedIds = emptySet(),
                     message = buildString {
-                        append("已删除 $deleted 项下载")
+                        append("已删除 ${result.deleted} 项下载")
                         if (skippedPinned > 0) append("（已跳过 $skippedPinned 项标记保留的下载）")
-                        if (failed > 0) append("，$failed 项删除失败")
+                        append(result.details())
                     },
                 )
             }
@@ -165,26 +164,13 @@ internal class DownloadsBatchActions(
         }
         if (!claimed) return
         scope.launch(dispatchers.io) {
-            var deletedCount = 0
-            var releasedBytes = 0L
-            var failedCount = 0
             try {
-                targets.forEach { item ->
-                    try {
-                        downloadGateway.delete(item.id, item.localPath.orEmpty())
-                        deletedCount += 1
-                        releasedBytes += downloadBytes(item)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Throwable) {
-                        failedCount += 1
-                    }
-                }
+                val result = clean(targets, includePinned, completedOnly = true)
                 val site = scopePrefix()
                 controls.update {
                     it.copy(
                         isCleaningCompleted = false,
-                        message = completedCleanupMessage(deletedCount, releasedBytes, failedCount, skippedPinned, site),
+                        message = completedCleanupMessage(result, skippedPinned, site),
                     )
                 }
             } finally {
@@ -193,9 +179,30 @@ internal class DownloadsBatchActions(
         }
     }
 
-    private suspend fun delete(item: DownloadItem): Boolean = attempt {
-        downloadGateway.delete(item.id, item.localPath.orEmpty())
-        true
+    private suspend fun clean(
+        targets: List<DownloadItem>,
+        includePinned: Boolean,
+        completedOnly: Boolean,
+    ): CleanupResult {
+        var deleted = 0
+        var releasedBytes = 0L
+        var skipped = 0
+        var failed = 0
+        for (item in targets) {
+            try {
+                if (downloadGateway.deleteForCleanup(item.id, includePinned, completedOnly)) {
+                    deleted++
+                    releasedBytes += downloadBytes(item)
+                } else {
+                    skipped++
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+        return CleanupResult(deleted, releasedBytes, skipped, failed)
     }
 
     private inline fun attempt(action: () -> Boolean): Boolean = try {
@@ -207,19 +214,19 @@ internal class DownloadsBatchActions(
     }
 }
 
+private data class CleanupResult(val deleted: Int, val releasedBytes: Long, val skipped: Int, val failed: Int) {
+    fun details(): String = buildString {
+        if (skipped > 0) append("，已跳过 $skipped 项正在使用或状态已变化的下载")
+        if (failed > 0) append("，$failed 项删除失败")
+    }
+}
+
 private fun completedCleanupMessage(
-    deletedCount: Int,
-    releasedBytes: Long,
-    failedCount: Int,
+    result: CleanupResult,
     skippedPinnedCount: Int,
     scope: String,
 ): String {
     val skippedSuffix = if (skippedPinnedCount > 0) "（已跳过 $skippedPinnedCount 项标记保留的下载）" else ""
-    return when {
-        deletedCount > 0 && failedCount > 0 ->
-            "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}$skippedSuffix；$failedCount 项删除失败"
-        deletedCount > 0 ->
-            "已清理 ${scope}$deletedCount 个已完成下载，释放 ${RavenFormatters.formatByteSize(releasedBytes)}$skippedSuffix"
-        else -> "未能清理已完成下载，请稍后重试"
-    }
+    return "已清理 ${scope}${result.deleted} 个已完成下载，释放 " +
+        RavenFormatters.formatByteSize(result.releasedBytes) + skippedSuffix + result.details()
 }

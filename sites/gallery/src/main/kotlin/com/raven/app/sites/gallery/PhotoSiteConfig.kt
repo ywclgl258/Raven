@@ -9,6 +9,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -56,7 +57,41 @@ data class PostUrlRule(
     val postIdExtractor: (match: MatchResult) -> String,
     val contentPageUrlBuilder: (canonical: String, page: Int) -> String,
     val reservedFirstSegments: Set<String> = DEFAULT_RESERVED_SEGMENTS,
+    val contentPageGroup: Int? = null,
 ) {
+    internal fun canonicalUrl(url: String, descriptor: SiteDescriptor): String? =
+        matchPost(url, descriptor)?.let { canonicalBuilder(descriptor.baseUrl, it) }
+
+    internal fun extractPostId(canonicalUrl: String): String? {
+        val uri = GalleryUrlUtils.parseUri(canonicalUrl) ?: return null
+        val match = pathRegex.matchEntire(uri.rawPath.orEmpty()) ?: return null
+        return postIdExtractor(match).takeIf { it.isNotBlank() }
+    }
+
+    internal fun decodePageIdentity(rawUrl: String, descriptor: SiteDescriptor): PhotoPageIdentity? =
+        PhotoPageAddress.decode(descriptor, rawUrl) { canonicalUrl(it, descriptor) }?.takeIf {
+            matchesContentPage(rawUrl, it.canonicalUrl, it.contentPage, descriptor)
+        }
+
+    internal fun matchesContentPage(url: String, canonical: String, page: Int, descriptor: SiteDescriptor): Boolean {
+        val match = matchPost(url, descriptor) ?: return false
+        val actualPage = contentPageGroup?.let { match.groups[it]?.value }?.let {
+            it.toIntOrNull() ?: return false
+        } ?: 1
+        if (actualPage != page) return false
+        val uri = GalleryUrlUtils.parseUri(url) ?: return false
+        if (uri.port != -1 && uri.port != 443) return false
+        val expectedPost = GalleryUrlUtils.parseUri(canonical) ?: return false
+        val actualPost = GalleryUrlUtils.parseUri(canonicalBuilder(descriptor.baseUrl, match)) ?: return false
+        if (postPath(actualPost.rawPath) != postPath(expectedPost.rawPath)) return false
+        return HtmlUrlCleaner.parseQueryPairs(uri.rawQuery).none { (name, value) ->
+            name in postQueryKeys || (name in pageQueryKeys && value.toIntOrNull() != page)
+        }
+    }
+
+    private fun postPath(path: String): List<String> =
+        path.trimEnd('/').split('/').map(HtmlUrlCleaner::decodePathSegment)
+
     internal fun matchPost(url: String, descriptor: SiteDescriptor): MatchResult? {
         val uri = GalleryUrlUtils.parseUri(url) ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true) || !uri.rawUserInfo.isNullOrEmpty()) return null
@@ -74,6 +109,9 @@ data class PostUrlRule(
     }
 
     companion object {
+        private val postQueryKeys = setOf("p", "page_id", "attachment_id")
+        private val pageQueryKeys = setOf("page", "paged")
+
         val DEFAULT_RESERVED_SEGMENTS: Set<String> = setOf(
             "page",
             "category",

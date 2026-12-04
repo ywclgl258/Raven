@@ -98,11 +98,12 @@ class DownloadCoordinator(
     val completedCount: Flow<Int> = downloadStateRepository.observeCompletedCount()
     val networkPolicy: StateFlow<DownloadNetworkPolicy> = downloadPolicyController.policy
 
-    /**
-     * Tracks in-flight gallery deletions so a disk scan snapshot captured before the delete cannot
-     * write the deleted book's record back into Room.
-     */
-    internal val galleryRemovalGuard: DeletionGenerationGuard = DeletionGenerationGuard()
+    internal val downloadRemoval = DownloadRemoval(
+        downloadStateRepository,
+        videoDownloadEngine,
+        galleryDownloadEngine,
+        dispatchers,
+    )
 
     private val _batchProgress = MutableStateFlow(BatchEnqueueProgress())
     val batchProgress: StateFlow<BatchEnqueueProgress> = _batchProgress.asStateFlow()
@@ -286,22 +287,7 @@ class DownloadCoordinator(
         retried
     }
 
-    suspend fun delete(id: String, sourceRoot: String = "") = withContext(dispatchers.io) {
-        val item = downloadStateRepository.getById(id)
-        val isVideo = item?.kind == DownloadKind.VIDEO
-        // Video and gallery download ids never collide (`site:media` vs `site:media:quality`), so an
-        // unknown row is guarded too: a folder snapshot from a concurrent scan must not resurrect it.
-        val removal = if (isVideo) null else galleryRemovalGuard.beginRemoval(id)
-        try {
-            when {
-                item == null -> videoDownloadEngine.remove(id, sourceRoot)
-                isVideo -> videoDownloadEngine.remove(id, sourceRoot.ifBlank { item.localPath.orEmpty() })
-                else -> galleryDownloadEngine.remove(id, sourceRoot = sourceRoot)
-            }
-        } finally {
-            if (removal != null) galleryRemovalGuard.completeRemoval(id, removal)
-        }
-    }
+    suspend fun delete(id: String, sourceRoot: String = "") = downloadRemoval.delete(id, sourceRoot)
 
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id)
@@ -365,6 +351,7 @@ class DownloadCoordinator(
         val scanContext = currentCoroutineContext()
         repeat(2) {
             val scanGeneration = videoDownloadEngine.removalGeneration()
+            val galleryRemovalGuard = downloadRemoval.galleryGuard
             val galleryGenerations = galleryRemovalGuard.snapshotGenerations()
             val sidecars = storageRootManager.scanDiskSidecars(
                 isVideoCached = { key, root -> downloadCaches.isCached(key, root) },

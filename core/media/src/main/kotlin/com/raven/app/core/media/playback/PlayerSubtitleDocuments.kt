@@ -5,6 +5,8 @@ package com.raven.app.core.media.playback
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.content.edit
+import androidx.core.net.toUri
 import android.provider.OpenableColumns
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -138,7 +140,10 @@ internal class PlayerSubtitleDocuments(context: Context) {
                 return@synchronized false
             }
         }
-        preferences.edit().putString(mediaKey, uri.toString()).putStringSet(OWNED_GRANTS, owned).apply()
+        preferences.edit {
+            putString(mediaKey, uri.toString())
+            putStringSet(OWNED_GRANTS, owned)
+        }
         if (previous != null && previous != uri.toString()) releaseUnusedGrant(previous)
         true
     }
@@ -146,15 +151,15 @@ internal class PlayerSubtitleDocuments(context: Context) {
     fun forget(mediaKey: String, expectedUri: Uri? = null) = synchronized(grantLock) {
         val previous = preferences.getString(mediaKey, null) ?: return@synchronized
         if (expectedUri != null && previous != expectedUri.toString()) return@synchronized
-        preferences.edit().remove(mediaKey).apply()
+        preferences.edit { remove(mediaKey) }
         releaseUnusedGrant(previous)
     }
 
     private fun releaseUnusedGrant(uri: String) {
         val owned = preferences.getStringSet(OWNED_GRANTS, emptySet()).orEmpty()
         if (uri !in owned || preferences.all.values.any { it == uri }) return
-        runCatching { resolver.releasePersistableUriPermission(Uri.parse(uri), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        preferences.edit().putStringSet(OWNED_GRANTS, owned - uri).apply()
+        runCatching { resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        preferences.edit { putStringSet(OWNED_GRANTS, owned - uri) }
     }
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {

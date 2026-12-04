@@ -56,13 +56,11 @@ internal class StorageHealthRepository(
     private val diagnostics: FeedbackDiagnosticSource,
     private val clearDiagnosticLogs: () -> Unit,
     private val dispatchers: AppDispatchers,
+    private val deleteDownloadForCleanup: suspend (id: String) -> Boolean,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val favorites: FavoriteRepository? = null,
     private val bookmarks: BookmarkRepository? = null,
     private val syncDownloadsFromDisk: suspend () -> Unit = { downloads?.syncFromDisk() },
-    private val deleteDownload: suspend (id: String, sourceRoot: String) -> Unit = { id, sourceRoot ->
-        downloads?.delete(id, sourceRoot = sourceRoot)
-    },
 ) {
     suspend fun measureSnapshot(): StorageHealthMeasurement = withContext(dispatchers.io) {
         val policy = privateLibrary?.current(includeUnlocked = true)
@@ -250,11 +248,13 @@ internal class StorageHealthRepository(
             .filter { (it.kind == DownloadKind.VIDEO) == videos }
             .filter { item -> policy?.allowsMedia(item.siteId, item.mediaId) != false }
             .filterNot { it.pinnedKeep }
-        items.clearEach { item -> deleteDownload(item.id, item.localPath.orEmpty()) }
-        if (videos && items.isNotEmpty()) {
-            val ids = items.mapTo(mutableSetOf()) { it.id }
+        val deletedIds = mutableSetOf<String>()
+        items.clearEach { item ->
+            if (deleteDownloadForCleanup(item.id)) deletedIds += item.id
+        }
+        if (videos && deletedIds.isNotEmpty()) {
             val removed = withTimeoutOrNull(VIDEO_REMOVAL_TIMEOUT_MS) {
-                downloadState.observeAll().first { rows -> rows.none { it.id in ids } }
+                downloadState.observeAll().first { rows -> rows.none { it.id in deletedIds } }
             }
             check(removed != null) { "视频下载仍在清理，请稍后刷新" }
         }

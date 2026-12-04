@@ -68,7 +68,6 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
                     siteId = siteId.value,
                     mediaId = mediaId,
                     url = url,
-                    startPage = 1,
                     offlineOnly = offlineOnly,
                     queueToken = queueToken,
                 ),

@@ -242,7 +242,7 @@ class LocalLibraryViewModel(
 
     private fun refreshStorageInfo() {
         viewModelScope.launch(dispatchers.io) {
-            val usableBytes = runCatching { localLibraryImporter.libraryRoot.usableSpace }.getOrNull()
+            val usableBytes = runCatching { localLibraryImporter.availableSpaceBytes() }.getOrNull()
             controls.update { it.copy(availableBytes = usableBytes) }
         }
     }

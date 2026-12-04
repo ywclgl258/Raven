@@ -32,7 +32,7 @@ internal class SearchHistoryActions(
         input.update {
             it.copy(
                 mode = targetMode, query = entry.query, scope = entry.scope, sort = FeedSort.DEFAULT,
-                languageOverride = null, advancedFilters = AdvancedSearchFilters(), crossSiteFilterSiteId = null,
+                mediaKind = null, languageOverride = null, advancedFilters = AdvancedSearchFilters(), crossSiteFilterSiteId = null,
             )
         }
         val siteId = entry.siteId
@@ -93,7 +93,7 @@ internal class SearchHistoryActions(
             val saved = subscriptions.saveSavedSearch(
                 SavedSearch(
                     id = "", name = name, query = query, scope = searchScope, siteIds = targetSites,
-                    sort = sort, language = language, filters = filters,
+                    mediaKind = snapshot.mediaKind, sort = sort, language = language, filters = filters,
                 ),
             )
             input.update { it.copy(lastSavedNotice = "已保存搜索「${saved.name}」") }
@@ -117,7 +117,6 @@ internal class SearchHistoryActions(
         val supportsExcludeTags = targetMode == SearchMode.SINGLE_SITE &&
             source?.supportsExcludeTags(savedSearch.scope) == true
         val query = if (supportsExcludeTags) savedSearch.query else parseSearchTagExclusions(savedSearch.query).query
-        val filters = savedSearch.filters.withExcludeTagSupport(supportsExcludeTags)
         session.resetResults(targetMode, validSites.firstOrNull())
         scope.launch {
             if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
@@ -131,11 +130,12 @@ internal class SearchHistoryActions(
                     mode = targetMode,
                     query = query,
                     scope = savedSearch.scope,
+                    mediaKind = savedSearch.mediaKind,
                     sort = savedSearch.sort,
                     languageOverride = savedSearch.language.takeUnless {
                         it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
                     },
-                    advancedFilters = filters,
+                    advancedFilters = savedSearch.filters,
                     crossSiteFilterSiteId = null,
                 )
             }

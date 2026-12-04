@@ -200,8 +200,11 @@ class ImageFavoritesViewModel(
 
     fun clearAll() {
         viewModelScope.launch(dispatchers.io) {
-            bookmarkRepository.clearImageFavorites()
-            controls.update { it.copy(selection = ImageFavoritesSelection(), message = "已清空全部单图收藏") }
+            libraryActionResult { bookmarkRepository.clearImageFavorites() }.onFailure { error ->
+                controls.update { it.copy(message = error.message ?: "清空单图收藏失败，请重试") }
+                return@launch
+            }
+            controls.update { it.copy(selection = ImageFavoritesSelection(), message = "已清空当前可见的单图收藏") }
         }
     }
 

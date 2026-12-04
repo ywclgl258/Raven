@@ -1,6 +1,5 @@
 package com.raven.app.core.database.repository
 
-import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.RavenDatabase
@@ -30,17 +29,10 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FavoriteItem
-import com.raven.app.core.model.ImageFavorite
-import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagTranslationSource
-import com.raven.app.core.model.TimeBookmark
-import com.raven.app.core.model.WatchProgress
-import com.raven.app.core.model.ReadingProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.builtins.MapSerializer
@@ -98,100 +90,44 @@ class BackupDataRepository(
 
     fun summarize(payload: RavenBackupPayload): BackupSummary = BackupMerger.summarize(payload)
 
-    suspend fun exportPayload(appVersion: String = ""): RavenBackupPayload = backupMutex.withLock {
+    suspend fun exportPayload(appVersion: String = ""): RavenBackupPayload =
+        checkNotNull(exportSnapshot(appVersion, skipLockedPrivateData = false))
+
+    /** Automatic uploads wait for a full snapshot so a lock cannot replace an existing full backup. */
+    suspend fun exportPayloadForAutomaticSync(appVersion: String): RavenBackupPayload? =
+        exportSnapshot(appVersion, skipLockedPrivateData = true)
+
+    private suspend fun exportSnapshot(
+        appVersion: String,
+        skipLockedPrivateData: Boolean,
+    ): RavenBackupPayload? = backupMutex.withLock {
         // A restore interrupted between its Room commit and its settings write must be finished
         // first, otherwise the exported payload would pair new data with stale settings.
         recoverPendingSettingsLocked()
+        val session = privateLibrary?.session?.value
         val now = clock()
         val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
-        val policy = privateLibrary?.current(includeUnlocked = true)
-        check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
-        val raw = transactionRunner {
-            readLocalSnapshot(
+        val (snapshot, persistedPolicy) = transactionRunner {
+            val snapshot = readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,
                 siteLanguages = appSettings.siteLanguages,
                 portableSettings = portableSettings,
-            ).toPortableExport()
+            )
+            snapshot to privateLibrary?.readPersistedPolicy(appSettings.hiddenSiteIds)
         }
-        if (policy != null && policy.hasPrivateData && !policy.revealPrivate) {
-            raw.redactForLockedPrivateSpace(policy)
-        } else {
-            raw
-        }
-    }
-
-    private fun RavenBackupPayload.redactForLockedPrivateSpace(
-        policy: com.raven.app.core.database.PrivateLibraryVisibility,
-    ): RavenBackupPayload {
-        fun allowsWork(siteId: SiteId, mediaId: String, seriesId: String? = null): Boolean =
-            policy.allowsMedia(siteId, mediaId) && (seriesId.isNullOrBlank() || policy.allowsMedia(siteId, seriesId))
-
-        fun allowsSmartShelf(shelf: com.raven.app.core.model.SmartShelf): Boolean {
-            val singleSite = shelf.siteIdFilter
-            if (singleSite != null && !policy.allowsSite(singleSite)) return false
-            return shelf.filterSpec.siteIds.none { raw -> !policy.allowsSite(SiteId.of(raw)) }
-        }
-
-        val redactedSettings = buildMap {
-            for ((key, value) in settings) {
-                when (key) {
-                    SettingsDataStore.KEY_HIDDEN_SITE_IDS -> Unit
-                    SettingsDataStore.KEY_ACTIVE_SITE_ID,
-                    SettingsDataStore.KEY_STARTUP_DEFAULT_SITE_ID -> {
-                        if (value.isBlank() || policy.allowsSite(SiteId.of(value))) put(key, value)
-                    }
-                    SettingsDataStore.KEY_PINNED_SITE_IDS,
-                    SettingsDataStore.KEY_CROSS_SEARCH_SITE_IDS,
-                    SettingsDataStore.KEY_INCOGNITO_SITE_IDS -> {
-                        val visible = SettingsDataStore.decodeSiteIdList(value).filter { policy.allowsSite(it) }
-                        if (key != SettingsDataStore.KEY_INCOGNITO_SITE_IDS || visible.isNotEmpty()) {
-                            put(key, SettingsDataStore.encodeSiteIdList(visible))
-                        }
-                    }
-                    else -> put(key, value)
-                }
-            }
-        }
-        val visibleShelves = shelves.filter { !it.isHidden && policy.allowsShelf(it.id) }
-        val visibleShelfIds = visibleShelves.mapTo(hashSetOf()) { it.id }
-        val visibleItems = shelfItems.filter { it.shelfId in visibleShelfIds && policy.allowsMedia(it.siteId, it.mediaId) }
-        return copy(
-            watchProgress = watchProgress.filter { policy.allowsMedia(it.siteId, it.mediaId) },
-            readingProgress = readingProgress.filter { allowsWork(it.siteId, it.mediaId, it.seriesId) },
-            favorites = favorites.filter { policy.allowsMedia(it.siteId, it.targetId) },
-            shelves = BackupMerger.retainValidCovers(visibleShelves, visibleItems),
-            shelfItems = visibleItems,
-            smartShelves = smartShelves.filter(::allowsSmartShelf),
-            pageBookmarks = pageBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
-            timeBookmarks = timeBookmarks.filter { policy.allowsMedia(it.siteId, it.mediaId) },
-            imageFavorites = imageFavorites.filter { policy.allowsMedia(it.siteId, it.mediaId) },
-            tagSubscriptions = tagSubscriptions.filter { policy.allowsSite(it.siteId) },
-            seriesFollows = seriesFollows.filter { policy.allowsMedia(it.siteId, it.seriesId) },
-            savedSearches = savedSearches.filter { search ->
-                search.siteIds.none { site -> !policy.allowsSite(site) }
-            },
-            updateInbox = updateInbox.filter { entry ->
-                val prefix = "${entry.item.siteId.value}:"
-                val seriesId = if (entry.sourceKind == com.raven.app.core.model.InboxSourceKind.SERIES_FOLLOW) {
-                    entry.sourceId.removePrefix(prefix).takeIf { it.isNotBlank() && it != entry.sourceId }
-                } else null
-                allowsWork(entry.item.siteId, entry.item.id, seriesId)
-            },
-            blockedTerms = blockedTerms.filter { term -> policy.allowsSite(term.siteId) },
-            searchHistory = searchHistory.filter { policy.allowsSite(it.siteId) },
-            playbackPreferences = playbackPreferences.filter { pref ->
-                val site = pref.siteId
-                site == null || policy.allowsSite(site)
-            },
-            readerPreferences = readerPreferences.filter { pref ->
-                val site = pref.siteId
-                val media = pref.mediaId
-                site == null || (policy.allowsSite(site) && (media == null || policy.allowsMedia(site, media)))
-            },
-            siteLanguages = siteLanguages.filterKeys { policy.allowsSite(it) },
-            settings = redactedSettings,
-        )
+        val raw = snapshot.toPortableExport()
+        val policy = if (privateLibrary != null && persistedPolicy != null && session != null) {
+            val latestHiddenSites = settingsDataStore.readPersistedSettings().hiddenSiteIds
+            privateLibrary.authorize(
+                persistedPolicy.copy(hiddenSiteIds = persistedPolicy.hiddenSiteIds + latestHiddenSites),
+                session,
+            )
+        } else null
+        check(policy?.restoring != true) { "片库隐私设置正在恢复，请稍后重试备份" }
+        val lockedPolicy = policy?.takeIf { it.hasPrivateData && !it.revealPrivate }
+        if (skipLockedPrivateData && lockedPolicy != null) return@withLock null
+        raw.filterForExport(lockedPolicy)
     }
 
     /**
@@ -467,79 +403,6 @@ class BackupDataRepository(
                     .forEach { chunk -> dao.upsertAll(chunk) }
             }
         }
-    }
-
-    /**
-     * Produces the wire-safe copy of a local snapshot: device-local file paths are removed and
-     * nothing else changes. Applied only on the export path ([exportPayload]) so that
-     * [applyBackup]'s merge input keeps the real on-device URIs.
-     */
-    private fun RavenBackupPayload.toPortableExport(): RavenBackupPayload = copy(
-        imageFavorites = imageFavorites.map { it.stripLocalDiskPath() },
-        pageBookmarks = pageBookmarks.map { it.stripLocalCoverPath() },
-        shelfItems = shelfItems.map { it.stripLocalCoverPath() },
-        favorites = favorites.map { it.stripLocalCoverPath() },
-        watchProgress = watchProgress.map { it.stripLocalCoverPath() },
-        readingProgress = readingProgress.map { it.stripLocalCoverPath() },
-        timeBookmarks = timeBookmarks.map { it.stripLocalCoverPath() },
-        updateInbox = updateInbox.map { entry ->
-            val item = entry.item
-            if (item.siteId.isLocal && item.coverUrl.isNotBlank() && !UrlSanitizer.isHttpsUrl(item.coverUrl)) {
-                entry.copy(item = item.copy(coverUrl = ""))
-            } else {
-                entry
-            }
-        },
-        customTagTranslations = customTagTranslations.map {
-            it.copy(
-                namespace = it.namespace.take(RavenBackupPayload.MAX_TAG_NAMESPACE_LENGTH),
-                rawSlug = it.rawSlug.take(RavenBackupPayload.MAX_TAG_SLUG_LENGTH),
-                chineseName = it.chineseName.take(RavenBackupPayload.MAX_TAG_CHINESE_NAME_LENGTH),
-                intro = it.intro.take(RavenBackupPayload.MAX_TAG_INTRO_LENGTH),
-            )
-        },
-    )
-
-    private fun ImageFavorite.stripLocalDiskPath(): ImageFavorite {
-        if (!siteId.isLocal) return this
-        val stripped = if (imageUrl.isNotBlank() && !UrlSanitizer.isHttpsUrl(imageUrl)) {
-            ""
-        } else {
-            imageUrl
-        }
-        return if (stripped == imageUrl) this else copy(imageUrl = stripped)
-    }
-
-    // Local comics imported from device files can carry `file://` thumbnails. Portable backups
-    // must not leak absolute storage paths, so every exported cover for a local source is scrubbed.
-    private fun PageBookmark.stripLocalCoverPath(): PageBookmark {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
-    }
-
-    private fun ShelfItem.stripLocalCoverPath(): ShelfItem {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
-    }
-
-    private fun FavoriteItem.stripLocalCoverPath(): FavoriteItem {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
-    }
-
-    private fun WatchProgress.stripLocalCoverPath(): WatchProgress {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
-    }
-
-    private fun ReadingProgress.stripLocalCoverPath(): ReadingProgress {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
-    }
-
-    private fun TimeBookmark.stripLocalCoverPath(): TimeBookmark {
-        if (!siteId.isLocal || coverUrl.isBlank() || UrlSanitizer.isHttpsUrl(coverUrl)) return this
-        return copy(coverUrl = "")
     }
 
     companion object {

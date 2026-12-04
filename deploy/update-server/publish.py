@@ -26,8 +26,9 @@ If any of ``apksigner`` / ``aapt2`` (and their Java runtime) is unavailable, pub
 an explicit message — there is no cryptographic fallback path here.
 
 Publication stages a private APK snapshot before SDK verification. Both public downloads use
-those verified bytes. A website release installs both versioned files, replaces the website
-index atomically, and replaces the updater's ``latest`` pointer last. A durable pending marker
+those verified bytes. A website release checks the active CSP and previously deployed images,
+installs both versioned files, replaces the website index atomically, and replaces the updater's
+``latest`` pointer last. A durable pending marker
 allows the same release to finish after interruption without changing either immutable APK URL.
 Previous updater assets remain available for the configured grace window.
 
@@ -39,9 +40,13 @@ cached that URL.
 from __future__ import annotations
 
 import argparse
+import base64
+from contextlib import closing
 import dataclasses
 import errno
 import hashlib
+from html.parser import HTMLParser
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
@@ -52,6 +57,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import SplitResult, urljoin, urlsplit
 import zipfile
 
 MIRROR_RELEASE_ID_BASE = 9_000_000
@@ -688,6 +694,100 @@ def _manifest(identity: ApkIdentity, *, release_id: int, file_name: str, base_ur
     }
 
 
+class _WebsiteAssets(HTMLParser):
+    def __init__(self, origin: SplitResult) -> None:
+        super().__init__()
+        self.origin = origin
+        self.names: set[str] = set()
+
+    def handle_starttag(self, tag, attrs) -> None:
+        for key, value in attrs:
+            if key not in ("src", "href") or not value:
+                continue
+            link = urlsplit(urljoin(self.origin.geturl(), value))
+            same_origin = (link.scheme, link.netloc) == (self.origin.scheme, self.origin.netloc)
+            if not same_origin or not link.path.startswith("/assets/"):
+                continue
+            name = link.path.removeprefix("/assets/")
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.(png|webp)", name):
+                raise PublishError(f"官网静态资源路径不受支持：{value}")
+            self.names.add(name)
+
+
+def _verify_website_csp(html: str, headers: list[str]) -> None:
+    scripts = re.findall(r"<script>(.*?)</script\s*>", html, flags=re.IGNORECASE | re.DOTALL)
+    if len(scripts) != 1 or not headers:
+        raise PublishError("官网 CSP 校验需要一个内联脚本和有效的 Content-Security-Policy")
+    digest = base64.b64encode(hashlib.sha256(scripts[0].encode("utf-8")).digest()).decode("ascii")
+    for policy in ",".join(headers).split(","):
+        directives: dict[str, list[str]] = {}
+        for directive in policy.split(";"):
+            tokens = directive.split()
+            if tokens:
+                directives.setdefault(tokens[0].lower(), tokens[1:])
+        default = directives.get("default-src", [])
+        script = directives.get("script-src-elem", directives.get("script-src", default))
+        style = directives.get("style-src-elem", directives.get("style-src", default))
+        if (
+            f"'sha256-{digest}'" not in script
+            or "'unsafe-inline'" not in style
+            or any(token.startswith(("'sha", "'nonce-")) for token in style)
+            or "'self'" not in directives.get("img-src", default)
+            or "'self'" not in directives.get("connect-src", default)
+        ):
+            raise PublishError("线上官网 CSP 不允许待发布页面的脚本、样式、图片或反馈请求")
+
+
+def _verify_website_asset(connection: HTTPConnection, path: str, entry: object) -> None:
+    if not isinstance(entry, dict) or type(entry.get("size")) is not int or entry["size"] <= 0:
+        raise PublishError(f"官网静态资源清单缺少有效条目：{path}")
+    expected_mime = f"image/{path.rsplit('.', 1)[1]}"
+    connection.request("GET", path, headers={"Cache-Control": "no-cache"})
+    with connection.getresponse() as response:
+        if response.status != 200 or response.headers.get_content_type() != expected_mime:
+            raise PublishError(f"官网静态资源不可用：{path}（HTTP {response.status}，需 {expected_mime}）")
+        body = response.read(entry["size"] + 1)
+    if len(body) != entry["size"] or hashlib.sha256(body).hexdigest() != entry.get("sha256"):
+        raise PublishError(f"线上官网静态资源与待发布版本不一致：{path}")
+
+
+def _verify_website(html: str, origin: str, asset_manifest: Path) -> None:
+    try:
+        site = urlsplit(origin)
+        port = site.port
+    except ValueError as error:
+        raise PublishError(f"官网 origin 无效：{origin}") from error
+    if not site.hostname or site.username is not None or site.path not in ("", "/") or site.query or site.fragment:
+        raise PublishError("官网预检需要独立的网站 origin")
+    if site.scheme == "https":
+        connection = HTTPSConnection(site.hostname, port, timeout=10)
+    elif site.scheme == "http" and site.hostname == "127.0.0.1":
+        connection = HTTPConnection(site.hostname, port, timeout=10)
+    else:
+        raise PublishError("官网预检需要 HTTPS")
+
+    path = "/"
+    try:
+        assets = json.loads(asset_manifest.read_text(encoding="utf-8"))
+        if not isinstance(assets, dict):
+            raise PublishError("官网静态资源清单格式错误")
+        references = _WebsiteAssets(site)
+        references.feed(html)
+        references.close()
+        with closing(connection):
+            connection.request("HEAD", path, headers={"Cache-Control": "no-cache"})
+            with connection.getresponse() as response:
+                if response.status != 200 or response.headers.get_content_type() != "text/html":
+                    raise PublishError(f"官网首页预检未返回 HTML（HTTP {response.status}）")
+                _verify_website_csp(html, response.headers.get_all("Content-Security-Policy", []))
+
+            for name in sorted(references.names):
+                path = f"/assets/{name}"
+                _verify_website_asset(connection, path, assets.get(name))
+    except (HTTPException, OSError, ValueError) as error:
+        raise PublishError(f"官网预检失败（{path}）：{error}") from error
+
+
 def publish(
     args: argparse.Namespace,
     *,
@@ -713,8 +813,11 @@ def publish(
 
     site_root = getattr(args, "site_root", None)
     site_page = getattr(args, "site_page", None)
-    if (site_root is None) != (site_page is None):
-        raise PublishError("site-root 与 site-page 必须一起提供")
+    site_origin = getattr(args, "site_origin", None)
+    site_assets = getattr(args, "site_assets", None)
+    site_inputs = (site_root, site_page, site_origin, site_assets)
+    if any(site_inputs) and not all(site_inputs):
+        raise PublishError("官网发布必须同时指定 site-root、site-page、site-origin 和 site-assets")
     site_index = site_root.resolve() / "index.html" if site_root is not None else None
     site_html = site_page.read_text(encoding="utf-8") if site_page is not None else None
     if site_html is not None and not site_html.strip():
@@ -816,6 +919,7 @@ def publish(
             site_asset_exists = site_asset is not None and _asset_exists(site_asset, identity)
             if site_index is not None:
                 _ensure_regular_file(site_index, what="官网首页")
+                _verify_website(site_html, site_origin, site_assets)
 
             history = _load_history(state_dir)
             if previous_id is not None and not any(entry.get("id") == previous_id for entry in history):
@@ -905,6 +1009,8 @@ def main() -> None:
     parser.add_argument("--expected-sha256", help="SHA-256 of the locally verified APK")
     parser.add_argument("--site-root", type=Path, help="Public website root for a joint release")
     parser.add_argument("--site-page", type=Path, help="Validated website index for a joint release")
+    parser.add_argument("--site-origin", help="HTTPS origin serving the website and its static assets")
+    parser.add_argument("--site-assets", type=Path, help="Expected website asset sizes and SHA-256 hashes")
     parser.add_argument("--expected-package", default=DEFAULT_PACKAGE_NAME)
     parser.add_argument("--state-dir", type=Path, default=None)
     parser.add_argument("--keep-previous", type=int, default=DEFAULT_KEEP_PREVIOUS)

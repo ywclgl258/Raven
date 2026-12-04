@@ -211,6 +211,9 @@ class PlayerViewModel internal constructor(
     fun cancelAutoContinueCountdown() = queueController.cancelCountdown()
     fun evaluateAutoContinueTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean = queueController.evaluateTick(nowElapsedMs)
     fun endQueue() = queueController.end()
+
+    fun backgroundProgressCheckpoint(): (Boolean) -> Unit = progressPolicy.backgroundCheckpoint()
+
     suspend fun flushWatchProgress() { activeTarget.value?.let { progressPolicy.flush(it) } }
     fun currentPlaybackPositionMs(): Long = progressPolicy.currentPlaybackPositionMs()
     fun saveSkipRule(introStartSeconds: Int, introEndSeconds: Int, outroDurationSeconds: Int, autoSkip: Boolean) =
@@ -223,7 +226,7 @@ class PlayerViewModel internal constructor(
     override fun onCleared() {
         sleepTimer.disarm()
         castController.release()
-        activeTarget.value?.let { progressPolicy.persistFinal(it) }
+        activeTarget.value?.let(progressPolicy::persistAsync)
         opening.cancel()
         subtitles.cancel()
         mediaLoader.dispose()

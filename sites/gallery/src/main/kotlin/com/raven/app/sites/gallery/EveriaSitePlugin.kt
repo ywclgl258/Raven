@@ -45,7 +45,7 @@ class EveriaSitePlugin(
     override val linkResolver: LinkResolver = engine
 
     companion object {
-        private val DATED_POST_PATH_REGEX = Regex("^/(\\d{4}/\\d{2}/\\d{2}/[^/]+?)(?:/\\d+)?/?$")
+        private val DATED_POST_PATH_REGEX = Regex("^/(\\d{4}/\\d{2}/\\d{2}/[^/]+?)(?:/(\\d+))?/?$")
         private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*Everia(?:\\.club)?\\s*$", RegexOption.IGNORE_CASE)
 
         private val SECTION_PATHS: Map<String, String> = mapOf(
@@ -126,6 +126,7 @@ class EveriaSitePlugin(
 
         private val postRule = PostUrlRule(
             pathRegex = DATED_POST_PATH_REGEX,
+            contentPageGroup = 2,
             canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
             postIdExtractor = { match -> match.groupValues[1].substringAfterLast('/') },
             contentPageUrlBuilder = { canonical, page ->

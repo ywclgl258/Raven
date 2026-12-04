@@ -1,7 +1,7 @@
 # Raven 更新渠道：发布操作手册
 
 > 面向在发布机上执行 `publish.py` 的维护者与自动化 Agent。渠道安全边界见
-> [AGENTS.md §2](../AGENTS.md)、客户端校验见 [DATA_MEDIA_SECURITY.md §6.5](../docs/DATA_MEDIA_SECURITY.md)。
+> [AGENTS.md §3](../../AGENTS.md)、客户端校验见 [DATA_MEDIA_SECURITY.md §6.5](../../docs/DATA_MEDIA_SECURITY.md)。
 
 ---
 
@@ -42,8 +42,8 @@ export ANDROID_HOME=/opt/android-sdk    # 写入发布机的 profile，供 syste
 2. `public/raven/releases/latest` —— GitHub Release 兼容清单，客户端只读这一个指针；
 3. `<web_root>/../.raven-update-state/publish-history.json` —— 保留窗口账本，用于决定哪些旧资产还能删。
 
-`publish.py` 会在发布锁内生成私有 APK 副本，使用同一副本验签、计算 SHA-256 和落盘。更新清单 `latest`
-在资产就绪后原子替换。旧清单仍在线时，其 APK 继续可下载。只有已切换清单的版本占用保留窗口。
+`publish.py` 先生成私有 APK 副本，用同一副本验签、计算 SHA-256 和落盘。在发布锁内，更新清单 `latest`
+等资产就绪后原子替换。旧清单仍在线时，其 APK 继续可下载。只有已切换清单的版本占用保留窗口。
 
 ## 3. 发布命令
 
@@ -119,14 +119,14 @@ python3 deploy/update-server/publish.py --apk <旧版 APK> --release-properties 
 
 1. 将 APK 复制到私有暂存目录，锁定副本供 `aapt2`、`apksigner`、SHA-256 计算和上传共用。
 2. 校验官网首屏、下载区和最新更新日志的版本，以及 GitHub、VPS 和校验文件链接。页面摘要必须与 APK 一致。
-3. 将 APK、页面、`release.properties`、更新说明和发布脚本上传到本次发布专用的 VPS 私有目录。
-4. 在同一个锁内复验 APK，落盘两个版本化下载文件，原子替换官网首页，最后原子替换 `latest`。
-5. 回读 `latest` 和官网，校验清单的下载资产、页面版本、链接、摘要和 CSP。
+3. 将 APK、页面、静态资源摘要清单、`release.properties`、更新说明和发布脚本上传到本次发布专用的 VPS 私有目录。
+4. 复验暂存 APK。在发布锁内验证线上首页 CSP 可运行新页面，逐个请求页面引用的 `/assets/` 图片并核对类型、大小和 SHA-256。校验失败时保留当前首页、下载和 `latest`。
+5. 校验通过后落盘两个版本化 APK，原子替换官网首页，最后原子替换 `latest`。回读清单和官网核对发布结果。
 
 发布前必须先让 `deploy/website/index.html` 的版本号、下载链接、SHA-256 与更新日志和本次
-`release.properties`/APK 一致。脚本还会计算内联脚本的 CSP `sha256-...`，并与
-`deploy/website/nginx-raven-website.conf` 的 `script-src` 比对；不一致直接拒绝发布，避免上线后
-所有官网 JS 被浏览器拦截。脚本不会读取或上传任何签名密码。
+`release.properties`/APK 一致。脚本会检查仓库内 Nginx 配置是否允许待发布首页的内联脚本。
+如果脚本变更，先让线上 Nginx 的 CSP 同时允许当前和待发布的脚本哈希，再运行一键发布。
+如果图片内容变更，使用新文件名并预先部署图片，保留当前页面引用的文件。发布预检以线上响应为准。
 
 官网首页和更新清单是两个独立文件。如果在替换首页后中断，官网可能先展示新版本，旧 `latest` 及其 APK
 仍可下载。使用**同一个签名 APK**、对应的页面和 `release.properties` 重新执行一键脚本。发布器会复用已验证且
@@ -140,9 +140,10 @@ python -m unittest discover -s deploy/update-server/tests -v
 ```
 
 `RealApkValidationTests` 直接用 Gradle 已产出的 `app-release.apk` / `app-debug.apk` 跑官方工具，
-覆盖正例、普通 ZIP、Debug 包、版本不符、版本名不符、异证书、篡改包与缺工具兜底；
-`StructureTests` 和 `WebsitePublishTests` 在临时目录验证顺序、保留窗口和中断恢复。`PowerShellValidationTests`
-在装有 PowerShell 的机器上校验官网字段和更新清单，无需联网或签名。
+覆盖正例、普通 ZIP、Debug 包、版本不符、版本名不符、异证书、篡改包与缺工具兜底。
+`StructureTests` 和 `WebsitePublishTests` 在临时目录验证顺序、保留窗口和中断恢复。官网用例使用本机回环 HTTP 服务，
+可以单独运行 `python -m unittest discover -s deploy/update-server/tests -k WebsitePublishTests -v`，
+演练 CSP 或资源失配时原首页与 `latest` 保持原样。`PowerShellValidationTests` 校验官网字段、CSP 和更新清单。
 
 ## 7. 签名镜像配置
 

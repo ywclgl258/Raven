@@ -2,7 +2,7 @@ package com.raven.app.feature.settings
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -21,7 +21,7 @@ class AndroidBackupSafBridge(
 ) : BackupSafBridge {
 
     override suspend fun writeBytes(documentUri: String, bytes: ByteArray) = withContext(dispatchers.io) {
-        val uri = Uri.parse(documentUri)
+        val uri = documentUri.toUri()
         val resolver = context.applicationContext.contentResolver
         val out = resolver.openOutputStream(uri, "wt")
             ?: throw IOException("无法打开所选目标文件进行写入")
@@ -32,7 +32,7 @@ class AndroidBackupSafBridge(
     }
 
     override suspend fun readBytes(documentUri: String, maxBytes: Int): ByteArray = withContext(dispatchers.io) {
-        val uri = Uri.parse(documentUri)
+        val uri = documentUri.toUri()
         val resolver = context.applicationContext.contentResolver
         val input = resolver.openInputStream(uri)
             ?: throw IOException("无法读取所选备份文件")
@@ -53,7 +53,7 @@ class AndroidBackupSafBridge(
 
     override fun releaseUriGrant(documentUri: String) {
         runCatching {
-            val uri = Uri.parse(documentUri)
+            val uri = documentUri.toUri()
             val resolver = context.applicationContext.contentResolver
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             resolver.releasePersistableUriPermission(uri, flags)

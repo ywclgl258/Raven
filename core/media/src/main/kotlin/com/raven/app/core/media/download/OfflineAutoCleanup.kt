@@ -57,19 +57,31 @@ class OfflineAutoCleanup(
             .map { it.toDomain() }
     }
 
+    /** Batch cleanup uses the live row, active media and storage root at the point of deletion. */
+    suspend fun deleteManually(
+        id: String,
+        includePinned: Boolean,
+        completedOnly: Boolean = false,
+    ): Boolean = lock.withLock {
+        fun eligible(item: DownloadItem): Boolean =
+            (includePinned || !item.pinnedKeep) &&
+                (!completedOnly || item.status == DownloadStatus.COMPLETED) &&
+                !isActive(item.siteId.value, item.mediaId)
+
+        if (deleteAction == null) return@withLock downloads.downloadRemoval.deleteIfEligible(id, ::eligible)
+        val current = dao.getById(id) ?: return@withLock false
+        if (!eligible(current.toDomain())) return@withLock false
+        deleteAction.invoke(id, current.localPath.orEmpty())
+        true
+    }
+
     suspend fun run(): Unit = lock.withLock {
         var failedDeletes = 0
         for (candidate in candidates().take(MAX_BATCH_SIZE)) {
             if (!isStillEligible(candidate)) continue
-            if ("${candidate.siteId}:${candidate.mediaId}" in activeMediaKeys()) continue
+            if (isActive(candidate.siteId, candidate.mediaId)) continue
             try {
-                val sourceRoot = candidate.localPath.orEmpty()
-                val customDelete = deleteAction
-                if (customDelete != null) {
-                    customDelete(candidate.id, sourceRoot)
-                } else {
-                    downloads.delete(candidate.id, sourceRoot = sourceRoot)
-                }
+                delete(candidate)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
@@ -77,6 +89,18 @@ class OfflineAutoCleanup(
             }
         }
         if (failedDeletes > 0) RavenLog.w("OfflineAutoCleanup", "Download deletion failures in this cleanup run: $failedDeletes")
+    }
+
+    private fun isActive(siteId: String, mediaId: String): Boolean = "$siteId:$mediaId" in activeMediaKeys()
+
+    private suspend fun delete(item: DownloadItemEntity) {
+        val sourceRoot = item.localPath.orEmpty()
+        val customDelete = deleteAction
+        if (customDelete != null) {
+            customDelete(item.id, sourceRoot)
+        } else {
+            downloads.delete(item.id, sourceRoot = sourceRoot)
+        }
     }
 
     private suspend fun isStillEligible(candidate: DownloadItemEntity): Boolean {

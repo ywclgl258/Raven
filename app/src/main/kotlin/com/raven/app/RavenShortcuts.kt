@@ -10,6 +10,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.core.net.toUri
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.HistoryRepository
@@ -29,7 +30,7 @@ internal enum class LauncherShortcut(path: String) {
     INCOGNITO("incognito"),
     CONTINUE_LATEST("latest");
 
-    val uri: Uri = Uri.parse("raven://shortcut/$path")
+    val uri: Uri = "raven://shortcut/$path".toUri()
 
     companion object {
         // Android launches shortcuts as this app. The private alias keeps the same actions

@@ -76,12 +76,15 @@ fun <T> RavenSegmentedTabs(
             .background(if (reduceTransparency) colors.surface1 else colors.surface1.copy(alpha = 0.94f))
             .border(0.5.dp, trackBorderBrush, RavenShapes.ControlShape),
     ) {
-        val segmentWidth = maxOf(maxWidth / items.size, 84.dp * density.fontScale)
+        val viewportPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        val minimumSegmentPx = with(density) { (84.dp * fontScale).roundToPx() }
+        // Floor the fitting width so a fully visible row does not scroll and consume the next tap.
+        val segmentPx = maxOf(viewportPx / items.size, minimumSegmentPx)
         RavenSegmentedTabTrack(
             items = items,
             selectedIndex = items.indexOf(selectedItem).coerceAtLeast(0),
-            segmentPx = with(density) { segmentWidth.roundToPx() },
-            viewportPx = with(density) { maxWidth.roundToPx() },
+            segmentPx = segmentPx,
+            viewportPx = viewportPx,
             labelProvider = labelProvider,
             onItemSelected = onItemSelected,
             itemModifier = itemModifier,
@@ -106,6 +109,7 @@ private fun <T> RavenSegmentedTabTrack(
     val segmentWidth = with(LocalDensity.current) { segmentPx.toDp() }
 
     LaunchedEffect(selectedIndex, segmentPx, viewportPx, motionReduced) {
+        if (viewportPx == 0) return@LaunchedEffect
         val start = selectedIndex * segmentPx
         val end = start + segmentPx
         val target = scroll.value.coerceIn((end - viewportPx).coerceIn(0, start), start)

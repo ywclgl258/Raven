@@ -57,8 +57,7 @@ class WordPressPhotoEngine(
     private val detailParser = WordPressPhotoDetailParser(config, routes)
 
     /** Caches decoded image lists per `(canonicalUrl, contentPage)` to avoid redundant page fetches while reading. */
-    private val contentPageCache = LruCache<String, List<String>>(maxEntries = cacheCapacity)
-    private val contentThumbCache = LruCache<String, List<String?>>(maxEntries = cacheCapacity)
+    private val contentPageCache = LruCache<String, ExtractedImages>(maxEntries = cacheCapacity)
 
     val optionalDirectorySource: DirectorySource? = config.directoryConfig?.let { dirConfig ->
         object : DirectorySource {
@@ -188,8 +187,7 @@ class WordPressPhotoEngine(
             RavenLog.w(LOG_TAG, "${descriptor.id.value} unrecognized gallery URL=${LogRedactor.redactUrl(url)}")
             throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图集地址", siteId)
         }
-        val firstPageUrl = config.postUrlRule.contentPageUrlBuilder(canonical, 1)
-        val (firstDoc, _) = fetchDocument(firstPageUrl)
+        val firstDoc = fetchPostDocument(canonical, contentPage = 1)
         val firstExtracted = detailParser.extractImagesWithThumbs(firstDoc)
         val title = extractDetailTitle(firstDoc)
         val coverUrl = extractDetailCover(firstDoc, firstExtracted.images)
@@ -208,7 +206,7 @@ class WordPressPhotoEngine(
         val contentPageCount = validatedContentPageCount(firstDoc, canonical)
         val pages: List<GalleryPage>
         if (firstExtracted.images.isNotEmpty()) {
-            cacheContentPage(canonical, 1, firstExtracted.images, firstExtracted.thumbs)
+            contentPageCache.put(cacheKey(canonical, 1), firstExtracted)
             // Capacity is the *validated* count, never the raw site claim (bounded by MAX_CONTENT_PAGES).
             val imagesByPage = LinkedHashMap<Int, List<String>>(contentPageCount)
             val thumbsByPage = LinkedHashMap<Int, List<String?>>(contentPageCount)
@@ -350,7 +348,7 @@ class WordPressPhotoEngine(
         }
         if (forceReload) {
             for (delta in 0 until PhotoPageAddress.MAX_DRIFT_PAGES) {
-                evictContentPage(identity.canonicalUrl, identity.contentPage + delta)
+                contentPageCache.remove(cacheKey(identity.canonicalUrl, identity.contentPage + delta))
             }
         }
         return PhotoPageAddress.resolveImage(
@@ -534,6 +532,18 @@ class WordPressPhotoEngine(
         return entries
     }
 
+    internal suspend fun fetchPostDocument(canonical: String, contentPage: Int): Document {
+        val rule = config.postUrlRule
+        val url = rule.contentPageUrlBuilder(canonical, contentPage)
+        // Only retain article content in the engine cache, after checking the response identity.
+        val (doc, _) = fetchDocument(url, allowCache = false)
+        if (!rule.matchesContentPage(doc.location(), canonical, contentPage, descriptor)) {
+            RavenLog.w(LOG_TAG, "${siteId.value} unexpected post or page redirect url=${LogRedactor.redactUrl(url)}")
+            throw SiteException.ParseError("${descriptor.displayName} 图集跳转到其他作品或分页", siteId)
+        }
+        return doc
+    }
+
     private suspend fun loadAndCacheContentPage(
         canonical: String,
         contentPage: Int,
@@ -541,36 +551,14 @@ class WordPressPhotoEngine(
     ): ExtractedImages {
         val key = cacheKey(canonical, contentPage)
         if (!forceReload) {
-            val cachedImages = contentPageCache.get(key)
-            if (cachedImages != null) {
-                val cachedThumbs = contentThumbCache.get(key) ?: List(cachedImages.size) { null }
-                return ExtractedImages(cachedImages, cachedThumbs)
-            }
+            contentPageCache.get(key)?.let { return it }
         }
-        val pageUrl = config.postUrlRule.contentPageUrlBuilder(canonical, contentPage)
-        val (doc, _) = fetchDocument(pageUrl, allowCache = !forceReload)
+        val doc = fetchPostDocument(canonical, contentPage)
         val extracted = detailParser.extractImagesWithThumbs(doc)
         if (extracted.images.isNotEmpty()) {
-            cacheContentPage(canonical, contentPage, extracted.images, extracted.thumbs)
+            contentPageCache.put(key, extracted)
         }
         return extracted
-    }
-
-    private fun cacheContentPage(
-        canonical: String,
-        contentPage: Int,
-        images: List<String>,
-        thumbs: List<String?>,
-    ) {
-        val key = cacheKey(canonical, contentPage)
-        contentPageCache.put(key, images)
-        contentThumbCache.put(key, thumbs)
-    }
-
-    private fun evictContentPage(canonical: String, contentPage: Int) {
-        val key = cacheKey(canonical, contentPage)
-        contentPageCache.remove(key)
-        contentThumbCache.remove(key)
     }
 
     private fun cacheKey(canonical: String, contentPage: Int): String =

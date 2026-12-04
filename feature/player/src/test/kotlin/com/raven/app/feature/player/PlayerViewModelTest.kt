@@ -1138,7 +1138,7 @@ class PlayerViewModelTest {
         advanceUntilIdle()
 
         harness.playbackPort.seekTo(120_000L)
-        // ON_STOP flush is dispatched off the application thread; the position must still land.
+        // An unavailable direct position read still falls back to the engine snapshot.
         harness.playbackPort.failDirectPositionReads = true
         vm.onBackgrounded(isInPipMode = false)
         advanceUntilIdle()
@@ -1146,6 +1146,32 @@ class PlayerViewModelTest {
         val saved = harness.historyRepository.getWatchProgress(SiteId.R34V, "v-stop")
         assertNotNull(saved)
         assertEquals(120_000L, saved!!.positionMs)
+    }
+
+    @Test
+    fun `background pause checkpoint survives engine release and is used when reopening`() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val args = PlayerLaunchArgs(SiteId.R34V, "v-bg-resume", "https://r34v.example/video/v-bg-resume")
+        val vm = harness.createViewModel(registry, initialArgs = args)
+        advanceUntilIdle()
+
+        val checkpoint = vm.backgroundProgressCheckpoint()
+        harness.playbackPort.seekTo(45_000L)
+        checkpoint(false)
+        advanceUntilIdle()
+        assertEquals(45_000L, harness.historyRepository.getWatchProgress(args.siteId, args.mediaId)?.positionMs)
+
+        // A sub-threshold delta still has to be saved on pause, even if the service loses its engine.
+        harness.playbackPort.seekTo(45_500L)
+        harness.playbackPort.pause()
+        checkpoint(true)
+        harness.playbackPort.release()
+        advanceUntilIdle()
+
+        harness.createViewModel(registry, initialArgs = args)
+        advanceUntilIdle()
+        assertEquals(45_500L, harness.playbackPort.currentPositionMs())
     }
 
     @Test

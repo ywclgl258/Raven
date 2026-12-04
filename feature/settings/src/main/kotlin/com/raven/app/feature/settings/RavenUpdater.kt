@@ -11,6 +11,7 @@ import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.media.storage.availableStorageBytes
 import com.raven.app.core.network.awaitResponse
 import java.io.File
 import java.io.IOException
@@ -396,7 +397,7 @@ class RavenUpdater(
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val releasesApiBaseUrlOverride: String? = null,
-    private val usableSpaceBytes: (File) -> Long = { it.usableSpace },
+    private val usableSpaceBytes: (File) -> Long = ::availableStorageBytes,
 ) {
     private val operationMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -570,7 +571,6 @@ class RavenUpdater(
                 if (usableSpaceBytes(targetDir) < asset.sizeBytes) {
                     throw IOException("更新缓存空间不足，下载需要 ${asset.sizeBytes} 字节可用空间")
                 }
-
                 val verifiedFile = downloadClient.newCall(request).awaitResponse().use { response ->
                     check(response.isSuccessful) { "更新下载失败：HTTP ${response.code}" }
                     val body = response.body ?: throw IOException("更新响应内容为空")

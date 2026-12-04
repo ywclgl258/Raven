@@ -22,6 +22,16 @@ plugins {
     alias(libs.plugins.androidx.room) apply false
 }
 
+tasks.register("verifyGradleJvm") {
+    group = "verification"
+    description = "Checks the JDK running the Gradle build."
+    doLast {
+        val version = Runtime.version()
+        check(version.feature() == 17) { "Gradle must run on JDK 17, found $version" }
+        logger.lifecycle("Gradle build JVM: $version")
+    }
+}
+
 // Run syntax-based analysis in a standalone process, independent of AGP's Kotlin integration.
 val detektCli = configurations.create("detektCli") {
     isCanBeConsumed = false

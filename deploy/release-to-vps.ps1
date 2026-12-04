@@ -126,6 +126,22 @@ function Get-InlineScriptHash([string]$Html) {
     return "sha256-" + [Convert]::ToBase64String($digest)
 }
 
+function Assert-WebsiteScriptPolicy([string[]]$Policies, [string]$Hash, [string]$Label) {
+    if (-not $Policies) { Fail "$Label has no Content-Security-Policy" }
+    foreach ($policy in (($Policies -join ',') -split ',')) {
+        $directives = @{}
+        foreach ($directive in ($policy -split ';')) {
+            $name, $sources = $directive.Trim() -split '\s+', 2
+            if ($name -and -not $directives.ContainsKey($name)) { $directives[$name] = $sources }
+        }
+        $effective = @('script-src-elem', 'script-src', 'default-src') |
+            Where-Object { $directives.ContainsKey($_) } | Select-Object -First 1
+        if (-not $effective -or ($directives[$effective] -split '\s+') -cnotcontains "'$Hash'") {
+            Fail "$Label CSP does not allow the website script $Hash"
+        }
+    }
+}
+
 function Get-WebField([string]$Html, [string]$Pattern, [string]$Label, [switch]$First) {
     $fields = [regex]::Matches($Html, $Pattern, [Text.RegularExpressions.RegexOptions]::Singleline)
     if ($fields.Count -eq 0 -or (-not $First -and $fields.Count -ne 1)) {
@@ -262,6 +278,7 @@ try {
     $sha256 = (Get-FileHash -InputStream $apkReader -Algorithm SHA256).Hash.ToLowerInvariant()
     $size = $apkReader.Length
     $remoteUrl = "https://ywclgl258.us.ci:8443/raven/releases"
+    $siteOrigin = "https://ywclgl258.us.ci"
     if (-not $Notes) { $Notes = "Raven v$versionName 正式版更新。" }
 
     Write-Host "APK: $apkPath"
@@ -282,19 +299,24 @@ try {
     $inlineHash = Get-InlineScriptHash $pageHtml
     $nginxPath = Join-Path $repoRoot "deploy/website/nginx-raven-website.conf"
     $nginxConf = [IO.File]::ReadAllText($nginxPath, $utf8)
-    if ($nginxConf -notmatch "script-src\s+'sha256-(?<hash>[A-Za-z0-9+/=]+)'") {
-        Fail "deploy/website/nginx-raven-website.conf has no script-src sha256 hash"
-    }
-    $configHash = "sha256-" + $Matches['hash']
-    if ($inlineHash -cne $configHash) {
-        Fail "CSP hash mismatch: index.html inline script is $inlineHash but nginx config allows $configHash"
-    }
+    $configPolicy = [regex]::Match($nginxConf, 'add_header Content-Security-Policy "([^"]+)"').Groups[1].Value
+    Assert-WebsiteScriptPolicy $configPolicy $inlineHash "deploy/website/nginx-raven-website.conf"
     $pageUploadPath = Join-Path $staging "index.html"
     [IO.File]::WriteAllText($pageUploadPath, $pageHtml, $utf8)
 
+    $assetManifest = @{}
+    foreach ($asset in (Get-ChildItem -LiteralPath (Join-Path $repoRoot "deploy/website/assets") -File)) {
+        $assetManifest[$asset.Name] = @{
+            size = $asset.Length
+            sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset.FullName).Hash.ToLowerInvariant()
+        }
+    }
+    $assetManifestPath = Join-Path $staging "website-assets.json"
+    [IO.File]::WriteAllText($assetManifestPath, (ConvertTo-Json -InputObject $assetManifest -Depth 3), $utf8)
+
     if ($DryRun) {
-        Write-Host "`n[DryRun] Upload the verified APK, page, notes, properties and publisher to a private VPS staging directory."
-        Write-Host "[DryRun] Install both versioned downloads, replace the website page, then finalize the VPS manifest."
+        Write-Host "`n[DryRun] Stage the verified APK, page, asset hashes, notes, properties and publisher."
+        Write-Host "[DryRun] Check served CSP and assets before installing both downloads, replacing the page and finalizing latest."
         return
     }
 
@@ -305,7 +327,7 @@ try {
     }
     $remoteStage = $remotePath[0]
     $uploadFiles = @(
-        $stagedApk, $releaseFile, $notesPath, $pageUploadPath,
+        $stagedApk, $releaseFile, $notesPath, $pageUploadPath, $assetManifestPath,
         (Join-Path $repoRoot "deploy/update-server/publish_with_notes.py"),
         (Join-Path $repoRoot "deploy/update-server/publish.py")
     )
@@ -316,7 +338,8 @@ try {
     $publishCommand = "cd $remoteStage && python3 publish_with_notes.py --notes-file release-notes.txt " +
         "--apk release.apk --release-properties release.properties --expected-sha256 $sha256 " +
         "--web-root /var/www/raven-update/public --base-url $remoteUrl " +
-        "--site-root /var/www/raven-site/public --site-page index.html"
+        "--site-root /var/www/raven-site/public --site-page index.html " +
+        "--site-origin $siteOrigin --site-assets website-assets.json"
     Write-Host "Publishing the website and update channel..."
     & ssh -- $VpsHost $publishCommand
     if ($LASTEXITCODE -ne 0) { Fail "Remote publication failed; retry with the same release APK" }
@@ -324,20 +347,16 @@ try {
     Write-Host "Verifying public endpoints..."
     $manifest = (Invoke-WebRequest -Uri "$remoteUrl/latest" -UseBasicParsing).Content
     Assert-UpdateManifest $manifest $versionName (9000000L + [long]$versionCode) $size $sha256 $remoteUrl
-    $websiteResponse = Invoke-WebRequest -Uri "https://ywclgl258.us.ci/" -UseBasicParsing
-    $liveCsp = ($websiteResponse.Headers["Content-Security-Policy"] | Out-String)
-    if ($liveCsp -notmatch "script-src\s+'sha256-(?<hash>[A-Za-z0-9+/=]+)'") {
-        Fail "Live nginx response has no script-src sha256 hash"
-    }
-    $liveHash = "sha256-" + $Matches['hash']
-    if ($liveHash -cne $inlineHash -or (Get-InlineScriptHash $websiteResponse.Content) -cne $inlineHash) {
-        Fail "Live website script or CSP does not match the verified page"
+    $websiteResponse = Invoke-WebRequest -Uri "$siteOrigin/" -UseBasicParsing
+    Assert-WebsiteScriptPolicy ($websiteResponse.Headers["Content-Security-Policy"]) $inlineHash "Live website"
+    if ((Get-InlineScriptHash $websiteResponse.Content) -cne $inlineHash) {
+        Fail "Live website script does not match the verified page"
     }
     Assert-WebPage $websiteResponse.Content "Official website" $versionName $sha256
 
     Write-Host "`nRelease v$versionName published to the update channel and official website."
     Write-Host "Manifest: $remoteUrl/latest"
-    Write-Host "Website:  https://ywclgl258.us.ci/"
+    Write-Host "Website:  $siteOrigin/"
 } finally {
     if ($null -ne $apkReader) { $apkReader.Dispose() }
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction Continue

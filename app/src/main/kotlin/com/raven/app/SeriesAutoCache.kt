@@ -8,6 +8,7 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.media.storage.availableStorageBytes
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.UpdateInboxItem
@@ -55,7 +56,7 @@ internal class SeriesAutoCache(
         val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return false
         val battery = context.getSystemService(BatteryManager::class.java) ?: return false
         val power = context.getSystemService(PowerManager::class.java) ?: return false
-        val freeBytes = runCatching { storage.layout().root.usableSpace }.getOrDefault(0L)
+        val freeBytes = runCatching { availableStorageBytes(storage.layout().root) }.getOrDefault(0L)
         return connectivity.activeNetwork != null && !connectivity.isActiveNetworkMetered &&
             !power.isPowerSaveMode && battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) >= 15 &&
             freeBytes > MIN_FREE_BYTES

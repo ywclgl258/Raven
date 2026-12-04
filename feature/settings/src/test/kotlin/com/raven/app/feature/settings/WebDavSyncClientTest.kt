@@ -120,6 +120,7 @@ class WebDavSyncClientTest {
                 val path = req.url.encodedPath
                 when (req.method) {
                     "PROPFIND" -> xmlResponse(req, 207, "Multi-Status")
+                    "HEAD" -> emptyResponse(req, if (path in storage) 200 else 404, "HEAD")
                     "PUT" -> {
                         val buf = Buffer()
                         req.body!!.writeTo(buf)
@@ -199,6 +200,7 @@ class WebDavSyncClientTest {
                 val req = chain.request()
                 val path = req.url.encodedPath
                 when (req.method) {
+                    "HEAD" -> emptyResponse(req, if (path in storage) 200 else 404, "HEAD")
                     "PUT" -> {
                         val buf = Buffer()
                         req.body!!.writeTo(buf)
@@ -384,6 +386,7 @@ class WebDavSyncClientTest {
                         .build()
                 }
                 when (req.method) {
+                    "HEAD" -> emptyResponse(req, if (path in storage) 200 else 404, "HEAD")
                     "PUT" -> {
                         val buf = Buffer()
                         req.body!!.writeTo(buf)
@@ -421,7 +424,11 @@ class WebDavSyncClientTest {
                 recordedPaths += req.url.encodedPath
                 recordedQueries += req.url.query
                 recordedFragments += req.url.fragment
-                emptyResponse(req, 201, "Created")
+                when (req.method) {
+                    "HEAD" -> emptyResponse(req, 404, "Not Found")
+                    "PUT" -> emptyResponse(req, 201, "Created").newBuilder().header("ETag", "\"created\"").build()
+                    else -> error("Unexpected method ${req.method}")
+                }
             }
             .build()
 
@@ -430,9 +437,9 @@ class WebDavSyncClientTest {
             baseConfig.copy(endpointUrl = "https://dav.example.com/vault?token=abc&dir=1#section"),
         )
         assertTrue(outcome is WebDavSyncOutcome.PushCompleted)
-        assertEquals("/vault/backup.rvnbk", recordedPaths.single())
-        assertEquals("token=abc&dir=1", recordedQueries.single())
-        assertNull(recordedFragments.single())
+        assertEquals(List(2) { "/vault/backup.rvnbk" }, recordedPaths)
+        assertEquals(List(2) { "token=abc&dir=1" }, recordedQueries)
+        assertEquals(List(2) { null }, recordedFragments)
     }
 
     @Test
@@ -448,6 +455,7 @@ class WebDavSyncClientTest {
             .addInterceptor { chain ->
                 val req = chain.request()
                 methodsSeen += req.method
+                if (req.method == "HEAD") return@addInterceptor emptyResponse(req, 404, "Not Found")
                 Response.Builder()
                     .request(req)
                     .protocol(Protocol.HTTP_1_1)
@@ -464,7 +472,7 @@ class WebDavSyncClientTest {
 
         assertTrue(outcome is WebDavSyncOutcome.Error)
         // The PUT is issued once and never replayed as a GET that would fake a success.
-        assertEquals(listOf("PUT"), methodsSeen)
+        assertEquals(listOf("HEAD", "PUT"), methodsSeen)
         assertFalse(db.preferencesRepository.currentSettings().webDavLastSyncAt > 0L)
     }
 
@@ -483,7 +491,7 @@ class WebDavSyncClientTest {
 
         val client = OkHttpClient.Builder()
             .dispatcher(directDispatcher())
-            .addInterceptor { chain -> emptyResponse(chain.request(), 201, "Created") }
+            .addInterceptor { chain -> newFileResponse(chain.request()) }
             .build()
 
         val webDav = WebDavSyncClient(
@@ -564,7 +572,7 @@ class WebDavSyncClientTest {
 
         val client = OkHttpClient.Builder()
             .dispatcher(directDispatcher())
-            .addInterceptor { chain -> emptyResponse(chain.request(), 201, "Created") }
+            .addInterceptor { chain -> newFileResponse(chain.request()) }
             .build()
         val webDav = newClient(db, codec, validator, client)
 
@@ -649,6 +657,123 @@ class WebDavSyncClientTest {
         assertNull(vm.uiState.value.webDavStatusMessage)
         assertEquals(baseConfig.endpointUrl, vm.uiState.value.webDavEndpointUrl)
         assertTrue(vm.uiState.value.webDavPassword.isNotEmpty())
+    }
+
+    @Test
+    fun `first manual upload from a new device requires explicit overwrite of an existing backup`() = runTest {
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val remote = TestDavResource()
+        val otherDevice = FakeDatabaseBundle()
+        otherDevice.favoriteDao.upsert(sampleFavorite("801"))
+        assertTrue(newClient(otherDevice, codec, validator, remote.client).pushBackup(baseConfig) is WebDavSyncOutcome.PushCompleted)
+
+        val local = FakeDatabaseBundle()
+        local.favoriteDao.upsert(sampleFavorite("802"))
+        val client = newClient(local, codec, validator, remote.client)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig)
+        val vm = createViewModel(local, codec, validator, client, store)
+        advanceUntilIdle()
+        vm.pushWebDavBackup()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+        assertEquals(listOf("*"), remote.preconditions)
+        val preview = client.pullPreview(baseConfig) as WebDavSyncOutcome.PullPreviewReady
+        assertEquals(listOf("801"), preview.decoded.payload.favorites.map { it.targetId })
+
+        vm.updateWebDavRemoteFileName("another.rvnbk")
+        vm.forceOverwriteWebDavBackup()
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.webDavError)
+        assertEquals(listOf("*"), remote.preconditions)
+        vm.updateWebDavRemoteFileName(baseConfig.remoteFileName)
+        vm.forceOverwriteWebDavBackup()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.webDavAutoSyncConflict)
+        assertEquals(listOf("*", "\"revision-1\""), remote.preconditions)
+        val overwritten = client.pullPreview(baseConfig) as WebDavSyncOutcome.PullPreviewReady
+        assertEquals(listOf("802"), overwritten.decoded.payload.favorites.map { it.targetId })
+    }
+
+    @Test
+    fun `manual creation and replacement use preconditions even when automatic sync is off`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val remote = TestDavResource().apply { putStatus = 412 }
+        val client = newClient(db, codec, validator, remote.client)
+
+        assertTrue(client.pushBackup(baseConfig) is WebDavSyncOutcome.Error)
+        assertEquals(listOf("*"), remote.preconditions)
+        assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
+        remote.putStatus = null
+        assertTrue(client.pushBackup(baseConfig) is WebDavSyncOutcome.PushCompleted)
+        val acknowledged = remote.etag
+
+        remote.putStatus = 412
+        assertTrue(client.pushBackup(baseConfig) is WebDavSyncOutcome.Error)
+        assertEquals(listOf("*", "*", acknowledged), remote.preconditions)
+    }
+
+    @Test
+    fun `quiet tag subscription checks do not upload an otherwise identical backup`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val remote = TestDavResource()
+        val client = newClient(db, codec, validator, remote.client)
+        val store = WebDavCredentialStore(passthroughCipher(), InMemoryVaultStorage())
+        store.save(baseConfig.copy(autoSyncEnabled = true))
+        val tag = com.raven.app.core.database.entity.TagSubscriptionEntity(
+            siteId = SiteId.R34V.value,
+            slug = "tag",
+            label = "Tag",
+            url = "",
+            scope = com.raven.app.core.model.SearchScope.TAG,
+            sortOrder = 0,
+            createdAt = 1L,
+            lastCheckedAt = 10L,
+        )
+        db.tagSubscriptionDao.upsert(tag)
+        client.runAutoSync(store)
+        assertEquals(1, remote.preconditions.size)
+        db.tagSubscriptionDao.upsert(tag.copy(lastCheckedAt = 20L, nextCheckAfterMs = 100L))
+        client.runAutoSync(store)
+        assertEquals(1, remote.preconditions.size)
+
+        val acknowledged = db.preferencesRepository.currentSettings().webDavAutoSync
+        db.preferencesRepository.setWebDavAutoSyncState(acknowledged.copy(localFingerprint = "a".repeat(64)))
+        client.runAutoSync(store)
+        assertEquals(1, remote.preconditions.size)
+        assertEquals(acknowledged.localFingerprint, db.preferencesRepository.currentSettings().webDavAutoSync.localFingerprint)
+
+        db.tagSubscriptionDao.upsert(tag.copy(label = "Renamed"))
+        client.runAutoSync(store)
+        assertEquals(2, remote.preconditions.size)
+    }
+
+    @Test
+    fun `oversized stored queries do not block validation and encryption during upload`() = runTest {
+        val db = FakeDatabaseBundle()
+        val registry = createTestSiteRegistry()
+        val validator = BackupValidator(registry)
+        val codec = BackupCodec(validator, registry)
+        val client = newClient(db, codec, validator, TestDavResource().client)
+        val boundary = "a".repeat(2_048)
+        for ((index, query) in listOf(boundary, boundary + "b").withIndex()) {
+            db.searchHistoryDao.upsert(com.raven.app.core.database.entity.SearchHistoryEntity(
+                SiteId.R34V.value, query, com.raven.app.core.model.SearchScope.ALL, searchedAt = index + 1L,
+            ))
+        }
+
+        assertTrue(client.pushBackup(baseConfig) is WebDavSyncOutcome.PushCompleted)
+        val preview = client.pullPreview(baseConfig) as WebDavSyncOutcome.PullPreviewReady
+        assertEquals(listOf(boundary), preview.decoded.payload.searchHistory.map { it.query })
+        assertEquals(2, db.searchHistoryDao.getAll().size)
     }
 
     @Test
@@ -769,8 +894,12 @@ class WebDavSyncClientTest {
 
         // Editing endpoint marks unsaved draft changes
         vm.updateWebDavEndpointUrl("https://dav.example.com/vault2")
+        advanceUntilIdle()
         assertTrue(vm.uiState.value.webDavHasUnsavedChanges)
+        assertFalse(vm.uiState.value.webDavAutoSyncConflict)
         vm.updateWebDavEndpointUrl(baseConfig.endpointUrl)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.webDavAutoSyncConflict)
         assertFalse(vm.uiState.value.webDavHasUnsavedChanges)
 
         // Smart merge resolves conflict and keeps both local & remote items
@@ -853,6 +982,12 @@ class WebDavSyncClientTest {
         assertNotNull(vm.uiState.value.webDavStatusMessage)
         assertTrue(db.preferencesRepository.currentSettings().webDavAutoSync.hasConflict)
         assertTrue(vm.uiState.value.webDavAutoSyncConflict)
+
+        vm.forceOverwriteWebDavBackup()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.webDavError)
+        assertFalse(vm.uiState.value.webDavAutoSyncConflict)
+        assertEquals(listOf("*", null), remote.preconditions)
     }
 
     private inner class TestDavResource {
@@ -872,7 +1007,7 @@ class WebDavSyncClientTest {
                 "HEAD" -> {
                     val status = headStatus ?: if (bytes == null) 404 else 200
                     emptyResponse(request, status, "HEAD").newBuilder().apply {
-                        etag?.let { header("ETag", it) }
+                        if (includeRevision) etag?.let { header("ETag", it) }
                     }.build()
                 }
                 "GET" -> bytesResponse(request, requireNotNull(bytes)).newBuilder().apply {
@@ -901,6 +1036,12 @@ class WebDavSyncClientTest {
     }
 
     // ---- helpers ---------------------------------------------------------------------------
+
+    private fun newFileResponse(request: okhttp3.Request): Response = when (request.method) {
+        "HEAD" -> emptyResponse(request, 404, "Not Found")
+        "PUT" -> emptyResponse(request, 201, "Created").newBuilder().header("ETag", "\"created\"").build()
+        else -> error("Unexpected method ${request.method}")
+    }
 
     private val testAppInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app")
 

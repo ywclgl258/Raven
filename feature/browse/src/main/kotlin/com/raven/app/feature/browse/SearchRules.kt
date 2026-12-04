@@ -49,6 +49,10 @@ internal fun SearchSource?.resolveSearchScope(requested: SearchScope): SearchSco
 internal fun AdvancedSearchFilters.withExcludeTagSupport(supported: Boolean): AdvancedSearchFilters =
     if (supported || excludeTags.isEmpty()) this else copy(excludeTags = emptyList())
 
+internal fun FeedRequest.hasSearchCriteria(input: SearchInputState): Boolean =
+    query != null || !advancedFilters.isEmpty || mediaKind != null ||
+        (language != ComicLanguage.ALL && input.hasLanguageFilter(siteId))
+
 internal fun MediaItem.matchesSearchDate(filters: AdvancedSearchFilters): Boolean =
     MediaDateParser.matchesDateRange(dateLabel, filters.publishedFrom, filters.publishedTo)
 
@@ -97,7 +101,7 @@ internal suspend fun SiteSessionStore?.searchAtEpoch(
     return source.search(request).takeIf { browseEpoch(plugin) == epoch }
 }
 
-internal fun buildSingleSiteRequest(
+internal fun buildSearchRequest(
     plugin: SitePlugin,
     searchSource: SearchSource,
     terms: SearchQueryTerms,
@@ -123,6 +127,7 @@ internal fun buildSingleSiteRequest(
         language = effectiveLanguage,
         query = terms.query.ifBlank { null },
         scope = effectiveScope,
+        mediaKind = inputSnapshot.mediaKind,
         advancedFilters = effectiveFilters,
     )
 }

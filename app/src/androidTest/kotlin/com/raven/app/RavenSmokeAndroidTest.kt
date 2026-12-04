@@ -2,6 +2,7 @@ package com.raven.app
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -206,6 +207,9 @@ class RavenSmokeAndroidTest {
     fun navigateToSettingsDisplaysAppleHigGroupedSectionsAndHidesBottomNav() {
         waitForTag("browse_home_screen")
 
+        val home = composeRule.onNodeWithTag("nav_home")
+        val profile = composeRule.onNodeWithTag("nav_profile")
+        val hasSideNavigation = home.getUnclippedBoundsInRoot().top != profile.getUnclippedBoundsInRoot().top
         composeRule.onNodeWithTag("nav_profile").performClick()
         waitForTag("profile_screen")
 
@@ -213,24 +217,9 @@ class RavenSmokeAndroidTest {
         waitForTag("settings_screen")
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-        // Sub-routes hide the primary bottom/rail navigation chrome
-        composeRule.onNodeWithTag("nav_home").assertDoesNotExist()
+        if (hasSideNavigation) home.assertIsDisplayed() else home.assertDoesNotExist()
 
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasTestTag("settings_startup_default_site_row"))
-        composeRule.onNodeWithTag("settings_startup_default_site_row").performClick()
-        waitForTag("settings_startup_default_site_sheet")
-        composeRule.onNodeWithTag("settings_startup_default_site_mangacopy")
-            .performScrollTo()
-            .performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000L) {
-            composeRule.onAllNodesWithTag("settings_startup_default_site_sheet").fetchSemanticsNodes().isEmpty()
-        }
-
-        // Restore the non-overriding default so this test does not affect later cold launches.
-        composeRule.onNodeWithTag("settings_startup_default_site_row").performClick()
-        waitForTag("settings_startup_default_site_sheet")
-        composeRule.onNodeWithTag("settings_startup_default_site_remember").performClick()
+        chooseStartupSiteInSettings(composeRule)
 
         // Verify Apple HIG grouped sections render across Settings list
         composeRule.onNodeWithTag("settings_list")
@@ -249,15 +238,13 @@ class RavenSmokeAndroidTest {
             .performScrollToNode(hasText("数据与关于"))
         composeRule.onNodeWithTag("settings_backup_restore_row").assertIsDisplayed()
 
-        // Navigate back to Profile and confirm top-level navigation reappears
         composeRule.onNodeWithTag("settings_back_button").performClick()
         waitForTag("profile_screen")
-        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("nav_home").performClick()
+        home.assertIsDisplayed().performClick()
         waitForTag("home_site_functions_button")
         composeRule.onNodeWithTag("home_site_functions_button").performClick()
         waitForTag("site_quick_prefs_sheet")
         composeRule.onNodeWithTag("site_quick_prefs_sheet").assertIsDisplayed()
     }
+
 }

@@ -25,7 +25,7 @@ interface ReaderNavigator {
         siteId: SiteId,
         mediaId: String,
         url: String,
-        startPage: Int = 1,
+        startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
         offlineOnly: Boolean = false,
         queueToken: String? = null,
         parent: RavenRoute.ReaderParent? = null,
@@ -230,7 +230,6 @@ fun ReaderNavigator.openQueueItem(
             siteId = item.siteId,
             mediaId = item.id,
             url = item.url,
-            startPage = 1,
             offlineOnly = offlineOnly,
             queueToken = queueToken,
         )

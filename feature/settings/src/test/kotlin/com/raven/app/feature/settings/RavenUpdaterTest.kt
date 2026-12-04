@@ -266,6 +266,7 @@ class RavenUpdaterTest {
                 supportedAbisProvider = { listOf("arm64-v8a") },
                 dispatchers = mainDispatcherRule.appDispatchers,
                 releasesApiBaseUrlOverride = server.url("/github/releases").toString(),
+                usableSpaceBytes = { it.usableSpace },
             )
 
             val available = updater.checkForUpdate(manual = true) as UpdateCheckOutcome.UpdateAvailable
@@ -317,6 +318,7 @@ class RavenUpdaterTest {
                 stateStore = InMemoryUpdateStateStore(),
                 dispatchers = mainDispatcherRule.appDispatchers,
                 releasesApiBaseUrlOverride = server.url("/repos/ywclgl258/raven/releases").toString(),
+                usableSpaceBytes = { it.usableSpace },
             )
 
             var caught: Throwable? = null
@@ -384,6 +386,7 @@ class RavenUpdaterTest {
                 stateStore = InMemoryUpdateStateStore(),
                 dispatchers = mainDispatcherRule.appDispatchers,
                 releasesApiBaseUrlOverride = server.url("/releases").toString(),
+                usableSpaceBytes = { it.usableSpace },
             )
             val failure = runCatching { updater.downloadAndVerify(releaseWithSize(5L)) }.exceptionOrNull()
             assertTrue(failure is UpdateVerificationException)

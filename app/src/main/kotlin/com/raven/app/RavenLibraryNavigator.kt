@@ -13,7 +13,7 @@ import com.raven.app.feature.player.PlayerLaunchArgs
 internal fun rememberRavenLibraryNavigator(
     navController: NavHostController,
     hostActions: MainActivityHostActions,
-    openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    openSearchRoute: (RavenRoute.Search) -> Unit,
     navigateReaderRoute: (RavenRoute.Reader) -> Unit,
 ): LibraryNavigator = remember(navController, hostActions, openSearchRoute, navigateReaderRoute) {
     RavenLibraryNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
@@ -22,7 +22,7 @@ internal fun rememberRavenLibraryNavigator(
 private class RavenLibraryNavigator(
     private val navController: NavHostController,
     private val hostActions: MainActivityHostActions,
-    private val openSearchRoute: (String?, Boolean, SiteId?) -> Unit,
+    private val openSearchRoute: (RavenRoute.Search) -> Unit,
     private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
 ) : LibraryNavigator {
     override suspend fun deliverQueueLaunch(item: MediaItem, offlineOnly: Boolean, queueToken: String): Boolean {
@@ -102,7 +102,7 @@ private class RavenLibraryNavigator(
                 siteId = siteId.value,
                 mediaId = mediaId,
                 url = url,
-                startPage = startPage.coerceAtLeast(1),
+                startPage = startPage,
                 offlineOnly = offlineOnly,
                 queueToken = queueToken,
             ),
@@ -136,7 +136,11 @@ private class RavenLibraryNavigator(
     }
 
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {
-        openSearchRoute(initialQuery, crossSite, sourceSiteId)
+        openSearchRoute(RavenRoute.Search(initialQuery, crossSite, sourceSiteId?.value))
+    }
+
+    override fun openSavedSearch(id: String) {
+        openSearchRoute(RavenRoute.Search(savedSearchId = id))
     }
 
     override fun openShelfDetail(shelfId: String) {

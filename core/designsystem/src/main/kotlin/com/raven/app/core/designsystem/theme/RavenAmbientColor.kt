@@ -3,6 +3,7 @@ package com.raven.app.core.designsystem.theme
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.get
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.pow
@@ -53,9 +54,7 @@ fun extractAmbientCoverColor(
     bitmap: Bitmap?,
     fallback: Color = RavenColors.Crimson,
 ): Color {
-    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
-        return fallback
-    }
+    if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return fallback
     return runCatching {
         val w = bitmap.width
         val h = bitmap.height
@@ -67,7 +66,7 @@ fun extractAmbientCoverColor(
             val py = (((row + 0.5f) / rows) * h).toInt().coerceIn(0, h - 1)
             for (col in 0 until cols) {
                 val px = (((col + 0.5f) / cols) * w).toInt().coerceIn(0, w - 1)
-                samples[idx++] = bitmap.getPixel(px, py)
+                samples[idx++] = bitmap[px, py]
             }
         }
         extractAmbientCoverColorFromArgb(samples, fallback)
