@@ -20,9 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 
 @Composable
 internal fun DailyActivityBars(
@@ -91,7 +92,7 @@ internal fun StatsDailyActivityCard(
             )
             Text(
                 text = "$activeDays 天活跃 · $totalEvents 次记录",
-                style = MaterialTheme.typography.labelMedium.tabular(),
+                style = RavenTabularMediumTextStyle,
                 color = colors.inkSecondary,
             )
         }
@@ -104,17 +105,17 @@ internal fun StatsDailyActivityCard(
             ) {
                 Text(
                     text = points.first().label,
-                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    style = RavenTabularSmallTextStyle,
                     color = colors.inkTertiary,
                 )
                 Text(
                     text = midPoint.label,
-                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    style = RavenTabularSmallTextStyle,
                     color = colors.inkTertiary,
                 )
                 Text(
                     text = points.last().label,
-                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    style = RavenTabularSmallTextStyle,
                     color = colors.inkTertiary,
                 )
             }

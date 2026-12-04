@@ -1,0 +1,11 @@
+com.raven.app.SettingsPinWindowsAndroidTest:.
+
+Time: 9.878
+
+OK (1 test)
+settings_pin_new_input secured a separate window, host secure after dismissal = false
+settings_decoy_new_pin_input secured a separate window, host secure after dismissal = false
+settings_disable_lock_pin_input secured a separate window, host secure after dismissal = false
+settings_pin_new_input secured a separate window, host secure after dismissal = true
+settings_decoy_new_pin_input secured a separate window, host secure after dismissal = true
+settings_disable_lock_pin_input secured a separate window, host secure after dismissal = true

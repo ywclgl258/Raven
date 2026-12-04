@@ -1,8 +1,6 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -28,11 +26,10 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import androidx.compose.foundation.lazy.LazyListScope
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.model.SiteDescriptor
 
 internal fun LazyListScope.accountStatus(
@@ -137,14 +134,7 @@ internal fun AccountAuthStatusPill(
         RavenStatusTone.WARNING -> colors.warning
         else -> colors.inkSecondary
     }
-    val colorSpec = if (motionReduced) {
-        snap<Color>()
-    } else {
-        tween<Color>(
-            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-            easing = RavenMotion.HarmonyDecelerationEasing,
-        )
-    }
+    val colorSpec = RavenMotion.chipColorTween(motionReduced)
     val container by animateColorAsState(
         targetValue = if (tone == RavenStatusTone.NEUTRAL) colors.surface2 else accent.copy(alpha = 0.14f),
         animationSpec = colorSpec,
@@ -186,7 +176,7 @@ internal fun AccountAuthStatusPill(
         )
         Text(
             text = if (isAuthenticated) "已登录" else "未登录",
-            style = RavenTabularTextStyle,
+            style = RavenTabularMediumTextStyle,
             color = contentColor,
             maxLines = 1,
         )

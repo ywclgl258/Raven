@@ -1,0 +1,8 @@
+OS Android 14 / API 34
+serial emulator-5592
+Physical density: 320
+flight mode 1
+Wifi is disabled
+Active default network: none
+app-debug.apk SHA256 036b45fc47078b8386fbebdaf3aa65c4b9d22a5e213d66af51f62f460173d63d
+app-debug-androidTest.apk SHA256 3a65347fe45b8c976cb022a6883455b470eaa34ab67174ebc798cdee3cf86ea5

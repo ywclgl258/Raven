@@ -21,6 +21,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
@@ -108,7 +109,7 @@ internal fun RavenShellScaffold(
         Box(Modifier.fillMaxSize()) {
             content(lastTransitionKey)
             if (hostSnackbarState != null) {
-                RavenHostSnackbarHost(hostSnackbarState, Modifier.align(Alignment.BottomCenter))
+                RavenSnackbarHost(hostSnackbarState, Modifier.align(Alignment.BottomCenter))
             }
         }
     }

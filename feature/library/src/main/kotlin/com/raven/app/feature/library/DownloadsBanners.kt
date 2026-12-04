@@ -16,16 +16,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.media.download.BatchEnqueueProgress
 
 /** 下载页横幅层：网络策略提示、批量进度与消息横幅。从 `DownloadsScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
@@ -78,7 +78,7 @@ internal fun DownloadsBatchProgressBanner(
                 } else {
                     "批量加入完成（成功 ${progress.added} / ${progress.total}）"
                 },
-                style = MaterialTheme.typography.labelLarge.tabular(),
+                style = RavenTabularLargeTextStyle,
                 color = colors.inkPrimary,
                 modifier = Modifier.weight(1f),
             )

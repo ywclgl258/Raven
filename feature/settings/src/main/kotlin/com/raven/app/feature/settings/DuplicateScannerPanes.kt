@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.storage.DuplicateCopy
@@ -105,7 +106,7 @@ internal fun DuplicateScannerPanes(
                 }
             }
         }
-        SettingsSnackbarHost(
+        RavenSnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

@@ -1,8 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -163,7 +161,7 @@ internal fun LibraryMorphPinSwitchRow(
             hovered || focused -> colors.surface2.copy(alpha = 0.42f)
             else -> Color.Transparent
         },
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.MICRO_TRANSITION_DURATION_MS),
+        animationSpec = RavenMotion.chipColorTween(motionReduced, RavenMotion.MICRO_TRANSITION_DURATION_MS),
         label = "libraryMorphPinSwitchBackdrop",
     )
 

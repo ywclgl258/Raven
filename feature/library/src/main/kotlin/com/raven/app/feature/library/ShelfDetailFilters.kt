@@ -21,6 +21,7 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -84,8 +85,8 @@ internal fun ShelfDetailFilterPanel(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = controls.showFilters,
-        enter = librarySectionExpandEnter(motionReduced),
-        exit = librarySectionExpandExit(motionReduced),
+        enter = RavenMotion.sectionExpandEnter(motionReduced),
+        exit = RavenMotion.sectionExpandExit(motionReduced),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),

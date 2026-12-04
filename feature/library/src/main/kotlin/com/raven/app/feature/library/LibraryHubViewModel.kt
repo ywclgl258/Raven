@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
@@ -48,8 +49,9 @@ class LibraryHubViewModel(
     clockMs: () -> Long = System::currentTimeMillis,
     private val preferencesRepository: PreferencesRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
-    private val selectedTab = MutableStateFlow(LibraryHubTab.SHELVES)
+    private val selectedTab = savedStateHandle.getMutableStateFlow("libraryHubTab", LibraryHubTab.SHELVES)
     private val importState = MutableStateFlow(LocalImportState())
     private val imports = LocalLibraryImports(
         scope = viewModelScope,
@@ -68,7 +70,7 @@ class LibraryHubViewModel(
     internal val visibility = privateLibrary?.observe() ?: flowOf(null)
     internal fun currentVisibility() = privateLibrary?.snapshot()
 
-    private val initialState = LibraryHubUiState()
+    private val initialState = LibraryHubUiState(selectedTab = selectedTab.value)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val contentFlow = visibility.flatMapLatest { policy ->

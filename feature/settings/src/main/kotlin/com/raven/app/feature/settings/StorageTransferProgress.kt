@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,11 +25,10 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
-import androidx.compose.foundation.lazy.LazyListScope
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 
 @Composable
 internal fun MigrationFileProgress(colors: RavenExtendedColors, progress: MigrationProgressState) {
@@ -103,7 +103,7 @@ internal fun LazyListScope.storageTransferProgress(
                         } else {
                             "准备文件清单…"
                         },
-                        style = MaterialTheme.typography.labelMedium.tabular(),
+                        style = RavenTabularMediumTextStyle,
                         color = colors.inkSecondary,
                         maxLines = 1,
                     )

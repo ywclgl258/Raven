@@ -17,7 +17,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 
 @Composable
 internal fun ReleaseNotes(release: RavenReleaseInfo) {
@@ -65,7 +65,7 @@ internal fun UpdateDownloadStatus(state: UpdateUiState.Available, progress: Upda
                 )
                 Text(
                     text = "${RavenFormatters.formatByteSize(progress.downloadedBytes)} / ${RavenFormatters.formatByteSize(progress.totalBytes)}",
-                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    style = RavenTabularMediumTextStyle,
                     color = colors.inkPrimary,
                 )
             }

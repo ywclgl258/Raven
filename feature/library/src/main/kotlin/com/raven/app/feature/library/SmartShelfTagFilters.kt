@@ -1,38 +1,17 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.SmartShelfFilterSpec
 import java.util.Locale
 
@@ -76,61 +55,18 @@ internal fun SmartShelfTriStateTagPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val backgroundColor = when (state) {
-        SmartShelfTagTriState.IGNORE -> colors.surface2
-        SmartShelfTagTriState.INCLUDE -> colors.inkPrimary
-        SmartShelfTagTriState.EXCLUDE -> colors.errorFill
-    }
-    val borderColor = when (state) {
-        SmartShelfTagTriState.IGNORE -> colors.hairline
-        SmartShelfTagTriState.INCLUDE -> colors.inkPrimary
-        SmartShelfTagTriState.EXCLUDE -> colors.error
-    }
-    val contentColor = when (state) {
-        SmartShelfTagTriState.IGNORE -> colors.inkSecondary
-        SmartShelfTagTriState.INCLUDE -> colors.canvas
-        SmartShelfTagTriState.EXCLUDE -> colors.inkPrimary
-    }
     val prefix = when (state) {
         SmartShelfTagTriState.IGNORE -> ""
         SmartShelfTagTriState.INCLUDE -> "✓ "
         SmartShelfTagTriState.EXCLUDE -> "✕ "
     }
-    Box(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 36.dp)
-                .clip(RavenShapes.PillShape)
-                .background(backgroundColor)
-                .border(if (state == SmartShelfTagTriState.IGNORE) 0.5.dp else 1.dp, borderColor, RavenShapes.PillShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$prefix$label",
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (state == SmartShelfTagTriState.IGNORE) FontWeight.Normal else FontWeight.SemiBold,
-                    textDecoration = if (state == SmartShelfTagTriState.EXCLUDE) TextDecoration.LineThrough else TextDecoration.None,
-                ),
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    RavenCompactTagPill(
+        label = "$prefix$label",
+        onClick = onClick,
+        modifier = modifier,
+        selected = state == SmartShelfTagTriState.INCLUDE,
+        emphasized = state == SmartShelfTagTriState.EXCLUDE,
+    )
 }
 
 /**

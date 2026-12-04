@@ -1,0 +1,7 @@
+before 8492
+topResumedActivity=ActivityRecord{bae82df u0 com.raven.app.debug/com.raven.app.MainActivity t96}
+[('返回', '[24,60][120,156]', 'false'), ('离线下载', '[136,82][280,134]', 'false'), ('收藏与片单', '[46,204][186,244]', 'false'), ('离线下载', '[228,204][340,244]', 'false'), ('本地导入', '[396,204][508,244]', 'false'), ('全部 0', '[60,519][139,559]', 'false'), ('还没有下载任务', '[234,875][486,927]', 'false')]
+background: am kill, pidof empty; restored original task via Recents
+restored 8653
+topResumedActivity=ActivityRecord{bae82df u0 com.raven.app.debug/com.raven.app.MainActivity t96}
+[('返回', '[24,60][120,156]', 'false'), ('离线下载', '[136,82][280,134]', 'false'), ('收藏与片单', '[46,204][186,244]', 'false'), ('离线下载', '[228,204][340,244]', 'false'), ('本地导入', '[396,204][508,244]', 'false'), ('全部 0', '[60,519][139,559]', 'false'), ('还没有下载任务', '[234,875][486,927]', 'false')]

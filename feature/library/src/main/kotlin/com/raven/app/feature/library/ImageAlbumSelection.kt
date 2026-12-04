@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -29,7 +28,7 @@ import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.model.ImageFavorite
 
 @Composable
@@ -159,7 +158,7 @@ internal fun ImageFavoritesSelectionBar(
             Text(
                 text = "已选 ${selection.ids.size} 张",
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelLarge.tabular(),
+                style = RavenTabularLargeTextStyle,
                 color = colors.inkPrimary,
             )
             RavenTextButton("全选当前结果", onSelectAll, enabled = !exporting && hasVisibleImages, size = RavenButtonSize.Small)

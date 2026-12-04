@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.ravenSafeWindowFrame
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.feature.player.VideoPlayerScreen
@@ -122,7 +123,7 @@ private fun PlayerActivity.PlaybackContent(
                 registerKeyboardHandler = { playerKeyboardHandler = it },
             )
         }
-        RavenHostSnackbarHost(
+        RavenSnackbarHost(
             hostState = hostSnackbarState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

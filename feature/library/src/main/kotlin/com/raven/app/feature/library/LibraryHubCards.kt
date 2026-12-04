@@ -31,8 +31,8 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.Shelf
 
 @Composable
@@ -123,7 +123,7 @@ internal fun RowScope.ShelfDescription(
                     append(" · 已完成 ${summary.completedCount}")
                 }
             },
-            style = MaterialTheme.typography.labelSmall.tabular(),
+            style = RavenTabularSmallTextStyle,
             color = colors.inkTertiary,
         )
     }

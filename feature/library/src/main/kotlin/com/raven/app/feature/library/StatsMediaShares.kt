@@ -22,14 +22,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import kotlin.math.roundToInt
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import androidx.compose.ui.graphics.Color
 
 private val mediaKindColors = mapOf<MediaKind, (RavenExtendedColors) -> Color>(
     MediaKind.VIDEO to { it.crimson },
@@ -100,7 +101,7 @@ internal fun StatsMediaKindDistributionCard(
             )
             Text(
                 text = "共 $totalCount 部",
-                style = MaterialTheme.typography.labelMedium.tabular(),
+                style = RavenTabularMediumTextStyle,
                 color = colors.inkSecondary,
             )
         }
