@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.offline.DownloaderFactory
 import com.raven.app.core.sitespi.MediaTransportHook
 import java.util.concurrent.Executor
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 /**
@@ -67,8 +68,11 @@ object HlsDownloadSupport {
         return decodeSnapshot(raw)
     }
 
-    private fun decodeSnapshot(raw: String): HlsSnapshot? =
-        runCatching { json.decodeFromString(HlsSnapshot.serializer(), raw) }.getOrNull()
+    private fun decodeSnapshot(raw: String): HlsSnapshot? = try {
+        json.decodeFromString(HlsSnapshot.serializer(), raw)
+    } catch (_: SerializationException) {
+        null
+    }
 
     internal fun validateSnapshot(
         raw: String,

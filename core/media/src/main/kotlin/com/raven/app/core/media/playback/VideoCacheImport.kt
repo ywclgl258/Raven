@@ -148,20 +148,30 @@ internal class VideoCacheImport(
 
     fun rollback(failure: Throwable) = synchronized(cache) {
         for ((key, restore) in metadata) {
-            runCatching { cache.applyContentMetadataMutations(key, restore) }.exceptionOrNull()?.let(failure::addSuppressed)
+            rollbackStep(failure) { cache.applyContentMetadataMutations(key, restore) }
         }
         val installed = spans.filter { it.installed != null }.groupBy { it.hole.key }
         for ((key, entries) in installed) {
-            runCatching {
+            rollbackStep(failure) {
                 val files = entries.mapTo(HashSet()) { it.installed }
                 for (span in cache.getCachedSpans(key)) {
                     if (span.file in files) cache.removeSpan(span)
                 }
-            }.exceptionOrNull()?.let(failure::addSuppressed)
+            }
             for (entry in entries) {
                 val file = requireNotNull(entry.installed)
-                if (file.exists() && !file.delete()) failure.addSuppressed(IOException("无法删除未提交的离线视频分片"))
+                if (file.exists() && !file.delete()) {
+                    failure.addSuppressed(IOException("无法删除未提交的离线视频分片"))
+                    RavenLog.w("VideoCacheImport", "Could not delete uncommitted video span")
+                }
             }
+        }
+    }
+
+    private inline fun rollbackStep(failure: Throwable, restore: () -> Unit) {
+        runCatching(restore).onFailure { error ->
+            if (error !== failure) failure.addSuppressed(error)
+            RavenLog.w("VideoCacheImport", "Could not roll back imported video cache data", error)
         }
     }
 

@@ -32,13 +32,9 @@ class VideoDownloadService : DownloadService(
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_PAUSE_ALL) {
-            runCatching {
+            withDownloadFallback("VideoDownloadService", "Unable to pause video downloads from notification", Unit) {
                 engine.pauseAll()
-                val hasActive = engine.manager.currentDownloads.any { dl ->
-                    dl.state == Download.STATE_DOWNLOADING ||
-                        dl.state == Download.STATE_QUEUED ||
-                        dl.state == Download.STATE_RESTARTING
-                }
+                val hasActive = engine.manager.currentDownloads.any(Download::keepsProgressPolling)
                 if (!hasActive) stopSelf(startId)
             }
             return START_NOT_STICKY
@@ -53,11 +49,7 @@ class VideoDownloadService : DownloadService(
         DownloadNotifications.ensureChannels(this)
         val primary = downloads.firstOrNull { it.state == Download.STATE_DOWNLOADING }
             ?: downloads.firstOrNull()
-        val activeCount = downloads.count {
-            it.state == Download.STATE_DOWNLOADING ||
-                it.state == Download.STATE_QUEUED ||
-                it.state == Download.STATE_RESTARTING
-        }
+        val activeCount = downloads.count(Download::keepsProgressPolling)
         val privacySensitive = DownloadNotifications.isEffectiveNotificationPrivacySensitive(
             privacySensitive = engine.isNotificationPrivacySensitive(),
             launcherDisguised = DownloadNotifications.isLauncherDisguised(this),
@@ -120,7 +112,9 @@ class VideoDownloadService : DownloadService(
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        runCatching { engine.pauseAllForTimeout() }
+        withDownloadFallback("VideoDownloadService", "Unable to pause timed-out video downloads", Unit) {
+            engine.pauseAllForTimeout()
+        }
         stopSelf()
     }
 

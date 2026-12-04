@@ -128,8 +128,6 @@ object DualLanguageMerger {
         while (merged.size < pageSize) {
             val headA = peek(0)
             val headB = peek(1)
-            if (headA == null && headB == null) break
-
             val chosenStream = when {
                 headA == null -> 1
                 headB == null -> 0
@@ -140,7 +138,7 @@ object DualLanguageMerger {
                     if (idA >= idB) 0 else 1
                 }
             }
-            val chosenItem = if (chosenStream == 0) headA!! else headB!!
+            val chosenItem = (if (chosenStream == 0) headA else headB) ?: break
             indices[chosenStream]++
             turn++
             if (seenIds.add(idOf(chosenItem))) {

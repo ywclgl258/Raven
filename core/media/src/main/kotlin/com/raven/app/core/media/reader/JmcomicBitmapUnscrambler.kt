@@ -10,13 +10,10 @@ import android.os.Build
 import androidx.core.graphics.createBitmap
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.sitespi.ImageUnscrambler
-import com.raven.app.core.sitespi.JmcomicStripMath
+import com.raven.app.core.sitespi.StripSlice
 import java.io.ByteArrayOutputStream
 
-/**
- * Renders scrambled gallery pages (such as JMComic's bottom-to-top horizontal strips) using
- * [BitmapRegionDecoder] + [Canvas] driven purely by [ImageUnscrambler] from the owning `SitePlugin`.
- */
+/** Renders scrambled gallery pages using [BitmapRegionDecoder], [Canvas] and the site's [ImageUnscrambler]. */
 class JmcomicBitmapUnscrambler {
 
     /**
@@ -39,7 +36,7 @@ class JmcomicBitmapUnscrambler {
         resolveStripCount(page, unscrambler) > 0
 
     /**
-     * Unscrambles raw image [bytes] according to [unscrambler] and re-encodes as JPEG (96%) or PNG.
+     * Unscrambles raw image [bytes] according to [unscrambler] and re-encodes the image.
      * Returns [bytes] untouched if `stripCount == 0`.
      */
     fun unscrambleToBytes(
@@ -62,10 +59,7 @@ class JmcomicBitmapUnscrambler {
         try {
             val width = decoder.width
             val height = decoder.height
-            check(JmcomicStripMath.validateDimensions(width, height, stripCount)) {
-                "图页尺寸或分条参数无效 (${width}x$height, strips=$stripCount)"
-            }
-            val slices = unscrambler.computeSlicePlan(height, stripCount)
+            val slices = checkedSlicePlan(width, height, stripCount, unscrambler)
             val rendered = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(rendered)
             for (slice in slices) {
@@ -84,7 +78,7 @@ class JmcomicBitmapUnscrambler {
             val format = chooseEncodeFormat(bytes, rendered)
             val quality = if (format == Bitmap.CompressFormat.PNG) 100 else 92
             val out = ByteArrayOutputStream(bytes.size)
-            check(rendered.compress(format, quality, out) && out.size() <= JmcomicStripMath.MAX_GALLERY_IMAGE_BYTES) {
+            check(rendered.compress(format, quality, out) && out.size() <= ImageStructureValidator.DEFAULT_MAX_GALLERY_IMAGE_BYTES) {
                 "无法保存还原后的分条图页"
             }
             return out.toByteArray()
@@ -107,16 +101,13 @@ class JmcomicBitmapUnscrambler {
         try {
             val width = decoder.width
             val height = decoder.height
-            check(JmcomicStripMath.validateDimensions(width, height, stripCount)) {
-                "图页尺寸或分条参数无效 (${width}x$height, strips=$stripCount)"
-            }
+            val slices = checkedSlicePlan(width, height, stripCount, unscrambler)
             val longEdge = maxOf(width, height)
             val targetWidth = ImageStructureValidator.computeThumbnailEdge(width, longEdge, targetSizePx)
             val targetHeight = ImageStructureValidator.computeThumbnailEdge(height, longEdge, targetSizePx)
             val sampleOptions = BitmapFactory.Options().apply {
                 inSampleSize = ImageStructureValidator.computeThumbnailSampleSize(longEdge, targetSizePx)
             }
-            val slices = unscrambler.computeSlicePlan(height, stripCount)
             val rendered = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(rendered)
             val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -135,6 +126,21 @@ class JmcomicBitmapUnscrambler {
         } finally {
             decoder.recycle()
         }
+    }
+
+    internal fun validateDimensions(width: Int, height: Int, stripCount: Int): Boolean =
+        width > 0 && height > 0 && width.toLong() * height <= MAX_UNSCRAMBLE_PIXELS && stripCount in 0..height
+
+    private fun checkedSlicePlan(
+        width: Int,
+        height: Int,
+        stripCount: Int,
+        unscrambler: ImageUnscrambler,
+    ): List<StripSlice> {
+        check(validateDimensions(width, height, stripCount)) {
+            "图页尺寸或分条参数无效 (${width}x$height, strips=$stripCount)"
+        }
+        return unscrambler.computeSlicePlan(height, stripCount)
     }
 
     @Suppress("DEPRECATION")
@@ -168,5 +174,9 @@ class JmcomicBitmapUnscrambler {
             }
         }
         return if (!rendered.hasAlpha()) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG
+    }
+
+    private companion object {
+        const val MAX_UNSCRAMBLE_PIXELS = 12_000_000L
     }
 }

@@ -3,7 +3,7 @@ package com.raven.app.core.database.datastore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.database.converter.RavenTypeConverters
-import com.raven.app.core.database.datastore.SettingsDataStore.Keys
+import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.model.SiteId
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer

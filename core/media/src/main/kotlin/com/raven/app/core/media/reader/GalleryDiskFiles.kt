@@ -1,13 +1,16 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.download.GalleryDownloadQuality
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.DataInputStream
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -128,13 +131,13 @@ internal fun readBookDisk(
         json,
     )?.selected.orEmpty().distinct().sorted()
     val completeFile = File(folder, "complete")
-    val markerCount = runCatching {
+    val markerCount = readGalleryFile("Unable to read gallery completion marker") {
         if (!completeFile.isFile || completeFile.length() !in 1L..32L || !StorageRootManager.directChild(folder, completeFile)) {
             null
         } else {
             completeFile.readText().trim().toIntOrNull()
         }
-    }.getOrNull()
+    }
 
     return DiskBook(
         folder = folder,
@@ -193,17 +196,30 @@ internal fun writeBytesAtomic(target: File, bytes: ByteArray) {
         // Never delete the previous copy before the new bytes are published: a refused rename
         // would otherwise leave neither the old nor the new page behind.
         AtomicFiles.writeBytes(target, bytes)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         throw GalleryStorageException(e.message ?: "无法保存图页文件", e)
     }
 }
 
-internal fun readBoundedBytes(file: File, maxBytes: Long): ByteArray? = runCatching {
+internal fun <T> readGalleryJson(file: File, serializer: KSerializer<T>, maxBytes: Long, json: Json): T? =
+    readGalleryFile("Unable to read gallery metadata") {
+        val parent = file.parentFile ?: return null
+        if (!file.isFile || file.length() !in 1L..maxBytes || !StorageRootManager.directChild(parent, file)) return null
+        json.decodeFromString(serializer, file.readText())
+    }
+
+internal fun readBoundedBytes(file: File, maxBytes: Long): ByteArray? = readGalleryFile("Unable to read saved gallery page") {
     val len = file.length()
-    if (!file.isFile || len !in 1L..maxBytes) return null
+    if (!file.isFile || len !in 1L..minOf(maxBytes, Int.MAX_VALUE.toLong())) return null
     file.inputStream().use { input ->
         val bytes = ByteArray(len.toInt())
         DataInputStream(input).readFully(bytes)
         bytes.takeIf { input.read() == -1 }
     }
-}.getOrNull()
+}
+
+private inline fun <T> readGalleryFile(message: String, read: () -> T?): T? = suspendRunCatching(read)
+    .onFailure { RavenLog.w("GalleryDiskFiles", message, it) }
+    .getOrNull()

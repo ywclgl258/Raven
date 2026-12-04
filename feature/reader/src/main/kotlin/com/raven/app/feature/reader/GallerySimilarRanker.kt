@@ -24,11 +24,10 @@ internal fun rankSimilarRelated(
             detail.authors.mapTo(this) { it.name }
             detail.item.author?.name?.let(::add)
         }
-        val sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags
         return LikeRecommendationEngine.rankSimilarWorks(
             sourceTitle = detail.item.title,
             sourceAuthors = authors,
-            sourceTags = sourceTags,
+            sourceTags = detail.allWorkTags(),
             sourceCompositeKey = detail.item.compositeKey,
             sourceMediaId = detail.item.id,
             candidates = candidates,

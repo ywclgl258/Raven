@@ -81,7 +81,7 @@ flowchart LR
 
 ### 1.2 能力接口速查
 
-全部定义于 `core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteCapabilities.kt`：
+接口位于 `core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/`。`MediaTransportHook` 与 `ImageUnscrambler` 各自有同名文件，其余下表接口定义于 `SiteCapabilities.kt`。
 
 | 序号 | 接口名 | 默认值 | 核心方法 / 属性 | 典型用途 |
 |---:|---|---|---|---|
@@ -93,7 +93,7 @@ flowchart LR
 | 6 | `AuthProvider` | `AuthProvider.None` | `mode: AuthMode`（`None` / `FormCredentials` / `JwtBearer` / `WebViewCookie` / `CookieImport`）, `requiresAuthGate`, `loginWithCredentials`, `importCookies`, `logout`, `currentAuthState`, `defaultCookies(host)`, `decorateRequestHeaders(request, host)` | 账号登录、Cookie 导入、常驻 Cookie（EH `nw=1`）、按主机严格隔离请求头（Iwara Bearer JWT） |
 | 7 | `LinkResolver` | `null` | `canHandle(url)`, `canonicalize(url)`, `resolve(url): ResolvedLink?` | 分享链接 / 剪贴板 / 站内链接路由为 `ResolvedLink.Feed` / `Video` / `Gallery` / `Directory` |
 | 8 | `HostRouter` | `HostRouter.Standard(allHosts)` | `activeHost(routeKey)`, `candidateHosts()`, `rewriteUrl(url, host)`, `reportHostFailure`, `reportHostSuccess` | 多镜像站点的路由选择与故障切换（MissAV、JMComic 使用 `MirrorLeaseRouter`） |
-| 9 | `MediaTransportHook` | `MediaTransportHook.None` | `isHlsUrl(url)`, `requiresFullResponseUnwrap(url)`, `unwrapMediaBytes(url, bytes)`, `extraMediaHeaders(url)` | 播放器底层解包/自定义媒体请求头（`rou.video` PNG `roUd` 解包、`cosplaytele` `cossora.stream` Referer） |
+| 9 | `MediaTransportHook` | `MediaTransportHook.None` | `isHlsUrl(url)`, `requiresFullResponseUnwrap(url)`, `responseProbeBytes`, `shouldBufferResponse(prefix, contentLength)`, `unwrapMediaBytes(url, bytes)`, `extraMediaHeaders(url)` | 对候选响应判断是否缓冲和解包，并提供媒体请求头。`contentLength` 为 `null` 时表示长度未知。 |
 | 10 | `ImageUnscrambler` | `ImageUnscrambler.None` | `computeStripCount(chapterId, scrambleId, filenameStem)`, `computeSlicePlan(imageHeight, stripCount)` | 纯 Kotlin 图页条带反混淆几何计算（JMComic `JmcomicStripMath`） |
 | 11 | `SeriesSource` | `null` | `loadChapters(seriesId)` | 读取连载章节目录，供详情选集与作品订阅刷新使用 |
 
@@ -122,7 +122,7 @@ flowchart LR
      - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，8 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
-  3. `RavenApplication` 加载 `allRavenKoinModules`（共 13 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
+  3. `RavenApplication` 加载 `allRavenKoinModules`（共 14 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
 
 ---
 
@@ -138,10 +138,15 @@ flowchart LR
 | `MirrorLeaseRouter` | `MirrorLeaseRouter.kt` | 实现 `HostRouter` 的路由键控镜像租约路由器；默认租约 10 分钟（`DEFAULT_LEASE_DURATION_MS = 600_000L`）、故障冷却 2 分钟（`DEFAULT_FAILURE_COOLDOWN_MS = 120_000L`）；当网络切换/代理变化导致 `routeKey` 变更或当前节点失败时，通过 `Mutex` 串行探活并自动切至健康镜像；支持 `invalidate()` | `MissavSitePlugin`、`JmcomicSitePlugin` |
 | `LruCache` | `LruCache.kt` | 线程安全（`synchronized`）有界 LRU 缓存，支持可选全局/单条 TTL 过期、懒淘汰与主动 `evictExpired()`；API：`get`、`put`、`getOrPut`、`getOrPutSuspend`、`remove`、`clear`、`size` | `IwaraSitePlugin`、`EhSharedEngine`、`NhentaiSitePlugin`、`HitomiSitePlugin`、`WnacgSitePlugin`、`JmcomicSitePlugin`、`WordPressPhotoEngine` |
 | `HtmlUrlCleaner` | `HtmlUrlCleaner.kt` | 纯 Kotlin HTML 文本清理与 URL 编解码；API：`cleanText`（清零宽字符/BOM/NBSP/合并空白）、`decodeBasicHtmlEntities`、`encodePathSegment`（空格编码为 `%20`）、`encodeQueryParam`、`decodeUrlComponent`、`deduplicateImageExtension`（修复 `1.webp.webp`）、`stripFragment`（移除 `#fragment` 保持 Referer 洁净） | 站点插件 |
-| `ManwaImageAesProtocol` | `ManwaImageAesProtocol.kt` | 漫蛙2 图片 AES-256-CBC（16B IV + PKCS#5）及 legacy 2022 解密与 `MediaTransportHook`；按魔数幂等判断明文图片并提取 `base.js` `AES_KEY` | `Manwa2SitePlugin`、`:core:network`（`SiteImageTransportUnwrapInterceptor`）、`:core:media`（`GalleryPageRepository` 兜底） |
-| `RouPngProtocol` | `RouPngProtocol.kt` | `rou.video` 专用协议栈：`unwrap(body)` / `wrap(payload, deflate)` 解析/封装 PNG 自定义 `roUd`（`0x726f5564`）块 + 标准 zlib（`Inflater(nowrap = false)`，上限 `MAX_UNWRAPPED_BYTES = 64 MiB`）；`detectContentType` 嗅探 `#EXTM3U` / MPEG-TS `0x47`；`extractEvFromHtml` / `decodeEv` 解码 `ev` Base64+偏移载荷；内置即用 `transportHook: MediaTransportHook` | `RouvideoSitePlugin`、`:core:media`（经 `MediaTransportDataSourceFactory` 透明调用） |
-| `CossoraAesProtocol` | `CossoraAesProtocol.kt` | `cosplaytele` 内嵌 `cossora.stream` 视频的 AES-256-CBC 解密器；载荷为 `Base64(iv[16] \|\| ciphertext)`，密钥为 HTML 中 32 字符 hex 口令的 UTF-8 原始字节（32 字节）；强制校验解密后 URL 为 `https://*.cossora.stream/...m3u8`；API：`extractEmbeds`、`parseEmbedHtml`、`decrypt`、`encrypt` | `CosplayteleSitePlugin` |
-| `JmcomicStripMath` | `JmcomicStripMath.kt` | 实现 `ImageUnscrambler` 的 JMComic 条带反混淆数学内核（对齐 `jquery.photo-0.4.js`）；阈值 `LEGACY_FIXED_TEN_THRESHOLD = 268_850L`、`MOD_EIGHT_THRESHOLD = 421_926L`，限制 `MAX_UNSCRAMBLE_PIXELS = 12_000_000L`、`MAX_GALLERY_IMAGE_BYTES = 24 MiB`；API：`computeStripCount`、`computeSlicePlan`、`validateDimensions` | `JmcomicSitePlugin`、`:core:media`（`JmcomicBitmapUnscrambler`） |
+
+以下实现在所属站点模块内。核心层通过 `SiteRegistry` 获取站点提供的能力接口。
+
+| 模块 | 实现 | 职责 |
+|---|---|---|
+| `:sites:comic` | [ManwaImageAesProtocol.kt](../sites/comic/src/main/kotlin/com/raven/app/sites/comic/ManwaImageAesProtocol.kt) | 漫蛙2 图页解包。插件提供 `MediaTransportHook`，读图和网络层通过钩子处理候选图页。 |
+| `:sites:comic` | [JmcomicStripMath.kt](../sites/comic/src/main/kotlin/com/raven/app/sites/comic/JmcomicStripMath.kt) | 计算 JMComic 的条带数量和重组计划，由 `ImageUnscrambler` 提供。`JmcomicBitmapUnscrambler` 按计划渲染并约束位图尺寸和输出体积。 |
+| `:sites:video` | [RouPngProtocol.kt](../sites/video/src/main/kotlin/com/raven/app/sites/video/RouPngProtocol.kt) | 解析 SSR `ev`，识别 PNG 前缀，再从 `roUd` 块解包播放清单或分片。 |
+| `:sites:gallery` | [CossoraAesProtocol.kt](../sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/CossoraAesProtocol.kt) | 解析 Cosplaytele 的内嵌视频信息并解包 HLS 播放地址。 |
 
 > 站点模块内的共享工具位于各自模块包中。
 > - `:sites:video`：`VideoSiteSupport`（统一 429 重试与 `Retry-After` 退避、镜像重试 `fetchHtmlWithMirror`、CF/DDoS-Guard 挑战检测、时长/播放量/星级解析、本地筛选与首页 `HomeFeed` 组装）。
@@ -224,21 +229,25 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 ```mermaid
 sequenceDiagram
     participant P as RouvideoSitePlugin
-    participant M as MediaTransportDataSourceFactory
-    participant R as RouPngProtocol
+    participant M as UnwrappingMediaDataSource
+    participant R as RouPngProtocol（sites:video）
     participant Exo as Media3 ExoPlayer
 
-    P->>P: fetchHtml(/v/<id>) -> extractEvFromHtml() -> decodeEv(base64, offset k)
-    P-->>Exo: VideoStream(url="https://rou.video/api/hls/<id>", isHls=true)
-    Exo->>M: open(DataSpec("/api/hls/<id>" 或 .png 分片))
-    M->>M: hook.requiresFullResponseUnwrap(url) == true -> 整包读入内存
-    M->>R: hook.unwrapMediaBytes(url, rawPngBytes)
-    R->>R: 校验 PNG 魔数 -> 找 roUd(0x726f5564) -> Inflater(nowrap=false)
-    R-->>M: UnwrappedMedia(bytes, "application/vnd.apple.mpegurl" 或 "video/mp2t")
-    M-->>Exo: 提供透明解包后的字节流与合成 Content-Type
+    P->>P: fetchHtml(/v/&lt;id&gt;) → extractEvFromHtml() → decodeEv()
+    P-->>Exo: VideoStream（/api/hls/ 地址，HLS）
+    Exo->>M: open(DataSpec)
+    M->>R: shouldBufferResponse(prefix, contentLength)
+    alt PNG 前缀
+        M->>M: 从偏移零读取包装响应，最多缓冲 64 MiB
+        M->>R: unwrapMediaBytes(url, rawPngBytes)
+        R-->>M: 解压 roUd 并返回内容类型
+        M-->>Exo: 解包后应用字节范围和响应头
+    else 非 PNG 响应
+        M-->>Exo: 给出前缀和后续流
+    end
 ```
 
-> 关键点：`:core:media` 完全不知道 `rou.video` 的存在，仅通过 `SiteRegistry.get(siteId).mediaTransportHook` 驱动，新站若出现类似容器封装只需实现 `MediaTransportHook`。
+`MediaTransportDataSourceFactory` 从 `SiteRegistry` 获取该站点的 `MediaTransportHook`。新站可在自己的模块实现钩子，让核心处理缓冲上限和 Media3 范围语义。
 
 ### 4.2 `Iwara`：SHA-1 签名盐值自愈与凭据主机隔离
 
@@ -291,7 +300,7 @@ https://www.4khd.com/content/2026/sample.html/2#15-2-4
 | `SiteException.Forbidden(isChallenge = true)` | Cloudflare / DDoS-Guard 拦截或被动脚本误判 | 检查响应头 `cf-mitigated` 及 HTML 是否含真实正文标记；查看 `VideoSiteSupport.isChallengeHtml` / `GalleryUrlUtils.isChallengeHtml` | 若为被动脚本误判（如 4KHD），在 `contentMarkers` 补入稳定的页面特征标记；若为真实挑战，引导用户切换网络/代理或等待冷却 |
 | `SiteException.AuthRequired`（尤其 `exhentai`、`iwara`、`r34v`、`hanime1`） | 登录表单字段变更、CSRF 名称改名、Cookie 过期或 Sad Panda | 检查 `loginWithCredentials` / `importCookies` 的校验逻辑（如 `hanime1` 是否仍以 `GET /login -> 404` 判成功、`r34v` CSRF 字段名、`eh` `ALLOWED_SESSION_COOKIES`） | 更新表单字段/成功判定；切勿降低 `ExHentai` 的实测验证门槛 |
 | 图片加载 403 / 裂图 / 白屏 | 防盗链 `Referer`、新增图床 CDN 域名或图片路径规则变化 | 核对插件 `SiteDescriptor.networkProfile.mediaDomains` 与 `mediaReferer`；核对 `NhentaiSitePlugin.ALLOWED_CDN_HOST_REGEX`、`WnacgSitePlugin.IMAGE_HOSTS`/`COVER_HOSTS`、`JmcomicSitePlugin.CDN_HOSTS` | 在对应 `mediaDomains` 与站点白名单常量中补充经核实的新 CDN 域名；确保 `RavenImageExtras.SiteIdKey` 正确透传 |
-| 视频无法起播 / 仅低画质 / HTTP 403 | 片源 URL 过期、签名盐值更新、容器解包变化 | 1. `iwara`：检查 `DEFAULT_SALT` 与 `mainScriptRegex`/`saltRegex`<br>2. `rou.video`：检查 `ev` 正则及 `roUd` chunk 标志位<br>3. `cosplaytele`：检查 `CossoraAesProtocol` 变量名与密钥正则<br>4. 播放中过期：核实 `VideoSource.refreshStreams` | 更新协议解析器并在 `:core:site-spi` 的 `SiteKitProtocolsTest` 中增加往返用例 |
+| 视频无法起播 / 仅低画质 / HTTP 403 | 片源 URL 过期、签名盐值更新、容器解包变化 | 1. `iwara` 检查 `DEFAULT_SALT` 与 `mainScriptRegex`/`saltRegex`<br>2. `rou.video` 检查 `ev` 正则和 `roUd` 块标志<br>3. `cosplaytele` 检查 `CossoraAesProtocol` 的解析规则<br>4. 播放中过期时检查 `VideoSource.refreshStreams` | 在协议所属的 `:sites:*` 模块补充 JVM 夹具，核心解包和字节范围由 `UnwrappingMediaDataSourceAndroidTest` 覆盖。 |
 | 镜像站全部超时 / 404（MissAV / JMComic） | 旧镜像域名失效或切换新域 | 检查 `MissavSitePlugin.DESCRIPTOR.mirrorHosts`、`JmcomicSitePlugin.ALL_HOSTS` 及 `MirrorLeaseRouter` 探活路径（如 JMComic `/albums?o=mr`） | 替换或追加已实测可达的新镜像域名（优先放 `ALL_HOSTS` 头部），并同步更新 `CDN_HOSTS` 与 `LinkResolver` 单测 |
 | 仅在真机/模拟器崩溃，JVM 单测全绿 | **Android ART ICU `PatternNative` 严格正则语法报错** | 查看 Logcat `PatternSyntaxException` 堆栈对应的 `Regex(...)` 常量 | 立即转义所有字面量 `}`、`]`（见第 6.4 节）并运行真机/模拟器烟测 |
 
@@ -616,7 +625,7 @@ class ExampleVideoSitePluginTest {
 | 位置 | 错误写法（JVM 通过，Android 闪退） | 正确写法（双端安全） |
 |---|---|---|
 | `JsExtractor.kt` | `Regex("""self\.__next_f\.push\(\[\s*1\s*,\s*"((?:\\.|[^"\\])*)"\s*]\)""")` | `Regex("""self\.__next_f\.push\(\[\s*1\s*,\s*"((?:\\.|[^"\\])*)"\s*\]\)""")` |
-| `RouPngProtocol.kt` | `Regex("""ev:\s*\${'$'}R\[\d+]\s*=\s*\{d:"([^"]+)",k:(\d+)}""")` | `Regex("""ev:\s*\${'$'}R\[\d+\]\s*=\s*\{d:"([^"]+)",k:(\d+)\}""")` |
+| `:sites:video` 的 `RouPngProtocol.kt` | `Regex("""ev:\s*\${'$'}R\[\d+]\s*=\s*\{d:"([^"]+)",k:(\d+)}""")` | `Regex("""ev:\s*\${'$'}R\[\d+\]\s*=\s*\{d:"([^"]+)",k:(\d+)\}""")` |
 | `WordPressPhotoEngine.kt` | `Regex("\"images\"\\s*:\\s*\\[(.*?)]", ...)` | `Regex("\"images\"\\s*:\\s*\\[(.*?)\\]", ...)` |
 
 **编写站点正则的硬性规范**：

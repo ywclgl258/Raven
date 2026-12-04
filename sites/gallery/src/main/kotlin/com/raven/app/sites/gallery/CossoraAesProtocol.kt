@@ -1,4 +1,4 @@
-package com.raven.app.core.sitespi
+package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteException
@@ -8,12 +8,12 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.io.encoding.Base64
 
-data class CossoraEmbed(
+internal data class CossoraEmbed(
     val id: String,
     val embedUrl: String,
 )
 
-data class CossoraMedia(
+internal data class CossoraMedia(
     val streamUrl: String,
     val qualityLabel: String,
     val posterUrl: String,
@@ -23,7 +23,7 @@ data class CossoraMedia(
  * Pure-Kotlin AES-256-CBC decoder for Cosplaytele embedded HLS videos (`cossora.stream`).
  * Payload format: Base64(iv[16] + ciphertext[16*N]), key = UTF-8 bytes of 32-char hex passphrase (32 bytes = AES-256).
  */
-object CossoraAesProtocol {
+internal object CossoraAesProtocol {
     private const val MAX_PAYLOAD_LENGTH = 4096
 
     private val iframeSrcRegex = Regex(

@@ -7,7 +7,6 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
-import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore

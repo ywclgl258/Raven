@@ -88,7 +88,11 @@ internal object LanCastHlsPlaylist {
         return resolved.toString().substringBefore('#')
     }
 
-    fun isHttpUrl(raw: String): Boolean = runCatching { isHttpUri(URI(raw)) }.getOrDefault(false)
+    fun isHttpUrl(raw: String): Boolean = try {
+        isHttpUri(URI(raw))
+    } catch (_: java.net.URISyntaxException) {
+        false
+    }
 
     private fun isHttpUri(uri: URI): Boolean =
         (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&

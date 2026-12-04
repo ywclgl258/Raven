@@ -1,13 +1,12 @@
 package com.raven.app.core.database.datastore
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.converter.RavenTypeConverters
-import com.raven.app.core.database.datastore.SettingsDataStore.Keys
+import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -42,11 +41,11 @@ class DiscoverySettings internal constructor(private val store: DataStore<Prefer
         true
     }.distinctUntilChanged()
 
-    internal suspend fun selectScope(scope: DiscoveryScope, recordOpen: (MutablePreferences) -> Unit) {
+    internal suspend fun selectScope(scope: DiscoveryScope) {
         store.edit { prefs ->
             if (prefs.allowsDiscoveryWrite(scope)) {
                 prefs[SCOPE] = json.encodeToString(scope)
-                recordOpen(prefs)
+                incrementSiteOpenIfAllowed(prefs, scope.siteId)
             }
         }
     }

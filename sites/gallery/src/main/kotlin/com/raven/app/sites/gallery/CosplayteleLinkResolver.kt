@@ -2,7 +2,6 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.CossoraEmbed
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 

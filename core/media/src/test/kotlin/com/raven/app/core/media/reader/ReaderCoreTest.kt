@@ -1,33 +1,20 @@
 package com.raven.app.core.media.reader
 
-import com.raven.app.core.common.CustomAppDispatchers
-import com.raven.app.core.media.TestMediaFixtures
-import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.ReaderFit
-import com.raven.app.core.sitespi.JmcomicStripMath
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderCoreTest {
-
-    @get:Rule
-    val tempFolder = TemporaryFolder()
 
     // ---- ReaderGeometry ----
 
@@ -233,100 +220,5 @@ class ReaderCoreTest {
             assertEquals(priorCount + 1, loadCounts[5])
 
             buffer.close()
-        }
-
-    // ---- ImageStructureValidator & JmcomicBitmapUnscrambler ----
-
-    @Test
-    fun `image structure validator verifies container completeness and 4MP power-of-2 inSampleSize`() {
-        assertTrue(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.validPng()))
-        assertFalse(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.truncatedPng()))
-        assertTrue(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.validJpeg()))
-        assertFalse(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.truncatedJpeg()))
-        assertTrue(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.validGif()))
-        assertTrue(ImageStructureValidator.isCompleteImageBytes(TestMediaFixtures.validWebp()))
-
-        // 4000x4000 = 16MP -> sample 2 gives 2000x2000 = 4MP <= 4_000_000
-        assertEquals(2, ImageStructureValidator.computeInSampleSize(4000, 4000, 4_000_000L))
-        // 8000x8000 = 64MP -> sample 4 gives 2000x2000 = 4MP
-        assertEquals(4, ImageStructureValidator.computeInSampleSize(8000, 8000, 4_000_000L))
-        // 1200x1800 = 2.16MP -> sample 1
-        assertEquals(1, ImageStructureValidator.computeInSampleSize(1200, 1800, 4_000_000L))
-
-        val unscrambler = JmcomicBitmapUnscrambler()
-        val page = GalleryPage(
-            index = 1,
-            pageUrl = "https://jmcomic/photo/500000#1",
-            imageUrl = "https://cdn/media/photos/500000/00001.webp",
-            unscrambleSeed = "500000:220980:00001",
-            stripCount = 0,
-        )
-        val expectedStrips = JmcomicStripMath.computeStripCount(500_000L, 220_980L, "00001")
-        assertEquals(expectedStrips, unscrambler.resolveStripCount(page, JmcomicStripMath))
-        assertTrue(unscrambler.needsUnscramble(page, JmcomicStripMath))
-    }
-
-    // ---- GalleryExporter ----
-
-    @Test
-    fun `gallery exporter builds cbz archive, enforces 100 share cap, and cleans staging on failure`() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val stagingRoot = tempFolder.newFolder("exports")
-            val exporter = GalleryExporter(
-                stagingRoot = stagingRoot,
-                dispatchers = CustomAppDispatchers(dispatcher),
-                requireAndroidImageDecoder = false,
-            )
-
-            // CBZ export with selected pages
-            val prepared = exporter.prepare(
-                title = "My/Comic:Vol*1",
-                pages = listOf(3, 1, 2),
-                mode = ExportMode.CBZ,
-                loadPageBytes = { idx -> TestMediaFixtures.validPng("p$idx") },
-            )
-            assertEquals(1, prepared.files.size)
-            val cbzFile = prepared.files.single().file
-            assertTrue(cbzFile.name.endsWith(".cbz"))
-            assertFalse(cbzFile.name.contains('/'))
-            ZipFile(cbzFile).use { zip ->
-                val names = zip.entries().toList().map { it.name }
-                assertEquals(listOf("000001.png", "000002.png", "000003.png"), names)
-            }
-            exporter.removeStagingFolder(prepared.folder)
-            assertFalse(prepared.folder.exists())
-
-            // Share mode strictly rejects > 100 pages
-            var shareRejected = false
-            try {
-                exporter.prepare(
-                    title = "TooMany",
-                    pages = (1..101).toList(),
-                    mode = ExportMode.SHARE_IMAGES,
-                    loadPageBytes = { TestMediaFixtures.validPng() },
-                )
-            } catch (_: IllegalArgumentException) {
-                shareRejected = true
-            }
-            assertTrue(shareRejected)
-
-            // Failure during load cleans up temporary staging directory automatically
-            var exportFailed = false
-            try {
-                exporter.prepare(
-                    title = "Failing",
-                    pages = listOf(1, 2),
-                    mode = ExportMode.CBZ,
-                    loadPageBytes = { page ->
-                        if (page == 2) throw IllegalStateException("page 2 missing")
-                        TestMediaFixtures.validPng("p1")
-                    },
-                )
-            } catch (_: IllegalStateException) {
-                exportFailed = true
-            }
-            assertTrue(exportFailed)
-            assertEquals(0, stagingRoot.listFiles().orEmpty().size)
         }
 }

@@ -5,10 +5,7 @@ package com.raven.app.core.media.playback
 import android.net.Uri
 import androidx.core.net.toUri
 import androidx.media3.common.C
-import androidx.media3.common.MimeTypes
-import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -17,12 +14,10 @@ import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.network.SiteRequestTag
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.RequestSessionScope
-import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -40,8 +35,7 @@ import okhttp3.OkHttpClient
  * - Resolves owning [SitePlugin] per request without hardcoded `when (siteId)` branches.
  * - Attaches [SiteRequestTag] so `:core:network`'s header interceptor and redirect cache apply cleanly.
  * - Attaches non-credential extra headers from [MediaTransportHook.extraMediaHeaders] and stream headers.
- * - Transparently wraps upstream with [UnwrappingMediaDataSource] when [MediaTransportHook.requiresFullResponseUnwrap]
- *   is true (e.g., `rou.video` PNG `roUd` HLS manifests & TS segments), while streaming plain responses untouched.
+ * - Delegates candidate wrapped responses to [UnwrappingMediaDataSource], which can still stream plain responses.
  */
 class MediaTransportDataSourceFactory(
     private val mediaClient: OkHttpClient,
@@ -252,161 +246,5 @@ class MediaTransportDataSourceFactory(
     companion object {
         internal fun isCredentialHeader(name: String): Boolean =
             name.equals("Authorization", ignoreCase = true) || name.equals("Cookie", ignoreCase = true)
-    }
-}
-
-/**
- * Media3 [DataSource] that transparently unwraps full-body wrapped media responses (such as
- * `rou.video`'s PNG `roUd` manifests and MPEG-TS segments) via [MediaTransportHook].
- *
- * Non-PNG direct streams (e.g., plain MP4s) are passed through incrementally without buffering the
- * entire file in memory.
- */
-class UnwrappingMediaDataSource(
-    private val upstream: DataSource,
-    private val hook: MediaTransportHook,
-    private val maxBufferedBytes: Int = RouPngProtocol.MAX_UNWRAPPED_BYTES,
-) : DataSource {
-    private var body: ByteArray = ByteArray(0)
-    private var position: Int = 0
-    private var buffered: Boolean = false
-    private var remaining: Long = C.LENGTH_UNSET.toLong()
-    private var resolvedUri: Uri? = null
-    private var headers: Map<String, List<String>> = emptyMap()
-
-    override fun addTransferListener(transferListener: TransferListener) {
-        upstream.addTransferListener(transferListener)
-    }
-
-    override fun open(dataSpec: DataSpec): Long {
-        val url = dataSpec.uri.toString()
-        if (!hook.requiresFullResponseUnwrap(url)) {
-            val opened = upstream.open(dataSpec)
-            resolvedUri = upstream.uri ?: dataSpec.uri
-            headers = upstream.responseHeaders
-            buffered = false
-            body = ByteArray(0)
-            position = 0
-            remaining = opened
-            return opened
-        }
-
-        // Request offset 0 with full length because Range offsets apply to unwrapped bytes.
-        val fullSpec = dataSpec.buildUpon()
-            .setPosition(0L)
-            .setLength(C.LENGTH_UNSET.toLong())
-            .build()
-        val opened = upstream.open(fullSpec)
-        resolvedUri = upstream.uri ?: dataSpec.uri
-        headers = upstream.responseHeaders
-
-        val prefix = ByteArray(PREFIX_PROBE_BYTES)
-        var prefixCount = 0
-        while (prefixCount < prefix.size) {
-            val n = upstream.read(prefix, prefixCount, prefix.size - prefixCount)
-            if (n == C.RESULT_END_OF_INPUT) break
-            prefixCount += n
-        }
-        val actualPrefix = prefix.copyOf(prefixCount)
-        val shouldDrain = RouPngProtocol.isWrapped(actualPrefix) ||
-            (hook !== RouPngProtocol.transportHook && opened in 0L..CUSTOM_UNWRAP_BUFFER_CAP)
-
-        buffered = shouldDrain
-        body = if (shouldDrain) drainRemaining(actualPrefix) else actualPrefix
-        if (shouldDrain) {
-            val unwrapped = hook.unwrapMediaBytes(resolvedUri?.toString() ?: url, body)
-            if (unwrapped != null) {
-                body = unwrapped.bytes
-                headers = headers.filterKeys { key ->
-                    !key.equals("Content-Length", ignoreCase = true) &&
-                        !key.equals("Content-Type", ignoreCase = true)
-                } + mapOf(
-                    "Content-Type" to listOf(unwrapped.contentType),
-                    "Content-Length" to listOf(unwrapped.bytes.size.toString()),
-                )
-            }
-        }
-
-        position = 0
-        remaining = C.LENGTH_UNSET.toLong()
-        var skip = dataSpec.position
-        val scratch = ByteArray(8 * 1024)
-        while (skip > 0L) {
-            val n = read(scratch, 0, minOf(skip, scratch.size.toLong()).toInt())
-            if (n == C.RESULT_END_OF_INPUT) {
-                throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
-            }
-            skip -= n.toLong()
-        }
-
-        val available = when {
-            buffered -> (body.size - position).toLong()
-            opened != C.LENGTH_UNSET.toLong() -> (opened - dataSpec.position).coerceAtLeast(0L)
-            else -> C.LENGTH_UNSET.toLong()
-        }
-        remaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-            if (available != C.LENGTH_UNSET.toLong()) minOf(dataSpec.length, available) else dataSpec.length
-        } else {
-            available
-        }
-        return remaining
-    }
-
-    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (length == 0) return 0
-        if (remaining == 0L) return C.RESULT_END_OF_INPUT
-        val requested = if (remaining != C.LENGTH_UNSET.toLong()) {
-            minOf(length.toLong(), remaining).toInt()
-        } else {
-            length
-        }
-        val count = when {
-            position < body.size -> {
-                val available = minOf(requested, body.size - position)
-                System.arraycopy(body, position, buffer, offset, available)
-                position += available
-                available
-            }
-            buffered -> C.RESULT_END_OF_INPUT
-            else -> upstream.read(buffer, offset, requested)
-        }
-        if (count > 0 && remaining != C.LENGTH_UNSET.toLong()) {
-            remaining -= count.toLong()
-        }
-        return count
-    }
-
-    override fun getUri(): Uri? = resolvedUri
-
-    override fun getResponseHeaders(): Map<String, List<String>> = headers
-
-    override fun close() {
-        position = 0
-        body = ByteArray(0)
-        remaining = C.LENGTH_UNSET.toLong()
-        buffered = false
-        resolvedUri = null
-        headers = emptyMap()
-        upstream.close()
-    }
-
-    private fun drainRemaining(prefix: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(maxOf(prefix.size, 16 * 1024))
-        out.write(prefix)
-        val chunk = ByteArray(64 * 1024)
-        while (true) {
-            val read = upstream.read(chunk, 0, chunk.size)
-            if (read == C.RESULT_END_OF_INPUT) break
-            if (out.size() + read > maxBufferedBytes) {
-                throw IOException("媒体分片超过最大解包体积限制 ($maxBufferedBytes bytes)")
-            }
-            out.write(chunk, 0, read)
-        }
-        return out.toByteArray()
-    }
-
-    companion object {
-        private const val PREFIX_PROBE_BYTES = 8
-        private const val CUSTOM_UNWRAP_BUFFER_CAP = 8L * 1024L * 1024L
     }
 }

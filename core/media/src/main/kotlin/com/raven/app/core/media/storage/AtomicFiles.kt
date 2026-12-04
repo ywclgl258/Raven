@@ -1,5 +1,7 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -52,6 +54,22 @@ object AtomicFiles {
         renameSafely(staged, target)
     }
 
+    /** Publishes a staged local book, restoring a previous copy if replacement fails. */
+    internal fun publishDirectory(staged: File, target: File, message: String) {
+        check(staged.isDirectory) { message }
+        try {
+            renameSafely(staged, target, discardBackup = ::discardDirectoryBackup)
+        } catch (error: AtomicReplaceException) {
+            throw IllegalStateException("$message：${error.message}", error)
+        }
+    }
+
+    private fun discardDirectoryBackup(backup: File) {
+        suspendRunCatching { !backup.exists() || backup.deleteRecursively() }
+            .onSuccess { if (!it) RavenLog.w("AtomicFiles", "Unable to remove replaced library directory backup") }
+            .onFailure { RavenLog.w("AtomicFiles", "Unable to remove replaced library directory backup", it) }
+    }
+
     internal fun replace(
         target: File,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
@@ -77,6 +95,7 @@ object AtomicFiles {
         temp: File,
         target: File,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },
+        discardBackup: (File) -> Unit = { it.delete() },
     ) {
         val parent = target.parentFile ?: throw AtomicReplaceException("无效的文件路径：${target.path}")
         check(parent.mkdirs() || parent.isDirectory) { "无法创建目录：${parent.path}" }
@@ -94,7 +113,6 @@ object AtomicFiles {
             if (!rename(temp, target)) {
                 throw AtomicReplaceException("无法替换已有文件：${target.name}")
             }
-            backup.delete()
             movedOriginal = false
         } catch (failure: Throwable) {
             if (movedOriginal) {
@@ -110,7 +128,7 @@ object AtomicFiles {
             }
             throw failure
         } finally {
-            if (!movedOriginal) backup.delete()
+            if (!movedOriginal) discardBackup(backup)
         }
     }
 }

@@ -1,5 +1,7 @@
-package com.raven.app.core.sitespi
+package com.raven.app.sites.comic
 
+import com.raven.app.core.sitespi.ImageUnscrambler
+import com.raven.app.core.sitespi.StripSlice
 import java.security.MessageDigest
 
 /**
@@ -17,13 +19,11 @@ import java.security.MessageDigest
  * - `stripHeight = imageHeight / stripCount`, `remainder = imageHeight % stripCount`
  * - Bottom-to-top strip order; `remainder` is attached to `index == 0` (bottom of source -> top of destination).
  */
-object JmcomicStripMath : ImageUnscrambler {
+internal object JmcomicStripMath : ImageUnscrambler {
     const val LEGACY_FIXED_TEN_THRESHOLD: Long = 268_850L
     const val MOD_EIGHT_THRESHOLD: Long = 421_926L
     const val MIN_STRIPS: Int = 2
     const val MAX_STRIPS: Int = 20
-    const val MAX_UNSCRAMBLE_PIXELS: Long = 12_000_000L
-    const val MAX_GALLERY_IMAGE_BYTES: Int = 24 * 1024 * 1024
 
     private const val HEX_DIGITS = "0123456789abcdef"
 
@@ -58,12 +58,5 @@ object JmcomicStripMath : ImageUnscrambler {
                 height = sliceHeight,
             ).also { destinationTop += sliceHeight }
         }
-    }
-
-    fun validateDimensions(width: Int, height: Int, stripCount: Int): Boolean {
-        if (width <= 0 || height <= 0) return false
-        if (width.toLong() * height.toLong() > MAX_UNSCRAMBLE_PIXELS) return false
-        if (stripCount == 0) return true
-        return stripCount in MIN_STRIPS..minOf(height, MAX_STRIPS)
     }
 }

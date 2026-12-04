@@ -42,7 +42,7 @@ class VideoCachePackager(
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
 ) {
     fun isCached(cacheKey: String, sourceRoot: String): Boolean =
-        cacheKey.isNotBlank() && runCatching { caches.isCached(cacheKey, sourceRoot) }.getOrDefault(false)
+        cacheKey.isNotBlank() && caches.isCached(cacheKey, sourceRoot)
 
     fun totalBytes(cacheKey: String, sourceRoot: String): Long =
         manifestFor(cacheKey, sourceRoot)?.totalBytes ?: 0L
@@ -122,10 +122,7 @@ class VideoCachePackager(
 
     @OptIn(UnstableApi::class)
     private suspend fun copySpansOut(cache: SimpleCache, manifest: VideoCacheManifest, out: OutputStream) {
-        val source = CacheDataSource.Factory()
-            .setCache(cache)
-            .setCacheWriteDataSinkFactory(null)
-            .setUpstreamDataSourceFactory(null)
+        val source = readOnlyCacheDataSource(cache)
             .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
             .createDataSource()
         val buffer = ByteArray(BUFFER_BYTES)
@@ -152,7 +149,7 @@ class VideoCachePackager(
                 }
             }
         } finally {
-            runCatching { source.close() }
+            tryMediaOperation("VideoCachePackager", "Could not close exported cache source", source::close)
         }
     }
 

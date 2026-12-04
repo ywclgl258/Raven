@@ -1,12 +1,13 @@
-package com.raven.app.core.sitespi
+package com.raven.app.sites.comic
 
+import com.raven.app.core.sitespi.MediaTransportHook
+import com.raven.app.core.sitespi.UnwrappedMedia
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Pure-Kotlin AES-CBC image decryption protocol for Manwa2 (`manwa2`), shared between
- * `:sites:comic` and `:core:network`/`:core:media` via [MediaTransportHook].
+ * Manwa2 image response compatibility exposed through [MediaTransportHook].
  *
  * Ciphertext layout for modern Manwa2 CDN images (`/en_images/...`):
  * - First 16 bytes: AES-CBC IV
@@ -15,7 +16,7 @@ import javax.crypto.spec.SecretKeySpec
  * Legacy `?v=20220724` images use AES-128-CBC/NoPadding with `LEGACY_2022_KEY` as both key and IV.
  * Decryption is strictly idempotent: plain JPEG/PNG/GIF/WebP payloads are left untouched.
  */
-object ManwaImageAesProtocol {
+internal object ManwaImageAesProtocol {
 
     const val DEFAULT_AES_KEY: String = "0B6666A0-BB59-1381-B746-a0E4C9AC"
     const val LEGACY_2022_KEY: String = "my2ecret782ecret"

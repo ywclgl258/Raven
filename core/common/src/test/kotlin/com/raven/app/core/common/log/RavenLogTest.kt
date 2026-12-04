@@ -151,6 +151,32 @@ class RavenLogTest {
     }
 
     @Test
+    fun reportRedactsPrivateDataInLegacyCrashTailAndHeaders() {
+        val legacyCrash = """
+            legacy crash started
+            -----BEGIN PRIVATE KEY-----
+            synthetic-key-body
+            -----END PRIVATE KEY-----
+            requested /reader/chapter-a
+            Search query: synthetic search phrase
+            legacy crash ended
+        """.trimIndent()
+        val report = RavenLog.report(
+            header = mapOf("Origin" to "https://preview.example.invalid:8443/hidden#history"),
+            crashTail = legacyCrash,
+        )
+
+        assertTrue(report.contains("Origin: https://preview.example.invalid:8443\n"))
+        assertTrue(report.contains("legacy crash started"))
+        assertTrue(report.contains("legacy crash ended"))
+        assertTrue(report.contains("[redacted](private key)"))
+        val privateValues = listOf("synthetic-key-body", "chapter-a", "synthetic search phrase", "/hidden", "#history")
+        for (privateText in privateValues) {
+            assertFalse(report.contains(privateText))
+        }
+    }
+
+    @Test
     fun redactMultilinePreservesNewestTailAndRedactsMultiCookieHeaders() {
         val oldPrefix = "old-line ".repeat(700)
         val tailSecret = "Cookie: a=1; sid=short123; long=abcdefghijklmnopqrstuvwxyz\n" +

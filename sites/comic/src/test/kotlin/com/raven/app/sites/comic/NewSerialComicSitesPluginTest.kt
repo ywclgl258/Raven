@@ -6,7 +6,6 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
-import com.raven.app.core.sitespi.ManwaImageAesProtocol
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod

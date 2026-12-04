@@ -5,6 +5,7 @@ import com.raven.app.core.model.LocalMediaMetadata
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.StringReader
+import java.nio.charset.CharacterCodingException
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.parsers.ParserConfigurationException
@@ -14,6 +15,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.SAXParseException
+import org.xml.sax.helpers.DefaultHandler
 
 internal object LocalMetadataReader {
     const val COMIC_INFO = "ComicInfo.xml"
@@ -42,6 +46,24 @@ internal object LocalMetadataReader {
             }
             bytes.write(buffer, 0, count)
         }
+        return null
+    }
+
+    /** Skips malformed optional metadata while leaving input errors and archive limits to the importer. */
+    fun readOptional(input: InputStream, name: String): LocalMediaMetadata? = try {
+        read(input, name)
+    } catch (error: IllegalArgumentException) {
+        invalidMetadata(error)
+    } catch (error: CharacterCodingException) {
+        invalidMetadata(error)
+    } catch (error: SAXException) {
+        invalidMetadata(error)
+    } catch (error: ParserConfigurationException) {
+        invalidMetadata(error)
+    }
+
+    private fun invalidMetadata(error: Exception): LocalMediaMetadata? {
+        RavenLog.w("LocalMetadata", "Unable to parse optional local metadata", error)
         return null
     }
 
@@ -77,6 +99,10 @@ internal object LocalMetadataReader {
         }
         val builder = factory.newDocumentBuilder().apply {
             setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            setErrorHandler(object : DefaultHandler() {
+                override fun error(error: SAXParseException) { throw error }
+                override fun fatalError(error: SAXParseException) { throw error }
+            })
         }
         val root = builder.parse(InputSource(StringReader(text))).documentElement
         if (root.nodeName != "ComicInfo") return null

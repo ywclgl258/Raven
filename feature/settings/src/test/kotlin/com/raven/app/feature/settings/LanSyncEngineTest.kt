@@ -11,15 +11,21 @@ import com.raven.app.core.security.BackupValidator
 import com.raven.app.core.security.InMemoryVaultStorage
 import com.raven.app.core.security.LanSyncTrustStore
 import com.raven.app.core.security.SoftwareAesGcmVaultCipher
+import com.raven.app.feature.settings.lansync.BackupSummarySnapshot
 import com.raven.app.feature.settings.lansync.LanSyncAddressValidator
 import com.raven.app.feature.settings.lansync.LanSyncBeacon
 import com.raven.app.feature.settings.lansync.LanSyncClient
+import com.raven.app.feature.settings.lansync.LanSyncConstants
+import com.raven.app.feature.settings.lansync.LanSyncEnvelopeCipher
 import com.raven.app.feature.settings.lansync.LanSyncErrorCode
 import com.raven.app.feature.settings.lansync.LanSyncException
 import com.raven.app.feature.settings.lansync.LanSyncFrameCodec
 import com.raven.app.feature.settings.lansync.LanSyncIncomingEvent
+import com.raven.app.feature.settings.lansync.LanSyncJson
 import com.raven.app.feature.settings.lansync.LanSyncMode
 import com.raven.app.feature.settings.lansync.LanSyncServer
+import com.raven.app.feature.settings.lansync.LanSyncSnapshotChannel
+import com.raven.app.feature.settings.lansync.SyncAckPayload
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +43,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
 
 class LanSyncEngineTest {
 
@@ -295,6 +302,58 @@ class LanSyncEngineTest {
         } finally {
             nodeB.server.stop()
             serverScope.cancel()
+        }
+    }
+
+    @Test
+    fun `push acknowledgement uses original frame and sequence with client then server identity`() {
+        val random = SecureRandom()
+        val sessionKey = random.generateSeed(32)
+        val summary = BackupSummarySnapshot(favoritesCount = 2, shelvesCount = 1)
+        val output = ByteArrayOutputStream()
+        val channel = LanSyncSnapshotChannel(
+            ByteArrayInputStream(byteArrayOf()), output, sessionKey, "client", "server", random,
+        )
+        channel.sendPushAck(summary.toDatabaseSummary(1L, "0.9.5"))
+        val frame = LanSyncFrameCodec.readFrame(
+            ByteArrayInputStream(output.toByteArray()), LanSyncConstants.MAX_HANDSHAKE_FRAME_BYTES,
+        )
+        assertEquals(LanSyncFrameCodec.FRAME_SYNC_ACK, frame.type)
+        val plain = LanSyncEnvelopeCipher.decryptEnvelope(
+            sessionKey, LanSyncFrameCodec.FRAME_SYNC_ACK, 2, "client", "server", frame.payload,
+        )
+        val ack = LanSyncJson.codec.decodeFromString<SyncAckPayload>(plain.toString(Charsets.UTF_8))
+        assertEquals(SyncAckPayload(summary), ack)
+    }
+
+    @Test
+    fun `PIN pull preview without remember completes on both devices without saving trust`() = runBlocking {
+        val client = createNode("Phone")
+        val remote = createNode("Tablet")
+        val clientId = client.trustStore.loadOrCreate().localDeviceId
+        val remoteId = remote.trustStore.loadOrCreate().localDeviceId
+        val event = CompletableDeferred<LanSyncIncomingEvent>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val port = remote.server.start(scope) { event.complete(it) }
+            val preview = client.client.pullPreview(
+                host = "127.0.0.1",
+                port = port,
+                expectedDeviceId = remoteId,
+                pin = remote.server.currentPin(),
+                rememberDevice = false,
+            )
+            assertEquals(remoteId, preview.peerDeviceId)
+            assertFalse(preview.pairedNewDevice)
+            val incoming = withTimeout(5_000L) { event.await() }
+            assertEquals(clientId, incoming.peerDeviceId)
+            assertEquals(LanSyncMode.PULL, incoming.mode)
+            assertNull(incoming.mergedSummary)
+            assertNull(client.trustStore.findTrustedPeer(remoteId))
+            assertNull(remote.trustStore.findTrustedPeer(clientId))
+        } finally {
+            remote.server.stop()
+            scope.cancel()
         }
     }
 

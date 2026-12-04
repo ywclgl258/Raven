@@ -1,5 +1,7 @@
-package com.raven.app.core.sitespi
+package com.raven.app.sites.video
 
+import com.raven.app.core.sitespi.MediaTransportHook
+import com.raven.app.core.sitespi.UnwrappedMedia
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
 import java.util.zip.Deflater
@@ -12,7 +14,7 @@ import kotlin.io.encoding.Base64
  * 2. Detail-page `ev` payload decoder (`Base64` + per-byte offset subtraction).
  * 3. [MediaTransportHook] implementation (`RouMediaTransportHook`) so `:core:media` stays site-agnostic.
  */
-object RouPngProtocol {
+internal object RouPngProtocol {
     val PNG_SIGNATURE: ByteArray = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
     )
@@ -206,6 +208,10 @@ object RouPngProtocol {
         override fun isHlsUrl(url: String): Boolean = isRouHlsUrl(url)
 
         override fun requiresFullResponseUnwrap(url: String): Boolean = true
+
+        override val responseProbeBytes: Int get() = PNG_SIGNATURE.size
+
+        override fun shouldBufferResponse(prefix: ByteArray, contentLength: Long?): Boolean = isWrapped(prefix)
 
         override fun unwrapMediaBytes(url: String, bytes: ByteArray): UnwrappedMedia? {
             val unwrapped = unwrap(bytes) ?: return null

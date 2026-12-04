@@ -7,7 +7,6 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.ResolvedLink
-import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

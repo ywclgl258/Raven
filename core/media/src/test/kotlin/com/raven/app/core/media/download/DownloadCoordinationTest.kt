@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -60,6 +62,32 @@ class DownloadCoordinationTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `cancelling a batch before dispatch clears progress and admits the next batch`() = runTest {
+        val item = MediaItem(
+            siteId = SiteId.NHENTAI,
+            id = "batch-before-dispatch",
+            url = "https://example.test/gallery/batch/",
+            title = "Batch item",
+            kind = MediaKind.COMIC,
+        )
+        val added = mutableListOf<String>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val batch = BatchDownloadEnqueue(this, dispatcher, { it.value }) { media, _ -> added += media.id }
+
+        batch.start(listOf(item), groupName = "")
+        assertTrue(batch.progress.value.isRunning)
+        batch.cancel()
+        testScheduler.runCurrent()
+        assertFalse(batch.progress.value.isRunning)
+        assertTrue(added.isEmpty())
+
+        batch.start(listOf(item, item), groupName = "")
+        testScheduler.runCurrent()
+        assertEquals(listOf(item.id), added)
+        assertEquals(BatchEnqueueProgress(total = 1, processed = 1, added = 1), batch.progress.value)
+    }
 
     // ---- Error Categorization & Retry-After ----
 

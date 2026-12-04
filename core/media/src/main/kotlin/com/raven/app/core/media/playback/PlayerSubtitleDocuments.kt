@@ -158,15 +158,22 @@ internal class PlayerSubtitleDocuments(context: Context) {
     private fun releaseUnusedGrant(uri: String) {
         val owned = preferences.getStringSet(OWNED_GRANTS, emptySet()).orEmpty()
         if (uri !in owned || preferences.all.values.any { it == uri }) return
-        runCatching { resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        tryMediaOperation("PlayerSubtitle", "Could not release subtitle permission") {
+            try {
+                resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // A provider can revoke a previously owned grant before the association is removed.
+            }
+        }
         preferences.edit { putStringSet(OWNED_GRANTS, owned - uri) }
     }
 
-    private fun queryDisplayName(uri: Uri): String? = runCatching {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0)?.substringAfterLast('/')?.substringAfterLast('\\') else null
+    private fun queryDisplayName(uri: Uri): String? =
+        tryMediaOperation("PlayerSubtitle", "Could not read subtitle display name") {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.substringAfterLast('/')?.substringAfterLast('\\') else null
+            }
         }
-    }.getOrNull()
 
     private companion object {
         const val OWNED_GRANTS = "owned_uri_grants"

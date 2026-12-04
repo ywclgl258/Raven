@@ -21,7 +21,6 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.WebVttSpriteParser
-import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -97,7 +96,7 @@ class SeekPreviewController internal constructor(
 
     private suspend fun loadTrack(url: String): Track? {
         if (url.toHttpUrlOrNull() == null) return null
-        val response = suspendRunCatching {
+        val response = tryMediaOperation("SeekPreview", "Could not load seek preview timeline") {
             http.execute(
                 SiteHttpRequest(
                     url = url,
@@ -107,7 +106,7 @@ class SeekPreviewController internal constructor(
                     allowCache = false,
                 ),
             )
-        }.getOrNull() ?: return null
+        } ?: return null
         if (!response.isSuccessful) return null
         val responseUrl = response.finalUrl.toHttpUrlOrNull() ?: return null
         return Track(responseUrl, WebVttSpriteParser.parse(response.bodyText()))

@@ -1,0 +1,186 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.raven.app.core.media.playback
+
+import android.content.Context
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import com.raven.app.core.common.log.RavenLog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Owns the audio ExoPlayer, its listener and the main-thread position ticker. */
+internal class AudioPlayerEngine(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val timer: AudioSleepTimer,
+    private val currentWork: () -> AudioWorkPlayback?,
+    private val onTrackChanged: () -> Unit,
+    private val recordProgress: (AudioPlaybackState, Boolean) -> Unit,
+) {
+    var player: ExoPlayer? = null
+        private set
+    private var tickerJob: Job? = null
+    private var lastErrorMessage: String? = null
+
+    private val _state = MutableStateFlow<AudioPlaybackState?>(null)
+    val state = _state.asStateFlow()
+    private val _repeatMode = MutableStateFlow(AudioRepeatMode.SEQUENTIAL)
+    val repeatMode = _repeatMode.asStateFlow()
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) resetError()
+            player?.setWakeMode(if (isPlaying) C.WAKE_MODE_NETWORK else C.WAKE_MODE_NONE)
+            sync()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) resetError()
+            timer.onPlaybackStateChanged(playbackState)
+            sync()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sync()
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                player?.pause()
+            }
+            sync()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (timer.onTrackTransition(reason)) {
+                player?.pause()
+                player?.setWakeMode(C.WAKE_MODE_NONE)
+            }
+            onTrackChanged()
+            sync()
+        }
+
+        override fun onRepeatModeChanged(repeatMode: Int) {
+            _repeatMode.value = AudioRepeatMode.fromExoRepeatMode(repeatMode)
+            sync()
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
+
+        override fun onPlayerError(error: PlaybackException) {
+            RavenLog.w("AudioPlayback", "Playback error ${error.errorCodeName}", error)
+            lastErrorMessage = "播放失败（${error.errorCodeName}），请换轨或重试"
+            _state.update { it?.copy(errorMessage = lastErrorMessage) }
+        }
+    }
+
+    fun createPlayer(): ExoPlayer {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build()
+        return ExoPlayer.Builder(context)
+            .setAudioAttributes(attributes, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setSeekBackIncrementMs(AudioPlaybackController.SEEK_BACK_MS)
+            .setSeekForwardIncrementMs(AudioPlaybackController.SEEK_FORWARD_MS)
+            .build()
+            .also {
+                it.addListener(listener)
+                player = it
+            }
+    }
+
+    fun onWorkChanged(work: AudioWorkPlayback) {
+        resetError()
+        val key = "${work.siteId.value}:${work.mediaId}"
+        _state.update { previous -> previous?.takeIf { it.compositeKey == key }?.copy(errorMessage = null) }
+    }
+
+    fun resetError() {
+        lastErrorMessage = null
+    }
+
+    fun clearError() {
+        resetError()
+        _state.update { it?.copy(errorMessage = null) }
+    }
+
+    fun setRepeatMode(mode: AudioRepeatMode) {
+        _repeatMode.value = mode
+        player?.repeatMode = mode.toExoRepeatMode()
+        sync()
+    }
+
+    fun sync(forceSave: Boolean = false) {
+        val exo = player ?: return
+        val work = currentWork() ?: return
+        val snapshot = AudioPlaybackState(
+            siteId = work.siteId,
+            mediaId = work.mediaId,
+            workUrl = work.workUrl,
+            title = work.title,
+            coverUrl = work.coverUrl,
+            trackLabels = work.trackLabels,
+            currentTrackIndex = exo.currentMediaItemIndex.coerceIn(0, work.streams.lastIndex.coerceAtLeast(0)),
+            isPlaying = exo.isPlaying,
+            isBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady,
+            positionMs = exo.currentPosition.coerceAtLeast(0L),
+            durationMs = exo.duration.takeIf { it > 0L } ?: 0L,
+            speed = exo.playbackParameters.speed,
+            errorMessage = lastErrorMessage,
+            repeatMode = _repeatMode.value,
+            isEnded = exo.playbackState == Player.STATE_ENDED,
+            queueToken = work.queueToken,
+        )
+        _state.value = snapshot
+        recordProgress(snapshot, forceSave)
+        startTickerIfNeeded(exo)
+    }
+
+    private fun startTickerIfNeeded(exo: ExoPlayer) {
+        if (!needsTicker(exo) || tickerJob?.isActive == true) return
+        tickerJob = scope.launch {
+            while (isActive && needsTicker(exo)) {
+                _state.value?.copy(positionMs = exo.currentPosition.coerceAtLeast(0L))?.let { snapshot ->
+                    _state.value = snapshot
+                    recordProgress(snapshot, false)
+                }
+                delay(POSITION_POLL_MS)
+            }
+        }
+    }
+
+    private fun needsTicker(exo: ExoPlayer): Boolean =
+        exo.isPlaying || (exo.playWhenReady && exo.playbackState == Player.STATE_BUFFERING)
+
+    fun stop() {
+        resetError()
+        tickerJob?.cancel()
+        tickerJob = null
+        player?.stop()
+        player?.clearMediaItems()
+        player?.setWakeMode(C.WAKE_MODE_NONE)
+        _state.value = null
+    }
+
+    fun release() {
+        player?.removeListener(listener)
+        player?.release()
+        player = null
+    }
+
+    private companion object {
+        const val POSITION_POLL_MS = 500L
+    }
+}

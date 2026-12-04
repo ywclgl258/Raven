@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,8 +59,41 @@ class CommonUtilitiesTest {
     }
 
     @Test
-    fun `url sanitizer extracts links from noisy share text`() {
-        val text = "快看这个作品（https://nhentai.net/g/420000/）。还有 https://www.iwara.tv/video/abc123!"
+    fun `tag exclusions preserve quoted and hyphenated search text`() {
+        val input = """  long-form "quoted \"-term\" text" -first  ${'$'}-TAG:two words${'$'}  -"fandom name"  exact  phrase  """
+        assertEquals(
+            SearchQueryTerms(
+                query = """long-form "quoted \"-term\" text"  exact  phrase""",
+                excludeTags = listOf("first", "two words", "fandom name"),
+            ),
+            parseSearchTagExclusions(input),
+        )
+    }
+
+    @Test
+    fun `cross site work query keeps the original title when notes are all it contains`() {
+        assertEquals("Moon Atlas", crossSiteWorkQuery("\t[Reader note]  Moon（新版）  Atlas (bonus)【extra】 "))
+        assertEquals("[Untitled]", crossSiteWorkQuery("  [Untitled]  "))
+    }
+
+    @Test
+    fun `url sanitizer enforces URL and share text size limits`() {
+        val prefix = "https://example.invalid/"
+        val maxLengthUrl = prefix + "a".repeat(UrlSanitizer.MAX_URL_LENGTH - prefix.length)
+        assertEquals(maxLengthUrl, UrlSanitizer.normalizeHttpsUrl(maxLengthUrl))
+        assertNull(UrlSanitizer.normalizeHttpsUrl(maxLengthUrl + "a"))
+
+        val maxLengthText = " ".repeat(UrlSanitizer.MAX_SHARE_TEXT_LENGTH)
+        assertTrue(UrlSanitizer.extractUrlsFromText(maxLengthText).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) {
+            UrlSanitizer.extractUrlsFromText(maxLengthText + " ")
+        }
+    }
+
+    @Test
+    fun `url sanitizer extracts unique safe links from noisy share text`() {
+        val text = "快看这个作品（https://nhentai.net/g/420000/）。还有 https://www.iwara.tv/video/abc123! " +
+            "https://nhentai.net/g/420000/ https://reader@example.invalid/private"
         val urls = UrlSanitizer.extractUrlsFromText(text)
         assertEquals(
             listOf("https://nhentai.net/g/420000/", "https://www.iwara.tv/video/abc123"),

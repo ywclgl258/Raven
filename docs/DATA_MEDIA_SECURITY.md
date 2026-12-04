@@ -92,9 +92,10 @@ flowchart LR
 
 ### 1.3 `SettingsDataStore` 固定偏好与动态站点键
 
-- **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt`、`SettingsPortableBackup.kt`
+- `SettingsKeys.kt` 声明 **59** 个由 `KEY_*` 常量命名的固定偏好字段和 **2** 类动态站点键。`SettingsDataStore.kt` 提供读写入口，两个文件均位于 `core/database/src/main/kotlin/com/raven/app/core/database/datastore/`。
+- 带恢复 ID 的偏好恢复会在同一次 DataStore 写入中保存 `applied_backup_restore_id`，供重试识别已经应用的恢复。`discovery_scope` 和 `discovery_interest` 是 `DiscoverySettings` 的本地键。
 - **持久化文件**：`raven_settings.preferences_pb` 损坏时由 `ReplaceFileCorruptionHandler` 重置偏好。若主 PIN 仍存在且没有保存明确的停用设置，应用保持锁定，只接受主 PIN 或已启用的生物识别。暂时的 `IOException` 仍按读取场景报告或重试。
-- **便携备份集合**：`PORTABLE_BACKUP_KEYS` 共 **38** 项（排除设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与全部站点凭证）。
+- `SettingsPortableBackup.kt` 维护 `PORTABLE_BACKUP_KEYS` 的 **40** 项。设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与站点凭证保留在本机。
 - **WebDAV 边界**：DataStore 仅保存 `webdav_last_sync_at` 和 `webdav_auto_sync_state`；服务器地址、账号、密码、备份口令、远端文件名与自动同步开关由 `WebDavCredentialStore` 使用 AndroidKeyStore AES-256-GCM 加密保存。
 
 | # | Key 名称 | 值类型 | 默认值 | 可跨设备备份 (`PORTABLE_BACKUP_KEYS`) | 说明与约束 |
@@ -156,6 +157,8 @@ flowchart LR
 | 55 | `volume_boost_percent` | `Int` | `100` | 是 | `LoudnessEnhancer` 音量放大百分比（`100..200`） |
 | 56 | `series_retention_max_chapters` | `Int` | `0`（不限） | 是 | 单连载最大保留已下载最新话数（`0` 为关闭，始终保护 `pinnedKeep`） |
 | 57 | `auto_delete_read_chapters` | `Boolean` | `false` | 是 | 读完的连载章节是否自动清理离线缓存（始终保护 `pinnedKeep`） |
+| 58 | `theme_mode` | `String` | `"DARK"` | 是 | 应用主题模式 |
+| 59 | `dynamic_color_enabled` | `Boolean` | `false` | 是 | 是否启用动态配色 |
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
@@ -313,17 +316,18 @@ flowchart TB
 | `LinkSpeedEstimator` | `LinkSpeedEstimator.kt` | 封装 `DefaultBandwidthMeter`，**纯进程内、不落盘**；`NetworkMonitor.routeEpoch` 变化或超过 `ESTIMATE_TTL_MS = 5 分钟` 自动失效；自动忽略 `.m3u8` 播放列表与 `< 16 KiB` 小样本 |
 | `MediaBandwidthProber` | `MediaBandwidthProber.kt` | 基于 `NetworkQualifiers.MEDIA` 发起短预算测速：`BUDGETED` 首播探测（上限 `128 KiB` / `2s`）与 `BASELINE` 基准探测（`1 MiB`） |
 | `StreamSelector` | `StreamSelection.kt` | `HEADROOM = 0.7`、`DEFAULT_CEILING_HEIGHT = 720`、参考码率阶梯 `144p = 200 kbps .. 2160p = 18000 kbps`。明确选择的清晰度不因瞬时测速而降低；`auto` 按偏好上限选择。过期地址刷新优先保持同一清晰度，不自动降档 |
-| `BufferPlanner` | `StreamSelection.kt` | 3 档预定义缓冲方案：<br>• `HIGH_BITRATE_PLAN`（`>= 4200 kbps`）：min `8s` / max `40s` / play `500ms` / rebuffer `800ms`<br>• `STANDARD_720P_PLAN`（`>= 2000 kbps`）：min `4s` / max `15s` / play `500ms` / rebuffer `1s`<br>• `LOW_NET_PLAN`（`< 2000 kbps` 或弱网受压）：min `2.5s` / max `12s` / play `500ms` / rebuffer `1s` |
-| `StallPolicy` / `StallTracker` | `StreamSelection.kt`, `PlayerSessionController.kt` | 保留卡顿诊断与计数，但 `evaluateStallTick()` **绝不换流、不降低清晰度**。缓冲时等待当前流恢复，无法恢复时显示真实播放错误 |
+| `BufferPlanner` | `BufferPlanner.kt` | 3 档预定义缓冲方案：<br>• `HIGH_BITRATE_PLAN`（`>= 4200 kbps`）：min `8s` / max `40s` / play `500ms` / rebuffer `800ms`<br>• `STANDARD_720P_PLAN`（`>= 2000 kbps`）：min `4s` / max `15s` / play `500ms` / rebuffer `1s`<br>• `LOW_NET_PLAN`（`< 2000 kbps` 或弱网受压）：min `2.5s` / max `12s` / play `500ms` / rebuffer `1s` |
+| `StallPolicy` / `StallTracker` | `StallTracker.kt` | 保留卡顿诊断与计数。`evaluateStallTick()` 等待当前流恢复，无法恢复时显示真实播放错误。 |
 | `Media3PlayerSurface` | `feature/player/.../VideoPlayerScreen.kt`, `raven_player_surface.xml` | 使用 `TextureView`；显式 seek、换流与自动续播使旧帧失效并重新绑定表面，新首帧到达前显示“正在恢复画面…”，避免旧帧残留或透明 shutter 黑屏 |
 
 ### 3.4 协议无感传输桥与本地 Seek 缩略图
 
 - **`MediaTransportDataSourceFactory` & `UnwrappingMediaDataSource`**：
   - 将 `SitePlugin.mediaTransportHook` 与 `NetworkQualifiers.MEDIA` 桥接到 Media3 `DataSource.Factory`，全程**零 `when (siteId)`**，并在发包前强制剥离 `Cookie` / `Authorization`。
-  - 若站点返回包装流（如 `rou.video` 的 PNG `roUd` 壳），`UnwrappingMediaDataSource` 自动缓冲并就地脱壳（PNG `roUd` 缓冲上限 **64 MiB**，其他钩子上限 **8 MiB**）；普通 MP4/HLS 则零额外内存拷贝直接流式透传。
+  - `UnwrappingMediaDataSource` 将有包装可能的响应交给站点钩子判断，按 `responseProbeBytes` 读取前缀，并通过 `shouldBufferResponse` 传入前缀和长度。默认钩子只缓冲长度已知且不超过 **8 MiB** 的候选响应。`:sites:video` 的 `RouPngProtocol` 按 PNG 前缀决定是否缓冲。
+  - 核心逐块读取无需缓冲的响应，对包装响应施加 **64 MiB** 的读入上限。完成解包后按 Media3 请求应用字节范围，并更新内容类型和长度。
 - **`LocalSeekPreviewDecoder`**（`core/media/.../playback/LocalSeekPreviewDecoder.kt`）：
-  - 使用 `Mutex` 串行保护的 `MediaMetadataRetriever`，**仅支持本地视频与完整离线 MP4**（通过 `DownloadCaches.openOfflineMp4MediaDataSource` 读取，绝不访问网络）。
+  - 使用 `Mutex` 串行保护的 `MediaMetadataRetriever` 读取本地视频和完整离线 MP4。`DownloadCaches` 通过 `OfflineMp4MediaDataSource` 提供完整缓存的视频数据。
   - 缩略图尺寸 `160 × 90`，时间轴按 **500ms 量化步进**，内置 **12 帧 LRU 缓存**，`close()` 时释放底层 Native 资源。
 
 ### 3.5 自动播放不自动全屏规则与 PiP 生命周期约定
@@ -358,8 +362,8 @@ flowchart TB
 - **生命周期解耦**：页面解码与缓存完全独立于 Compose `LazyColumn`/`HorizontalPager` item 生命周期，快速滑动或重组不会打断正在解码的邻近页。
 - **核心参数**：
   - **预读窗口**：`[anchor - 1 .. anchor + 3]`（前 1 页 + 后 3 页）并集当前 `visiblePages`。
-  - **解码并发限制**：`Semaphore(2)`，避免多张大图并行解码引发主线程卡顿与峰值 OOM。
-  - **屏外内存预算**：**`24 MiB`**；超出预算时按距当前锚点距离由远及近驱逐屏外 `Bitmap`。
+  - **解码并发限制**默认最多 3 路。对图片或页面请求间隔较长的站点收紧为最多 2 路。
+  - **屏外内存预算**按设备调整。低内存设备为 **32 MiB**，默认 **48 MiB**，平板 **64 MiB**，高密度平板 **96 MiB**。当前锚点和可见页独立保留，屏外页优先保留下一页，其余按距锚点由近及远分配预算。
   - **绝对禁令：严禁调用 `Bitmap.recycle()`**——Android 硬件加速管线（RenderThread）可能仍在异步提交上一帧的绘制命令，直接 `recycle()` 会触发致命 Native 崩溃；仅从内存 Map 解除引用交由 GC 安全回收。
 
 ### 4.2 几何变换与双页跨页（`ReaderGeometry` & `SpreadNavigator`）
@@ -370,8 +374,8 @@ flowchart TB
 ### 4.3 `GalleryPageRepository`：256 MiB LRU、容器校验与 `?nl=` 自愈
 
 - **实现路径**：`core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt`、`ImageStructureValidator.kt`
-- **磁盘缓存**：目录 `filesDir/gallery-cache/<siteId>`，总容量 **`256 MiB` LRU**（`READING_CACHE_MAX_BYTES`），单图下载上限 **`24 MiB`**，全部先写 `.part` 临时文件校验通过后再原子重命名。
-- **4MP 安全解码**：根据图片原始宽高按 2 的幂次计算 `inSampleSize`，将像素总量控制在 4MP 安全阈值内，规避韩漫/条漫超高图内存暴涨。
+- **磁盘缓存**默认位于 `cacheDir/gallery-cache/<siteId>`，按 **`256 MiB` LRU**（`READING_CACHE_MAX_BYTES`）回收。单图下载上限为 **`24 MiB`**，写入 `.part` 临时文件并校验后再原子重命名。旧目录 `filesDir/gallery-cache` 仍计入总量统计，清理全部缓存时一并处理。
+- **解码像素预算**默认为 4 MP。低内存设备使用 3 或 4 MP，其余平板使用 6 或 8 MP，屏幕密度达到 `320 dpi` 时使用较高档。常规位图解码按原始宽高和预算计算 `inSampleSize`，限制大图的内存占用。
 - **`ImageStructureValidator` 容器完整性校验**（防止半截残图写入缓存）：
   - **JPEG**：必须包含 SOS 段且其后存在完整 EOI (`0xFFD9`)。
   - **PNG**：必须包含 `IDAT` 与 `IEND` 块且末尾校验匹配 CRC `0xAE426082`。
@@ -385,7 +389,7 @@ flowchart TB
 ### 4.4 条带重组与图集导出（`JmcomicBitmapUnscrambler` & `GalleryExporter`）
 
 - **`JmcomicBitmapUnscrambler`**（`core/media/.../reader/JmcomicBitmapUnscrambler.kt`）：
-  - 由站点插件提供的 `ImageUnscrambler`（如 `JmcomicStripMath`）驱动，使用 `BitmapRegionDecoder` + `Canvas` 逐条拼回正确顺序并重编码输出（JPEG 质量 `96%` / PNG 无损）。
+  - `:sites:comic` 的 `JmcomicStripMath` 提供 `ImageUnscrambler` 几何计划。核心校验正尺寸、12 MP 像素预算和输出体积，再用 `BitmapRegionDecoder` 和 `Canvas` 拼接并重编码图页。JPEG 和 WebP 的质量参数为 `92`，PNG 保持无损。
   - 另提供 `decodeUnscrambledThumbnail()`，先降采样再拼图，供书架/目录缩略图低内存渲染。
 - **`GalleryExporter`**（`core/media/.../reader/GalleryExporter.kt`）：
   - 暂存目录 `cacheDir/raven-exports`（启动导出前自动清理超过 2 天的旧临时目录）。
@@ -615,7 +619,7 @@ stateDiagram-v2
 
 ### 6.5 应用内更新与签名链路核验（`RavenUpdater` & `AndroidApkSignatureVerifier`）
 
-- **实现路径**：`feature/settings/src/main/kotlin/com/raven/app/feature/settings/RavenUpdater.kt`、`SettingsFeatureModule.kt`
+- **实现路径**：`feature/settings/src/main/kotlin/com/raven/app/feature/settings/RavenUpdater.kt`、`UpdateApkFiles.kt`、`RavenApkVerification.kt`、`SettingsFeatureModule.kt`
 - 更新检查、WebDAV 和词典同步使用独立的外部请求客户端，与站点请求共享连接池。外部客户端不装配站点 CookieJar、账号拦截器或站点响应缓存。更新清单限制为解压后 1 MiB，APK 下载使用 30 秒读取超时。
 - **端到端校验与安装流水线**：
   1. **防误触与节流**：Debug 构建直接返回 `UpdateCheckOutcome.DebugBuildSkipped`；自动检查执行 **12 小时节流**（`AUTO_CHECK_INTERVAL_MS`），状态通过临时文件原子重命名持久到 `cacheDir/updates/updater-state.json`。

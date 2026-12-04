@@ -3,7 +3,6 @@ package com.raven.app.core.media.download
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import java.io.File
@@ -230,8 +229,9 @@ class PlaybackQueueStore(
             try {
                 while (persistDirty.getAndSet(false)) {
                     val snapshotToSave = synchronized(lock) { _currentSession.value }
-                    runCatching { persistence.save(snapshotToSave) }
-                        .onFailure { RavenLog.w("PlaybackQueueStore", "Unable to save playback queue", it) }
+                    withDownloadFallback("PlaybackQueueStore", "Unable to save playback queue", Unit) {
+                        persistence.save(snapshotToSave)
+                    }
                 }
             } finally {
                 persistRunning.set(false)

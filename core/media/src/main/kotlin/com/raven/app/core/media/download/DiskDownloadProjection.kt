@@ -7,7 +7,6 @@ import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 
 internal fun shouldSkipStaleCompletedVideoSidecar(
@@ -153,7 +152,7 @@ internal suspend fun recoverVideoDownloadMeta(
 ): VideoDownloadMeta? {
     val parts = id.split(':')
     if (parts.size < 3) return null
-    val siteId = runCatching { SiteId.of(parts.first()) }.getOrNull() ?: return null
+    val siteId = parseVideoDownloadSiteId(id) ?: return null
     val quality = parts.last()
     val mediaId = parts.subList(1, parts.lastIndex).joinToString(":")
     val dbItem = downloadStateRepository.getById(id)

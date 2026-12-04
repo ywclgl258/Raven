@@ -4,7 +4,6 @@ package com.raven.app.core.media
 
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineAutoCleanup
@@ -15,12 +14,8 @@ import com.raven.app.core.media.download.GalleryRetryWakeupWorker
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.download.VideoDownloadEngine
 import com.raven.app.core.media.playback.AudioPlaybackController
-import com.raven.app.core.media.playback.DownloadCaches
-import com.raven.app.core.media.playback.LinkSpeedEstimator
-import com.raven.app.core.media.playback.MediaBandwidthProber
-import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.playback.PlayerSessionController
-import com.raven.app.core.media.playback.RavenMediaBitmapLoader
+import com.raven.app.core.media.playback.registerPlaybackBindings
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
@@ -72,77 +67,13 @@ val coreMediaModule: Module = module {
         )
     }
 
-    // ---- Playback Core ----
-    single {
-        LinkSpeedEstimator(
-            context = androidContext(),
-            networkMonitor = get(),
-        )
-    }
-
-    single {
-        MediaBandwidthProber(
-            mediaClient = get(NetworkQualifiers.MEDIA),
-            siteRegistryProvider = { get<SiteRegistry>() },
-            dispatchers = get(),
-        )
-    }
-
-    single {
-        MediaTransportDataSourceFactory(
-            mediaClient = get(NetworkQualifiers.MEDIA),
-            siteRegistryProvider = { get<SiteRegistry>() },
-        )
-    }
-
-    single {
-        DownloadCaches(
-            context = androidContext(),
-            storageRootManager = get(),
-            transportFactory = get(),
-            applicationScope = get(NetworkQualifiers.APPLICATION_SCOPE),
-            dispatchers = get(),
-        )
-    }
+    registerPlaybackBindings()
 
     single {
         DownloadNotificationPrivacy(
             privateLibrary = get(),
             settingsDataStore = get(),
             scope = get(NetworkQualifiers.APPLICATION_SCOPE),
-        )
-    }
-
-    single {
-        PlayerSessionController(
-            context = androidContext(),
-            downloadCaches = get(),
-            linkSpeedEstimator = get(),
-            transportFactory = get(),
-            seekPreviewHttp = get(),
-            dispatchers = get(),
-            isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
-        )
-    }
-
-    single {
-        RavenMediaBitmapLoader(
-            imageClient = get(NetworkQualifiers.IMAGE),
-            siteRegistryProvider = { get<SiteRegistry>() },
-            dispatchers = get(),
-        )
-    }
-
-    single {
-        AudioPlaybackController(
-            context = androidContext(),
-            transportFactory = get(),
-            settingsDataStore = get(),
-            history = get(),
-            dispatchers = get(),
-            privateLibrary = get(),
-            onStartingPlayback = { get<PlayerSessionController>().stopForAudio() },
-            artworkBitmapLoader = get<RavenMediaBitmapLoader>(),
         )
     }
 
@@ -279,15 +210,6 @@ val coreMediaModule: Module = module {
             context = androidContext(),
             dispatchers = get(),
             applicationScope = get(NetworkQualifiers.APPLICATION_SCOPE),
-        )
-    }
-
-    single {
-        LanCastManager(
-            context = androidContext(),
-            dispatchers = get(),
-            downloadCaches = get(),
-            transportFactory = get(),
         )
     }
 

@@ -36,7 +36,7 @@ class GalleryDownloadService : Service() {
         get() = GlobalContext.get().get()
 
     private val dispatchers: AppDispatchers
-        get() = runCatching { GlobalContext.get().get<AppDispatchers>() }.getOrDefault(DefaultAppDispatchers())
+        get() = GlobalContext.getOrNull()?.getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
 
     private val serviceScope by lazy { CoroutineScope(SupervisorJob() + dispatchers.io) }
     private var pumpJob: Job? = null
@@ -53,7 +53,7 @@ class GalleryDownloadService : Service() {
         super.onCreate()
         isStopping = false
         enterForeground()
-        runCatching {
+        withDownloadFallback("GalleryDownloadService", "Unable to acquire gallery download wake lock", Unit) {
             val pm = getSystemService(PowerManager::class.java)
             wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Raven:GalleryDownload")?.apply {
                 setReferenceCounted(false)
@@ -83,13 +83,7 @@ class GalleryDownloadService : Service() {
         pumpJob?.cancel()
         pumpJob = null
         pauseInApplicationScope {
-            for (task in allTasks()) {
-                if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.QUEUED ||
-                    task.status == DownloadStatus.RETRY_WAIT
-                ) {
-                    pause(task.id)
-                }
-            }
+            allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }.forEach { pause(it.id) }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelfResult(startId)
@@ -120,7 +114,9 @@ class GalleryDownloadService : Service() {
     override fun onDestroy() {
         isStopping = true
         serviceScope.cancel()
-        wakeLock?.let { lock -> if (lock.isHeld) runCatching { lock.release() } }
+        wakeLock?.takeIf { it.isHeld }?.let { lock ->
+            withDownloadFallback("GalleryDownloadService", "Unable to release gallery download wake lock", Unit, lock::release)
+        }
         wakeLock = null
         super.onDestroy()
     }
@@ -136,6 +132,7 @@ class GalleryDownloadService : Service() {
 
         if (progressJob?.isActive != true) {
             progressJob = serviceScope.launch {
+                var progressReadFailed = false
                 engine.changes.collect {
                     val snapshot = try {
                         val all = engine.allTasks()
@@ -145,9 +142,10 @@ class GalleryDownloadService : Service() {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        RavenLog.w("GalleryDownloadService", "Unable to read download progress", failure)
+                        if (!progressReadFailed) RavenLog.w("GalleryDownloadService", "Unable to read download progress", failure)
                         null
                     }
+                    progressReadFailed = snapshot == null
                     val notification = buildNotification(snapshot?.first, snapshot?.second ?: 0)
                     withContext(dispatchers.main) {
                         getSystemService(NotificationManager::class.java)

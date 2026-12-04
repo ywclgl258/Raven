@@ -1,21 +1,17 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
-import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.BASE_URL
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.IMAGE_CDN
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -24,7 +20,29 @@ import kotlinx.serialization.json.longOrNull
 
 internal object IwaraPayloadParser {
     val idRegex = Regex("[A-Za-z0-9_-]+")
-    private val VIDEO_EXTENSIONS: Set<String> = setOf("mp4", "webm", "mov", "avi", "mkv", "flv", "wmv", "m4v")
+    private val uuidRegex = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}")
+    private val dateParamRegex = Regex("^(\\d{4})(?:-(\\d{1,2}))?$")
+    private val mainScriptRegex = Regex("""src=["'](/main\.[a-fA-F0-9]+\.js)["']""")
+    private val saltRegex = Regex(""""_"\+[\w$.]+expires\+"_([A-Za-z0-9]{16,})"""")
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+    }
+
+    fun parseJson(body: String): JsonElement = json.parseToJsonElement(body)
+
+    fun isUserId(value: String): Boolean = uuidRegex.matches(value.trim())
+
+    fun parseDateFilterParam(raw: String?): Pair<Int?, Int?> {
+        val match = raw?.trim()?.let { dateParamRegex.matchEntire(it) } ?: return null to null
+        val year = match.groupValues[1].toIntOrNull()?.takeIf { it in 1900..2200 } ?: return null to null
+        val month = match.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull()?.takeIf { it in 1..12 }
+        return year to month
+    }
+
+    fun extractMainScriptPath(html: String): String? = mainScriptRegex.find(html)?.groupValues?.get(1)
+
+    fun extractSaltFromScript(script: String): String? = saltRegex.find(script)?.groupValues?.get(1)
 
     fun parseVideoItem(obj: JsonObject): MediaItem? {
         val id = obj.str("id")
@@ -43,12 +61,6 @@ internal object IwaraPayloadParser {
             else -> ""
         }
         val durationSec = file?.num("duration", 0L)?.toInt()?.takeIf { it > 0 }
-        val slug = obj.str("slug").takeIf { it.isNotBlank() }
-        val canonical = if (slug != null) {
-            "$BASE_URL/video/$id/${HtmlUrlCleaner.encodePathSegment(slug)}"
-        } else {
-            "$BASE_URL/video/$id"
-        }
         val tags = parseTagRefs(obj, isGallery = false)
         val author = parseAuthorRef(obj.obj("user"), isGallery = false)
         val isEmbed = obj.str("embedUrl").isNotBlank()
@@ -56,7 +68,7 @@ internal object IwaraPayloadParser {
         return MediaItem(
             siteId = SiteId.IWARA,
             id = id,
-            url = canonical,
+            url = canonicalUrl("video", id, obj.str("slug")),
             kind = MediaKind.VIDEO,
             title = title,
             coverUrl = thumb,
@@ -79,24 +91,17 @@ internal object IwaraPayloadParser {
         val thumbId = thumbnail?.str("id").orEmpty()
         val rawName = thumbnail?.str("name").orEmpty()
         val thumbUrl = if (thumbId.isNotBlank() && rawName.isNotBlank()) {
-            val posterName = if (rawName.contains('.')) rawName.substringBeforeLast('.') + ".jpg" else "$rawName.jpg"
-            buildImageUrl("thumbnail", thumbId, posterName)
+            buildImageUrl("thumbnail", thumbId, thumbnailName(rawName))
         } else {
             ""
         }
         val w = thumbnail?.num("width", 0L)?.toInt() ?: 0
         val h = thumbnail?.num("height", 0L)?.toInt() ?: 0
         val ratio = if (w > 0 && h > 0) w.toFloat() / h.toFloat() else null
-        val slug = obj.str("slug").takeIf { it.isNotBlank() }
-        val canonical = if (slug != null) {
-            "$BASE_URL/image/$id/${HtmlUrlCleaner.encodePathSegment(slug)}"
-        } else {
-            "$BASE_URL/image/$id"
-        }
         return MediaItem(
             siteId = SiteId.IWARA,
             id = id,
-            url = canonical,
+            url = canonicalUrl("image", id, obj.str("slug")),
             kind = MediaKind.PHOTO,
             title = title,
             coverUrl = thumbUrl,
@@ -110,76 +115,7 @@ internal object IwaraPayloadParser {
         )
     }
 
-    fun buildVideoStreams(
-        metadata: JsonObject,
-        sources: JsonArray,
-        download: Boolean,
-    ): List<VideoStream> {
-        val originalHeight = metadata.obj("file")?.num("height", 0L)?.toInt() ?: 0
-        return sources.mapNotNull { el ->
-            val srcObj = el as? JsonObject ?: return@mapNotNull null
-            val name = srcObj.str("name")
-            if (name.equals("preview", ignoreCase = true)) return@mapNotNull null
-            val isSource = name.equals("Source", ignoreCase = true)
-            val height = if (isSource) originalHeight else name.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: return@mapNotNull null
-            val urls = srcObj.obj("src") ?: return@mapNotNull null
-            val downloadUrl = if (download) urls.str("download") else ""
-            val raw = downloadUrl.ifBlank { urls.str("view") }.trim()
-            val normalized = if (raw.startsWith("//")) "https:$raw" else raw
-            if (!UrlSanitizer.isHttpsUrl(normalized)) return@mapNotNull null
-            val label = if (isSource) {
-                if (height > 0) "${height}p 原画" else "原画"
-            } else {
-                "${height}p"
-            }
-            val isHls = normalized.substringBefore('?').endsWith(".m3u8", ignoreCase = true)
-            VideoStream(
-                quality = if (isSource) "Source" else "${height}p",
-                label = label,
-                url = normalized,
-                isHls = isHls,
-                mimeTypeHint = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
-                isSiteDownload = downloadUrl.isNotBlank(),
-            )
-        }.distinctBy { it.label to it.isSiteDownload }.sortedByDescending { stream ->
-            val h = VideoSiteSupport.parseStreamHeight(stream.label)
-            if (stream.quality == "Source" && h == 0) Int.MAX_VALUE else h
-        }
-    }
-
-    fun parseVideoDetail(
-        metadata: JsonObject,
-        sources: JsonArray,
-        related: JsonArray = JsonArray(emptyList()),
-        comments: JsonArray = JsonArray(emptyList()),
-    ): VideoDetail {
-        val item = parseVideoItem(metadata)
-            ?: throw SiteException.ParseError("Iwara 详情缺少视频信息", siteId = SiteId.IWARA)
-
-        val playbackStreams = buildVideoStreams(metadata, sources, download = false)
-        if (playbackStreams.isEmpty()) {
-            throw SiteException.ParseError("Iwara 没有可用的 HTTPS 视频源，请稍后重试", siteId = SiteId.IWARA)
-        }
-        val downloadStreams = buildVideoStreams(metadata, sources, download = true)
-        val authors = listOfNotNull(parseAuthorRef(metadata.obj("user"), isGallery = false))
-        val parsedRelated = related.mapNotNull { (it as? JsonObject)?.let(::parseVideoItem) }
-            .filter { it.id != item.id }
-            .distinctBy { it.id }
-        val parsedComments = parseComments(comments)
-
-        return VideoDetail(
-            item = item,
-            description = metadata.str("body"),
-            streams = playbackStreams,
-            downloadStreams = downloadStreams,
-            tags = item.tags,
-            authors = authors,
-            comments = parsedComments,
-            related = parsedRelated,
-        )
-    }
-
-    private fun parseComments(comments: JsonArray): List<CommentItem> =
+    fun parseComments(comments: JsonArray): List<CommentItem> =
         comments.mapIndexedNotNull { idx, el ->
             val c = el as? JsonObject ?: return@mapIndexedNotNull null
             val body = HtmlUrlCleaner.cleanText(c.str("body"))
@@ -197,87 +133,9 @@ internal object IwaraPayloadParser {
             )
         }
 
-    fun parseGalleryFiles(data: JsonObject): Pair<List<GalleryPage>, Int> {
-        val item = parseImageItem(data)
-            ?: throw SiteException.ParseError("Iwara 图库缺少有效身份", siteId = SiteId.IWARA)
-        var skippedVideos = 0
-        val pages = mutableListOf<GalleryPage>()
-        for (el in data.arr("files")) {
-            val file = el as? JsonObject ?: continue
-            val type = file.str("type")
-            val mime = file.str("mime")
-            val name = file.str("name")
-            val ext = name.substringAfterLast('.', "").lowercase()
-            val isVideo = type.equals("video", ignoreCase = true) ||
-                mime.startsWith("video/", ignoreCase = true) ||
-                ext in VIDEO_EXTENSIONS
-            if (isVideo) {
-                skippedVideos++
-                continue
-            }
-            val fileId = file.str("id")
-            if (fileId.isBlank() || name.isBlank()) continue
-            val pageNum = pages.size + 1
-            val pageUrl = "${item.url}#page=$pageNum"
-            val originalUrl = buildImageUrl("original", fileId, name)
-            val thumbName = if (name.contains('.')) name.substringBeforeLast('.') + ".jpg" else "$name.jpg"
-            val thumbUrl = buildImageUrl("thumbnail", fileId, thumbName)
-            val w = file.num("width", 0L).toInt().takeIf { it > 0 }
-            val h = file.num("height", 0L).toInt().takeIf { it > 0 }
-            pages.add(
-                GalleryPage(
-                    index = pageNum,
-                    pageUrl = pageUrl,
-                    imageUrl = originalUrl,
-                    originalImageUrl = originalUrl,
-                    thumbUrl = thumbUrl,
-                    width = w,
-                    height = h,
-                    reloadToken = "1",
-                ),
-            )
-        }
-        return pages to skippedVideos
-    }
-
-    fun parseGalleryDetail(
-        data: JsonObject,
-        related: JsonArray = JsonArray(emptyList()),
-        comments: JsonArray = JsonArray(emptyList()),
-    ): GalleryDetail {
-        val rawItem = parseImageItem(data)
-            ?: throw SiteException.ParseError("Iwara 图库缺少有效身份", siteId = SiteId.IWARA)
-        val (pages, skippedVideos) = parseGalleryFiles(data)
-        val firstRatio = rawItem.coverAspectRatio ?: pages.firstOrNull()?.let { p ->
-            val pw = p.width
-            val ph = p.height
-            if (pw != null && ph != null && pw > 0 && ph > 0) {
-                pw.toFloat() / ph.toFloat()
-            } else {
-                null
-            }
-        }
-        val item = rawItem.copy(
-            pageCount = pages.size,
-            coverAspectRatio = firstRatio,
-        )
-        val note = if (skippedVideos > 0) "此图集另有 $skippedVideos 个视频文件，未计入图片阅读页数。" else ""
-        val description = listOf(data.str("body").trim(), note).filter { it.isNotBlank() }.joinToString("\n")
-        val parsedRelated = related.mapNotNull { (it as? JsonObject)?.let(::parseImageItem) }
-            .filter { it.id != item.id }
-            .distinctBy { it.id }
-        val parsedComments = parseComments(comments)
-        return GalleryDetail(
-            item = item,
-            description = description,
-            pageCount = pages.size,
-            pages = pages,
-            tags = item.tags,
-            authors = listOfNotNull(item.author),
-            comments = parsedComments,
-            related = parsedRelated,
-            previewPageSize = pages.size,
-        )
+    private fun canonicalUrl(path: String, id: String, slug: String): String {
+        val base = "$BASE_URL/$path/$id"
+        return if (slug.isBlank()) base else "$base/${HtmlUrlCleaner.encodePathSegment(slug)}"
     }
 
     private fun parseAvatarUrl(user: JsonObject?): String {
@@ -288,7 +146,9 @@ internal object IwaraPayloadParser {
         return buildImageUrl("avatar", avatarId, avatarName)
     }
 
-    private fun buildImageUrl(size: String, fileId: String, name: String): String =
+    fun thumbnailName(name: String): String = name.substringBeforeLast('.') + ".jpg"
+
+    fun buildImageUrl(size: String, fileId: String, name: String): String =
         "$IMAGE_CDN/image/${HtmlUrlCleaner.encodePathSegment(size)}/${HtmlUrlCleaner.encodePathSegment(fileId)}/${HtmlUrlCleaner.encodePathSegment(name)}"
 
     private fun parseTagRefs(obj: JsonObject, isGallery: Boolean): List<TagRef> {

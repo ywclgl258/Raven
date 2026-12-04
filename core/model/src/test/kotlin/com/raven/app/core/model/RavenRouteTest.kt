@@ -3,6 +3,8 @@ package com.raven.app.core.model
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RavenRouteTest {
@@ -20,8 +22,29 @@ class RavenRouteTest {
         assertEquals("result", route.title)
     }
 
-
     private val json = Json { encodeDefaults = true }
+
+    @Test
+    fun `legacy reader arguments retain media identity and resume defaults`() {
+        val reader = json.decodeFromString<RavenRoute.Reader>(
+            """{"siteId":"mangacopy","mediaId":"work:chapter","url":"https://example.invalid/chapter"}""",
+        )
+        assertEquals(SiteId.MANGACOPY.value, reader.siteId)
+        assertEquals("work:chapter", reader.mediaId)
+        assertEquals("https://example.invalid/chapter", reader.url)
+        assertEquals(0, reader.startPage)
+        assertFalse(reader.offlineOnly)
+        assertNull(reader.queueToken)
+        assertNull(reader.parent)
+    }
+
+    @Test
+    fun `saved blocked terms route retains its serialized destination id`() {
+        val route = json.decodeFromString<RavenRoute>(
+            """{"type":"com.raven.app.core.model.RavenRoute.BlockedTerms","siteId":"nhentai"}""",
+        )
+        assertEquals(RavenRoute.BlockedTerms(SiteId.NHENTAI.value), route)
+    }
 
     @Test
     fun `raven routes round trip both directly and polymorphically`() {

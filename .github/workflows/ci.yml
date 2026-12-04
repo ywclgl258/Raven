@@ -16,7 +16,7 @@ on:
         type: boolean
         default: true
       run_device_tests:
-        description: 'Run Compose smoke & Room migration emulator tests'
+        description: 'Run navigation, runtime, and Android compatibility device tests'
         type: boolean
         default: true
 
@@ -120,7 +120,9 @@ jobs:
                 ;;
             esac
             case "$file" in
-              core/database/*|core/media/*|core/designsystem/src/*|app/src/*|feature/*/src/*|release.properties|scripts/ci-device-suite.sh|.github/workflows/ci.yml)
+              core/database/*|core/media/*|core/designsystem/src/*|\
+              core/network/src/*|core/security/src/*|core/site-spi/src/*|sites/*/src/*|\
+              app/src/*|feature/*/src/*|release.properties|scripts/ci-device-suite.sh|.github/workflows/ci.yml)
                 db_or_smoke="true"
                 ;;
             esac
@@ -308,7 +310,9 @@ jobs:
           path: ${{ runner.temp }}/r8-smoke.txt
 
   device-tests:
-    name: Android 14 Tests (${{ matrix.suite }}, core ${{ matrix.core }})
+    name: >-
+      ${{ matrix.core && format('Android 14 Tests ({0}, core {1})', matrix.suite, matrix.core)
+      || format('Android API {0} Tests ({1})', matrix.api, matrix.suite) }}
     needs: changes
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true) ||
@@ -321,9 +325,23 @@ jobs:
         include:
           - suite: navigation
             core: database
+            api: 34
+            arch: x86_64
             gpu: swiftshader
           - suite: runtime
             core: media
+            api: 34
+            arch: x86_64
+            gpu: software
+          - suite: compatibility
+            core: ''
+            api: 27
+            arch: x86
+            gpu: software
+          - suite: compatibility
+            core: ''
+            api: 36
+            arch: x86_64
             gpu: software
 
     steps:
@@ -345,7 +363,7 @@ jobs:
       - name: Build instrumentation APKs before starting the emulator
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
-          :core:${{ matrix.core }}:assembleDebugAndroidTest
+          ${{ matrix.core && format(':core:{0}:assembleDebugAndroidTest', matrix.core) || '' }}
           --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
@@ -353,12 +371,12 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
 
-      - name: Run instrumented tests on Android 14
+      - name: Run instrumented tests on API ${{ matrix.api }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
-          arch: x86_64
+          arch: ${{ matrix.arch }}
           profile: pixel_6
           emulator-build: 16740729 # 37.2.13, also verified locally
           disable-linux-hw-accel: false
@@ -389,7 +407,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: instrumented-test-reports-${{ matrix.suite }}
+          name: instrumented-test-reports-${{ matrix.suite }}${{ matrix.suite == 'compatibility' && format('-api{0}', matrix.api) || '' }}
           path: |
             app/build/reports/androidTests/
             core/database/build/reports/androidTests/

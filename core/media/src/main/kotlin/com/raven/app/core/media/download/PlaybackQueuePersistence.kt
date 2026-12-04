@@ -1,6 +1,5 @@
 package com.raven.app.core.media.download
 
-import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.MediaItem
 import java.io.File
@@ -45,11 +44,11 @@ class AtomicFilePlaybackQueuePersistence(
 
     override fun load(): PlaybackQueueSession? {
         if (!file.isFile) return null
-        return runCatching {
+        return withDownloadFallback("PlaybackQueueStore", "Unable to load playback queue", null) {
             file.inputStream().buffered().use { input ->
                 json.decodeFromStream(PlaybackQueueSession.serializer(), input).also { it.requireValidPosition() }
             }
-        }.onFailure { RavenLog.w("PlaybackQueueStore", "Unable to load playback queue", it) }.getOrNull()
+        }
     }
 
     override fun save(session: PlaybackQueueSession?) {

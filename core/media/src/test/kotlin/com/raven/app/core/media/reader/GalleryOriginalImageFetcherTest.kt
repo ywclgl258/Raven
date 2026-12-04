@@ -1,15 +1,23 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.media.TestMediaFixtures
+import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.SiteRequestTag
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SiteOriginalImage
 import com.raven.app.core.sitespi.SiteOriginalImageSource
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -20,10 +28,16 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class GalleryOriginalImageFetcherTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     private val page = GalleryPage(
         index = 1,
         pageUrl = "https://e-hentai.org/s/aaaa0001/42-1?nl=fixture",
@@ -113,6 +127,44 @@ class GalleryOriginalImageFetcherTest {
         assertTrue((failure as OriginalImageDownloadFailure).siteError is SiteException.ParseError)
         assertEquals(1, source.originalRequests)
         assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `reader original page lookup does not retry a cancelled site request`() = runTest {
+        val siteId = SiteId.EHENTAI
+        val item = MediaItem(siteId, "42", "https://e-hentai.org/g/42/test/", MediaKind.COMIC, "Gallery")
+        val detail = GalleryDetail(item, pageCount = 1, pages = listOf(page))
+        val cancellation = SiteException.Cancelled(siteId = siteId)
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(
+                id = siteId, displayName = "Example Gallery", primaryKind = MediaKind.COMIC, defaultHost = "e-hentai.org",
+            )
+            override val gallerySource = object : GallerySource {
+                override suspend fun loadGalleryDetail(url: String): GalleryDetail = detail
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
+                    error("Cancelled lookups must never refresh gallery pages")
+
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
+                    assertTrue(preferOriginal)
+                    assertFalse(forceReload)
+                    throw cancellation
+                }
+            }
+        }
+        val dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler))
+        val repo = GalleryPageRepository(
+            context = null,
+            imageClient = OkHttpClient.Builder().addInterceptor { error("Unexpected image request") }.build(),
+            storageRootManager = StorageRootManager(null, null, privateRootOverride = tempFolder.newFolder()),
+            localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
+            siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
+            dispatchers = dispatchers,
+            cacheRootOverride = tempFolder.newFolder(),
+            requireAndroidImageDecoder = false,
+        )
+
+        val failure = runCatching { repo.loadOriginalPage(detail, 1, preferOriginal = true) }.exceptionOrNull()
+        assertSame(cancellation, failure)
     }
 
     private fun fetcher(bytes: ByteArray, status: Int = 200): GalleryImageFetcher = GalleryImageFetcher(

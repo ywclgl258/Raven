@@ -29,7 +29,6 @@ import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.ResolvedLink
-import com.raven.app.core.sitespi.RouPngProtocol
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource

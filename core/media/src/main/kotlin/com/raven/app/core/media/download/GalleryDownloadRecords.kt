@@ -2,6 +2,8 @@ package com.raven.app.core.media.download
 
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.storage.DiskSidecarRecord
+import com.raven.app.core.media.storage.StorageLayout
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -50,4 +52,45 @@ internal fun DownloadItem.completedGallerySidecar(
     updatedAt = updatedAt,
     status = DownloadStatus.COMPLETED,
     sourceRoot = sourceRoot,
+)
+
+internal fun StorageRootManager.saveGallerySidecar(
+    task: DownloadItem,
+    audit: GalleryAudit,
+    layout: StorageLayout,
+    now: Long,
+    completedPages: Int = audit.validPages.size,
+) = writeComicSidecar(task.completedGallerySidecar(audit, completedPages, now, layout.root.absolutePath), layout = layout)
+
+internal fun queuedGalleryDownload(
+    item: MediaItem,
+    id: String,
+    selection: List<Int>,
+    groupName: String,
+    quality: GalleryDownloadQuality?,
+    previous: DownloadItem?,
+    layout: StorageLayout,
+    now: Long,
+): DownloadItem = DownloadItem(
+    id = id,
+    siteId = item.siteId,
+    mediaId = item.id,
+    url = item.url,
+    title = item.title,
+    coverUrl = item.coverUrl,
+    kind = if (item.kind == MediaKind.PHOTO) DownloadKind.PHOTO else DownloadKind.COMIC,
+    status = DownloadStatus.QUEUED,
+    quality = quality?.value,
+    groupName = groupName,
+    progressFraction = previous?.progressFraction ?: 0f,
+    completedUnits = previous?.completedUnits ?: 0,
+    totalUnits = previous?.totalUnits ?: (item.pageCount ?: 0),
+    downloadedBytes = previous?.downloadedBytes ?: 0L,
+    totalBytes = previous?.totalBytes,
+    selectedPages = selection,
+    priority = previous?.priority ?: 0,
+    storageLocation = layout.location,
+    localPath = layout.root.absolutePath,
+    createdAt = previous?.createdAt ?: now,
+    updatedAt = now,
 )

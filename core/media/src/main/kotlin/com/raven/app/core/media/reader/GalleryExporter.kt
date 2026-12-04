@@ -3,18 +3,18 @@ package com.raven.app.core.media.reader
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
 import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -130,7 +130,7 @@ class GalleryExporter(
             currentCoroutineContext().ensureActive()
             PreparedExport(folder = folder, files = outputs, mode = mode)
         } catch (error: Throwable) {
-            removeStagingFolder(folder)
+            discardStagingFolder(folder)
             throw error
         }
     }
@@ -164,61 +164,29 @@ class GalleryExporter(
         contentResolver: ContentResolver,
         onProgress: (String) -> Unit = {},
     ): SafSaveOutcome = withContext(dispatchers.io) {
-        val createdUris = mutableListOf<Uri>()
         try {
-            val parentDocUri = if (isTree) {
-                DocumentsContract.buildDocumentUriUsingTree(
-                    targetUri,
-                    DocumentsContract.getTreeDocumentId(targetUri),
-                )
-            } else {
-                require(prepared.files.size == 1) { "单文件保存模式仅支持 1 个输出文件" }
-                null
-            }
-
-            prepared.files.forEachIndexed { index, exportFile ->
-                currentCoroutineContext().ensureActive()
-                onProgress("正在保存 ${index + 1} / ${prepared.files.size}")
-                val destination = if (parentDocUri == null) {
-                    targetUri
-                } else {
-                    DocumentsContract.createDocument(
-                        contentResolver,
-                        parentDocUri,
-                        exportFile.mimeType,
-                        exportFile.file.name,
-                    )?.also(createdUris::add) ?: error("无法在目标目录创建文件：${exportFile.file.name}")
-                }
-                contentResolver.openOutputStream(destination, "wt")?.use { out ->
-                    copyFileChunked(exportFile.file, out)
-                } ?: error("目标位置无法写入")
-            }
-            SafSaveOutcome(savedCount = prepared.files.size)
-        } catch (error: Throwable) {
-            withContext(NonCancellable + dispatchers.io) {
-                createdUris.forEach { uri ->
-                    runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-                }
-            }
-            throw error
+            writeSafExport(prepared, targetUri, isTree, contentResolver, onProgress)
         } finally {
-            withContext(NonCancellable + dispatchers.io) {
-                runCatching { removeStagingFolder(prepared.folder) }
-            }
+            withContext(NonCancellable) { discardStagingFolder(prepared.folder) }
         }
     }
 
     fun removeStagingFolder(folder: File) {
         val canonicalParent = folder.canonicalFile.parentFile
         check(canonicalParent == stagingRoot.canonicalFile) { "无效的导出临时目录" }
-        folder.deleteRecursively()
+        if (!folder.deleteRecursively()) RavenLog.w("GalleryExporter", "Unable to remove export staging folder")
+    }
+
+    private fun discardStagingFolder(folder: File) {
+        suspendRunCatching { removeStagingFolder(folder) }
+            .onFailure { RavenLog.w("GalleryExporter", "Unable to remove export staging folder", it) }
     }
 
     private fun pruneStaleStagingFolders() {
         val cutoff = System.currentTimeMillis() - STALE_EXPORT_RETENTION_MS
         stagingRoot.listFiles().orEmpty()
             .filter { it.isDirectory && it.lastModified() < cutoff }
-            .forEach { runCatching { removeStagingFolder(it) } }
+            .forEach(::discardStagingFolder)
     }
 
     companion object {

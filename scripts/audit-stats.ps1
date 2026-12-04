@@ -8,13 +8,22 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Set-Location (Join-Path $PSScriptRoot "..")
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+Set-Location $root
 
-$allKt = Get-ChildItem -Path . -Recurse -Filter *.kt -File |
-    Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' }
+function Get-KotlinSources([string]$Directory) {
+    if (-not (Test-Path -LiteralPath $Directory -PathType Container)) { return }
 
-function Get-Lines([string]$Path) {
-    [System.IO.File]::ReadAllLines((Resolve-Path -LiteralPath $Path)).Count
+    $entries = @(Get-ChildItem -LiteralPath $Directory -Force)
+    if ('.git' -in $entries.Name) { return }
+    foreach ($entry in $entries) {
+        if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
+        if (-not $entry.PSIsContainer) {
+            if ($entry.Extension -eq '.kt') { $entry }
+        } elseif ($entry.Name -ne 'build' -and -not $entry.Name.StartsWith('.')) {
+            Get-KotlinSources $entry.FullName
+        }
+    }
 }
 
 function Get-GroupLines($Files) {
@@ -38,17 +47,20 @@ $settings = Get-Content -Raw -LiteralPath "settings.gradle.kts"
 $modules = [regex]::Matches($settings, '"(:[^"]+)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 
-$root = (Get-Location).Path
-$moduleRows = foreach ($module in $modules) {
-    $relative = $module.TrimStart(":").Replace(":", [System.IO.Path]::DirectorySeparatorChar)
-    $prefix = (Join-Path $root $relative) + [System.IO.Path]::DirectorySeparatorChar
-    $files = @($allKt | Where-Object { $_.FullName.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) })
-    [pscustomobject]@{ Module = $module; Files = $files.Count; Lines = Get-GroupLines $files }
+$moduleSources = foreach ($module in $modules) {
+    $relative = $module.TrimStart(":").Replace(":", "/")
+    [pscustomobject]@{ Module = $module; Sources = @(Get-KotlinSources "$relative/src") }
 }
+$moduleRows = @($moduleSources | ForEach-Object {
+    [pscustomobject]@{ Module = $_.Module; Files = $_.Sources.Count; Lines = Get-GroupLines $_.Sources }
+})
+$allKt = @($moduleSources | ForEach-Object { $_.Sources }) + @(Get-KotlinSources "build-logic/src/main")
 
 # 2. 测试注解静态计数
-$unitFiles = $allKt | Where-Object { $_.FullName -match '[\\/]src[\\/]test[\\/]' }
-$androidFiles = $allKt | Where-Object { $_.FullName -match '[\\/]src[\\/]androidTest[\\/]' }
+$unitFiles = @($allKt | Where-Object { $_.FullName.Substring($root.Length) -match '[\\/]src[\\/]test(?:Debug)?[\\/]' })
+$androidFiles = @($allKt | Where-Object { $_.FullName.Substring($root.Length) -match '[\\/]src[\\/]androidTest[\\/]' })
+$unitTestCount = Get-MatchCount $unitFiles '@Test\b'
+$androidTestCount = Get-MatchCount $androidFiles '@Test\b'
 
 # 3. Room schema
 $databaseSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt"
@@ -58,21 +70,22 @@ $migrations = ([regex]::Matches($databaseSource, 'Migration\(\s*\d+\s*,\s*\d+\s*
 $exportedSchemas = @(Get-ChildItem -Path "core/database/schemas/com.raven.app.core.database.RavenDatabase" -Filter *.json -File).Count
 
 # 4. DataStore Key
-$dataStoreSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsDataStore.kt"
+$dataStoreSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/datastore/SettingsKeys.kt"
 $fixedKeys = ([regex]::Matches($dataStoreSource, 'const val KEY_[A-Z0-9_]+\s*:\s*String\s*=')).Count
 $dynamicKeyFamilies = ([regex]::Matches($dataStoreSource, 'const val SITE_[A-Z0-9_]*_PREFIX\s*:\s*String\s*=')).Count
 
 # 5. 路由
 $routeSource = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/RavenRoute.kt"
 $routeTypes = ([regex]::Matches($routeSource, '(?m)^\s*data (object|class) \w+')).Count
-$appMainSources = $allKt | Where-Object { $_.FullName.StartsWith((Join-Path $root "app/src/main"), [System.StringComparison]::OrdinalIgnoreCase) }
+$appMainPrefix = (Join-Path $root "app/src/main") + [System.IO.Path]::DirectorySeparatorChar
+$appMainSources = $allKt | Where-Object { $_.FullName.StartsWith($appMainPrefix, [System.StringComparison]::OrdinalIgnoreCase) }
 $navDestinations = Get-MatchCount $appMainSources '(?:composable|privateDestination)<RavenRoute\.'
 
 # 6. 装配与站点
-$mainFiles = $allKt | Where-Object { $_.FullName -match '[\\/]src[\\/]main[\\/]' }
+$mainFiles = $allKt | Where-Object { $_.FullName.Substring($root.Length) -match '[\\/]src[\\/]main[\\/]' }
 $koinModules = Get-MatchCount $mainFiles 'val \w+Module\s*:\s*Module\s*=\s*module\s*\{'
 $siteModuleFiles = @($mainFiles | Where-Object {
-        $_.FullName -match '[\\/]sites[\\/]' -and $_.Name -like '*SitesModule.kt'
+        $_.FullName.Substring($root.Length) -match '^[\\/]sites[\\/]' -and $_.Name -like '*SitesModule.kt'
     })
 $plugins = Get-MatchCount $siteModuleFiles '(?m)^\s*single\s*\{[^}]*\}\s*bind\s+SitePlugin::class'
 $siteModel = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt"
@@ -83,7 +96,7 @@ foreach ($group in ($siteGroups -split '\s*\+\s*')) {
     $liveSites += [regex]::Matches($members.Groups[1].Value, '\b[A-Z][A-Z_0-9]*\b').Count
 }
 $repositories = @($allKt | Where-Object {
-        $_.FullName -match '[\\/]core[\\/]database[\\/]' -and $_.Name -like '*Repository.kt'
+        $_.FullName.Substring($root.Length) -match '^[\\/]core[\\/]database[\\/]' -and $_.Name -like '*Repository.kt'
     }).Count
 
 Write-Host "=== Raven 源码静态基线 ===" -ForegroundColor Cyan
@@ -97,10 +110,10 @@ Write-Host "SiteId.ALL_LIVE      : $liveSites"
 Write-Host "Room 实体/DAO       : $entities"
 Write-Host "Room Schema 版本    : v$schemaVersion（迁移 $migrations 段，导出 JSON $exportedSchemas 个）"
 Write-Host "领域仓储            : $repositories"
-Write-Host "DataStore 固定 Key  : $fixedKeys + $dynamicKeyFamilies 类动态站点 Key"
+Write-Host "DataStore KEY_* 固定偏好 : $fixedKeys 个，$dynamicKeyFamilies 类动态站点键"
 Write-Host "路由类型/注册目的地 : $routeTypes / $navDestinations"
-Write-Host "JVM @Test           : $(Get-MatchCount $unitFiles '@Test\b')（$($unitFiles.Count) 个文件）"
-Write-Host "androidTest @Test   : $(Get-MatchCount $androidFiles '@Test\b')（$($androidFiles.Count) 个文件）"
+Write-Host "JVM @Test           : $unitTestCount（$($unitFiles.Count) 个文件）"
+Write-Host "androidTest @Test   : $androidTestCount（$($androidFiles.Count) 个文件）"
 Write-Host ""
 
 # 7. 超大文件守卫（> 1200 行需拆分，见 docs/DESIGN_AND_UI_GUIDE.md 分层约定）
@@ -145,6 +158,9 @@ if ($Verify) {
     Assert-DocPattern "README.md" "\b$($moduleRows.Count)\s*模块" "README.md 模块数"
     Assert-DocPattern "README.md" "(?m)^## 支持的\s*$liveSites\s*个在线站点" "README.md 站点数"
     Assert-DocPattern "README.md" "Room\s*$entities\s*表" "README.md 表数"
+    $unitDocCount = $unitTestCount.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
+    Assert-DocPattern "README.md" "\b$unitDocCount 处 JVM ``@Test``" "README.md JVM 测试注解数"
+    Assert-DocPattern "README.md" "\b$androidTestCount 处 ``androidTest`` ``@Test``" "README.md Android 测试注解数"
     Assert-DocPattern "AGENTS.md" "\b$($moduleRows.Count)\s*模块" "AGENTS.md 模块数"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$($moduleRows.Count)-Module" "ARCHITECTURE.md 模块数"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$entities\s*Room\s+entities[^\r\n]*schema\s+v$schemaVersion\b" "ARCHITECTURE.md Room 基线"
@@ -153,6 +169,8 @@ if ($Verify) {
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.1 .*全部\s*$entities\s*张表" "DATA_MEDIA_SECURITY.md 表数"
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.4 .*Schema\s+v$schemaVersion\b" "DATA_MEDIA_SECURITY.md Schema 版本"
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.2 $repositories\s*个\s*Domain\s+Repository" "DATA_MEDIA_SECURITY.md 仓储数"
+    $fixedKeyDocPattern = '\*\*{0}\*\* 个由 `KEY_\*` 常量命名的固定偏好字段和 \*\*{1}\*\* 类动态站点键' -f $fixedKeys, $dynamicKeyFamilies
+    Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" $fixedKeyDocPattern "DATA_MEDIA_SECURITY.md DataStore 键数"
     Assert-DocPattern "docs/ONBOARDING.md" "\b$($moduleRows.Count)\s*模块" "ONBOARDING.md 模块数"
     Assert-DocPattern "docs/ONBOARDING.md" "\b$entities\s*表\s*/\s*Schema\s+v$schemaVersion\b" "ONBOARDING.md Room 基线"
     Assert-DocPattern "docs/ONBOARDING.md" "\b$liveSites\s*个在线站点" "ONBOARDING.md 站点数"

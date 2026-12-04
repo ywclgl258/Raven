@@ -1,131 +1,6 @@
-@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-
 package com.raven.app.core.media.playback
 
-import androidx.media3.exoplayer.DefaultLoadControl
 import com.raven.app.core.model.VideoStream
-
-/**
- * Media3 [DefaultLoadControl] buffer durations tailored to stream bitrate and link pressure.
- */
-data class BufferPlan(
-    val minMs: Int,
-    val maxMs: Int,
-    val forPlaybackMs: Int,
-    val afterRebufferMs: Int,
-    val backBufferMs: Int = DEFAULT_BACK_BUFFER_MS,
-) {
-    /** Stable signature used to decide whether an active ExoPlayer instance needs rebuild. */
-    val signature: String
-        get() = if (backBufferMs == DEFAULT_BACK_BUFFER_MS) {
-            "$minMs/$maxMs/$forPlaybackMs/$afterRebufferMs"
-        } else {
-            "$minMs/$maxMs/$forPlaybackMs/$afterRebufferMs/$backBufferMs"
-        }
-
-    companion object {
-        const val DEFAULT_BACK_BUFFER_MS: Int = 25_000
-    }
-}
-
-/**
- * Dynamic [DefaultLoadControl] planner for high-bitrate, 720p, and strained/low-bitrate streams,
- * including a 25s keyframe back-buffer and memory-class-aware target buffer byte cap inspired by
- * Han1meViewer for smoother back/forward scrubbing.
- */
-object BufferPlanner {
-    val HIGH_BITRATE_PLAN: BufferPlan = BufferPlan(
-        minMs = 8_000,
-        maxMs = 40_000,
-        forPlaybackMs = 500,
-        afterRebufferMs = 800,
-    )
-
-    val STANDARD_720P_PLAN: BufferPlan = BufferPlan(
-        minMs = 4_000,
-        maxMs = 15_000,
-        forPlaybackMs = 500,
-        afterRebufferMs = 1_000,
-    )
-
-    val LOW_NET_PLAN: BufferPlan = BufferPlan(
-        minMs = 2_500,
-        maxMs = 12_000,
-        forPlaybackMs = 500,
-        afterRebufferMs = 1_000,
-    )
-
-    private const val HIGH_BITRATE_THRESHOLD_KBPS = 4_200
-    private const val STANDARD_BITRATE_THRESHOLD_KBPS = 2_000
-
-    fun targetBufferBytesForMemoryClass(memoryClassMb: Int): Int = when {
-        memoryClassMb <= 192 -> 32 * 1024 * 1024
-        memoryClassMb <= 384 -> 48 * 1024 * 1024
-        else -> 64 * 1024 * 1024
-    }
-
-    fun plan(streamKbps: Int, linkKbps: Int = 0): BufferPlan {
-        val strained = linkKbps > 0 && StreamSelector.bandwidthBudget(linkKbps) < streamKbps
-        return when {
-            streamKbps >= HIGH_BITRATE_THRESHOLD_KBPS -> HIGH_BITRATE_PLAN
-            streamKbps >= STANDARD_BITRATE_THRESHOLD_KBPS -> if (strained) LOW_NET_PLAN else STANDARD_720P_PLAN
-            else -> LOW_NET_PLAN
-        }
-    }
-
-    fun planFor(stream: VideoStream, linkKbps: Int = 0): BufferPlan =
-        plan(StreamSelector.requiredKbps(stream), linkKbps)
-
-    /**
-     * One buffer envelope that covers 480p through 4K. Switching resolution no longer needs a new
-     * ExoPlayer (which detaches the video surface and shows a black frame on Hanime1 2K streams).
-     */
-    val UNIFIED_PLAN: BufferPlan = BufferPlan(
-        minMs = 4_000,
-        maxMs = 40_000,
-        forPlaybackMs = 500,
-        afterRebufferMs = 800,
-    )
-
-    fun createLoadControl(
-        plan: BufferPlan,
-        memoryClassMb: Int = 256,
-    ): DefaultLoadControl =
-        buildLoadControl(
-            minMs = plan.minMs,
-            maxMs = plan.maxMs,
-            forPlaybackMs = plan.forPlaybackMs,
-            afterRebufferMs = plan.afterRebufferMs,
-            backBufferMs = plan.backBufferMs,
-            memoryClassMb = memoryClassMb,
-        )
-
-    /** Load control for the single long-lived player instance. */
-    fun createUnifiedLoadControl(memoryClassMb: Int = 256): DefaultLoadControl =
-        buildLoadControl(
-            minMs = UNIFIED_PLAN.minMs,
-            maxMs = UNIFIED_PLAN.maxMs,
-            forPlaybackMs = UNIFIED_PLAN.forPlaybackMs,
-            afterRebufferMs = UNIFIED_PLAN.afterRebufferMs,
-            backBufferMs = UNIFIED_PLAN.backBufferMs,
-            memoryClassMb = memoryClassMb,
-        )
-
-    private fun buildLoadControl(
-        minMs: Int,
-        maxMs: Int,
-        forPlaybackMs: Int,
-        afterRebufferMs: Int,
-        backBufferMs: Int,
-        memoryClassMb: Int,
-    ): DefaultLoadControl =
-        DefaultLoadControl.Builder()
-            .setBufferDurationsMs(minMs, maxMs, forPlaybackMs, afterRebufferMs)
-            .setBackBuffer(backBufferMs, true)
-            .setTargetBufferBytes(targetBufferBytesForMemoryClass(memoryClassMb))
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .build()
-}
 
 /**
  * Pure quality selection and bitrate estimation strategy.
@@ -257,124 +132,20 @@ object StreamSelector {
     }
 }
 
-enum class StallReason {
-    STARTUP_STALL,
-    MID_PLAY_STALL,
-    REPEATED_STALLS,
-}
-
-sealed interface StallDecision {
-    data object Hold : StallDecision
-    data class Downgrade(val reason: StallReason) : StallDecision
-}
-
-/**
- * Pure stall downgrade thresholds.
- *
- * Auto-downgrades on any of:
- * - Startup stall `>= 6s` (while `positionMs < 5s`)
- * - Mid-playback single stall `>= 8s`
- * - `>= 3` stalls within a rolling `30s` window
- *
- * Stateful limits enforced by [StallTracker]: at most 2 downgrades per video and 20s cooldown.
- */
-object StallPolicy {
-    const val STARTUP_MS: Long = 6_000L
-    const val PLAYBACK_MS: Long = 8_000L
-    const val WINDOW_MS: Long = 30_000L
-    const val MAX_STALLS: Int = 3
-    const val STARTUP_POSITION_MS: Long = 5_000L
-    const val MAX_DOWNGRADES_PER_VIDEO: Int = 2
-    const val COOLDOWN_MS: Long = 20_000L
-
-    fun evaluateReason(bufferingMs: Long, positionMs: Long, stallsInWindow: Int): StallReason? = when {
-        positionMs < STARTUP_POSITION_MS && bufferingMs >= STARTUP_MS -> StallReason.STARTUP_STALL
-        bufferingMs >= PLAYBACK_MS -> StallReason.MID_PLAY_STALL
-        stallsInWindow >= MAX_STALLS -> StallReason.REPEATED_STALLS
-        else -> null
+/** Prefers an untried same-tier stream, then a lower tier, then any remaining candidate. */
+internal fun chooseCompatibleFallbackStream(
+    available: List<VideoStream>,
+    current: VideoStream,
+    attemptedUrls: Set<String>,
+): VideoStream? {
+    val candidates = available.filter { it.url != current.url && it.url !in attemptedUrls }
+    if (candidates.isEmpty()) return null
+    val currentHeight = StreamSelector.extractHeight(current)
+    if (currentHeight > 0) {
+        candidates.firstOrNull { StreamSelector.extractHeight(it) == currentHeight }?.let { return it }
+        candidates.filter { StreamSelector.extractHeight(it) in 1 until currentHeight }
+            .maxByOrNull(StreamSelector::extractHeight)?.let { return it }
     }
-
-    fun shouldDowngrade(bufferingMs: Long, positionMs: Long, stallsInWindow: Int): Boolean =
-        evaluateReason(bufferingMs, positionMs, stallsInWindow) != null
-}
-
-/**
- * Per-video stateful stall detector enforcing max 2 downgrades per video and 20s cooldown.
- */
-class StallTracker(
-    private val clockMs: () -> Long = System::currentTimeMillis,
-) {
-    private val stallEvents = ArrayDeque<Long>()
-    private var bufferingStartedAtMs: Long? = null
-    private var lastDowngradeAtMs: Long = Long.MIN_VALUE
-
-    var downgradeCount: Int = 0
-        private set
-
-    fun reset() {
-        stallEvents.clear()
-        bufferingStartedAtMs = null
-        lastDowngradeAtMs = Long.MIN_VALUE
-        downgradeCount = 0
-    }
-
-    fun onBufferingChanged(isBuffering: Boolean, nowMs: Long = clockMs()) {
-        if (isBuffering) {
-            if (bufferingStartedAtMs == null) {
-                bufferingStartedAtMs = nowMs
-                pruneWindow(nowMs)
-                stallEvents.addLast(nowMs)
-            }
-        } else {
-            bufferingStartedAtMs = null
-        }
-    }
-
-    fun stallsInWindow(nowMs: Long = clockMs()): Int {
-        pruneWindow(nowMs)
-        return stallEvents.size
-    }
-
-    fun evaluate(
-        positionMs: Long,
-        isBuffering: Boolean,
-        nowMs: Long = clockMs(),
-    ): StallDecision {
-        if (downgradeCount >= StallPolicy.MAX_DOWNGRADES_PER_VIDEO) {
-            return StallDecision.Hold
-        }
-        if (lastDowngradeAtMs != Long.MIN_VALUE && (nowMs - lastDowngradeAtMs) < StallPolicy.COOLDOWN_MS) {
-            return StallDecision.Hold
-        }
-        if (isBuffering && bufferingStartedAtMs == null) {
-            onBufferingChanged(true, nowMs)
-        } else if (!isBuffering) {
-            bufferingStartedAtMs = null
-        }
-        pruneWindow(nowMs)
-        val bufferingMs = bufferingStartedAtMs?.let { (nowMs - it).coerceAtLeast(0L) } ?: 0L
-        val reason = StallPolicy.evaluateReason(
-            bufferingMs = bufferingMs,
-            positionMs = positionMs,
-            stallsInWindow = stallEvents.size,
-        )
-        return if (reason != null) StallDecision.Downgrade(reason) else StallDecision.Hold
-    }
-
-    /**
-     * Records that an actual stream downgrade took place, starting the 20s cooldown window.
-     */
-    fun recordDowngrade(nowMs: Long = clockMs()) {
-        downgradeCount += 1
-        lastDowngradeAtMs = nowMs
-        stallEvents.clear()
-        bufferingStartedAtMs = null
-    }
-
-    private fun pruneWindow(nowMs: Long) {
-        val cutoff = nowMs - StallPolicy.WINDOW_MS
-        while (stallEvents.isNotEmpty() && stallEvents.first() < cutoff) {
-            stallEvents.removeFirst()
-        }
-    }
+    return candidates.filter { StreamSelector.extractHeight(it) in 1..1080 }
+        .maxByOrNull(StreamSelector::extractHeight) ?: candidates.firstOrNull()
 }

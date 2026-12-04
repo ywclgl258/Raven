@@ -22,6 +22,7 @@ import androidx.media3.session.MediaSession
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.R
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
 
 /** Main-thread handoff between the video host and the service. Both use the same ExoPlayer. */
 internal class PlayerBackgroundPlayback(
@@ -97,6 +98,9 @@ internal class PlayerBackgroundPlayback(
             // immediately when handing off from a backgrounding Activity, while API 24-25 use startService.
             ContextCompat.startForegroundService(context, serviceIntent)
             true
+        } catch (cancelled: CancellationException) {
+            clearRequest()
+            throw cancelled
         } catch (error: IllegalStateException) {
             RavenLog.w("Player", "Could not start background playback", error)
             clearRequest()

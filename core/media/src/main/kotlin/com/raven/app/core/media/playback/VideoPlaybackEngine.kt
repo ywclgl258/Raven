@@ -1,0 +1,197 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.raven.app.core.media.playback
+
+import android.app.ActivityManager
+import android.app.PendingIntent
+import android.content.Context
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import com.raven.app.core.model.VideoStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+/** Owns one main-thread ExoPlayer, from surface attachment through background handoff and release. */
+internal class VideoPlaybackEngine(
+    private val appContext: Context,
+    private val state: MutableStateFlow<PlayerEngineState>,
+    private val linkSpeedEstimator: LinkSpeedEstimator,
+    private val clockMs: () -> Long,
+    fallback: (String) -> Boolean,
+    fallbackFromSubtitleMerge: () -> Boolean,
+) {
+    var player: ExoPlayer? = null
+        private set
+    private val volumeBoost = PlayerVolumeBoost()
+    val stallTracker = StallTracker(clockMs)
+    val presentation = PlayerVideoPresentation(state, clockMs, fallback)
+    val loop = PlayerLoopController(state, { player }) { syncSnapshot() }
+    val backgroundPlayback = PlayerBackgroundPlayback(
+        context = appContext,
+        onVideoTrackRestored = presentation::onVideoTrackRestored,
+        onStartFailed = { notice -> state.update { it.copy(lastNotice = notice) } },
+    )
+    private val playerListener = PlayerEngineListener(
+        state = state,
+        player = { player },
+        presentation = presentation,
+        stallTracker = stallTracker,
+        clockMs = clockMs,
+        syncSnapshot = ::syncSnapshot,
+        fallback = fallback,
+        repeatLoopAtEnd = loop::evaluateLoopTick,
+        fallbackFromSubtitleMerge = fallbackFromSubtitleMerge,
+        onAudioSessionChanged = volumeBoost::onAudioSessionIdChanged,
+    )
+
+    fun beginBackgroundPlayback(
+        sessionActivity: PendingIntent,
+        title: String,
+        artworkUrl: String,
+        checkpointProgress: (force: Boolean) -> Unit,
+    ): Boolean {
+        val exo = player ?: return false
+        val playback = state.value
+        return backgroundPlayback.start(
+            exo, playback.siteId, playback.isOffline, sessionActivity, title, artworkUrl, checkpointProgress,
+        )
+    }
+
+    fun stopForAudio() {
+        player?.pause()
+        backgroundPlayback.stop()
+    }
+
+    fun play() {
+        val exo = player ?: return
+        prepareForPlay(exo, restartAtFirstTrack = false)
+        exo.playWhenReady = true
+        exo.play()
+        syncSnapshot()
+    }
+
+    fun pause() {
+        player?.pause()
+        syncSnapshot()
+    }
+
+    fun togglePlayPause() {
+        val exo = player ?: return
+        if (shouldPauseOnToggle(exo)) {
+            exo.pause()
+            syncSnapshot()
+        } else {
+            play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val exo = player ?: return
+        val clamped = clampSeekPositionMs(positionMs, exo.duration)
+        // Cancel the loop before seeking outside it so B cannot fire during the seek.
+        if (!state.value.loopRange.contains(clamped)) loop.clearLoop()
+        exo.seekTo(clamped)
+        syncSnapshot()
+    }
+
+    fun seekBy(deltaMs: Long) {
+        val current = player?.currentPosition ?: state.value.positionMs
+        seekTo(current + deltaMs)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
+        player?.setPlaybackSpeed(clamped)
+        state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    /** Configures Android native `LoudnessEnhancer` volume boost (`100..200`, `100` releases). */
+    fun setVolumeBoostPercent(percent: Int) {
+        val sessionId = player?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
+        val clamped = volumeBoost.setBoostPercent(percent, sessionId)
+        state.update { it.copy(volumeBoostPercent = clamped) }
+    }
+
+    /**
+     * Stall observation is retained for diagnostics, but never changes the selected stream.
+     * Recovery stays on the same quality and lets ExoPlayer buffer or report the actual error.
+     */
+    fun evaluateStallTick(): VideoStream? {
+        val snapshot = state.value
+        if (snapshot.isOffline || snapshot.isLocal) return null
+        val exo = player ?: return null
+        stallTracker.evaluate(
+            positionMs = exo.currentPosition.coerceAtLeast(0L),
+            isBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady,
+            nowMs = clockMs(),
+        )
+        return null
+    }
+
+    fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
+        player?.let { PlayerTrackSelectorBridge.select(it, C.TRACK_TYPE_AUDIO, groupIndex, trackIndex) }
+    }
+
+    fun currentPositionMs(): Long = player?.currentPosition?.coerceAtLeast(0L) ?: state.value.positionMs
+
+    fun syncSnapshot(clearError: Boolean = false) {
+        val exo = player ?: return
+        presentation.snapshot(exo, clearError, displayingVideo = backgroundPlayback.request == null)
+    }
+
+    fun release(closeMediaSources: () -> Unit) {
+        loop.clearLoop()
+        volumeBoost.release()
+        backgroundPlayback.release()
+        closeMediaSources()
+        player?.removeListener(playerListener)
+        player?.release()
+        player = null
+    }
+
+    fun ensurePlayer(speed: Float): ExoPlayer {
+        val existing = player
+        if (existing != null) {
+            // Reuse the attached video surface across quality switches.
+            existing.setPlaybackSpeed(speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED))
+            return existing
+        }
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        val memoryClassMb = (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.memoryClass
+            ?.coerceAtLeast(64)
+            ?: 256
+        val renderersFactory = DefaultRenderersFactory(appContext)
+            .setEnableDecoderFallback(true)
+        val trackSelector = PlayerTrackSelectorBridge.createSelector(appContext)
+
+        val created = ExoPlayer.Builder(appContext, renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setLoadControl(BufferPlanner.createUnifiedLoadControl(memoryClassMb))
+            .setBandwidthMeter(linkSpeedEstimator.meter)
+            .setSeekParameters(SeekParameters.CLOSEST_SYNC)
+            .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
+            .setAudioAttributes(audioAttributes, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .apply {
+                setPlaybackSpeed(speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED))
+                addListener(playerListener)
+            }
+        player = created
+        backgroundPlayback.attachPlayer(created)
+        if (volumeBoost.boostPercent > PlayerVolumeBoost.MIN_PERCENT) {
+            volumeBoost.onAudioSessionIdChanged(created.audioSessionId)
+        }
+        return created
+    }
+}

@@ -7,7 +7,6 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.CossoraAesProtocol
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin

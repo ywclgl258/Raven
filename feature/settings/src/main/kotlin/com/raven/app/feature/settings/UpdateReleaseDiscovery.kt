@@ -1,0 +1,169 @@
+package com.raven.app.feature.settings
+
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.network.awaitResponse
+import java.io.IOException
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+internal class UpdateReleaseDiscovery(
+    private val client: OkHttpClient,
+    private val appInfo: RavenAppInfo,
+    val primaryBaseUrl: String,
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    sealed interface Result {
+        data class Latest(val release: GitHubReleaseDto, val baseUrl: String) : Result
+        data class Unavailable(val message: String) : Result
+    }
+
+    suspend fun latest(): Result {
+        val failures = mutableListOf<String>()
+        for (endpoint in updateEndpoints()) {
+            try {
+                return Result.Latest(fetchLatestRelease(endpoint), endpoint.baseUrl)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                RavenLog.w(UPDATE_LOG_TAG, "update channel ${endpoint.label} failed", e)
+                failures += "${endpoint.label}：${e.message ?: "连接失败"}"
+            }
+        }
+        return Result.Unavailable(failures.joinToString("；").ifBlank { "所有更新通道均不可用" })
+    }
+
+    private data class UpdateEndpoint(val label: String, val baseUrl: String)
+
+    private fun updateEndpoints(): List<UpdateEndpoint> = buildList {
+        add(UpdateEndpoint("GitHub", primaryBaseUrl))
+        val mirror = appInfo.mirrorReleasesApiBaseUrl?.trim()?.trimEnd('/').orEmpty()
+        if (mirror.isNotEmpty() && mirror != primaryBaseUrl) {
+            add(UpdateEndpoint("VPS 备用通道", mirror))
+        }
+    }
+
+    private suspend fun fetchLatestRelease(endpoint: UpdateEndpoint): GitHubReleaseDto {
+        val request = Request.Builder()
+            .url("${endpoint.baseUrl}/latest")
+            .header("Accept", "application/vnd.github+json, application/json")
+            .header("Cache-Control", "no-cache")
+            .header("User-Agent", "Raven/${appInfo.versionName} (Android)")
+            .build()
+        return client.newCall(request).awaitResponse().use { response ->
+            if (response.code == 403 || response.code == 429) {
+                throw IOException("${endpoint.label} 请求受限 (HTTP ${response.code})")
+            }
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code}")
+            }
+            val body = response.body ?: throw IOException("发布信息为空")
+            val source = body.source()
+            val limit = RavenUpdater.MAX_METADATA_BYTES
+            if (body.contentLength() > limit || source.request(limit + 1L)) {
+                throw IOException("发布清单超过大小上限")
+            }
+            json.decodeFromString(GitHubReleaseDto.serializer(), source.readUtf8())
+        }
+    }
+}
+
+internal fun isNewerReleaseTag(remoteTag: String, currentVersion: String): Boolean {
+    val remote = parseSemVer(remoteTag) ?: return false
+    val current = parseSemVer(currentVersion) ?: return false
+
+    val maxLen = maxOf(remote.numbers.size, current.numbers.size)
+    for (i in 0 until maxLen) {
+        val r = remote.numbers.getOrElse(i) { 0 }
+        val c = current.numbers.getOrElse(i) { 0 }
+        if (r != c) return r > c
+    }
+
+    // Equal numeric segments: stable > prerelease.
+    val rPre = remote.prerelease
+    val cPre = current.prerelease
+    if (rPre == null && cPre == null) return false
+    if (rPre == null) return true
+    if (cPre == null) return false
+    return comparePrerelease(rPre, cPre) > 0
+}
+
+internal fun chooseReleaseAsset(
+    assets: List<GitHubReleaseAssetDto>,
+    compatibilityMode: Boolean,
+    supportedAbis: List<String>,
+): GitHubReleaseAssetDto? {
+    val apkCandidates = assets.filter { asset ->
+        val lower = asset.name.lowercase(Locale.ROOT)
+        asset.id > 0L &&
+            asset.size in 1L..RavenUpdater.MAX_APK_BYTES &&
+            lower.endsWith(".apk") &&
+            !lower.contains("debug")
+    }
+    if (apkCandidates.isEmpty()) return null
+
+    val compatible = if (compatibilityMode) apkCandidates.filter { isCompatPackageName(it.name) } else emptyList()
+    val regular = apkCandidates.filterNot { isCompatPackageName(it.name) }
+    return bestAbiAsset(compatible, supportedAbis) ?: bestAbiAsset(regular, supportedAbis)
+}
+
+private val KNOWN_ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+private fun bestAbiAsset(candidates: List<GitHubReleaseAssetDto>, supportedAbis: List<String>): GitHubReleaseAssetDto? {
+    val normalizedAbis = supportedAbis.map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+    for (abi in normalizedAbis) {
+        candidates.firstOrNull { asset ->
+            val name = asset.name.lowercase(Locale.ROOT)
+            KNOWN_ABIS.firstOrNull { name.contains(it) } == abi
+        }?.let { return it }
+    }
+
+    candidates.firstOrNull { it.name.lowercase(Locale.ROOT).contains("universal") }?.let { return it }
+    candidates.firstOrNull { asset ->
+        val lower = asset.name.lowercase(Locale.ROOT)
+        KNOWN_ABIS.none { abi -> lower.contains(abi) }
+    }?.let { return it }
+
+    return if (normalizedAbis.isEmpty()) candidates.firstOrNull() else null
+}
+
+private fun isCompatPackageName(name: String): Boolean {
+    val lower = name.lowercase(Locale.ROOT)
+    return lower.contains("-compat") || lower.contains("_compat")
+}
+
+private data class ParsedVersion(val numbers: List<Int>, val prerelease: String?)
+
+private fun parseSemVer(raw: String): ParsedVersion? {
+    val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+')
+    if (cleaned.isEmpty()) return null
+    val dashIdx = cleaned.indexOf('-')
+    val numericPart = if (dashIdx >= 0) cleaned.substring(0, dashIdx) else cleaned
+    val prePart = if (dashIdx >= 0) cleaned.substring(dashIdx + 1).trim().takeIf { it.isNotEmpty() } else null
+    val segments = numericPart.split('.').map { seg ->
+        seg.takeWhile(Char::isDigit).toIntOrNull()
+    }
+    if (segments.isEmpty() || segments.all { it == null }) return null
+    return ParsedVersion(numbers = segments.map { it ?: 0 }, prerelease = prePart)
+}
+
+private fun comparePrerelease(a: String, b: String): Int {
+    val partsA = a.split('.', '-', '_').filter { it.isNotEmpty() }
+    val partsB = b.split('.', '-', '_').filter { it.isNotEmpty() }
+    val max = maxOf(partsA.size, partsB.size)
+    for (i in 0 until max) {
+        val pa = partsA.getOrNull(i) ?: return -1
+        val pb = partsB.getOrNull(i) ?: return 1
+        val na = pa.toIntOrNull()
+        val nb = pb.toIntOrNull()
+        val cmp = when {
+            na != null && nb != null -> na.compareTo(nb)
+            else -> pa.lowercase(Locale.ROOT).compareTo(pb.lowercase(Locale.ROOT))
+        }
+        if (cmp != 0) return cmp
+    }
+    return 0
+}

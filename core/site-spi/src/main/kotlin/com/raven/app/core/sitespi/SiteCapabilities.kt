@@ -227,55 +227,6 @@ interface HostRouter {
     }
 }
 
-data class UnwrappedMedia(
-    val bytes: ByteArray,
-    val contentType: String,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is UnwrappedMedia) return false
-        return bytes.contentEquals(other.bytes) && contentType == other.contentType
-    }
-
-    override fun hashCode(): Int = 31 * bytes.contentHashCode() + contentType.hashCode()
-}
-
-/**
- * Hook for site-specific playback transport behavior (e.g., rou.video `/api/hls/` MIME & PNG `roUd` unwrapping).
- */
-interface MediaTransportHook {
-    fun isHlsUrl(url: String): Boolean =
-        url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
-
-    fun requiresFullResponseUnwrap(url: String): Boolean = false
-
-    fun unwrapMediaBytes(url: String, bytes: ByteArray): UnwrappedMedia? = null
-
-    fun extraMediaHeaders(url: String): Map<String, String> = emptyMap()
-
-    data object None : MediaTransportHook
-}
-
-data class StripSlice(
-    val sourceTop: Int,
-    val destinationTop: Int,
-    val height: Int,
-)
-
-/**
- * Pure-Kotlin geometry contract for site-specific scrambled gallery pages (e.g., JMComic strip reversal).
- */
-interface ImageUnscrambler {
-    fun computeStripCount(chapterId: Long, scrambleId: Long, filenameStem: String): Int
-    fun computeSlicePlan(imageHeight: Int, stripCount: Int): List<StripSlice>
-
-    data object None : ImageUnscrambler {
-        override fun computeStripCount(chapterId: Long, scrambleId: Long, filenameStem: String): Int = 0
-        override fun computeSlicePlan(imageHeight: Int, stripCount: Int): List<StripSlice> =
-            if (imageHeight <= 0) emptyList() else listOf(StripSlice(0, 0, imageHeight))
-    }
-}
-
 interface SeriesSource {
     suspend fun loadChapters(seriesId: String): List<MediaItem>
 }

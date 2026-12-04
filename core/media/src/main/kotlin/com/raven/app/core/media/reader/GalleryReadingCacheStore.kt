@@ -1,5 +1,6 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.SiteId
 import java.io.File
@@ -74,7 +75,7 @@ internal class GalleryReadingCacheStore(
             for (dir in siteDirs) {
                 dir.listFiles().orEmpty()
                     .filter { it.isFile && it.name.endsWith(".part") && it.lastModified() in 1 until orphanCutoff }
-                    .forEach { it.delete() }
+                    .forEach { deleteCacheEntry(it) }
             }
             val files = siteDirs
                 .flatMap(::imagesIn)
@@ -83,14 +84,18 @@ internal class GalleryReadingCacheStore(
             for (file in files) {
                 if (total <= GalleryPageRepository.READING_CACHE_MAX_BYTES) break
                 val len = file.length()
-                if (file.delete()) {
+                if (deleteCacheEntry(file)) {
                     total -= len
-                    file.parentFile?.let { parent ->
-                        File(parent, "${file.nameWithoutExtension}.page.json").delete()
-                    }
+                    file.parentFile?.let { parent -> deleteCacheEntry(File(parent, "${file.nameWithoutExtension}.page.json")) }
                 }
             }
         }
+    }
+
+    private fun deleteCacheEntry(file: File): Boolean {
+        val deleted = file.delete()
+        if (!deleted && file.exists()) RavenLog.w("GalleryReadingCacheStore", "Unable to evict gallery reading cache entry")
+        return deleted
     }
 
     private companion object {

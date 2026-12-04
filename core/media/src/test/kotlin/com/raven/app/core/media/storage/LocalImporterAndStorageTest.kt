@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -252,6 +253,80 @@ class LocalImporterAndStorageTest {
             assertTrue(startup.appliedPending)
             assertTrue(manager.canWriteDownloads)
         }
+
+    @Test
+    fun `cancelled video reimport keeps the previous directory and releases staging`() = runTest {
+        val cancellation = CancellationException("cancel thumbnail")
+        var cancelThumbnail = false
+        val importer = LocalLibraryImporter(
+            context = null,
+            rootDir = tempFolder.newFolder("reimport-video"),
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+            freeSpaceProvider = { Long.MAX_VALUE },
+            videoThumbExtractor = { _, thumb ->
+                if (cancelThumbnail) throw cancellation
+                thumb.writeBytes(TestMediaFixtures.validPng("thumbnail"))
+                true
+            },
+        )
+        val bytes = "original video bytes".toByteArray()
+        val imported = importer.importVideoStream("Original", "mp4", bytes.inputStream())
+        val previous = requireNotNull(importer.getVideoFile(imported.id))
+        previous.writeText("damaged")
+        cancelThumbnail = true
+
+        val interrupted = runCatching { importer.importVideoStream("Retry", "mp4", bytes.inputStream()) }
+        val failure = interrupted.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertEquals(cancellation.message, failure?.message)
+        assertEquals("damaged", previous.readText())
+        assertEquals(listOf(imported.id), importer.libraryRoot.list().orEmpty().toList())
+
+        cancelThumbnail = false
+        val repaired = importer.importVideoStream("Retry", "mp4", bytes.inputStream())
+        assertEquals(imported.id, repaired.id)
+        assertArrayEquals(bytes, previous.readBytes())
+        assertEquals(listOf(imported.id), importer.libraryRoot.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `cancelled migration leaves a resumable copy without publishing completion or switching roots`() = runTest {
+        val manager = StorageRootManager(
+            context = null,
+            settingsDataStore = null,
+            privateRootOverride = tempFolder.newFolder("interrupted-private"),
+            sharedRootOverride = tempFolder.newFolder("interrupted-shared"),
+            dispatchers = CustomAppDispatchers(StandardTestDispatcher(testScheduler)),
+        )
+        val relative = "ehentai/${StorageRootManager.sha256Hex("partial-migration")}"
+        val source = File(manager.ensure().comicsDir, relative).apply { check(mkdirs()) }
+        File(source, "book.json").writeText("{}")
+        val page = TestMediaFixtures.validPng("migration page")
+        File(source, "page.image").writeBytes(page)
+        File(source, "complete").writeText("1")
+        val cancellation = CancellationException("cancel before publishing marker")
+
+        val interrupted = runCatching {
+            manager.migratePrivateToShared(copyVideos = {}, onProgress = { _, _, filename ->
+                if (filename == "complete") throw cancellation
+            })
+        }
+        val destination = File(manager.layoutOf(StorageLocation.SHARED).comicsDir, relative)
+        val failure = interrupted.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertEquals(cancellation.message, failure?.message)
+        assertNull(manager.status().pendingLocation)
+        assertEquals(StorageLocation.PRIVATE, manager.activeLocation())
+        assertArrayEquals(page, File(destination, "page.image").readBytes())
+        assertFalse(File(destination, "complete").exists())
+        assertTrue(File(source, "complete").isFile)
+
+        val resumed = manager.migratePrivateToShared(copyVideos = {})
+        assertEquals(2, resumed.skippedFiles)
+        assertEquals(1, resumed.copiedFiles)
+        assertTrue(File(destination, "complete").isFile)
+        assertEquals(StorageLocation.SHARED, manager.status().pendingLocation)
+    }
 
     @Test
     fun `sidecar overwrite keeps previous file and cleans temp when publish fails`() = runTest {

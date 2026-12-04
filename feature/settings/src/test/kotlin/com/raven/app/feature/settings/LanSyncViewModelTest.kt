@@ -27,10 +27,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,8 +79,7 @@ class LanSyncViewModelTest {
 
     @Test
     fun `viewmodel pairs through QR with verified identity and refreshes trust in discovery`() = runTest {
-        val registry = createTestSiteRegistry()
-        val validator = BackupValidator(registry)
+        val validator = BackupValidator(createTestSiteRegistry())
 
         // Remote peer running a real loopback LAN sync server
         val remoteDb = FakeDatabaseBundle()
@@ -150,11 +150,12 @@ class LanSyncViewModelTest {
             val remotePort = remoteServer.start(remoteScope)
             val remotePin = remoteServer.currentPin()
 
-            advanceUntilIdle()
+            runCurrent()
             vm.startSession()
             vm.startSession()
-            waitUntil(vm) { bridge.startedCount == 1 && vm.uiState.value.listeningPort > 0 }
+            waitUntil(vm) { vm.uiState.value.pairingPin.isNotBlank() }
 
+            val originalPin = vm.uiState.value.pairingPin
             assertEquals(1, bridge.startedCount)
             assertTrue(vm.uiState.value.listeningPort > 0)
             assertEquals(listOf("192.168.1.50"), vm.uiState.value.localAddresses)
@@ -170,7 +171,6 @@ class LanSyncViewModelTest {
                 lastSeenAtMs = 1_000L,
             )
 
-            // Reject invalid manual IP cleanly
             vm.syncWithManualEndpoint("8.8.8.8:45874", pin = remotePin)
             assertNotNull(vm.uiState.value.errorMessage)
             vm.clearFeedback()
@@ -186,29 +186,42 @@ class LanSyncViewModelTest {
             assertTrue(vm.syncWithQrPairingUri(qrUri(qr)))
             waitUntil(vm) { !vm.uiState.value.isBusy && vm.uiState.value.pullPreview != null }
 
-            assertNotNull(vm.uiState.value.pullPreview)
             bridge.emitPeers(listOf(discovered))
-            advanceUntilIdle()
+            runCurrent()
             assertTrue(vm.uiState.value.discoveredPeers.first().isTrusted)
             assertEquals(0, localDb.favoriteDao.getAll().size)
 
-            // Confirm pull applies to local database
             vm.confirmPullPreview()
             waitUntil(vm) { !vm.uiState.value.isBusy && vm.uiState.value.pullPreview == null }
             assertEquals(1, localDb.favoriteDao.getAll().size)
 
-            // Rename local device and remove trust
             vm.updateLocalDeviceName("书房手机")
-            advanceUntilIdle()
+            runCurrent()
             assertEquals("书房手机", vm.uiState.value.localDeviceName)
 
             vm.removeTrustedPeer(remoteIdentity.localDeviceId)
-            advanceUntilIdle()
+            runCurrent()
             assertFalse(vm.uiState.value.discoveredPeers.first().isTrusted)
 
             vm.stopSession()
+            assertFalse(localServer.isRunning())
             assertEquals(0, vm.uiState.value.listeningPort)
+            assertEquals("", vm.uiState.value.pairingPin)
             assertTrue(bridge.stoppedCount >= 1)
+
+            val discoveryStarts = bridge.startedCount
+            vm.setDiscoverable(false)
+            vm.startSession()
+            waitUntil(vm) { vm.uiState.value.pairingPin.isNotBlank() }
+            val restarted = vm.uiState.value
+            assertTrue(localServer.isRunning())
+            assertEquals(localServer.listeningPort(), restarted.listeningPort)
+            assertEquals(localServer.currentPin(), restarted.pairingPin)
+            assertNotEquals(originalPin, restarted.pairingPin)
+            assertEquals(discoveryStarts, bridge.startedCount)
+            vm.refreshDiscovery()
+            assertTrue(vm.uiState.value.isDiscoverable)
+            assertEquals(discoveryStarts + 1, bridge.startedCount)
         } finally {
             vm.stopSession()
             remoteServer.stop()
@@ -222,12 +235,13 @@ class LanSyncViewModelTest {
         predicate: () -> Boolean,
     ) {
         val deadline = System.currentTimeMillis() + timeoutMs
+        // Drain work at the current time so the scheduled PIN expiry stays in the future.
         while (System.currentTimeMillis() < deadline) {
-            advanceUntilIdle()
+            runCurrent()
             if (predicate()) return
             Thread.yield()
         }
-        advanceUntilIdle()
+        runCurrent()
         assertTrue(
             "Timed out waiting for async LAN sync ViewModel state (error=${vm.uiState.value.errorMessage}, status=${vm.uiState.value.statusMessage})",
             predicate(),

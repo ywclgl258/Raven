@@ -56,12 +56,7 @@ internal class PlayerEngineListener(
         val disabled = exo?.trackSelectionParameters?.disabledTrackTypes ?: emptySet()
         state.update { PlayerTrackSelectorBridge.updateOptions(it, tracks, C.TRACK_TYPE_TEXT in disabled) }
         if (!PlayerTrackSelectorBridge.hasUnsupportedUnselectedVideoTrack(tracks, C.TRACK_TYPE_VIDEO in disabled)) return
-        val snapshot = state.value
-        RavenLog.w(
-            "Player",
-            "video track present but unselected for ${snapshot.siteId?.value}/${snapshot.mediaId} " +
-                "stream=${snapshot.currentStream?.label}",
-        )
+        RavenLog.w("Player", "Video track present but unselected")
         if (!fallback("当前清晰度无法在本机解码")) {
             player()?.pause()
             fail("当前设备无法解码该视频画面，请换一个清晰度或使用外部播放器", PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
@@ -98,8 +93,7 @@ internal class PlayerEngineListener(
         ) return
         RavenLog.e(
             "Player",
-            "playback error code=${error.errorCodeName} (${error.errorCode}) " +
-                "state=${state.value.siteId?.value}/${state.value.mediaId}",
+            "Playback error code=${error.errorCodeName} (${error.errorCode})",
             error,
         )
         if (isVideoDecoderError(error.errorCode) && fallback("当前清晰度解码失败")) return

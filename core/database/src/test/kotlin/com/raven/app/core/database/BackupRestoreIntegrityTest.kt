@@ -19,6 +19,7 @@ import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SavedSearch
+import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
@@ -70,6 +71,7 @@ class BackupRestoreIntegrityTest {
         timeBookmarkDao = db.timeBookmarks,
         imageFavoriteDao = db.imageFavorites,
         tagSubscriptionDao = db.tagSubscriptions,
+        seriesFollowDao = db.seriesFollows,
         savedSearchDao = db.savedSearches,
         updateInboxDao = db.updateInbox,
         blockedTermDao = db.blockedTerms,
@@ -381,33 +383,90 @@ class BackupRestoreIntegrityTest {
     }
 
     @Test
-    fun `restore then immediate export stays inside the validator caps`() = runTest {
+    fun `restore of full shelves and shelf contents can be exported immediately`() = runTest {
         val db = FakeRavenDb()
-        fun shelf(id: String, modifiedAt: Long) = Shelf(id = id, name = id, modifiedAt = modifiedAt, createdAt = 1L)
-
-        repeat(600) { i ->
-            db.shelves.upsert(
-                shelf("local-$i", modifiedAt = i.toLong()).toEntity(),
-            )
+        val shelfLimit = RavenBackupPayload.MAX_SHELVES
+        val itemLimit = RavenBackupPayload.MAX_ITEMS_PER_SHELF
+        val watchLater = Shelf(id = Shelf.WATCH_LATER_ID, name = "稍后看", isSystem = true, note = "Local note", createdAt = 1L)
+        val localShelves = listOf(watchLater) + List(shelfLimit - 1) { i ->
+            Shelf(id = "local-$i", name = "Local $i", createdAt = 1L, modifiedAt = i.toLong())
         }
+        db.shelves.upsertAll(localShelves.map { it.toEntity() })
+        val localItems = List(itemLimit) { i ->
+            ShelfItem(watchLater.id, SiteId.R34V, "local-$i", "", MediaKind.VIDEO, "Local $i", position = 2 * i)
+        }
+        db.shelfItems.upsertAll(localItems.map { it.toEntity() })
+        val incomingItems = List(itemLimit) { i ->
+            ShelfItem(watchLater.id, SiteId.R34V, "incoming-$i", "", MediaKind.VIDEO, "Incoming $i", position = i)
+        }
+        val incomingWatchLater = watchLater.copy(coverCompositeKey = incomingItems.last().compositeKey, modifiedAt = 2L)
         val incoming = RavenBackupPayload(
             exportedAt = 3L,
-            shelves = buildList {
-                add(Shelf(id = Shelf.WATCH_LATER_ID, name = "稍后看", isSystem = true, modifiedAt = 1L, createdAt = 1L))
-                (0 until 700).forEach { add(shelf("incoming-$it", modifiedAt = it.toLong())) }
+            shelves = listOf(incomingWatchLater) + List(shelfLimit - 1) { i ->
+                Shelf(id = "incoming-$i", name = "Incoming $i", createdAt = 1L, modifiedAt = i.toLong())
             },
+            shelfItems = incomingItems,
         )
 
-        val repo = repo(db)
-        val summary = repo.applyBackup(incoming)
-        assertEquals(RavenBackupPayload.MAX_SHELVES, summary.shelvesCount)
+        val repository = repo(db)
+        val summary = repository.applyBackup(incoming)
+        assertEquals(shelfLimit, summary.shelvesCount)
+        assertEquals(itemLimit, summary.shelfItemsCount)
 
-        val exported = repo.exportPayload()
-        assertEquals(RavenBackupPayload.MAX_SHELVES, exported.shelves.size)
-        // Local shelves are never dropped by a restore; the watch-later parent is always present.
-        assertTrue(exported.shelves.any { it.id == Shelf.WATCH_LATER_ID })
-        assertTrue(exported.shelves.any { it.id == "local-0" })
-        assertTrue(exported.shelves.any { it.id == "local-599" })
+        val exported = repository.exportPayload()
+        assertEquals(localShelves.map { it.id }.toSet(), exported.shelves.map { it.id }.toSet())
+        val exportedWatchLater = exported.shelves.single { it.id == watchLater.id }
+        assertEquals(watchLater.note, exportedWatchLater.note)
+        assertNull(exportedWatchLater.coverCompositeKey)
+        assertEquals(localItems.mapIndexed { i, item -> item.copy(position = i) }, exported.shelfItems)
+    }
+
+    @Test
+    fun `restore leaves local shelves and items intact when the system shelf cannot fit`() = runTest {
+        val db = FakeRavenDb()
+        val cover = ShelfItem("local-0", SiteId.R34V, "v1", "", MediaKind.VIDEO, "Local video", completed = true)
+        db.shelves.upsertAll(List(RavenBackupPayload.MAX_SHELVES) { i ->
+            Shelf(
+                id = "local-$i", name = "Local $i",
+                coverCompositeKey = cover.compositeKey.takeIf { i == 0 },
+            ).toEntity()
+        })
+        db.shelfItems.upsert(cover.toEntity())
+        val before = db.shelves.getAll()
+        val incoming = RavenBackupPayload(
+            exportedAt = 1L,
+            shelves = listOf(Shelf(id = Shelf.WATCH_LATER_ID, name = "Backup watch later", isSystem = true)),
+            shelfItems = listOf(cover.copy(shelfId = Shelf.WATCH_LATER_ID, mediaId = "incoming")),
+        )
+
+        val failure = runCatching { repo(db).applyBackup(incoming) }.exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException)
+        assertTrue(failure?.message.orEmpty().contains("本地片单和“稍后看”总数超过备份上限"))
+        assertEquals(before, db.shelves.getAll())
+        assertEquals(listOf(cover.toEntity()), db.shelfItems.getAll())
+        assertNull(db.backupRestoreJournal.rows.value)
+    }
+
+    @Test
+    fun `restore of full seen chapter lists keeps the local chapter order and can be exported`() = runTest {
+        val db = FakeRavenDb()
+        val limit = RavenBackupPayload.MAX_INBOX_ITEMS
+        val localSeen = List(limit) { "chapter-$it" }
+        val incomingSeen = List(limit) { "chapter-${it + limit / 2}" }
+        val local = SeriesFollow(SiteId.R34V, "series", "Series", "", seenChapterIds = localSeen)
+        db.seriesFollows.upsert(local.toEntity())
+        val incoming = RavenBackupPayload(
+            exportedAt = 1L,
+            seriesFollows = listOf(local.copy(seenChapterIds = incomingSeen, autoDownload = true)),
+        )
+
+        val repository = repo(db)
+        repository.applyBackup(incoming)
+
+        val restored = repository.exportPayload().seriesFollows.single()
+        assertEquals(localSeen, restored.seenChapterIds)
+        assertTrue(restored.autoDownload)
     }
 
     @Test

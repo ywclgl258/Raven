@@ -1,9 +1,29 @@
 package com.raven.app.core.database.domain
 
+import com.raven.app.core.database.domain.BackupMerger.MAX_FAVORITES_PER_SITE
+import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.ImageFavorite
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import java.util.UUID
+
+internal fun mergeFavorites(local: List<FavoriteItem>, incoming: List<FavoriteItem>): List<FavoriteItem> {
+    val byKey = linkedMapOf<String, FavoriteItem>()
+    fun accept(entry: FavoriteItem, preferOnTie: Boolean) {
+        if (entry.targetId.isBlank()) return
+        val prev = byKey[entry.compositeKey]
+        if (prev == null || entry.addedAt.isNewerThan(prev.addedAt, preferOnTie)) {
+            byKey[entry.compositeKey] = entry
+        }
+    }
+    local.forEach { accept(it, preferOnTie = false) }
+    incoming.forEach { accept(it, preferOnTie = true) }
+    return byKey.values
+        .groupBy { it.siteId }
+        .values
+        .flatMap { siteList -> siteList.sortedByDescending { it.addedAt }.take(MAX_FAVORITES_PER_SITE) }
+        .sortedByDescending { it.addedAt }
+}
 
 internal fun mergeImageFavorites(
     local: List<ImageFavorite>,
@@ -26,8 +46,7 @@ internal fun mergeImageFavorites(
             byPage[key] = normalized
             return
         }
-        val preferNew = normalized.addedAt > previous.addedAt ||
-            (preferOnTie && normalized.addedAt == previous.addedAt)
+        val preferNew = normalized.addedAt.isNewerThan(previous.addedAt, preferOnTie)
         val winner = if (preferNew) normalized else previous
         val other = if (preferNew) previous else normalized
         byPage[key] = winner.copy(
@@ -50,8 +69,7 @@ internal fun mergeImageFavorites(
     )
     val usedIds = HashSet<String>(retained.size)
     return retained.map { favorite ->
-        val safeId = favorite.id.takeIf { it.isNotBlank() && usedIds.add(it) }
-            ?: UUID.randomUUID().toString().also(usedIds::add)
+        val safeId = favorite.id.uniqueBackupId(usedIds)
         if (safeId == favorite.id) favorite else favorite.copy(id = safeId)
     }
 }
@@ -59,6 +77,18 @@ internal fun mergeImageFavorites(
 private data class ImageFavoritePageKey(val siteId: SiteId, val mediaId: String, val pageIndex: Int)
 
 private fun ImageFavorite.pageKey() = ImageFavoritePageKey(siteId, mediaId, pageIndex.coerceAtLeast(1))
+
+internal fun String.uniqueBackupId(usedIds: MutableSet<String>): String =
+    takeIf { it.isNotBlank() && usedIds.add(it) }
+        ?: UUID.randomUUID().toString().also(usedIds::add)
+
+internal fun Long.isNewerThan(previous: Long, preferOnTie: Boolean): Boolean =
+    this > previous || (preferOnTie && this == previous)
+
+internal fun minPositive(a: Long, b: Long): Long {
+    if (a <= 0L) return b.coerceAtLeast(0L)
+    return if (b > 0L) minOf(a, b) else a
+}
 
 /** Keeps local keys before filling the remaining slots with records from the merged union. */
 internal fun <T, K> keepLocalFirst(

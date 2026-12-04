@@ -7,9 +7,10 @@ import android.os.Build
 import androidx.core.graphics.scale
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import java.io.File
 import java.io.FileInputStream
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,12 +38,8 @@ class LocalSeekPreviewDecoder private constructor(
         mutex.withLock {
             if (closed) return@withLock null
             val timeUs = framePositionMs.coerceIn(0L, Long.MAX_VALUE / 1_000L) * 1_000L
-            try {
+            tryMediaOperation("SeekPreview", "Could not decode local seek preview") {
                 (retriever ?: openLocked())?.let { media -> decodeFrame(media, timeUs) }
-            } catch (_: IOException) {
-                null
-            } catch (_: RuntimeException) {
-                null
             }
         }
     }
@@ -50,9 +47,12 @@ class LocalSeekPreviewDecoder private constructor(
     suspend fun close() = withContext(NonCancellable + dispatchers.io) {
         mutex.withLock {
             closed = true
-            retriever?.let { media -> runCatching { media.release() } }
+            retriever?.let { media -> tryMediaOperation("SeekPreview", "Could not release preview decoder", media::release) }
             retriever = null
-            runCatching { closeBackingSource() }
+            runCatching(closeBackingSource).onFailure { error ->
+                if (error is CancellationException) throw error
+                RavenLog.w("SeekPreview", "Could not close preview backing source", error)
+            }
         }
     }
 
@@ -71,11 +71,14 @@ class LocalSeekPreviewDecoder private constructor(
             }
             retriever = media
             media
-        } catch (_: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            RavenLog.w("SeekPreview", "Could not open preview decoder", error)
             null
         } finally {
             if (retriever == null) {
-                runCatching { media.release() }
+                tryMediaOperation("SeekPreview", "Could not release unopened preview decoder", media::release)
             }
         }
     }

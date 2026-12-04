@@ -15,6 +15,7 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -254,12 +255,41 @@ class ReaderWave2CapabilitiesTest {
         buffer.close()
     }
 
+    @Test
+    fun `reader buffer clears a cancelled load and waits for an explicit retry`() = runTest {
+        val forces = mutableListOf<Boolean>()
+        val buffer = ReaderBuffer(
+            pageNumbers = listOf(1),
+            scope = this,
+            byteSizeOf = FakePage::bytes,
+            loader = { page, force ->
+                forces += force
+                if (forces.size == 1) throw CancellationException("cancel page")
+                FakePage(page, 1024L)
+            },
+        )
+        buffer.updateWindow(1)
+        advanceUntilIdle()
+        assertEquals(listOf(false), forces)
+        assertTrue(buffer.currentErrors().isEmpty())
+        assertTrue(buffer.state.value.loadingPages.isEmpty())
+        assertTrue(buffer.currentPages().isEmpty())
+
+        buffer.retry(1)
+        advanceUntilIdle()
+        assertEquals(listOf(false, true), forces)
+        assertEquals(setOf(1), buffer.currentPages().keys)
+        buffer.close()
+    }
+
     // ---- 5. GalleryPageRepository incognito isolation + O(1) isDownloaded ----
 
     @Test
     fun `gallery page repository isolates incognito cache from disk and clears cleanly`() = runBlocking {
         val server = MockWebServer()
         val png = TestMediaFixtures.validPng("incognito-page-1")
+        var incognito = true
+        var leaveIncognitoDuringResolution = false
         var requestCount = 0
         server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
             override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
@@ -293,7 +323,10 @@ class ReaderWave2CapabilitiesTest {
                 override val gallerySource = object : GallerySource {
                     override suspend fun loadGalleryDetail(url: String) = detail
                     override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean) = page
-                    override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean) = page
+                    override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
+                        if (leaveIncognitoDuringResolution) incognito = false
+                        return page
+                    }
                 }
             }
             val dispatchers = DefaultAppDispatchers()
@@ -314,7 +347,7 @@ class ReaderWave2CapabilitiesTest {
                 dispatchers = dispatchers,
                 cacheRootOverride = cacheDir,
                 requireAndroidImageDecoder = false,
-                isIncognito = { siteId -> siteId == SiteId.NHENTAI },
+                isIncognito = { siteId -> incognito && siteId == SiteId.NHENTAI },
             )
 
             repo.loadDetail(SiteId.NHENTAI, item.id, item.url)
@@ -336,6 +369,14 @@ class ReaderWave2CapabilitiesTest {
             val third = repo.loadOriginalPage(detail, 1)
             assertFalse(third.fromCache)
             assertEquals(2, requestCount)
+            assertEquals(0, cacheDir.walkTopDown().count { it.isFile })
+
+            repo.clearIncognitoCache()
+            leaveIncognitoDuringResolution = true
+            val inFlight = repo.loadOriginalPage(detail, 1)
+            assertArrayEquals(png, inFlight.bytes)
+            assertFalse(incognito)
+            assertEquals(3, requestCount)
             assertEquals(0, cacheDir.walkTopDown().count { it.isFile })
         } finally {
             server.shutdown()

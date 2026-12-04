@@ -33,12 +33,14 @@ import org.junit.Test
 class BackupMergerTest {
 
     @Test
-    fun `progress merges by newer updatedAt and enforces 500 per site cap`() {
+    fun `progress merges by updatedAt with incoming winning ties and caps history per site`() {
+        val tied = WatchProgress(SiteId.R34V, "v3", "https://rule34video.com/v3", "Tied Local", positionMs = 1_000, durationMs = 100_000, updatedAt = 500)
         val local = RavenBackupPayload(
             exportedAt = 1000L,
             watchProgress = listOf(
                 WatchProgress(SiteId.R34V, "v1", "https://rule34video.com/v1", "Old", positionMs = 10_000, durationMs = 100_000, updatedAt = 100),
                 WatchProgress(SiteId.R34V, "v2", "https://rule34video.com/v2", "Newer Local", positionMs = 50_000, durationMs = 100_000, updatedAt = 500),
+                tied,
             ),
             readingProgress = (1..300).map { i ->
                 ReadingProgress(SiteId.NHENTAI, "g$i", "https://nhentai.net/g/$i/", "G$i", currentPage = 2, totalPages = 10, updatedAt = i.toLong())
@@ -49,6 +51,7 @@ class BackupMergerTest {
             watchProgress = listOf(
                 WatchProgress(SiteId.R34V, "v1", "https://rule34video.com/v1", "Newer Incoming", positionMs = 85_000, durationMs = 100_000, updatedAt = 400),
                 WatchProgress(SiteId.R34V, "v2", "https://rule34video.com/v2", "Stale Incoming", positionMs = 5_000, durationMs = 100_000, updatedAt = 200),
+                tied.copy(title = "Tied Incoming", positionMs = 2_000),
             ),
             readingProgress = (301..600).map { i ->
                 ReadingProgress(SiteId.NHENTAI, "g$i", "https://nhentai.net/g/$i/", "G$i", currentPage = 5, totalPages = 10, updatedAt = i.toLong())
@@ -63,6 +66,8 @@ class BackupMergerTest {
         assertTrue(v1.completed) // 85s >= 100s - 20s grace
         assertEquals("Newer Local", v2.title)
         assertFalse(v2.completed)
+        assertEquals(listOf("v2", "v3", "v1"), merged.watchProgress.map { it.mediaId })
+        assertEquals("Tied Incoming", merged.watchProgress.first { it.mediaId == "v3" }.title)
 
         assertEquals(500, merged.readingProgress.size)
         assertEquals("g600", merged.readingProgress.first().mediaId)
@@ -128,15 +133,30 @@ class BackupMergerTest {
     }
 
     @Test
-    fun `merging equal age shelf items preserves the available cover in either direction`() {
+    fun `shelf ties preserve local shelf metadata and resolve item state and covers`() {
         val shelf = Shelf(id = "c1", name = "片单", createdAt = 100, modifiedAt = 200)
         val item = ShelfItem(shelf.id, SiteId.R34V, "v1", "https://example.com/v1", MediaKind.VIDEO, "V1", addedAt = 110)
-        val withoutCover = RavenBackupPayload(exportedAt = 300, shelves = listOf(shelf), shelfItems = listOf(item))
+        val withoutCover = RavenBackupPayload(
+            exportedAt = 300, shelves = listOf(shelf), shelfItems = listOf(item.copy(completed = true)),
+        )
         val cover = "https://example.com/cover.jpg"
-        val withCover = withoutCover.copy(shelfItems = listOf(item.copy(coverUrl = cover)))
+        val withCover = withoutCover.copy(
+            shelves = listOf(shelf.copy(name = "Imported")),
+            shelfItems = listOf(item.copy(title = "Incoming item", coverUrl = cover)),
+        )
 
+        val merged = BackupMerger.merge(withoutCover, withCover, now = 400)
+        assertEquals(shelf.name, merged.shelves.single { it.id == shelf.id }.name)
+        assertEquals("Incoming item", merged.shelfItems.single().title)
+        assertTrue(merged.shelfItems.single().completed)
+        assertEquals(cover, merged.shelfItems.single().coverUrl)
         assertEquals(cover, BackupMerger.merge(withCover, withoutCover, now = 400).shelfItems.single().coverUrl)
-        assertEquals(cover, BackupMerger.merge(withoutCover, withCover, now = 400).shelfItems.single().coverUrl)
+
+        val localChoice = withoutCover.copy(shelfItems = listOf(item.copy(completionChangedAt = 250)))
+        val incomingChoice = withCover.copy(shelfItems = listOf(item.copy(completionChangedAt = 250, completed = true)))
+        val resolved = BackupMerger.merge(localChoice, incomingChoice, now = 400).shelfItems.single()
+        assertEquals(250L, resolved.completionChangedAt)
+        assertFalse(resolved.completed)
     }
 
     @Test
@@ -258,6 +278,7 @@ class BackupMergerTest {
             siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.CHINESE),
             settings = mapOf(
                 SettingsDataStore.KEY_TRANSLATE_TAGS to "true",
+                SettingsDataStore.KEY_HIDDEN_SITE_IDS to "r34v, nhentai, r34v",
                 SettingsDataStore.KEY_STORAGE_LOCATION to "SHARED",
                 "cookies" to "secret",
             ),
@@ -282,7 +303,7 @@ class BackupMergerTest {
                 TagSubscription(SiteId.R34V, "anime", "Anime", "https://rule34video.com/tags/anime/", SearchScope.TAG, sortOrder = 0, createdAt = 200),
             ),
             updateInbox = listOf(
-                UpdateInboxItem("in-2", InboxSourceKind.TAG_SUBSCRIPTION, "r34v:3d", "3D", sampleItem, discoveredAt = 300, isRead = false),
+                UpdateInboxItem("in-2", InboxSourceKind.TAG_SUBSCRIPTION, "r34v:3d", "3D", sampleItem, discoveredAt = 100, isRead = false),
             ),
             blockedTerms = listOf(
                 BlockedTerm(SiteId.R34V, "bad tag", createdAt = 200),
@@ -294,6 +315,7 @@ class BackupMergerTest {
             siteLanguages = mapOf(SiteId.EHENTAI to ComicLanguage.CHINESE_AND_JAPANESE),
             settings = mapOf(
                 SettingsDataStore.KEY_TRANSLATE_TAGS to "false",
+                SettingsDataStore.KEY_HIDDEN_SITE_IDS to "[\"iwara\",\"nhentai\"]",
                 SettingsDataStore.KEY_PENDING_STORAGE_LOCATION to "SHARED",
                 "auth_token" to "jwt-secret",
             ),
@@ -308,7 +330,8 @@ class BackupMergerTest {
         assertEquals("local note", merged.pageBookmarks.single().note)
 
         assertEquals(2, merged.timeBookmarks.size)
-        assertEquals("intro", merged.timeBookmarks.first { it.id == "tb-inc" }.label.takeIf { it.isNotBlank() } ?: "intro")
+        assertEquals("intro", merged.timeBookmarks.first { it.id == "tb-local" }.label)
+        assertEquals("", merged.timeBookmarks.first { it.id == "tb-inc" }.label)
         assertEquals("G", merged.timeBookmarks.first { it.id == "tb-inc" }.groupName)
 
         assertEquals(1, merged.imageFavorites.size)
@@ -317,7 +340,7 @@ class BackupMergerTest {
         assertEquals(listOf("3d", "anime"), merged.tagSubscriptions.map { it.slug })
         assertEquals(listOf(0, 1), merged.tagSubscriptions.map { it.sortOrder })
 
-        assertEquals(1, merged.updateInbox.size)
+        assertEquals("in-2", merged.updateInbox.single().id)
         assertTrue(merged.updateInbox.single().isRead)
 
         assertEquals(setOf("bad tag", "spam"), merged.blockedTerms.map { it.term }.toSet())
@@ -329,7 +352,13 @@ class BackupMergerTest {
             mapOf(SiteId.NHENTAI to ComicLanguage.CHINESE, SiteId.EHENTAI to ComicLanguage.CHINESE_AND_JAPANESE),
             merged.siteLanguages,
         )
-        assertEquals(mapOf(SettingsDataStore.KEY_TRANSLATE_TAGS to "false"), merged.settings)
+        assertEquals(
+            mapOf(
+                SettingsDataStore.KEY_TRANSLATE_TAGS to "false",
+                SettingsDataStore.KEY_HIDDEN_SITE_IDS to "[\"iwara\",\"nhentai\",\"r34v\"]",
+            ),
+            merged.settings,
+        )
     }
 
     @Test(expected = IllegalArgumentException::class)

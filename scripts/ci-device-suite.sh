@@ -3,19 +3,24 @@ set -euo pipefail
 
 # All APKs are built by Gradle before the emulator starts.
 suite="$1"
+module=''
 case "$suite" in
     navigation)
         module=database
         runner_filter=class
-        adb shell svc wifi disable
-        adb shell svc data disable
         ;;
     runtime)
         module=media
         runner_filter=notClass
         ;;
+    compatibility) ;;
     *) echo "Unknown device suite: $suite" >&2; exit 2 ;;
 esac
+
+if [ "$suite" != "runtime" ]; then
+    adb shell svc wifi disable
+    adb shell svc data disable
+fi
 
 # A foreground Pixel Launcher ANR dialog stole input from otherwise healthy Raven
 # test windows. Keep the system error UI out of the test viewport. Check Raven's
@@ -27,7 +32,9 @@ if grep -E 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.ap
 fi
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
+if [ -n "$module" ]; then
+    adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
+fi
 
 run_instrumentation() {
     local report="$1" package="$2"
@@ -42,8 +49,14 @@ run_instrumentation() {
 report_dir="$RUNNER_TEMP/device-instrumentation"
 mkdir -p "$report_dir"
 started=$(adb shell date +%s.%3N | tr -d '\r')
-run_instrumentation "$suite" com.raven.app.debug.test -e "$runner_filter" com.raven.app.RavenSmokeAndroidTest
-run_instrumentation "$module" "com.raven.app.core.$module.test"
+app_test_package=com.raven.app.debug.test
+if [ "$suite" = "compatibility" ]; then
+    run_instrumentation apk-verification "$app_test_package" -e class com.raven.app.RavenApkVerificationAndroidTest
+    run_instrumentation offline-gallery "$app_test_package" -e class com.raven.app.LanGalleryImportAndroidTest
+else
+    run_instrumentation "$suite" "$app_test_package" -e "$runner_filter" com.raven.app.RavenSmokeAndroidTest
+    run_instrumentation "$module" "com.raven.app.core.$module.test"
+fi
 
 adb logcat -t "$started" -b events -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
 if grep -E 'am_(anr|crash)[[:space:]]*:[[:space:]]*\[[0-9]+,[0-9]+,com\.raven\.app([.,:])' "$report_dir/app-events.txt"; then

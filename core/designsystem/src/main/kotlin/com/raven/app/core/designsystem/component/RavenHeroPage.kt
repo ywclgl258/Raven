@@ -1,0 +1,211 @@
+package com.raven.app.core.designsystem.component
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.ambientHeroGlow
+import com.raven.app.core.model.MediaItem
+
+@Composable
+internal fun HeroPage(
+    item: MediaItem,
+    height: Dp,
+    hasControls: Boolean,
+    maxPills: Int,
+    ambientTint: Color,
+    ambientGlowAlpha: Float,
+    pageOffset: () -> Float?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .clickable(role = Role.Button, onClick = onClick),
+    ) {
+        RavenImage(
+            url = item.coverUrl,
+            siteId = item.siteId,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().heroPageLayer(pageOffset) { offset ->
+                val transform = RavenMotion.computeHeroPageTransform(offset)
+                translationX = transform.parallaxFraction * size.width
+                scaleX = transform.artworkScale
+                scaleY = transform.artworkScale
+            },
+        )
+        HeroScrims(height, ambientTint, ambientGlowAlpha)
+        HeroForeground(
+            item = item,
+            maxPills = maxPills,
+            bottomPadding = if (hasControls) 52.dp else 20.dp,
+            pageOffset = pageOffset,
+            modifier = Modifier.align(Alignment.BottomStart),
+            actions = actions,
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.HeroScrims(height: Dp, ambientTint: Color, ambientGlowAlpha: Float) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = Modifier
+            .heroScrim(140.dp)
+            .align(Alignment.TopCenter)
+            .ambientHeroGlow(
+                tint = ambientTint,
+                alpha = RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha),
+            )
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(colors.canvas.copy(alpha = 0.65f), colors.scrimTop),
+                ),
+            ),
+    )
+    Box(
+        modifier = Modifier
+            .heroScrim(height * 0.72f)
+            .align(Alignment.BottomCenter)
+            .background(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.scrimTop,
+                        0.38f to colors.canvas.copy(alpha = 0.48f),
+                        0.72f to colors.canvas.copy(alpha = 0.88f),
+                        1.0f to colors.scrimBottom,
+                    ),
+                ),
+            ),
+    )
+}
+
+private fun Modifier.heroScrim(height: Dp): Modifier = fillMaxWidth().height(height)
+
+@Composable
+private fun HeroForeground(
+    item: MediaItem,
+    maxPills: Int,
+    bottomPadding: Dp,
+    pageOffset: () -> Float?,
+    modifier: Modifier = Modifier,
+    actions: @Composable () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heroPageLayer(pageOffset) { offset ->
+                alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
+                translationX = offset.coerceIn(-1f, 1f) * size.width * 0.05f
+            }
+            .padding(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HeroMetadataRow(item, maxPills)
+        RavenTextReveal(
+            text = item.title,
+            revealKey = item.compositeKey,
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.inkPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        actions()
+    }
+}
+
+private fun Modifier.heroPageLayer(
+    pageOffset: () -> Float?,
+    transform: GraphicsLayerScope.(Float) -> Unit,
+): Modifier = graphicsLayer {
+    pageOffset()?.let { transform(it) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeroMetadataRow(item: MediaItem, maxPills: Int) {
+    val colors = LocalRavenColors.current
+    val pills = remember(item, maxPills) { heroMetadata(item).take(maxPills.coerceAtLeast(1)) }
+    if (pills.isEmpty()) return
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        pills.forEach { text ->
+            Box(
+                modifier = Modifier
+                    .clip(RavenShapes.PillShape)
+                    .background(colors.badgeBackdrop)
+                    .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+                    .padding(horizontal = 9.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = text,
+                    style = RavenTabularTextStyle,
+                    color = colors.inkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun heroMetadata(item: MediaItem): List<String> = buildList {
+    val duration = RavenFormatters.formatDuration(item.durationSeconds)
+    if (duration.isNotEmpty()) add(duration)
+    val pages = RavenFormatters.formatPageCount(item.pageCount)
+    if (pages.isNotEmpty()) add(pages)
+    val views = RavenFormatters.formatCount(item.views)
+    if (views.isNotEmpty()) add("$views 观看")
+    item.rating?.takeIf { it > 0f }?.let { add(formatOneDecimal(it) + "★") }
+    item.author?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
+    if (size < 3) {
+        item.tags.take(3 - size).forEach { tag ->
+            if (tag.label.isNotBlank()) add(tag.label)
+        }
+    }
+}
+
+private fun formatOneDecimal(value: Float): String {
+    val tenths = kotlin.math.floor(value * 10.0 + 0.5).toInt()
+    val whole = tenths / 10
+    val frac = tenths % 10
+    return "$whole.$frac"
+}

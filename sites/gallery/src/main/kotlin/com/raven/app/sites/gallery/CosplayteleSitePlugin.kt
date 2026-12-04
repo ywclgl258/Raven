@@ -17,8 +17,6 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
-import com.raven.app.core.sitespi.CossoraAesProtocol
-import com.raven.app.core.sitespi.CossoraEmbed
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter

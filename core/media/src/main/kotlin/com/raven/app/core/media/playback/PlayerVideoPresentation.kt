@@ -71,11 +71,11 @@ internal class PlayerVideoPresentation(
         if (frameReady || !displayingVideo) {
             resetWatchdog()
         } else if (playbackState == Player.STATE_READY && isPlaying && snapshot.videoWidth == 0) {
-            checkWatchdog(snapshot)
+            checkWatchdog()
         }
     }
 
-    private fun checkWatchdog(snapshot: PlayerEngineState) {
+    private fun checkWatchdog() {
         val now = clockMs()
         if (noFrameSinceMs < 0L) {
             noFrameSinceMs = now
@@ -85,7 +85,7 @@ internal class PlayerVideoPresentation(
         noFrameSinceMs = now
         if (!tryFallbackToCompatibleStream("当前画质长时间无画面") && !recoveryAttempted) {
             recoveryAttempted = true
-            RavenLog.w("Player", "black-screen watchdog triggering surface rebind for ${snapshot.siteId?.value}/${snapshot.mediaId}")
+            RavenLog.w("Player", "Black-screen watchdog triggered a surface rebind")
             state.update { it.copy(videoRecoveryGeneration = it.videoRecoveryGeneration + 1L) }
         }
     }

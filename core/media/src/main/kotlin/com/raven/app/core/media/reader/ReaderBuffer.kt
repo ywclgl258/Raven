@@ -1,6 +1,5 @@
 package com.raven.app.core.media.reader
 
-import android.app.ActivityManager
 import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -10,33 +9,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlin.math.abs
 
-/**
- * Immutable snapshot of [ReaderBuffer] state for reactive UI consumption.
- */
-data class ReaderBufferState<T : Any>(
-    val anchorPage: Int = 0,
-    val visiblePages: Set<Int> = emptySet(),
-    val pages: Map<Int, T> = emptyMap(),
-    val errors: Map<Int, String> = emptyMap(),
-    val ratios: Map<Int, Float> = emptyMap(),
-    val loadingPages: Set<Int> = emptySet(),
-    val offscreenBytes: Long = 0L,
-)
-
-/**
- * Manages comic/photo page loading and strong bitmap references independently of LazyItem composition.
- *
- * Invariants:
- * - Maintains `[current - 1 .. current + 3]` prefetch window plus any explicitly visible pages.
- * - Limits concurrent decode/network loads via bounded semaphore (default up to 3).
- * - Enforces a strict **24 MiB** offscreen byte budget, evicting farthest offscreen pages first.
- * - **NEVER** calls `Bitmap.recycle()` on evicted pages so Android RenderThread never crashes.
- */
+/** Owns the visible pages and bounded prefetch window for a reader session. */
 class ReaderBuffer<T : Any>(
     private val pageNumbers: List<Int>,
     private val scope: CoroutineScope,
@@ -54,200 +32,136 @@ class ReaderBuffer<T : Any>(
     private val activeJobs = LinkedHashMap<Int, Job>()
     private val evictedInCurrentAnchor = LinkedHashSet<Int>()
     private val permits = Semaphore(maxConcurrency.coerceAtLeast(1))
-
-    private var anchorPage: Int = pageNumbers.firstOrNull() ?: 0
+    private val effectivePrefetchAhead = prefetchAhead.coerceIn(0, MAX_PREFETCH_AHEAD)
+    private var anchorPage = pageNumbers.firstOrNull() ?: 0
     private var visiblePages: Set<Int> = emptySet()
-    private var lastOffscreenBytes: Long = 0L
-    private var disposed: Boolean = false
-    private val effectivePrefetchAhead: Int = prefetchAhead.coerceIn(0, MAX_PREFETCH_AHEAD)
+    private var lastOffscreenBytes = 0L
+    private var disposed = false
 
-    private val _state = MutableStateFlow(
-        ReaderBufferState<T>(
-            anchorPage = anchorPage,
-            ratios = sharedRatios.toMap(),
-        ),
-    )
+    private val _state = MutableStateFlow(ReaderBufferState<T>(anchorPage = anchorPage, ratios = sharedRatios.toMap()))
     val state: StateFlow<ReaderBufferState<T>> = _state.asStateFlow()
 
     fun currentPages(): Map<Int, T> = synchronized(stateLock) { loadedPages.toMap() }
-
     fun currentErrors(): Map<Int, String> = synchronized(stateLock) { pageErrors.toMap() }
-
     fun currentRatios(): Map<Int, Float> = synchronized(stateLock) { sharedRatios.toMap() }
 
-    /**
-     * Updates the active reading anchor and visible set, cancelling out-of-window loads,
-     * scheduling `[anchor - 1 .. anchor + 3]` prefetch, and enforcing the 24 MiB offscreen budget.
-     */
     fun updateWindow(page: Int, visible: Set<Int> = setOf(page)) {
-        val jobsToStart = mutableListOf<Job>()
-        val jobsToCancel = mutableListOf<Job>()
-
-        synchronized(stateLock) {
-            if (disposed || pageNumbers.isEmpty()) return
+        val toCancel = mutableListOf<Job>()
+        val toStart = synchronized(stateLock) {
+            if (disposed) return
             val index = pageNumbers.binarySearch(page)
             if (index < 0) return
-
-            val previousAnchor = anchorPage
+            if (anchorPage != page) evictedInCurrentAnchor.clear()
             anchorPage = page
-            visiblePages = visible
-            if (previousAnchor != anchorPage) {
-                evictedInCurrentAnchor.clear()
-            }
-
-            val startIdx = (index - PREFETCH_BEHIND).coerceAtLeast(0)
-            val endExclusive = minOf(pageNumbers.size, index + effectivePrefetchAhead + 1)
-            val windowPages = pageNumbers.subList(startIdx, endExclusive)
-            val keep = LinkedHashSet<Int>(visible.size + windowPages.size).apply {
-                addAll(visible)
-                addAll(windowPages)
-            }
-
-            // Cancel jobs and drop references outside the keep window (never calling Bitmap.recycle()).
-            activeJobs.keys.toList().filter { it !in keep }.forEach { number ->
-                activeJobs.remove(number)?.let(jobsToCancel::add)
-            }
-            loadedPages.keys.toList().filter { it !in keep }.forEach { loadedPages.remove(it) }
-            pageErrors.keys.toList().filter { it !in keep }.forEach { pageErrors.remove(it) }
-
-            // Prioritize anchor & visible pages first.
-            scheduleLocked(anchorPage, force = false, prefetch = false)?.let(jobsToStart::add)
-            for (v in visible) {
-                if (v != anchorPage) {
-                    scheduleLocked(v, force = false, prefetch = false)?.let(jobsToStart::add)
-                }
-            }
-
-            // Prefetch [anchor - 1] and [anchor + 1 .. anchor + prefetchAhead] once anchor settles
-            // (either loaded or failed, so an anchor page error never stalls neighbor prefetching).
-            if (anchorPage in loadedPages || anchorPage in pageErrors) {
-                if (startIdx < index) {
-                    scheduleLocked(pageNumbers[startIdx], force = false, prefetch = true)?.let(jobsToStart::add)
-                }
-                for (aheadIdx in (index + 1) until endExclusive) {
-                    scheduleLocked(pageNumbers[aheadIdx], force = false, prefetch = true)?.let(jobsToStart::add)
-                }
-            }
-
-            enforceOffscreenBudgetLocked(index)
-            emitSnapshotLocked()
+            visiblePages = visible.toSet()
+            refreshWindowLocked(index, toCancel)
         }
-
-        jobsToCancel.forEach { it.cancel() }
-        jobsToStart.forEach { it.start() }
+        toCancel.forEach { it.cancel() }
+        toStart.forEach { it.start() }
     }
 
-    /**
-     * Retries loading [pageNumber] immediately with `forceReload = true`.
-     */
     fun retry(pageNumber: Int) {
-        val jobToStart: Job?
         val previousJob: Job?
-        synchronized(stateLock) {
+        val jobToStart = synchronized(stateLock) {
             if (disposed || pageNumbers.binarySearch(pageNumber) < 0) return
             previousJob = activeJobs.remove(pageNumber)
             loadedPages.remove(pageNumber)
             pageErrors.remove(pageNumber)
             evictedInCurrentAnchor.remove(pageNumber)
-            jobToStart = scheduleLocked(pageNumber, force = true, prefetch = false)
-            emitSnapshotLocked()
+            scheduleLocked(pageNumber, force = true, prefetch = false).also { emitSnapshotLocked() }
         }
         previousJob?.cancel()
         jobToStart?.start()
     }
 
-    /**
-     * Cancels all pending loads and releases strong references (without calling `Bitmap.recycle()`).
-     */
     fun close() {
-        val toCancel: List<Job>
-        synchronized(stateLock) {
+        val toCancel = synchronized(stateLock) {
             if (disposed) return
             disposed = true
-            toCancel = activeJobs.values.toList()
+            val jobs = activeJobs.values.toList()
             activeJobs.clear()
             loadedPages.clear()
             pageErrors.clear()
             evictedInCurrentAnchor.clear()
             lastOffscreenBytes = 0L
             emitSnapshotLocked()
+            jobs
         }
         toCancel.forEach { it.cancel() }
     }
 
+    private fun refreshWindowLocked(anchorIndex: Int, toCancel: MutableList<Job>): List<Job> {
+        val start = (anchorIndex - PREFETCH_BEHIND).coerceAtLeast(0)
+        val end = minOf(pageNumbers.size, anchorIndex + effectivePrefetchAhead + 1)
+        val window = pageNumbers.subList(start, end)
+        val keep = visiblePages + window
+        activeJobs.entries.removeAll { (page, job) -> (page !in keep).also { if (it) toCancel += job } }
+        loadedPages.keys.retainAll(keep)
+        pageErrors.keys.retainAll(keep)
+
+        val toStart = buildList {
+            scheduleLocked(anchorPage, force = false, prefetch = false)?.let(::add)
+            for (page in visiblePages) scheduleLocked(page, force = false, prefetch = false)?.let(::add)
+            // Wait until the anchor either loads or reports an error before fetching neighbors.
+            if (anchorPage in loadedPages || anchorPage in pageErrors) {
+                for (page in window) scheduleLocked(page, force = false, prefetch = true)?.let(::add)
+            }
+        }
+        lastOffscreenBytes = evictOffscreenPages(
+            loadedPages, pageNumbers, anchorIndex, visiblePages, offscreenBudgetBytes, evictedInCurrentAnchor, byteSizeOf,
+        )
+        emitSnapshotLocked()
+        return toStart
+    }
+
     private fun scheduleLocked(number: Int, force: Boolean, prefetch: Boolean): Job? {
-        if (disposed) return null
-        if (number in activeJobs) return null
+        if (!scope.isActive || number in activeJobs) return null
         if (!force && (number in loadedPages || number in pageErrors || (prefetch && number in evictedInCurrentAnchor))) {
             return null
         }
         pageErrors.remove(number)
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            val load = coroutineContext[Job]
             try {
                 val result = permits.withPermit { loader(number, force) }
                 ensureActive()
                 val ratio = aspectRatioOf(result)?.takeIf { it.isFinite() && it > 0f }
                 synchronized(stateLock) {
-                    if (disposed || activeJobs[number] !== coroutineContext[Job]) return@launch
+                    if (activeJobs[number] !== load || disposed) return@launch
                     if (ratio != null) sharedRatios[number] = ratio
                     loadedPages[number] = result
                     evictedInCurrentAnchor.remove(number)
                     pageErrors.remove(number)
                 }
-            } catch (ce: CancellationException) {
-                throw ce
             } catch (error: Throwable) {
+                if (error is CancellationException || (error !is Exception && error !is OutOfMemoryError)) throw error
                 synchronized(stateLock) {
-                    if (!disposed && activeJobs[number] === coroutineContext[Job]) {
+                    if (activeJobs[number] === load && !disposed) {
                         pageErrors[number] = error.message?.takeIf(String::isNotBlank) ?: "图页加载失败"
                     }
                 }
             } finally {
-                val shouldReevaluate = synchronized(stateLock) {
-                    if (activeJobs[number] === coroutineContext[Job]) {
-                        activeJobs.remove(number)
-                    }
-                    !disposed
-                }
-                if (shouldReevaluate) {
-                    val (currentAnchor, currentVisible) = synchronized(stateLock) { anchorPage to visiblePages }
-                    updateWindow(currentAnchor, currentVisible)
-                }
+                finishLoad(number, load)
             }
         }
         activeJobs[number] = job
         return job
     }
 
-    private fun enforceOffscreenBudgetLocked(anchorIndex: Int) {
-        val guaranteedNextPage = pageNumbers.getOrNull(anchorIndex + 1)
-        val offscreenSortedByDistance = loadedPages.keys
-            .filter { it !in visiblePages && it != anchorPage }
-            .sortedWith(
-                compareBy<Int> { page -> if (page == guaranteedNextPage) 0 else 1 }
-                    .thenBy { page ->
-                        val idx = pageNumbers.binarySearch(page)
-                        if (idx >= 0) abs(idx - anchorIndex) else Int.MAX_VALUE
-                    }
-                    .thenBy { it },
-            )
-
-        var usedBytes = 0L
-        for (page in offscreenSortedByDistance) {
-            val item = loadedPages[page] ?: continue
-            val size = byteSizeOf(item).coerceAtLeast(0L)
-            if (page == guaranteedNextPage) {
-                // Always retain anchor + 1 so high-density single pages are never evicted right after decode.
-                usedBytes += size
-            } else if (usedBytes + size > offscreenBudgetBytes) {
-                // Evict reference ONLY — never call Bitmap.recycle().
-                loadedPages.remove(page)
-                evictedInCurrentAnchor.add(page)
-            } else {
-                usedBytes += size
+    private fun finishLoad(number: Int, load: Job?) {
+        val toCancel = mutableListOf<Job>()
+        val toStart = synchronized(stateLock) {
+            if (activeJobs[number] !== load || disposed) return
+            activeJobs.remove(number)
+            if (number !in loadedPages && number !in pageErrors) {
+                // A cancellation clears loading state without starting the same load again.
+                emitSnapshotLocked()
+                return
             }
+            refreshWindowLocked(pageNumbers.binarySearch(anchorPage), toCancel)
         }
-        lastOffscreenBytes = usedBytes
+        toCancel.forEach { it.cancel() }
+        toStart.forEach { it.start() }
     }
 
     private fun emitSnapshotLocked() {
@@ -272,39 +186,14 @@ class ReaderBuffer<T : Any>(
         const val MAX_PREFETCH_AHEAD: Int = 8
         const val MAX_CONCURRENT_LOADS: Int = 3
 
-        /**
-         * Adaptive offscreen bitmap memory budget aligned with [galleryDecodePixelBudget]:
-         * - Low-RAM devices: 32 MiB
-         * - Phones (`smallestWidthDp < 600`): 48 MiB
-         * - Standard tablets (`smallestWidthDp >= 600, densityDpi < 320`): 64 MiB
-         * - High-density tablets (`smallestWidthDp >= 600, densityDpi >= 320`): 96 MiB
-         */
         fun recommendedOffscreenBudgetBytes(
-            isLowRamDevice: Boolean = false,
-            densityDpi: Int = 0,
-            smallestWidthDp: Int = 0,
-        ): Long = when {
-            isLowRamDevice -> LOW_RAM_OFFSCREEN_BUDGET_BYTES
-            smallestWidthDp >= 600 && densityDpi >= 320 -> HIGH_DENSITY_TABLET_OFFSCREEN_BUDGET_BYTES
-            smallestWidthDp >= 600 -> TABLET_OFFSCREEN_BUDGET_BYTES
-            else -> DEFAULT_OFFSCREEN_BUDGET_BYTES
-        }
+            isLowRamDevice: Boolean = false, densityDpi: Int = 0, smallestWidthDp: Int = 0,
+        ): Long = readerOffscreenBudget(isLowRamDevice, densityDpi, smallestWidthDp)
 
-        fun recommendedOffscreenBudgetBytes(context: Context?): Long {
-            if (context == null) return DEFAULT_OFFSCREEN_BUDGET_BYTES
-            val isLowRam = context.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false
-            val config = context.resources?.configuration
-            return recommendedOffscreenBudgetBytes(
-                isLowRamDevice = isLowRam,
-                densityDpi = config?.densityDpi ?: 0,
-                smallestWidthDp = config?.smallestScreenWidthDp ?: 0,
-            )
-        }
+        fun recommendedOffscreenBudgetBytes(context: Context?): Long = readerOffscreenBudget(context)
 
         fun recommendedOffscreenBudgetMb(
-            isLowRamDevice: Boolean = false,
-            densityDpi: Int = 0,
-            smallestWidthDp: Int = 0,
+            isLowRamDevice: Boolean = false, densityDpi: Int = 0, smallestWidthDp: Int = 0,
         ): Int = (recommendedOffscreenBudgetBytes(isLowRamDevice, densityDpi, smallestWidthDp) / (1024L * 1024L)).toInt()
 
         fun forRenderedPages(
@@ -318,13 +207,10 @@ class ReaderBuffer<T : Any>(
         ): ReaderBuffer<RenderedGalleryPage> = ReaderBuffer(
             pageNumbers = pageNumbers,
             scope = scope,
-            byteSizeOf = { rendered ->
-                val bmp = rendered.bitmap
-                maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
-            },
+            byteSizeOf = { rendered -> maxOf(rendered.bitmap.allocationByteCount, rendered.bitmap.byteCount).toLong() },
             aspectRatioOf = { rendered ->
-                val bmp = rendered.bitmap
-                if (bmp.width > 0 && bmp.height > 0) bmp.width.toFloat() / bmp.height.toFloat() else null
+                val bitmap = rendered.bitmap
+                if (bitmap.width > 0 && bitmap.height > 0) bitmap.width.toFloat() / bitmap.height.toFloat() else null
             },
             offscreenBudgetBytes = offscreenBudgetBytes,
             maxConcurrency = maxConcurrency,

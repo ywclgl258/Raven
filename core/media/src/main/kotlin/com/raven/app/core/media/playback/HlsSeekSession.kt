@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
 import androidx.media3.exoplayer.upstream.ParsingLoadable
+import com.raven.app.core.common.log.RavenLog
 import java.io.Closeable
 import java.util.UUID
 
@@ -137,7 +138,10 @@ class HlsSeekSession(
                         }
                         return chosen.open(effectiveSpec)
                     } catch (failure: Exception) {
-                        runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                        runCatching { close() }.onFailure { cleanup ->
+                            if (cleanup !== failure) failure.addSuppressed(cleanup)
+                            RavenLog.w("PlaybackCache", "Could not close failed HLS seek source", cleanup)
+                        }
                         throw failure
                     }
                 }

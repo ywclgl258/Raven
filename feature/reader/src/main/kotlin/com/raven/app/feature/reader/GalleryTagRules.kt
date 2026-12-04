@@ -2,8 +2,11 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.TagRef
+
+internal fun GalleryDetail.allWorkTags(): List<TagRef> = tags + characters + categories + item.tags
 
 /** Canonical subscription key; some plugins expose only a readable label without a slug. */
 internal fun tagSubscriptionSlug(tag: TagRef): String =

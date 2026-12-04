@@ -147,7 +147,7 @@ flowchart TB
 |---|---|---|---|---|---|---|
 | 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | — | `SiteModels.kt`, `MediaModels.kt`, `FeedModels.kt`, `PersonalModels.kt`, `RavenRoute.kt`, `SiteException.kt` | `.\gradlew.bat :core:model:test --no-daemon` |
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | — | `AppDispatchers.kt`, `TagDictionary.kt`, `NaturalSortComparator.kt`, `UrlSanitizer.kt`, `TimestampParser.kt` | `.\gradlew.bat :core:common:test --no-daemon` |
-| 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`, `SiteCapabilities.kt`, `SiteRegistry.kt`, `SiteHttp.kt`, `SiteSessionStore.kt`, 9 个协议工具 (`Base62Packer`, `RouPngProtocol`, `CossoraAesProtocol`, `JmcomicStripMath` 等) | `.\gradlew.bat :core:site-spi:test --no-daemon` |
+| 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`、`SiteCapabilities.kt`、`SiteRegistry.kt`、`SiteHttp.kt`、`SiteSessionStore.kt`、`MediaTransportHook.kt`、`ImageUnscrambler.kt` 与跨站通用工具 | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
 | 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (27 表 / Schema v13), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (15 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
@@ -249,7 +249,7 @@ adb install -r .\app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n com.raven.app.debug/com.raven.app.MainActivity
 
 # 运行 app Compose 冒烟与 database 迁移测试（注解静态计数见 §2.2）
-.\gradlew.bat :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest --no-daemon
+.\gradlew.bat :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest :core:media:connectedDebugAndroidTest --no-daemon
 
 # 只看 Raven Debug 进程实时日志（最推荐）
 $pidRaven = (adb shell pidof com.raven.app.debug).Trim()
@@ -315,7 +315,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | `static-gates` | 每次 `push` / `pull_request` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
 | `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 19 模块 JVM 单测、`lintDebug`、Debug APK 与 `androidTest` 编译 |
 | `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest、应用测试等路径变更（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 用空签名目录运行 `:app:minifyReleaseWithR8`，再运行启用 `-Praven.r8Smoke=true` 的 Debug 设备测试，覆盖导航、备份与网络图片 |
-| `device-tests` | `changes` 命中 `core/database/**` / `app/src/androidTest/**` / `app/src/main/AndroidManifest.xml` / `release.properties`（同上安全兜底），或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`） | Android 14 模拟器 Compose 冒烟与 Room 迁移测试 |
+| `device-tests` | `changes` 命中数据库、媒体、设计系统、网络、安全、站点 SPI、站点插件、App 或功能模块的相关路径，以及版本或设备 CI 配置（同上兜底）。手动触发由 `run_device_tests` 控制（默认 `true`） | API 34 分别运行导航与 Room、运行时与媒体用例。API 27 和 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
 | `screenshot-verify` | Push 或 PR 命中应用源码、设计系统、功能模块或相关构建配置时运行，无法取得可靠差异时也运行。手动触发由 `run_screenshots` 控制（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
 
 ---
@@ -327,7 +327,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 | # | 红线规则 | 正确做法 / 验证方式 |
 |---|---|---|
 | 1 | **严禁全局可变站点状态（无 `SiteRegistry.current`）** | `SiteRegistry` 严格不可变；所有 Model、Room Entity、DAO、ViewModel、Route 均显式传递 `SiteId`。 |
-| 2 | **严禁 `:sites:*` 之外出现跨模块 `when (siteId)`** | 站点差异全部收敛进 `SiteDescriptor` 与 10 个 SPI 能力接口；站点间禁止互相 import，共用协议工具必须抽入 `:core:site-spi`。 |
+| 2 | **严禁 `:sites:*` 之外出现跨模块 `when (siteId)`** | 站点差异通过 `SiteDescriptor` 与 SPI 能力接口暴露。各站点协议实现放在所属插件模块，跨站通用工具放在 `:core:site-spi`。 |
 | 3 | **严禁 `Thread.sleep` 与每请求重建 `OkHttpClient`** | 限速必须在 `suspend` 层通过 `HostPacer`（`Mutex + delay`）执行；禁止在 OkHttp `Interceptor` 阻塞线程或调用 `OkHttpClient.newBuilder().build()`，统一注入 `:core:network` 的 5 类命名客户端（`page` / `api` / `image` / `media` / `probe`）。 |
 | 4 | **严禁硬编码 `Color(0x...)` 或私造主题分支** | `:feature:*` 与 `:app` 必须消费 `LocalRavenColors.current` / `RavenTheme.colors` / `MaterialTheme.colorScheme`；绝不允许引入旧版 R34V 粉红 `#FF8DB4`（由 `RavenDesignTokensTest` 守护）。 |
 | 5 | **严禁套娃 `AlertDialog` 与 `revision++` 强刷** | 复杂筛选/设置/表单一律使用单屏 `RavenBottomSheet` 或独立子路由 + `RavenGroupedSection`；所有界面通过 Room/DataStore `Flow` -> `StateFlow<UiState>` 响应式驱动。 |
@@ -339,7 +339,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 
 > **血泪教训（Commit `8d4a7b3`）**：桌面 HotSpot JVM 的 `java.util.regex.Pattern` 容忍正则中未转义的字面量右花括号 `}` 和右方括号 `]`，因此 **纯 JVM 单元测试会全部绿灯通过**；但一旦部署到 Android 真机/模拟器，ART 底层调用 **ICU `PatternNative`** 引擎，编译时会立即抛出 `java.util.regex.PatternSyntaxException` 导致页面崩溃！
 
-**真实踩坑对比（摘自 `JsExtractor.kt`、`RouPngProtocol.kt`、`WordPressPhotoEngine.kt`）**：
+下面的例子来自 `:core:site-spi` 的 `JsExtractor.kt`、`:sites:video` 的 `RouPngProtocol.kt` 和 `:sites:gallery` 的 `WordPressPhotoEngine.kt`。
 
 ```kotlin
 // ❌ 错误：JVM 单测能过，Android ART ICU 直接抛 PatternSyntaxException

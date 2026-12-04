@@ -66,7 +66,7 @@ flowchart TD
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
     cd[":core:designsystem<br/>Obsidian HIG Cinema Theme & Components"]
-    cdb[":core:database<br/>Room DB v12 + DataStore"]
+    cdb[":core:database<br/>Room DB v13 + DataStore"]
     cn[":core:network<br/>OkHttp Pool, HostPacer, Cookies, Coil3"]
     csec[":core:security<br/>SessionVault, PrivacyLock, BackupCodec"]
 
@@ -102,14 +102,14 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 
 | # | Module | Type | Package / Namespace | Responsibility | Ownership & Mutation Boundary |
 |---|---|---|---|---|---|
-| 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (31 routes), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
+| 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (34 serializable types), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | `AppDispatchers`, `NaturalSortComparator`, `UrlSanitizer`, `TagDictionary`, `TimestampParser`, `PageSelectionParser` | **LOCKED by Foundation Lead** |
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
 | 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v13), FTS4 library index, 15 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
-| 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `RouPngDataSource`, `GalleryPageRepository` (with in-memory incognito cache), JMComic unscrambler, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
+| 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
 | 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 8 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
@@ -119,14 +119,14 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 15 | `:feature:player` | Android Lib + Compose | `com.raven.app.feature.player` | Video Detail & Media3 Player UI, Audio Work Screen (`AudioWork`), Queue sheet, Tabletop foldable control deck (`PlayerTabletopControlDeck`), Visual Gestures HUD, `LoudnessEnhancer` volume boost, subtitle styling, intro/outro skip rules, PiP Host | Player Feature Builder |
 | 16 | `:feature:reader` | Android Lib + Compose | `com.raven.app.feature.reader` | Gallery Detail (widescreen `>=840dp` dual-pane, embedded videos, shelf picker, recommendations) & 4-mode Reader (`STRIP`/`LTR`/`RTL`/`SPREAD`), Book Posture hinge avoidance, 4 tap-zone presets, strip gap, smart edge background, auto-webtoon detection, wide-page split, CBZ/Image Export | Reader Feature Builder |
 | 17 | `:feature:settings` | Android Lib + Compose | `com.raven.app.feature.settings` | Settings, site accounts, storage migration, encrypted backup and WebDAV, LAN sync v2, privacy lock and updater | Settings Feature Builder |
-| 18 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (31 routes), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
+| 18 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (32 destinations), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
 | 19 | `:tools:site-canary` | Pure JVM CLI | `com.raven.app.tools.sitecanary` | Standalone CLI site availability & protocol health canary (`CanaryRunner`, `CanaryHttpClient`); excluded from release APK | Tooling / Ops |
 | 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
 
 ### 2.3 Hard Architectural Invariants for Parallel Builders
 1. **Zero global mutable site state**: `SiteRegistry` is strictly immutable. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
 2. **Zero cross-site `when (siteId)` branching outside `:sites:*`**: All site-specific logic lives inside the plugin's `SiteDescriptor`, `SitePacingPolicy`, `AuthProvider`, `HostRouter`, `LinkResolver`, `MediaTransportHook`, `GallerySource`, or `ImageUnscrambler`. Static checks in `scripts/check-redlines.ps1` also block hardcoded live `SiteId.*` references and site domain literals inside `:core:network`.
-3. **Zero cross-adapter coupling**: Never import one site plugin from another (e.g., never call `MissavProtocol` from Jable/Pornhub). Use `:core:site-spi` utilities (`HtmlUrlCleaner`, `Base62Packer`, `JsExtractor`, `DualLanguageMerger`, `MirrorLeaseRouter`, `LruCache`, `RouPngProtocol`, `CossoraAesProtocol`, `JmcomicStripMath`).
+3. **Site protocol ownership**. Keep protocol implementations with the owning plugin. `:core:site-spi` supplies `MediaTransportHook`, `ImageUnscrambler`, and shared tools such as `HtmlUrlCleaner`, `Base62Packer`, `JsExtractor`, `DualLanguageMerger`, `MirrorLeaseRouter`, and `LruCache`. Core consumers obtain site capabilities through `SiteRegistry`.
 4. **Zero `Thread.sleep` in OkHttp interceptors**: Rate pacing (`HostPacer`) MUST run in the `suspend` layer via `Mutex + delay` before dispatching OkHttp calls.
 5. **Zero per-request `OkHttpClient.newBuilder().build()`**: Reuse pre-built clients sharing one `ConnectionPool`, `Dispatcher`, `Ipv4FirstDns`, and `SystemProxySelector`.
 6. **Zero `AlertDialog` chaining or `revision++` force-recomposition**: All UI state flows reactively from Room/DataStore through `StateFlow<UiState>` ViewModels (`repeatOnLifecycle(STARTED)` for active pollers/timers); complex forms use single-page `ModalBottomSheet` or dedicated sub-routes.
@@ -258,9 +258,11 @@ Raven eliminates R34V's 4-Activity stacking leaks with a **clean 3-Activity boun
 3. **`SiteAuthActivity`** (`FLAG_SECURE`, isolated WebView):
    - Dedicated secure Activity solely for `AuthMode.WebViewCookie` sites (E-Hentai / ExHentai 7-state official login FSM). Clears all WebView cookies on exit, disables JS bridge / file access / third-party cookies / mixed content, cancels all SSL errors, and enforces `allowedHosts` whitelist.
 
-### 5.2 Type-Safe Navigation Compose Routes (`@Serializable`, 31 Routes)
+### 5.2 Type-Safe Navigation Compose Routes
 
-All 31 routes (plus the nested `ReaderParent` argument type) reside in `:core:model` (`com.raven.app.core.model.RavenRoute`) so `:core:designsystem`, all `:feature:*`, and `:app` share one exact Type-Safe Navigation Compose `2.9.8` contract:
+`RavenRoute.kt` in `:core:model` declares 34 serializable classes and objects. The app registers 32 destinations. `ReaderParent` supplies a route argument and `VideoLookup` carries an internal navigation request. `VideoDetail` is a registered back-stack entry that relaunches `PlayerActivity` when the user returns to the video. [Route declarations](../core/model/src/main/kotlin/com/raven/app/core/model/RavenRoute.kt) · [Video detail return](../app/src/main/kotlin/com/raven/app/MediaDestinations.kt)
+
+Selected route arguments:
 
 ```kotlin
 sealed interface RavenRoute {
@@ -305,7 +307,7 @@ sealed interface RavenRoute {
         val siteId: String,
         val mediaId: String,
         val url: String,
-        val startPage: Int = 1,
+        val startPage: Int = 0,
         val offlineOnly: Boolean = false,
         val queueToken: String? = null,
         val parent: ReaderParent? = null,
@@ -388,7 +390,7 @@ All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 
-The current source declares **57 fixed keys** (of which **38** are in `PORTABLE_BACKUP_KEYS`) plus **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
+The current source declares **59 fixed keys**, including **40** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -504,13 +506,13 @@ Every site builder in `:sites:video`, `:sites:comic`, `:sites:gallery`, and `:si
 3. **Global TLS**: Release disallows cleartext HTTP, embeds `isrg_root_x1.pem`, ignores user CAs.
 4. **Credential Isolation**: Cookies/Bearer tokens NEVER sent to `mediaDomains` or update servers; logout clears only the target `SiteId`.
 5. **Media Redirect Cache**: Network interceptor caches KVS `/get-file` 302 CDN redirects for 30 min and invalidates on `403/404/410`.
-6. **`rou.video`**: `RouPngProtocol.transportHook` recognizes `/api/hls/` as HLS, requests full `position=0` upstream PNGs, unwraps `roUd` (`Inflater(nowrap=false)`), and streams non-PNG responses untouched.
+6. **`rou.video`**. `RouPngProtocol` in `:sites:video` recognizes `/api/hls/` and probes the response for a PNG prefix. `UnwrappingMediaDataSource` in `:core:media` reads wrapped responses from offset zero, delegates `roUd` decoding to the hook, and applies byte ranges to the decoded stream. Unwrapped responses stream through incrementally.
 7. **`iwara`**: Search uses `type=videos`/`type=images` (never singular); `X-Version = SHA-1("${fileId}_${expires}_${salt}")` with dynamic salt hot-extraction; `Origin`/`x-site` headers; dynamic page count recalculation; `authEpoch` cancellation on logout/login.
 8. **`missav` / `jable`**: MissAV uses `Base62Packer` single-pass decoding + `.ws`/`.media` mirror failover; Jable uses `jable.vip` primary (`jable.tv` mirror recognition), `JsExtractor.extractBraceObject(..., "player_aaaa")`, and `《...》` title extraction.
 9. **`pornhub`**: Dual desktop (`li.pcVideoListItem`) + mobile (`li[data-video-vkey]`) DOM parsing and `mediaDefinitions` HLS/MP4 extraction.
 10. **`ehentai` / `exhentai`**: 7-state `SiteAuthActivity` (`FLAG_SECURE`, no JS bridge, host whitelist, temp cookie cleanup), `nw=1` default cookie, `f_cats = 1023 xor catId`, `#unext` cursor paging, `?nl=` reload token on 403/TLS/cross-host redirect, `fullimg.php` original images, hard ExHentai auth gate.
 11. **`nhentai`**: Public `/api/v2/*` endpoints + validated `/api/v2/cdn` servers + `HtmlUrlCleaner.deduplicateImageExtension` + `DualLanguageMerger` for `CHINESE_AND_JAPANESE`.
 12. **`hitomi`**: `.nozomi` HTTP 206 Range paging (`48B = 12 IDs`), SHA-256 464B disk B-Tree search, regex-only `gg.js` routing (zero JS eval), WebP URL bucket math.
-13. **`wnacg` / `jmcomic`**: WNACG forces `DESKTOP_WINDOWS_UA`, unpacks `document.writeln`, strips `shoucang.jpg`; JMComic uses `MirrorLeaseRouter` (10-min route-keyed lease) + `JmcomicStripMath` (MD5 `lastHex.code` mod + bottom-to-top remainder-at-top slice reversal).
-14. **`cosplaytele` & Photo Sites**: Shared `WordPressPhotoEngine` with stateless `#flatIndex-contentPage-offset` addressing (4-page drift tolerance), Cosplaytele `#gallery-1` isolation, and `CossoraAesProtocol` AES-256-CBC embedded HLS decoding.
+13. **`wnacg` / `jmcomic`**. `:sites:comic` keeps WNACG's `DESKTOP_WINDOWS_UA`, `document.writeln` parsing, and `shoucang.jpg` filtering. JMComic uses `MirrorLeaseRouter` and implements `ImageUnscrambler` in `JmcomicStripMath`. The plugin computes the strip order, and `:core:media` renders the supplied plan.
+14. **`cosplaytele` & Photo Sites**. `:sites:gallery` owns `WordPressPhotoEngine`, including its stateless `#flatIndex-contentPage-offset` addressing and 4-page drift tolerance. It also owns Cosplaytele's `#gallery-1` isolation and `CossoraAesProtocol` for embedded HLS decoding.
 15. **`asmr100` & Declarative SPI Capabilities**: `:sites:audio` exposes `MediaKind.AUDIO` works via `AudioWork` route and foreground `AudioPlaybackService` with privacy-redacted notifications. Site-level pacing/cooldowns (`SitePacingPolicy.paceMediaRequests`, `rateLimitCooldownMs`) and tag filtering capabilities (`SiteCapability.LISTING_TAGS`, `SiteCapability.SERVER_EXCLUDE_TAGS`) are declared solely on plugins — never hard-coded inside `:core:network` or `:feature:*`.

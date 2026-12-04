@@ -33,6 +33,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,6 +76,7 @@ class GalleryOfflineStorageTest {
         private val imageUrls: Map<Int, String>,
         private val originalImageUrl: ((Int) -> String?)? = null,
         private val previewPageCount: Int = pageCount,
+        private val beforeLoadPage: suspend (Int) -> Unit = {},
     ) : SitePlugin {
         override val descriptor = SiteDescriptor(
             id = item.siteId,
@@ -90,8 +92,10 @@ class GalleryOfflineStorageTest {
                 pages = (1..previewPageCount).map { page(it) },
             )
 
-            override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
-                page(pageIndex)
+            override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage {
+                beforeLoadPage(pageIndex)
+                return page(pageIndex)
+            }
 
             override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage {
                 val idx = pageUrl.substringAfter("page=").substringBefore('&').toInt()
@@ -546,6 +550,49 @@ class GalleryOfflineStorageTest {
             assertEquals(2, served)
         } finally {
             engineScope.cancel()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `a cancelled page requeues the gallery and a later worker reuses saved pages`() = runBlocking {
+        val server = MockWebServer().apply { serveGalleryImages() }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val item = MediaItem(
+                siteId = SiteId.NHENTAI,
+                id = "cancel-page",
+                url = "https://example.test/gallery/cancel/",
+                kind = MediaKind.COMIC,
+                title = "Interrupted gallery",
+                pageCount = 2,
+            )
+            val imageUrls = (1..2).associateWith { server.url("/gallery/$it.png").toString() }
+            val cancelOnce = AtomicBoolean(true)
+            val source = QueryOnlyPageSource(item, 2, imageUrls, previewPageCount = 1) { page ->
+                if (page == 2 && cancelOnce.compareAndSet(true, false)) throw CancellationException("Page source cancelled")
+            }
+            val env = createEnv(item, 2, imageUrls, "cancel-page", plugin = source)
+            val engine = env.qualityTestEngine(scope, readerPrefersOriginal = false)
+            val selected = engine.enqueue(item)
+            // Run a single claim to observe cancellation before restarting it explicitly.
+            val interrupted = requireNotNull(engine.launchNext(scope))
+            interrupted.join()
+
+            val folder = env.repo.bookFolder(item.siteId, item.id, env.storage.layout())
+            val queued = requireNotNull(engine.getTask(selected.id))
+            assertTrue(interrupted.isCancelled)
+            assertEquals(DownloadStatus.QUEUED, queued.status)
+            assertNull(queued.errorCategory)
+            assertFalse(folder.resolve("complete").exists())
+            assertEquals(1, server.requestCount)
+
+            requireNotNull(engine.launchNext(scope)).join()
+            assertEquals(DownloadStatus.COMPLETED, engine.getTask(selected.id)?.status)
+            assertTrue(folder.resolve("complete").isFile)
+            assertEquals(2, server.requestCount)
+        } finally {
+            scope.cancel()
             server.shutdown()
         }
     }

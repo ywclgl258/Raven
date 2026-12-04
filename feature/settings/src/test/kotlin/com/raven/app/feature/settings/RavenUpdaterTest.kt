@@ -4,7 +4,11 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -171,7 +175,12 @@ class RavenUpdaterTest {
 
         try {
             val updatesDir = tempFolder.newFolder("updates-download")
-            val stateStore = InMemoryUpdateStateStore()
+            val checkedAt = 2_000L
+            val stateFile = File(updatesDir, "updater-state.json").apply {
+                writeText("""{"lastCheckedAtMs":1000,"futureField":true}""")
+            }
+            val stateStore = FileUpdateStateStore(stateFile, mainDispatcherRule.appDispatchers)
+            assertEquals(PersistedUpdateState(lastCheckedAtMs = 1_000L), stateStore.read())
             var verifyCalls = 0
             var freeBytes = fakeApkBytes.size.toLong()
             val client = OkHttpClient()
@@ -189,6 +198,7 @@ class RavenUpdaterTest {
                 stateStore = stateStore,
                 supportedAbisProvider = { listOf("arm64-v8a") },
                 dispatchers = mainDispatcherRule.appDispatchers,
+                clockMs = { checkedAt },
                 releasesApiBaseUrlOverride = server.url("/repos/ywclgl258/raven/releases").toString(),
                 usableSpaceBytes = { freeBytes },
             )
@@ -203,12 +213,20 @@ class RavenUpdaterTest {
             assertEquals("$expectedSha256.apk", verifiedApk.name)
             assertEquals(1, verifyCalls)
             assertEquals(fakeApkBytes.size.toLong(), progressEvents.last().downloadedBytes)
-            assertEquals("v1.3.0", stateStore.state.pendingTag)
-            assertEquals(expectedSha256, stateStore.state.pendingSha256)
+            assertEquals(
+                PersistedUpdateState(
+                    lastCheckedAtMs = checkedAt,
+                    pendingTag = "v1.3.0",
+                    pendingReleaseId = 500L,
+                    pendingAssetId = 901L,
+                    pendingSizeBytes = fakeApkBytes.size.toLong(),
+                    pendingSha256 = expectedSha256,
+                ),
+                FileUpdateStateStore(stateFile, mainDispatcherRule.appDispatchers).read(),
+            )
 
             freeBytes = 0L
-            // The verified cached file satisfies the zero-free-space reuse path: no new request,
-            // no extra signature verification, and no disk-space gate for an already stored APK.
+            // Revalidate the existing file without another network request or disk-space gate.
             val reused = updater.downloadAndVerify(available.release)
             assertEquals(verifiedApk.canonicalPath, reused.canonicalPath)
             assertEquals(2, verifyCalls)
@@ -391,6 +409,68 @@ class RavenUpdaterTest {
             val failure = runCatching { updater.downloadAndVerify(releaseWithSize(5L)) }.exceptionOrNull()
             assertTrue(failure is UpdateVerificationException)
             assertFalse(updatesDir.walkTopDown().any { it.isFile })
+        }
+    }
+
+    @Test
+    fun `cancelled download cleans up and retry keeps checks serialized through state publication`() = runTest {
+        MockWebServer().use { server ->
+            val body = "test APK content"
+            repeat(2) { server.enqueue(MockResponse().setBody(body)) }
+            server.enqueue(MockResponse().setResponseCode(500))
+            server.start()
+
+            val updatesDir = tempFolder.newFolder("updates-cancel")
+            val persisted = InMemoryUpdateStateStore()
+            val publishing = CompletableDeferred<Unit>()
+            val finishPublication = CompletableDeferred<Unit>()
+            val stateStore = object : UpdateStateStore by persisted {
+                override suspend fun write(state: PersistedUpdateState) {
+                    publishing.complete(Unit)
+                    finishPublication.await()
+                    persisted.write(state)
+                }
+            }
+            val client = OkHttpClient()
+            var verifyCalls = 0
+            val updater = RavenUpdater(
+                appInfo = RavenAppInfo("1.0.0", 1L, isDebug = false, packageName = "com.raven.app", mirrorReleasesApiBaseUrl = null),
+                metadataClient = client,
+                downloadClient = client,
+                updatesDir = updatesDir,
+                signatureVerifier = object : ApkSignatureVerifier {
+                    override fun verify(apkFile: File, releaseTag: String) { verifyCalls += 1 }
+                },
+                stateStore = stateStore,
+                dispatchers = mainDispatcherRule.appDispatchers,
+                releasesApiBaseUrlOverride = server.url("/releases").toString(),
+                usableSpaceBytes = { it.usableSpace },
+            )
+            val release = releaseWithSize(body.length.toLong())
+            val cancelled = launch { updater.downloadAndVerify(release) { cancel() } }
+            cancelled.join()
+
+            assertTrue(cancelled.isCancelled)
+            assertEquals(0, verifyCalls)
+            assertEquals(PersistedUpdateState(), stateStore.read())
+            assertFalse(updatesDir.walkTopDown().any(File::isFile))
+
+            val retry = async { updater.downloadAndVerify(release) }
+            publishing.await()
+            try {
+                assertEquals(UpdateCheckOutcome.Error("正在处理更新检查，请稍候"), updater.checkForUpdate(manual = true))
+                val secondDownload = runCatching { updater.downloadAndVerify(release) }.exceptionOrNull()
+                assertTrue(secondDownload is IllegalStateException)
+                assertNull(stateStore.read().pendingTag)
+            } finally {
+                finishPublication.complete(Unit)
+            }
+
+            val apk = retry.await()
+            assertEquals(body, apk.readText())
+            assertEquals(1, verifyCalls)
+            assertEquals(2, server.requestCount)
+            assertEquals(apk.nameWithoutExtension, stateStore.read().pendingSha256)
         }
     }
 

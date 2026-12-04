@@ -8,6 +8,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.extractor.text.CuesWithTiming
+import com.raven.app.core.common.log.RavenLog
 import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
 
@@ -42,7 +43,10 @@ internal fun parseSubtitleDocument(label: String, mime: String, bytes: ByteArray
         }
     } catch (ce: CancellationException) {
         throw ce
-    } catch (_: RuntimeException) {
+    } catch (_: IllegalArgumentException) {
+        throw UnsupportedSubtitleException()
+    } catch (error: RuntimeException) {
+        RavenLog.w("PlayerSubtitle", "Could not parse subtitle cues", error)
         throw UnsupportedSubtitleException()
     }
     if (cueGroups.isEmpty()) throw UnsupportedSubtitleException()

@@ -141,7 +141,7 @@ internal class GallerySimilarController(
                 }
             }
 
-            val sourceTags = (detail.tags + detail.characters + detail.categories + detail.item.tags)
+            val sourceTags = detail.allWorkTags()
                 .distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
             val topTags = LikeRecommendationEngine.selectPrioritizedTags(
                 sourceTags = sourceTags,

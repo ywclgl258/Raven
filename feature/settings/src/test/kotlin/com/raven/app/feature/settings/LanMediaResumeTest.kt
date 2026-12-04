@@ -75,6 +75,20 @@ class LanMediaResumeTest {
         }
     }
 
+    @Test fun wholePackageChecksumFailureDiscardsBothPartialFilesBeforeRetry() = runBlocking {
+        val dir = temporary.newFolder()
+        val bytes = byteArrayOf(1, 2, 3)
+        val header = LanMediaHeader(offer, bytes.size.toLong(), "a".repeat(64))
+        try {
+            receive(dir, "peer", header, frames(0, bytes))
+            fail("The received package must match its advertised SHA-256")
+        } catch (error: LanSyncException) {
+            assertEquals(LanSyncErrorCode.CHECKSUM_MISMATCH, error.errorCode)
+        }
+        assertFalse(dir.listFiles().orEmpty().any())
+        assertEquals(0L, receive(dir, "peer", header, byteArrayOf()))
+    }
+
     @Test fun expiredPrefixIsRemovedWhenAnotherPeerStarts() = runBlocking {
         val dir = temporary.newFolder()
         val header = LanMediaHeader(offer, MEDIA_CHUNK_BYTES + 1L, "a".repeat(64))

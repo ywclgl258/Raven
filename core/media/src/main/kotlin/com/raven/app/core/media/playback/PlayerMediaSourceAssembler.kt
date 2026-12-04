@@ -130,8 +130,12 @@ internal class PlayerMediaSourceAssembler(
     }
 
     fun close() {
-        hlsSeekSession?.let { runCatching { it.close() } }
-        hlsSeekSession = null
+        val session = hlsSeekSession ?: return
+        try {
+            tryMediaOperation("Player", "Could not close HLS seek session", session::close)
+        } finally {
+            hlsSeekSession = null
+        }
     }
 
     private fun mediaItem(

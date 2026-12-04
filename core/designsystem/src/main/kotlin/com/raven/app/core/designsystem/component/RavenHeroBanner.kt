@@ -1,101 +1,37 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
-import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.motion.MorphSpringPreset
-import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
-import com.raven.app.core.designsystem.motion.runSteppedProgress
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenColors
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenFrostedBox
-import com.raven.app.core.designsystem.theme.RavenLayout
-import com.raven.app.core.designsystem.theme.RavenMaterialTier
-import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import com.raven.app.core.designsystem.theme.ambientHeroGlow
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.MediaItem
-import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * Edge-to-edge Netflix-style Hero carousel with bottom obsidian vignette into [RavenColors.Canvas],
  * subtle ambient top glow (`alpha <= 0.18f`), metadata pills, solid white primary **Play** CTA,
  * frosted translucent **+ 稍后看** CTA, animated page dots, and auto-advance pause toggle.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RavenHeroBanner(
     items: List<MediaItem>,
@@ -117,459 +53,78 @@ fun RavenHeroBanner(
 
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    val feedback = LocalRavenFeedback.current
     val fontScale = LocalDensity.current.fontScale
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val isLifecycleResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val screenHeightDp = rememberRavenWindowSize().heightDp
-    val minHeightForFont = (240f + (fontScale - 1f).coerceAtLeast(0f) * 90f).dp
-    val effectiveBannerHeight = if (screenHeightDp in 1..600) {
-        minOf(bannerHeight, (screenHeightDp * 0.65f).dp).coerceAtLeast(minHeightForFont.coerceAtMost(bannerHeight))
-    } else {
-        bannerHeight
-    }
+    val height = heroBannerHeight(bannerHeight, screenHeightDp, fontScale)
+    val hasControls = items.size > 1
     val pagerState = rememberPagerState(pageCount = { items.size })
-    val scope = rememberCoroutineScope()
     var paused by rememberSaveable { mutableStateOf(false) }
-
-    val latestOnCurrentPageChanged by rememberUpdatedState(onCurrentPageChanged)
-    val hasPageChangeListener = onCurrentPageChanged != null
-    LaunchedEffect(hasPageChangeListener, pagerState.currentPage, items.size) {
-        if (hasPageChangeListener && items.isNotEmpty()) {
-            val safePage = pagerState.currentPage.coerceIn(0, items.lastIndex)
-            latestOnCurrentPageChanged?.invoke(safePage)
-        }
-    }
-
-    val canAutoAdvance = items.size > 1 &&
-        !paused &&
-        !motionReduced &&
-        isLifecycleResumed &&
-        autoAdvanceMillis > 0L
-    val autoAdvanceProgress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(canAutoAdvance, pagerState.currentPage, pagerState.isScrollInProgress, items.size) {
-        if (canAutoAdvance && !pagerState.isScrollInProgress) {
-            // Timer-stepped (~16Hz) instead of vsync: the bar moves < 1px per 120Hz frame, and
-            // per-frame redraws would keep LTPO panels pinned at peak refresh on the home page.
-            runSteppedProgress(totalMillis = autoAdvanceMillis) { autoAdvanceProgress.floatValue = it }
-            val nextPage = (pagerState.currentPage + 1) % items.size
-            pagerState.animateScrollToPage(nextPage)
-        } else {
-            autoAdvanceProgress.floatValue = 0f
-        }
-    }
+    HeroPageChangeEffect(pagerState, items.size, onCurrentPageChanged)
+    val progress = rememberHeroAutoAdvanceProgress(pagerState, items.size, paused, motionReduced, autoAdvanceMillis)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(effectiveBannerHeight)
+            .height(height)
             .background(colors.canvas)
             .testTag("raven_hero_banner"),
     ) {
-        HorizontalPager(
-            state = pagerState,
-            // The auto-advance page slide starts without a touch boost; keep it at peak refresh.
-            modifier = Modifier
-                .fillMaxSize()
-                .ravenMotionFrameRate(active = pagerState.isScrollInProgress),
-        ) { pageIndex ->
-            val item = items[pageIndex]
+        HeroPager(pagerState, motionReduced) { page, pageOffset ->
+            val item = items.getOrNull(page) ?: return@HeroPager
             val saved = isInWatchLater(item)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clipToBounds()
-                    .clickable(role = Role.Button) { onItemClick(item) },
+            HeroPage(
+                item = item,
+                height = height,
+                hasControls = hasControls,
+                maxPills = if (fontScale >= 1.5f || screenHeightDp in 1..600) 3 else 5,
+                ambientTint = ambientTint,
+                ambientGlowAlpha = ambientGlowAlpha,
+                pageOffset = pageOffset,
+                onClick = { onItemClick(item) },
             ) {
-                RavenImage(
-                    url = item.coverUrl,
-                    siteId = item.siteId,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            if (!motionReduced && pageIndex < pagerState.pageCount) {
-                                val offset = pagerState.getOffsetDistanceInPages(pageIndex)
-                                val transform = RavenMotion.computeHeroPageTransform(offset)
-                                translationX = transform.parallaxFraction * size.width
-                                scaleX = transform.artworkScale
-                                scaleY = transform.artworkScale
-                            }
-                        },
-                )
-
-                // Top status-bar scrim + capped ambient hero glow (strictly <= 0.18f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(140.dp)
-                        .align(Alignment.TopCenter)
-                        .ambientHeroGlow(
-                            tint = ambientTint,
-                            alpha = RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha),
-                        )
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.canvas.copy(alpha = 0.65f),
-                                    colors.scrimTop,
-                                ),
-                            ),
-                        ),
-                )
-
-                // Deep multi-stop cinema vignette blending seamlessly into OLED Canvas (#09090B)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(effectiveBannerHeight * 0.72f)
-                        .align(Alignment.BottomCenter)
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to colors.scrimTop,
-                                    0.38f to colors.canvas.copy(alpha = 0.48f),
-                                    0.72f to colors.canvas.copy(alpha = 0.88f),
-                                    1.0f to colors.scrimBottom,
-                                ),
-                            ),
-                        ),
-                )
-
-                // Foreground cinema title, metadata pills, and action CTAs
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            if (!motionReduced && pageIndex < pagerState.pageCount) {
-                                val offset = pagerState.getOffsetDistanceInPages(pageIndex)
-                                val transform = RavenMotion.computeHeroPageTransform(offset)
-                                alpha = transform.contentAlpha
-                                translationX = offset.coerceIn(-1f, 1f) * size.width * 0.05f
-                            }
-                        }
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            bottom = if (items.size > 1) 52.dp else 20.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    HeroMetadataRow(
-                        item = item,
-                        maxPills = if (fontScale >= 1.5f || screenHeightDp in 1..600) 3 else 5,
-                    )
-
-                    RavenTextReveal(
-                        text = item.title,
-                        revealKey = item.compositeKey,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = colors.inkPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    HeroActionRow(
-                        item = item,
-                        saved = saved,
-                        primaryActionLabel = primaryActionLabel,
-                        watchLaterLabel = watchLaterLabel,
-                        inWatchLaterLabel = inWatchLaterLabel,
-                        onPlayClick = onPlayClick,
-                        onWatchLaterClick = onWatchLaterClick,
-                    )
-                }
-            }
-        }
-
-        // Bottom Apple TV+ expanding pill indicators + pause/resume carousel toggle
-        if (items.size > 1) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val indicatorScrollState = rememberScrollState()
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp)
-                        .horizontalScroll(indicatorScrollState)
-                        .testTag("hero_page_indicators"),
-                ) {
-                    val dotMinWidth = if (items.size <= 5) 36.dp else 28.dp
-                    repeat(items.size) { index ->
-                        val active = pagerState.currentPage == index
-                        val dotTrackColor = colors.inkPrimary.copy(alpha = 0.28f)
-                        val dotActiveColor = colors.crimson
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = dotMinWidth, minHeight = 48.dp)
-                                .clickable(
-                                    onClick = {
-                                        if (!active) {
-                                            feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
-                                            scope.launch { pagerState.animateScrollToPage(index) }
-                                        }
-                                    },
-                                )
-                                .semantics {
-                                    contentDescription = "第 ${index + 1} 张推荐"
-                                    selected = active
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 26.dp, height = 6.dp)
-                                    .drawBehind {
-                                        val indicatorFraction = if (motionReduced) {
-                                            if (active) 1f else 0f
-                                        } else {
-                                            1f - abs(pagerState.getOffsetDistanceInPages(index)).coerceIn(0f, 1f)
-                                        }
-                                        val trackWidth = size.height + (size.width - size.height) * indicatorFraction
-                                        val origin = Offset((size.width - trackWidth) / 2f, 0f)
-                                        val radius = CornerRadius(size.height / 2f)
-                                        drawRoundRect(
-                                            color = dotTrackColor,
-                                            topLeft = origin,
-                                            size = Size(trackWidth, size.height),
-                                            cornerRadius = radius,
-                                        )
-                                        if (indicatorFraction > 0.02f) {
-                                            val fillFraction = if (canAutoAdvance && active && !pagerState.isScrollInProgress) {
-                                                autoAdvanceProgress.floatValue.coerceIn(0.08f, 1f)
-                                            } else {
-                                                indicatorFraction
-                                            }
-                                            drawRoundRect(
-                                                color = dotActiveColor.copy(alpha = (0.35f + 0.65f * indicatorFraction).coerceIn(0f, 1f)),
-                                                topLeft = origin,
-                                                size = Size(trackWidth * fillFraction, size.height),
-                                                cornerRadius = radius,
-                                            )
-                                        }
-                                    },
-                            )
-                        }
-                    }
-                }
-
-                HeroPauseToggle(
-                    paused = paused,
-                    onTogglePause = { paused = !paused },
+                HeroActionRow(
+                    primaryActionLabel = primaryActionLabel,
+                    watchLaterLabel = if (saved) inWatchLaterLabel else watchLaterLabel,
+                    saved = saved,
+                    onPlayClick = { onPlayClick(item) },
+                    onWatchLaterClick = { onWatchLaterClick(item) },
                 )
             }
         }
-    }
-}
-
-/** Hero foreground CTA row: solid primary **Play** button plus frosted **+ 稍后看** toggle. */
-@Composable
-private fun HeroActionRow(
-    item: MediaItem,
-    saved: Boolean,
-    primaryActionLabel: String,
-    watchLaterLabel: String,
-    inWatchLaterLabel: String,
-    onPlayClick: (MediaItem) -> Unit,
-    onWatchLaterClick: (MediaItem) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val feedback = LocalRavenFeedback.current
-    Row(
-        modifier = Modifier
-            .widthIn(max = RavenLayout.ButtonMaxWidth)
-            .fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val playInteraction = remember { MutableInteractionSource() }
-        Button(
-            onClick = {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                onPlayClick(item)
-            },
-            interactionSource = playInteraction,
-            shape = RavenShapes.PillShape,
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.primaryCtaContainer,
-                contentColor = colors.primaryCtaInk,
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .ravenSpringPress(interactionSource = playInteraction)
-                .testTag("hero_play_cta"),
-        ) {
-            Icon(
-                imageVector = RavenIcons.Filled.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = primaryActionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        val watchLaterInteraction = remember { MutableInteractionSource() }
-        RavenFrostedBox(
-            shape = RavenShapes.PillShape,
-            reduceTransparency = reduceTransparency,
-            borderColor = colors.rimHighlight,
-            borderWidth = 0.75.dp,
-            tier = RavenMaterialTier.REGULAR,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .ravenSpringPress(interactionSource = watchLaterInteraction)
-                .ravenBurstFeedback(trigger = saved, burstColor = colors.crimson)
-                .clickable(
-                    interactionSource = watchLaterInteraction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = {
-                        feedback.perform(
-                            if (saved) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-                        )
-                        onWatchLaterClick(item)
-                    },
-                )
-                .testTag("hero_watch_later_cta"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RavenMorphToggleIcon(
-                    active = saved,
-                    activeGlyph = RavenMorphIcons.Check,
-                    inactiveGlyph = RavenMorphIcons.Plus,
-                    activeTint = colors.crimson,
-                    inactiveTint = colors.secondaryCtaInk,
-                    size = 18.dp,
-                    strokeWidth = 2.dp,
-                    springPreset = MorphSpringPreset.BOUNCY,
-                    scaleKick = true,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                RavenSlidingText(
-                    text = if (saved) inWatchLaterLabel else watchLaterLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.secondaryCtaInk,
-                )
-            }
-        }
-    }
-}
-
-/** Auto-advance pause/resume toggle shown beside the hero page indicators. */
-@Composable
-private fun HeroPauseToggle(
-    paused: Boolean,
-    onTogglePause: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    RavenIconButton(
-        onClick = onTogglePause,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .testTag("hero_pause_toggle"),
-        contentDescription = if (paused) "恢复轮播" else "暂停轮播",
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(colors.badgeBackdrop)
-                .border(0.5.dp, colors.rimHighlight, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            RavenMorphIcon(
-                glyph = if (paused) RavenMorphIcons.Play else RavenMorphIcons.Pause,
-                tint = colors.inkPrimary,
-                size = 16.dp,
-                strokeWidth = 1.8.dp,
-                springPreset = MorphSpringPreset.SNAPPY,
+        if (hasControls) {
+            HeroCarouselControls(
+                pagerState = pagerState,
+                itemCount = items.size,
+                paused = paused,
+                onTogglePause = { paused = !paused },
+                motionReduced = motionReduced,
+                autoAdvanceProgress = progress,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun HeroMetadataRow(
-    item: MediaItem,
-    maxPills: Int = 5,
-) {
-    val colors = LocalRavenColors.current
-    val pills = remember(item, maxPills) {
-        buildList {
-            val duration = RavenFormatters.formatDuration(item.durationSeconds)
-            if (duration.isNotEmpty()) add(duration)
-            val pages = RavenFormatters.formatPageCount(item.pageCount)
-            if (pages.isNotEmpty()) add(pages)
-            val views = RavenFormatters.formatCount(item.views)
-            if (views.isNotEmpty()) add("$views 观看")
-            item.rating?.let { rating ->
-                if (rating > 0f) add(formatOneDecimal(rating) + "★")
-            }
-            item.author?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
-            if (size < 3) {
-                item.tags.take(3 - size).forEach { tag ->
-                    if (tag.label.isNotBlank()) add(tag.label)
-                }
-            }
-        }.take(maxPills.coerceAtLeast(1))
-    }
-    if (pills.isEmpty()) return
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        pills.forEach { text ->
-            Box(
-                modifier = Modifier
-                    .clip(RavenShapes.PillShape)
-                    .background(colors.badgeBackdrop)
-                    .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
-                    .padding(horizontal = 9.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = text,
-                    style = RavenTabularTextStyle,
-                    color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
+private fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int, fontScale: Float): Dp {
+    if (screenHeightDp !in 1..600) return bannerHeight
+    val minHeightForFont = (240f + (fontScale - 1f).coerceAtLeast(0f) * 90f).dp
+    return minOf(bannerHeight, (screenHeightDp * 0.65f).dp)
+        .coerceAtLeast(minHeightForFont.coerceAtMost(bannerHeight))
 }
 
-private fun formatOneDecimal(value: Float): String {
-    val tenths = kotlin.math.floor(value * 10.0 + 0.5).toInt()
-    val whole = tenths / 10
-    val frac = tenths % 10
-    return "$whole.$frac"
+@Composable
+private fun HeroPager(
+    state: PagerState,
+    motionReduced: Boolean,
+    content: @Composable (page: Int, pageOffset: () -> Float?) -> Unit,
+) {
+    HorizontalPager(
+        state = state,
+        // Auto-advance starts without a touch boost, so request the same refresh rate as a swipe.
+        modifier = Modifier.fillMaxSize().ravenMotionFrameRate(active = state.isScrollInProgress),
+    ) { page ->
+        content(page) {
+            if (!motionReduced && page < state.pageCount) state.getOffsetDistanceInPages(page) else null
+        }
+    }
 }

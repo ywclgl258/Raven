@@ -3,21 +3,13 @@ package com.raven.app.feature.settings.lansync
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.security.LanSyncCrypto
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import java.io.File
-import java.io.InputStream
-import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
-import java.security.GeneralSecurityException
 import java.security.MessageDigest
-import java.security.SecureRandom
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.Serializable
 
 @Serializable
 data class LanMediaOffer(
@@ -44,7 +36,8 @@ data class LanMediaOffer(
 
 internal fun mediaOfferId(kind: DownloadKind, siteId: SiteId, mediaId: String, quality: String): String =
     StorageRootManager.sha256Hex("${kind.name}|${siteId.value}|${mediaId.length}|$mediaId|$quality")
-/** One file inside a gallery package; paths are relative to the book folder. */
+
+/** One file inside a gallery package. Paths are relative to the book folder. */
 @Serializable
 internal data class LanMediaFileEntry(val relativePath: String, val sizeBytes: Long)
 
@@ -55,7 +48,6 @@ internal const val MEDIA_TIMEOUT_MS = 300_000
 internal const val MEDIA_CHUNK_BYTES = 1024 * 1024
 internal const val MAX_MEDIA_BYTES = 64L * 1024 * 1024 * 1024
 internal const val MAX_MEDIA_OFFERS = 4096
-private const val MAX_MEDIA_CONTROL = 8 * 1024 * 1024
 private const val CHUNK_OFFSET_BYTES = Long.SIZE_BYTES
 private const val CATALOG: Byte = 8
 private const val SELECTION: Byte = 9
@@ -64,55 +56,7 @@ internal const val RESUME: Byte = 11
 internal const val MEDIA_CHUNK_FRAME: Byte = 12
 private const val COMMITTED: Byte = 13
 
-/** Media frames share the authenticated session and AAD sequence with a binary GCM envelope. */
-internal class LanMediaChannel(
-    private val input: InputStream,
-    private val output: OutputStream,
-    private val key: ByteArray,
-    private val clientId: String,
-    private val serverId: String,
-    private val random: SecureRandom = SecureRandom(),
-) {
-    private var sequence = 0
-
-    fun write(type: Byte, plain: ByteArray) {
-        val iv = LanSyncCrypto.randomBytes(LanSyncCrypto.IV_BYTES, random)
-        val encrypted = LanSyncCrypto.encryptFrame(key, iv, aad(type), plain)
-        LanSyncFrameCodec.writeFrame(output, type, iv + encrypted)
-    }
-
-    fun read(type: Byte, maxPlainBytes: Int): ByteArray {
-        val overhead = LanSyncCrypto.IV_BYTES + LanSyncCrypto.GCM_TAG_BYTES
-        val frame = LanSyncFrameCodec.readFrame(input, maxPlainBytes + overhead)
-        if (frame.type == LanSyncFrameCodec.FRAME_ERROR) {
-            throw LanSyncException(LanSyncErrorCode.INTERNAL_ERROR, "对端中断了离线媒体传输")
-        }
-        requireMedia(frame.type == type && frame.payload.size >= overhead, "媒体帧类型或长度无效")
-        val iv = frame.payload.copyOfRange(0, LanSyncCrypto.IV_BYTES)
-        val encrypted = frame.payload.copyOfRange(iv.size, frame.payload.size)
-        return try {
-            LanSyncCrypto.decryptFrame(key, iv, aad(type), encrypted)
-        } catch (e: GeneralSecurityException) {
-            throw LanSyncException(LanSyncErrorCode.AUTH_FAILED, "媒体帧认证失败", e)
-        }
-    }
-
-    private fun aad(type: Byte): ByteArray = LanSyncEnvelopeCipher.buildAad(type, ++sequence, clientId, serverId)
-
-    inline fun <reified T> send(type: Byte, value: T) {
-        val bytes = LanSyncJson.codec.encodeToString(value).toByteArray(Charsets.UTF_8)
-        requireMedia(bytes.size <= MAX_MEDIA_CONTROL, "媒体控制帧超限")
-        write(type, bytes)
-    }
-
-    inline fun <reified T> receive(type: Byte): T = try {
-        LanSyncJson.codec.decodeFromString(read(type, MAX_MEDIA_CONTROL).toString(Charsets.UTF_8))
-    } catch (e: SerializationException) {
-        throw LanSyncException(LanSyncErrorCode.INVALID_PROTOCOL, "媒体控制帧格式无效", e)
-    }
-}
-
-/** An exported package and its wire identity. Closing the package removes the temporary export. */
+/** Closing the package removes the temporary export. */
 class LanMediaExport(val file: File) : AutoCloseable {
     override fun close() { file.delete() }
 }
@@ -129,19 +73,14 @@ interface LanMediaDestination {
 
 internal suspend fun sendMedia(channel: LanMediaChannel, source: LanMediaSource): Int {
     val offers = source.offers()
-    requireMedia(offers.size <= MAX_MEDIA_OFFERS, "离线媒体清单超限")
-    offers.forEach(LanMediaOffer::validate)
-    val byId = offers.associateBy { it.offerId }
-    requireMedia(byId.size == offers.size, "媒体清单包含重复条目")
+    val byId = indexValidatedOffers(offers)
     channel.send(CATALOG, offers)
     val selection = channel.receive<List<String>>(SELECTION)
     requireMedia(selection.size <= offers.size && selection.toSet().size == selection.size, "媒体选择无效")
     for (id in selection) {
         currentCoroutineContext().ensureActive()
         val offer = byId[id] ?: throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
-        source.export(offer).use { export ->
-            sendMediaPayload(channel, offer, export.file)
-        }
+        source.export(offer).use { export -> sendMediaPayload(channel, offer, export.file) }
     }
     return selection.size
 }
@@ -177,10 +116,7 @@ internal suspend fun receiveSelectedMedia(
     choose: suspend (List<LanMediaOffer>) -> Set<String>,
 ): Int {
     val offers = channel.receive<List<LanMediaOffer>>(CATALOG)
-    requireMedia(offers.size <= MAX_MEDIA_OFFERS, "离线媒体清单超限")
-    offers.forEach(LanMediaOffer::validate)
-    val byId = offers.associateBy { it.offerId }
-    requireMedia(byId.size == offers.size, "媒体清单包含重复条目")
+    val byId = indexValidatedOffers(offers)
     val selection = choose(offers).toList()
     requireMedia(selection.all(byId::containsKey), "媒体选择无效")
     channel.send(SELECTION, selection)
@@ -196,6 +132,14 @@ internal suspend fun receiveSelectedMedia(
         channel.send(COMMITTED, id)
     }
     return selection.size
+}
+
+private fun indexValidatedOffers(offers: List<LanMediaOffer>): Map<String, LanMediaOffer> {
+    requireMedia(offers.size <= MAX_MEDIA_OFFERS, "离线媒体清单超限")
+    offers.forEach(LanMediaOffer::validate)
+    val byId = offers.associateBy { it.offerId }
+    requireMedia(byId.size == offers.size, "媒体清单包含重复条目")
+    return byId
 }
 
 /** A partial last write is truncated to the preceding full chunk on restart. */

@@ -1,5 +1,7 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -32,21 +34,22 @@ object OrphanedImportStaging {
         nowMs: Long = System.currentTimeMillis(),
         minAgeMs: Long = MIN_ORPHAN_AGE_MS,
     ): ReclaimResult {
-        val rootCanonical = runCatching { libraryRoot.canonicalPath }.getOrNull() ?: return ReclaimResult(0, 0L)
         var removed = 0
         var reclaimed = 0L
-        for (child in libraryRoot.listFiles().orEmpty()) {
-            if (!child.isDirectory || !isStagingName(child.name)) continue
-            val canonical = runCatching { child.canonicalFile }.getOrNull() ?: continue
-            // Only direct children of the library root are import staging.
-            if (canonical.parentFile?.path != rootCanonical) continue
+        val children = libraryRoot.listFiles()
+        if (children == null && libraryRoot.isDirectory) RavenLog.w("OrphanedImportStaging", "Unable to list import staging")
+        for (child in children.orEmpty()) {
+            if (!child.isDirectory || !isStagingName(child.name) || !StorageRootManager.directChild(libraryRoot, child)) continue
             val ageMs = nowMs - child.lastModified()
             if (ageMs < minAgeMs) continue
-            val size = runCatching {
-                child.walkTopDown().filter { it.isFile }.sumOf(File::length)
-            }.getOrDefault(0L)
-            val deleted = runCatching { child.deleteRecursively() }.getOrDefault(false)
-            if (deleted) {
+            val size = suspendRunCatching {
+                child.walkTopDown().onFail { _, error -> throw error }.filter { it.isFile }.sumOf(File::length)
+            }.onFailure { RavenLog.w("OrphanedImportStaging", "Unable to measure abandoned staging", it) }.getOrDefault(0L)
+            val deleted = suspendRunCatching { child.deleteRecursively() }
+                .onFailure { RavenLog.w("OrphanedImportStaging", "Unable to remove abandoned staging", it) }
+                .getOrNull()
+            if (deleted == false) RavenLog.w("OrphanedImportStaging", "Unable to remove abandoned staging directory")
+            if (deleted == true) {
                 removed += 1
                 reclaimed += size
             }

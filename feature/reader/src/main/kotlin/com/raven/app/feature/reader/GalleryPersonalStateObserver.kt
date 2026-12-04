@@ -1,0 +1,241 @@
+package com.raven.app.feature.reader
+
+import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.repository.BookmarkRepository
+import com.raven.app.core.database.repository.FavoriteRepository
+import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.LikeRepository
+import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.FavoriteItem
+import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.PageBookmark
+import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.TagRef
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Keeps gallery and chapter personal state in sync with the repositories for this destination. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class GalleryPersonalStateObserver(
+    private val scope: CoroutineScope,
+    private val dispatchers: AppDispatchers,
+    private val state: MutableStateFlow<GalleryDetailUiState>,
+    private val history: HistoryRepository,
+    private val bookmarks: BookmarkRepository,
+    private val shelves: ShelfRepository,
+    private val downloads: GalleryDownloadGateway,
+    private val preferences: PreferencesRepository,
+    private val likes: LikeRepository?,
+    private val subscriptions: SubscriptionRepository,
+    private val favorites: FavoriteRepository,
+    private val mediaTags: MediaTagCacheRepository?,
+    private val translations: TagDictionaryRepository?,
+    private val tagDictionary: TagDictionary,
+    private val similar: GallerySimilarController,
+) {
+    private val siteId = state.value.siteId
+    private val routeMediaId = state.value.mediaId
+    private val activeMediaId = MutableStateFlow(routeMediaId)
+
+    fun start(seriesFollowSupported: Boolean) {
+        observeSiteHistory()
+        observeActiveWork()
+        observeTutorial()
+        likes?.let(::observeLikes)
+        observeShelves()
+        state.update { it.copy(seriesFollowSupported = seriesFollowSupported) }
+        observeSeriesFollows()
+        observeTagsAndFavorites()
+    }
+
+    fun setActiveMediaId(mediaId: String) {
+        activeMediaId.value = mediaId
+    }
+
+    fun cacheDetailTags(detail: GalleryDetail) {
+        val repository = mediaTags ?: return
+        val targetMediaId = detail.item.id.ifBlank { routeMediaId }
+        if (siteId.isLocal || targetMediaId.isBlank()) return
+        val allTags = detail.allWorkTags()
+        if (allTags.isEmpty()) return
+        scope.launch(dispatchers.io) {
+            val incognito = readerResult { preferences.currentSettings().isIncognitoForSite(siteId) }
+                .getOrDefault(true) || preferences.isIncognitoForSite(siteId)
+            if (incognito) return@launch
+            readerResult { repository.upsertTags(siteId, targetMediaId, allTags) }
+        }
+    }
+
+    // Site-wide history powers the chapter picker without running a query for every chapter.
+    private fun observeSiteHistory() {
+        scope.launch(dispatchers.main) {
+            history.observeReadingProgressBySite(siteId).collectLatest { readings ->
+                val byMediaId = readings.associateBy { it.mediaId }
+                state.update { current ->
+                    if (current.readingProgressByMediaId == byMediaId) current
+                    else current.copy(readingProgressByMediaId = byMediaId)
+                }
+            }
+        }
+    }
+
+    private fun observeActiveWork() {
+        scope.launch(dispatchers.main) {
+            activeMediaId.flatMapLatest { observeWorkSnapshot(it) }.collectLatest { applyWorkSnapshot(it) }
+        }
+    }
+
+    private fun observeWorkSnapshot(mediaId: String) = combine(
+        history.observeReadingProgress(siteId, mediaId),
+        bookmarks.observePageBookmarks(siteId, mediaId),
+        shelves.observeContainingShelfIds(siteId, mediaId),
+        downloads.observeByMedia(siteId, mediaId),
+        preferences.settings,
+    ) { progress, bookmarks, shelfIds, downloads, settings ->
+        PersonalWorkSnapshot(
+            progress = progress,
+            bookmarks = bookmarks,
+            containingShelfIds = shelfIds.toSet(),
+            activeDownload = downloads.maxByOrNull { it.updatedAt },
+            translateTags = settings.translateTags,
+        )
+    }
+
+    private fun applyWorkSnapshot(snapshot: PersonalWorkSnapshot) {
+        state.update {
+            it.copy(
+                readingProgress = snapshot.progress,
+                pageBookmarks = snapshot.bookmarks,
+                containingShelfIds = snapshot.containingShelfIds,
+                isInWatchLater = Shelf.WATCH_LATER_ID in snapshot.containingShelfIds,
+                activeDownload = snapshot.activeDownload,
+                translateTags = snapshot.translateTags,
+            )
+        }
+    }
+
+    private fun observeTutorial() {
+        scope.launch(dispatchers.main) {
+            preferences.settings.collectLatest { settings ->
+                state.update { it.copy(showDetailTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.DETAIL_ACTIONS)) }
+            }
+        }
+    }
+
+    private fun observeLikes(repository: LikeRepository) {
+        scope.launch(dispatchers.main) {
+            activeMediaId.flatMapLatest { repository.observeIsLiked(siteId, it) }
+                .collectLatest { liked -> state.update { it.copy(isLiked = liked) } }
+        }
+        scope.launch(dispatchers.main) {
+            repository.observeTagWeights().collectLatest { weights ->
+                similar.updateLikedTagWeights(weights)
+                val detail = state.value.detail ?: return@collectLatest
+                val candidates = similar.candidates(detail)
+                if (candidates.isNotEmpty()) {
+                    state.update { it.copy(relatedItems = similar.rank(detail, candidates)) }
+                }
+            }
+        }
+    }
+
+    private fun observeShelves() {
+        scope.launch(dispatchers.main) {
+            shelves.observeShelvesWithSummary().collectLatest { shelves ->
+                state.update { it.copy(shelves = shelves) }
+            }
+        }
+    }
+
+    private fun observeSeriesFollows() {
+        scope.launch(dispatchers.main) {
+            combine(subscriptions.observeSeriesFollows(), state.map { it.detail }) { follows, detail -> follows to detail }
+                .collectLatest { (follows, detail) ->
+                    val seriesId = detail?.item?.extra?.get("comicId")?.takeIf(String::isNotBlank)
+                        ?: detail?.item?.id?.substringBefore(':')?.takeIf(String::isNotBlank)
+                        ?: return@collectLatest
+                    val isFollowed = follows.any { it.siteId == siteId && it.seriesId == seriesId }
+                    state.update { it.copy(isSeriesFollowed = isFollowed) }
+                }
+        }
+    }
+
+    private fun observeTagsAndFavorites() {
+        val cachedTags = mediaTags?.observeTagsBySite(siteId) ?: flowOf(emptyMap())
+        val dictionaryRevision = translations?.observeRevision() ?: flowOf(0L)
+        val sitePersonal = combine(
+            favorites.observeBySite(siteId), subscriptions.observeSubscriptions(siteId), cachedTags, dictionaryRevision,
+        ) { favorites, subscriptions, tags, revision ->
+            SitePersonalSnapshot(favorites, subscriptions.mapTo(linkedSetOf()) { it.slug.lowercase() }, tags, revision)
+        }
+        scope.launch(dispatchers.main) {
+            combine(sitePersonal, activeMediaId) { snapshot, mediaId -> snapshot to mediaId }
+                .collectLatest { (snapshot, mediaId) -> applySitePersonalSnapshot(snapshot, mediaId) }
+        }
+    }
+
+    private fun applySitePersonalSnapshot(snapshot: SitePersonalSnapshot, mediaId: String) {
+        similar.updateCachedTags(snapshot.cachedTagsByKey)
+        val favoritedTags = snapshot.favorites.filter { it.kind == FavoriteKind.TAG }
+            .mapTo(linkedSetOf()) { it.targetId.lowercase() }
+        state.update { current ->
+            val kind = current.detail?.item?.kind
+            val isFavorite = snapshot.favorites.any { favorite ->
+                favorite.targetId == mediaId && when (kind) {
+                    MediaKind.PHOTO -> favorite.kind == FavoriteKind.PHOTO
+                    null -> favorite.kind == FavoriteKind.COMIC || favorite.kind == FavoriteKind.PHOTO
+                    else -> favorite.kind == FavoriteKind.COMIC
+                }
+            }
+            val tagAction = current.tagAction?.let { action ->
+                val slug = tagSubscriptionSlug(action.tag).lowercase()
+                action.copy(
+                    translatedLabel = tagDisplayLabel(action.tag, current.translateTags, tagDictionary),
+                    isFavorited = slug in favoritedTags,
+                    isSubscribed = slug in snapshot.subscribedSlugs,
+                )
+            }
+            current.copy(
+                isFavorite = isFavorite,
+                favoritedTagSlugs = favoritedTags,
+                subscribedTagSlugs = snapshot.subscribedSlugs,
+                tagDictionaryRevision = snapshot.dictionaryRevision,
+                relatedItems = current.detail?.let { similar.rank(it, similar.candidates(it)) }.orEmpty(),
+                tagAction = tagAction,
+            )
+        }
+    }
+
+    private data class PersonalWorkSnapshot(
+        val progress: ReadingProgress?,
+        val bookmarks: List<PageBookmark>,
+        val containingShelfIds: Set<String>,
+        val activeDownload: DownloadItem?,
+        val translateTags: Boolean,
+    )
+
+    private data class SitePersonalSnapshot(
+        val favorites: List<FavoriteItem>,
+        val subscribedSlugs: Set<String>,
+        val cachedTagsByKey: Map<String, List<TagRef>>,
+        val dictionaryRevision: Long,
+    )
+}

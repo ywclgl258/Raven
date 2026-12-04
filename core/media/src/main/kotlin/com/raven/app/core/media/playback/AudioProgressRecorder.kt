@@ -30,8 +30,8 @@ internal class AudioProgressRecorder(
                         save(progress)
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        RavenLog.w("AudioProgressRecorder", "Unable to save listening progress")
+                    } catch (error: Exception) {
+                        RavenLog.w("AudioProgressRecorder", "Unable to save listening progress", error)
                     }
                 }
             }

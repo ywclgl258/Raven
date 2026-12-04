@@ -10,6 +10,7 @@ import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.security.GeneralSecurityException
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -212,12 +213,10 @@ object DownloadErrorClassifier {
             return seconds.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
         }
         for (pattern in HTTP_DATE_PATTERNS) {
-            val parsed = runCatching {
-                SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("GMT")
-                    isLenient = false
-                }.parse(value)
-            }.getOrNull() ?: continue
+            val parsed = SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("GMT")
+                isLenient = false
+            }.parse(value, ParsePosition(0)) ?: continue
             return (parsed.time - nowMs).coerceIn(0L, MAX_RETRY_AFTER_MS)
         }
         return null

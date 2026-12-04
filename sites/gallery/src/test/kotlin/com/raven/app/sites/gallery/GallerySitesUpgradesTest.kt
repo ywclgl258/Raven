@@ -4,7 +4,6 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.CossoraAesProtocol
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

@@ -5,7 +5,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import com.raven.app.core.common.log.RavenLog
 
 /**
  * Pure playback control helpers shared by [AudioPlaybackController] and [PlayerSessionController]
@@ -60,7 +59,7 @@ internal interface VolumeBoostEffect {
  * - `percent` is clamped to `100..200`.
  * - At `100`, any active enhancer is disabled and released immediately.
  * - Rebinds safely whenever `Player.Listener.onAudioSessionIdChanged` reports a new session ID.
- * - Strictly releases via `runCatching { effect.release() }` to prevent audio session leaks.
+ * - Disables and releases the effect, even when the platform rejects the disable call.
  */
 @OptIn(UnstableApi::class)
 internal class PlayerVolumeBoost(
@@ -104,28 +103,27 @@ internal class PlayerVolumeBoost(
         val gainMb = gainMillibelsFor(boostPercent)
         val existing = effect
         if (existing != null && boundSessionId == audioSessionId) {
-            val updated = runCatching {
+            val updated = tryMediaOperation("Player", "Could not update volume boost") {
                 existing.setTargetGain(gainMb)
                 existing.setEnabled(true)
             }
-            if (updated.isSuccess) return
-            RavenLog.w("Player", "LoudnessEnhancer update failed; recreating", updated.exceptionOrNull())
-            releaseEffect()
-        } else if (existing != null) {
-            releaseEffect()
+            if (updated != null) return
         }
+        releaseEffect()
 
-        val created = runCatching { effectFactory(audioSessionId) }.getOrNull() ?: return
-        val applied = runCatching {
-            created.setTargetGain(gainMb)
-            created.setEnabled(true)
-        }
-        if (applied.isSuccess) {
-            effect = created
-            boundSessionId = audioSessionId
-        } else {
-            RavenLog.w("Player", "LoudnessEnhancer apply failed on session=$audioSessionId", applied.exceptionOrNull())
-            runCatching { created.release() }
+        val created = tryMediaOperation("Player", "Could not create volume boost") { effectFactory(audioSessionId) }
+            ?: return
+        try {
+            val applied = tryMediaOperation("Player", "Could not apply volume boost") {
+                created.setTargetGain(gainMb)
+                created.setEnabled(true)
+            }
+            if (applied != null) {
+                effect = created
+                boundSessionId = audioSessionId
+            }
+        } finally {
+            if (effect !== created) tryMediaOperation("Player", "Could not release unused volume boost", created::release)
         }
     }
 
@@ -133,9 +131,11 @@ internal class PlayerVolumeBoost(
         val current = effect
         effect = null
         boundSessionId = C.AUDIO_SESSION_ID_UNSET
-        if (current != null) {
-            runCatching { current.setEnabled(false) }
-            runCatching { current.release() }
+        if (current == null) return
+        try {
+            tryMediaOperation("Player", "Could not disable volume boost") { current.setEnabled(false) }
+        } finally {
+            tryMediaOperation("Player", "Could not release volume boost", current::release)
         }
     }
 
@@ -150,24 +150,21 @@ internal class PlayerVolumeBoost(
             return ((clamped - MIN_PERCENT) * MAX_GAIN_MILLIBELS) / (MAX_PERCENT - MIN_PERCENT)
         }
 
-        private fun createPlatformEnhancer(audioSessionId: Int): VolumeBoostEffect? =
-            runCatching {
-                val native = LoudnessEnhancer(audioSessionId)
-                object : VolumeBoostEffect {
-                    override fun setTargetGain(gainMillibels: Int) {
-                        native.setTargetGain(gainMillibels)
-                    }
-
-                    override fun setEnabled(enabled: Boolean) {
-                        native.enabled = enabled
-                    }
-
-                    override fun release() {
-                        native.release()
-                    }
+        private fun createPlatformEnhancer(audioSessionId: Int): VolumeBoostEffect {
+            val native = LoudnessEnhancer(audioSessionId)
+            return object : VolumeBoostEffect {
+                override fun setTargetGain(gainMillibels: Int) {
+                    native.setTargetGain(gainMillibels)
                 }
-            }.onFailure { error ->
-                RavenLog.w("Player", "LoudnessEnhancer unavailable for session=$audioSessionId", error)
-            }.getOrNull()
+
+                override fun setEnabled(enabled: Boolean) {
+                    native.enabled = enabled
+                }
+
+                override fun release() {
+                    native.release()
+                }
+            }
+        }
     }
 }

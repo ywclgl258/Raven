@@ -10,11 +10,12 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.playback.HlsDownloadSupport
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
+import com.raven.app.core.media.playback.readOnlyCacheDataSource
+import com.raven.app.core.media.playback.tryMediaOperation
 import java.io.File
 import java.io.IOException
 import okhttp3.Call
@@ -77,7 +78,7 @@ internal class LanCastMediaOpener private constructor(
                 override fun close() = closeSource()
             }
         } catch (error: Throwable) {
-            runCatching { closeSource() }
+            tryMediaOperation("LanCast", "Could not close relay data source after open failure", ::closeSource)
             if (error is HttpDataSource.InvalidResponseCodeException && error.responseCode == 416) {
                 throw LanCastRangeException(rangeTotal(header(error.headerFields, "Content-Range")) ?: UNKNOWN)
             }
@@ -130,8 +131,7 @@ internal class LanCastMediaOpener private constructor(
                     ?: throw IOException("离线缓存不完整，无法投屏")
                 val manifest = HlsDownloadSupport.hlsUri(cache, source.cacheKey)
                 val hls = manifest != null
-                val factory = CacheDataSource.Factory().setCache(cache)
-                    .setUpstreamDataSourceFactory(null).setCacheWriteDataSinkFactory(null)
+                val factory = readOnlyCacheDataSource(cache)
                 val prefix = HlsDownloadSupport.cachePrefix(source.cacheKey)
                 if (hls) factory.setCacheKeyFactory(HlsDownloadSupport.cacheKeyFactory(source.cacheKey))
                 LanCastMediaOpener(

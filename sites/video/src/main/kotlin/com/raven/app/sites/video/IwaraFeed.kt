@@ -5,16 +5,85 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.sites.video.IwaraPayloadParser.num
+import com.raven.app.sites.video.IwaraSitePlugin.Companion.API_BASE
+import com.raven.app.sites.video.IwaraSitePlugin.Companion.DESCRIPTOR
 import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 internal object IwaraFeed {
-    const val PAGE_LIMIT: Int = 20
+    private const val PAGE_LIMIT = 20
+    private val subscriptionEndpoints = mapOf("subscriptions" to "videos", "subscriptions-images" to "images")
+    private val gallerySections = setOf("images", "image-likes", "subscriptions-images")
+    private val sectionSorts = mapOf(
+        "trending" to FeedSort.TRENDING,
+        "popular" to FeedSort.POPULAR,
+        "views" to FeedSort.VIEWS,
+        "liked" to FeedSort.LIKES,
+        "image-likes" to FeedSort.LIKES,
+    )
+    private val apiSorts = mapOf(
+        FeedSort.TRENDING to "trending",
+        FeedSort.POPULAR to "popularity",
+        FeedSort.VIEWS to "views",
+        FeedSort.LIKES to "likes",
+        FeedSort.NEWEST to "date",
+    )
+    private val feedSortsByApi = apiSorts.entries.associate { (sort, value) -> value to sort }
+
+    fun isGalleryRequest(request: FeedRequest): Boolean =
+        request.mediaKind?.isGallery == true || request.section in gallerySections
+
+    fun isSubscription(request: FeedRequest): Boolean = request.section in subscriptionEndpoints
+
+    fun supportedSorts(request: FeedRequest): List<FeedSort> {
+        sectionSorts[request.section]?.let { return listOf(it) }
+        if (isSubscription(request)) return listOf(FeedSort.NEWEST)
+        val isSearch = request.scope == SearchScope.ALL && !request.query.isNullOrBlank()
+        return DESCRIPTOR.feedSorts.filter { isSearch || it != FeedSort.RELEVANCE }
+    }
+
+    fun resolveFeedUrl(request: FeedRequest, apiBase: String = API_BASE): String {
+        require(request.page > 0) { "页码必须大于零" }
+        val page = request.page - 1
+        val base = apiBase.trimEnd('/')
+        subscriptionEndpoints[request.section]?.let {
+            return "$base/subscriptions/$it?page=$page&limit=$PAGE_LIMIT"
+        }
+        val query = request.query?.trim().orEmpty()
+        val isSearch = request.scope == SearchScope.ALL && query.isNotEmpty()
+        val mediaType = if (isGalleryRequest(request)) "images" else "videos"
+        val endpoint = if (isSearch) "search" else mediaType
+        val tags = buildList {
+            if ((request.scope == SearchScope.TAG || request.scope == SearchScope.CHARACTER) && query.isNotEmpty()) {
+                add(query)
+            }
+            request.advancedFilters.includeTags.map { it.trim() }.filter { it.isNotEmpty() }.forEach(::add)
+        }.distinct()
+        val params = buildList {
+            add("page" to page.toString())
+            add("limit" to PAGE_LIMIT.toString())
+            if (isSearch) {
+                add("type" to mediaType)
+                add("query" to query)
+            }
+            if (tags.isNotEmpty()) add("tags" to tags.joinToString(","))
+            if (request.scope == SearchScope.AUTHOR && query.isNotEmpty()) add("user" to query)
+            resolveDateParam(request.advancedFilters)?.let { add("date" to it) }
+            resolveSort(request, isSearch)?.let { add("sort" to it) }
+        }
+        val queryString = params.joinToString("&") { (key, value) ->
+            "${HtmlUrlCleaner.encodeQueryParam(key)}=${HtmlUrlCleaner.encodeQueryParam(value)}"
+        }
+        return "$base/$endpoint?$queryString"
+    }
 
     fun parseVideoFeed(data: JsonElement, request: FeedRequest, fromCache: Boolean): FeedPage =
         parseFeed(data, request, fromCache, "Iwara 列表响应格式已变化", IwaraPayloadParser::parseVideoItem)
@@ -31,41 +100,31 @@ internal object IwaraFeed {
     ): FeedPage {
         val root = data as? JsonObject ?: throw SiteException.ParseError(invalidResponse, siteId = SiteId.IWARA)
         val results = root["results"] as? JsonArray ?: throw SiteException.ParseError(invalidResponse, siteId = SiteId.IWARA)
-        val current = (root.num("page", (request.page - 1).toLong()).toInt() + 1).coerceAtLeast(1)
+        val current = root.num("page", (request.page - 1).toLong()).toInt() + 1
         val limit = root.num("limit", PAGE_LIMIT.toLong()).coerceAtLeast(1L)
         val count = root.num("count", 0L).coerceAtLeast(0L)
-        val totalPages = ((count + limit - 1L) / limit).coerceAtMost(Int.MAX_VALUE.toLong()).toInt().coerceAtLeast(current)
+        val totalPages = ((count + limit - 1L) / limit).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val items = results.mapNotNull { (it as? JsonObject)?.let(parseItem) }.distinctBy { it.id }
-        val hasMore = current < totalPages
-        return FeedPage(
+        return numberedFeedPage(
             items = items,
-            nextPage = if (hasMore) current + 1 else null,
-            hasMore = hasMore,
-            totalCount = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-            totalPages = totalPages,
+            page = current,
+            lastPage = totalPages,
             title = request.query?.takeIf { it.isNotBlank() },
             fromCache = fromCache,
-        )
+        ).copy(totalCount = count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
     }
 
-    fun resolveDateParam(filters: AdvancedSearchFilters): String? {
+    fun parseApiSort(raw: String?): FeedSort = feedSortsByApi[raw?.lowercase()] ?: FeedSort.DEFAULT
+
+    private fun resolveDateParam(filters: AdvancedSearchFilters): String? {
         val year = filters.year?.takeIf { it in 1900..2200 } ?: return null
         val month = filters.month?.takeIf { it in 1..12 }
         return if (month != null) "%04d-%02d".format(Locale.ROOT, year, month) else year.toString()
     }
 
-    fun resolveSort(request: FeedRequest, isSearch: Boolean): String? = when {
-        request.section == "popular" -> "popularity"
-        request.section == "liked" || request.section == "image-likes" -> "likes"
-        request.section == "trending" -> "trending"
-        request.section == "views" -> "views"
-        isSearch && (request.sort == FeedSort.RELEVANCE || request.sort == FeedSort.DEFAULT) -> null
-        else -> when (request.sort) {
-            FeedSort.TRENDING -> "trending"
-            FeedSort.POPULAR -> "popularity"
-            FeedSort.VIEWS -> "views"
-            FeedSort.LIKES, FeedSort.RATING -> "likes"
-            else -> "date"
-        }
+    private fun resolveSort(request: FeedRequest, isSearch: Boolean): String? {
+        val sort = sectionSorts[request.section] ?: request.sort
+        if (isSearch && (sort == FeedSort.RELEVANCE || sort == FeedSort.DEFAULT)) return null
+        return apiSorts[if (sort == FeedSort.RATING) FeedSort.LIKES else sort] ?: apiSorts.getValue(FeedSort.NEWEST)
     }
 }
