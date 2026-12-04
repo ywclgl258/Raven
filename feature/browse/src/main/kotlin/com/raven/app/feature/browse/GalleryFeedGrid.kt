@@ -72,47 +72,47 @@ internal fun GalleryFeedGrid(
     onRestore: (BrowsePosition, Int) -> Unit,
     sections: List<FeedSection>,
 ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val columns = computeGalleryGridColumns(maxWidth.value.toInt())
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val columns = computeGalleryGridColumns(maxWidth.value.toInt())
 
-            LazyVerticalStaggeredGrid(
-                state = gridState,
-                columns = StaggeredGridCells.Fixed(columns),
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = chrome.reservedHeight + 10.dp,
-                    bottom = 28.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalItemSpacing = 12.dp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("gallery_masonry_grid"),
-            ) {
-                galleryNotices(actions, uiState, showSiteSwitchCard)
-                if (uiState.featuredSections.isNotEmpty()) {
-                    item(key = "home_site_channels", contentType = "site_channels", span = StaggeredGridItemSpan.FullLine) {
-                        HomeChannelShortcuts(siteId, uiState.featuredSections, navigator)
-                    }
+        LazyVerticalStaggeredGrid(
+            state = gridState,
+            columns = StaggeredGridCells.Fixed(columns),
+            contentPadding = PaddingValues(
+                start = GalleryGridInset,
+                end = GalleryGridInset,
+                top = chrome.reservedHeight + 10.dp,
+                bottom = 28.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalItemSpacing = 12.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("gallery_masonry_grid"),
+        ) {
+            galleryNotices(actions, uiState, showSiteSwitchCard)
+            if (uiState.featuredSections.isNotEmpty()) {
+                galleryShelf(key = "home_site_channels", contentType = "site_channels") {
+                    HomeChannelShortcuts(siteId, uiState.featuredSections, navigator)
                 }
-                resumeReadingCard(uiState, navigator)
-
-                continueReadingShelf(actions, uiState, navigator)
-
-                galleryRestoreBanner(actions, uiState, onRestore)
-
-                gallerySectionShelves(sections, uiState, actions, navigator)
-
-                galleryFeedCards(actions, uiState, navigator, aspectRatioCache)
             }
+            resumeReadingCard(uiState, navigator)
 
-            RavenScrollToTopButton(
-                staggeredGridState = gridState,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 22.dp),
-            )
+            continueReadingShelf(actions, uiState, navigator)
+
+            galleryRestoreBanner(actions, uiState, onRestore)
+
+            gallerySectionShelves(sections, uiState, actions, navigator)
+
+            galleryFeedCards(actions, uiState, navigator, aspectRatioCache)
+        }
+
+        RavenScrollToTopButton(
+            staggeredGridState = gridState,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 22.dp),
+        )
     }
 }
 

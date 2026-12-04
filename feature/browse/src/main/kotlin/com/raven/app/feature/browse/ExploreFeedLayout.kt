@@ -21,8 +21,6 @@ internal fun ExploreFeedLayout(
     navigator: BrowseNavigator,
     actionMessage: BrowseActionMessage?,
     onDismissActionMessage: (Long) -> Unit,
-    safeCoverMode: Boolean,
-    onToggleSafeCoverMode: (() -> Unit)?,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
     exploreStage: String,
@@ -60,7 +58,7 @@ internal fun ExploreFeedLayout(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 ExploreFeedStage(
-                    filters, feed, uiState, navigator, overlays, activeSite, exploreStage, scroll, chrome,
+                    feed, uiState, navigator, overlays, activeSite, exploreStage, scroll, chrome,
                 )
                 BrowseRefreshFeedback(
                     errorMessage = uiState.errorMessage.takeUnless { uiState.items.isEmpty() || uiState.authGateRequired },
@@ -69,10 +67,9 @@ internal fun ExploreFeedLayout(
                 )
             }
 
-            ExploreFeedChrome(
-                filters, feed, uiState, navigator, safeCoverMode, onToggleSafeCoverMode, overlays,
-                activeSite, motionReduced, reduceTransparency, hasActiveSummary, scroll, chrome,
-                filterLabels,
+            if (activeSite != null) ExploreFilterBar(
+                filters, uiState, navigator, overlays, activeSite, motionReduced, reduceTransparency,
+                hasActiveSummary, scroll, chrome, filterLabels,
             )
         }
     }

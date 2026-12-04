@@ -1,8 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -63,11 +61,7 @@ internal fun SiteSwitcherTile(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val interactionSource = remember { MutableInteractionSource() }
-    val colorSpec = if (motionReduced) {
-        snap<androidx.compose.ui.graphics.Color>()
-    } else {
-        tween(durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
-    }
+    val colorSpec = RavenMotion.chipColorTween(motionReduced)
 
     val containerColor by animateColorAsState(
         targetValue = when {

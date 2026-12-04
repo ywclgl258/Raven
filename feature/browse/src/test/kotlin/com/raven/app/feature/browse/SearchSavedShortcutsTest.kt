@@ -105,6 +105,7 @@ class SearchSavedShortcutsTest {
             val single = expectMostRecentItem()
             assertEquals(SearchMode.SINGLE_SITE, single.mode)
             assertEquals(savedSource.id, single.activeSite?.id)
+            assertEquals(otherSource.id, harness.preferencesRepository.currentSettings().activeSiteId)
             assertTrue(single.hasSearchedSingleSite)
             assertEquals("one source", single.submittedQuery)
             cancelAndIgnoreRemainingEvents()

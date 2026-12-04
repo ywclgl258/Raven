@@ -3,11 +3,6 @@ package com.raven.app.feature.browse
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,42 +71,8 @@ internal fun ColumnScope.SearchCollapsibleControls(
     }
 }
 
-@Composable
-internal fun searchHeaderTransitions(
-    motionReduced: Boolean,
-): Pair<EnterTransition, ExitTransition> {
-    val headerEnter = if (motionReduced) {
-        EnterTransition.None
-    } else {
-        expandVertically(
-            animationSpec = tween(
-                durationMillis = RavenMotion.TAB_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        ) + fadeIn(
-            animationSpec = tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        )
-    }
-    val headerExit = if (motionReduced) {
-        ExitTransition.None
-    } else {
-        shrinkVertically(
-            animationSpec = tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        ) + fadeOut(
-            animationSpec = tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS - 30,
-                easing = RavenMotion.HarmonyDecelerationEasing,
-            ),
-        )
-    }
-    return headerEnter to headerExit
-}
+internal fun browseSectionTransitions(motionReduced: Boolean): Pair<EnterTransition, ExitTransition> =
+    RavenMotion.sectionExpandEnter(motionReduced) to RavenMotion.sectionExpandExit(motionReduced)
 
 @Composable
 internal fun rememberSearchScrollConnection(

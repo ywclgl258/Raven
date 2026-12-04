@@ -10,7 +10,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenErrorState
-import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteCapability
@@ -47,7 +46,7 @@ internal fun ColumnScope.CrossSiteResultStage(
             SearchActiveLoadingState(
                 subtitle = "正在跨站并发搜索（$completedBuckets/$totalBuckets）…",
             ) {
-                RavenLoadingSkeleton(rowCount = 5)
+                GalleryMasonrySkeleton()
             }
         }
         uiState.crossSiteMediaItems.isEmpty() && !hasAnyDirectoryJumps && allCrossFailed -> {

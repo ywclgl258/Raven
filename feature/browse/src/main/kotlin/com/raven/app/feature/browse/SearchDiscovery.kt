@@ -3,8 +3,8 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,10 +45,8 @@ internal fun SearchDiscoveryPanel(
     onLongClickMedia: (MediaItem) -> Unit,
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
-    if (searchHistory.isEmpty() &&
-        savedSearches.isEmpty() &&
-        trendingTags.isEmpty() &&
-        hotWorksRanking.isEmpty()
+    if (searchHistory.isEmpty() && savedSearches.isEmpty() && trendingTags.isEmpty() &&
+        hotTagRanking.isEmpty() && hotWorksRanking.isEmpty()
     ) {
         RavenEmptyState(
             title = "开始探索与检索",

@@ -80,6 +80,7 @@ class SearchViewModelHistoryTest {
             vm.selectActiveSite(SiteId.NHENTAI)
             advanceUntilIdle()
             assertEquals(SiteId.NHENTAI, expectMostRecentItem().searchHistory.single().siteId)
+            assertEquals(SiteId.R34V, harness.preferencesRepository.currentSettings().activeSiteId)
 
             vm.setMode(SearchMode.CROSS_SITE)
             advanceUntilIdle()
@@ -113,6 +114,7 @@ class SearchViewModelHistoryTest {
             val single = expectMostRecentItem()
             assertEquals(SearchMode.SINGLE_SITE, single.mode)
             assertEquals(comic.id, single.activeSite?.id)
+            assertEquals(video.id, harness.preferencesRepository.currentSettings().activeSiteId)
             assertEquals("comic restore", single.submittedQuery)
             assertTrue(single.hasSearchedSingleSite)
             assertEquals("comic restore", comic.searchRequests.last().query)

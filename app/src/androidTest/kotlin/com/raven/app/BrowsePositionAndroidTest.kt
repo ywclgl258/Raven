@@ -29,20 +29,6 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeatureTutorialIds
-import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.GalleryPage
-import com.raven.app.core.model.HomeFeed
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SiteCapability
-import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.FeedSource
-import com.raven.app.core.sitespi.GallerySource
-import com.raven.app.core.sitespi.SearchSource
-import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.browse.HomeViewModel
 import kotlinx.coroutines.runBlocking
@@ -81,23 +67,43 @@ class BrowsePositionAndroidTest {
     }
 
     @Test
-    fun homeKeepsPositionAtTheFailedPaginationFooter() = withBrowseFixture(failLaterHomePage = true) {
+    fun discoveryKeepsFailedPaginationFooterThroughBothBackActions() = withBrowseFixture(failLaterHomePage = true) { scenario ->
+        await(compose.onNodeWithTag("nav_explore")).performClick()
+        await(compose.onNodeWithText("国漫")).performClick()
+        val grid = await(compose.onNodeWithTag("browse_gallery_grid"))
+        assertFailedFooterRoundTrips("Discovery", grid, scenario)
+    }
+
+    @Test
+    fun homeKeepsPositionAtTheFailedPaginationFooter() = withBrowseFixture(failLaterHomePage = true) { scenario ->
         val grid = await(compose.onNodeWithTag("gallery_masonry_grid"))
         await(compose.onNodeWithTag("lang_pill_all"))
+        assertFailedFooterRoundTrips("Home", grid, scenario)
+    }
+
+    private fun assertFailedFooterRoundTrips(
+        destination: String,
+        grid: SemanticsNodeInteraction,
+        scenario: ActivityScenario<MainActivity>,
+    ) {
         scrollToLastItemOnSecondPage(grid, "Home")
         val retry = await(compose.onNodeWithText("重试"))
-        val viewportHeight = grid.fetchSemanticsNode().size.height.toFloat()
-        grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, viewportHeight) }
+        val height = grid.fetchSemanticsNode().size.height.toFloat()
+        grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, height) }
 
         val anchor = await(compose.onNodeWithTag("raven_gallery_card_Home-2-19"))
         val initialTop = anchor.topPx()
-        val initialRetryTop = retry.topPx()
-        anchor.performClick()
-        await(compose.onNodeWithTag("gallery_detail_screen"))
-        await(compose.onNodeWithContentDescription("返回")).performClick()
-        await(grid)
-        assertEquals("Home-2-19 screen offset", initialTop, anchor.topPx(), 1f)
-        assertEquals("Retry footer screen offset", initialRetryTop, retry.topPx(), 1f)
+        val retryTop = retry.topPx()
+        for (back in listOf("system", "toolbar")) {
+            openDetailAndReturn(anchor, scenario, back)
+            await(grid)
+            retry.assertIsDisplayed()
+            val returnedTop = anchor.topPx()
+            val returnedRetryTop = retry.topPx()
+            Log.i("BrowsePositionTest", "$destination $back card $initialTop -> $returnedTop px, retry $retryTop -> $returnedRetryTop px")
+            assertEquals("$destination card after $back", initialTop, returnedTop, 1f)
+            assertEquals("$destination retry after $back", retryTop, returnedRetryTop, 1f)
+        }
     }
 
     private fun scrollToLastItemOnSecondPage(grid: SemanticsNodeInteraction, prefix: String) {
@@ -118,18 +124,22 @@ class BrowsePositionAndroidTest {
         anchor.assertIsDisplayed()
         val initialTop = anchor.topPx()
         for (back in listOf("system", "toolbar")) {
-            anchor.performClick()
-            await(compose.onNodeWithTag("gallery_detail_screen"))
-            val toolbarBack = await(compose.onNodeWithContentDescription("返回"))
-            if (back == "system") {
-                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            } else {
-                toolbarBack.performClick()
-            }
+            openDetailAndReturn(anchor, scenario, back)
             await(grid)
             val returnedTop = anchor.topPx()
             Log.i("BrowsePositionTest", "${BrowseFixture.SITE_ID}:$anchorId $back back $initialTop -> $returnedTop px")
             assertEquals("$anchorId screen offset", initialTop, returnedTop, 1f)
+        }
+    }
+
+    private fun openDetailAndReturn(anchor: SemanticsNodeInteraction, scenario: ActivityScenario<MainActivity>, back: String) {
+        anchor.performClick()
+        await(compose.onNodeWithTag("gallery_detail_screen"))
+        val toolbar = await(compose.onNodeWithContentDescription("返回"))
+        if (back == "system") {
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        } else {
+            toolbar.performClick()
         }
     }
 
@@ -196,55 +206,4 @@ class BrowsePositionAndroidTest {
         }
     }
 
-    private class BrowseFixture(private val failLaterHomePage: Boolean) : SitePlugin, FeedSource, SearchSource, GallerySource {
-        override val descriptor = SiteDescriptor(
-            id = SITE_ID,
-            displayName = "Browse position fixture",
-            primaryKind = MediaKind.COMIC,
-            defaultHost = "example.test",
-            capabilities = buildSet {
-                add(SiteCapability.SEARCH)
-                if (failLaterHomePage) add(SiteCapability.LANGUAGE_FILTER)
-            },
-        )
-        override val feedSource = this
-        override val searchSource = this
-        override val gallerySource = this
-
-        override suspend fun loadHome(language: ComicLanguage) = HomeFeed(id, primaryFeedPage = page("Home", 1))
-        override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            check(request.page <= 2) { "Fixture pagination failed" }
-            return page("Home", request.page)
-        }
-        override suspend fun search(request: FeedRequest) = page(request.query ?: "First", request.page)
-
-        override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-            val (prefix, page, index) = url.substringAfterLast('/').split('-')
-            return GalleryDetail(item(prefix, page.toInt(), index.toInt()), pageCount = 1)
-        }
-
-        override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
-            error("The test opens the detail without opening a reader page")
-
-        override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage =
-            error("The test opens the detail without opening a reader page")
-
-        private fun page(prefix: String, number: Int): FeedPage {
-            val hasMore = number == 1 || (failLaterHomePage && prefix == "Home")
-            return FeedPage(
-                items = (1..20).map { item(prefix, number, it) },
-                nextPage = (number + 1).takeIf { hasMore },
-                hasMore = hasMore,
-            )
-        }
-
-        private fun item(prefix: String, page: Int, index: Int): MediaItem {
-            val key = "$prefix-$page-$index"
-            return MediaItem(id, key, "https://example.test/$key", MediaKind.COMIC, "$prefix $page:$index")
-        }
-
-        companion object {
-            val SITE_ID = SiteId.of("browse-position-test")
-        }
-    }
 }

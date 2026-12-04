@@ -157,5 +157,8 @@ internal fun ExploreFilterChips(
         categoryAndSortChips(uiState, overlays)
         advancedFilterChips(uiState, overlays, filterLabels)
         directoryChip(uiState, navigator, overlays, activeSite)
+        if (activeSite != null) item(key = "channels") {
+            RavenFilterChip(label = "全部频道", selected = false, onClick = { navigator.openSiteFunctions(activeSite.id) })
+        }
     }
 }

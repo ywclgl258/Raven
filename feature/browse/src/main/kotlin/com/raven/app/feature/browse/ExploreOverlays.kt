@@ -52,9 +52,12 @@ internal fun ExploreSiteSwitcher(
     onToggleSafeCoverMode: (() -> Unit)?,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
+    discovery: ExploreDiscoveryActions,
 ) {
     if (overlays.showSiteSwitcher && activeSite != null) {
         SiteSwitcherSheet(
+            scopeDescription = "发现 · ${uiState.effectiveMediaKind.displayLabel()}站点",
+            scopeSelector = { ExploreKindSelector(uiState, discovery) },
             sites = uiState.allSites.filter { uiState.effectiveMediaKind in uiState.browsableKinds[it.id].orEmpty() },
             activeSiteId = activeSite.id,
             pinnedSiteIds = uiState.pinnedSiteIds,

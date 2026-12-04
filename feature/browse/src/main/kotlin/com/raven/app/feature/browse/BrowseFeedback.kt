@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -32,6 +31,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
@@ -73,17 +73,13 @@ internal fun BrowseActionMessageBanner(
             .testTag("browse_action_message"),
         trailing = {
             RavenIconButton(
+                icon = RavenIcons.Outlined.Close,
                 onClick = { onDismiss(message.id) },
-                modifier = Modifier.size(36.dp),
                 contentDescription = "关闭提示",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Close,
-                    contentDescription = null,
-                    tint = LocalRavenColors.current.inkTertiary,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+                iconSize = 15.dp,
+                visualSize = 36.dp,
+                tint = LocalRavenColors.current.inkTertiary,
+            )
         },
     )
 }
@@ -106,7 +102,7 @@ internal fun BrowseRefreshFeedback(
         )
         if (result == SnackbarResult.ActionPerformed) retry()
     }
-    SnackbarHost(hostState = host, modifier = modifier)
+    RavenSnackbarHost(host, modifier)
 }
 
 /**

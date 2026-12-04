@@ -42,6 +42,7 @@ internal fun SearchDestination(
     onSkipAllTutorials: () -> Unit,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
+    onNavigateBack: (() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
     if (uiState.allSites.isEmpty()) {
@@ -49,6 +50,7 @@ internal fun SearchDestination(
             modifier = modifier.fillMaxSize().background(colors.canvas).testTag("browse_search_screen"),
             contentAlignment = Alignment.Center,
         ) {
+            if (onNavigateBack != null) SearchBackButton(onNavigateBack, Modifier.align(Alignment.TopStart).statusBarsPadding())
             RavenEmptyState(title = "暂无可见站点", message = "可在设置中查看站点的可见性。")
         }
         return
@@ -76,11 +78,11 @@ internal fun SearchDestination(
     val autoHideScrollConnection = rememberSearchScrollConnection(hasActiveResults, controlsVisible)
     SearchControlsAtListTop(controlsVisible, resultsAtTop)
 
-    val (headerEnter, headerExit) = searchHeaderTransitions(motionReduced)
+    val (headerEnter, headerExit) = browseSectionTransitions(motionReduced)
 
     SearchPageLayout(
         queryActions, sites, saved, pagination, uiState, pluginResolver, navigator, modifier,
-        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, overlays,
+        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, onNavigateBack, overlays,
         activeSite, siteShortNames, isCustomSort, hasDateFilter, dateChipLabel,
         controlsVisible, resultsAtTop, autoHideScrollConnection, headerEnter, headerExit,
     )
@@ -114,6 +116,7 @@ internal fun SearchPageLayout(
     onDismissActionMessage: (Long) -> Unit,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
+    onNavigateBack: (() -> Unit)?,
     overlays: SearchOverlays,
     activeSite: SiteDescriptor?,
     siteShortNames: Map<SiteId, String>,
@@ -142,7 +145,11 @@ internal fun SearchPageLayout(
         }
         // Header: Mode toggle pill + Site switcher / 从链接打开 button
         SearchModeHeader(
-            queryActions, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite,
+            uiState.mode, queryActions.onSetMode, activeSite, safeCoverMode, onToggleSafeCoverMode,
+            onOpenSites = { overlays.open(SearchOverlay.Sites) },
+            onOpenLink = { overlays.open(SearchOverlay.OpenLink) },
+            onNavigateBack = onNavigateBack,
+            onEditControls = if (controlsVisible.value) null else { { controlsVisible.value = true } },
         )
 
         // Auto-collapsible search controls (search field, suggestions, sort/date/source filters)

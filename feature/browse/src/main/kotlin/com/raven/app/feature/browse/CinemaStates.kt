@@ -21,11 +21,16 @@ internal fun HomeChannelStage(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
+    val channels: @Composable () -> Unit = {
+        if (uiState.featuredSections.isNotEmpty()) HomeChannelShortcuts(site.id, uiState.featuredSections, navigator)
+    }
+    if (stage == HomeStreamStage.LOADING && uiState.usesCinemaLayout) {
+        CinemaHomeSkeleton(channels)
+        return
+    }
     val showChannels = stage != HomeStreamStage.CONTENT
     Column(if (showChannels) modifier.fillMaxSize() else Modifier.fillMaxSize()) {
-        if (showChannels && uiState.featuredSections.isNotEmpty()) {
-            HomeChannelShortcuts(site.id, uiState.featuredSections, navigator)
-        }
+        if (showChannels) channels()
         when (stage) {
             HomeStreamStage.AUTH_GATE -> BrowseAuthGateCard(
                 site = site,
@@ -34,7 +39,7 @@ internal fun HomeChannelStage(
                 onRefreshStatus = onRefresh,
             )
             HomeStreamStage.ERROR -> HomeFeedError(uiState, site, navigator, onRefresh)
-            HomeStreamStage.LOADING -> if (uiState.usesCinemaLayout) CinemaHomeSkeleton() else GalleryMasonrySkeleton()
+            HomeStreamStage.LOADING -> GalleryMasonrySkeleton()
             HomeStreamStage.EMPTY -> RavenEmptyState(
                 title = if (uiState.isVideoHome) "暂无推荐视频" else "暂无作品",
                 message = if (uiState.supportsLanguageFilter) "当前语言下暂无内容，可切换语言或下拉刷新。" else "下拉可重新刷新。",

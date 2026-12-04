@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.designsystem.state.enumStateSaver
@@ -56,6 +57,10 @@ fun SiteQuickPrefsSheetHost(
         onToggleTranslateTags = viewModel::setTranslateTags,
         onToggleSiteIncognito = viewModel::setSiteIncognito,
         onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
+        onOpenChannels = {
+            onDismiss()
+            navigator.openSiteFunctions(siteId)
+        },
         onOpenSiteAccount = {
             onDismiss()
             navigator.openSiteAccount(siteId)
@@ -85,6 +90,7 @@ fun SiteQuickPrefsSheet(
     onOpenDiagnostics: () -> Unit = {},
     onToggleSiteIncognito: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
+    onOpenChannels: (() -> Unit)? = null,
 ) {
     val site = uiState.site ?: return
     val colors = LocalRavenColors.current
@@ -109,6 +115,7 @@ fun SiteQuickPrefsSheet(
             SiteQuickStatus(site, uiState)
 
             RavenGroupedSection {
+                if (onOpenChannels != null) RavenGroupedRow("全部频道", onClick = onOpenChannels, showChevron = true)
                 SiteActivationPreferences(uiState, onActivateSite, onSetStartupDefaultSite, onDismiss)
                 SiteReaderPreferences(uiState, { activeSheet = it })
                 SiteAccessPreferences(

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
@@ -34,6 +37,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.LibraryTagPreference
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SmartRecommendationCard
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WeightedTagDisplay
@@ -53,18 +57,21 @@ internal fun ExploreTasteProfileCard(
     if (tags.isEmpty()) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         RavenSecondaryButton(
             text = if (expanded) "收起端侧口味画像" else "端侧口味画像",
             onClick = { expanded = !expanded },
             modifier = Modifier.fillMaxWidth(),
         )
         if (expanded) {
-            tags.forEach { entry ->
-                RavenTextButton(
-                    text = "${entry.displayLabel} · ${entry.preference.label(entry.normalizedWeight)}",
-                    onClick = { selectedTag = entry.key() },
-                )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                tags.forEach { entry ->
+                    RavenFilterChip(
+                        selected = entry.preference == LibraryTagPreference.REDUCED,
+                        label = "${entry.displayLabel} · ${entry.preference.label(entry.normalizedWeight)}",
+                        onClick = { selectedTag = entry.key() },
+                    )
+                }
             }
         }
     }
@@ -108,7 +115,7 @@ internal fun ExploreRecommendationGridCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(if (card.item.kind.isVideo) 16f / 10f else 0.74f)
+                .aspectRatio(card.item.recommendationCoverRatio())
                 .background(colors.surface2),
         ) {
             RavenImage(
@@ -163,4 +170,13 @@ internal fun WeightedTagDisplay.key(): String = "${tag.namespace}:${tag.slug.ifB
 internal fun LibraryTagPreference.label(weight: Float): String {
     val percent = "${(weight * 100).roundToInt()}%"
     return if (this == LibraryTagPreference.REDUCED) "已降权 $percent" else percent
+}
+
+internal fun MediaItem.recommendationCoverRatio(): Float {
+    val default = when {
+        kind.isVideo -> RavenFormatters.VIDEO_ASPECT_RATIO
+        kind.isAudio -> 1f
+        else -> RavenFormatters.DEFAULT_GALLERY_ASPECT_RATIO
+    }
+    return RavenFormatters.clampAspectRatio(coverAspectRatio, defaultRatio = default)
 }

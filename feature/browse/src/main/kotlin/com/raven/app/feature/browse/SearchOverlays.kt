@@ -122,6 +122,7 @@ internal fun SearchSiteSwitcher(
 ) {
     if (SearchOverlay.Sites in overlays && activeSite != null) {
         SiteSwitcherSheet(
+            scopeDescription = "仅切换当前单站搜索的站点",
             sites = uiState.allSites,
             activeSiteId = activeSite.id,
             pinnedSiteIds = uiState.pinnedSiteIds,
