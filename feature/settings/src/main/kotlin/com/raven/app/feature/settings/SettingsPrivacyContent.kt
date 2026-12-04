@@ -4,13 +4,6 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -30,7 +23,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
 internal fun SettingsLockTimeout(
@@ -40,24 +32,8 @@ internal fun SettingsLockTimeout(
     val pinTimeoutMotionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = uiState.hasAppPin,
-        enter = if (pinTimeoutMotionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(
-                tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            ) + fadeIn(
-                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            )
-        },
-        exit = if (pinTimeoutMotionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(
-                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            ) + fadeOut(
-                tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            )
-        },
+        enter = settingsSectionExpandEnter(pinTimeoutMotionReduced),
+        exit = settingsSectionExpandExit(pinTimeoutMotionReduced),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             RavenGroupedDivider(insetWithIcon = true)

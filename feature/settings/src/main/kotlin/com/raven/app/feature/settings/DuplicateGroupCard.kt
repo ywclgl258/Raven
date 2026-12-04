@@ -3,15 +3,9 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -164,24 +158,8 @@ internal fun DuplicateGroupCard(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = if (motionReduced) {
-                EnterTransition.None
-            } else {
-                expandVertically(
-                    tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-                ) + fadeIn(
-                    tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-                )
-            },
-            exit = if (motionReduced) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(
-                    tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-                ) + fadeOut(
-                    tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-                )
-            },
+            enter = settingsSectionExpandEnter(motionReduced),
+            exit = settingsSectionExpandExit(motionReduced),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 group.copies.forEach { copy ->

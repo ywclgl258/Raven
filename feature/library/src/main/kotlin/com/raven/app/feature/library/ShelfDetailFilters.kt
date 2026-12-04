@@ -1,13 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +21,6 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -92,24 +84,8 @@ internal fun ShelfDetailFilterPanel(
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
         visible = controls.showFilters,
-        enter = if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(
-                tween(RavenMotion.TAB_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            ) + fadeIn(
-                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            )
-        },
-        exit = if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(
-                tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            ) + fadeOut(
-                tween(RavenMotion.MICRO_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing),
-            )
-        },
+        enter = librarySectionExpandEnter(motionReduced),
+        exit = librarySectionExpandExit(motionReduced),
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
