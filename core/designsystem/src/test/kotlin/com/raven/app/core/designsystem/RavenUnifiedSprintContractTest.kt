@@ -199,6 +199,7 @@ class RavenUnifiedSprintContractTest {
 
     @Test
     fun `unified motion presets honor reduced motion and HarmonyDecelerationEasing`() {
+        assertEquals(180, RavenMotion.NAV_TRANSITION_DURATION_MS)
         assertEquals(EnterTransition.None, RavenMotion.overlayFadeEnter(motionReduced = true))
         assertEquals(ExitTransition.None, RavenMotion.overlayFadeExit(motionReduced = true))
         assertEquals(EnterTransition.None, RavenMotion.sectionExpandEnter(motionReduced = true))
@@ -206,20 +207,20 @@ class RavenUnifiedSprintContractTest {
         assertEquals(EnterTransition.None, RavenMotion.routeFadeEnter(motionReduced = true))
         assertEquals(ExitTransition.None, RavenMotion.routeFadeExit(motionReduced = true))
 
-        assertNotEquals(EnterTransition.None, RavenMotion.overlayFadeEnter(motionReduced = false))
-        assertNotEquals(ExitTransition.None, RavenMotion.overlayFadeExit(motionReduced = false))
-        assertNotEquals(EnterTransition.None, RavenMotion.sectionExpandEnter(motionReduced = false))
-        assertNotEquals(ExitTransition.None, RavenMotion.sectionExpandExit(motionReduced = false))
-        assertNotEquals(EnterTransition.None, RavenMotion.routeFadeEnter(motionReduced = false))
-        assertNotEquals(ExitTransition.None, RavenMotion.routeFadeExit(motionReduced = false))
+        assertNotEquals(EnterTransition.None, RavenMotion.overlayFadeEnter())
+        assertNotEquals(ExitTransition.None, RavenMotion.overlayFadeExit())
+        assertNotEquals(EnterTransition.None, RavenMotion.sectionExpandEnter())
+        assertNotEquals(ExitTransition.None, RavenMotion.sectionExpandExit())
+        assertNotEquals(EnterTransition.None, RavenMotion.routeFadeEnter())
+        assertNotEquals(ExitTransition.None, RavenMotion.routeFadeExit())
 
         assertTrue(RavenMotion.chipColorTween(motionReduced = true) is SnapSpec<Color>)
-        val chipTween = RavenMotion.chipColorTween(motionReduced = false) as TweenSpec<Color>
+        val chipTween = RavenMotion.chipColorTween() as TweenSpec<Color>
         assertEquals(RavenMotion.CHIP_TRANSITION_DURATION_MS, chipTween.durationMillis)
         assertEquals(RavenMotion.HarmonyDecelerationEasing, chipTween.easing)
 
         val navTween = RavenMotion.navTransitionSpec()
-        assertEquals(RavenMotion.CHIP_TRANSITION_DURATION_MS, navTween.durationMillis)
+        assertEquals(RavenMotion.NAV_TRANSITION_DURATION_MS, navTween.durationMillis)
         assertEquals(RavenMotion.HarmonyDecelerationEasing, navTween.easing)
     }
 

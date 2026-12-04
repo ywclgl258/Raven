@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -60,6 +61,7 @@ internal fun resolveRavenSnackbarColors(
 fun RavenSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    bottomClearance: Dp = 0.dp,
     applySafeDrawingInsets: Boolean = true,
 ) {
     val insetsModifier = if (applySafeDrawingInsets) {
@@ -69,11 +71,12 @@ fun RavenSnackbarHost(
     } else {
         Modifier
     }
+    val extraBottom = bottomClearance.coerceAtLeast(0.dp)
     SnackbarHost(
         hostState = hostState,
         modifier = modifier
             .then(insetsModifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp + extraBottom),
     ) { data ->
         RavenSnackbar(snackbarData = data)
     }

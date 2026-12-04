@@ -34,7 +34,7 @@ internal fun ravenOverlayFadeExit(
 ): ExitTransition = if (motionReduced) {
     ExitTransition.None
 } else {
-    fadeOut(tween(durationMillis = durationMillis.coerceAtLeast(1), easing = RavenMotion.HarmonyStandardEasing))
+    fadeOut(tween(durationMillis = durationMillis.coerceAtLeast(1), easing = RavenMotion.HarmonyDecelerationEasing))
 }
 
 internal fun ravenSectionExpandEnter(
@@ -62,7 +62,7 @@ internal fun ravenSectionExpandExit(
     shrinkVertically(
         animationSpec = tween(durationMillis = safeDuration, easing = RavenMotion.HarmonyDecelerationEasing),
     ) + fadeOut(
-        animationSpec = tween(durationMillis = fadeDuration, easing = RavenMotion.HarmonyStandardEasing),
+        animationSpec = tween(durationMillis = fadeDuration, easing = RavenMotion.HarmonyDecelerationEasing),
     )
 }
 
@@ -79,7 +79,7 @@ internal fun ravenChipColorTween(
 }
 
 internal fun ravenNavTransitionSpec(
-    durationMillis: Int = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+    durationMillis: Int = RavenMotion.NAV_TRANSITION_DURATION_MS,
 ): TweenSpec<Float> = tween(
     durationMillis = durationMillis.coerceAtLeast(1),
     easing = RavenMotion.HarmonyDecelerationEasing,
@@ -87,7 +87,7 @@ internal fun ravenNavTransitionSpec(
 
 internal fun ravenRouteFadeEnter(
     motionReduced: Boolean,
-    durationMillis: Int = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+    durationMillis: Int = RavenMotion.NAV_TRANSITION_DURATION_MS,
 ): EnterTransition = if (motionReduced) {
     EnterTransition.None
 } else {
@@ -96,7 +96,7 @@ internal fun ravenRouteFadeEnter(
 
 internal fun ravenRouteFadeExit(
     motionReduced: Boolean,
-    durationMillis: Int = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+    durationMillis: Int = RavenMotion.NAV_TRANSITION_DURATION_MS,
 ): ExitTransition = if (motionReduced) {
     ExitTransition.None
 } else {

@@ -41,6 +41,7 @@ object RavenMotion {
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
 
     /** Navigation choreography & rhythm timing constants. */
+    const val NAV_TRANSITION_DURATION_MS: Int = 180
     const val TAB_TRANSITION_DURATION_MS: Int = 220
     const val PUSH_TRANSITION_DURATION_MS: Int = 320
     const val CHIP_TRANSITION_DURATION_MS: Int = 180
@@ -71,23 +72,23 @@ object RavenMotion {
 
     /** Standard fade preset for HUDs, floating scrims, and inline overlays. */
     fun overlayFadeEnter(
-        motionReduced: Boolean,
+        motionReduced: Boolean = false,
         durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
     ): EnterTransition = ravenOverlayFadeEnter(motionReduced, durationMillis)
 
     fun overlayFadeExit(
-        motionReduced: Boolean,
+        motionReduced: Boolean = false,
         durationMillis: Int = MICRO_TRANSITION_DURATION_MS,
     ): ExitTransition = ravenOverlayFadeExit(motionReduced, durationMillis)
 
     /** Standard vertical expand + fade preset for banners, filter panels, and collapsible sections. */
     fun sectionExpandEnter(
-        motionReduced: Boolean,
+        motionReduced: Boolean = false,
         durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
     ): EnterTransition = ravenSectionExpandEnter(motionReduced, durationMillis)
 
     fun sectionExpandExit(
-        motionReduced: Boolean,
+        motionReduced: Boolean = false,
         durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
     ): ExitTransition = ravenSectionExpandExit(motionReduced, durationMillis)
 
@@ -98,17 +99,17 @@ object RavenMotion {
     ): FiniteAnimationSpec<Color> = ravenChipColorTween(motionReduced, durationMillis)
 
     /** Standard `HarmonyDecelerationEasing` route transition tween for `NavHost` and page fades. */
-    fun navTransitionSpec(durationMillis: Int = CHIP_TRANSITION_DURATION_MS): TweenSpec<Float> =
+    fun navTransitionSpec(durationMillis: Int = NAV_TRANSITION_DURATION_MS): TweenSpec<Float> =
         ravenNavTransitionSpec(durationMillis)
 
     fun routeFadeEnter(
-        motionReduced: Boolean,
-        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+        motionReduced: Boolean = false,
+        durationMillis: Int = NAV_TRANSITION_DURATION_MS,
     ): EnterTransition = ravenRouteFadeEnter(motionReduced, durationMillis)
 
     fun routeFadeExit(
-        motionReduced: Boolean,
-        durationMillis: Int = CHIP_TRANSITION_DURATION_MS,
+        motionReduced: Boolean = false,
+        durationMillis: Int = NAV_TRANSITION_DURATION_MS,
     ): ExitTransition = ravenRouteFadeExit(motionReduced, durationMillis)
 
     /** Finger-tracking / instant press-down gravity spring (`damping = 0.92`, `stiffness = 620`). */
