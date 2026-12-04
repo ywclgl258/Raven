@@ -130,14 +130,14 @@ internal fun DownloadPosterCover(
 ) {
     val colors = LocalRavenColors.current
     val progressBarClearance = if (hasDownloadPosterProgressBar(item)) 3.dp else 0.dp
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(6.dp),
-    ) {
+    // A centered 30dp disc leaves 9dp inside its 48dp target. Let the target use
+    // 2dp of the surrounding 6dp card gutter to match the 7dp badge inset.
+    val actionGutter = 4.dp
+    Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(6.dp)
                 .aspectRatio(if (item.kind == DownloadKind.VIDEO) 16f / 9f else 3f / 4f)
                 .clip(RavenShapes.ControlShape)
                 .background(colors.surface2)
@@ -170,14 +170,15 @@ internal fun DownloadPosterCover(
             )
             DownloadPosterBadge(item, selectionMode, selected)
             DownloadPosterProgress(item)
-            if (!selectionMode) {
-                DownloadPosterActions(
-                    item = item,
-                    onPrimaryClick = onPrimaryClick,
-                    onMenuClick = onMenuClick,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = progressBarClearance),
-                )
-            }
+        }
+        if (!selectionMode) {
+            DownloadPosterActions(
+                item = item,
+                onPrimaryClick = onPrimaryClick,
+                onMenuClick = onMenuClick,
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = actionGutter, bottom = actionGutter + progressBarClearance),
+            )
         }
     }
 }

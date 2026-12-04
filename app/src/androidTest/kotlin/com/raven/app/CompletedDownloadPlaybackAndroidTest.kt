@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -31,6 +33,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.feature.player.PlayerTestTags
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,6 +56,7 @@ class CompletedDownloadPlaybackAndroidTest {
         val item = DownloadItem(
             id = "iwara:$marker:720p", siteId = SiteId.IWARA, mediaId = marker,
             url = "https://example.invalid/$marker.mp4", title = "Offline playback fixture",
+            coverUrl = "android.resource://android/${android.R.drawable.ic_media_play}",
             kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED, quality = "720p",
             updatedAt = System.currentTimeMillis(),
         )
@@ -80,7 +84,17 @@ class CompletedDownloadPlaybackAndroidTest {
             }
             val card = awaitTag("download_card_${item.id}")
             val more = compose.onNode(hasAnyAncestor(hasTestTag("download_card_${item.id}")) and hasContentDescription("更多选项"))
-            more.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+            more.assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+            val cover = compose.onNode(hasContentDescription(item.title), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val target = more.getUnclippedBoundsInRoot()
+            val radius = 15.dp
+            val discCenterX = (target.right + target.left) / 2
+            val discCenterY = (target.bottom + target.top) / 2
+            val endGap = minOf(cover.right - discCenterX, discCenterX - cover.left) - radius
+            val bottomGap = cover.bottom - discCenterY - radius
+            assertEquals("Visual end inset", 7f, endGap.value, 0.5f)
+            assertEquals("Visual bottom inset", 7f, bottomGap.value, 0.5f)
+            more.performTouchInput { click(Offset(right - 2.dp.toPx(), centerY)) }
             awaitTag("download_item_sheet").assertIsDisplayed()
             assertFalse(controller.state.value.isPlaying)
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
