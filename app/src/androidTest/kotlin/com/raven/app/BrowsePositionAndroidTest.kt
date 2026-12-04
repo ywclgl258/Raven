@@ -78,7 +78,6 @@ class BrowsePositionAndroidTest {
         await(compose.onNodeWithContentDescription("回到顶部")).performClick()
         await(compose.onNodeWithText("First 1:1"))
         submitQuery("Second", scenario)
-        await(compose.onNodeWithText("Second 1:1"))
     }
 
     @Test
@@ -145,7 +144,11 @@ class BrowsePositionAndroidTest {
     private fun submitQuery(query: String, scenario: ActivityScenario<MainActivity>) {
         val field = await(compose.onNode(hasSetTextAction()))
         field.performTextReplacement(query)
+        compose.waitUntil(15_000) {
+            field.fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text == query
+        }
         field.performImeAction()
+        await(compose.onNodeWithText("$query 1:1"))
         scenario.onActivity { activity ->
             WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 .hide(WindowInsetsCompat.Type.ime())
