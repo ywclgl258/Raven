@@ -101,8 +101,7 @@ object MainActivityIntentContract {
         siteRegistry: SiteRegistry,
         siteId: SiteId,
         tag: TagRef,
-    ): RavenRoute {
-        val label = tag.label.ifBlank { tag.slug }
+    ): RavenRoute.LookupResults {
         val resolved = tag.url.takeIf { it.isNotBlank() }?.let { url ->
             siteRegistry.get(siteId)?.linkResolver?.takeIf { it.canHandle(url) }?.resolve(url)
         }

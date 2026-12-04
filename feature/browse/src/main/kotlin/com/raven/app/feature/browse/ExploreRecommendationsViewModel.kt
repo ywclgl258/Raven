@@ -67,7 +67,7 @@ class ExploreRecommendationsViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0L),
         initialValue = ExploreRecommendationsUiState(),
     )
 
@@ -79,15 +79,9 @@ class ExploreRecommendationsViewModel(
                 if (previouslyRevealed && !revealed) {
                     cancelRecommendationRefresh()
                     recommendationCandidates.value = null
-                    recommendationState.update { current ->
-                        current.copy(
-                            items = if (policy == null) emptyList() else current.items.filter {
-                                policy.allowsMedia(it.item.siteId, it.item.id)
-                            },
-                            isLoading = false,
-                            lastLikesSignature = null,
-                        )
-                    }
+                    // Even a public card's reason may have been derived from a now-private like.
+                    recommendationState.value = RecommendationState()
+                    if (recommendationVisible.value) refreshRecommendations()
                 }
                 previouslyRevealed = revealed
             }
@@ -95,16 +89,9 @@ class ExploreRecommendationsViewModel(
         viewModelScope.launch {
             combine(recommendationVisible, likesFlow) { visible, likes -> visible to likes }
                 .collectLatest { (visible, likes) ->
-                    if (likes.isEmpty()) {
-                        cancelRecommendationRefresh()
+                    if (visible && recommendationState.value.lastLikesSignature != likes.recommendationSignature()) {
                         recommendationState.value = RecommendationState()
-                        return@collectLatest
-                    }
-                    if (visible) {
-                        val signature = likes.joinToString("|") { "${it.compositeKey}:${it.likedAt}" }
-                        if (recommendationState.value.lastLikesSignature != signature) {
-                            refreshRecommendations(force = recommendationJob?.isActive == true)
-                        }
+                        launchRecommendationRefresh(force = true, localOnly = recommendationCandidates.value != null)
                     }
                 }
         }
@@ -134,6 +121,7 @@ class ExploreRecommendationsViewModel(
     fun refreshRecommendations(force: Boolean = true) = launchRecommendationRefresh(force, localOnly = false)
 
     private fun launchRecommendationRefresh(force: Boolean, localOnly: Boolean) {
+        if (!recommendationVisible.value) return
         val cached = if (localOnly) recommendationCandidates.value ?: return else null
         if (!force && recommendationJob?.isActive == true) return
         cancelRecommendationRefresh()
@@ -167,39 +155,26 @@ class ExploreRecommendationsViewModel(
 
     private suspend fun loadRecommendation(cachedCandidates: List<MediaItem>?): Pair<RecommendationState, List<MediaItem>?> {
         val likes = likeRepository.getAll()
-        if (likes.isEmpty()) {
-            return RecommendationState() to null
-        }
-        val signature = likes.joinToString("|") { "${it.compositeKey}:${it.likedAt}" }
-        val weights = LikeRecommendationEngine.computeTagWeights(likes = likes, nowMs = clockMs(), limit = 20)
-        if (weights.isEmpty()) {
-            return RecommendationState(
-                error = "已点赞的作品缺少可用标签，多点赞几个带标签的作品即可生成推荐",
-                lastLikesSignature = signature,
-            ) to null
-        }
-
+        val signature = likes.recommendationSignature()
         val appSettings = readRecommendationInput(null) { preferencesRepository.currentSettings() }
-        val translateTags = appSettings?.translateTags ?: true
-        val cachedTags = readRecommendationInput(emptyMap()) { mediaTagCacheRepository.observeAllTags().first() }
+        val feed = cachedCandidates?.let { RecommendationFeed(it) } ?: candidateSource.load(appSettings?.activeSiteId)
+        if (feed.items.isEmpty()) return RecommendationState(error = feed.error, lastLikesSignature = signature) to null
 
-        val candidates = cachedCandidates ?: candidateSource.load(activeSite = appSettings?.activeSiteId)
-        val adjustments = tastePreferences.adjustments.first()
-
+        val weights = LikeRecommendationEngine.computeTagWeights(likes = likes, nowMs = clockMs(), limit = 20)
+        val adjusted = if (weights.isEmpty()) weights else adjustedLibraryTagWeights(weights, tastePreferences.adjustments.first())
+        val cachedTags: Map<String, List<TagRef>> = if (weights.isEmpty()) emptyMap() else readRecommendationInput(emptyMap()) {
+            mediaTagCacheRepository.observeAllTags().first()
+        }
         val ranked = rankRecommendationCards(
             likes = likes,
-            weights = adjustedLibraryTagWeights(weights, adjustments).filter { it.weight > 0 },
-            candidates = candidates,
+            weights = adjusted.filter { it.weight > 0 },
+            candidates = feed.items,
             cachedTagsByKey = cachedTags,
-            translateTags = translateTags,
+            translateTags = appSettings?.translateTags ?: true,
             dictionary = tagDictionary,
             siteLabel = { siteRegistry.get(it)?.descriptor?.displayName ?: it.value },
         )
 
-        return RecommendationState(
-            items = ranked,
-            error = if (ranked.isEmpty()) "暂未拉取到可推荐作品，请检查网络或点击刷新重试" else null,
-            lastLikesSignature = signature,
-        ) to candidates
+        return RecommendationState(items = ranked, lastLikesSignature = signature) to feed.items
     }
 }
