@@ -98,7 +98,6 @@ internal fun AudioWorkBody(
         ui.loadError != null && ui.detail == null -> Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = topBarClearance),
         ) {
             AudioWorkErrorPane(
                 message = ui.loadError.orEmpty(),
@@ -122,6 +121,12 @@ internal fun AudioWorkBody(
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
                 onRetryPlayback = viewModel::retryPlayback,
+            )
+            AudioWorkSecondaryActions(
+                onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
+                onStopPlayback = viewModel::stopPlayback,
+                onOpenDownloads = { activeSheet = AudioWorkSheet.Downloads },
+                onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
             )
         }
     }

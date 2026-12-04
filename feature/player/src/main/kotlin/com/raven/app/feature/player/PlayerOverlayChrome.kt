@@ -82,8 +82,7 @@ internal fun BoxScope.PlayerPlayButtonOverlay(
             modifier = Modifier
                 .size(58.dp)
                 .ravenSquashPress()
-                .clickable(role = Role.Button, onClick = onTogglePlayPause)
-                .playerPlayButtonRim(reduceTransparency, colors),
+                .clickable(role = Role.Button, onClick = onTogglePlayPause),
         ) {
             RavenMorphIcon(
                 glyph = when {

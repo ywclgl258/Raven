@@ -8,11 +8,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,27 +77,38 @@ internal fun PlayerActionStrip(
 
     // P1-V6: Horizontally scrollable pill strip (>= 64dp per item) so narrow screens never crush
     // touch targets or truncate labels, while surfacing Shelf Picker & Cross-Site Work Search directly.
-    LazyRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        playerPersonalActions(
-            uiState, onToggleWatchLater, onToggleFavorite, onOpenShelfPicker, itemModifier,
-            hasCustomShelf,
-        )
-        playerMediaActions(
-            uiState, onOpenDownloadSheet, onOpenAddBookmark, onToggleLike, itemModifier,
-            downloadLabel,
-        )
-        playerShareActions(
-            uiState, onShareClick, onOpenExternalPlayers, onOpenCast, onCrossSiteWorkSearch,
-            itemModifier,
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RavenShapes.CardShape)
+                .background(colors.surface1)
+                .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            playerPersonalActions(
+                uiState, onToggleWatchLater, onToggleFavorite, onOpenShelfPicker, itemModifier,
+                hasCustomShelf,
+            )
+            playerMediaActions(
+                uiState, onOpenDownloadSheet, onOpenAddBookmark, onToggleLike, itemModifier,
+                downloadLabel,
+            )
+            playerShareActions(
+                uiState, onShareClick, onOpenExternalPlayers, onOpenCast, onCrossSiteWorkSearch,
+                itemModifier,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(24.dp)
+                .fillMaxHeight()
+                .background(Brush.horizontalGradient(
+                    colors = listOf(colors.surface1, Color.Transparent),
+                )),
         )
     }
 }
@@ -166,7 +181,7 @@ internal fun DetailActionButton(
 
     Column(
         modifier = modifier
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .clip(RavenShapes.ControlShape)
             .then(
                 if (enabled) {

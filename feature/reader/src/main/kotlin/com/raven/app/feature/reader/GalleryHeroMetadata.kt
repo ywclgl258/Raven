@@ -5,6 +5,7 @@ package com.raven.app.feature.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,8 @@ internal fun GalleryAuthorLink(
     if (primaryAuthor != null && primaryAuthor.name.isNotBlank()) {
         Row(
             modifier = Modifier
+                // 48 dp 最小触控热区：外层承接点击，视觉胶囊保持紧凑
+                .heightIn(min = 48.dp)
                 .clip(RavenShapes.PillShape)
                 .background(colors.surface2)
                 .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
@@ -54,6 +57,7 @@ internal fun GalleryAuthorLink(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
+
             Icon(
                 imageVector = RavenIcons.Outlined.Person,
                 contentDescription = null,

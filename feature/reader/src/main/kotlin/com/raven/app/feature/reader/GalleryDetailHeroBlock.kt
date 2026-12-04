@@ -24,6 +24,7 @@ internal fun GalleryHeroBlock(
     onOpenShelfPicker: () -> Unit,
     onOpenDownloadSheet: () -> Unit,
     onExportCbz: () -> Unit,
+
 ) {
     GalleryHeroHeader(
         uiState = uiState,
@@ -42,5 +43,6 @@ internal fun GalleryHeroBlock(
         onExportCbz = onExportCbz,
         topContentInset = topContentInset,
         onAmbientTintResolved = onAmbientTintResolved,
+
     )
 }

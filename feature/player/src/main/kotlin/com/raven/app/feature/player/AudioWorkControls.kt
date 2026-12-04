@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -204,21 +206,23 @@ private fun AudioUtilityPill(
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val contentColor = if (highlighted) colors.crimson else colors.inkSecondary
-    Row(
-        modifier = Modifier
-            .clip(RavenShapes.PillShape)
-            .background(if (highlighted) colors.crimson.copy(alpha = 0.12f) else colors.surface2)
-            .border(
-                width = 0.5.dp,
-                color = if (highlighted) colors.crimson.copy(alpha = 0.35f) else colors.hairline,
-                shape = RavenShapes.PillShape,
-            )
-            .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button, onClickLabel = onClickLabel) {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                onClick()
-            }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+        Row(
+            modifier = Modifier
+                // 48 dp 最小触控热区：外层承接点击，内层视觉胶囊保持紧凑
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(RavenShapes.PillShape)
+                .background(if (highlighted) colors.crimson.copy(alpha = 0.12f) else colors.surface2)
+                .border(
+                    width = 0.5.dp,
+                    color = if (highlighted) colors.crimson.copy(alpha = 0.35f) else colors.hairline,
+                    shape = RavenShapes.PillShape,
+                )
+                .ravenSpringPress(interactionSource = interactionSource)
+                .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button, onClickLabel = onClickLabel) {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    onClick()
+                }
+                .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -235,5 +239,63 @@ private fun AudioUtilityPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+internal fun AudioWorkSecondaryActions(
+    onOpenShelfPicker: () -> Unit = {},
+    onStopPlayback: () -> Unit = {},
+    onOpenDownloads: (() -> Unit)? = null,
+    onOpenPlaylist: () -> Unit = {},
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RavenIconButton(
+            onClick = onOpenShelfPicker,
+            contentDescription = "加入片单",
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.CollectionsBookmark,
+                contentDescription = null,
+                tint = colors.inkPrimary,
+            )
+        }
+        RavenIconButton(
+            onClick = onStopPlayback,
+            contentDescription = "停止音声播放",
+        ) {
+            Icon(
+                imageVector = RavenIcons.Filled.StopCircle,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+            )
+        }
+        if (onOpenDownloads != null) {
+            RavenIconButton(
+                onClick = onOpenDownloads,
+                contentDescription = stringResource(R.string.audio_download_title),
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Download,
+                    contentDescription = null,
+                    tint = colors.inkPrimary,
+                )
+            }
+        }
+        RavenIconButton(
+            onClick = onOpenPlaylist,
+            contentDescription = "打开播放列表",
+        ) {
+            Icon(
+                imageVector = RavenIcons.AutoMirrored.QueueMusic,
+                contentDescription = null,
+                tint = colors.inkPrimary,
+            )
+        }
     }
 }

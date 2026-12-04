@@ -39,7 +39,7 @@ internal fun StripReaderFrame(
             .readerCanvasGestures(
                 key = Unit, transform = transform,
                 geometry = ReaderCanvasGestureGeometry(ReaderFit.WIDTH, 0),
-                onTap = { onSingleTap() }, anchorDoubleTap = false,
+                onTap = { onSingleTap() }, anchorDoubleTap = true,
             ),
     ) {
         StripReaderListings(

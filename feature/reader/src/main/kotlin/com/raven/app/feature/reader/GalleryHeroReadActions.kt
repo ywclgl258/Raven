@@ -49,7 +49,7 @@ internal fun RowScope.GalleryReadAction(
             },
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
+                .heightIn(min = 56.dp)
                 .testTag(ReaderTestTags.GALLERY_DETAIL_PRIMARY_CTA),
             variant = RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
@@ -86,7 +86,7 @@ internal fun RowScope.GalleryOfflineReadAction(
         text = "离线读",
         leadingIcon = RavenIcons.Outlined.OfflinePin,
         variant = RavenSecondaryButtonVariant.Surface1,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp),
+        modifier = Modifier.heightIn(min = 56.dp),
         onClick = {
             // The offline copy belongs to the current chapter.
             val progress = uiState.readingProgress

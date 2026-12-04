@@ -40,7 +40,10 @@ internal fun playerNavigationActions(
     }
     val backAction: () -> Unit = {
         when {
-            uiState.isLocked -> viewModel.setLocked(false)
+            uiState.isLocked -> {
+                // 锁屏态拦截返回，保持锁定，仅通过“解锁画面”胶囊主动解锁，防止全面屏手势误触解锁
+                Unit
+            }
             effectiveFullscreen -> exitFullscreenAction()
             else -> {
                 scope.launch {

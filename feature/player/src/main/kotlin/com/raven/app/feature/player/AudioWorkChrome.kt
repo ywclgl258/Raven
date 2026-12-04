@@ -87,24 +87,10 @@ internal fun BoxScope.AudioWorkTopBar(
             }
         },
         actions = {
-            if (queue?.hasNext == true) {
-                RavenIconButton(
-                    onClick = { viewModel.advanceQueue(onOpenQueueItem) },
-                    contentColor = IconButtonDefaults.iconButtonColors().contentColor,
-                    contentDescription = "播放队列下一项",
-                ) {
-                    Icon(RavenIcons.Filled.SkipNext, contentDescription = null)
-                }
-            }
+            // 顶栏仅保留最高频的「收藏」1 个操作，其余下沉到底部次要操作条，避免 7 图标挤爆标题
             AudioWorkTopBarActions(
                 ui = ui,
                 onToggleFavorite = viewModel::toggleFavorite,
-                onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
-                onStopPlayback = viewModel::stopPlayback,
-                onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
-                onOpenDownloads = if (canDownloadAudio) {
-                    { activeSheet = AudioWorkSheet.Downloads }
-                } else null,
             )
         },
         modifier = Modifier
@@ -121,10 +107,6 @@ internal fun BoxScope.AudioWorkTopBar(
 private fun AudioWorkTopBarActions(
     ui: AudioWorkUiState,
     onToggleFavorite: () -> Unit,
-    onOpenShelfPicker: () -> Unit,
-    onStopPlayback: () -> Unit,
-    onOpenPlaylist: () -> Unit,
-    onOpenDownloads: (() -> Unit)?,
 ) {
     val colors = LocalRavenColors.current
     val favoriteBurst = rememberRavenLikeBurst()
@@ -143,42 +125,5 @@ private fun AudioWorkTopBarActions(
             springPreset = MorphSpringPreset.BOUNCY,
             modifier = Modifier.ravenLikeBurst(favoriteBurst, colors.crimson),
         )
-    }
-    RavenIconButton(onClick = onOpenShelfPicker, contentDescription = "加入片单") {
-        Icon(
-            imageVector = if (ui.containingShelfIds.isNotEmpty()) {
-                RavenIcons.Filled.CollectionsBookmark
-            } else {
-                RavenIcons.Outlined.CollectionsBookmark
-            },
-            contentDescription = null,
-            tint = if (ui.containingShelfIds.isNotEmpty()) colors.crimson else colors.inkPrimary,
-        )
-    }
-    if (ui.isLoadedWorkActive) {
-        RavenIconButton(onClick = onStopPlayback, contentDescription = "停止音声播放") {
-            Icon(
-                imageVector = RavenIcons.Filled.StopCircle,
-                contentDescription = null,
-                tint = colors.inkSecondary,
-            )
-        }
-    }
-    if (onOpenDownloads != null) {
-        RavenIconButton(
-            onClick = onOpenDownloads,
-            contentDescription = stringResource(R.string.audio_download_title),
-        ) {
-            Icon(RavenIcons.Outlined.Download, contentDescription = null, tint = colors.inkPrimary)
-        }
-    }
-    if (ui.tracks.isNotEmpty()) {
-        RavenIconButton(onClick = onOpenPlaylist, contentDescription = "打开播放列表") {
-            Icon(
-                imageVector = RavenIcons.AutoMirrored.QueueMusic,
-                contentDescription = null,
-                tint = colors.inkPrimary,
-            )
-        }
     }
 }

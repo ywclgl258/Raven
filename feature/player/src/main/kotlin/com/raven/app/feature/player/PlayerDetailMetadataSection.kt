@@ -58,17 +58,6 @@ internal fun LazyListScope.playerDetailMetadata(
 
             VideoMetadataStrip(uiState = uiState)
 
-            val crossSiteQuery = crossSiteWorkQuery(uiState.title.takeUnless { it == uiState.mediaId }.orEmpty())
-                .ifBlank { uiState.authors.firstOrNull()?.name?.trim().orEmpty() }
-            if (!uiState.isLoadingDetail && crossSiteQuery.isNotBlank()) {
-                RavenTextButton(
-                    text = "跨站找同作",
-                    onClick = { onCrossSiteWorkSearch(crossSiteQuery) },
-                    leadingIcon = RavenIcons.Outlined.Search,
-                    size = RavenButtonSize.Small,
-                )
-            }
-
             if (uiState.authors.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

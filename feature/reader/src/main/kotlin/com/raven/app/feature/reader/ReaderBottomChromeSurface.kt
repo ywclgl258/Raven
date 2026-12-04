@@ -12,9 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.dp
+import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
@@ -70,6 +71,7 @@ internal fun ReaderBottomChromeSurface(
             ReaderPageSlider(
                 onScrubPreview, onScrubCommit, pages, currentPage, totalPages, maxIdx, currentIdx,
                 scrubInteractions, displayPage, isScrubbingState, scrubIndexState,
+                isRtl = uiState.preferences.mode == ReaderMode.RTL,
             )
 
             // 5 Quick Action Buttons: 缩略图 / 书签 / 模式 / 亮度与自动翻页 / 更多设置

@@ -1,8 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +64,6 @@ private fun PlayerTimelineModeActions(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlayerTimelineActions(
     uiState: PlayerUiState,
@@ -78,11 +76,10 @@ internal fun PlayerTimelineActions(
     displayedPositionMs: Long,
 ) {
     val colors = LocalRavenColors.current
-    FlowRow(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         RavenIconButton(
             onClick = onTogglePlayPause,
@@ -128,6 +125,7 @@ internal fun PlayerTimelineActions(
                 enabled = true,
             )
         }
+
 
         PlayerTimelineModeActions(uiState, onOpenSpeedSheet, onOpenQualitySheet, onToggleFullscreen)
     }

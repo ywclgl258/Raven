@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -60,10 +61,23 @@ internal fun GalleryDetailContent(
 
         val heroBlock: @Composable () -> Unit = {
             GalleryHeroBlock(
-                uiState, detail, topContentInset, onAmbientTintResolved, navigation::openReader,
-                navigation::openResume, navigation::openAuthor, navigation::findSameWork, viewModel::openAuthorActions,
-                viewModel::toggleWatchLater, viewModel::toggleFavorite, viewModel::toggleLike, viewModel::toggleSeriesFollow,
-                viewModel::openShelfPicker, viewModel::openDownloadSheet, { viewModel.exportCbz() },
+                uiState = uiState,
+                detail = detail,
+                topContentInset = topContentInset,
+                onAmbientTintResolved = onAmbientTintResolved,
+                onOpenReader = navigation::openReader,
+                onOpenResumeTarget = navigation::openResume,
+                onOpenAuthor = navigation::openAuthor,
+                onFindSameWork = navigation::findSameWork,
+                onLongPressAuthor = viewModel::openAuthorActions,
+                onToggleWatchLater = viewModel::toggleWatchLater,
+                onToggleFavorite = viewModel::toggleFavorite,
+                onToggleLike = viewModel::toggleLike,
+                onToggleSeriesFollow = viewModel::toggleSeriesFollow,
+                onOpenShelfPicker = viewModel::openShelfPicker,
+                onOpenDownloadSheet = viewModel::openDownloadSheet,
+                onExportCbz = { viewModel.exportCbz() },
+
             )
         }
 
