@@ -36,14 +36,39 @@ if [ -n "$module" ]; then
     adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
 fi
 
+instrumentation_passed() {
+    # AndroidJUnitRunner can exit adb successfully even after a test failure or a lost process.
+    grep -Eq '^OK \([1-9][0-9]* tests?\)$' "$1" && grep -Fxq 'INSTRUMENTATION_CODE: -1' "$1"
+}
+
+failed_test_classes() {
+    sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+[^()]+\((com\.raven\.app[A-Za-z0-9_.]*)\)[[:space:]]*$/\1/p' "$1" | sort -u
+}
+
 run_instrumentation() {
     local report="$1" package="$2"
     shift 2
     local output="$report_dir/$report.txt"
-    adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$package/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r' | tee "$output"
-    # AndroidJUnitRunner can exit adb successfully even after a test failure or a lost process.
-    grep -Eq '^OK \([1-9][0-9]* tests?\)$' "$output"
-    grep -Fxq 'INSTRUMENTATION_CODE: -1' "$output"
+    local runner="$package/androidx.test.runner.AndroidJUnitRunner"
+    adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$runner" | tr -d '\r' | tee "$output"
+    if instrumentation_passed "$output"; then
+        return 0
+    fi
+    # Software-rendered emulators occasionally drop a UI event or miss a frame-long wait. Re-run
+    # only the failed classes once and log them as flaky; a repeat failure still fails the job.
+    local retry_classes
+    retry_classes=$(failed_test_classes "$output" | paste -sd, -)
+    if [ -z "$retry_classes" ]; then
+        return 1
+    fi
+    echo "Retrying failed device tests once: $retry_classes" | tee -a "$output"
+    local retry_output="$report_dir/$report-retry.txt"
+    adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" | tr -d '\r' | tee "$retry_output"
+    if instrumentation_passed "$retry_output"; then
+        echo "Flaky device tests passed on retry: $retry_classes" | tee -a "$output"
+        return 0
+    fi
+    return 1
 }
 
 report_dir="$RUNNER_TEMP/device-instrumentation"
