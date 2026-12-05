@@ -252,7 +252,7 @@ class RavenDatabaseMigrationTest {
                 RavenDatabase.MIGRATION_3_4, RavenDatabase.MIGRATION_4_5, RavenDatabase.MIGRATION_5_6, RavenDatabase.MIGRATION_6_7, RavenDatabase.MIGRATION_7_8,
                 RavenDatabase.MIGRATION_8_9, RavenDatabase.MIGRATION_9_10,
                 RavenDatabase.MIGRATION_10_11, RavenDatabase.MIGRATION_11_12,
-                RavenDatabase.MIGRATION_12_13,
+                RavenDatabase.MIGRATION_12_13, MIGRATION_13_14,
             ).close()
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
             try {

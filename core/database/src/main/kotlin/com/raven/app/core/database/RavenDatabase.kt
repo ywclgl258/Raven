@@ -106,6 +106,7 @@ import com.raven.app.core.database.entity.WatchProgressEntity
     exportSchema = true,
 )
 @TypeConverters(RavenTypeConverters::class)
+@Suppress("TooManyFunctions")
 abstract class RavenDatabase : RoomDatabase() {
     abstract fun watchProgressDao(): WatchProgressDao
     abstract fun readingProgressDao(): ReadingProgressDao
@@ -138,7 +139,6 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun seriesSkipRuleDao(): SeriesSkipRuleDao
     abstract fun favoriteFolderDao(): FavoriteFolderDao
     abstract fun mediaAuthorOverrideDao(): MediaAuthorOverrideDao
-
     companion object {
         const val DATABASE_NAME: String = "raven.db"
         const val SCHEMA_VERSION: Int = 14
