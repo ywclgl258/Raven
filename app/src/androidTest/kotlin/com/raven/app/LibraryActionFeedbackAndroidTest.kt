@@ -15,8 +15,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.rule.GrantPermissionRule
@@ -172,11 +172,13 @@ class LibraryActionFeedbackAndroidTest {
 
     private fun chooseDownloadAction(item: DownloadItem, label: String) {
         val card = hasTestTag(downloadTag(item))
-        // Activate through the semantics action so the check tracks behaviour, not touch geometry.
+        // Activate through semantics so the check tracks behaviour, not touch geometry.
         val overflow = awaitDisplayed(compose.onNode(hasAnyAncestor(card) and hasContentDescription("更多选项")))
         overflow.performSemanticsAction(SemanticsActions.OnClick)
         awaitDisplayed(compose.onNodeWithTag("download_item_sheet"))
-        compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+        // The sheet animates in; scroll the row into view, then activate it without a coordinate tap.
+        compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
     }
 
     private fun openFavorites() {

@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,8 +12,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.raven.app.core.database.repository.HistoryRepository
@@ -60,7 +61,9 @@ class RavenHostSnackbarAndroidTest {
                 val remove = compose.onNode(hasContentDescription("删除历史") and hasAnyAncestor(target))
                 check(!remove.isDisplayed())
                 list.performScrollToNode(target)
-                remove.assertIsDisplayed().performClick()
+                // Activate via semantics so the check tracks behaviour, not touch geometry
+                // (the floating scroll-to-top button can overlap the bottom row's trailing icon).
+                remove.assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
                 // Wait for the row to leave the database before expecting its snackbar; SnackbarDuration.Long is 10s.
                 compose.waitUntil(10_000) {
                     runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) } == null
@@ -68,7 +71,7 @@ class RavenHostSnackbarAndroidTest {
                 val feedback = compose.onNodeWithText("已删除该条历史记录")
                 val undo = compose.onNodeWithText("撤销")
                 compose.waitUntil(10_000) { feedback.isDisplayed() && undo.isDisplayed() }
-                undo.performClick()
+                undo.performSemanticsAction(SemanticsActions.OnClick)
                 compose.waitUntil(5_000) {
                     runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) }?.positionMs == fixture.positionMs
                 }

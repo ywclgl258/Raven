@@ -72,7 +72,7 @@ fun HistoryScreen(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
-        if (!uiState.selectionMode) {
+        if (!uiState.selectionMode && !uiState.undoAvailable) { // 撤销提示期间隐藏，避免遮挡 Snackbar 的“撤销”操作
             RavenScrollToTopButton(
                 listState = listState,
                 modifier = Modifier
