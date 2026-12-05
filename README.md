@@ -2,7 +2,7 @@
 
 > **多源原生媒体浏览、影院级播放与沉浸式阅读 Android 客户端**  
 > Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.4.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
-> 当前版本：`0.9.14`（`versionCode = 27`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> 当前版本：`0.9.15`（`versionCode = 28`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 33 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
 
