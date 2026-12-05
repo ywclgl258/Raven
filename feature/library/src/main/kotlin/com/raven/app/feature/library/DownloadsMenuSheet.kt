@@ -15,12 +15,6 @@ internal fun DownloadMenuSheet(
     controls: DownloadsScreenControls,
 ) {
     val liveMenuTarget = controls.activeMenuTarget?.let { target -> uiState.allItems.firstOrNull { it.id == target.id } }
-    controls.activeMenuTarget?.let { target ->
-        android.util.Log.i(
-            "RAVEN_DIAG",
-            "menuTarget=" + target.id + " found=" + uiState.allItems.any { it.id == target.id } + " items=" + uiState.allItems.size,
-        )
-    }
     liveMenuTarget?.let { item ->
         val canReorder = if (item.kind == DownloadKind.VIDEO) {
             item.status == DownloadStatus.QUEUED

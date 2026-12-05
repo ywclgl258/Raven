@@ -54,15 +54,9 @@ internal fun LazyListScope.downloadListSections(
                         siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
                         selectionMode = uiState.selectionMode,
                         selected = item.id in uiState.selectedIds,
-                        onPrimaryClick = {
-                            android.util.Log.i("RAVEN_DIAG", "cardPrimary=" + item.id)
-                            openOrSelectDownload(item, uiState, viewModel, navigator)
-                        },
+                        onPrimaryClick = { openOrSelectDownload(item, uiState, viewModel, navigator) },
                         onLongClick = { viewModel.enterSelection(item.id) },
-                        onMenuClick = {
-                            android.util.Log.i("RAVEN_DIAG", "cardMenu=" + item.id)
-                            onMenuTarget(item)
-                        },
+                        onMenuClick = { onMenuTarget(item) },
                         modifier = libraryItemMotion().padding(horizontal = 16.dp),
                     )
                 }

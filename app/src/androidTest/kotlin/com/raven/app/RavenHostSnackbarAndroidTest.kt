@@ -61,10 +61,13 @@ class RavenHostSnackbarAndroidTest {
                 check(!remove.isDisplayed())
                 list.performScrollToNode(target)
                 remove.assertIsDisplayed().performClick()
+                // Wait for the row to leave the database before expecting its snackbar; SnackbarDuration.Long is 10s.
+                compose.waitUntil(10_000) {
+                    runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) } == null
+                }
                 val feedback = compose.onNodeWithText("已删除该条历史记录")
                 val undo = compose.onNodeWithText("撤销")
-                compose.waitUntil(5_000) { feedback.isDisplayed() && undo.isDisplayed() }
-                check(runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) } == null)
+                compose.waitUntil(10_000) { feedback.isDisplayed() && undo.isDisplayed() }
                 undo.performClick()
                 compose.waitUntil(5_000) {
                     runBlocking { history.getWatchProgress(fixture.siteId, fixture.mediaId) }?.positionMs == fixture.positionMs

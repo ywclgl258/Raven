@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,10 +12,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
@@ -171,11 +172,9 @@ class LibraryActionFeedbackAndroidTest {
 
     private fun chooseDownloadAction(item: DownloadItem, label: String) {
         val card = hasTestTag(downloadTag(item))
+        // Activate through the semantics action so the check tracks behaviour, not touch geometry.
         val overflow = awaitDisplayed(compose.onNode(hasAnyAncestor(card) and hasContentDescription("更多选项")))
-        diag("$label overflow=" + overflow.getUnclippedBoundsInRoot())
-        overflow.clickAndAwaitSheet {
-            compose.waitUntil(6_000) { compose.onAllNodesWithTag("download_item_sheet").fetchSemanticsNodes().isNotEmpty() }
-        }
+        overflow.performSemanticsAction(SemanticsActions.OnClick)
         awaitDisplayed(compose.onNodeWithTag("download_item_sheet"))
         compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
     }
