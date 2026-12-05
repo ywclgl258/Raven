@@ -104,6 +104,7 @@ class RavenFeedbackRenderingAndroidTest {
         val focusRequester = FocusRequester()
         var disabledClicks = 0
         var windowFocused = false
+        var checkedClicks = 0
         compose.setContent {
             RavenTheme(themeMode = mode.value, dynamicColor = dynamic.value, uiSoundEffectsEnabled = false) {
                 CompositionLocalProvider(
@@ -114,7 +115,7 @@ class RavenFeedbackRenderingAndroidTest {
                     Column(Modifier.background(RavenTheme.colors.surface1)) {
                         RavenTriStateCheckbox(
                             state = ToggleableState.On,
-                            onClick = {},
+                            onClick = { checkedClicks++ },
                             modifier = Modifier.testTag("checked").focusRequester(focusRequester),
                         )
                         RavenTriStateCheckbox(ToggleableState.Indeterminate, {}, Modifier.testTag("mixed"))
@@ -147,6 +148,8 @@ class RavenFeedbackRenderingAndroidTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
         diag("focus after frame checked=" + focusedState(checked))
+        diag("focus requester accepted=" + requestFocusResult(checked) + " now=" + focusedState(checked))
+        diag("focus enter retry=" + retry { checked.performKeyInput { pressKey(Key.Enter) } } + " clicks=" + checkedClicks)
         checked.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
         mixed.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
         toggle.assertIsFocused().captureToImage().toPixelMap().assertFillContrast("focused thumb", 0.71f, 0.25f, 0.5f)
