@@ -53,7 +53,7 @@ internal fun FavoritesListContent(
                     }
                     if (!section.isCollapsed) {
                         section.items.forEach { fav ->
-                            item(key = "${section.key}_${fav.compositeKey}") {
+                            item(key = favoriteItemKey(section, fav, uiState.groupMode)) {
                                 FavoriteListItem(fav, section, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite, onOrganize)
                             }
                         }

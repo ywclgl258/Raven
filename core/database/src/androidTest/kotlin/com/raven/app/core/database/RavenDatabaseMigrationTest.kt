@@ -58,7 +58,7 @@ class RavenDatabaseMigrationTest {
                         "VALUES ('r34v', 'v1', '[]', 1)",
                 )
             }
-            helper.runMigrationsAndValidate(name, 14, true, RavenDatabase.MIGRATION_13_14).use { db ->
+            helper.runMigrationsAndValidate(name, 14, true, MIGRATION_13_14).use { db ->
                 db.query("SELECT COUNT(*) FROM favorite_folders").use { c -> assertTrue(c.moveToFirst()) }
                 db.query("SELECT COUNT(*) FROM favorite_folder_items").use { c -> assertTrue(c.moveToFirst()) }
                 db.query("SELECT COUNT(*) FROM media_author_overrides").use { c -> assertTrue(c.moveToFirst()) }

@@ -66,7 +66,7 @@ flowchart TD
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
     cd[":core:designsystem<br/>Obsidian HIG Cinema Theme & Components"]
-    cdb[":core:database<br/>Room DB v13 + DataStore"]
+    cdb[":core:database<br/>Room DB v14 + DataStore"]
     cn[":core:network<br/>OkHttp Pool, HostPacer, Cookies, Coil3"]
     csec[":core:security<br/>SessionVault, PrivacyLock, BackupCodec"]
 
@@ -107,7 +107,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
-| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 27 Room entities (schema v13), FTS4 library index, 15 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
+| 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 30 Room entities (schema v14), FTS4 library index, 17 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
@@ -145,7 +145,7 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 |---|---|---|
 | `:core:security` | `coreSecurityModule` | `SessionVault`, `PrivacyLockStore` (Main + Decoy PIN, monotonic lockout), `WebDavCredentialStore`, `BackupCodec`, `BackupValidator` |
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `RavenOkHttpPool` (`page`, `api`, `image`, `media`, `probe`, `lan` qualifiers + isolated `externalApiClient`/`externalDownloadClient`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3), `NetworkDiagnostics` |
-| `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v12, 27 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 16 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
+| `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v14, 30 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 17 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `OfflineAutoCleanup`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
 | `:sites:video` | `videoSitesModule` | 7 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
@@ -352,7 +352,7 @@ sealed interface RavenRoute {
 
 Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_library_v1`) and 13 blocking `.commit()` calls with normalized **Room SQLite (`2.8.5`)** + **Preferences DataStore (`1.3.0`)**.
 
-### 6.1 Room Database (`RavenDatabase`, Schema v13, 27 Entities)
+### 6.1 Room Database (`RavenDatabase`, Schema v14, 30 Entities)
 
 | Table Name | Primary Key | Key Indices | Purpose |
 |---|---|---|---|
@@ -386,7 +386,7 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 
 All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
 
-`RavenDatabase.build()` registers a migration for each schema step from v1 through v13. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Exported schemas `1.json` … `13.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v13-与迁移链)
+`RavenDatabase.build()` registers a migration for each schema step from v1 through v14. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Exported schemas `1.json` … `14.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v13-与迁移链)
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 

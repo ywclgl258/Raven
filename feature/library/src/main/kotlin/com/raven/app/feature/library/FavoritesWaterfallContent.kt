@@ -68,7 +68,7 @@ internal fun FavoritesWaterfallContent(
                     if (!section.isCollapsed) {
                         staggeredItems(
                             items = section.items,
-                            key = { "${section.key}_${it.compositeKey}" },
+                            key = { favoriteItemKey(section, it, uiState.groupMode) },
                         ) { fav ->
                             FavoriteWaterfallItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
                         }

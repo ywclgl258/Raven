@@ -17,6 +17,15 @@ internal data class FavoriteTagIndex(
 internal fun favoriteKey(item: FavoriteItem): String = "${item.siteId.value}:${item.targetId}"
 
 /**
+ * Lazy-list item key. Modes that can repeat a work across sections (folders/tags/authors) need a
+ * section-scoped key; the remaining modes keep the bare composite key so scroll-by-key callers and
+ * UI tests stay stable.
+ */
+internal fun favoriteItemKey(section: FavoriteSection, item: FavoriteItem, mode: FavoriteGroupMode): String =
+    if (mode == FavoriteGroupMode.FOLDER || mode == FavoriteGroupMode.TAG || mode == FavoriteGroupMode.AUTHOR)
+        "${section.key}_${item.compositeKey}" else item.compositeKey
+
+/**
  * Effective tags for a favorite: cached tags (author namespace stripped) + effective authors
  * (override wins over the site-provided authors).
  */
