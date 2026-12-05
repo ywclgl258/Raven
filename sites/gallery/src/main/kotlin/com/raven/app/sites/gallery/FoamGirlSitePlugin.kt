@@ -124,12 +124,14 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
                     "a.page-numbers[href~=^(?:$ORIGIN_PATTERN)?$ARCHIVE_PAGE_PATTERN$]",
             ),
             imageSpec = ImageExtractionSpec.DomImages(
-                containerSelectors = listOf("#image_div"),
-                imageSelector = """p > a.imageclick-imgbox[href~=(?i)^https://cdn\.foamgirl\.net/wp-content/uploads/[^?#\s]+\.(?:jpe?g|webp)$]""",
+                // Two live detail layouts: an old `#image_div` wrapper and a newer unwrapped
+                // `div.content_left#content` container.
+                containerSelectors = listOf("#image_div", "div.content_left#content", "div.content_left", "div.content"),
+                imageSelector = """a.imageclick-imgbox[href~=(?i)^https://cdn\.foamgirl\.net/wp-content/uploads/[^?#\s]+\.(?:jpe?g|png|webp)$]""",
                 // The image links carry the full-size URL. Keep the reader scoped to their hrefs.
                 excludedContainerSelectors = ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS + "img",
                 allowedUrlSubstrings = setOf(UPLOADS_URL),
-                contentPageLinkSelector = "#image_div > .nav-links.page_imges " +
+                contentPageLinkSelector = ".nav-links.page_imges " +
                     """a.page-numbers[href~=^(?:$ORIGIN_PATTERN)?/${POSITIVE_NUMBER}_$POSITIVE_NUMBER\.html$]""",
             ),
             metadataSpec = DetailMetadataSpec(

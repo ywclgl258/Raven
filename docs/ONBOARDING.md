@@ -103,7 +103,7 @@ flowchart TB
         FS[":feature:settings"]
     end
 
-    subgraph SITES["Site Plugin 层（34 个在线站点，Koin bind SitePlugin::class）"]
+    subgraph SITES["Site Plugin 层（37 个在线站点，Koin bind SitePlugin::class）"]
         SV[":sites:video (12)"]
         SC[":sites:comic (12 = 6 + 6)"]
         SG[":sites:gallery (8)"]

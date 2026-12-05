@@ -592,6 +592,12 @@ class GallerySitesPluginsTest {
             PhotoPageAddress::class.java,
             CosersloveSite::class.java,
             CosersloveSitePlugin::class.java,
+            CoserTvSitePlugin::class.java,
+            CoserTvParsers::class.java,
+            CoswivesSitePlugin::class.java,
+            CoswivesParsers::class.java,
+            CosblaySitePlugin::class.java,
+            DirectImageGallery::class.java,
         )
         val violations = mutableListOf<String>()
         var checkedCount = 0

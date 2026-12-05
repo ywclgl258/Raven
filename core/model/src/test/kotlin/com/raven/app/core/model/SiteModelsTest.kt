@@ -25,7 +25,7 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun `site catalog has 34 live media sources plus local and retired IDs`() {
+    fun `site catalog has 37 live media sources plus local and retired IDs`() {
         assertEquals(12, SiteId.VIDEO_SITES.size)
         assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.ASMR_VIDEO_SITES)
@@ -35,7 +35,10 @@ class SiteModelsTest {
         assertEquals(SiteId.HANIME1, SiteId.VIDEO_SITES.first())
         assertEquals(6, SiteId.COMIC_SITES.size)
         assertEquals(6, SiteId.SERIAL_COMIC_SITES.size)
-        assertEquals(9, SiteId.PHOTO_SITES.size)
+        assertEquals(12, SiteId.PHOTO_SITES.size)
+        assertTrue(SiteId.COSERTV in SiteId.PHOTO_SITES)
+        assertTrue(SiteId.COSWIVES in SiteId.PHOTO_SITES)
+        assertTrue(SiteId.COSBLAY in SiteId.PHOTO_SITES)
         assertTrue(SiteId.NUDEBIRD in SiteId.PHOTO_SITES)
         assertTrue(SiteId.COSERSLOVE in SiteId.PHOTO_SITES)
         assertTrue(SiteId.FOAMGIRL in SiteId.PHOTO_SITES)
@@ -43,11 +46,11 @@ class SiteModelsTest {
         assertTrue(SiteId.HOHOJ in SiteId.AV_SITES)
         assertEquals(1, SiteId.AUDIO_SITES.size)
         assertEquals(SiteId.ASMR100, SiteId.AUDIO_SITES.first())
-        assertEquals(34, SiteId.ALL_LIVE.size)
+        assertEquals(37, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
         assertEquals(SiteId.ASMR100, SiteId.ALL_LIVE.last())
-        assertEquals(34, SiteId.ALL_LIVE.toSet().size)
-        assertEquals(35, SiteId.LIBRARY_SOURCES.size)
+        assertEquals(37, SiteId.ALL_LIVE.toSet().size)
+        assertEquals(38, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
         assertFalse(SiteId.LOCAL.isLive)
         assertTrue(SiteId.GLOBAL.isGlobal)

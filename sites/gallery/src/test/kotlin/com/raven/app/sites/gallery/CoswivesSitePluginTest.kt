@@ -1,0 +1,144 @@
+package com.raven.app.sites.gallery
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.ResolvedLink
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoswivesSitePluginTest {
+
+    @Test
+    fun feedReadsGridCardsPagerAndSearchRoutes() = runTest {
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/", listing("sample-post"), fromCache = true)
+            stubHtml("$BASE/?page=2", listing("second-post"))
+            stubHtml("$BASE/popular", listing("popular-post"))
+            stubHtml("$BASE/?q=machi", listing("search-post"))
+            stubHtml("$BASE/?q=nothing", "<html><body><h1>No results</h1></body></html>")
+        }
+        val plugin = CoswivesSitePlugin(http)
+        val home = plugin.feedSource.loadHome()
+        val page = requireNotNull(home.primaryFeedPage)
+
+        val item = page.items.single()
+        assertEquals(SiteId.COSWIVES, item.siteId)
+        assertEquals("sample-post", item.id)
+        assertEquals("$BASE/post/sample-post", item.url)
+        assertEquals("Sample Post", item.title)
+        assertEquals("$CDN/collections/sample-post/webp/1.webp", item.coverUrl)
+        assertEquals("Machi", item.author?.name)
+        assertEquals(setOf("Sinful", "Sample"), item.tags.map { it.label }.toSet())
+        assertEquals(200, page.totalPages)
+        assertEquals(2, page.nextPage)
+        assertTrue(home.fromCache)
+
+        assertEquals("$BASE/?page=2", plugin.resolveFeedUrl(FeedRequest(SiteId.COSWIVES, page = 2)))
+        assertEquals("$BASE/popular", plugin.resolveFeedUrl(FeedRequest(SiteId.COSWIVES, section = "popular")))
+        assertEquals(
+            "$BASE/?q=machi&page=2",
+            plugin.resolveFeedUrl(FeedRequest(SiteId.COSWIVES, query = "machi", page = 2)),
+        )
+        assertEquals(
+            "$BASE/?tag=Bunny+Girl",
+            plugin.resolveFeedUrl(
+                FeedRequest(SiteId.COSWIVES, query = "Bunny Girl", scope = SearchScope.TAG),
+            ),
+        )
+        assertNull(plugin.resolveFeedUrl(FeedRequest(SiteId.COSWIVES, category = "cosplay")))
+
+        val search = plugin.searchSource.search(FeedRequest(SiteId.COSWIVES, query = "machi"))
+        assertEquals("search-post", search.items.single().id)
+        val empty = plugin.searchSource.search(FeedRequest(SiteId.COSWIVES, query = "nothing"))
+        assertTrue(empty.items.isEmpty())
+        assertFalse(empty.hasMore)
+    }
+
+    @Test
+    fun galleryReadsCompleteRscImagesArrayAndMetadata() = runTest {
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/post/sample-post", detail())
+        }
+        val plugin = CoswivesSitePlugin(http)
+        val detail = plugin.gallerySource.loadGalleryDetail("$BASE/post/sample-post?utm=1")
+
+        assertEquals("sample-post", detail.item.id)
+        assertEquals("Sample Post", detail.item.title)
+        assertEquals(2, detail.pageCount)
+        assertEquals("$CDN/collections/sample-post/webp/1.webp", detail.pages[0].imageUrl)
+        assertEquals("$CDN/collections/sample-post/webp/2.webp", detail.pages[1].imageUrl)
+        assertEquals("$BASE/post/sample-post#img-1", detail.pages[0].pageUrl)
+        assertEquals("Machi", detail.authors.single().name)
+        assertEquals("Cosplay", detail.tags.single().label)
+        assertEquals("Sinful", detail.categories.single().label)
+
+        val coldPlugin = CoswivesSitePlugin(http)
+        val resolved = coldPlugin.gallerySource.resolvePageImage(detail.pages[1].pageUrl)
+        assertEquals("$CDN/collections/sample-post/webp/2.webp", resolved.imageUrl)
+
+        assertEquals(
+            ResolvedLink.Gallery(SiteId.COSWIVES, "sample-post", "$BASE/post/sample-post"),
+            plugin.linkResolver.resolve("$BASE/post/sample-post?utm=1"),
+        )
+        assertEquals(
+            ResolvedLink.Feed(FeedRequest(SiteId.COSWIVES, section = "latest", page = 2)),
+            plugin.linkResolver.resolve("$BASE/?page=2"),
+        )
+        assertEquals(
+            ResolvedLink.Feed(FeedRequest(SiteId.COSWIVES, section = "popular", sort = FeedSort.POPULAR, page = 1)),
+            plugin.linkResolver.resolve("$BASE/popular"),
+        )
+        assertEquals(
+            ResolvedLink.Feed(FeedRequest(SiteId.COSWIVES, query = "machi", page = 1)),
+            plugin.linkResolver.resolve("$BASE/?q=machi"),
+        )
+        assertEquals(
+            ResolvedLink.Feed(FeedRequest(SiteId.COSWIVES, query = "Bunny Girl", scope = SearchScope.TAG, page = 1)),
+            plugin.linkResolver.resolve("$BASE/?tag=Bunny+Girl"),
+        )
+        assertFalse(plugin.linkResolver.canHandle("https://example.invalid/post/sample-post"))
+    }
+
+    private fun listing(postId: String) = """
+        <html><body>
+          <div class="post-grid post-grid-extended">
+            <article class="post-card">
+              <a class="card-thumb-link" href="/post/$postId">
+                <img class="card-thumb-img" src="$CDN/collections/$postId/webp/1.webp" alt="Sample Post">
+              </a>
+              <div class="card-body">
+                <a class="card-title" href="/post/$postId">Sample Post</a>
+                <a class="post-card-cosplayer" title="Machi" href="/cosplayer/machi">Machi</a>
+                <a href="/character/sample">Sample</a>
+                <span class="card-tag">Sinful</span>
+              </div>
+            </article>
+          </div>
+          <div class="pager"><button>1</button><button>2</button><button>200</button></div>
+        </body></html>
+    """.trimIndent()
+
+    private fun detail() = """
+        <html><head><title>Sample Post (2P) | CosWives</title>
+          <meta property="og:image" content="$CDN/collections/sample-post/webp/1.webp"></head><body>
+          <h1>Sample Post</h1>
+          <a class="post-hero-tag" href="/cosplayer/machi">Machi</a>
+          <a class="post-hero-tag" href="/?tag=Cosplay">Cosplay</a>
+          <span class="chip chip-purple">Sinful</span>
+          <span class="chip chip-dark">49 Photo</span>
+          <span class="chip chip-dark">73946 Views</span>
+          <script>self.__next_f.push([1,"38:[\"$\",\"main\",null,{\"imagesArray\":[\"$CDN/collections/sample-post/webp/1.webp\",\"$CDN/collections/sample-post/webp/2.webp\"]}"])</script>
+        </body></html>
+    """.trimIndent()
+
+    companion object {
+        private const val BASE = "https://coswives.com"
+        private const val CDN = "https://coswives-cdn.b-cdn.net"
+    }
+}
