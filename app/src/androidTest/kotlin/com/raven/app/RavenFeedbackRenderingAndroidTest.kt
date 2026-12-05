@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
@@ -102,12 +103,14 @@ class RavenFeedbackRenderingAndroidTest {
         val dynamic = mutableStateOf(false)
         val focusRequester = FocusRequester()
         var disabledClicks = 0
+        var windowFocused = false
         compose.setContent {
             RavenTheme(themeMode = mode.value, dynamicColor = dynamic.value, uiSoundEffectsEnabled = false) {
                 CompositionLocalProvider(
                     LocalMotionReduced provides true,
                     LocalLayoutDirection provides LayoutDirection.Ltr,
                 ) {
+                    windowFocused = LocalWindowInfo.current.isWindowFocused
                     Column(Modifier.background(RavenTheme.colors.surface1)) {
                         RavenTriStateCheckbox(
                             state = ToggleableState.On,
@@ -140,6 +143,10 @@ class RavenFeedbackRenderingAndroidTest {
             }
         }
         compose.runOnIdle { focusRequester.requestFocus() }
+        diag("focus windowFocused=" + windowFocused + " checked=" + focusedState(checked))
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        diag("focus after frame checked=" + focusedState(checked))
         checked.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
         mixed.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
         toggle.assertIsFocused().captureToImage().toPixelMap().assertFillContrast("focused thumb", 0.71f, 0.25f, 0.5f)

@@ -48,6 +48,11 @@ run_instrumentation() {
 
 report_dir="$RUNNER_TEMP/device-instrumentation"
 mkdir -p "$report_dir"
+# Temporary diagnostics for the failing runtime suite: keep RAVEN_DIAG logcat even when the run aborts.
+dump_raven_diagnostics() {
+    adb logcat -d -s RAVEN_DIAG:I > "$report_dir/raven-diagnostics.txt" 2>&1 || true
+}
+trap dump_raven_diagnostics EXIT
 started=$(adb shell date +%s.%3N | tr -d '\r')
 app_test_package=com.raven.app.debug.test
 if [ "$suite" = "compatibility" ]; then

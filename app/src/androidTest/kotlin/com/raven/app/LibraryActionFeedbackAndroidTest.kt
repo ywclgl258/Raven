@@ -11,8 +11,11 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -170,7 +173,12 @@ class LibraryActionFeedbackAndroidTest {
 
     private fun chooseDownloadAction(item: DownloadItem, label: String) {
         val card = hasTestTag(downloadTag(item))
-        awaitDisplayed(compose.onNode(hasAnyAncestor(card) and hasContentDescription("更多选项"))).performClick()
+        val overflow = awaitDisplayed(compose.onNode(hasAnyAncestor(card) and hasContentDescription("更多选项")))
+        diag("$label overflow=" + overflow.getUnclippedBoundsInRoot())
+        overflow.performClick()
+        runCatching {
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("download_item_sheet").fetchSemanticsNodes().isNotEmpty() }
+        }.exceptionOrNull()?.let { diag("$label sheet missing: " + it.message + "\n" + compose.onRoot().printToString(maxDepth = 8)) }
         awaitDisplayed(compose.onNodeWithTag("download_item_sheet"))
         compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
     }
