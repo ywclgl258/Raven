@@ -92,6 +92,34 @@ class FoamGirlSitePluginTest {
     }
 
     @Test
+    fun galleryReadsUnwrappedContentLayout() = runTest {
+        val first = "$UPLOADS/2025/09/11/first.jpg"
+        val second = "$UPLOADS/2025/09/11/second.webp"
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml(
+                POST_URL,
+                """
+                <div class="s-article">
+                  <h1>Meadow &amp; Sky</h1>
+                  <div class="content"><div class="content_left" id="content">
+                    <div class="resource-box"><p>89 photos</p></div>
+                    <a class="imageclick-imgbox" href="$first"><img src="$first"></a>
+                    <a class="imageclick-imgbox" href="$second"><img src="$second"></a>
+                    <a class="imageclick-imgbox" href="$COVER"><img src="$COVER"></a>
+                  </div></div>
+                </div>
+                """.trimIndent(),
+            )
+        }
+        val plugin = FoamGirlSitePlugin(http)
+        val detail = plugin.gallerySource.loadGalleryDetail(POST_URL)
+
+        assertEquals(2, detail.pageCount)
+        assertEquals(listOf(first, second), detail.pages.map { it.imageUrl })
+        assertEquals(first, detail.item.coverUrl)
+    }
+
+    @Test
     fun onlyObservedRoutesAreExposedAndCloudflareChallengeIsPreserved() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$BASE/", "Checking your browser", code = 403, headers = mapOf("Cf-Mitigated" to listOf("challenge")))

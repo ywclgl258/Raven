@@ -4,7 +4,7 @@
 > Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.4.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
 > 当前版本：`0.9.15`（`versionCode = 28`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
-Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 34 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
+Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 37 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
 
 ---
 
@@ -16,7 +16,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 装配约定、设计令牌、32 个已注册目的地、Room 30 表、DataStore 偏好、加密备份与站点协议 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 34 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 37 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 组件目录、3-Activity 导航架构、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 项目调研、新功能、路线图与优化方案 | `v0.9.6` 全仓基线与短板盘点、12 项新功能详细设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）、四大热点拆分与百处按钮收口、性能/CI/文档治理与四阶段演进路线图 |
@@ -57,7 +57,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
 | **Site Plugins** | `:sites:video` | 12 个视频站点插件 |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
-| | `:sites:gallery` | 9 个写真和图集站点插件 |
+| | `:sites:gallery` | 12 个写真和图集站点插件 |
 | | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`UnwrappingMediaDataSource`、局域网投屏、图集页缓存与条带重组、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
@@ -71,14 +71,14 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 34 个在线站点（+ 本地库）
+## 支持的 37 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
 | **视频（Video）** | 12 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `ASMRPleasure`（ASMR 视频） |
 | **漫画（Comic）** | 6 | `E-Hentai` · `ExHentai`（官方 WebView 登录态门禁）· `nhentai` · `Hitomi.la`（Nozomi + B-Tree）· `WNACG` · `JMComic`（镜像租约 + 条带还原） |
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
-| **写真（Photo / Gallery）** | 9 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `NudeBird` · `CosersLove`（Cloudflare 人工安全验证） |
+| **写真（Photo / Gallery）** | 12 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `NudeBird` · `CosersLove`（Cloudflare 人工安全验证）· `Coser.tv`（配图与剧照预览）· `CosWives` · `CosBlay` |
 | **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 

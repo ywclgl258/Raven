@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、33 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、37 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -23,7 +23,7 @@ flowchart LR
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
         SV[":sites:video (12 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
-        SG[":sites:gallery (9 站)\ngallerySitesModule"]
+        SG[":sites:gallery (12 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
     end
 
@@ -69,7 +69,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 34 个原生站点（12 视频、6 漫画、6 连载漫画、9 写真、1 音声），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 37 个原生站点（12 视频、6 漫画、6 连载漫画、12 写真、1 音声），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真或音声。Iwara 和 Cosplaytele 同时支持 `VIDEO` 和 `PHOTO`。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -119,7 +119,7 @@ flowchart LR
   1. 四个站点模块各自通过 `bind SitePlugin::class` 注册单例。
      - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，12 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
-     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，9 站）
+     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
   3. `RavenApplication` 加载 `allRavenKoinModules`（共 14 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
@@ -156,7 +156,7 @@ flowchart LR
 
 ---
 
-## 3. 全部 34 个在线站点维护总表
+## 3. 全部 37 个在线站点维护总表
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 
@@ -203,7 +203,7 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 
 > 连载漫画统一使用 `MediaKind.SERIAL_COMIC`，在站点切换器、媒体筛选与 `LibraryMediaFilter` 中单独成组。
 
-### 3.4 写真站点（`:sites:gallery`，9 站）
+### 3.4 写真站点（`:sites:gallery`，12 站）
 
 | `SiteId` | 实现类（`sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/`） | 主域名 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -212,10 +212,13 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 | `4kup` | `FourKupSitePlugin.kt` | `4kup.net`；媒体：`blogger.googleusercontent.com` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 标准 `PhotoRouteScheme.WordPressPath`；GeneratePress 单页文章 `/<slug>/`；文章 `img[src]` 多为 `data:image/gif` 占位图，高清原图在 `a.thumb-photo[href]`，启用 `preferAnchorHref = true` 与 `allowedUrlSubstrings = setOf("googleusercontent.com")` |
 | `galleryepic` | `GalleryEpicSitePlugin.kt` | `galleryepic.com`；媒体：`static.galleryepic.xyz` | `None` | `Feed`, `Gallery`, `Search`（**目录搜索**）, `Directory`, `Link` | Next.js 站点，`PhotoRouteScheme.GalleryEpicRoutes`（`/en/cosplays/N`、`/en/coser/<id>/N`、`/en/character/<id>`、`/en/parody/<id>`）；`SearchSource.isDirectorySearch = true`，搜索查 `/en/cosers/N?coserName=<q>`；详情用 `ImageExtractionSpec.NextJsRscUuidPayload` 从 RSC `"images":[...]` 抽出全部 UUID 拼为 `https://static.galleryepic.xyz/image/<uuid>`（绕过仅 12 张 HTML 预览限制）；`<dl><dt>/<dd>` 抽 Cosplayer/Character/Series/Contents；Coser 分页器严格限定前缀 `/en/coser/<id>/` |
 | `cosplaytele` | `CosplayteleSitePlugin.kt` | `cosplaytele.com`；媒体：`*.cossora.stream`（视频） | `None` | `Feed`, `Gallery`, `Video`（**双媒**）, `Search`, `MediaTransportHook`, `Link` | 标准 `WordPressPath`；`strictPrimaryContainer = true` 锁定 `div#gallery-1` 隔离底部 `.crp_related` 推荐缩略图；`blockquote` 解析 Cosplayer/Character/Series；内置 `CossoraAesProtocol` 扫描并解密 `https://cossora.stream/embed/<uuid>` AES-256-CBC 加密的 HLS 视频，通过 `GalleryDetail.embeddedVideos` 独立呈现，并通过 `VideoSource` + `MediaTransportHook`（补 `Referer: https://cossora.stream/`）在播放器中直接播放 |
-| `foamgirl` | `FoamGirlSitePlugin.kt` | `foamgirl.net`，媒体域 `cdn.foamgirl.net` | `None` | `Feed`, `Gallery`, `Link` | `/page/N` 归档与 `/<id>_<page>.html` 图集内分页，使用 `WordPressPhotoEngine` |
+| `foamgirl` | `FoamGirlSitePlugin.kt` | `foamgirl.net`，媒体域 `cdn.foamgirl.net` | `None` | `Feed`, `Gallery`, `Link` | `/page/N` 归档与 `/<id>_<page>.html` 图集内分页，使用 `WordPressPhotoEngine`；详情同时兼容 `#image_div` 包裹与无包裹 `#content` 两种版式，后者仅展示原站预览图 |
 | `xxcosplay` | `XxCosplaySitePlugin.kt` | `xxcosplay.com`，媒体域 `media.xxcosplay.com` | `None` | `Feed`, `Gallery`, `Search`, `Directory`, `Link` | `/albums/<slug>` 图集，按灯箱中的顺序读取图页，`/search?q=` 支持分页 |
 | `nudebird` | `NudeBirdSitePlugin.kt` | `nudebird.biz` | `None` | `Feed`, `Gallery`, `Search`, `Link` | `/latest-posts/` 和分类分页，WordPress 关键词搜索，图集按正文灯箱链接读取站内原图 |
 | `coserslove` | `CosersloveSitePlugin.kt`（解析器按 `CosersloveSite` / `ListingParser` / `AlbumParser` / `ImageExtractor` / `DirectoryParser` / `Routes` / `Http` 拆分） | `coserslove.com`；媒体：`img.coserslove.com` | `None`（Cloudflare 人工验证） | `Feed`, `Gallery`, `Search`, `Directory`, `Tags`, `Authors`, `Related`, `OriginalImages`, `ChallengeVerification`, `Link` | Astro `div.masonry-grid article.masonry-item` 列表与 `nav[aria-label=Pagination]`；`/album/{uuid}` 仅接受本图集 `/pic/{album}/{img}/{md\|lg\|xl}.avif`（3 档变体表驱动，跨图集 UUID 隔离）；支持 `astro-island` 与内联脚本提取、多内容分页、`/cosers` `/categories` `/tags` 目录；HTML 路由受 Cloudflare Challenge 保护，验证后复用加密会话，OkHttp 被拒时回落到共享验证 Profile 的无头 WebView 只读拉取 HTML |
+| `cosertv` | `CoserTvSitePlugin.kt`（列表与详情解析在 `CoserTvParsers.kt`，图集读取在 `CoserTvGallerySource.kt`） | `coser.tv`；媒体：站点自身 `/cdn/cncos/` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 列表以 `li.post-card` + `a.page-num[?page=N]` 翻页，支持 `/latest/`、`/trending/`、`/most-viewed/`、`/search/?q=` 与 `/tag/<tag>/`。详情优先读取 `script#gallery-data` 的 `full`/`thumb`；视频仅提供 Streamtape/Dood/Mixdrop 外链且无直链，无独立配图的视频帖回退为视频剧照预览 |
+| `coswives` | `CoswivesSitePlugin.kt`（列表与详情解析在 `CoswivesParsers.kt`，图集读取在 `CoswivesGallerySource.kt`） | `coswives.com`；媒体：`coswives-cdn.b-cdn.net` | `None` | `Feed`, `Gallery`, `Search`, `Tags`, `Authors`, `Link` | Next.js 站点，列表 `article.post-card` 以 `?page=N` 翻页，`/popular` 为热门榜；搜索 `/?q=`、标签 `/?tag=`。详情 DOM 仅含 25 张缩略图，完整 `imagesArray` 从 RSC Flight 载荷提取；`a.post-hero-tag` 提供 Coser 与标签元数据 |
+| `cosblay` | `CosblaySitePlugin.kt`（委托 `WordPressPhotoEngine`） | `cosblay.com`；媒体：`c1.cosblay.com` | `None` | `Feed`, `Gallery`, `Link` | GeneratePress 写真站，列表 `div.inside-article` + `a.page-numbers` 翻页，分类 `/category/<slug>`。文章路径 `/<id>.html`，多内容页 `/<id>.html/<page>` 由 `.post-page-numbers` 驱动；正文图限定 `cosblay.com/wp-content/uploads/`。原站搜索被拒绝，未声明搜索能力 |
 
 ### 3.5 音声站点
 

@@ -82,6 +82,9 @@ value class SiteId(val value: String) {
         val FOAMGIRL = SiteId("foamgirl")
         val NUDEBIRD = SiteId("nudebird")
         val COSERSLOVE = SiteId("coserslove")
+        val COSERTV = SiteId("cosertv")
+        val COSWIVES = SiteId("coswives")
+        val COSBLAY = SiteId("cosblay")
 
         // Audio sites
         val ASMR100 = SiteId("asmr100")
@@ -120,6 +123,7 @@ value class SiteId(val value: String) {
 
         val PHOTO_SITES: List<SiteId> = listOf(
             FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, FOAMGIRL, XXCOSPLAY, NUDEBIRD, COSERSLOVE,
+            COSERTV, COSWIVES, COSBLAY,
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(
