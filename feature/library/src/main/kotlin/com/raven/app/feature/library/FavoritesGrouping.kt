@@ -1,0 +1,176 @@
+package com.raven.app.feature.library
+
+import com.raven.app.core.common.EffectiveWorkTags
+import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.model.FavoriteItem
+import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.SiteRegistry
+import java.util.Locale
+
+internal data class FavoriteTagIndex(
+    val options: List<FavoriteTagOption>,
+    val tagsByKey: Map<String, List<TagRef>>,
+)
+
+internal fun favoriteKey(item: FavoriteItem): String = "${item.siteId.value}:${item.targetId}"
+
+/**
+ * Effective tags for a favorite: cached tags (author namespace stripped) + effective authors
+ * (override wins over the site-provided authors).
+ */
+internal fun effectiveTags(
+    item: FavoriteItem,
+    cachedTags: Map<String, List<TagRef>>,
+    authorOverrides: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+): List<TagRef> {
+    val key = favoriteKey(item)
+    val cached = cachedTags[key].orEmpty()
+    val authors = EffectiveWorkTags.effectiveAuthorTags(
+        siteAuthors = siteAuthors[key].orEmpty(),
+        override = authorOverrides[key],
+    )
+    return EffectiveWorkTags.searchableTags(cached, authors)
+}
+
+/** Effective author display labels for a work (override wins; empty when unknown). */
+internal fun effectiveAuthorLabels(
+    item: FavoriteItem,
+    authorOverrides: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+): List<String> {
+    val key = favoriteKey(item)
+    return EffectiveWorkTags.effectiveAuthorTags(
+        siteAuthors = siteAuthors[key].orEmpty(),
+        override = authorOverrides[key],
+    ).map { it.label.ifBlank { it.slug } }.distinct()
+}
+
+internal fun buildFavoriteTagIndex(
+    items: List<FavoriteItem>,
+    cachedTags: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+    authorOverrides: Map<String, List<TagRef>>,
+): FavoriteTagIndex {
+    val metadata = LinkedHashMap<String, TagRef>()
+    val counts = HashMap<String, Int>()
+    val tagsByKey = HashMap<String, List<TagRef>>(items.size)
+    for (item in items) {
+        val tags = effectiveTags(item, cachedTags, authorOverrides, siteAuthors)
+            .filterNot(EffectiveWorkTags::isAuthorTag)
+            .distinctBy { "${it.namespace}:${it.slug.lowercase(Locale.ROOT)}" }
+        tagsByKey[favoriteKey(item)] = tags
+        tags.forEach { tag ->
+            val key = "${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}"
+            metadata.putIfAbsent(key, tag)
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+    }
+    val options = metadata.map { (key, tag) ->
+        FavoriteTagOption(key = key, label = tag.label.ifBlank { tag.slug }, count = counts[key] ?: 0)
+    }.sortedWith(compareByDescending<FavoriteTagOption> { it.count }.thenBy { it.label })
+    return FavoriteTagIndex(options = options, tagsByKey = tagsByKey)
+}
+
+/** Local search text including effective tags/authors (author override respected). */
+internal fun favoriteSearchText(
+    item: FavoriteItem,
+    cachedTags: Map<String, List<TagRef>>,
+    authorOverrides: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+    siteLabel: String,
+): String = buildString {
+    append(item.title).append(' ').append(item.targetId).append(' ').append(siteLabel).append(' ')
+    append(item.siteId.value)
+    effectiveTags(item, cachedTags, authorOverrides, siteAuthors).forEach {
+        append(' ').append(it.slug).append(' ').append(it.label)
+    }
+}.lowercase(Locale.ROOT)
+
+internal fun buildFavoriteSections(
+    items: List<FavoriteItem>,
+    groupMode: FavoriteGroupMode,
+    folders: List<FavoriteFolderSummary>,
+    foldersByKey: Map<String, Set<String>>,
+    tagIndex: FavoriteTagIndex,
+    authorOverrides: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+    siteRegistry: SiteRegistry,
+    collapsedKeys: Set<String>,
+): List<FavoriteSection> {
+    val sections = when (groupMode) {
+        FavoriteGroupMode.NONE -> listOf(FavoriteSection("NONE:all", "全部收藏", items = items))
+        FavoriteGroupMode.FOLDER -> folderSections(items, folders, foldersByKey)
+        FavoriteGroupMode.TAG -> tagSections(items, tagIndex)
+        FavoriteGroupMode.AUTHOR -> authorSections(items, authorOverrides, siteAuthors)
+        FavoriteGroupMode.SITE -> items.groupBy { it.siteId }.entries
+            .sortedWith { l, r -> NaturalSortComparator.compare(siteRegistry.displayNameFor(l.key), siteRegistry.displayNameFor(r.key)) }
+            .map { (siteId, list) -> FavoriteSection("SITE:${siteId.value}", siteRegistry.displayNameFor(siteId), "站点", list) }
+        FavoriteGroupMode.KIND -> FavoriteKind.entries.filter(FavoriteKind::isMediaWork).mapNotNull { kind ->
+            val list = items.filter { it.kind == kind }
+            if (list.isEmpty()) null else FavoriteSection("KIND:${kind.name}", kind.displayLabel(), "内容类型", list)
+        }
+    }
+    return sections.map { it.copy(isCollapsed = it.key in collapsedKeys) }
+}
+
+private fun folderSections(
+    items: List<FavoriteItem>,
+    folders: List<FavoriteFolderSummary>,
+    foldersByKey: Map<String, Set<String>>,
+): List<FavoriteSection> {
+    val byFolder = HashMap<String, MutableList<FavoriteItem>>()
+    val ungrouped = mutableListOf<FavoriteItem>()
+    items.forEach { item ->
+        val ids = foldersByKey[favoriteKey(item)].orEmpty()
+        if (ids.isEmpty()) ungrouped += item else ids.forEach { byFolder.getOrPut(it) { mutableListOf() } += item }
+    }
+    val named = folders.sortedBy { it.position }.map { folder ->
+        FavoriteSection(
+            key = "FOLDER:${folder.id}",
+            title = folder.name,
+            items = byFolder[folder.id].orEmpty(),
+            folderId = folder.id,
+        )
+    }
+    return if (ungrouped.isEmpty()) named
+    else named + FavoriteSection("FOLDER:ungrouped", "未分组", "尚未归入文件夹", ungrouped)
+}
+
+private fun tagSections(items: List<FavoriteItem>, tagIndex: FavoriteTagIndex): List<FavoriteSection> {
+    val byTag = LinkedHashMap<String, MutableList<FavoriteItem>>()
+    val untagged = mutableListOf<FavoriteItem>()
+    items.forEach { item ->
+        val tags = tagIndex.tagsByKey[favoriteKey(item)].orEmpty()
+        if (tags.isEmpty()) untagged += item
+        else tags.forEach { tag ->
+            byTag.getOrPut("${tag.namespace}:${tag.slug.lowercase(Locale.ROOT)}") { mutableListOf() } += item
+        }
+    }
+    val order = tagIndex.options.mapIndexed { i, opt -> opt.key to i }.toMap()
+    val named = byTag.entries.sortedBy { order[it.key] ?: Int.MAX_VALUE }.map { (key, list) ->
+        val label = tagIndex.options.firstOrNull { it.key == key }?.label ?: key
+        FavoriteSection("TAG:$key", label, "同一作品可出现在多个标签下", list)
+    }
+    return if (untagged.isEmpty()) named else named + FavoriteSection("TAG:untagged", "未标记", "这些收藏还没有可用标签", untagged)
+}
+
+private fun authorSections(
+    items: List<FavoriteItem>,
+    authorOverrides: Map<String, List<TagRef>>,
+    siteAuthors: Map<String, List<TagRef>>,
+): List<FavoriteSection> {
+    val byAuthor = LinkedHashMap<String, MutableList<FavoriteItem>>()
+    val unknown = mutableListOf<FavoriteItem>()
+    items.forEach { item ->
+        val labels = effectiveAuthorLabels(item, authorOverrides, siteAuthors)
+        if (labels.isEmpty()) unknown += item
+        else labels.forEach { byAuthor.getOrPut(it) { mutableListOf() } += item }
+    }
+    val named = byAuthor.entries.sortedBy { it.key.lowercase(Locale.ROOT) }.map { (author, list) ->
+        FavoriteSection("AUTHOR:$author", author, "作者", list)
+    }
+    return if (unknown.isEmpty()) named else named + FavoriteSection("AUTHOR:unknown", "未指定作者", "可手动为该作品设置作者", unknown)
+}

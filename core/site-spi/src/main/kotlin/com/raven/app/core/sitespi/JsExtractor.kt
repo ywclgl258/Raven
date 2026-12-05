@@ -5,7 +5,6 @@ package com.raven.app.core.sitespi
  * (e.g., KVS `flashvars`, Jable `player_aaaa`, WNACG `document.writeln`, Next.js RSC Flight).
  */
 object JsExtractor {
-    private val nextFlightRegex = Regex("""self\.__next_f\.push\(\[\s*1\s*,\s*"((?:\\.|[^"\\])*)"\s*\]\)""")
 
     /**
      * Locates [marker] (e.g., `"player_aaaa"`, `"flashvars"`) and extracts the following string-aware
@@ -127,12 +126,44 @@ object JsExtractor {
 
     /**
      * Concatenates and unescapes Next.js App Router RSC Flight `self.__next_f.push([1,"..."])` chunks.
+     *
+     * Implemented as a linear scan rather than a regex: the historical pattern
+     * `(?:\\.|[^"\\])*` backtracks catastrophically (StackOverflowError) on large single-line
+     * payloads. Here we locate each push marker, then walk the string literal honoring escapes.
      */
     fun extractNextRscFlightChunks(html: String): String {
         val sb = StringBuilder()
-        for (match in nextFlightRegex.findAll(html)) {
-            sb.append(unescapeJsString(match.groupValues[1]))
+        var from = 0
+        while (true) {
+            val marker = html.indexOf(NEXT_FLIGHT_MARKER, from).takeIf { it >= 0 } ?: break
+            var i = marker + NEXT_FLIGHT_MARKER.length
+            // Skip optional whitespace before the opening quote.
+            while (i < html.length && html[i].isWhitespace()) i++
+            if (i >= html.length || html[i] != '"') {
+                from = marker + NEXT_FLIGHT_MARKER.length
+                continue
+            }
+            i++
+            val stringStart = i
+            var escaped = false
+            while (i < html.length) {
+                val ch = html[i]
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    break
+                }
+                i++
+            }
+            if (i < html.length) {
+                sb.append(unescapeJsString(html.substring(stringStart, i)))
+            }
+            from = i + 1
         }
         return sb.toString()
     }
+
+    private const val NEXT_FLIGHT_MARKER = "self.__next_f.push([1,"
 }

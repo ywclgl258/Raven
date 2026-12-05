@@ -50,15 +50,15 @@ fun FavoritesScreen(
 ) {
     val uiState = visibleFavoritesState(viewModel)
     val colors = LocalRavenColors.current
-
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
+    var organizeTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
+    var showFolderManager by rememberSaveable { mutableStateOf(false) }
     var showClearConfirm by rememberSaveable { mutableStateOf(false) }
     var showBulkRemoveConfirm by rememberSaveable { mutableStateOf(false) }
     var standaloneLayout by rememberSaveable(collectionLayout, saver = LibraryCollectionLayoutSaver) { mutableStateOf(collectionLayout) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val activeLayout = if (embedded) collectionLayout else standaloneLayout
-
     val listState = rememberLazyListState()
     val gridState = rememberLazyStaggeredGridState()
     val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
@@ -80,8 +80,7 @@ fun FavoritesScreen(
         else -> fallbackTopPadding
     }
     val onFavoriteClick: (FavoriteItem) -> Unit = { favorite ->
-        if (uiState.selectionMode) viewModel.toggleSelectItem(favorite)
-        else navigator.openFavorite(favorite, viewModel.pluginFor(favorite.siteId))
+        if (uiState.selectionMode) viewModel.toggleSelectItem(favorite) else navigator.openFavorite(favorite, viewModel.pluginFor(favorite.siteId))
     }
     Box(
         modifier = modifier
@@ -91,12 +90,13 @@ fun FavoritesScreen(
     ) {
         val onSearchExpandedChange: (Boolean) -> Unit = { searchExpanded = it }
         val onAddToShelf: (FavoriteItem) -> Unit = { shelfPickerTargets = listOf(it) }
+        val onOrganize: (FavoriteItem) -> Unit = { organizeTargets = listOf(it) }
         if (activeLayout == LibraryCollectionLayout.WATERFALL) {
             FavoritesWaterfallContent(uiState, viewModel, onFavoriteClick, gridState, contentTopPadding,
-                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf)
+                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
         } else {
             FavoritesListContent(uiState, viewModel, onFavoriteClick, listState, contentTopPadding,
-                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf)
+                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
         }
         if (!embedded) {
             FavoritesTopBar(uiState, viewModel, effectiveSearchExpanded, scrollFraction, activeLayout,
@@ -110,39 +110,11 @@ fun FavoritesScreen(
             LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
         }
     }
-    val visibleTargets = shelfPickerTargets?.filter { favorite -> uiState.items.any { it.compositeKey == favorite.compositeKey } }
-    FavoriteConfirmationDialogs(uiState, viewModel, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
-        { showBulkRemoveConfirm = false }, { shelfPickerTargets = null }, { showClearConfirm = false })
+    FavoritesOverlays(uiState, viewModel, shelfPickerTargets, showBulkRemoveConfirm, showClearConfirm, organizeTargets, showFolderManager,
+        onDismissBulkRemove = { showBulkRemoveConfirm = false }, onDismissShelfPicker = { shelfPickerTargets = null },
+        onDismissClear = { showClearConfirm = false }, onDismissOrganize = { organizeTargets = null },
+        onDismissFolderManager = { showFolderManager = false }, onOpenFolderManager = { showFolderManager = true })
 }
-
-enum class FavoriteKindFilter(val label: String, val kind: FavoriteKind?) {
-    ALL("全部", null),
-    VIDEO("视频", FavoriteKind.VIDEO),
-    COMIC("漫画", FavoriteKind.COMIC),
-    PHOTO("写真", FavoriteKind.PHOTO),
-    AUDIO("音声", FavoriteKind.AUDIO),
-}
-
-data class FavoritesUiState(
-    val searchQuery: String = "",
-    val kindFilter: FavoriteKindFilter = FavoriteKindFilter.ALL,
-    val siteFilter: SiteId? = null,
-    val totalCount: Int = 0,
-    val items: List<FavoriteItem> = emptyList(),
-    val siteOptions: List<SiteFilterOption> = emptyList(),
-    val siteLabels: Map<SiteId, String> = emptyMap(),
-    val shelves: List<ShelfWithSummary> = emptyList(),
-    val selectionMode: Boolean = false,
-    val selectedKeys: Set<String> = emptySet(),
-    internal val visibility: PrivateLibraryVisibility? = null,
-)
-
-/**
- * Wrapper passed through Koin `parametersOf(...)` to avoid `@JvmInline value class` boxing issues.
- */
-data class FavoritesParams(
-    val initialSiteId: SiteId? = null,
-)
 
 @Composable
 internal fun FavoriteConfirmationDialogs(

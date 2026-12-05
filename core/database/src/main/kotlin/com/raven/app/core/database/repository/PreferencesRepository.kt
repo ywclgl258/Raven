@@ -103,6 +103,7 @@ class PreferencesRepository(
     suspend fun setDownloadSort(sort: String) = settingsDataStore.setDownloadSort(sort)
 
     suspend fun setDownloadGroupMode(groupMode: String) = settingsDataStore.setDownloadGroupMode(groupMode)
+    suspend fun setFavoritesGroupMode(groupMode: String) = settingsDataStore.setFavoritesGroupMode(groupMode)
 
     suspend fun setDownloadTagMatchAll(matchAll: Boolean) = settingsDataStore.setDownloadTagMatchAll(matchAll)
 

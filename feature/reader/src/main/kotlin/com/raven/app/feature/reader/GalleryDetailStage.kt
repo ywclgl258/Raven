@@ -60,28 +60,7 @@ internal fun GalleryDetailStage(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
-            2 -> {
-                val supportsVerification = uiState.siteDescriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = topBarClearance),
-                ) {
-                    RavenErrorState(
-                        title = "图集加载失败",
-                        message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
-                        onRetry = { viewModel.loadDetail(forceRefresh = true) },
-                        secondaryActionLabel = when {
-                            supportsVerification -> "打开安全验证"
-                            uiState.challengeRequired -> "用浏览器打开"
-                            else -> null
-                        },
-                        onSecondaryActionClick = if (supportsVerification || uiState.challengeRequired) {
-                            { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
-                        } else null,
-                    )
-                }
-            }
+            2 -> GalleryDetailErrorState(viewModel, navigator, uiState, topBarClearance)
             else -> {
                 val activeDetail = detail ?: return@RavenContentCrossfade
                 GalleryDetailContent(
@@ -99,4 +78,32 @@ internal fun GalleryDetailStage(
                 }
             }
         }
+}
+
+/** Error state for a failed or challenge-gated gallery, offering full-gallery unlock or browser fallback. */
+@Composable
+private fun GalleryDetailErrorState(
+    viewModel: GalleryDetailViewModel,
+    navigator: ReaderNavigator,
+    uiState: GalleryDetailUiState,
+    topBarClearance: Dp,
+) {
+    val supportsVerification = uiState.siteDescriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
+    Box(modifier = Modifier.fillMaxSize().padding(top = topBarClearance)) {
+        RavenErrorState(
+            title = "图集加载失败",
+            message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
+            onRetry = { viewModel.loadDetail(forceRefresh = true) },
+            secondaryActionLabel = when {
+                supportsVerification -> "解锁完整图集"
+                uiState.challengeRequired -> "用浏览器打开"
+                else -> null
+            },
+            onSecondaryActionClick = if (supportsVerification) {
+                { navigator.openGalleryUnlock(uiState.siteId, uiState.url) }
+            } else if (uiState.challengeRequired) {
+                { navigator.openSiteChallenge(uiState.siteId, uiState.url) }
+            } else null,
+        )
+    }
 }

@@ -200,6 +200,10 @@ internal class RavenReaderNavigator(
         hostActions.launchChallengeVerification(siteId, targetUrl)
     }
 
+    override fun openGalleryUnlock(siteId: SiteId, albumUrl: String) {
+        hostActions.launchGalleryUnlock(siteId, albumUrl)
+    }
+
     override fun setSystemBarsVisible(visible: Boolean) {
         hostActions.setSystemBarsVisible(visible)
     }

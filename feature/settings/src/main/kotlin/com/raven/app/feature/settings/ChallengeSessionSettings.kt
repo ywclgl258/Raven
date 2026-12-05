@@ -37,6 +37,7 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.feature.settings.auth.ChallengeWebSessionGate
 import org.koin.compose.koinInject
 import com.raven.app.core.model.SiteDescriptor
 
@@ -177,6 +178,7 @@ internal fun ChallengeSessionSettingsRow(
             destructive = true,
             onConfirm = {
                 sessionStore.clearChallengeSession(siteId)
+                ChallengeWebSessionGate.requestProfilePurge()
                 pendingClearSite = null
                 revision += 1
                 scope.launch {

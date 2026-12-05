@@ -43,6 +43,37 @@ class RavenDatabaseMigrationTest {
     @Test fun migrateFrom11() = verifyRecentSavedSearchUpgrade(11)
 
     @Test
+    fun migrateFrom13AddsFavoritesFoldersOverridesAndAuthorColumn() {
+        val context = instrumentation.targetContext
+        val name = "favorites-folders-v13.db"
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 13).use { db ->
+                db.execSQL(
+                    "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                        "VALUES ('r34v', 'VIDEO', 'v1', 'Saved', 'https://example/v1', '', 1, '{}')",
+                )
+                db.execSQL(
+                    "INSERT INTO media_tag_cache (site_id, media_id, tags_json, updated_at) " +
+                        "VALUES ('r34v', 'v1', '[]', 1)",
+                )
+            }
+            helper.runMigrationsAndValidate(name, 14, true, RavenDatabase.MIGRATION_13_14).use { db ->
+                db.query("SELECT COUNT(*) FROM favorite_folders").use { c -> assertTrue(c.moveToFirst()) }
+                db.query("SELECT COUNT(*) FROM favorite_folder_items").use { c -> assertTrue(c.moveToFirst()) }
+                db.query("SELECT COUNT(*) FROM media_author_overrides").use { c -> assertTrue(c.moveToFirst()) }
+                db.query("SELECT authors_json FROM media_tag_cache WHERE media_id = 'v1'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("[]", c.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+
+    @Test
     fun migrateFrom12PreservesDownloadsAndTheirNewSourceChoices() = runBlocking {
         val context = instrumentation.targetContext
         val name = "download-method-v12.db"

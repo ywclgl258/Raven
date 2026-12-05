@@ -25,7 +25,7 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun `site catalog has 33 live media sources plus local and retired IDs`() {
+    fun `site catalog has 34 live media sources plus local and retired IDs`() {
         assertEquals(12, SiteId.VIDEO_SITES.size)
         assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.ASMR_VIDEO_SITES)
@@ -35,18 +35,19 @@ class SiteModelsTest {
         assertEquals(SiteId.HANIME1, SiteId.VIDEO_SITES.first())
         assertEquals(6, SiteId.COMIC_SITES.size)
         assertEquals(6, SiteId.SERIAL_COMIC_SITES.size)
-        assertEquals(8, SiteId.PHOTO_SITES.size)
+        assertEquals(9, SiteId.PHOTO_SITES.size)
         assertTrue(SiteId.NUDEBIRD in SiteId.PHOTO_SITES)
+        assertTrue(SiteId.COSERSLOVE in SiteId.PHOTO_SITES)
         assertTrue(SiteId.FOAMGIRL in SiteId.PHOTO_SITES)
         assertTrue(SiteId.XXCOSPLAY in SiteId.PHOTO_SITES)
         assertTrue(SiteId.HOHOJ in SiteId.AV_SITES)
         assertEquals(1, SiteId.AUDIO_SITES.size)
         assertEquals(SiteId.ASMR100, SiteId.AUDIO_SITES.first())
-        assertEquals(33, SiteId.ALL_LIVE.size)
+        assertEquals(34, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
         assertEquals(SiteId.ASMR100, SiteId.ALL_LIVE.last())
-        assertEquals(33, SiteId.ALL_LIVE.toSet().size)
-        assertEquals(34, SiteId.LIBRARY_SOURCES.size)
+        assertEquals(34, SiteId.ALL_LIVE.toSet().size)
+        assertEquals(35, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
         assertFalse(SiteId.LOCAL.isLive)
         assertTrue(SiteId.GLOBAL.isGlobal)
@@ -72,10 +73,10 @@ class SiteModelsTest {
         assertFalse(SiteId.RETIRED_MH160.isLive)
         assertFalse(SiteId.RETIRED_MYCOMIC.isLive)
         assertFalse(SiteId.RETIRED_VOMIC.isLive)
-        assertTrue(SiteId.RETIRED_COSERSLOVE.isRetired)
-        assertTrue(SiteId.RETIRED_COSERSLOVE.isKnown)
-        assertFalse(SiteId.RETIRED_COSERSLOVE.isLive)
-        assertEquals("coserslove.com", SiteId.RETIRED_HOSTS[SiteId.RETIRED_COSERSLOVE])
+        assertTrue(SiteId.COSERSLOVE.isKnown)
+        assertTrue(SiteId.COSERSLOVE.isLive)
+        assertFalse(SiteId.COSERSLOVE.isRetired)
+        assertFalse(SiteId.COSERSLOVE in SiteId.RETIRED_HOSTS)
         assertFalse(SiteId("unknown").isKnown)
     }
 
@@ -84,7 +85,7 @@ class SiteModelsTest {
         val encoded = json.encodeToString(SiteId.COSPLAYTELE)
         assertEquals("\"cosplaytele\"", encoded)
         assertEquals(SiteId.COSPLAYTELE, json.decodeFromString<SiteId>(encoded))
-        assertEquals(SiteId.RETIRED_COSERSLOVE, json.decodeFromString<SiteId>("\"coserslove\""))
+        assertEquals(SiteId.COSERSLOVE, json.decodeFromString<SiteId>("\"coserslove\""))
         assertEquals(SiteId.R34V, SiteId.of("  R34V "))
     }
 

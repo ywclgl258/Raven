@@ -15,6 +15,8 @@ data class SiteNetworkProfile(
     val imageIntervalMs: Long = 150L,
     val disableFeedSnapshot: Boolean = false,
     val requiresAuthGate: Boolean = false,
+    /** Allows reusing a user-verified challenge session through a headless WebView when OkHttp is rejected. */
+    val useBrowserChallengeHtml: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MOBILE_UA: String =

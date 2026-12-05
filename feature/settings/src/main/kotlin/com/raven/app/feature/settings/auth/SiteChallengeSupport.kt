@@ -22,17 +22,38 @@ enum class VerificationMode {
 /**
  * Pure-Kotlin navigation & cookie extraction policy for [VerificationMode.CHALLENGE].
  */
+internal data class ChallengeClientHints(
+    val secChUa: String? = null,
+    val secChUaMobile: String? = null,
+    val secChUaPlatform: String? = null,
+)
+
+/** Pure predicate: a challenge page has finished only when its title/DOM no longer show a widget. */
+internal object ChallengeAutoSaveProbe {
+    private val challengeTitles = listOf("just a moment", "checking your browser", "attention required")
+
+    fun isClean(title: String, hasChallengeForm: Boolean, hasTurnstile: Boolean): Boolean {
+        val normalized = title.trim().lowercase(Locale.ROOT)
+        return normalized.isNotEmpty() &&
+            challengeTitles.none { normalized.contains(it) } &&
+            !hasChallengeForm && !hasTurnstile
+    }
+}
+
 internal class SiteChallengePolicy(
     val descriptor: SiteDescriptor,
     requestedTargetUrl: String? = null,
 ) {
     val allowedHosts: Set<String> = normalizeAuthHosts(descriptor.allHosts) - CHALLENGE_HOST
+    /** Same-eTLD image hosts (e.g. `img.coserslove.com`) allowed for read-only previews. */
+    val mediaHosts: Set<String> = normalizeAuthHosts(descriptor.networkProfile.mediaDomains)
     val startUrl: String = requestedTargetUrl?.let(::authHttpsUrl)
         ?.takeIf { it.host in allowedHosts }
         ?.toString()
         ?: "${descriptor.baseUrl}/"
 
-    internal val documentPolicies = authDocumentPolicies(allowedHosts, allowChallenge = true, formHosts = allowedHosts)
+    internal val documentPolicies =
+        authDocumentPolicies(allowedHosts, allowChallenge = true, formHosts = allowedHosts, mediaHosts = mediaHosts)
 
     /**
      * Main-frame navigation stays strictly confined to the site's official HTTPS hosts.
@@ -48,7 +69,7 @@ internal class SiteChallengePolicy(
     }
 
     internal fun allowsResource(method: String, url: String): Boolean =
-        allowsAuthResource(method, url, allowedHosts, allowChallenge = true)
+        allowsAuthResource(method, url, allowedHosts, allowChallenge = true, mediaHosts = mediaHosts)
 
     /**
      * Extracts ONLY the single non-identity `cf_clearance` cookie value from raw WebView cookie

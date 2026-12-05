@@ -28,7 +28,7 @@ internal fun SiteAuthSession.createSecureWebView(): WebView? {
                 return null
             }
             val web = WebView(activity).also { browser = it }
-            cookieManager = browserData.attach(web).apply {
+            cookieManager = browserData.attach(web, verificationMode).apply {
                 setAcceptCookie(true)
                 setAcceptThirdPartyCookies(web, false)
             }
@@ -102,7 +102,7 @@ private fun documentPolicyScript(policies: Map<String, String>): String = """
 private fun SiteAuthSession.prepareBrowser(web: WebView) {
     pendingLoadJob = activity.lifecycleScope.launch {
         try {
-            browserData.prepare()
+            browserData.prepare(verificationMode)
         } catch (error: CancellationException) {
             throw error
         } catch (_: RuntimeException) {
@@ -140,6 +140,7 @@ internal fun SiteAuthSession.releaseBrowser(web: WebView, rendererGone: Boolean 
     browserPrepared = false
     browser = null
     cookieManager = null
+    ChallengeWebSessionGate.visibleActive = false
     pendingLoadJob?.cancel()
     pendingLoadJob = null
     verificationJob?.cancel()

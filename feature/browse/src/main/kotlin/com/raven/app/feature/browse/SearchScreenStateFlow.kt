@@ -41,6 +41,7 @@ internal class SearchScreenStateFlow(
     shelves: ShelfRepository,
     tagDictionary: TagDictionary,
     cache: MediaTagCacheRepository?,
+    overrides: com.raven.app.core.database.repository.MediaAuthorOverrideRepository?,
     dictionary: TagDictionaryRepository?,
     sites: SearchSites,
     session: SearchSession,
@@ -65,11 +66,23 @@ internal class SearchScreenStateFlow(
         .map { entries -> entries.associate { it.compositeKey to it.progressFraction } }
     private val readingProgress = history.observeAllReadingProgress()
         .map { entries -> entries.associate { it.compositeKey to it.progressFraction } }
+    private val tagCacheFlow = combine(
+        cache?.observeAllTags() ?: flowOf(emptyMap()),
+        overrides?.observeAll() ?: flowOf(emptyMap()),
+    ) { cached, override ->
+        // Author override supersedes the site-provided author tag for local matching/ranking.
+        if (override.isEmpty()) cached
+        else cached.toMutableMap().apply {
+            override.forEach { (key, authors) ->
+                put(key, com.raven.app.core.common.EffectiveWorkTags.searchableTags(get(key).orEmpty(), authors))
+            }
+        }
+    }
     private val bottomDb = combine(
         watchProgress,
         readingProgress,
         shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-        cache?.observeAllTags() ?: flowOf(emptyMap()),
+        tagCacheFlow,
         dictionary?.observeRevision() ?: flowOf(0L),
         ::SearchBottomDbSlice,
     )

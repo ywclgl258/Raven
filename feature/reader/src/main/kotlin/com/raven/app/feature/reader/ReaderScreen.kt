@@ -28,6 +28,11 @@ fun ReaderScreen(
     registerKeyboardHandler: ((AndroidKeyEvent) -> Boolean) -> (() -> Unit) = { {} },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    ChallengeAutoRetry(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onRetry = { viewModel.loadGallery(forceRefresh = true) },
+    )
     val motionReduced = LocalMotionReduced.current
     val smoothEnabled = uiState.smoothStripScroll && uiState.preferences.mode == ReaderMode.STRIP && !motionReduced
     val scrollTouch = remember(viewModel, smoothEnabled) { if (smoothEnabled) StripScrollTouch() else null }

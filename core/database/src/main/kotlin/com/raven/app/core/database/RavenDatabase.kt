@@ -12,6 +12,7 @@ import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.BrowsePositionDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.dao.FavoriteFolderDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryFtsDao
@@ -19,6 +20,7 @@ import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
+import com.raven.app.core.database.dao.MediaAuthorOverrideDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.PrivateLibraryDao
@@ -42,6 +44,9 @@ import com.raven.app.core.database.entity.BlockedTermEntity
 import com.raven.app.core.database.entity.BrowsePositionEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
+import com.raven.app.core.database.entity.FavoriteFolderEntity
+import com.raven.app.core.database.entity.FavoriteFolderItemEntity
+import com.raven.app.core.database.entity.MediaAuthorOverrideEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
 import com.raven.app.core.database.entity.LibrarySearchEntity
 import com.raven.app.core.database.entity.LocalMediaMetadataEntity
@@ -64,7 +69,6 @@ import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.InboxDismissedEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
-
 @Database(
     entities = [
         WatchProgressEntity::class,
@@ -94,6 +98,9 @@ import com.raven.app.core.database.entity.WatchProgressEntity
         LibrarySearchEntity::class,
         LocalMediaMetadataEntity::class,
         SeriesSkipRuleEntity::class,
+        FavoriteFolderEntity::class,
+        FavoriteFolderItemEntity::class,
+        MediaAuthorOverrideEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -129,10 +136,12 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun privateLibraryDao(): PrivateLibraryDao
     abstract fun localMediaMetadataDao(): LocalMediaMetadataDao
     abstract fun seriesSkipRuleDao(): SeriesSkipRuleDao
+    abstract fun favoriteFolderDao(): FavoriteFolderDao
+    abstract fun mediaAuthorOverrideDao(): MediaAuthorOverrideDao
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 13
+        const val SCHEMA_VERSION: Int = 14
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -397,6 +406,7 @@ abstract class RavenDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
+                    MIGRATION_13_14,
                 )
                 .addCallback(watchLaterSeedCallback)
                 .build()

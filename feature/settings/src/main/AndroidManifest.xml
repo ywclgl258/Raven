@@ -8,5 +8,9 @@
             android:name="com.raven.app.feature.settings.auth.SiteAuthActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="com.raven.app.feature.settings.auth.GalleryUnlockActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

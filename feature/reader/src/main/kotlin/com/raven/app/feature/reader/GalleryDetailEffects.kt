@@ -25,6 +25,12 @@ internal fun GalleryDetailEffects(
     snackbarHostState: SnackbarHostState,
     context: Context,
 ) {
+    ChallengeAutoRetry(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onRetry = { viewModel.loadDetail(forceRefresh = true) },
+    )
+
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {

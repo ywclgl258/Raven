@@ -146,10 +146,13 @@ class NudeBirdSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
             imageSpec = ImageExtractionSpec.DomImages(
                 containerSelectors = listOf("article.article .entry-content .thecontent"),
                 strictPrimaryContainer = true,
-                imageSelector = """p > a[href~=(?i)^$ORIGIN_PATTERN$UPLOADS_PATH[^?#\s]+\.(?:jpe?g|png|webp|gif|avif|bmp)(?:\?[^#\s]*)?$]:not(.hide_img):not(.remove_img)""",
-                // Keep only full-size hrefs even when the links contain lazy thumbnails.
+                // Two live shapes: `<p><a href=full><img></a>` (prefer the full-size href) and bare
+                // `<p><img data-lazy-src|src>` photos. Match full-size anchors plus bare paragraph
+                // images; anchor-wrapped thumbnails are already represented by their anchor match.
+                imageSelector = """a[href~=(?i)^$ORIGIN_PATTERN$UPLOADS_PATH[^?#\s]+\.(?:jpe?g|png|webp|gif|avif|bmp)(?:\?[^#\s]*)?$]:not(.hide_img):not(.remove_img)""" +
+                    """, p > img[data-lazy-src~=(?i)^$ORIGIN_PATTERN$UPLOADS_PATH], p > img[src~=(?i)^$ORIGIN_PATTERN$UPLOADS_PATH]""",
                 excludedContainerSelectors = ImageExtractionSpec.DEFAULT_EXCLUDED_CONTAINERS +
-                    listOf("img", ".ads, .adsbygoogle, .advertisement"),
+                    listOf(".ads, .adsbygoogle, .advertisement"),
                 allowedUrlSubstrings = setOf("$BASE_URL$UPLOADS_PATH"),
             ),
             metadataSpec = DetailMetadataSpec(

@@ -23,6 +23,7 @@ class InMemorySiteSessionStore : SiteSessionStore {
     private val lock = Any()
     private val buckets = HashMap<SiteId, SiteBucket>()
     private val challengeSessions = HashMap<SiteId, ChallengeSession>()
+    private val challengeEpochFlows = HashMap<SiteId, MutableStateFlow<Long>>()
 
     // All keys normalize to accountId so EH/EX share one bucket and one epoch, exactly like SessionVault.
     private fun bucket(siteId: SiteId): SiteBucket = buckets.getOrPut(siteId.accountId) { SiteBucket() }
@@ -122,17 +123,49 @@ class InMemorySiteSessionStore : SiteSessionStore {
             } else {
                 challengeSessions.remove(siteId)
             }
+            bumpChallengeEpochLocked(siteId)
         }
     }
 
     override fun clearChallengeSession(siteId: SiteId) {
         synchronized(lock) {
             challengeSessions.remove(siteId)
+            bumpChallengeEpochLocked(siteId)
         }
     }
 
     override fun listChallengeSiteIds(): Set<SiteId> = synchronized(lock) {
         challengeSessions.filterValues { it.isValid() }.keys.toSet()
+    }
+
+    override fun challengeEpoch(siteId: SiteId): Long = synchronized(lock) {
+        challengeEpochFlows[siteId]?.value ?: 0L
+    }
+
+    override fun challengeEpochFlow(siteId: SiteId): StateFlow<Long> = synchronized(lock) {
+        challengeEpochFlowLocked(siteId).asStateFlow()
+    }
+
+    override fun clearChallengeSessionIfUnchanged(
+        siteId: SiteId,
+        expectedUpdatedAt: Long,
+        expectedClearanceCookie: String,
+    ): Boolean = synchronized(lock) {
+        val current = challengeSessions[siteId] ?: return@synchronized false
+        if (current.updatedAt != expectedUpdatedAt || current.clearanceCookie != expectedClearanceCookie) {
+            return@synchronized false
+        }
+        challengeSessions.remove(siteId)
+        bumpChallengeEpochLocked(siteId)
+        true
+    }
+
+    private fun challengeEpochFlowLocked(siteId: SiteId): MutableStateFlow<Long> =
+        challengeEpochFlows.getOrPut(siteId) { MutableStateFlow(0L) }
+
+    private fun bumpChallengeEpochLocked(siteId: SiteId) {
+        val flow = challengeEpochFlowLocked(siteId)
+        flow.value += 1L
     }
 
     /**

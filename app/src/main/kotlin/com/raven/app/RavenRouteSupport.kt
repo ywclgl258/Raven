@@ -149,6 +149,8 @@ interface MainActivityHostActions {
     suspend fun deliverQueuedMedia(siteId: SiteId, mediaId: String, open: () -> Unit): Boolean
     fun launchWebViewAuth(siteId: SiteId)
     fun launchChallengeVerification(siteId: SiteId, targetUrl: String? = null) {}
+    /** Opens the full-gallery unlock flow (per-page visible verification) for challenge sites. */
+    fun launchGalleryUnlock(siteId: SiteId, albumUrl: String) {}
     fun setSystemBarsVisible(visible: Boolean)
     fun setReaderBrightness(value: Float)
     fun setKeepScreenOn(enabled: Boolean)

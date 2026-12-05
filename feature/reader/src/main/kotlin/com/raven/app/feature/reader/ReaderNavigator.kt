@@ -134,10 +134,13 @@ interface ReaderNavigator {
 
     fun openSiteAccount(siteId: SiteId)
 
-    /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
+    /** Strategy C1 visible verification for `CHALLENGE_VERIFICATION` sites. */
     fun openSiteChallenge(siteId: SiteId, targetUrl: String? = null) {}
 
+    /** Per-page visible verification that unlocks the album's full image set. */
+    fun openGalleryUnlock(siteId: SiteId, albumUrl: String) {}
     fun setSystemBarsVisible(visible: Boolean)
+
 
     /**
      * Adjusts reader window brightness: negative value (`-1f`) follows system brightness;
@@ -186,10 +189,7 @@ interface ReaderNavigator {
         parent: RavenRoute.ReaderParent? = null,
     ) = Unit
 
-    /**
-     * Optional custom `FileProvider` authority for image sharing.
-     * When `null`, `:feature:reader` defaults to `"${context.packageName}.fileprovider"`.
-     */
+    /** Optional `FileProvider` authority for image sharing (null → `"${context.packageName}.fileprovider"`). */
     val fileProviderAuthority: String?
         get() = null
 }

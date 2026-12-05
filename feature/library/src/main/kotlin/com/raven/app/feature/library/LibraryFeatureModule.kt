@@ -105,6 +105,10 @@ val libraryFeatureModule: Module = module {
         val routeParams = params.getOrNull<FavoritesParams>()
         FavoritesViewModel(
             favoriteRepository = get(),
+            folderRepository = get(),
+            authorOverrideRepository = get(),
+            mediaTagCacheRepository = get(),
+            preferencesRepository = get(),
             shelfRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),

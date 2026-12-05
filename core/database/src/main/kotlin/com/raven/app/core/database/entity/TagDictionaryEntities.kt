@@ -34,5 +34,7 @@ data class MediaTagCacheEntity(
     @ColumnInfo(name = "site_id") val siteId: String,
     @ColumnInfo(name = "media_id") val mediaId: String,
     @ColumnInfo(name = "tags_json") val tagsJson: String,
+    // JSON-encoded List<TagRef> of the site-provided author tags (namespace "author").
+    @ColumnInfo(name = "authors_json", defaultValue = "'[]'") val authorsJson: String = "[]",
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )

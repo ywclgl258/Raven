@@ -2,6 +2,7 @@ package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Isolated non-account anti-bot challenge session (Strategy C1).
@@ -19,6 +20,9 @@ data class ChallengeSession(
     val userAgent: String,
     val updatedAt: Long = System.currentTimeMillis(),
     val issuingOrigin: String? = null,
+    val secChUa: String? = null,
+    val secChUaMobile: String? = null,
+    val secChUaPlatform: String? = null,
 ) {
     fun isValid(nowMs: Long = System.currentTimeMillis()): Boolean =
         clearanceCookie.isNotBlank() && userAgent.isNotBlank() && !issuingOrigin.isNullOrBlank() &&
@@ -156,4 +160,20 @@ interface SiteSessionStore {
 
     /** Lists all [SiteId]s that currently hold an active [ChallengeSession]. */
     fun listChallengeSiteIds(): Set<SiteId> = emptySet()
+
+    /** Monotonically increasing per-site challenge-session counter (independent of [authEpoch]). */
+    fun challengeEpoch(siteId: SiteId): Long = 0L
+
+    /** Emits the current challenge-session version and subsequent challenge mutations. */
+    fun challengeEpochFlow(siteId: SiteId): Flow<Long> = flowOf(0L)
+
+    /**
+     * Compare-and-clear: removes the challenge session only when the stored record still matches
+     * [expectedUpdatedAt] and [expectedClearanceCookie]. Returns true when a record was removed.
+     */
+    fun clearChallengeSessionIfUnchanged(
+        siteId: SiteId,
+        expectedUpdatedAt: Long,
+        expectedClearanceCookie: String,
+    ): Boolean = false
 }

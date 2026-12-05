@@ -62,12 +62,25 @@ internal fun FavoriteMediaRowTrailing(
     selected: Boolean,
     onAddToShelf: () -> Unit,
     onRemove: () -> Unit,
+    onOrganize: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     if (selectionMode) {
         SelectCheckBadge(selected = selected)
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            RavenIconButton(
+                onClick = onOrganize,
+                modifier = Modifier.size(48.dp),
+                contentDescription = "整理到文件夹",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Folder,
+                    contentDescription = null,
+                    tint = colors.inkSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
             RavenIconButton(
                 onClick = onAddToShelf,
                 modifier = Modifier.size(48.dp),

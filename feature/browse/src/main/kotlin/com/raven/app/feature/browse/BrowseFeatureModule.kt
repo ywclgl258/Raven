@@ -121,6 +121,7 @@ val browseFeatureModule: Module = module {
             dispatchers = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             mediaTagCacheRepository = get(),
+            mediaAuthorOverrideRepository = get(),
             tagDictionaryRepository = get(),
             favoriteRepository = get(),
             downloadStateRepository = get(),

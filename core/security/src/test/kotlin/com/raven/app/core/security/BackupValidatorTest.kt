@@ -53,6 +53,7 @@ class BackupValidatorTest {
             stubPlugin(SiteId.MISSAV, "missav.ws", mirrors = listOf("missav.media")),
             stubPlugin(SiteId.EHENTAI, "e-hentai.org", kind = MediaKind.COMIC),
             stubPlugin(SiteId.EXHENTAI, "exhentai.org", kind = MediaKind.COMIC),
+            stubPlugin(SiteId.COSERSLOVE, "coserslove.com", kind = MediaKind.PHOTO),
         ),
     )
 
@@ -154,7 +155,7 @@ class BackupValidatorTest {
         assertEquals(1, summary.shelvesCount)
         assertEquals(1, summary.shelfItemsCount)
         assertEquals(1, summary.imageFavoritesCount)
-        assertEquals(setOf(SiteId.RETIRED_KBJ, coserslove), summary.retiredSiteIdsPresent)
+        assertEquals(setOf(SiteId.RETIRED_KBJ), summary.retiredSiteIdsPresent)
         assertTrue(summary.toDisplayText().contains("收藏 3 项"))
         assertTrue(summary.toDisplayText().contains("kbj"))
     }

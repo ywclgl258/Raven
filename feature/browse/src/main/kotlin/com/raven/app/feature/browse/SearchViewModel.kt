@@ -46,6 +46,7 @@ class SearchViewModel(
     tagDictionary: TagDictionary = TagDictionary.default,
     mediaTagCacheRepository: MediaTagCacheRepository? = null,
     tagDictionaryRepository: TagDictionaryRepository? = null,
+    mediaAuthorOverrideRepository: com.raven.app.core.database.repository.MediaAuthorOverrideRepository? = null,
     favoriteRepository: FavoriteRepository? = null,
     downloadStateRepository: DownloadStateRepository? = null,
     downloadEnqueuer: BrowseDownloadEnqueuer? = null,
@@ -70,7 +71,7 @@ class SearchViewModel(
     private val screen = SearchScreenStateFlow(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
         subscriptionRepository, historyRepository, shelfRepository, tagDictionary,
-        mediaTagCacheRepository, tagDictionaryRepository, sites, session, hasPrivateLibrary = privateLibrary != null,
+        mediaTagCacheRepository, mediaAuthorOverrideRepository, tagDictionaryRepository, sites, session, hasPrivateLibrary = privateLibrary != null,
         sessionStore = sessionStore,
     )
 

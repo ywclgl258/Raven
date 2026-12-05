@@ -35,8 +35,17 @@ class MediaTagCacheRepository(
     fun observeAllTags(): Flow<Map<String, List<TagRef>>> =
         mediaTagCacheDao.observeAll().map(::toCompositeKeyMap)
 
-    suspend fun getTags(siteId: SiteId, mediaId: String): List<TagRef> {
-        if (mediaId.isBlank()) return emptyList()
+    /** Observes site-provided author tags, keyed by `MediaItem.compositeKey`. */
+    fun observeAllAuthors(): Flow<Map<String, List<TagRef>>> =
+        mediaTagCacheDao.observeAll().map { rows ->
+            rows.mapNotNull { row ->
+                val authors = runCatching { RavenTypeConverters.decodeTagRefList(row.authorsJson) }
+                    .getOrDefault(emptyList())
+                if (authors.isEmpty()) null else "${row.siteId}:${row.mediaId}" to authors
+            }.toMap()
+        }
+
+    suspend fun getTags(siteId: SiteId, mediaId: String): List<TagRef> {        if (mediaId.isBlank()) return emptyList()
         val entity = mediaTagCacheDao.getOne(siteId.value, mediaId) ?: return emptyList()
         return RavenTypeConverters.decodeTagRefList(entity.tagsJson)
     }
@@ -80,15 +89,15 @@ class MediaTagCacheRepository(
         val normalized = deduplicateTags(tags)
         if (normalized.isEmpty()) return
         transactionRunner {
-            val existing = mediaTagCacheDao.getOne(siteId.value, mediaId)
-                ?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }
-                .orEmpty()
+            val existingRow = mediaTagCacheDao.getOne(siteId.value, mediaId)
+            val existing = existingRow?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }.orEmpty()
             val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
             mediaTagCacheDao.upsert(
                 MediaTagCacheEntity(
                     siteId = siteId.value,
                     mediaId = mediaId,
                     tagsJson = RavenTypeConverters.encodeTagRefList(merged),
+                    authorsJson = existingRow?.authorsJson ?: "[]",
                     updatedAt = clock(),
                 ),
             )
@@ -126,7 +135,8 @@ class MediaTagCacheRepository(
                     .associateBy { it.mediaId }
                 for ((key, normalized) in siteEntries) {
                     val mediaId = key.second
-                    val existing = existingByMediaId[mediaId]
+                    val existingRow = existingByMediaId[mediaId]
+                    val existing = existingRow
                         ?.let { RavenTypeConverters.decodeTagRefList(it.tagsJson) }
                         .orEmpty()
                     val merged = if (existing.isEmpty()) normalized else deduplicateTags(existing + normalized)
@@ -135,6 +145,7 @@ class MediaTagCacheRepository(
                             siteId = siteIdValue,
                             mediaId = mediaId,
                             tagsJson = RavenTypeConverters.encodeTagRefList(merged),
+                            authorsJson = existingRow?.authorsJson ?: "[]",
                             updatedAt = now,
                         ),
                     )
@@ -146,6 +157,28 @@ class MediaTagCacheRepository(
                 }
                 mediaTagCacheDao.prune(maxEntries)
             }
+        }
+    }
+
+    suspend fun upsertAuthors(
+        siteId: SiteId,
+        mediaId: String,
+        authors: Collection<TagRef>,
+    ) {
+        if (mediaId.isBlank()) return
+        val normalized = deduplicateTags(authors)
+        transactionRunner {
+            val existingRow = mediaTagCacheDao.getOne(siteId.value, mediaId)
+            // Preserve cached tags; only replace the author column.
+            mediaTagCacheDao.upsert(
+                MediaTagCacheEntity(
+                    siteId = siteId.value,
+                    mediaId = mediaId,
+                    tagsJson = existingRow?.tagsJson ?: "[]",
+                    authorsJson = RavenTypeConverters.encodeTagRefList(normalized),
+                    updatedAt = clock(),
+                ),
+            )
         }
     }
 

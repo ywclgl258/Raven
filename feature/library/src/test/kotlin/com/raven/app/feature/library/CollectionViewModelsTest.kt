@@ -67,6 +67,10 @@ class CollectionViewModelsTest {
 
         val vm = FavoritesViewModel(
             favoriteRepository = harness.favoriteRepository,
+            folderRepository = harness.favoriteFolderRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
             shelfRepository = harness.shelfRepository,
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
@@ -79,7 +83,7 @@ class CollectionViewModelsTest {
             assertEquals(2, initialItems.size)
             assertTrue(initialItems.none { it.kind == FavoriteKind.TAG })
 
-            vm.selectKindFilter(FavoriteKindFilter.VIDEO)
+            vm.selectSiteFilter(SiteId.R34V)
             advanceUntilIdle()
             val filtered = expectMostRecentItem().items
             assertEquals(listOf("v1"), filtered.map { it.targetId })
@@ -89,7 +93,7 @@ class CollectionViewModelsTest {
             val shelfItems = harness.shelfRepository.observeShelfItems(shelf.id).first()
             assertEquals(listOf("v1"), shelfItems.map { it.mediaId })
 
-            vm.selectKindFilter(FavoriteKindFilter.ALL)
+            vm.selectSiteFilter(null)
             vm.clearSiteFavorites(SiteId.NHENTAI)
             advanceUntilIdle()
             assertEquals(1, expectMostRecentItem().totalCount)

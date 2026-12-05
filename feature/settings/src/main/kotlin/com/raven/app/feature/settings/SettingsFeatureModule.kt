@@ -10,6 +10,8 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.security.PrivacyLockStore
+import com.raven.app.core.sitespi.ChallengeHtmlTransport
+import com.raven.app.feature.settings.auth.WebViewChallengeHtmlTransport
 import com.raven.app.feature.settings.lansync.AndroidLanSyncDiscoveryBridge
 import com.raven.app.feature.settings.lansync.LanSyncClient
 import com.raven.app.feature.settings.lansync.LanSyncDiscoveryBridge
@@ -31,6 +33,9 @@ import org.koin.dsl.module
  */
 val settingsFeatureModule: Module = module {
     includes(storageSettingsModule)
+    single<ChallengeHtmlTransport> {
+        WebViewChallengeHtmlTransport(context = androidContext(), sessionStore = get())
+    }
     single { LauncherAppearance(androidContext()) }
     single { PrivateSpaceCoordinator(get(named(PrivacyLockStore.PRIVATE_SPACE_PREFS_NAME)), get(), get()) }
 

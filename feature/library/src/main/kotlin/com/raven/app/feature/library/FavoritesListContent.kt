@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,6 +29,7 @@ internal fun FavoritesListContent(
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
+    onOrganize: (FavoriteItem) -> Unit = {},
 ) {
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -37,47 +37,34 @@ internal fun FavoritesListContent(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .libraryListDragSelect(
-                    listState = listState,
-                    orderedKeys = orderedKeys,
-                    onSelectKeys = viewModel::selectRange,
-                ),
+                .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = viewModel::selectRange),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "fav_kind_chips") {
-                FavoriteCollectionFilters(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
+            item(key = "fav_grouping_bar") {
+                FavoritesGroupingBar(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
             }
-
-            if (uiState.siteOptions.isNotEmpty()) {
-                item(key = "fav_site_chips") {
-                    LibrarySiteFilterChips(
-                        options = uiState.siteOptions,
-                        selectedSiteId = uiState.siteFilter,
-                        onSelectSite = viewModel::selectSiteFilter,
-                    )
-                }
-            }
-
             if (uiState.items.isEmpty()) {
-                item(key = "fav_empty") {
-                    FavoritesEmptyState(uiState)
-                }
+                item(key = "fav_empty") { FavoritesEmptyState(uiState) }
             } else {
-                items(
-                    items = uiState.items,
-                    key = { it.compositeKey },
-                ) { fav ->
-                    FavoriteListItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
+                uiState.sections.forEach { section ->
+                    item(key = "hdr_${section.key}") {
+                        FavoritesSectionHeader(section, uiState, viewModel, Modifier.padding(horizontal = 16.dp))
+                    }
+                    if (!section.isCollapsed) {
+                        section.items.forEach { fav ->
+                            item(key = "${section.key}_${fav.compositeKey}") {
+                                FavoriteListItem(fav, section, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite, onOrganize)
+                            }
+                        }
+                    }
                 }
             }
         }
         if (!uiState.selectionMode) {
             RavenScrollToTopButton(
                 listState = listState,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 18.dp, bottom = 22.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 22.dp),
             )
         }
     }
@@ -86,11 +73,13 @@ internal fun FavoritesListContent(
 @Composable
 private fun LazyItemScope.FavoriteListItem(
     fav: FavoriteItem,
+    section: FavoriteSection,
     uiState: FavoritesUiState,
     onClick: (FavoriteItem) -> Unit,
     onLongClick: (FavoriteItem) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
     onRemove: (FavoriteItem) -> Unit,
+    onOrganize: (FavoriteItem) -> Unit = {},
 ) {
     val selected = fav.compositeKey in uiState.selectedKeys
     val siteLabel = uiState.siteLabels[fav.siteId] ?: fav.siteId.value
@@ -108,6 +97,7 @@ private fun LazyItemScope.FavoriteListItem(
                     selected = selected,
                     onAddToShelf = { onAddToShelf(fav) },
                     onRemove = { onRemove(fav) },
+                    onOrganize = { onOrganize(fav) },
                 )
             },
             modifier = libraryItemMotion().padding(horizontal = 16.dp),

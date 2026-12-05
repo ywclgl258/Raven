@@ -1,4 +1,4 @@
-# 33 个原生站点的频道与能力
+# 34 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
@@ -63,6 +63,7 @@
 | FoamGirl `foamgirl` | 最新写真 | 最新写真 | 最新归档可翻页，图集文章可跨内容页。当前可从频道及作品入口浏览 | 看到原站可用搜索框时，先取表单动作与第二页结果确认可用的关键词路由 |
 | XXCosplay `xxcosplay` | 最新图集 | 最新图集 | Coser、标签目录，条目可打开相应图集列表。关键词搜索分页，图片顺序沿用原站灯箱 | 核对 `/artists`、`/tags` 的次页和子列表排序字段 |
 | NudeBird `nudebird` | 最新写真、精选、Cosplay、Sexy、Lolita、Hot Sister | 最新写真 | WordPress 关键词搜索与分类归档，详情读取站内原图 | 用 `/latest-posts/` 和 `/category/<slug>/` 各两页确认分页及原图路径 |
+| CosersLove `coserslove` | 最新图集、含视频图集、Coser 目录、分类目录、标签目录 | 最新图集 | 关键词、标签与作者搜索；目录按 Coser、分类、标签浏览。HTML 路由需先完成一次 Cloudflare 人工安全验证 | 验证后核对 `/page/2`、`/album/{uuid}` 与 `md/lg/xl.avif` 直连；无有效会话时应回到验证提示 |
 
 [写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)
 
@@ -94,7 +95,7 @@
 
 ## 声明与运行边界
 
-- 这 33 个描述的 `sections` 均有条目，同一描述内的频道 ID 各自唯一。目录可同时在描述和 `DirectorySource` 声明，频道页按 ID 保留目录源提供的定义。 [频道归并规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt)
+- 这 34 个描述的 `sections` 均有条目，同一描述内的频道 ID 各自唯一。目录可同时在描述和 `DirectorySource` 声明，频道页按 ID 保留目录源提供的定义。 [频道归并规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt)
 - JMComic 的「热门排行」复用原有 `/albums?o=mp`。rou.video 与 GalleryEpic 所称的「系列」是目录入口，漫画的选集流程由 `SeriesSource` 提供。 [JMComic 请求夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/WnacgAndJmcomicPluginTest.kt) · [插件接口](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SitePlugin.kt)
 - 拷贝、热辣、包子、WNACG、rou.video、ASMR Online 的首页翻页沿用主列表的起始请求。内容架的「查看全部」使用自己的请求。 [首页分页加载](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/HomeFeedLoader.kt)
 - 抓取受限、会话过期与数据结构变更可影响实际可用性。站点详情中的分类、作者、评论与相关条目以解析出的字段为准。 [上游排障](SITE_PLUGIN_GUIDE.md#5-上游站点改版排障手册)

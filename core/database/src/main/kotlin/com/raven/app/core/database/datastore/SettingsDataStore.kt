@@ -107,6 +107,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setDownloadSort(sort: String) = writes.updateDownloadView { it.copy(sort = sort) }
     suspend fun setDownloadGroupMode(groupMode: String) = writes.updateDownloadView { it.copy(groupMode = groupMode) }
     suspend fun setDownloadTagMatchAll(matchAll: Boolean) = writes.updateDownloadView { it.copy(tagMatchAll = matchAll) }
+    suspend fun setFavoritesGroupMode(groupMode: String) = writes.set(Keys.FAVORITES_GROUP_MODE, groupMode)
 
     suspend fun setStorageLocation(location: StorageLocation) = writes.set(Keys.STORAGE_LOCATION, location.name)
     suspend fun setPendingStorageLocation(location: StorageLocation?) =

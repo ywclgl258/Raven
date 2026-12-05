@@ -73,7 +73,16 @@ class LibraryActionFeedbackTest {
         val blocked = removed.copy(targetId = "blocked", title = "Blocked", url = "https://example.invalid/blocked")
         repository.add(removed)
         repository.add(blocked)
-        val viewModel = FavoritesViewModel(repository, harness.shelfRepository, harness.siteRegistry, harness.dispatchers)
+        val viewModel = FavoritesViewModel(
+            favoriteRepository = repository,
+            folderRepository = harness.favoriteFolderRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
+            shelfRepository = harness.shelfRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+        )
         val messages = mutableListOf<String>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.actionFeedback.collect { messages += it } }

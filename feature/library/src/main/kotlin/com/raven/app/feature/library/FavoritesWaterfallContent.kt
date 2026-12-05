@@ -31,6 +31,7 @@ internal fun FavoritesWaterfallContent(
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
+    onOrganize: (FavoriteItem) -> Unit = {},
 ) {
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -51,19 +52,8 @@ internal fun FavoritesWaterfallContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 10.dp,
         ) {
-            item(key = "fav_kind_chips", span = StaggeredGridItemSpan.FullLine) {
-                FavoriteCollectionFilters(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
-            }
-
-            if (uiState.siteOptions.isNotEmpty()) {
-                item(key = "fav_site_chips", span = StaggeredGridItemSpan.FullLine) {
-                    LibrarySiteFilterChips(
-                        options = uiState.siteOptions,
-                        selectedSiteId = uiState.siteFilter,
-                        onSelectSite = viewModel::selectSiteFilter,
-                        contentPadding = PaddingValues(horizontal = 0.dp),
-                    )
-                }
+            item(key = "fav_grouping_bar", span = StaggeredGridItemSpan.FullLine) {
+                FavoritesGroupingBar(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
             }
 
             if (uiState.items.isEmpty()) {
@@ -71,11 +61,18 @@ internal fun FavoritesWaterfallContent(
                     FavoritesEmptyState(uiState)
                 }
             } else {
-                staggeredItems(
-                    items = uiState.items,
-                    key = { it.compositeKey },
-                ) { fav ->
-                    FavoriteWaterfallItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
+                uiState.sections.forEach { section ->
+                    item(key = "hdr_${section.key}", span = StaggeredGridItemSpan.FullLine) {
+                        FavoritesSectionHeader(section, uiState, viewModel)
+                    }
+                    if (!section.isCollapsed) {
+                        staggeredItems(
+                            items = section.items,
+                            key = { "${section.key}_${it.compositeKey}" },
+                        ) { fav ->
+                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
+                        }
+                    }
                 }
             }
         }

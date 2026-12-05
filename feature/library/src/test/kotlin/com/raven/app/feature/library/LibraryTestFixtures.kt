@@ -421,6 +421,12 @@ internal class LibraryTestHarness(
     val mediaTagCacheRepository = MediaTagCacheRepository(mediaTagCacheDao, transactionRunner, clock = clock)
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
+    val favoriteFolderDao = InMemoryFavoriteFolderDao(favoriteDao)
+    val mediaAuthorOverrideDao = InMemoryMediaAuthorOverrideDao()
+    val favoriteFolderRepository =
+        com.raven.app.core.database.repository.FavoriteFolderRepository(favoriteFolderDao, transactionRunner, clock)
+    val mediaAuthorOverrideRepository =
+        com.raven.app.core.database.repository.MediaAuthorOverrideRepository(mediaAuthorOverrideDao, clock)
     val shelfRepository = ShelfRepository(
         shelfDao = shelfDao,
         shelfItemDao = shelfItemDao,
@@ -1130,4 +1136,57 @@ internal class InMemoryMediaTagCacheDao : MediaTagCacheDao {
     override suspend fun prune(limit: Int) {
         rows.update { list -> list.sortedByDescending { it.updatedAt }.take(limit) }
     }
+}
+
+internal class InMemoryFavoriteFolderDao(
+    private val favorites: InMemoryFavoriteDao,
+) : com.raven.app.core.database.dao.FavoriteFolderDao {
+    private val folders = MutableStateFlow<List<com.raven.app.core.database.entity.FavoriteFolderEntity>>(emptyList())
+    private val members = MutableStateFlow<List<com.raven.app.core.database.entity.FavoriteFolderItemEntity>>(emptyList())
+
+    override fun observeFolders() = folders.map { list -> list.sortedWith(compareBy({ it.position }, { it.createdAt })) }
+    override suspend fun getFolders() = folders.value.sortedWith(compareBy({ it.position }, { it.createdAt }))
+    override fun observeAllMemberships() = members
+    override suspend fun membershipsForItem(siteId: String, kind: FavoriteKind, targetId: String) =
+        members.value.filter { it.siteId == siteId && it.kind == kind && it.targetId == targetId }
+    override fun observeMemberships(folderId: String) = members.map { list -> list.filter { it.folderId == folderId } }
+    override suspend fun upsertFolder(entity: com.raven.app.core.database.entity.FavoriteFolderEntity) {
+        folders.update { list -> list.filterNot { it.id == entity.id } + entity }
+    }
+    override suspend fun rename(id: String, name: String, updatedAt: Long) {
+        folders.update { list -> list.map { if (it.id == id) it.copy(name = name, updatedAt = updatedAt) else it } }
+    }
+    override suspend fun updatePosition(id: String, position: Int, updatedAt: Long) {
+        folders.update { list -> list.map { if (it.id == id) it.copy(position = position, updatedAt = updatedAt) else it } }
+    }
+    override suspend fun deleteFolder(id: String) {
+        folders.update { list -> list.filterNot { it.id == id } }
+        members.update { list -> list.filterNot { it.folderId == id } }
+    }
+    override suspend fun insertMemberships(entities: List<com.raven.app.core.database.entity.FavoriteFolderItemEntity>): List<Long> =
+        entities.map { e ->
+            if (members.value.any { it.folderId == e.folderId && it.siteId == e.siteId && it.kind == e.kind && it.targetId == e.targetId }) -1L
+            else { members.update { it + e }; 1L }
+        }
+    override suspend fun removeMembership(folderId: String, siteId: String, kind: FavoriteKind, targetId: String) {
+        members.update { list -> list.filterNot { it.folderId == folderId && it.siteId == siteId && it.kind == kind && it.targetId == targetId } }
+    }
+    override suspend fun clearFolder(folderId: String) { members.update { list -> list.filterNot { it.folderId == folderId } } }
+    override suspend fun removeFromAllFolders(siteId: String, kind: FavoriteKind, targetId: String) {
+        members.update { list -> list.filterNot { it.siteId == siteId && it.kind == kind && it.targetId == targetId } }
+    }
+}
+
+internal class InMemoryMediaAuthorOverrideDao : com.raven.app.core.database.dao.MediaAuthorOverrideDao {
+    private val rows = MutableStateFlow<List<com.raven.app.core.database.entity.MediaAuthorOverrideEntity>>(emptyList())
+    override fun observeAll() = rows
+    override suspend fun get(siteId: String, mediaId: String) = rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId }
+    override suspend fun upsert(entity: com.raven.app.core.database.entity.MediaAuthorOverrideEntity) {
+        rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
+    }
+    override suspend fun delete(siteId: String, mediaId: String) {
+        rows.update { list -> list.filterNot { it.siteId == siteId && it.mediaId == mediaId } }
+    }
+    override suspend fun deleteBySite(siteId: String) { rows.update { list -> list.filterNot { it.siteId == siteId } } }
+    override suspend fun deleteAll() { rows.value = emptyList() }
 }

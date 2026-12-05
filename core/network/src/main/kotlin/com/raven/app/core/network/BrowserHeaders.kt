@@ -357,7 +357,7 @@ internal class CrossHostCredentialGuardInterceptor(
         if (safeReferer != referer) {
             if (safeReferer == null) sanitized.removeHeader("Referer") else sanitized.header("Referer", safeReferer)
         }
-        if (clearance != null) sanitized.header("User-Agent", clearance.userAgent)
+        if (clearance != null) applyChallengeHeaders(sanitized, clearance)
         return chain.proceed(sanitized.build())
     }
 

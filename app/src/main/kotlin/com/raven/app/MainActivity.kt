@@ -34,6 +34,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.LauncherAppearance
+import com.raven.app.feature.settings.auth.GalleryUnlockActivity
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -190,18 +191,21 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         val url = targetUrl?.let(UrlSanitizer::parseUriOrNull)?.takeIf {
             it.scheme.equals("https", ignoreCase = true) && it.rawUserInfo == null &&
                 (it.port == -1 || it.port == 443) && it.host?.let(descriptor::matchesHost) == true
-        }
-        if (url == null) {
-            postHostNotice("无法打开站点的官方 HTTPS 页面")
-            return
-        }
+        } ?: run { postHostNotice("无法打开站点的官方 HTTPS 页面"); return }
         runCatching {
             startActivity(Intent(Intent.ACTION_VIEW, url.toASCIIString().toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
-        }.onFailure {
-            postHostNotice("未找到可用的外部浏览器")
-        }
+        }.onFailure { postHostNotice("未找到可用的外部浏览器") }
     }
 
+    override fun launchGalleryUnlock(siteId: SiteId, albumUrl: String) {
+        val descriptor = siteRegistry.get(siteId)?.descriptor ?: return
+        if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return
+        val url = UrlSanitizer.parseUriOrNull(albumUrl)?.takeIf {
+            it.scheme.equals("https", ignoreCase = true) && it.rawUserInfo == null &&
+                (it.port == -1 || it.port == 443) && it.host?.let(descriptor::matchesHost) == true
+        } ?: return
+        startMediaActivity(GalleryUnlockActivity.createIntent(this, siteId, url.toASCIIString()))
+    }
     private fun startMediaActivity(intent: Intent) {
         val noMotion = DisplayRefreshRateController.isSystemMotionReduced(this)
         val options = ActivityOptions.makeCustomAnimation(

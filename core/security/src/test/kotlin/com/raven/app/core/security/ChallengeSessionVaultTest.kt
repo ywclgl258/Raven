@@ -47,6 +47,31 @@ class ChallengeSessionVaultTest {
     }
 
     @Test
+    fun challengeEpochMovesOnSaveAndCasClearButNotAuthEpoch() {
+        val vault = SessionVault(cipher = SoftwareAesGcmVaultCipher(), storage = InMemoryVaultStorage())
+        val site = SiteId("challenge-epoch")
+        val updatedAt = System.currentTimeMillis()
+        val session = ChallengeSession(
+            clearanceCookie = "cf-token",
+            userAgent = "Mozilla/5.0",
+            updatedAt = updatedAt,
+            issuingOrigin = "https://gallery.example/",
+        )
+
+        vault.saveChallengeSession(site, session)
+        assertEquals(1L, vault.challengeEpoch(site))
+        assertEquals(0L, vault.authEpoch(site))
+
+        assertFalse(vault.clearChallengeSessionIfUnchanged(site, updatedAt, "other-cookie"))
+        assertEquals(session, vault.getChallengeSession(site))
+
+        assertTrue(vault.clearChallengeSessionIfUnchanged(site, updatedAt, "cf-token"))
+        assertNull(vault.getChallengeSession(site))
+        assertEquals(2L, vault.challengeEpoch(site))
+        assertEquals(0L, vault.authEpoch(site))
+    }
+
+    @Test
     fun `legacy encrypted challenge record needs verification again`() {
         val storage = InMemoryVaultStorage()
         val vault = SessionVault(cipher = SoftwareAesGcmVaultCipher(), storage = storage)

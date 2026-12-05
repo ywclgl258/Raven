@@ -90,6 +90,7 @@ object SettingsKeys {
     val OFFLINE_CLEANUP_DAYS = intPreferencesKey(KEY_OFFLINE_CLEANUP_DAYS)
     val SERIES_AUTO_CACHE_COUNT = intPreferencesKey(KEY_SERIES_AUTO_CACHE_COUNT)
     val DOWNLOAD_VIEW = stringPreferencesKey(KEY_DOWNLOAD_VIEW)
+    val FAVORITES_GROUP_MODE = stringPreferencesKey("favorites_group_mode")
     val STORAGE_LOCATION = stringPreferencesKey(KEY_STORAGE_LOCATION)
     val PENDING_STORAGE_LOCATION = stringPreferencesKey(KEY_PENDING_STORAGE_LOCATION)
     val THEME_MODE = stringPreferencesKey(KEY_THEME_MODE)

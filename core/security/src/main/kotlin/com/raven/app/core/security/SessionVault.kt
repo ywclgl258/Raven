@@ -49,30 +49,20 @@ class SessionVault(
             get() = cookies.isEmpty() && bearerToken == null && username == null && secrets.isEmpty()
     }
 
-    @Serializable
-    private data class ChallengeVaultRecord(
-        val clearanceCookie: String = "",
-        val userAgent: String = "",
-        val updatedAt: Long = 0L,
-        // Nullable with default so encrypted records written before this field existed decode cleanly.
-        val issuingOrigin: String? = null,
-    ) {
-        fun toSession(): ChallengeSession? = ChallengeSession(
-            clearanceCookie = clearanceCookie,
-            userAgent = userAgent,
-            updatedAt = updatedAt,
-            issuingOrigin = issuingOrigin,
-        ).takeIf { it.isValid() }
-    }
-
     private val lock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = false
     }
     private val recordCache = HashMap<SiteId, SiteVaultRecord>()
-    private val challengeCache = HashMap<SiteId, ChallengeSession?>()
     private val epochFlows = HashMap<SiteId, MutableStateFlow<Long>>()
+    private val challengeStore = ChallengeSessionStore(
+        storage = storage,
+        json = json,
+        seal = { plaintext, associatedData -> seal(plaintext, associatedData) },
+        open = { sealed, associatedData -> open(sealed, associatedData) },
+        lock = lock,
+    )
 
     /**
      * Encrypts [plaintext] directly with AES-256-GCM and optional [associatedData], returning Base64.
@@ -319,68 +309,30 @@ class SessionVault(
 
     override fun hasSession(siteId: SiteId): Boolean = hasAnySession(siteId)
 
-    override fun getChallengeSession(siteId: SiteId): ChallengeSession? = synchronized(lock) {
-        if (challengeCache.containsKey(siteId)) {
-            return@synchronized challengeCache[siteId]?.takeIf { it.isValid() }
-        }
-        val encoded = storage.getString(challengeStorageKey(siteId))
-        if (encoded == null) {
-            challengeCache[siteId] = null
-            return@synchronized null
-        }
-        val decoded = runCatching {
-            val plaintext = open(encoded, associatedData = challengeAadFor(siteId))
-            json.decodeFromString<ChallengeVaultRecord>(plaintext).toSession()
-        }.getOrNull()
-        challengeCache[siteId] = decoded
-        decoded
-    }
+    override fun getChallengeSession(siteId: SiteId): ChallengeSession? = challengeStore.get(siteId)
 
-    override fun saveChallengeSession(siteId: SiteId, session: ChallengeSession) {
-        if (!session.isValid()) {
-            clearChallengeSession(siteId)
-            return
-        }
-        synchronized(lock) {
-            val record = ChallengeVaultRecord(
-                clearanceCookie = session.clearanceCookie,
-                userAgent = session.userAgent,
-                updatedAt = session.updatedAt,
-                issuingOrigin = session.issuingOrigin,
-            )
-            val payload = json.encodeToString(record)
-            val sealed = seal(payload, associatedData = challengeAadFor(siteId))
-            storage.putString(challengeStorageKey(siteId), sealed)
-            challengeCache[siteId] = session
-        }
-    }
+    override fun saveChallengeSession(siteId: SiteId, session: ChallengeSession) =
+        challengeStore.save(siteId, session)
 
-    override fun clearChallengeSession(siteId: SiteId) {
-        synchronized(lock) {
-            challengeCache.remove(siteId)
-            storage.remove(challengeStorageKey(siteId))
-        }
-    }
+    override fun clearChallengeSession(siteId: SiteId) = challengeStore.clear(siteId)
 
-    override fun listChallengeSiteIds(): Set<SiteId> = synchronized(lock) {
-        val result = LinkedHashSet<SiteId>()
-        for (key in storage.keysWithPrefix(CHALLENGE_KEY_PREFIX)) {
-            val rawId = key.removePrefix(CHALLENGE_KEY_PREFIX)
-            if (rawId.isBlank()) continue
-            val siteId = runCatching { SiteId.of(rawId) }.getOrNull() ?: continue
-            if (getChallengeSession(siteId) != null) result.add(siteId)
-        }
-        for ((siteId, session) in challengeCache) {
-            if (session?.isValid() == true) result.add(siteId)
-        }
-        result
-    }
+    override fun listChallengeSiteIds(): Set<SiteId> = challengeStore.listActive()
+
+    override fun challengeEpoch(siteId: SiteId): Long = challengeStore.epoch(siteId)
+
+    override fun challengeEpochFlow(siteId: SiteId): StateFlow<Long> = challengeStore.epochFlow(siteId)
+
+    override fun clearChallengeSessionIfUnchanged(
+        siteId: SiteId,
+        expectedUpdatedAt: Long,
+        expectedClearanceCookie: String,
+    ): Boolean = challengeStore.clearIfUnchanged(siteId, expectedUpdatedAt, expectedClearanceCookie)
 
     /** Clears in-memory cache so the next read decrypts fresh ciphertext from [storage]. */
     fun evictMemoryCache() {
         synchronized(lock) {
             recordCache.clear()
-            challengeCache.clear()
+            challengeStore.evict()
         }
     }
 
@@ -394,7 +346,7 @@ class SessionVault(
                 if (rawId.isNotBlank()) sitesToBump.add(SiteId.of(rawId).accountId)
             }
             recordCache.clear()
-            challengeCache.clear()
+            challengeStore.clearAll()
             storage.clear()
             for (siteId in sitesToBump) {
                 bumpEpochLocked(siteId)

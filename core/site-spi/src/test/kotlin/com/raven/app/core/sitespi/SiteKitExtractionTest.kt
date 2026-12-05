@@ -56,6 +56,21 @@ class SiteKitExtractionTest {
     }
 
     @Test
+    fun `js extractor handles large single-line rsc chunk without stack overflow`() {
+        // Regression: the old regex (?:\\.|[^"\\])* overflowed the stack on large single-line payloads.
+        val bigBody = buildString {
+            append("{\"images\":[")
+            repeat(2000) { i -> append("\"uuid-$i\",") }
+            append("\"uuid-end\"]}")
+        }
+        val escaped = bigBody.replace("\"", "\\\"")
+        val html = "<script>self.__next_f.push([1,\"$escaped\"])</script>"
+        val chunks = JsExtractor.extractNextRscFlightChunks(html)
+        assertTrue(chunks.length > 15_000)
+        assertTrue(chunks.contains("uuid-end"))
+    }
+
+    @Test
     fun `html url cleaner normalizes whitespace entities encoding extensions and fragments`() {
         assertEquals("Hello World", HtmlUrlCleaner.cleanText("  Hello\u200b\u00a0  World \n "))
         assertEquals("Tom & Jerry's <Show> \"1\" A", HtmlUrlCleaner.decodeBasicHtmlEntities("Tom &amp; Jerry&#39;s &lt;Show&gt; &quot;1&quot; &#x41;"))

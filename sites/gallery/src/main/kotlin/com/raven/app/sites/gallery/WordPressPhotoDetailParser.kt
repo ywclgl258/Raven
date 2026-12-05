@@ -4,7 +4,6 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
-import com.raven.app.core.sitespi.JsExtractor
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -105,31 +104,8 @@ internal class WordPressPhotoDetailParser(
         return allowedSubstrings.any { url.contains(it, ignoreCase = true) }
     }
 
-    private fun extractRscUuidImages(doc: Document, cdnPrefix: String): List<String> {
-        val rawHtml = doc.outerHtml()
-        val unescapedRsc = JsExtractor.extractNextRscFlightChunks(rawHtml)
-
-        val matchedArrays = ArrayList<String>()
-        if (unescapedRsc.isNotEmpty()) {
-            IMAGES_JSON_ARRAY_REGEX.findAll(unescapedRsc).forEach { matchedArrays += it.groupValues[1] }
-        }
-        if (matchedArrays.isEmpty()) {
-            ESCAPED_IMAGES_ARRAY_REGEX.findAll(rawHtml).forEach { matchedArrays += it.groupValues[1] }
-        }
-        if (matchedArrays.isEmpty()) {
-            IMAGES_JSON_ARRAY_REGEX.findAll(rawHtml).forEach { matchedArrays += it.groupValues[1] }
-        }
-
-        val uuids = if (matchedArrays.isNotEmpty()) {
-            matchedArrays.flatMap { segment ->
-                UUID_REGEX.findAll(segment).map { it.value.lowercase(Locale.ROOT) }.toList()
-            }
-        } else {
-            GALLERY_EPIC_IMAGE_URL_REGEX.findAll(rawHtml).map { it.groupValues[1].lowercase(Locale.ROOT) }.toList()
-        }
-
-        return uuids.distinct().map { "$cdnPrefix$it" }
-    }
+    private fun extractRscUuidImages(doc: Document, cdnPrefix: String): List<String> =
+        RscUuidImageExtractor.extract(doc, cdnPrefix)
 
     fun extractDetailTitle(doc: Document): String {
         val spec = config.metadataSpec
@@ -318,13 +294,6 @@ internal class WordPressPhotoDetailParser(
         private val GENERIC_TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*[^-|–—]*$")
         internal val FILE_SIZE_REGEX = Regex("\\b\\d+(?:\\.\\d+)?\\s*(?:MB|GB)\\b", RegexOption.IGNORE_CASE)
 
-        private val IMAGES_JSON_ARRAY_REGEX = Regex("\"images\"\\s*:\\s*\\[(.*?)\\]", RegexOption.DOT_MATCHES_ALL)
-        private val ESCAPED_IMAGES_ARRAY_REGEX = Regex("\\\\\"images\\\\\"\\s*:\\s*\\[(.*?)\\]", RegexOption.DOT_MATCHES_ALL)
-        private val UUID_REGEX = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", RegexOption.IGNORE_CASE)
-        private val GALLERY_EPIC_IMAGE_URL_REGEX = Regex(
-            """https?://static\.galleryepic\.xyz/image/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})""",
-            RegexOption.IGNORE_CASE,
-        )
         private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }

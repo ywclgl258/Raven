@@ -60,6 +60,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrent(view)) return
         if (verificationMode == VerificationMode.CHALLENGE) {
+            challengeAutoSavePending = false
             if (!allowsMainFrameRequest(phase, "GET", url)) {
                 view.stopLoading()
                 failTarget("已拦截非官方安全验证地址。")
@@ -80,13 +81,15 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         if (!isCurrent(view) || view.url?.let { it != url } == true) return
         if (verificationMode == VerificationMode.CHALLENGE) {
             if (challengeLoadFailed || challengePolicy?.isAllowedMainFrameUrl(url) != true) return
+            captureChallengeClientHints(view)
             val clearance = collectChallengeClearance(url)
             if (clearance != null) {
                 updatePhase(SiteAuthPhase.TARGET_READY)
-                updateStatus("已检测到安全验证凭证，请点击「保存验证状态」返回并重试。", isError = false)
+                updateStatus("已检测到安全验证凭证，正在自动保存并返回…", isError = false)
+                scheduleChallengeAutoSave(view, url)
             } else {
                 updatePhase(SiteAuthPhase.FORUM)
-                updateStatus("请在页面中完成人工安全验证，完成后点击「保存验证状态」。", isError = false)
+                updateStatus("请在页面中完成人工安全验证，完成后会自动保存并返回。", isError = false)
             }
             return
         }

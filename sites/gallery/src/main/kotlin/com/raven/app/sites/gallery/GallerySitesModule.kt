@@ -18,4 +18,5 @@ val gallerySitesModule: Module = module {
     single { FoamGirlSitePlugin(get()) } bind SitePlugin::class
     single { XxCosplaySitePlugin(get()) } bind SitePlugin::class
     single { NudeBirdSitePlugin(get()) } bind SitePlugin::class
+    single { CosersloveSitePlugin(get()) } bind SitePlugin::class
 }

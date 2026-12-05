@@ -75,18 +75,19 @@ class NudeBirdSitePluginTest {
         assertEquals(POST_URL, detail.item.url)
         assertEquals("Meadow & Sky", detail.item.title)
         assertEquals(FIRST_IMAGE, detail.item.coverUrl)
-        assertEquals(2, detail.pageCount)
-        assertEquals(listOf(FIRST_IMAGE, SECOND_IMAGE), detail.pages.map { it.imageUrl })
+        // Cover anchor + bare `<p><img>` are both kept; hidden/ad/related/sidebar/foreign are not.
+        assertEquals(3, detail.pageCount)
+        assertEquals(listOf(FIRST_IMAGE, SECOND_IMAGE, "$BASE$UPLOADS_PATH/unlinked.jpg"), detail.pages.map { it.imageUrl })
         assertTrue(detail.related.isEmpty())
         assertTrue(detail.embeddedVideos.isEmpty())
         assertEquals(listOf(POST_URL), http.recordedRequests.map { it.url })
 
         val second = detail.pages.last()
-        assertEquals("$POST_URL#2-1-1", second.pageUrl)
+        assertEquals("$POST_URL#3-1-2", second.pageUrl)
         val link = plugin.linkResolver.resolve(second.pageUrl) as ResolvedLink.Gallery
-        assertEquals(2, link.pageIndex)
+        assertEquals(3, link.pageIndex)
         assertEquals(second, NudeBirdSitePlugin(http).gallerySource.resolvePageImage(second.pageUrl))
-        val outOfRange = runCatching { plugin.gallerySource.loadGalleryPage(detail, 3) }.exceptionOrNull()
+        val outOfRange = runCatching { plugin.gallerySource.loadGalleryPage(detail, 4) }.exceptionOrNull()
         assertTrue(outOfRange is SiteException.ParseError)
         assertEquals(listOf(POST_URL, POST_URL), http.recordedRequests.map { it.url })
     }

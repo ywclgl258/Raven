@@ -45,7 +45,7 @@ class StartupDefaultSiteTest {
     fun `unregistered startup site leaves active site unchanged`() {
         val settings = AppSettings(
             activeSiteId = SiteId.R34V,
-            startupDefaultSiteId = SiteId.RETIRED_COSERSLOVE,
+            startupDefaultSiteId = SiteId.RETIRED_KBJ,
         )
 
         assertNull(resolveStartupDefaultSite(settings, registeredSiteIds))

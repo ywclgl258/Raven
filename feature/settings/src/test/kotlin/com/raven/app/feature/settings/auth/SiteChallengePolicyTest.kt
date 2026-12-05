@@ -59,4 +59,32 @@ class SiteChallengePolicyTest {
         assertEquals(setOf("'self'"), policy.documentPolicies.cspSources(site, "form-action"))
         assertEquals(setOf("'self'"), policy.documentPolicies.cspSources(turnstile, "frame-src"))
     }
+
+    @Test
+    fun allowsReadOnlySameSiteMediaHostsForChallengePreviews() {
+        val mediaDescriptor = descriptor.copy(
+            networkProfile = descriptor.networkProfile.copy(mediaDomains = setOf("img.gallery.example")),
+        )
+        val policy = SiteChallengePolicy(mediaDescriptor)
+        val media = "https://img.gallery.example"
+
+        assertTrue(policy.allowsResource("GET", "$media/pic/a/b/md.avif"))
+        assertTrue(policy.allowsResource("HEAD", "$media/pic/a/b/xl.avif"))
+        assertFalse(policy.allowsResource("POST", "$media/pic/a/b/md.avif"))
+        assertFalse(policy.allowsMainFrameRequest("GET", "$media/pic/a/b/md.avif"))
+        assertEquals(
+            setOf("'self'", "data:", "blob:", media),
+            policy.documentPolicies.cspSources("https://gallery.example", "img-src"),
+        )
+    }
+
+    @Test
+    fun autoSaveProbeRequiresACleanNonChallengePage() {
+        assertTrue(ChallengeAutoSaveProbe.isClean("Starlight Photobook", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("Just a moment...", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("Checking your browser", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("Album", hasChallengeForm = true, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("Album", hasChallengeForm = false, hasTurnstile = true))
+        assertFalse(ChallengeAutoSaveProbe.isClean("   ", hasChallengeForm = false, hasTurnstile = false))
+    }
 }

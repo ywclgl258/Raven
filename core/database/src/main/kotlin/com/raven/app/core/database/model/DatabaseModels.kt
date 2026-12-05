@@ -12,7 +12,6 @@ import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.ThemeMode
 import kotlinx.serialization.Serializable
-
 /**
  * Last explore filter snapshot persisted per site in DataStore (`site_explore_filter_<siteId>`).
  */
@@ -87,6 +86,7 @@ data class AppSettings(
     val seriesAutoCacheCount: Int = 2,
     val offlineCleanup: OfflineAutoCleanupPolicy = OfflineAutoCleanupPolicy.OFF,
     val downloadView: DownloadViewPreferences = DownloadViewPreferences(),
+    val favoritesGroupMode: String = "NONE",
     val storageLocation: StorageLocation = StorageLocation.PRIVATE,
     val pendingStorageLocation: StorageLocation? = null,
     val reduceTransparency: Boolean = false,

@@ -60,6 +60,7 @@ internal fun mapSettingsSnapshot(prefs: Preferences): AppSettings {
         seriesAutoCacheCount = prefs.getOrDefault(Keys.SERIES_AUTO_CACHE_COUNT, 2).coerceIn(1, 5),
         offlineCleanup = OfflineAutoCleanupPolicy.fromDays(prefs[Keys.OFFLINE_CLEANUP_DAYS]),
         downloadView = decodeDownloadView(prefs[Keys.DOWNLOAD_VIEW]),
+        favoritesGroupMode = prefs[Keys.FAVORITES_GROUP_MODE] ?: "NONE",
         storageLocation = parseStorageLocationOrNull(prefs[Keys.STORAGE_LOCATION]) ?: StorageLocation.PRIVATE,
         pendingStorageLocation = parseStorageLocationOrNull(prefs[Keys.PENDING_STORAGE_LOCATION]),
         themeMode = decodeThemeMode(prefs[Keys.THEME_MODE]) ?: ThemeMode.DARK,

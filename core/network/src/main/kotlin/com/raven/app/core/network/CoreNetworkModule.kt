@@ -4,6 +4,7 @@ import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.security.SessionVault
+import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -129,7 +130,19 @@ val coreNetworkModule: Module = module {
             dispatchers = get(),
             errorReporter = getOrNull(),
         )
-    } bind HttpClientAdapter::class
+    }
+
+    // Challenge-aware wrapper: lazy session invalidation + optional WebView HTML fallback.
+    // The transport binding is contributed by :feature:settings and resolved lazily so JVM tools
+    // and tests that load only :core:network simply get `null`.
+    single<HttpClientAdapter> {
+        ChallengeFallbackHttpClient(
+            delegate = get<SiteHttpClient>(),
+            sessionStore = get(),
+            siteRegistryProvider = { get<SiteRegistry>() },
+            transportProvider = { getOrNull<ChallengeHtmlTransport>() },
+        )
+    }
 
     single {
         RavenImageLoaderFactory(

@@ -76,12 +76,15 @@ internal class GalleryPersonalStateObserver(
         val targetMediaId = detail.item.id.ifBlank { routeMediaId }
         if (siteId.isLocal || targetMediaId.isBlank()) return
         val allTags = detail.allWorkTags()
-        if (allTags.isEmpty()) return
+        val authorTags = (detail.authors.ifEmpty { listOfNotNull(detail.item.author) })
+            .map { TagRef(it.id.ifBlank { it.name }, it.name.ifBlank { it.id }, "author", it.url) }.filter { it.slug.isNotBlank() }
+        if (allTags.isEmpty() && authorTags.isEmpty()) return
         scope.launch(dispatchers.io) {
             val incognito = readerResult { preferences.currentSettings().isIncognitoForSite(siteId) }
                 .getOrDefault(true) || preferences.isIncognitoForSite(siteId)
             if (incognito) return@launch
-            readerResult { repository.upsertTags(siteId, targetMediaId, allTags) }
+            if (allTags.isNotEmpty()) readerResult { repository.upsertTags(siteId, targetMediaId, allTags) }
+            if (authorTags.isNotEmpty()) readerResult { repository.upsertAuthors(siteId, targetMediaId, authorTags) }
         }
     }
 

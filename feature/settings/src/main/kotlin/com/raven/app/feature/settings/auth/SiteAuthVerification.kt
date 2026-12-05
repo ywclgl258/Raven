@@ -8,6 +8,7 @@ import com.raven.app.core.sitespi.ChallengeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 internal fun SiteAuthSession.collectChallengeClearance(currentUrl: String): String? {
     val activeChallenge = challengePolicy ?: return null
@@ -32,6 +33,7 @@ internal fun SiteAuthSession.completeChallenge() {
         updateStatus("加密会话存储不可用，请重启应用后重试。", isError = true)
         return
     }
+    val hints = challengeClientHints
     store.saveChallengeSession(
         siteId = plugin.id,
         session = ChallengeSession(
@@ -39,11 +41,83 @@ internal fun SiteAuthSession.completeChallenge() {
             userAgent = userAgent,
             updatedAt = System.currentTimeMillis(),
             issuingOrigin = page.newBuilder().encodedPath("/").query(null).fragment(null).build().toString(),
+            secChUa = hints?.secChUa,
+            secChUaMobile = hints?.secChUaMobile,
+            secChUaPlatform = hints?.secChUaPlatform,
         ),
     )
     activity.setResult(Activity.RESULT_OK)
     activity.finish()
 }
+
+/** Best-effort `Sec-CH-UA*` capture; silently skipped when the WebView exposes no UA client hints. */
+internal fun SiteAuthSession.captureChallengeClientHints(web: WebView) {
+    web.evaluateJavascript(CLIENT_HINTS_JS) { raw ->
+        if (!isCurrent(web)) return@evaluateJavascript
+        challengeClientHints = parseClientHints(raw)
+    }
+}
+
+internal fun SiteAuthSession.scheduleChallengeAutoSave(web: WebView, url: String) {
+    if (challengeAutoSavePending) return
+    challengeAutoSavePending = true
+    web.postDelayed({
+        if (!isCurrent(web) || challengeLoadFailed) {
+            challengeAutoSavePending = false
+            return@postDelayed
+        }
+        web.evaluateJavascript(CHALLENGE_STATE_JS) { raw ->
+            if (!isCurrent(web)) return@evaluateJavascript
+            val clean = parseChallengeClean(raw)
+            val clearance = collectChallengeClearance(web.url ?: url)
+            if (clean && clearance != null) {
+                completeChallenge()
+            } else {
+                challengeAutoSavePending = false
+            }
+        }
+    }, AUTO_SAVE_DELAY_MS)
+}
+
+private fun parseClientHints(raw: String?): ChallengeClientHints? {
+    val obj = runCatching { raw?.takeIf { it.isNotBlank() && it != "null" }?.let(::JSONObject) }.getOrNull() ?: return null
+    val brands = obj.optJSONArray("b")
+    val secChUa = buildString {
+        if (brands != null) {
+            for (i in 0 until brands.length()) {
+                val brand = brands.optJSONObject(i) ?: continue
+                val name = brand.optString("brand").trim()
+                val version = brand.optString("version").trim()
+                if (name.isEmpty() || version.isEmpty()) continue
+                if (isNotEmpty()) append(", ")
+                append('"').append(name).append("\";v=\"").append(version).append('"')
+            }
+        }
+    }.takeIf { it.isNotBlank() }
+    return ChallengeClientHints(
+        secChUa = secChUa,
+        secChUaMobile = if (obj.optBoolean("m")) "?1" else "?0",
+        secChUaPlatform = obj.optString("p").trim().takeIf { it.isNotEmpty() }?.let { "\"$it\"" },
+    )
+}
+
+private fun parseChallengeClean(raw: String?): Boolean {
+    val obj = runCatching { raw?.takeIf { it.isNotBlank() && it != "null" }?.let(::JSONObject) }.getOrNull() ?: return false
+    return ChallengeAutoSaveProbe.isClean(
+        title = obj.optString("t"),
+        hasChallengeForm = obj.optBoolean("c"),
+        hasTurnstile = obj.optBoolean("u"),
+    )
+}
+
+private const val AUTO_SAVE_DELAY_MS = 400L
+private const val CLIENT_HINTS_JS =
+    "(() => { try { const d = navigator.userAgentData; " +
+        "return d ? {b: d.brands || [], m: !!d.mobile, p: d.platform || ''} : null; } catch (e) { return null; } })()"
+private const val CHALLENGE_STATE_JS =
+    "(() => { try { return {t: document.title || '', " +
+        "c: !!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage'), " +
+        "u: !!document.querySelector('#turnstile-wrapper')}; } catch (e) { return null; } })()"
 
 internal fun SiteAuthSession.collectLoginCookies(): Map<String, String> {
     val activeAuth = authMode ?: return emptyMap()

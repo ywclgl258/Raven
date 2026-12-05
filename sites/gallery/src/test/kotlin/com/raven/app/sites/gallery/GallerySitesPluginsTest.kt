@@ -460,7 +460,7 @@ class GallerySitesPluginsTest {
             assertEquals(SiteId.FOURKUP, registry.findForMediaHost("blogger.googleusercontent.com")?.id)
             assertEquals(SiteId.GALLERYEPIC, registry.findForMediaHost("static.galleryepic.xyz")?.id)
             assertEquals(SiteId.COSPLAYTELE, registry.findForMediaHost("hls-cdn.cossora.stream")?.id)
-            assertNull(registry.findForMediaHost("img.coserslove.com"))
+            assertEquals(SiteId.COSERSLOVE, registry.findForMediaHost("img.coserslove.com")?.id)
             // Everia intentionally registers zero fixed mediaDomains (rotating CDNs)
             assertNull(registry.findForMediaHost("karubox.top"))
 
@@ -590,6 +590,8 @@ class GallerySitesPluginsTest {
             WordPressPhotoRoutes::class.java,
             GalleryUrlUtils::class.java,
             PhotoPageAddress::class.java,
+            CosersloveSite::class.java,
+            CosersloveSitePlugin::class.java,
         )
         val violations = mutableListOf<String>()
         var checkedCount = 0
