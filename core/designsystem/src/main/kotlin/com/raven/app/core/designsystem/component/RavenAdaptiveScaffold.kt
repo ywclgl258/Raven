@@ -1,8 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,7 +34,6 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.RavenRoute
 
 /** The 5 primary top-level navigation destinations in Raven. */
@@ -134,6 +130,8 @@ fun RavenAdaptiveScaffold(
     onExitIncognito: (() -> Unit)? = null,
     keepSideNavigation: Boolean = false,
     immersive: Boolean = false,
+    railExtended: Boolean = false,
+    onToggleRailExtended: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -150,21 +148,8 @@ fun RavenAdaptiveScaffold(
     val navigationVisible = !immersive && !keyboardCoversBottomBar &&
         (showNavigation || (keepSideNavigation && useSideNavigation))
     val layoutBoost = rememberRavenMotionBoost(trigger = layoutType to navigationVisible)
-    val target = if (navigationVisible) 1f else 0f
-    val progress = animateFloatAsState(
-        targetValue = target,
-        animationSpec = if (motionReduced) snap() else tween(
-            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-            easing = RavenMotion.HarmonyStandardEasing,
-        ),
-        label = "ravenNavigationVisibility",
-    )
-    val navigationFraction = remember(motionReduced, target, progress) {
-        { if (motionReduced) target else progress.value }
-    }
-    val navigationHasAlpha by remember(navigationFraction) {
-        derivedStateOf { navigationFraction() > 0f }
-    }
+    val navigationFraction = rememberNavigationVisibilityFraction(navigationVisible, motionReduced)
+    val navigationHasAlpha by remember(navigationFraction) { derivedStateOf { navigationFraction() > 0f } }
     val renderNavigation = navigationVisible || navigationHasAlpha
 
     Surface(
@@ -184,6 +169,8 @@ fun RavenAdaptiveScaffold(
                         currentDestination = currentDestination,
                         badges = badges,
                         onDestinationSelected = onDestinationSelected,
+                        railExtended = railExtended,
+                        onToggleRailExtended = onToggleRailExtended,
                     )
                 }
             },

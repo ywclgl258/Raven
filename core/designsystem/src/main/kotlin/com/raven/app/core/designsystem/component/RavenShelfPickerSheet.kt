@@ -114,7 +114,7 @@ fun RavenShelfPickerSheet(
                     placeholder = {
                         Text(
                             text = "新建片单 / 书架名称",
-                            color = colors.inkTertiary,
+                            color = colors.inkQuaternary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -135,8 +135,8 @@ fun RavenShelfPickerSheet(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primaryCtaContainer,
                         contentColor = colors.primaryCtaInk,
-                        disabledContainerColor = colors.surface3,
-                        disabledContentColor = colors.inkTertiary,
+                        disabledContainerColor = colors.surface2,
+                        disabledContentColor = colors.inkQuaternary,
                     ),
                     modifier = Modifier
                         .heightIn(min = 48.dp)

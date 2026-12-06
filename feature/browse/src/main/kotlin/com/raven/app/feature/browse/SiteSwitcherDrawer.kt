@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.state.shouldShowSiteSwitcherSearch
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -61,10 +62,12 @@ fun SiteSwitcherDrawerContent(
         activeSiteId, startupDefaultSiteId, remember(pinnedSiteIds) { pinnedSiteIds.toSet() }, editPinsMode, startupSiteMode,
         authenticatedSiteIds, unhealthySiteIds, onSelectSite, onSelectStartupDefaultSite, onTogglePinSite,
     )
+    val showSearch = shouldShowSiteSwitcherSearch(sites.size)
+    val effectiveQuery = if (showSearch) query.trim() else ""
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SiteSwitcherFilters(query, { query = it }, categories, category, { selectedCategory = it })
+        SiteSwitcherFilters(showSearch, query, { query = it }, categories, category, { selectedCategory = it })
         SiteSwitcherResults(
-            sites, pinnedSiteIds, siteOpenCounts, dynamicSiteSorting, category, query.trim(), tiles,
+            sites, pinnedSiteIds, siteOpenCounts, dynamicSiteSorting, category, effectiveQuery, tiles,
             onReorderPinnedSites, Modifier.weight(1f),
             management = { defaultName ->
                 SiteSwitcherManagement(
@@ -79,6 +82,7 @@ fun SiteSwitcherDrawerContent(
 
 @Composable
 private fun SiteSwitcherFilters(
+    showSearch: Boolean,
     query: String,
     onQueryChange: (String) -> Unit,
     categories: List<SiteSwitcherCategory>,
@@ -86,14 +90,16 @@ private fun SiteSwitcherFilters(
     onCategoryChange: (SiteSwitcherCategory) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Box(modifier = Modifier.fillMaxWidth().testTag("site_switcher_filter")) {
-        RavenSearchField(
-            query = query,
-            onQueryChange = onQueryChange,
-            placeholder = stringResource(R.string.site_switcher_search_hint),
-            onClear = { onQueryChange("") },
-            onSearch = { keyboard?.hide() },
-        )
+    if (showSearch) {
+        Box(modifier = Modifier.fillMaxWidth().testTag("site_switcher_filter")) {
+            RavenSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = stringResource(R.string.site_switcher_search_hint),
+                onClear = { onQueryChange("") },
+                onSearch = { keyboard?.hide() },
+            )
+        }
     }
     if (categories.size > 2) {
         val labels = categories.associateWith { stringResource(it.title) }

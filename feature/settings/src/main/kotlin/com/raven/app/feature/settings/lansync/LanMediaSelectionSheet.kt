@@ -100,7 +100,7 @@ internal fun LanMediaSelectionHeader(
             RavenTextButton(
                 text = if (validSelection.size == offeredIds.size && offeredIds.isNotEmpty()) "清空" else "全选",
                 size = RavenButtonSize.Small,
-                tone = RavenTextButtonTone.Primary,
+                tone = RavenTextButtonTone.Neutral,
                 onClick = {
                     onSelectOffers(if (validSelection.size == offeredIds.size) emptySet() else offeredIds)
                 },

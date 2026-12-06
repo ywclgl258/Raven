@@ -27,7 +27,10 @@ enum class RavenMaterialTier {
     ULTRA_THICK,
 }
 
-/** Optical gradient stops, rim alphas and blur radius for a [RavenMaterialTier]. */
+/** Minimum readable ink level guaranteed over a [RavenMaterialTier] frosted surface. */
+enum class RavenInkLevel { Primary, Secondary, Tertiary }
+
+/** Optical gradient stops, rim alphas, blur sigma, saturation and no-blur compensation for a [RavenMaterialTier]. */
 @Immutable
 data class RavenMaterialSpec(
     val topAlpha: Float,
@@ -35,6 +38,11 @@ data class RavenMaterialSpec(
     val rimTopAlpha: Float,
     val rimBottomAlpha: Float,
     val blurRadius: Dp,
+    val saturation: Float,
+    val tintAlpha: Float,
+    val noBlurTintAlpha: Float,
+    val noBlurRimTopAlpha: Float,
+    val minTextLevel: RavenInkLevel,
 )
 
 /** Applies optical frost under content while keeping the foreground crisp. */
@@ -48,11 +56,12 @@ fun Modifier.ravenFrostedSurface(
 ): Modifier {
     val colors = LocalRavenColors.current
     val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency)
+    val noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
     val darkTheme = LocalRavenDarkTheme.current
     val spec = RavenMotion.materialSpec(tier)
     return clip(shape)
-        .opticalBackground(colors, shape, spec, frosted, darkTheme)
-        .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth)
+        .opticalBackground(colors, shape, spec, frosted, darkTheme, noBlurLook)
+        .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth, noBlurLook)
 }
 
 /**
@@ -74,6 +83,7 @@ fun Modifier.ravenFrostedBackdropLayer(
     spec = RavenMotion.materialSpec(tier),
     frosted = RavenMotion.supportsOpticalFrost(reduceTransparency),
     darkTheme = LocalRavenDarkTheme.current,
+    noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency),
 )
 
 /**
@@ -87,18 +97,19 @@ fun RavenFrostedBox(
     reduceTransparency: Boolean = LocalReduceTransparency.current,
     blurRadius: Dp = RavenMotion.DefaultFrostBlurRadius,
     borderColor: Color = LocalRavenColors.current.hairline,
-    borderWidth: Dp = 1.dp,
+    borderWidth: Dp = 1.5.dp,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val frosted = RavenMotion.supportsOpticalFrost(reduceTransparency)
+    val noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
     val darkTheme = LocalRavenDarkTheme.current
     val spec = RavenMotion.materialSpec(tier)
     Box(
         modifier = modifier.clip(shape)
-            .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth),
+            .opticalBorder(colors, shape, spec, frosted, darkTheme, borderColor, borderWidth, noBlurLook),
         contentAlignment = contentAlignment,
     ) {
         Box(
@@ -119,11 +130,14 @@ private fun Modifier.opticalBackground(
     spec: RavenMaterialSpec,
     frosted: Boolean,
     darkTheme: Boolean,
+    noBlurLook: Boolean = false,
 ): Modifier {
     if (!frosted) return background(colors.frostedFallbackScrim, shape)
 
-    val topAlpha = if (darkTheme) spec.topAlpha else spec.topAlpha.coerceAtLeast(0.92f)
-    val bottomAlpha = if (darkTheme) spec.bottomAlpha else spec.bottomAlpha.coerceAtLeast(0.92f)
+    val rawTop = if (noBlurLook) spec.noBlurTintAlpha else spec.topAlpha
+    val rawBottom = if (noBlurLook) (spec.noBlurTintAlpha + 0.06f).coerceAtMost(1f) else spec.bottomAlpha
+    val topAlpha = if (darkTheme) rawTop else rawTop.coerceAtLeast(0.92f)
+    val bottomAlpha = if (darkTheme) rawBottom else rawBottom.coerceAtLeast(0.92f)
     return background(
         brush = Brush.verticalGradient(
             colors = listOf(colors.surface2.copy(alpha = topAlpha), colors.surface1.copy(alpha = bottomAlpha)),
@@ -150,14 +164,16 @@ internal fun resolveOpticalBorderStops(
     frosted: Boolean,
     darkTheme: Boolean,
     borderColor: Color,
+    noBlurLook: Boolean = false,
 ): RavenOpticalBorderStops? {
     if (borderColor == Color.Transparent) return null
     if (!frosted) return RavenOpticalBorderStops(top = borderColor, bottom = borderColor)
 
     if (borderColor == colors.hairline) {
         val rimColor = if (darkTheme) RavenColors.OpticalRim else colors.inkPrimary
+        val rimTop = if (noBlurLook) spec.noBlurRimTopAlpha else spec.rimTopAlpha
         return RavenOpticalBorderStops(
-            top = rimColor.copy(alpha = spec.rimTopAlpha),
+            top = rimColor.copy(alpha = rimTop),
             bottom = rimColor.copy(alpha = spec.rimBottomAlpha),
         )
     }
@@ -176,9 +192,10 @@ private fun Modifier.opticalBorder(
     darkTheme: Boolean,
     borderColor: Color,
     borderWidth: Dp,
+    noBlurLook: Boolean = false,
 ): Modifier {
     if (borderWidth <= 0.dp) return this
-    val stops = resolveOpticalBorderStops(colors, spec, frosted, darkTheme, borderColor) ?: return this
+    val stops = resolveOpticalBorderStops(colors, spec, frosted, darkTheme, borderColor, noBlurLook) ?: return this
     return if (stops.top == stops.bottom) {
         border(borderWidth, stops.top, shape)
     } else {
@@ -190,27 +207,34 @@ private fun Modifier.opticalBorder(
     }
 }
 
-/** Low-saturation ambient artwork glow with a capped opacity. */
+/** Low-saturation ambient artwork glow with a capped opacity; disabled under reduced transparency or motion. */
 @Composable
 fun Modifier.ambientHeroGlow(
     tint: Color = LocalRavenColors.current.crimson,
     alpha: Float = 0.14f,
+    pageIndex: Int = 0,
 ): Modifier {
     val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
     return drawWithCache {
-        val glowBrush = ambientHeroGlowBrush(size, tint, alpha, reduceTransparency)
+        val glowBrush = ambientHeroGlowBrush(size, tint, alpha, reduceTransparency, motionReduced, pageIndex)
         onDrawBehind { glowBrush?.let { drawRect(brush = it) } }
     }
 }
+
+internal fun ambientHeroGlowCenterXFraction(pageIndex: Int): Float =
+    0.68f + ((pageIndex % 3 + 3) % 3 - 1) * 0.08f
 
 internal fun ambientHeroGlowBrush(
     size: Size,
     tint: Color?,
     alpha: Float,
     reduceTransparency: Boolean,
+    motionReduced: Boolean = false,
+    pageIndex: Int = 0,
 ): Brush? {
     val clampedAlpha = RavenMotion.clampAmbientGlowAlpha(alpha)
-    if (reduceTransparency || tint == null || clampedAlpha <= 0f) return null
+    if (reduceTransparency || motionReduced || tint == null || clampedAlpha <= 0f) return null
 
     return Brush.radialGradient(
         colors = listOf(
@@ -218,7 +242,7 @@ internal fun ambientHeroGlowBrush(
             tint.copy(alpha = clampedAlpha * 0.35f),
             Color.Transparent,
         ),
-        center = Offset(x = size.width * 0.68f, y = size.height * 0.18f),
+        center = Offset(x = size.width * ambientHeroGlowCenterXFraction(pageIndex), y = size.height * 0.18f),
         radius = maxOf(size.width, size.height).coerceAtLeast(1f) * 0.85f,
     )
 }

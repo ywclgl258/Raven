@@ -112,7 +112,7 @@ internal fun BoxScope.ReaderAutoWebtoonNotice(uiState: ReaderUiState, viewModel:
                 text = "切回翻页",
                 onClick = viewModel::undoAutoWebtoonSwitch,
                 size = RavenButtonSize.Small,
-                tone = RavenTextButtonTone.Primary,
+                tone = RavenTextButtonTone.Neutral,
             )
         }
     }

@@ -1,7 +1,8 @@
 # Raven（渡鸦）设计系统与 UI 架构手册 (`DESIGN_AND_UI_GUIDE.md`)
 
+> **版本**：v3.1（同步根规范 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md)）  
 > **适用范围**：`:core:designsystem`、`com.raven.app` 壳层（`MainActivity` / `PlayerActivity` / `RavenNavHost`）以及全部 5 个 `:feature:*` 模块的视觉规范、组件调用与导航开发  
-> **单一事实来源**：`core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/**` · `core/model/.../RavenRoute.kt` · `app/src/main/kotlin/com/raven/app/**`
+> **单一事实来源**：根目录 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) · `core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/**` · `core/model/.../RavenRoute.kt` · `app/src/main/kotlin/com/raven/app/**`
 
 ---
 
@@ -29,14 +30,14 @@ Raven 的启动图标采用 **B 探头**纯白底设计，自适应图标入口�
 ### 1.3 三大视觉原则：**Dark Obsidian × Apple HIG Precision × Netflix Cinema**
 
 1. **Dark Obsidian（纯黑曜石 OLED）**
-   - 以纯黑曜石 `#09090B` 为画布底座，配合三级暗色表面阶梯（`Surface1 #121216` → `Surface2 #1B1B22` → `Surface3 #24242D`）表达层级。
+   - 以纯黑曜石 `#09090B` 为画布底座，配合 **路线 B** 三级暗色表面阶梯（`Surface1 #16151A` → `Surface2 #23232B` → `Surface3 #33333E`，ΔLok 跨度 `0.184`、较 v3.0 提升 50%）表达层级。
    - `RavenDarkColorScheme` 强制设定 `surfaceTint = Color.Transparent`，彻底消除 Material 3 tonal elevation 叠加导致的 OLED 灰雾发污。
-   - **唯一品牌点缀色**：**Raven Crimson `#FF4D58`** 严格限定于当前激活导航项、播放/阅读进度条、未读角标与渡鸦之眼，**严禁**铺满大面积背景；彻底废弃旧版 R34V 粉红主题 `#FF8DB4`（由 `RavenDesignTokensTest` 单元测试锁定回归防线）。
+   - **唯一品牌点缀色**：**Raven Crimson `#FF4D58`**（双轨 + 文字三分离：`Crimson #FF4D58` / `CrimsonFill #D02835` / `CrimsonText #FF8A92`）严格限定于当前激活导航项、播放/阅读进度条、焦点光标、开关激活轨道、未读角标与渡鸦之眼，任一屏内 Crimson 填充面积 **≤ 视口 8%**，**严禁**作为卡片/页面/容器背景色；彻底废弃旧版 R34V 粉红 `#FF8DB4`（由 `RavenDesignTokensTest` 与 `RavenDesignSystemRulesTest` 双重锁定）。
 2. **Apple HIG Precision（苹果级克制与精致）**
-   - 优先使用 `0.5dp` 半透明白线 `Hairline`（`#FFFFFF @ 8%`）与 `RimHighlight`（`#FFFFFF @ 12%`）勾勒边界，而非厚重阴影。
-   - 字距采用 HarmonyOS 可读性策略：正文与标题为 `0.sp`，仅 `displayLarge` 为 `-0.1.sp`，小标签为 `0.05..0.1.sp`；所有数字指标强制开启等宽数字 `tnum` 防止跳动。
-   - 设置项、高级筛选、播放偏好与阅读器配置统一采用 **Apple 风格分组内嵌卡片（`RavenGroupedSection`）+ 单屏 `RavenBottomSheet`**，彻底禁止套娃 `AlertDialog`。
-   - 交互元素附带物理弹簧按压微缩（默认 `scale = 0.968f`），并原生兼容系统减弱动效与降低透明度开关。
+   - 分割线与装饰卡片描边优先使用 `0.5dp` 半透明白线 `Hairline`（`#FFFFFF @ 8%`）与 `RimHighlight`（`#FFFFFF @ 12%`）；**但开关、输入框、复选框、单选框、次按钮 5 类可交互控件边界必须使用 `ControlStroke`（`#72727E`，s2 对比度 3.28:1）**。
+   - 字距采用 HarmonyOS 可读性策略：正文与标题为 `0.sp`，`displayLarge` 为 `-0.8.sp`，`labelMedium`/`labelSmall` 为 `+0.05.sp`；所有动态或对齐数字指标强制开启等宽数字 `tnum` 防止跳动。
+   - 设置项、高级筛选、播放偏好与阅读器配置统一采用 **Apple 风格分组内嵌卡片（`RavenGroupedSection`）+ 单屏 `RavenBottomSheet`**，彻底禁止套娃 `AlertDialog`（仅允许 `Sheet → Dialog(destructive)` 唯一例外）。
+   - 交互元素附带物理弹簧按压微缩（`SPRING_PRESSED_SCALE = 0.960f`，按压 `900/0.90`、释放 `460/0.90`），原生兼容应用内 `reduce_motion` + 系统三项缩放减弱动效、独立 `haptic_feedback` 触感开关与降低透明度开关。
 3. **Netflix Cinema（流媒体影院氛围）**
    - **视频站点首页（`MediaKind.VIDEO`）**：全出血 Hero Banner 轮播（`430dp`）+ 顶部状态栏暗角与受限环境光（`alpha <= 0.18f`）+ 底部多段渐隐融黑 + 纯白高对比主 CTA「播放」与毛玻璃次 CTA「+ 稍后看」+「继续观看」横向货架（`2.5dp` 绯红底条）+ Top 10 超大排行货架 + 分类横向片单。
    - **漫画 / 写真站点首页（`MediaKind.COMIC` / `MediaKind.PHOTO`）**：无边框原生宽高比瀑布流 `LazyVerticalStaggeredGrid`（按宽度自动 `2–6` 列）+ 置顶紧凑续读卡 + 多本未完成作品“继续阅读”横排 + 随滚动自动收起的单行语言筛选栏（`RavenLanguageBar`）。
@@ -55,6 +56,9 @@ RavenTheme(
     reduceTransparency = appSettings.reduceTransparency,
     uiSoundEffectsEnabled = appSettings.uiSoundEffectsEnabled,
     safeCoverMode = safeCoverMode,
+    themeMode = appSettings.themeMode,
+    reduceMotion = appSettings.reduceMotion,
+    hapticFeedbackEnabled = appSettings.hapticFeedbackEnabled,
 ) {
     CompositionLocalProvider(
         LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
@@ -66,112 +70,157 @@ RavenTheme(
 
 | 提供器 / 访问器 | 类型 | 默认值 / 来源 | 说明 |
 |---|---|---|---|
-| `LocalRavenColors` / `RavenTheme.colors` | `RavenExtendedColors` | `RavenColors` 语义色板 | 扩展 OLED 色板（含 `canvas` / `surface1..3` / `hairline` / `crimson` / `crimsonFill` / `errorFill` 等） |
-| `LocalReduceTransparency` / `RavenTheme.reduceTransparency` | `Boolean` | `false`（来自 DataStore `reduce_transparency`） | 为 `true` 时将 API 31+ 模糊毛玻璃降级为 `#121216 @ 92%` 暗色遮罩 |
-| `LocalMotionReduced` / `RavenTheme.motionReduced` | `Boolean` | 读取系统 `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` | 为 `true` 时弹簧退化为 `snap()`、关闭 Shimmer 动画/Hero 自动轮播/图片 Crossfade |
+| `LocalRavenColors` / `RavenTheme.colors` | `RavenExtendedColors` | `RavenColors` / `RavenLightColors` | 扩展语义色板（深色 36 Token / 浅色 21 Token，含 `canvas` / `surface1..3` / `controlStroke` / `focusRing` / `crimsonText` / 状态容器等） |
+| `LocalRavenDarkTheme` | `Boolean` | `resolveRavenDarkTheme(themeMode)` | 当前生效是否为深色主题 |
+| `LocalReduceTransparency` / `RavenTheme.reduceTransparency` | `Boolean` | `false`（来自 DataStore `reduce_transparency`） | 为 `true` 时将毛玻璃降级为路线 B 暗色遮罩 `#16151A @ 92%`，关闭环境光与光学折射边 |
+| `LocalMotionReduced` / `RavenTheme.motionReduced` | `Boolean` | 应用内 `reduce_motion` **OR** 系统三项动画缩放（`ANIMATOR` / `TRANSITION` / `WINDOW`）任一 `<= 0f` | 为 `true` 时弹簧退化为 `snap()`、全部 3 处视差归零、`ambientHeroGlow` 归零、关闭 Shimmer/轮播/交叉淡入。**绝不关闭触感** |
+| `LocalHapticEnabled` / `RavenTheme.hapticEnabled` | `Boolean` | `true`（来自 DataStore `haptic_feedback`） | 独立硬件触感开关，与 `reduce_motion` 完全解耦 |
 | `LocalSafeCoverMode` / `RavenTheme.safeCoverMode` | `Boolean` | `false`（会话级 Boss Key 一键切换） | **Boss Key（一键封面模糊 / 安全封面模式）**：开启后，`RavenImage`（`allowPrivacyBlur = true`）在 API 31+ 应用模糊效果，在 API 24–30 降级为不透明 Dark Obsidian 遮罩防窥 |
-| `RavenTheme.shapes` | `RavenShapes` | `RavenShapes` | 圆角常量与 `RoundedCornerShape` 单例 |
+| `RavenTheme.shapes` | `RavenShapes` | `RavenShapes` | 9 档圆角常量、微层公式、同心软规则与 `RoundedCornerShape` 单例 |
 
-### 2.2 色板令牌（`RavenColors.kt`）
+### 2.2 色板令牌（`RavenColors.kt` · `RavenLightColors.kt`）
+
+#### 深色主题 · Dark Obsidian（路线 B · 36 Token）
 
 | `RavenColors` 常量 | `RavenExtendedColors` 字段 | 十六进制 / ARGB | 角色与使用约束 |
 |---|---|---|---|
 | `Canvas` / `Background` | `canvas` | `#FF09090B` | 纯黑曜石 OLED 画布背景 |
-| `Surface1` | `surface1` | `#FF121216` | 一级容器：卡片底色、分组内嵌列表容器、未选 Chip、底部导航栏/侧栏 |
-| `Surface2` | `surface2` | `#FF1B1B22` | 二级容器：`ModalBottomSheet`、搜索框、图标徽章底、次按钮 |
-| `Surface3` | `surface3` | `#FF24242D` | 三级高亮：已选容器、滑块未激活轨道、按压态/顶层浮层 |
-| `Hairline` | `hairline` | `#14FFFFFF`（`#FFFFFF @ 8%`） | Apple HIG `0.5dp`–`1dp` 半透明发丝分割线与卡片描边 |
-| `RimHighlight` | `rimHighlight` | `#1FFFFFFF`（`#FFFFFF @ 12%`） | 毛玻璃表面顶部高光描边 |
-| `OutlineSubtle` | `outlineSubtle` | `#FF2A2A33` | 控件不透明描边回退（如 `OutlinedButton`、`Switch` 边框） |
+| `Surface1` | `surface1` | `#FF16151A` | 一级容器（路线 B）：卡片底色、分组内嵌列表容器、未选 Chip、导航底面 |
+| `Surface2` | `surface2` | `#FF23232B` | 二级容器（路线 B）：`ModalBottomSheet`、搜索/输入框、次按钮、`RavenSnackbar` |
+| `Surface3` | `surface3` | `#FF33333E` | 三级高亮（路线 B）：已选容器、按压态/顶层浮层。**⚠ `InkTertiary` 禁止压在 `Surface3` 上（3.75:1）** |
+| `Hairline` | `hairline` | `#14FFFFFF`（`#FFFFFF @ 8%`） | Apple HIG `0.5dp`–`1dp` 装饰分割线与卡片描边；禁止作控件唯一边界 |
+| `RimHighlight` | `rimHighlight` | `#1FFFFFFF`（`#FFFFFF @ 12%`） | 毛玻璃表面顶部高光描边；降级时退为 `outlineSubtle` |
+| `OutlineSubtle` | `outlineSubtle` | `#FF2A2A33` | 装饰性不透明描边替身；禁止用于控件边界 |
+| `ControlStroke` | `controlStroke` | `#FF72727E` | **强制与路线 B 同批**：开关轨道、输入框、复选框、单选框、次按钮描边（s2 3.28:1）。禁止压在 `Surface3`（2.63:1）或作为 `Surface2` 上唯一标识 |
+| `FocusRing` | `focusRing` | `#D9FF4D58`（`#FF4D58 @ 85%`） | 全局键盘焦点环：`1.25dp + 2dp` 外偏移，必须配底色提亮 `6%` 双通道（`Modifier.ravenFocusRing()`） |
 | `InkPrimary` | `inkPrimary` | `#FFF5F5F7` | 主标题、主正文、激活图标（苹果柔白，减轻 OLED 炫光） |
 | `InkSecondary` | `inkSecondary` | `#FF9E9EA8` | 副标题、元数据、未选中导航项 |
-| `InkTertiary` | `inkTertiary` | `#FF868692` | 时间戳、占位提示、禁用文字、拖拽把手（在 `Canvas`/`Surface1`/`Surface2` 上均满足 `>= 4.66:1` WCAG AA） |
-| `Crimson` | `crimson` | `#FFFF4D58` | **Raven Crimson** 品牌绯红（激活导航图标/进度条/焦点光标/开关轨道；严禁铺满整屏背景） |
-| `CrimsonFill` | `crimsonFill` | `#FFD02835` | **WCAG AA 填充绯红**（与 `InkPrimary #F5F5F7` 对比度 **`4.78:1` AA**），专用于绯红填充主按钮与未读角标 `RavenPopBadge` |
-| `PrimaryCtaContainer` | `primaryCtaContainer` | `#FFF5F5F7` | Netflix 风格高对比主按钮背景（播放/重试/选中 Chip） |
-| `PrimaryCtaInk` | `primaryCtaInk` | `#FF09090B` | 主按钮纯黑文字/图标 |
-| `SecondaryCtaContainer` | `secondaryCtaContainer` | `#FF1B1B22 @ 78%` | Hero 次按钮（稍后看）半透底色，配合 `RimHighlight` 描边 |
-| `SecondaryCtaInk` | `secondaryCtaInk` | `#FFF5F5F7` | 次按钮文字 |
-| `FrostedSurfaceOverlay` | `frostedSurfaceOverlay` | `#FF121216 @ 78%` | 毛玻璃覆盖层参考色 |
-| `FrostedFallbackScrim` | `frostedFallbackScrim` | `#FF121216 @ 92%` | API 24–30 或 `reduceTransparency = true` 时的毛玻璃降级底色 |
-| `ScrimTop` | `scrimTop` | `#0009090B` | 顶部全透明渐隐起点 |
-| `ScrimBottom` | `scrimBottom` | `#FF09090B` | 底部与画布无缝融合的暗角终点 |
-| `BadgeBackdrop` | `badgeBackdrop` | `#CC09090B`（`80%`） | 海报角标（时长、页数、元数据胶囊）底色 |
-| `Success` | `success` | `#FF30D158` | 成功状态（下载完成、已登录、校验通过） |
-| `Warning` | `warning` | `#FFFFD60A` | 警告状态（计费网络暂停、限速、待迁移） |
-| `Error` | `error` | `#FFFF453A` | 错误文字、图标与语义警示色 |
-| `ErrorFill` | `errorFill` | `#FFD2281C` | **WCAG AA 填充危险色**（与 `InkPrimary #F5F5F7` 对比度 **`4.75:1` AA**），专用于 `RavenDangerButton` 等破坏性填充按钮 |
-| `ShimmerBase` / `ShimmerHighlight` | `shimmerBase` / `shimmerHighlight` | `#FF16161C` / `#FF262630` | 暗色骨架屏微光渐变起止色 |
-| `LightRimTop` / `LightRimBottom` | `lightRimTop` / `lightRimBottom` | `#2EFFFFFF` / `#0AFFFFFF` | 顶部/底部光学折射边（白色 18% / 4%） |
-| `InteractiveGlow` / `AccentGlow` | `interactiveGlow` / `accentGlow` | `#26FFFFFF` / `#38FF4D58` | 指针互动光（白色 15%）与绯红焦点光晕（22%） |
-| `FloatingBarScrim` | `floatingBarScrim` | `#E0121216` | 浮动导航/Sheet 半透明背景 |
+| `InkTertiary` | `inkTertiary` | `#FF8C8C98` | 时间戳与需阅读的三级文本（仅限 `Canvas`/`Surface1`/`Surface2`，禁压 `Surface3`） |
+| `InkQuaternary` | `inkQuaternary` | `#FF6E6E7A` | 仅限 placeholder、disabled 文字/图标、拖拽把手、分组行箭头、`VisualHud` 次要图标 |
+| `Crimson` | `crimson` | `#FFFF4D58` | **Raven Crimson** 品牌绯红（描边/图标/进度/≥18sp SemiBold+；单屏面积 ≤ 视口 8%，严禁铺满容器背景） |
+| `CrimsonFill` | `crimsonFill` | `#FFD02835` | **WCAG AA 填充绯红**（与 `InkPrimary #F5F5F7` 对比度 **`4.78:1` AA**），专用于填充绯红按钮与未读角标 |
+| `CrimsonText` | `crimsonText` | `#FFFF8A92` | **WCAG AA 绯红文字**（s1 `8.28:1`），专用于 12–16sp 绯红文字、链接与文本按钮 |
+| `PrimaryCtaContainer` / `PrimaryCtaInk` | `primaryCtaContainer` / `primaryCtaInk` | `#FFF5F5F7` / `#FF09090B` | Netflix 风格高对比主按钮（仅 Hero 主 CTA、重试、选中 Chip） |
+| `SecondaryCtaContainer` / `SecondaryCtaInk` | `secondaryCtaContainer` / `secondaryCtaInk` | `#FF23232B @ 78%` / `#FFF5F5F7` | Hero 次按钮半透底色（降级为不透明 `#23232B`） |
+| `FrostedSurfaceOverlay` / `FrostedFallbackScrim` | `frostedSurfaceOverlay` / `frostedFallbackScrim` | `#FF16151A @ 78%` / `#FF16151A @ 92%` | 路线 B 同步毛玻璃覆盖层与降级遮罩（旧 `FloatingBarScrim` 已 `@Deprecated`） |
+| `ScrimTop` / `ScrimBottom` / `BadgeBackdrop` | `scrimTop` / `scrimBottom` / `badgeBackdrop` | `#0009090B` / `#FF09090B` / `#CC09090B` | 顶部/底部融黑渐变与海报角标 `80%` 底色 |
+| `Success` | `success` | `#FF4AE89C` | 成功状态（s1 `11.85:1`，deutan 下与 Crimson ΔE `0.147`） |
+| `Warning` | `warning` | `#FFE8B828` | 警告状态（计费网络暂停、限速、待迁移） |
+| `Error` | `error` | `#FFFF6B4A` | 错误文字/描边（与 Crimson 感知分离 ΔE `0.060`） |
+| `ErrorFill` | `errorFill` | `#FFD2281C` | **WCAG AA 填充危险色**（与 `InkPrimary` 对比度 **`4.75:1` AA**），专用于填充危险按钮与错误语义图标 |
+| `ErrorContainer` / `OnErrorContainer` | `errorContainer` / `onErrorContainer` | `#FF3B1517` / `#FFFFB4AB` | 深色错误状态容器（`9.47:1`） |
+| `SuccessContainer` / `OnSuccessContainer` | `successContainer` / `onSuccessContainer` | `#FF0F3D26` / `#FF9CF5C8` | 深色成功状态容器（`9.50:1`） |
+| `WarningContainer` / `OnWarningContainer` | `warningContainer` / `onWarningContainer` | `#FF3D2E00` / `#FFFFD98A` | 深色警告状态容器（`9.78:1`） |
+| `ShimmerBase` / `ShimmerHighlight` | `shimmerBase` / `shimmerHighlight` | `#FF1A191F` / `#FF2A2933` | 暗色骨架屏微光起止色（略高于 `Surface1` 确保骨架清晰可见） |
+| `LightRimTop` / `LightRimBottom` | `lightRimTop` / `lightRimBottom` | `#2EFFFFFF` / `#0AFFFFFF` | 顶部/底部光学折射边（白色 18% / 4%，降级时关闭） |
+| `InteractiveGlow` / `AccentGlow` | `interactiveGlow` / `accentGlow` | `#2EFFFFFF` / `#38FF4D58` | 指针互动光（白色 18%）与绯红焦点光晕（22%，降级时关闭） |
 | `AMBIENT_GLOW_MAX_ALPHA` | —（常量） | **`0.18f`** | Hero/详情页顶部环境光不透明度硬上限 |
 
-> **Material 3 映射要点（`RavenDarkColorScheme`）**：`primary = Crimson`、`secondary = PrimaryCtaContainer`、`onSecondary = PrimaryCtaInk`、`background = Canvas`、`surface = Surface1`、`surfaceVariant = Surface2`、`surfaceTint = Color.Transparent`、`outline = OutlineSubtle`、`outlineVariant = Hairline`、`errorContainer = #3B1517`、`onErrorContainer = #FFB4AB`。
+> **Material 3 映射要点（`RavenDarkColorScheme`，已勘误 v3.0 `outline` 笔误）**：`primary = Crimson`、`onPrimary = Canvas`、`secondary = PrimaryCtaContainer`、`onSecondary = PrimaryCtaInk`、`background = Canvas`、`surface = Surface1`、`surfaceVariant = Surface2`、`surfaceTint = Color.Transparent`、**`outline = InkTertiary`**、`outlineVariant = Hairline`、`error = Error`、`errorContainer = ErrorContainer`、`onErrorContainer = OnErrorContainer`。
 
-### 2.3 排版字阶与等宽数字（`RavenTypography.kt`）
+#### 浅色主题 · `RavenLightColors`（21 Token）
 
-全站使用系统默认无衬线字体 `FontFamily.SansSerif`（不打包额外字体文件），采用 **HarmonyOS 可读性字距策略**（去强负字距压缩，正文与标题均为 `0.sp`，仅超大 `displayLarge` 为 `-0.1.sp`，小标签 `0.05..0.1.sp`），并针对 200% 系统字体缩放预留合理行高：
+| 类别 | `RavenLightColors` 常量 | 十六进制 | 角色说明 |
+|---|---|---|---|
+| **表面** | `Canvas` / `Surface` / `SurfaceRaised` / `SurfaceHighest` | `#F8F7FA` / `#FFFFFF` / `#F0EFF3` / `#E6E4EB` | 四级冷紫微偏中性浅色表面（OKLCH `H ∈ [285°, 302°]`, `C ≤ 0.02`） |
+| **墨色** | `InkPrimary` / `InkSecondary` / `InkTertiary` / `InkQuaternary` | `#19191F` / `#484750` / `#5D5B65` / `#8A8794` | 浅色四级文字/图标墨色 |
+| **描边** | `Outline` (`= ControlStroke`) / `OutlineVariant` | `#76737F` / `#C8C5D0` | 控件描边与装饰细线 |
+| **品牌** | `Crimson` (`= CrimsonText`) / `CrimsonContainer` / `OnCrimsonContainer` / `CrimsonFixedDim` | `#A31C30` / `#FFD9DA` / `#560917` / `#FFB3B7` | 浅色高对比绯红与容器 |
+| **语义与容器** | `Success` / `SuccessContainer` / `OnSuccessContainer` | `#176336` / `#CFF5E0` / `#06391E` | 成功色与浅色容器 |
+| | `Warning` / `WarningContainer` / `OnWarningContainer` | `#765100` / `#FFEFC2` / `#3D2A00` | 警告色与浅色容器 |
+| | `Error` / `ErrorContainer` / `OnErrorContainer` | `#9E241D` / `#FFDAD6` / `#410002` | 错误色与浅色容器 |
 
-| Material 3 样式 | `FontWeight` | `fontSize` | `lineHeight` | `letterSpacing` | 典型场景 |
+#### 色觉障碍（CVD）双通道硬规则（P0）
+
+- 任何语义状态（成功 / 警告 / 错误 / 危险）必须同时具备 **颜色 + 形状/图标 + 文字** 中至少 2 项。
+- **危险按钮（`RavenButtonTone.Danger`）强制前缀 `DeleteOutline` 图标**（因 `CrimsonFill` 与 `ErrorFill` ΔEok = 0.022）。
+- **`RavenStatusPill` 强制语义前缀图标（`14dp + 4dp` 间距）**：`NEUTRAL` 无、`ACCENT` `LocalFireDepartment`、`SUCCESS` `CheckCircle`、`WARNING` `WarningAmber`、`ERROR` `ErrorOutline`。
+
+### 2.3 排版字阶与等宽数字（`RavenTypography.kt` · `RavenTypographyPresets.kt`）
+
+全站采用 **15 样式 · 11 字号** 阶梯与系统无衬线字体 `FontFamily.SansSerif`（零外挂字体文件），遵循 HarmonyOS 可读性字距策略（`displayLarge = -0.8.sp`，`labelMedium` / `labelSmall = +0.05.sp`，其余 `0.sp`），并配套可选长段落样式 `RavenBodyParagraphStyle`（`16.sp / 25.sp`）：
+
+| Material 3 样式 | `FontWeight` | `fontSize` | `lineHeight` | `letterSpacing` | 典型场景与边界约束 |
 |---|---|---:|---:|---:|---|
-| `displayLarge` | `Bold` | `40.sp` | `46.sp` | `-0.1.sp` | Top 10 排行大号数字基座 |
+| `displayLarge` | `Bold` | `40.sp` | `46.sp` | **`-0.8.sp`** | Top 10 排行大号数字基座 |
 | `displayMedium` | `Bold` | `32.sp` | `38.sp` | `0.sp` | 大屏展示标题 |
-| `displaySmall` | `Bold` | `28.sp` | `34.sp` | `0.sp` | 引导/总览主标 |
-| `headlineLarge` | `Bold` | `26.sp` | `32.sp` | `0.sp` | 详情页主标题 |
+| `displaySmall` | `Bold` | `28.sp` | `34.sp` | `0.sp` | 引导/总览主标（一页最多 1 处） |
+| `headlineLarge` | `Bold` | `26.sp` | `32.sp` | `0.sp` | 仅详情页主标题 |
 | `headlineMedium` | `Bold` | `22.sp` | `28.sp` | `0.sp` | Hero Banner 标题 |
-| `headlineSmall` | `SemiBold` | `19.sp` | `25.sp` | `0.sp` | 次级页主标 |
+| `headlineSmall` | `SemiBold` | `19.sp` | `25.sp` | `0.sp` | 次级页主标（不得与 `titleLarge` 同屏） |
 | `titleLarge` | `SemiBold` | `18.sp` | `24.sp` | `0.sp` | `RavenTopBar`、`RavenSectionHeader`、`RavenBottomSheet` / `RavenDialog` 标题 |
-| `titleMedium` | `SemiBold` | `15.sp` | `20.sp` | `0.sp` | `RavenVideoCard` 标题 |
-| `titleSmall` | `SemiBold` | `13.sp` | `18.sp` | `0.sp` | `RavenGalleryCard`、`RavenCompactMediaRow` 标题 |
-| `bodyLarge` | `Normal` | `16.sp` | `23.sp` | `0.sp` | `RavenGroupedRow` 主文案、正文段落 |
-| `bodyMedium` | `Normal` | `14.sp` | `20.sp` | `0.sp` | 搜索框输入、空态/错误说明、弹窗正文 |
+| `titleMedium` | `SemiBold` | **`16.sp`** | **`22.sp`** | `0.sp` | `RavenVideoCard` 标题（与 `bodyLarge` 靠字重 + 行高区分） |
+| `titleSmall` | `SemiBold` | **`14.sp`** | **`19.sp`** | `0.sp` | `RavenGalleryCard`、`RavenCompactMediaRow`、`RavenDownloadRow` 标题 |
+| `bodyLarge` | `Normal` | `16.sp` | `23.sp` | `0.sp` | `RavenGroupedRow` 主文案、正文 |
+| `bodyMedium` | `Normal` | `14.sp` | `20.sp` | `0.sp` | 输入框、空态/错误说明、弹窗正文、`RavenSnackbar` |
 | `bodySmall` | `Normal` | `12.sp` | `17.sp` | `0.sp` | 卡片元数据、分组副标题、脚注 |
 | `labelLarge` | `SemiBold` | `14.sp` | `18.sp` | `0.sp` | `RavenButton`、站点切换胶囊、筛选 Chip、滑块数值 |
-| `labelMedium` | `Medium` | `12.sp` | `16.sp` | `0.05.sp` | 分组节标题、查看全部按钮、`RavenTabularTextStyle` 基础样式 |
-| `labelSmall` | `Medium` | `11.sp` | `14.sp` | `0.1.sp` | 底部导航栏 / `NavigationRail` / `NavigationDrawer` 标签 |
+| `labelMedium` | `Medium` | `12.sp` | `16.sp` | `+0.05.sp` | 分组节标题、查看全部按钮、`RavenTabularTextStyle` 基础样式 |
+| `labelSmall` | `Medium` | `11.sp` | `14.sp` | **`+0.05.sp`** | 仅导航标签（`maxLines = 1` 且中文 ≤ 2 字） |
+| `RavenBodyParagraphStyle` | `Normal` | `16.sp` | `25.sp` | `0.sp` | 可选长段落专用（详情简介、更新日志，定义于 `RavenTypographyPresets.kt`） |
 
 **等宽数字强制规范（`RAVEN_TABULAR_FONT_FEATURE = "tnum"`）**：
-- 凡涉及动态刷新或纵向对齐的数字——**视频时长（`12:34`）、阅读页码（`14 / 120`）、观看/收藏数、字节大小（`1.5 MB`）、下载进度、倍速/音量/亮度 HUD、未读角标、Top 10 排名**——**必须**使用 `RavenTabularTextStyle` 或对任意样式调用 `.tabular()`（即 `copy(fontFeatureSettings = "tnum")`）。
-- **可变字体与光学行高（`RavenTypography.kt`）**：全站统一接入 `RavenLineHeightStyle`（光学居中不裁切）；提供 `RavenVariableFontSpec` 与带量化缓存的 `rememberRavenInterpolatedTextStyle` / `rememberRavenEmphasisTextStyle`（API 26+ 绑定系统可变字重/字宽轴，API < 26 或异常 ROM 优雅回退 `FontFamily.SansSerif`），已用于顶栏折叠标题、分段 Tab 与双栏选中项强调。
+- 满足「动画/定时变化、纵向对齐、定宽容器、参与布局测量」任一条件的数字——视频时长（`12:34`）、阅读页码（`14 / 120`）、观看/收藏数、字节大小（`1.5 MB / 2.4 GB`）、下载进度、倍速/音量/亮度 HUD、未读角标、Top 10 排名及 PIN/数值输入框——**必须**使用 `RavenTabular*TextStyle` 或对任意样式调用 `.tabular()`。
+- **可变字体与光学行高（`RavenTypography.kt`）**：全站统一接入 `RavenLineHeightStyle`（光学居中不裁切）；提供 `RavenVariableFontSpec` 与带量化缓存的 `rememberRavenInterpolatedTextStyle` / `rememberRavenEmphasisTextStyle`（API 26+ 绑定系统可变字重/字宽轴，API < 26 或异常 ROM 优雅回退 `FontFamily.SansSerif`）。
 
 ### 2.4 形状几何（`RavenShapes.kt`）
 
-采用 HarmonyOS Design Z 轴分层圆角体系：
+圆角按 **「容器尺寸 + 锚定 + 功能类型」** 选档（9 档数值不变）：
 
 | 常量 | 半径 / 形状 | 映射至 `MaterialShapes` | 适用组件 |
 |---|---|---|---|
-| `MicroRadius` / `MicroShape` | `4.dp` | — | 微小角标/分割装饰 |
+| `MicroRadius` / `MicroShape` | `4.dp` | — | 微小角标/进度细条/分割装饰 |
 | `BadgeRadius` / `BadgeShape` | `6.dp` | `extraSmall` | 封面角标（时长 / `42P` 页数） |
-| `SmallRadius` / `SmallShape` | `8.dp` | — | 紧凑徽章/次级标签 |
-| `ControlRadius` / `ControlShape` | `12.dp` | `small` | 列表缩略图、分组图标底框、输入框、骨架屏条块 |
-| `CardRadius` / `CardShape` | `16.dp` | `medium` | 视频/图集卡片、`RavenCompactMediaRow`、`RavenGroupedSection` |
-| `ButtonRadius` / `ButtonShape` | `20.dp` | — | `RavenPrimaryButton` / `RavenSecondaryButton` / `RavenDangerButton` / `RavenTextButton` |
+| `SmallRadius` / `SmallShape` | `8.dp` | — | 紧凑缩略图/状态容器色块/次级标签 |
+| `ControlRadius` / `ControlShape` | `12.dp` | `small` | 列表缩略图、分组图标底框、多行输入框、`RavenSnackbar`、骨架屏条块 |
+| `CardRadius` / `CardShape` | `16.dp` | `medium` | 视频/图集卡片、`RavenCompactMediaRow`、`RavenDownloadRow`、`RavenGroupedSection` |
+| `ButtonRadius` / `ButtonShape` | `20.dp` | — | `RavenButton` 家族 |
 | `DialogRadius` / `DialogShape` | `28.dp` | `large` | `RavenDialog` 家族、宽屏居中 `RavenBottomSheet` |
 | `SheetRadius` / `SheetShape` | `32.dp`（仅 `topStart` / `topEnd`） | `extraLarge` | 底部锚定 `RavenBottomSheet`（`BindSheet`） |
-| `PillShape` | `CircleShape` | — | 站点切换胶囊、搜索框、筛选 Chip、`RavenIconButton`、`RavenVisualHud`、`RavenStatusPill` |
+| `PillShape` | `CircleShape` | — | 站点切换胶囊、单行输入/搜索框、筛选 Chip、`RavenTag`、`RavenIconButton`、`RavenVisualHud`、`RavenStatusPill`、`RavenFloatingToolbar` |
 
-### 2.5 动效、磨砂与环境光（`RavenMotion.kt`）
+- **微层公式（高度 ≤ 20dp，`resolveMicroCornerRadius`）**：`clamp(h × 0.33, 4dp, 8dp)` 离散归入 `4 / 6 / 8dp`。
+- **同心软规则（`resolveConcentricCornerRadius`）**：当 `0 ≤ p < R` 时内层圆角取 `r = R − p`；当 `p ≥ R` 时返回 `null`（规则不适用）。
+- **Snackbar 形态裁决**：保留 `ControlRadius 12dp` + **左侧 `3dp` 语义色条**，与胶囊形 `RavenFloatingToolbar` 形成明确视觉区分。
 
-| API | 关键参数与行为 | 兼容与降级规则 |
+### 2.5 动效、五档毛玻璃、环境光与口径 B 图标体系
+
+#### 8 语义档时长（`RavenDuration`）与弹簧/按压参数（`RavenMotion.kt`）
+
+| 令牌 / API | 参数与行为 | 兼容与降级规则 |
 |---|---|---|
-| `RavenMotion.HarmonyDecelerationEasing` | HarmonyOS 官方 Friction 曲线 `CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)`，用于页面 push/pop、Tab、Sheet/Dialog 转场（旧别名 `AppleDecelerationEasing` 已 `@Deprecated` 并委托至此） | `LocalMotionReduced.current == true` 时统一 `snap()` |
-| `responsiveSpringSpec` / `interactiveSpringSpec` / `gentleSpatialSpringSpec` | 三组物理重力弹簧，用于手势跟手、按压回弹与可中断切换 | 减弱动效时退化为 `snap()` |
-| `Modifier.ravenSpringPress(interactionSource, pressedScale = 0.968f, enabled)` | 弹簧按压缩放 `1.0f -> 0.968f`，传 `interactionSource` 时与 `clickable` 联动 | `LocalMotionReduced.current == true` 时降级为 `snap()`；Disabled 无缩放 |
-| `Modifier.ravenSpringTilt(interactionSource, maxTiltDegrees = 3.0f, enabled)` | 3D 触点起源弹簧微倾（仅改 `rotationX`/`rotationY`/`cameraDistance`，与 `ravenSpringPress` 正交叠加），已接入 `RavenVideoCard` / `RavenGalleryCard` | `LocalMotionReduced` 时归零；角度强制钳制 `<= 8°` |
-| `Modifier.ravenInteractiveLight(interactionSource, shape, enabled, glowColor)` | HarmonyOS 指针起源径向互动光 + 顶部高光描边，同时响应 **Press / Mouse Hover / Keyboard Focus** | Disabled 无光效；`LocalMotionReduced` 时直接切换 |
-| `RavenAmbientBackdrop`（`RavenAmbientBackdrop.kt` + `motion/RavenAgslShaders.kt` + `motion/RavenStardust.kt`） | 确定性星尘（上升视差漂移 + 闪烁）与 7 秒 Crimson 呼吸光晕；API 33+ 且非降低透明度时升级为 **AGSL `RuntimeShader` 弥散流体光晕 + 细微胶片颗粒噪点**，独立图层 + ~30fps 节流，已接入 `RavenAppLockOverlay` 与 `RavenEmptyState` | 光晕 alpha 钳制 `<= 0.18f`；API < 33 或 `LocalReduceTransparency` 回退径向渐变；`LocalMotionReduced` 时定格零循环 |
-| `RavenWindowBlurEffect`（`RavenWindowBlur.kt`） | API 31+ 跨进程窗口背景模糊（`Window.setBackgroundBlurRadius` + `FLAG_BLUR_BEHIND` + `WindowManager.isCrossWindowBlurEnabled` 动态监听），已接入 `RavenDialog` 与 `RavenBottomSheet`（含宽屏居中面板） | API < 31、系统关闭跨窗模糊或 `LocalReduceTransparency` 时自动退回暗色遮罩，dispose 时还原窗口属性 |
-| `RavenHapticComposer`（`RavenFeedback.kt`） | Android 11+ (API 30+/31+) `VibrationEffect.Composition` 精密硬件触感编码（按效应探测 `areAllPrimitivesSupported`，编排 `THUD`/`LOW_TICK`/`CLICK`/`TICK`/`QUICK_RISE` 多段曲线；需 `VIBRATE` 权限） | API < 30、无权限或硬件不支持对应 LRA 原语时优雅降级至 `HapticFeedback` |
-| `RavenShimmerText` / `RavenSlidingText`（`RavenTextEffects.kt`） | 周期性扫光文字（间歇期零帧回调，已接入 `RavenStatusPill(pulsing = true)` 与搜索进行中横条）与逐字错峰滑入滑出（已接入 Hero 稍后看/已加入 CTA） | 减弱动效时退化为静态文本；无障碍始终暴露最新文案 |
-| `RavenHighlightContainer` + `Modifier.ravenHighlightTarget`（`RavenSharedHighlight.kt`） | 共享弹簧滑块原语（对相对位移差 `delta` 做弹簧动画，列表滚动零拖尾、切换可打断接力），已内置于 `RavenFilterChipRow` | 仅滑动期间投票高刷；减弱动效时直接切换胶囊底色 |
-| `RavenAnimatedCounter`（`RavenStates.kt`） | 逐位滚动里程表计数器（按右对齐位槽驱动，仅变动位沿增减方向弹簧滚动） | `LocalMotionReduced` 时直显终态；无障碍仅读最新完整值 |
-| `RavenAppLockOverlay`（`RavenAppLockOverlay.kt`） | PIN 输错采用**高刚度低阻尼物理弹簧衰减抖动**（带初速度冲量回弹归零，`resolvePinErrorShakeSpec`），配合圆点填入/清除微弹与键帽按压微交互 | `LocalMotionReduced` 时瞬时归位；仅在弹簧运行与按压期间投票高刷 |
-| `Modifier.ravenFrostedSurface` / `RavenFrostedBox` | 五档光学毛玻璃（`ULTRA_THIN` -> `ULTRA_THICK`）+ 顶部高光折射边，不模糊前景文字与图标 | `API < 31` 或 `reduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#121216 @ 92%`）+ `Hairline` |
-| `Modifier.ambientHeroGlow(tint = Crimson, alpha = 0.14f)` | Hero 与详情顶栏共享径向微光，中心为 `(0.68w, 0.18h)` | 光晕透明度上限为 `0.18f`，降低透明度时关闭 |
-| `rememberRavenCoverTint(coverUrl, siteId)` | 首页、音频详情与图集详情共用分站装饰器和封面取色 | 降低透明度、Boss Key 或封面为空时跳过取色 |
-| `RavenMotion.mediaChromeEnter/Exit` | 播放器与阅读器的悬浮控件共用 160 ms 淡入和 120 ms 淡出 | 减弱动效时直接切换 |
-| `extractAmbientCoverColor(bitmap, fallback = Crimson)`（`RavenAmbientColor.kt`） | 零第三方依赖纯 Kotlin 16×16 网格采样封面主色，结合 **HCT 感知亮度（Tone `46..60`）与 WCAG 对比度约束**（`harmonizeAmbientTintForObsidian` / `ensureMinimumContrastOnObsidian`） | 空图/回收/纯灰图自动回退 `fallback`；仅驱动 Hero/详情 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
+| `RavenDuration`（8 档） | `Micro 120ms` / `MicroFast 110ms` / `State 180ms` / `StateLong 220ms` / `Enter 260ms` / `EnterStaggerMs 33.33ms` / `Transition 280ms` / `Exit 480ms` | 入场与状态配 `HarmonyDecelerationEasing(0.2, 0, 0.1, 1)`，离场配 `HarmonyAccelerationEasing(0.3, 0, 0.8, 0.15)`；`LocalMotionReduced` 时统一 `snap()` |
+| `pressScaleSpring` / `releaseScaleSpring` / `gentleSpatialSpringSpec` | 按压弹簧 `900 / 0.90`、释放/切换弹簧 `460 / 0.90`、空间容器弹簧 `280 / 0.88`（`visibilityThreshold = 0.0004f`） | 减弱动效时退化为 `snap()` |
+| `Modifier.ravenSpringPress(interactionSource, pressedScale = 0.960f, enabled)` | 默认 `SPRING_PRESSED_SCALE = 0.960f`；`< 47dp` 控件按 `1 - 1.5 / sizeDp` 计算微缩，`20dp` `RavenCheckbox` 禁用按压缩放 | `LocalMotionReduced` 时降级 `snap()`；Disabled 无缩放 |
+| `Modifier.ravenSpringTilt` / `Modifier.ravenInteractiveLight` | 3D 触点起源微倾（钳制 `<= 8°`）与指针起源径向互动光（响应 Press / Hover / Focus） | Disabled 无光效；`LocalMotionReduced` 时归零/直切 |
+| `RavenAmbientIntensity`（3 档） & `Modifier.ambientHeroGlow` | `Off(0, 0, 0, false)` / `Cinema(0.14f, 24, 0.035f, true)` / `Showcase(0.18f, 48, 0.05f, true)`；连续停留 `> 30s` 强制降为 `Off`；Hero 环境光中心按 `ambientHeroGlowCenterXFraction` 随 `pageIndex` 偏移 `0.68f + (pageIndex % 3 - 1) * 0.08f` | `LocalReduceTransparency` 或 `LocalMotionReduced` 时光晕归零；不透明度硬上限 `0.18f` |
+| `RavenAmbientBackdrop`（`RavenAgslShaders.kt` + `RavenStardust.kt`） | 确定性星尘 + AGSL `RuntimeShader` 弥散光晕与微胶片噪点（API 33+，独立图层 + ~30fps 节流） | API < 33 或降低透明度回退径向渐变；`LocalMotionReduced` 定格零循环 |
+| `RavenWindowBlurEffect`（`RavenWindowBlur.kt`） | API 31+ 跨窗背景模糊（`setBackgroundBlurRadius` + `FLAG_BLUR_BEHIND` + `isCrossWindowBlurEnabled` 动态监听） | API < 31、系统关闭或 `LocalReduceTransparency` 回退暗色遮罩 |
+| `RavenHapticComposer`（`RavenFeedback.kt`） | Android 11+ `VibrationEffect.Composition` 精密 LRA 触感编排，受独立开关 `LocalHapticEnabled`（`haptic_feedback`）控制 | **减弱动效绝不关闭触感**；低版本/无原语回退标准 `HapticFeedback` |
+| `RavenShimmerText` / `RavenSlidingText` / `RavenHighlightContainer` / `RavenAnimatedCounter` | 扫光文字、逐字滑入滑出、共享弹簧滑块与逐位滚动里程表 | `LocalMotionReduced` 时直显终态；无障碍仅暴露最新完整文本 |
+| `extractAmbientCoverColor`（`RavenAmbientColor.kt`） | 纯 Kotlin 16×16 采样 + HCT 感知亮度（Tone `46..60`）与 WCAG 对比度护栏 | 仅驱动 `ambientHeroGlow`，绝不改写 `MaterialTheme.colorScheme.primary` |
+
+#### 五档光学毛玻璃 + `noBlurLook` + `1.5dp` 折射边（`RavenOpticalSurface.kt`）
+
+强度由 `tintAlpha` 主导而非 `blur`；`RavenFrostedBox` 默认折射边 **`1.5dp`**（普通容器保持 `0.5–1dp`），`RavenAdaptiveNavigation` 统一采用 **`REGULAR`** 档：
+
+| 档位 (`RavenMaterialTier`) | `blurRadius` | `saturation` | `tintAlpha` (`noBlurLook`) | 折射边 `top → bottom` (`noBlurTop`) | `minTextLevel` | 典型组件 |
+|---|---:|---:|---|---|---|---|
+| `ULTRA_THIN` | `10.dp` | `1.20` | `0.34` (`0.40`) | `0.14 → 0.03` (`0.16`) | `Primary` | `RavenVisualHud` |
+| `THIN` | `16.dp` | `1.40` | `0.48` (`0.54`) | `0.16 → 0.03` (`0.18`) | `Primary` | `RavenFloatingToolbar` / `CompactActionPill(Hud)` |
+| `REGULAR` | `22.dp` | `1.60` | `0.60` (`0.66`) | `0.18 → 0.04` (`0.20`) | `Secondary` | `RavenBottomSheet` / `RavenAdaptiveNavigation` |
+| `THICK` | `30.dp` | `1.80` | `0.72` (`0.78`) | `0.18 → 0.04` (`0.20`) | `Tertiary` | `RavenDialog` / `RavenSnackbar` |
+| `ULTRA_THICK` | `40.dp` | `2.00` | `0.82` (`0.88`) | `0.20 → 0.05` (`0.22`) | `Tertiary` | `RavenAppLockOverlay` / 登录与导入 Sheet |
+
+- API < 31 或不支持原生模糊时启用 `noBlurLook` 补偿（提高 `tintAlpha` 与顶部折射边）；`LocalReduceTransparency = true` 时降级为 `FrostedFallbackScrim`（`#16151A @ 92%`）+ 实线描边。
+
+#### 口径 B 图标体系（`RavenIcons.kt` · `RavenIcon.kt`）
+
+- 全仓**唯一**图标来源为 `RavenIcons`（禁止导入 `androidx.compose.material.icons`），共 **193 基名 / 260 图标**（v3.1 补齐 `FilterList` Filled、`VolumeUp` Filled、`RadioButtonChecked` Filled、`Downloading` Outlined）。
+- 统一 `24f × 24f` 视口（安全区 `2.5f..21.5f`），通过 `RavenIcon(imageVector, contentDescription, size)` / `ImageVector.withOpticalStroke(sizeDp)` 按 **口径 B 三档物理 dp 线宽** 动态补偿并缓存（缓存键含 `(name, strokeTier, sizeDp)`，上限 512 条）：
+  - **`BOLD`（`2.0dp`）**：`>= 22dp`（`24dp → 视口 2.0f`），用于导航栏与主顶栏。
+  - **`NORMAL`（`1.75dp`）**：`15..21dp`（`20 / 18 / 16dp → 视口 2.1f / 2.333f / 2.625f`），用于分组行与按钮。
+  - **`FINE`（`1.5dp`）**：`<= 14dp`（`14 / 12dp → 视口 2.571f / 3.0f`；`12dp` 优先使用 `Filled`），用于状态胶囊与角标。
 
 ### 2.6 纯 Kotlin 格式化工具（`RavenFormatters.kt`）
 
@@ -189,11 +238,11 @@ RavenTheme(
 
 | 令牌 | 值 | 用途 |
 |---|---:|---|
-| `LABEL_EXIT_MS` | `110` | 旧状态文字的淡出与位移 |
-| `LABEL_SWAP_MS` | `180` | 新状态文字的淡入与位移 |
-| `CONTENT_REVEAL_MS` | `260` | 稳定内容的入场动画 |
-| `STAGGER_STEP_MS` / `STAGGER_MAX_ITEMS` | `34` / `8` | 入场错峰间隔与可动画项上限 |
-| `TAB_TRANSITION_DURATION_MS` / `PUSH_TRANSITION_DURATION_MS` | `220` / `320` | 顶级切换与压栈页面 |
+| `LABEL_EXIT_MS` (`RavenDuration.MicroFast`) | `110` | 旧状态文字的淡出与位移（t = 0ms） |
+| `LABEL_SWAP_MS` (`RavenDuration.State`) | `180` | 新状态文字的淡入与位移（t = 70ms） |
+| `CONTENT_REVEAL_MS` (`RavenDuration.Enter`) | `260` | 稳定内容的入场动画（t = 110ms；三段重叠总长 `VERTICAL_RHYTHM_TOTAL_MS = 370ms`） |
+| `RAVEN_FRAME_ALIGNED_STEP_MS` / `STAGGER_STEP_MS` | `33.33ms` / `33` | 错峰步进：`n <= 16` 逐项错峰（下限 `17ms`），`n > 16` 分批（`ceil(n / 16)`） |
+| `TAB_TRANSITION_DURATION_MS` / `PUSH_TRANSITION_DURATION_MS` | `220` / `280` | 顶级切换与压栈页面（与 `RavenDuration.StateLong` / `Transition` 对齐） |
 
 1. 异步任务在操作附近显示等待与结果。失败时保留可用内容或草稿，并提示如何恢复。
 2. `RavenAnimatedLabel` 用于低频状态变化。动画期间只向无障碍服务暴露最新文本。下载百分比等高频数据保持稳定显示。
@@ -218,7 +267,7 @@ RavenTheme(
 
 1. **交互与转场动效**用 `Modifier.ravenMotionFrameRate(active)` 投票 `FrameRateCategory.High`（API 35+；更低版本为空操作）。图层只在内容或属性变化的帧投票，静止时不拉高刷新率。已接入：`RavenMorphIcon` 形变、Bloub 情绪形变与点按回弹、Hero 翻页、共享滑块（`RavenHighlightContainer` / `RavenFilterChipRow`）、`RavenSegmentedTabs`、`RavenExpandableSection`、`RavenFloatingToolbar`、`RavenScrollToTopButton`、`RavenVisualHud`、`RavenAppLockOverlay` 弹簧抖动/圆点/键帽、`RavenAdaptiveScaffold` / `RavenListDetailLayout` 分栏过渡、导航转场（`rememberRavenMotionBoost` 在路由变化后保持 520ms）、阅读器条漫自动滚动。
 2. **常驻装饰动效**（呼吸点、Bloub 待机、骨架屏流光、星尘与 AGSL 呼吸光晕背景、周期扫光文字）用 `runAmbientFrameLoop` / `runAmbientFrameLoopFor` / `rememberRavenAmbientTime` 按 vsync 整数分频推进：120Hz 下约 60fps，144Hz 下约 72fps，60/90Hz 不分频；数 dp 的点缀与星尘/AGSL 背景用 30fps，扫光文字间歇期不请求帧。这类动效放在独立 `graphicsLayer` 中，逐帧重绘不会重录父图层。
-3. **长时间线性进度**（如 Hero 6 秒自动轮播进度条）用 `runSteppedProgress` 定时离散步进（默认 96 步），不要用逐帧 `tween`。
+3. **长时间线性进度**（如 Hero 6 秒自动轮播进度条）用 `runSteppedProgress` 定时离散步进（`RAVEN_STEPPED_PROGRESS_STEPS = 180`，`33.33ms`/步，翻页时暂停步进），不要用逐帧 `tween`。
 4. 新增无限循环动效时，不要直接用 `rememberInfiniteTransition` 或 `withInfiniteAnimationFrameNanos`，应使用上述工具。动画值只在 `graphicsLayer {}` 或 draw lambda 中读取，避免逐帧重组。
 
 回归测试见 `RavenFrameRateTest` 与 `DisplayRefreshRateSelectorTest`。
@@ -268,40 +317,48 @@ RavenTheme(
 | Composable | 所在文件 | 核心参数与典型用法 | 内置 `testTag` |
 |---|---|---|---|
 | `RavenSearchField` | `RavenSearchField.kt` | `(query, onQueryChange, modifier, placeholder = "搜索作品、标签、作者…", onSearch = null, onClear = null, enabled = true, readOnly = false, trailingContent = null)` — 全应用**唯一**搜索胶囊（`Surface2`、`heightIn(min = 48.dp)`、聚焦绯红描边与光标、一键清空） | `raven_search_field`, `raven_search_clear` |
-| `RavenSegmentedTabs` | `RavenSegmentedTabs.kt` | 搜索模式、发现和片库共用等宽标签、滑动选中底板与键盘焦点提示。窄屏或大字体时可横向滚动 | 调用方通过 `itemModifier` 提供 |
-| `RavenFilterChip` / `RavenFilterChipRow` | `RavenFilterChipRow.kt` | 胶囊筛选条（选中态纯白高对比 `PrimaryCtaContainer/Ink`，未选 `Surface1 + Hairline`，保证 `>= 48dp` 触控区与 `ravenSpringPress`） | — |
+| `RavenTextField` / `RavenStyledTextField` | `RavenTextField.kt` · `RavenStyledTextField.kt` | v3.1 统一输入框：`Surface2 + ControlStroke` 描边、`ErrorFill` 错误框、错误 0 位移淡入 + `ErrorOutline` + `Assertive` 播报；`RavenStyledTextField` 覆盖 6 变体（`SingleLine` / `MultiLine` / `Password` / `Number` / `Pin` / `Url`）× 7 交互态 | — |
+| `RavenSegmentedTabs` | `RavenSegmentedTabs.kt` | 等宽分段标签、滑动选中底板、`10dp` 水平内边距、键盘焦点环（`focusRing`）与 200% 大字体三级降级（自动扩高至 `56dp` 并启用可滚轨道） | 调用方通过 `itemModifier` 提供 |
+| `RavenFilterChip` / `RavenFilterChipRow` | `RavenFilterChipRow.kt` | 胶囊筛选条（`8dp` 水平间距、仅垂直扩展 `>= 48dp` 触控热区、可选独立尾部移除按钮 `onDismiss`、共享弹簧滑块与 `ravenSpringPress`） | — |
+| `RavenTag` | `RavenTag.kt` | 纯静态元数据标签（`Surface1 + 0.5dp Hairline`、`heightIn(min = 34.dp)`、零点击与焦点语义，与 `RavenFilterChip` 严格区分） | — |
+| `RavenRadioButton` / `RavenCheckbox` / `RavenSwitch` | `RavenRadioButton.kt` · `RavenSelectionControls.kt` · `RavenSwitch.kt` | 全部未选态描边统一使用 `ControlStroke`：`RavenRadioButton`（固定 `1.5dp` 外圈 + `10dp` 弹簧实心圆点 + 交互态光晕）、`RavenCheckbox`/`RavenTriStateCheckbox`（20dp 禁用按压缩放 + 渐进勾勒）、`RavenSwitch`（弹性拉伸拇指 + 独立语义） | — |
 | `RavenLanguageBar` | `RavenLanguageBar.kt` | `(selected: ComicLanguage, onSelected, modifier, visible = true, languages = ComicLanguage.entries, showBottomHairline = true)` — 带 `AnimatedVisibility` 垂直折叠的单行语言条（`全部 / 中文 / 日文 / 中＋日`），用于声明 `SiteCapability.LANGUAGE_FILTER` 的漫画站 | `raven_language_bar`, `lang_pill_${language.name.lowercase()}` |
 | `RavenGroupedSection` | `RavenGroupedList.kt` | `(modifier, title = null, footer = null, content: ColumnScope.() -> Unit)` — 圆角内嵌分组卡（`Surface1`、`RavenShapes.CardRadius = 16dp`、`0.5dp Hairline`） | — |
-| `RavenGroupedDivider` | `RavenGroupedList.kt` | `(modifier, insetWithIcon = false)` — 分组行间 `0.5dp` 细线（带图标时缩进 `60.dp`，否则 `16.dp`） | — |
-| `RavenGroupedRow` | `RavenGroupedList.kt` | `(title, modifier, subtitle = null, value = null, icon = null, iconTint, iconContainerColor, showChevron = false, destructive = false, enabled = true, onClick = null, trailingContent = null)` — 最小高度 `52.dp`，右侧 `value` 自动 `.tabular()` | — |
-| `RavenGroupedSwitchRow` | `RavenGroupedList.kt` | `(title, checked, onCheckedChange, modifier, subtitle = null, icon = null, ...)` — 整行可点 `Role.Switch`，激活轨道为 `Crimson` | — |
-| `RavenGroupedSliderRow` | `RavenGroupedList.kt` | `(title, value, onValueChange, valueLabel, modifier, subtitle = null, icon = null, valueRange = 0f..1f, steps = 0, enabled = true, onValueChangeFinished = null)` — 右上角实时等宽读数 + 绯红轨道滑块 | — |
-| `RavenBottomSheet` / `RavenSheetSurface` | `RavenBottomSheet.kt` | `(onDismissRequest, modifier, sheetState, presentation = Bottom/Center/Auto, detent = Auto/Medium/Large/Fixed(dp), title, subtitle, trailingAction, contentPadding, dismissOnScrimClick = true, confirmValueChange, content)` — `Surface2`、`32dp` 顶圆角（宽屏居中 `28dp` / 最大宽 `480dp`）、支持 Esc 关闭、自带 `navigationBarsPadding()` + `imePadding()` | `raven_bottom_sheet` |
-| `RavenButton` 家族 + `RavenButtonRow` | `RavenButton.kt` | `RavenPrimaryButton`（Crimson / Cta）、`RavenSecondaryButton`、`RavenTextButton`、`RavenIconButton`、`RavenDangerButton`；三档高度 `Small(40dp)/Medium(48dp)/Large(52dp)`、单按钮最大 `448dp`、双按钮等宽 `12dp` 间距、三按钮及以上纵向 `12dp` 排列、内置 Loading/Success/Hover/Focus 与触感反馈 | — |
-| `RavenDialog` 家族 | `RavenDialog.kt` | `RavenDialog`、`RavenAlertDialog`、`RavenConfirmDialog`、`RavenInputDialog`、`RavenLoadingDialog`；宽度 `min(屏宽-32dp, 400dp)`、最大高度 `90%`、圆角 `28dp`、Esc 关闭、高风险 `destructive = true` 默认禁用点击遮罩误关 | `raven_dialog` |
+| `RavenGroupedDivider` | `RavenGroupedList.kt` | `(modifier, insetWithIcon = false)` — 分组行间 `0.5dp` 细线（已勘误 v3.0 笔误：带图标时缩进 **`56.dp`**，否则 `16.dp`） | — |
+| `RavenGroupedRow` | `RavenGroupedRow.kt` | 最小高度 **`56.dp`**（已勘误 v3.0 `52.dp` 笔误）；右侧 `value` 自动 `.tabular()`，超宽或 `320dp × 200%` 大字体时折行至副文案行**绝不 Ellipsis 截断**，并自动触发 320dp×200% 紧凑降级（图标底框 `32→24dp`、箭头 `20→16dp`、水平边距 `16→12dp`） | — |
+| `RavenGroupedSwitchRow` | `RavenGroupedControlRows.kt` | `(title, checked, onCheckedChange, modifier, subtitle = null, icon = null, ...)` — 整行可点 `Role.Switch`，激活轨道为 `Crimson` | — |
+| `RavenGroupedSliderRow` | `RavenGroupedControlRows.kt` | `(title, value, onValueChange, valueLabel, modifier, subtitle = null, icon = null, valueRange = 0f..1f, steps = 0, enabled = true, onValueChangeFinished = null)` — 右上角实时等宽读数 + 绯红轨道滑块 | — |
+| `RavenBottomSheet` / `RavenSheetSurface` | `RavenBottomSheet.kt` | `(onDismissRequest, modifier, sheetState, presentation = Bottom/Center/Auto, detent = Auto/Medium/Large/Fixed(dp), title, subtitle, trailingAction, contentPadding, dismissOnScrimClick = true, confirmValueChange, content)` — `Surface2`、`32dp` 顶圆角（宽屏居中 `28dp` / 最大宽 `480dp`）、支持 Esc 关闭、`SHORT` 高度档上限 90% 可滚、自带 `navigationBarsPadding()` + `imePadding()` | `raven_bottom_sheet` |
+| `RavenButton` 家族（2 轴 × 8 组合） | `RavenButton.kt` · `RavenButtonTokens.kt` · `RavenButtonCompat.kt` | 规范入口 `RavenButton(text, onClick, emphasis = High/Medium/Low, tone = Brand/Neutral/Inverse/Danger, size = Small 40dp / Medium 48dp / Large 52dp, config)`：`Medium + Neutral` 底色由 `resolveMediumNeutralContainer` 按容器推导并附 `ControlStroke`；Danger 强制 `DeleteOutline` 前缀；内置锁宽 `loading`（`>10s` 显示「取消」）、`selected` toggle、`Modifier.ravenFocusRing()`（1.25dp + 2dp 偏移 + 6% 底色提亮）与 `Modifier.ravenTouchTarget()`；原有 `RavenPrimaryButton`/`RavenSecondaryButton`/`RavenTextButton`/`RavenDangerButton` 保留薄委托 | — |
+| `RavenDialog` 家族 | `RavenDialog.kt` · `RavenAlertDialog.kt` · `RavenInputDialog.kt` | 唯一允许使用 `androidx.compose.ui.window.Dialog` 的组件宿主；宽度 `min(屏宽-32dp, 400dp)`（`EXTRA_LARGE >= 1600dp` 上限 `480dp`）、最大高度 `90%`、圆角 `28dp`、Esc 关闭、高风险 `destructive = true` 默认禁用遮罩误关 | `raven_dialog` |
+| 浮层四成员（`Tooltip` / `Popover` / `Menu` / `ContextMenu`） | `RavenTooltip.kt` · `RavenPopover.kt` · `RavenMenu.kt` · `RavenContextMenu.kt` | `RavenTooltip` 非交互提示（≤2 行、4000ms 自动关闭、Esc 关闭，符合 WCAG 1.4.13）；`RavenPopover` / `RavenMenu` / `RavenContextMenu` 在 `< 600dp` 视口自动降级为 `RavenBottomSheet`，危险操作分组置底并带 `DeleteOutline`；`RavenContextMenu` 同时提供长按与单指针溢出触发钮（WCAG 2.5.7） | — |
 
 #### Sheet vs Dialog 选型表（强制约束）
 
 | 场景类型 | 选用组件 | 规则 |
 |---|---|---|
-| 高风险确认（删除、清空、登出、覆盖、重置） | `RavenConfirmDialog` / `RavenAlertDialog(destructive = true)` | 强打断模态，默认禁用 scrim 误关，主操作用 `RavenDangerButton` |
+| 高风险确认（删除、清空、登出、覆盖、重置） | `RavenConfirmDialog` / `RavenAlertDialog(destructive = true)` | 强打断模态，默认禁用 scrim 误关，主操作用 `RavenButton(High, Danger)` / `RavenDangerButton` |
 | 单字段轻量输入（重命名、新建片单） | `RavenInputDialog` | 自动请求键盘焦点，支持回车确认与 Esc 取消 |
 | 筛选、排序、片单选择、轻量操作菜单 | `RavenBottomSheet(presentation = Bottom, detent = Medium/Auto)` | 手机底部弹出，支持拖拽与点击遮罩关闭 |
-| 登录/Cookie 导入、PIN 设置、网络诊断、更新详情 | `RavenBottomSheet(presentation = Center)` | 手机端底部弹出；折叠屏/平板/桌面（`>= 600dp`）自动居中为 `480dp` 面板 |
-| 多窗口自适应断点（`RavenWindowClass`） | `RavenLayout.kt` / `rememberRavenWindowClass()` | `COMPACT(<600dp)` 底栏、`MEDIUM(600-839dp)` Rail、`EXPANDED(840-1199dp)` Rail/双栏、`LARGE(>=1200dp)` Permanent Drawer |
+| 登录/Cookie 导入、PIN 设置、网络诊断、更新详情 | `RavenBottomSheet(presentation = Center)` | 手机端底部弹出；折叠屏/平板/桌面（`>= 600dp` 且高度 `>= 480dp`）自动居中为 `480dp` 面板 |
+| 浮层菜单与上下文操作 | `RavenPopover` / `RavenMenu` / `RavenContextMenu` | `>= 600dp` 锚定弹出，`< 600dp` 自动降级 `RavenBottomSheet` |
+| 多窗口自适应断点（`RavenWindowClass` + `RavenHeightClass`） | `RavenLayout.kt` / `RavenWindowMetrics.kt` | 宽度 5 档（`COMPACT` / `MEDIUM` / `EXPANDED` / `LARGE` / `EXTRA_LARGE >= 1600dp`）+ 高度 3 档（`SHORT < 480dp` / `NORMAL` / `TALL >= 720dp`） |
 
-### 3.4 媒体浮层、分站图片与状态反馈组件
+### 3.4 媒体浮层、分站图片、列表行与骨架反馈组件
 
 | Composable | 所在文件 | 核心参数与关键设计 | 内置 `testTag` |
 |---|---|---|---|
-| `RavenVisualHud` | `RavenVisualHud.kt` | `(visible: Boolean, icon: ImageVector, label: String, modifier, progress: Float? = null, accentColor = InkPrimary)` — 播放器亮度/音量/快进/倍速、阅读器亮度/缩放的居中毛玻璃胶囊 HUD，进度条 `108×4dp`，文案强制 `tnum` | `raven_visual_hud` |
-| `RavenImage` + `LocalRavenImageRequestDecorator` | `RavenImage.kt` | `RavenImage(url, modifier, siteId = null, contentDescription = null, contentScale = Crop, crossfadeMillis = 180, placeholderTopColor = surface2, placeholderBottomColor = surface1, showErrorIcon = true, allowPrivacyBlur = true, onAspectRatioResolved = null)` — 通过 `LocalRavenImageRequestDecorator` 注入 `:core:network` 的 `::ravenImageRequestDecorator`（附加 `RavenImageExtras.SiteIdKey`、站点 Referer/UA 与分站缓存键）；同时消费 `LocalSafeCoverMode`（Boss Key 开启时 API 31+ 模糊，API 24–30 覆暗色遮罩） | `raven_image_ready`, `raven_image_error` |
-| `RavenFloatingToolbar` + `RavenToolbarAction` | `RavenFloatingToolbar.kt` | 悬浮毛玻璃胶囊操作栏（`RavenFrostedBox` + `PillShape` + `LightRimTop` 折射边 + `>= 48dp` 动作区），支持选中计数胶囊、取消选择、水平滚动与 `LocalReduceTransparency` 降级，用于收藏/下载/片单/本地库等批量整理 | `raven_floating_toolbar`, `raven_floating_toolbar_action_${action.id}` |
-| `Modifier.ravenDragMultiSelect` + `computeDragSelectRange` | `RavenDragMultiSelect.kt` | 长按滑动连续多选修饰符，内置 `LazyListState` / `LazyGridState` / `LazyStaggeredGridState` 与自定义命中解析重载；跨条目时通过 `LocalRavenFeedback` 触发轻触感反馈 | — |
-| `RavenStatusPill` | `RavenStates.kt` | `(text, modifier, tone: RavenStatusTone = NEUTRAL, icon = null, tabular = true)` — 支持 `NEUTRAL` / `ACCENT` / `SUCCESS` / `WARNING` / `ERROR` 五种语义胶囊 | — |
-| `RavenEmptyState` | `RavenStates.kt` | `(title, message, modifier, icon = Icons.Outlined.Inbox, actionLabel = null, onActionClick = null)` | `raven_empty_state` |
-| `RavenErrorState` | `RavenStates.kt` | `(message, onRetry, modifier, title = "加载失败", retryLabel = "重试", secondaryActionLabel = null, onSecondaryActionClick = null)` — 支持第二操作按钮（如「前往登录」） | `raven_error_state`, `raven_error_retry` |
-| `RavenLoadingSkeleton` 家族 | `RavenStates.kt` | `rememberRavenShimmerBrush()`、`RavenSkeletonBox`、`RavenVideoCardSkeleton`、`RavenGalleryCardSkeleton`、`RavenCompactRowSkeleton`、`RavenLoadingSkeleton(rowCount = 5)` | `raven_loading_skeleton` |
+| `RavenVisualHud` | `RavenVisualHud.kt` | `(visible: Boolean, icon: ImageVector, label: String, modifier, progress: Float? = null, accentColor = InkPrimary)` — 播放器亮度/音量/快进/倍速、阅读器亮度/缩放的居中毛玻璃胶囊 HUD（`ULTRA_THIN`），进度条 `108×4dp`，文案强制 `tnum` | `raven_visual_hud` |
+| `RavenSnackbar` / `RavenSnackbarHost` | `RavenSnackbar.kt` | `Surface2`、`ControlShape (12dp)` + **左侧 `3dp` 语义色条** + `18dp` 语义图标（`NEUTRAL` / `SUCCESS` / `WARNING` / `ERROR`），错误与警告采用 `Assertive` liveRegion；`resolveSnackbarDurationMs` 按字数/操作/错误与 TalkBack 1.5× 计算驻留时长 | — |
+| `RavenAvatar` | `RavenAvatar.kt` | `RavenAvatarSize` 四档（`XS 24dp` / `SM 32dp` / `MD 40dp` / `LG 56dp`），无图或加载失败时优雅回退 `Surface3 + InkPrimary` 首字头像 | — |
+| `RavenDownloadRow` | `RavenDownloadRow.kt` | 覆盖下载 13 态（`QUEUED` / `DOWNLOADING` / `PAUSED_USER` / `PAUSED_METERED` / `FAILED` / `VERIFYING` / `EXTRACTING` / `COMPLETED` / `CANCELLED` / `NO_SPACE` / `PERMISSION_DENIED` / `RATE_LIMITED` / `FILE_MISSING`），含 `4dp` 进度条、`tnum` 字节摘要、双通道 `RavenStatusPill`、2Hz 节流辅助与 `<= 320dp` 尾部操作自动折叠 | — |
+| `RavenContinueWatchingRow` | `RavenContinueWatchingRow.kt` | `118×68dp` 缩略图 + `2.5dp` 绯红续播底条 + `tnum` 剩余时长 + 独立 `48dp` 移除按钮（不与进度条重叠） | — |
+| `RavenImage` + `LocalRavenImageRequestDecorator` | `RavenImage.kt` | 通过 `LocalRavenImageRequestDecorator` 注入 `:core:network` 的 `::ravenImageRequestDecorator`（附加 `SiteIdKey`、站点 Referer/UA 与分站缓存键）；同时消费 `LocalSafeCoverMode`（Boss Key 防窥） | `raven_image_ready`, `raven_image_error` |
+| `RavenFloatingToolbar` + `RavenToolbarAction` | `RavenFloatingToolbar.kt` | 悬浮毛玻璃胶囊操作栏（`THIN` + `PillShape` + `1.5dp` 折射边 + `>= 48dp` 动作区），支持选中计数、取消选择与 `LocalReduceTransparency` 降级 | `raven_floating_toolbar`, `raven_floating_toolbar_action_${action.id}` |
+| `Modifier.ravenDragMultiSelect` + `computeDragSelectRange` | `RavenDragMultiSelect.kt` | 长按滑动连续多选修饰符（同时配合长按进多选 + 单击勾选满足 WCAG 2.5.7 单指针替代） | — |
+| `RavenStatusPill` | `RavenStates.kt` | `(text, modifier, tone: RavenStatusTone = NEUTRAL, icon = null, tabular = true, pulsing = false)` — 5 语义色 + 强制双通道 `14dp` 图标 | — |
+| `RavenEmptyState` / `RavenErrorState` | `RavenStates.kt` · `RavenErrorCatalog.kt` | `RavenEmptyState`（默认 `RavenIcons.Outlined.Inbox`）与 `RavenErrorState`（支持 `RavenErrorCategory` 预设分类 + `Assertive` 播报 + 重试/次操作按钮） | `raven_empty_state`, `raven_error_state`, `raven_error_retry` |
+| 6 类场景骨架屏 + 基础骨架 | `RavenSkeletons.kt` · `RavenStates.kt` | `RavenHeroSkeleton`、`RavenDetailSkeleton`（自适应单/双栏）、`RavenSettingsSkeleton`（`56dp` 分组行）、`RavenShelfSkeleton`（`204dp` 货架槽）、`RavenSearchResultSkeleton`（按 `resolveGridColumns` 列数）、`RavenDownloadListSkeleton`（匹配 `RavenDownloadRow` 与 `4dp` 进度条），与实态几何差 ≤ 2dp | `raven_loading_skeleton` |
 
 ### 3.5 典型用法片段（Apple HIG 分组 Sheet + 分站图片）
 
@@ -340,20 +397,25 @@ RavenImage(
 )
 ```
 
-### 3.6 响应式媒体网格、宽屏双栏与折叠屏姿态适配
+### 3.6 响应式媒体网格、高度分级、宽屏双栏与折叠屏姿态适配
 
-| 屏幕可用宽度 (`maxWidth`) | 漫画/写真瀑布流 `computeGalleryGridColumns` | 16:9 视频网格 `computeVideoGridColumns` |
-|---|---:|---:|
-| `< 600dp`（手机竖屏） | **2 列** | **2 列** |
-| `600dp .. 839dp`（折叠屏展开 / 小平板） | **3 列** | **3 列** |
-| `840dp .. 959dp` | **4 列** | **3 列** |
-| `960dp .. 1023dp` | **4 列** | **4 列** |
-| `1024dp .. 1279dp`（横屏平板） | **5 列** | **4 列** |
-| `>= 1280dp`（大屏平板 / 桌面窗口） | **6 列** | **5 列** |
+#### 宽度 5 档（`RavenWindowClass`）与高度 3 档（`RavenHeightClass`）
+- **宽度 5 档**：`COMPACT (< 600dp → Bar)` / `MEDIUM (600–839dp → Rail 72dp)` / `EXPANDED (840–1199dp → Extended Rail 96dp)` / `LARGE (1200–1599dp → Permanent Drawer 280–320dp)` / **`EXTRA_LARGE (>= 1600dp → 网格上限 8 列，Dialog 上限 480dp)`**；最小支持窗口 `320dp × 360dp`。
+- **高度 3 档 `RavenHeightClass`**：`SHORT (< 480dp)` / `NORMAL (480–719dp)` / `TALL (>= 720dp)`。
+  - **`SHORT` 档 5 项强制降级**：① `RavenHeroBanner` / `RavenHeroSkeleton` 高度钳制 `heightIn(min = 240.dp, max = 0.6 × viewportHeight)`；② `NavigationRail` 切为紧凑 `48dp` 无标签可滚（`RavenShortNavigationRail.kt`）；③ `RavenListDetailLayout` 强制退回单栏；④ `RavenTopBar` 展开高度上限 `56dp`；⑤ `RavenBottomSheet` 上限 `90%` 且内容可滚。
 
-#### 宽屏双栏主从视图
-- **公共双栏容器（`RavenListDetailLayout`）**：已覆盖设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）与发现页（`ExploreScreen`）。
-- **媒体详情双栏**：视频播放器（`VideoPlayerScreen`，`>= 840dp`）、音声作品页（`AudioWorkScreen`，`>= 600dp`）以及图集/漫画详情页（**`GalleryDetailScreen`**，`containerMaxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp` 即 **`>= 840dp`** 时采用左 38% 封面/主操作区 + 右 62% 详情/章节/标签/推荐区双栏布局）。
+#### 网格列数唯一公式（`RavenGridColumns.kt`）
+全仓所有漫画瀑布流与视频网格统一调用 `resolveGridColumns(availableWidthDp, minCardWidthDp, maxColumns)`（`MANGA_MIN_CARD_WIDTH_DP = 180`、`VIDEO_MIN_CARD_WIDTH_DP = 216`、`GRID_PAGE_MARGIN_DP = 16`、`GRID_ITEM_SPACING_DP = 12`）：
+
+```kotlin
+val usable = availableWidthDp - 2 * GRID_PAGE_MARGIN_DP
+val cols = (usable + GRID_ITEM_SPACING_DP) / (minCardWidthDp + GRID_ITEM_SPACING_DP)
+return cols.coerceIn(2, maxColumns) // 默认上限 6，EXTRA_LARGE (>= 1600dp) 上限 8
+```
+
+#### 宽屏双栏主从视图（`RavenListDetailLayout`）
+- **主栏固定宽度表**：`< 840dp` 单栏 / `840–1199dp → 360dp` / `1200–1599dp → 400dp` / `>= 1600dp → 440dp`（`SHORT` 高度档强制单栏）。
+- **已覆盖页面**：设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）、发现页（`ExploreScreen`），以及视频播放器（`>= 840dp`）、音声作品页（`>= 600dp`）与图集/漫画详情页（`>= 840dp`）。
 
 #### 折叠屏 Tabletop / Book 姿态适配（`androidx-window:1.3.0` + `windowPosture`）
 - **播放器 Tabletop 桌面态（`PlayerTabletopControlDeck`，`feature/player/.../PlayerTabletopDeck.kt`）**：当折叠屏进入水平半折桌面姿态（`currentWindowAdaptiveInfo().windowPosture.isTabletop`）时，视频画面固定在铰链上半屏零遮挡播放，下半屏呈现专用的进度条、快进/快退、跳过片头、倍速/清晰度/队列与时间书签操作台。
@@ -469,23 +531,56 @@ Raven 严禁 Feature 模块互相依赖，也严禁向 Feature Screen 传递 `Na
 
 ---
 
-## 5. 无障碍、大字体（200%）与 `testTag` 约定
+## 5. 无障碍（WCAG 2.2）、三大状态机、`testTag` 与自动化验证防线
 
-### 5.1 无障碍与 200% 大字体强制规范
+### 5.1 WCAG 2.2 P0 无障碍与 200% 大字体强制规范
 
-1. **最小触控面积 `>= 48dp`**：所有按钮、Chip、站点切换胶囊、顶栏图标、轮播暂停按钮与分组行均需附加 `minimumInteractiveComponentSize()`、`defaultMinSize(48.dp, 48.dp)` 或 `heightIn(min = 48.dp)`（分组行最小 `52.dp`）。
-2. **语义标注**：
+1. **最小触控面积 `>= 48dp`**：所有按钮、Chip（仅垂直扩热区保留 8dp 水平间距）、站点切换胶囊、顶栏图标、轮播暂停按钮与分组行均需满足 `>= 48dp`（`RavenGroupedRow` 最小高度 **`56.dp`**，可用 `Modifier.ravenTouchTarget()`）。
+2. **10 类语义标注与 18 行播报策略**：
    - 所有页面顶栏标题、Sheet 标题、货架节标题、分组标题必须标注 `Modifier.semantics { heading() }`。
-   - 关键状态变更提示（如 `SiteAuthActivity` 登录阶段状态文本）标注 `Modifier.semantics { liveRegion = LiveRegionMode.Polite }`。
+   - **LiveRegion 分级**：一般状态变更用 `LiveRegionMode.Polite`（500ms 去抖）；**仅错误与警告**（输入校验错、错误态、错误/警告 Snackbar）使用 `LiveRegionMode.Assertive`。
    - 纯图标按钮必须提供清晰中文 `contentDescription`；装饰性图标传 `contentDescription = null` 避免 TalkBack 冗余播报。
-3. **大字体弹性排版**：
-   - 顶栏、搜索框、按钮、卡片行一律使用 `heightIn(min = ...)` 替代固定 `height(...)`，防止 200% 字体缩放截断文字。
-   - 文本明确设置 `maxLines` + `TextOverflow.Ellipsis`；多标签行使用 `FlowRow` 自动折行。
-4. **减弱动效与降低透明度**：
-   - 新增任何动画/轮播/交叉淡入必须检查 `LocalMotionReduced.current`；
+3. **WCAG 2.2 专项达标**：
+   - **2.4.11 焦点不遮挡**：键盘焦点环统一走 `Modifier.ravenFocusRing()`（`1.25dp FocusRing + 2dp` 偏移 + `6%` 底色提亮双通道），不被底部悬浮条/Sheet 遮挡。
+   - **2.5.7 拖拽单指针替代（6 处全覆盖）**：包括 `RavenDragMultiSelect` 支持长按进多选 + 单击勾选、`RavenContextMenu` 附带溢出按钮、Sheet/Slider/排序项全具备单击替代路径。
+   - **3.3.8 无认知障碍认证**：`RavenAppLockOverlay` PIN 允许粘贴、禁止输满自动提交、输错不清空输入。
+   - **Hero 轮播无障碍**：TalkBack 开启时默认暂停自动轮播，用户手动开启后驻留延长至 `12s`。
+4. **200% 大字体与 `320dp` 窄屏弹性排版**：
+   - 顶栏、搜索框、按钮、卡片行一律使用 `heightIn(min = ...)` 替代固定 `height(...)`。
+   - `RavenGroupedRow` 右侧数值按 `maxValueWidth = (148.dp * fontScale).coerceAtMost(availableWidth * 0.45f)` 测算，超宽或 `320dp × 200%` 折行到副文案行，**数值/时间/文件名严禁 Ellipsis 截断**。
+5. **减弱动效、独立触感与降低透明度**：
+   - 新增任何动画/视差/轮播/交叉淡入必须检查 `LocalMotionReduced.current`（减弱动效时全部 3 处视差与 `ambientHeroGlow` 归零，但**绝不关闭 `LocalHapticEnabled`**）。
    - 新增任何毛玻璃容器必须走 `RavenFrostedBox` / `ravenFrostedSurface` 自动响应 `LocalReduceTransparency.current`。
 
-### 5.2 稳定 `testTag` 命名约定
+### 5.2 三大跨页核心状态机
+
+| 状态机 | 状态集合与流转约束 | 关键工程不变量 |
+|---|---|---|
+| **站点切换（4 态）** | `Idle → Switching → Settled / Failed` | 切换失败执行原子回滚保留原站点；`CancellationException` 静默取消不报错；通过 `site_switch_state` 统一同步导航栏与浏览页 |
+| **下载生命周期（12/13 态）** | `QUEUED` / `DOWNLOADING` / `PAUSED_USER` / `PAUSED_METERED` / `VERIFYING` / `EXTRACTING` / `COMPLETED` / `FAILED` / `NO_SPACE` / `PERMISSION_DENIED` / `RATE_LIMITED` / `FILE_MISSING` / `CANCELLED` | 计费网络暂停映射 `WARNING` 胶囊；失败原因细分可恢复与权限类；进度字节播报强制 **2Hz（`>= 500ms`）** 节流 |
+| **播放器姿态（5 态）** | `Portrait` / `Landscape` / `Fullscreen` / `PiP` / `Tabletop` | **自动播放绝不自动全屏**；TalkBack 开启时播放控制条不自动隐藏；scrubber 手势按水平/垂直方向准确判定避免误触 |
+
+### 5.3 自动化质量防线（RulesTest + Roborazzi + Detekt + Redlines）
+
+修改 `:core:designsystem` 或任何 UI 屏后，必须运行对应自动化验证：
+
+```powershell
+# 1. 仓库静态红线扫描（文件 <= 250 行、单 @Composable <= 80 行、禁硬编码色/裸 AlertDialog 等）
+powershell -NoProfile -File .\scripts\check-redlines.ps1
+
+# 2. 架构静态规则单测（10 条规则：零 #FF8DB4、零组件硬编码色、纯无状态禁 StateFlow、Dialog 宿主边界、禁 Material Icons、禁 rememberInfiniteTransition、RenderEffect 门控、禁 Crimson 容器底、Feature 零互依、ControlStroke 契约）
+.\gradlew.bat :core:designsystem:testDebugUnitTest --tests "*RavenDesignSystemRulesTest" --no-daemon
+
+# 3. 核心组件 Roborazzi 视觉回归基线（core/designsystem/src/test/snapshots/）
+.\gradlew.bat :core:designsystem:verifyRoborazziDebug --no-daemon
+# 刻意变更视觉规范并经确认后更新基线：
+.\gradlew.bat :core:designsystem:recordRoborazziDebug --no-daemon
+
+# 4. 全量设计系统单测与 Detekt 静态检查
+.\gradlew.bat :core:designsystem:testDebugUnitTest :detekt --no-daemon
+```
+
+### 5.4 稳定 `testTag` 命名约定
 
 - **命名风格**：全小写蛇形 `snake_case`，按 `<模块或组件前缀>_<语义角色>[_<动态id>]` 组织；复杂模块（如播放器、阅读器）集中收敛到 `object *TestTags` 常量类，避免测试与 UI 漂移。
 - **核心已锁定 `testTag` 索引**（部分已由 `app/src/androidTest/kotlin/com/raven/app/RavenSmokeAndroidTest.kt` 强断言，**修改需同步更新测试**）：

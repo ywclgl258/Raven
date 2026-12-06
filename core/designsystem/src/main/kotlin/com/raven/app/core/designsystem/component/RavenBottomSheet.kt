@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -37,11 +38,13 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
+import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import kotlinx.coroutines.launch
 
 /**
@@ -87,6 +90,7 @@ fun RavenBottomSheet(
     confirmValueChange: (SheetValue) -> Boolean = { true },
     dismissOnBackPress: Boolean = dismissOnScrimClick,
     secure: Boolean = false,
+    tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -125,6 +129,7 @@ fun RavenBottomSheet(
             confirmValueChange = confirmValueChange,
             dismissOnBackPress = dismissOnBackPress,
             secure = secure,
+            tier = tier,
         ) { sheetContent(it, true) }
     }
 }
@@ -141,6 +146,7 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
+    tier: RavenMaterialTier,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -192,22 +198,37 @@ private fun RavenAnchoredSheet(
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
         }
-        val detentModifier = when (detent) {
-            is RavenSheetDetent.Fixed -> Modifier.height(detent.height)
-            RavenSheetDetent.Large -> Modifier.fillMaxHeight()
-            else -> Modifier
-        }
+        val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
+        val detentModifier = resolveAnchoredSheetDetentModifier(detent, shortMaxHeight)
         val sheetBackdropModifier = if (frosted) {
-            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = RavenMaterialTier.THICK)
+            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
         } else {
             Modifier
         }
-        Column(modifier = Modifier.fillMaxWidth().then(sheetBackdropModifier)) {
+        val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
+        Column(modifier = Modifier.fillMaxWidth().then(heightCapModifier).then(sheetBackdropModifier)) {
             RavenSheetDragHandle()
             content(detentModifier)
         }
     }
 }
+
+/** Caps anchored bottom-sheet height to `90%` of viewport height under [RavenHeightClass.SHORT]. */
+internal fun resolveAnchoredSheetMaxHeight(viewportHeightDp: Int): Dp? {
+    if (viewportHeightDp <= 0 || resolveRavenHeightClass(viewportHeightDp) != RavenHeightClass.SHORT) {
+        return null
+    }
+    return (viewportHeightDp * RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION).dp.coerceAtLeast(160.dp)
+}
+
+private fun resolveAnchoredSheetDetentModifier(detent: RavenSheetDetent, shortMaxHeight: Dp?): Modifier =
+    when (detent) {
+        is RavenSheetDetent.Fixed -> Modifier.height(
+            if (shortMaxHeight != null) detent.height.coerceAtMost(shortMaxHeight) else detent.height,
+        )
+        RavenSheetDetent.Large -> if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier.fillMaxHeight()
+        else -> if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
+    }
 
 @Composable
 private fun RavenSheetDragHandle() {
@@ -221,7 +242,7 @@ private fun RavenSheetDragHandle() {
                 .width(44.dp)
                 .height(4.5.dp)
                 .clip(CircleShape)
-                .background(colors.inkTertiary.copy(alpha = 0.72f)),
+                .background(colors.inkQuaternary),
         )
     }
 }

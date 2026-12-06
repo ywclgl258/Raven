@@ -22,14 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -41,13 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -61,101 +54,6 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenInteractiveLight
-
-// -----------------------------------------------------------------------------
-// RavenTextField
-// -----------------------------------------------------------------------------
-
-/**
- * Unified Dark Obsidian precision text field replacing raw Material 3 `OutlinedTextField`
- * across dialogs, sheets, and settings forms.
- *
- * Enforces `Surface1` recessed obsidian container, `RavenShapes.ControlShape` (`12dp`),
- * Raven Crimson focus ring & cursor, and crisp `OutlineSubtle` / `Error` borders.
- */
-@Composable
-fun RavenTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    readOnly: Boolean = false,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
-    label: (@Composable () -> Unit)? = null,
-    placeholder: (@Composable () -> Unit)? = null,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    trailingIcon: (@Composable () -> Unit)? = null,
-    supportingText: (@Composable () -> Unit)? = null,
-    isError: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = false,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    minLines: Int = 1,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    shape: Shape = RavenShapes.ControlShape,
-    containerColor: Color = LocalRavenColors.current.surface1,
-) {
-    val colors = LocalRavenColors.current
-    val resolvedFieldColors = OutlinedTextFieldDefaults.colors(
-        focusedTextColor = colors.inkPrimary,
-        unfocusedTextColor = colors.inkPrimary,
-        disabledTextColor = colors.inkTertiary,
-        errorTextColor = colors.inkPrimary,
-        focusedContainerColor = containerColor,
-        unfocusedContainerColor = containerColor,
-        disabledContainerColor = colors.surface1.copy(alpha = 0.65f),
-        errorContainerColor = containerColor,
-        cursorColor = colors.crimson,
-        errorCursorColor = colors.error,
-        focusedBorderColor = colors.crimson,
-        unfocusedBorderColor = colors.outlineSubtle,
-        disabledBorderColor = colors.hairline,
-        errorBorderColor = colors.error,
-        focusedLabelColor = colors.crimson,
-        unfocusedLabelColor = colors.inkSecondary,
-        disabledLabelColor = colors.inkTertiary,
-        errorLabelColor = colors.error,
-        focusedPlaceholderColor = colors.inkTertiary,
-        unfocusedPlaceholderColor = colors.inkTertiary,
-        disabledPlaceholderColor = colors.inkTertiary.copy(alpha = 0.7f),
-        focusedLeadingIconColor = colors.crimson,
-        unfocusedLeadingIconColor = colors.inkSecondary,
-        disabledLeadingIconColor = colors.inkTertiary,
-        focusedTrailingIconColor = colors.inkPrimary,
-        unfocusedTrailingIconColor = colors.inkSecondary,
-        disabledTrailingIconColor = colors.inkTertiary,
-        focusedSupportingTextColor = colors.inkSecondary,
-        unfocusedSupportingTextColor = colors.inkTertiary,
-        disabledSupportingTextColor = colors.inkTertiary,
-        errorSupportingTextColor = colors.error,
-    )
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier,
-        enabled = enabled,
-        readOnly = readOnly,
-        textStyle = textStyle,
-        label = label,
-        placeholder = placeholder,
-        leadingIcon = leadingIcon,
-        trailingIcon = trailingIcon,
-        supportingText = supportingText,
-        isError = isError,
-        visualTransformation = visualTransformation,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        singleLine = singleLine,
-        maxLines = maxLines,
-        minLines = minLines,
-        interactionSource = interactionSource,
-        shape = shape,
-        colors = resolvedFieldColors,
-    )
-}
 
 // -----------------------------------------------------------------------------
 // RavenPullToRefreshBox
@@ -351,12 +249,12 @@ fun RavenDropdownMenuItem(
     val interactionSource = remember { MutableInteractionSource() }
 
     val resolvedTextColor = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         destructive -> colors.error
         else -> colors.inkPrimary
     }
     val resolvedIconTint = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         iconTint != Color.Unspecified -> iconTint
         destructive -> colors.error
         else -> colors.inkSecondary

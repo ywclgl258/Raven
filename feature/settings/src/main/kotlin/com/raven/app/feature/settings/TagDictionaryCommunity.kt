@@ -34,7 +34,7 @@ internal fun LazyListScope.dictionaryFeedback(uiState: TagDictionaryUiState, onD
                         text = "知道了",
                         onClick = onDismissFeedback,
                         size = RavenButtonSize.Small,
-                        tone = RavenTextButtonTone.Primary,
+                        tone = RavenTextButtonTone.Neutral,
                     )
                 },
             )

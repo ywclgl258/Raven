@@ -36,6 +36,7 @@ internal fun ravenColorScheme(darkTheme: Boolean, dynamicColor: Boolean): ColorS
     return if (darkTheme) RavenDarkColorScheme else RavenLightColorScheme
 }
 
+@Suppress("DEPRECATION")
 internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors {
     if (this === RavenDarkColorScheme) return RavenExtendedColors()
 
@@ -50,10 +51,14 @@ internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors 
         hairline = ink.copy(alpha = 0.12f),
         rimHighlight = ink.copy(alpha = 0.16f),
         outlineSubtle = outlineVariant,
+        controlStroke = if (isBrandedLight) RavenLightColors.ControlStroke else outline,
+        focusRing = accent.copy(alpha = 0.85f),
         inkPrimary = ink,
         inkSecondary = onSurfaceVariant,
         inkTertiary = if (isBrandedLight) RavenLightColors.InkTertiary else onSurfaceVariant,
+        inkQuaternary = if (isBrandedLight) RavenLightColors.InkQuaternary else onSurfaceVariant.copy(alpha = 0.65f),
         crimson = accent,
+        crimsonText = if (isBrandedLight) RavenLightColors.CrimsonText else accent,
         primaryCtaContainer = inverseSurface,
         primaryCtaInk = inverseOnSurface,
         secondaryCtaContainer = surfaceContainerHigh.copy(alpha = if (darkTheme) 0.78f else 1f),
@@ -66,11 +71,17 @@ internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors 
         success = if (darkTheme) RavenColors.Success else RavenLightColors.Success,
         warning = if (darkTheme) RavenColors.Warning else RavenLightColors.Warning,
         error = error,
+        errorContainer = errorContainer,
+        onErrorContainer = onErrorContainer,
+        successContainer = if (darkTheme) RavenColors.SuccessContainer else RavenLightColors.SuccessContainer,
+        onSuccessContainer = if (darkTheme) RavenColors.OnSuccessContainer else RavenLightColors.OnSuccessContainer,
+        warningContainer = if (darkTheme) RavenColors.WarningContainer else RavenLightColors.WarningContainer,
+        onWarningContainer = if (darkTheme) RavenColors.OnWarningContainer else RavenLightColors.OnWarningContainer,
         shimmerBase = surfaceContainerHigh,
         shimmerHighlight = surfaceContainerHighest,
         lightRimTop = ink.copy(alpha = 0.18f),
         lightRimBottom = ink.copy(alpha = 0.04f),
-        interactiveGlow = ink.copy(alpha = 0.15f),
+        interactiveGlow = ink.copy(alpha = 0.18f),
         accentGlow = accent.copy(alpha = 0.22f),
         floatingBarScrim = surface.copy(alpha = if (darkTheme) 0.88f else 0.96f),
         // Existing Raven buttons and badges use inkPrimary for both of these fills.

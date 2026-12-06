@@ -134,7 +134,7 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
     val position = remember { Animatable(target) }
     val stretch = remember { Animatable(0f) }
     val trackColor = animateColorAsState(
-        targetValue = colors.selectionFill(active = checked, enabled = enabled, inactiveFill = colors.surface3),
+        targetValue = colors.selectionFill(active = checked, enabled = enabled, inactiveFill = colors.surface2),
         animationSpec = if (motionReduced) snap() else tween(SWITCH_TRACK_DURATION_MS),
         label = "ravenSwitchTrack",
     )
@@ -159,7 +159,12 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
             .ravenMotionFrameRate(active = !motionReduced && (position.isRunning || stretch.isRunning)),
     ) {
         val progress = if (motionReduced) target else position.value
-        val border = if (focused && enabled) colors.inkPrimary else colors.outlineSubtle
+        val border = when {
+            !enabled -> colors.hairline
+            focused -> colors.inkPrimary
+            checked -> colors.crimson
+            else -> colors.controlStroke
+        }
         val fill = trackColor.value
         drawSwitchTrack(fill, border, focused && enabled)
         val thumb = computeRavenSwitchThumbBounds(
@@ -180,7 +185,7 @@ private fun RavenSwitchTrack(checked: Boolean, enabled: Boolean, interactionSour
 
 private fun DrawScope.drawSwitchTrack(fill: Color, border: Color, focused: Boolean) {
     drawRoundRect(color = fill, cornerRadius = CornerRadius(size.minDimension * 0.5f))
-    val stroke = (if (focused) 1.5.dp else 0.5.dp).toPx()
+    val stroke = (if (focused) 1.5.dp else 1.dp).toPx()
     if (size.minDimension <= stroke) return
     drawRoundRect(
         color = border,

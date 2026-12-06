@@ -31,7 +31,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.selectionFill
 import com.raven.app.core.designsystem.theme.selectionInkOn
 import kotlin.math.abs
@@ -79,7 +78,6 @@ fun RavenTriStateCheckbox(
         Modifier
             .minimumInteractiveComponentSize()
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .triStateToggleable(
                 state = state,
                 enabled = enabled,
@@ -130,7 +128,7 @@ private fun RavenCheckboxIndicator(
             !enabled -> colors.hairline
             isFocused -> colors.inkPrimary.copy(alpha = 0.88f)
             isActive -> colors.crimson
-            else -> colors.outlineSubtle
+            else -> colors.controlStroke
         },
         animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "ravenCheckboxBorder",

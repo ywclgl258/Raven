@@ -55,6 +55,7 @@ fun RavenPrimaryButton(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val interactive = enabled && !loading
     val (containerColor, contentColor) = ravenPrimaryButtonColors(variant, interactive, success, isHovered || isFocused)
+    val lockedWidthModifier = rememberLockedLoadingWidthModifier(loading)
 
     Button(
         onClick = {
@@ -64,7 +65,7 @@ fun RavenPrimaryButton(
         enabled = interactive,
         interactionSource = interactionSource,
         shape = RavenShapes.ButtonShape,
-        border = ravenPrimaryButtonBorder(variant, interactive, isFocused, success),
+        border = ravenPrimaryButtonBorder(variant, interactive, success),
         contentPadding = contentPadding ?: PaddingValues(size.horizontalPadding, size.verticalPadding),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -74,6 +75,8 @@ fun RavenPrimaryButton(
         ),
         modifier = Modifier
             .ravenButtonTouchGuard(modifier, size.minHeight)
+            .then(lockedWidthModifier)
+            .ravenFocusRing(focused = isFocused && interactive, shape = RavenShapes.ButtonShape, enabled = interactive)
             .semantics { if (loading) contentDescription = "$text，加载中" }
             .ravenSpringPress(interactionSource = interactionSource, enabled = interactive),
     ) {
@@ -107,11 +110,16 @@ private fun ravenPrimaryButtonColors(
     val motionReduced = LocalMotionReduced.current
     val (baseContainer, ink) = when {
         success -> colors.success to colors.canvas
-        !interactive -> colors.surface3 to colors.inkTertiary
+        !interactive -> colors.surface2 to colors.inkQuaternary
         variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaContainer to colors.primaryCtaInk
         else -> colors.crimsonFill to colors.inkPrimary
     }
-    val targetContainer = if (interactive && emphasized) baseContainer.copy(alpha = 0.92f) else baseContainer
+    val targetContainer = if (interactive && emphasized) {
+        val liftTint = if (variant == RavenPrimaryButtonVariant.Cta) colors.primaryCtaInk else colors.inkPrimary
+        liftContainerBy6Percent(baseContainer, liftTint)
+    } else {
+        baseContainer
+    }
     if (motionReduced) return targetContainer to ink
 
     val colorSpec = tween<Color>(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
@@ -124,13 +132,11 @@ private fun ravenPrimaryButtonColors(
 private fun ravenPrimaryButtonBorder(
     variant: RavenPrimaryButtonVariant,
     interactive: Boolean,
-    focused: Boolean,
     success: Boolean,
 ): BorderStroke? {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     if (!interactive) return if (success) null else BorderStroke(0.5.dp, colors.hairline)
-    if (focused) return BorderStroke(1.5.dp, colors.inkPrimary.copy(alpha = 0.85f))
     if (reduceTransparency) return null
 
     val top = if (variant == RavenPrimaryButtonVariant.Cta) Color.White.copy(alpha = 0.36f) else colors.lightRimTop

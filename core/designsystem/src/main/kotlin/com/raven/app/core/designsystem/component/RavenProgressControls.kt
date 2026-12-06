@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -237,7 +240,7 @@ fun RavenCircularProgress(
     Canvas(
         modifier = modifier
             .size(size)
-            .progressSemantics(semanticValue)
+            .semantics(mergeDescendants = true) { progressBarRangeInfo = ProgressBarRangeInfo(semanticValue, 0f..1f) }
             .graphicsLayer(),
     ) {
         val fraction = sanitizeProgressFraction(progress())
@@ -283,17 +286,9 @@ fun RavenCircularProgress(
                     y = center.y + radius * sin(headAngleRad),
                 )
                 if (!reduceTransparency) {
-                    drawCircle(
-                        color = color.copy(alpha = 0.28f),
-                        radius = strokePx * 1.05f,
-                        center = headCenter,
-                    )
+                    drawCircle(color = color.copy(alpha = 0.28f), radius = strokePx * 1.05f, center = headCenter)
                 }
-                drawCircle(
-                    color = colors.inkPrimary.copy(alpha = 0.72f),
-                    radius = (strokePx * 0.34f).coerceAtLeast(1f),
-                    center = headCenter,
-                )
+                drawCircle(color = colors.inkPrimary.copy(alpha = 0.72f), radius = (strokePx * 0.34f).coerceAtLeast(1f), center = headCenter)
             }
         }
     }
@@ -329,7 +324,7 @@ fun RavenLinearProgress(
         modifier = modifier
             .defaultMinSize(minWidth = DefaultLinearMinWidth)
             .height(height)
-            .progressSemantics(semanticValue)
+            .semantics(mergeDescendants = true) { progressBarRangeInfo = ProgressBarRangeInfo(semanticValue, 0f..1f) }
             .graphicsLayer(),
     ) {
         val fraction = sanitizeProgressFraction(progress())

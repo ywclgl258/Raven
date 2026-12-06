@@ -67,7 +67,7 @@ fun VideoPlayerScreen(
     val effectiveFullscreen = isFullscreen ?: uiState.isFullscreen
     val resizeMode = VideoResizeMode.fromName(uiState.defaultResizeMode)
     PlayerHostEffects(viewModel, navigator, isInPipMode, snackbarHostState)
-    PlayerOverlayEffects(viewModel, uiState, overlay, zoom, isFullscreen, isInPipMode, onInteractiveOverlayChanged)
+    PlayerOverlayEffects(viewModel, uiState, overlay, zoom, isFullscreen, isInPipMode, onInteractiveOverlayChanged, isTabletopPosture)
     val navigation = playerNavigationActions(viewModel, navigator, uiState, isInPipMode, effectiveFullscreen, scope, overlay)
     PlayerKeyboardControls(
         viewModel, uiState, overlay, isInPipMode,

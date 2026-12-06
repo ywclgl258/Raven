@@ -7,6 +7,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.size
@@ -19,8 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,17 +29,17 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlin.math.abs
 
 private val RadioOuterSize = 20.dp
+private val RadioRingStrokeWidth = 1.5.dp
 
 /**
- * Custom-drawn Dark Obsidian precision radio button with Crimson outer halo and spring-scaled
- * core dot. Guarantees a `>= 48dp` interactive touch target when [onClick] is provided.
+ * Custom-drawn Dark Obsidian precision radio button with fixed `1.5dp` outer ring, `10dp`
+ * spring-scaled core dot, and interactive-only Crimson state halo (`hover` / `focus` / `press`).
  */
 @Composable
 fun RavenRadioButton(
@@ -54,6 +54,9 @@ fun RavenRadioButton(
     val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val showStateHalo = enabled && (isHovered || isFocused || isPressed)
 
     val targetScale = if (selected) 1f else 0f
     val dotScaleState = animateFloatAsState(
@@ -67,7 +70,7 @@ fun RavenRadioButton(
             !enabled -> colors.hairline
             isFocused -> colors.inkPrimary.copy(alpha = 0.88f)
             selected -> colors.crimson
-            else -> colors.outlineSubtle
+            else -> colors.controlStroke
         },
         animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "ravenRadioRingColor",
@@ -108,32 +111,21 @@ fun RavenRadioButton(
             val dotScale = dotScaleState.value.coerceIn(0f, 1.15f)
             val outerRadius = size.minDimension * 0.5f
 
-            // Outer Raven Crimson halo when selected
-            if (dotScale > 0.05f && enabled && !reduceTransparency) {
-                val haloRadius = outerRadius + 3.dp.toPx() * dotScale.coerceAtMost(1f)
+            if (showStateHalo) {
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.accentGlow.copy(alpha = 0.34f * dotScale.coerceAtMost(1f)),
-                            Color.Transparent,
-                        ),
-                        center = center,
-                        radius = haloRadius,
-                    ),
-                    radius = haloRadius,
+                    color = colors.crimson.copy(alpha = 0.16f),
+                    radius = outerRadius + 3.dp.toPx(),
                     center = center,
                 )
             }
 
-            // Dark Obsidian core disc
             drawCircle(
                 color = if (enabled) colors.surface2 else colors.surface1,
                 radius = outerRadius - 0.75.dp.toPx(),
                 center = center,
             )
 
-            // Precision outer ring
-            val strokePx = lerp(1.5.dp.toPx(), 2.dp.toPx(), dotScale.coerceIn(0f, 1f))
+            val strokePx = RadioRingStrokeWidth.toPx()
             drawCircle(
                 color = ringColor,
                 radius = outerRadius - strokePx * 0.5f,
@@ -141,9 +133,8 @@ fun RavenRadioButton(
                 style = Stroke(width = strokePx),
             )
 
-            // Spring-scaled Crimson center dot
             if (dotScale > 0.01f) {
-                val coreRadius = (size.minDimension * 0.23f) * dotScale
+                val coreRadius = (size.minDimension * 0.25f) * dotScale
                 drawCircle(
                     color = if (enabled) colors.crimson else colors.crimson.copy(alpha = 0.45f),
                     radius = coreRadius,
@@ -160,6 +151,3 @@ fun RavenRadioButton(
         }
     }
 }
-
-private fun lerp(start: Float, stop: Float, fraction: Float): Float =
-    start + (stop - start) * fraction

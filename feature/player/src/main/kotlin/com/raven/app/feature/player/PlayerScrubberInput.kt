@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -10,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -19,7 +22,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.state.RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP
+import com.raven.app.core.designsystem.state.shouldTreatScrubberGestureAsSeek
 import com.raven.app.core.model.TimeBookmark
+import kotlin.math.abs
 
 @Composable
 internal fun Modifier.scrubberInput(
@@ -49,10 +55,7 @@ internal fun Modifier.scrubberInput(
         .semantics {
             contentDescription = "播放进度条"
             if (durationMs > 0L) {
-                progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = playedFraction,
-                    range = 0f..1f,
-                )
+                progressBarRangeInfo = ProgressBarRangeInfo(current = playedFraction, range = 0f..1f)
                 setProgress { targetFraction ->
                     val targetMs = resolveTargetMs(targetFraction, durationMs)
                     startCb(targetMs)
@@ -66,34 +69,73 @@ internal fun Modifier.scrubberInput(
             detectTapGestures { offset ->
                 val dur = durationState
                 if (dur <= 0L) return@detectTapGestures
-                val frac = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                val target = resolveTargetMs(frac, dur)
+                val target = resolveTargetMs((offset.x / trackWidthPx).coerceIn(0f, 1f), dur)
                 startCb(target)
                 endCb(target)
             }
         }
         .pointerInput(Unit) {
-            detectHorizontalDragGestures(
-                onDragStart = { offset ->
-                    val dur = durationState
-                    if (dur <= 0L) return@detectHorizontalDragGestures
-                    dragFraction = (offset.x / trackWidthPx).coerceIn(0f, 1f)
-                    startCb(resolveTargetMs(dragFraction, dur))
-                },
-                onHorizontalDrag = { change, dragAmount ->
-                    val dur = durationState
-                    if (dur <= 0L) return@detectHorizontalDragGestures
-                    change.consume()
-                    dragFraction = (dragFraction + dragAmount / trackWidthPx).coerceIn(0f, 1f)
-                    moveCb(resolveTargetMs(dragFraction, dur))
-                },
-                onDragEnd = {
-                    val dur = durationState
-                    if (dur > 0L) endCb(resolveTargetMs(dragFraction, dur))
-                },
-                onDragCancel = {
-                    cancelCb()
-                },
+            detectScrubberSeekGesture(
+                durationProvider = { durationState },
+                trackWidthProvider = { trackWidthPx },
+                fractionProvider = { dragFraction },
+                onFractionUpdate = { dragFraction = it },
+                resolveTargetMs = ::resolveTargetMs,
+                onStart = { startCb(it) },
+                onMove = { moveCb(it) },
+                onEnd = { endCb(it) },
+                onCancel = { cancelCb() },
             )
         }
+}
+
+private suspend fun PointerInputScope.detectScrubberSeekGesture(
+    durationProvider: () -> Long,
+    trackWidthProvider: () -> Float,
+    fractionProvider: () -> Float,
+    onFractionUpdate: (Float) -> Unit,
+    resolveTargetMs: (Float, Long) -> Long,
+    onStart: (Long) -> Unit,
+    onMove: (Long) -> Unit,
+    onEnd: (Long) -> Unit,
+    onCancel: () -> Unit,
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val dur = durationProvider()
+        if (dur <= 0L) return@awaitEachGesture
+        val downPos = down.position
+        var seeking = false
+        while (true) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null) {
+                if (seeking) onCancel()
+                break
+            }
+            if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                if (seeking) onEnd(resolveTargetMs(fractionProvider(), dur))
+                break
+            }
+            if (!seeking) {
+                val dxDp = (change.position.x - downPos.x).toDp().value
+                val dyDp = (change.position.y - downPos.y).toDp().value
+                if (shouldTreatScrubberGestureAsSeek(dxDp, dyDp)) {
+                    seeking = true
+                    val startFrac = (change.position.x / trackWidthProvider()).coerceIn(0f, 1f)
+                    onFractionUpdate(startFrac)
+                    onStart(resolveTargetMs(startFrac, dur))
+                    change.consume()
+                } else if (abs(dyDp) >= RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP && abs(dyDp) > abs(dxDp)) {
+                    break
+                }
+            } else {
+                val deltaX = change.position.x - change.previousPosition.x
+                change.consume()
+                val nextFrac = (fractionProvider() + deltaX / trackWidthProvider()).coerceIn(0f, 1f)
+                onFractionUpdate(nextFrac)
+                onMove(resolveTargetMs(nextFrac, dur))
+            }
+        }
+    }
 }

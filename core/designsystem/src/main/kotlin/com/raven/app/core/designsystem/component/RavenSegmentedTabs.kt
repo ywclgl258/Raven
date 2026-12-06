@@ -23,7 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +48,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
 
-/** Equal-width mode tabs with a sliding selection, focus feedback, and a scrollable track. */
+/** Equal-width mode tabs with a sliding selection, focus auto-scroll, and a scrollable track. */
 @Composable
 fun <T> RavenSegmentedTabs(
     items: List<T>,
@@ -61,6 +63,7 @@ fun <T> RavenSegmentedTabs(
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     val density = LocalDensity.current
+    val minSegmentHeight = if (density.fontScale >= 2.0f && items.size >= 4) 56.dp else 48.dp
     val trackBorderBrush = remember(colors.hairline, colors.lightRimBottom, colors.outlineSubtle, reduceTransparency) {
         if (reduceTransparency) {
             Brush.verticalGradient(colors = listOf(colors.outlineSubtle, colors.outlineSubtle))
@@ -78,13 +81,13 @@ fun <T> RavenSegmentedTabs(
     ) {
         val viewportPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
         val minimumSegmentPx = with(density) { (84.dp * fontScale).roundToPx() }
-        // Floor the fitting width so a fully visible row does not scroll and consume the next tap.
         val segmentPx = maxOf(viewportPx / items.size, minimumSegmentPx)
         RavenSegmentedTabTrack(
             items = items,
             selectedIndex = items.indexOf(selectedItem).coerceAtLeast(0),
             segmentPx = segmentPx,
             viewportPx = viewportPx,
+            minSegmentHeight = minSegmentHeight,
             labelProvider = labelProvider,
             onItemSelected = onItemSelected,
             itemModifier = itemModifier,
@@ -98,6 +101,7 @@ private fun <T> RavenSegmentedTabTrack(
     selectedIndex: Int,
     segmentPx: Int,
     viewportPx: Int,
+    minSegmentHeight: Dp,
     labelProvider: (T) -> String,
     onItemSelected: (T) -> Unit,
     itemModifier: (T) -> Modifier,
@@ -105,12 +109,14 @@ private fun <T> RavenSegmentedTabTrack(
     val feedback = LocalRavenFeedback.current
     val motionReduced = LocalMotionReduced.current
     val scroll = rememberScrollState()
-    // Use the same pixel-aligned width for the row, indicator and automatic scrolling.
     val segmentWidth = with(LocalDensity.current) { segmentPx.toDp() }
+    var focusedIndex by remember(items.size) { mutableIntStateOf(-1) }
+    val targetIndex = if (focusedIndex in items.indices) focusedIndex else selectedIndex
 
-    LaunchedEffect(selectedIndex, segmentPx, viewportPx, motionReduced) {
+    LaunchedEffect(selectedIndex) { focusedIndex = -1 }
+    LaunchedEffect(targetIndex, segmentPx, viewportPx, motionReduced) {
         if (viewportPx == 0) return@LaunchedEffect
-        val start = selectedIndex * segmentPx
+        val start = targetIndex * segmentPx
         val end = start + segmentPx
         val target = scroll.value.coerceIn((end - viewportPx).coerceIn(0, start), start)
         if (target != scroll.value) {
@@ -131,7 +137,11 @@ private fun <T> RavenSegmentedTabTrack(
                         label = labelProvider(item),
                         selected = selected,
                         segmentWidth = segmentWidth,
+                        minSegmentHeight = minSegmentHeight,
                         motionReduced = motionReduced,
+                        onFocusedIndexChanged = { focused ->
+                            if (focused) focusedIndex = index else if (focusedIndex == index) focusedIndex = -1
+                        },
                         onClick = {
                             feedback.perform(if (selected) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
                             onItemSelected(item)
@@ -149,22 +159,23 @@ private fun RavenSegmentedTabItem(
     label: String,
     selected: Boolean,
     segmentWidth: Dp,
+    minSegmentHeight: Dp,
     motionReduced: Boolean,
+    onFocusedIndexChanged: (Boolean) -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    LaunchedEffect(isFocused) { onFocusedIndexChanged(isFocused) }
+
     val emphasisState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = if (motionReduced) {
             snap()
         } else {
-            tween(
-                durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-                easing = RavenMotion.HarmonyStandardEasing,
-            )
+            tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyStandardEasing)
         },
         label = "ravenSegmentLabel",
     )
@@ -176,7 +187,7 @@ private fun RavenSegmentedTabItem(
     Box(
         modifier = modifier
             .width(segmentWidth)
-            .heightIn(min = 48.dp)
+            .heightIn(min = minSegmentHeight)
             .ravenSpringPress(interactionSource = interactionSource)
             .selectable(
                 selected = selected,
@@ -189,12 +200,12 @@ private fun RavenSegmentedTabItem(
             .clip(SegmentInnerShape)
             .then(
                 if (isFocused) {
-                    Modifier.border(1.25.dp, colors.crimson.copy(alpha = 0.85f), SegmentInnerShape)
+                    Modifier.border(1.25.dp, colors.focusRing, SegmentInnerShape)
                 } else {
                     Modifier
                 },
             )
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(

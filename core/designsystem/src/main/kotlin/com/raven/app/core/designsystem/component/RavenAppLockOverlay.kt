@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,9 +33,14 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import kotlinx.coroutines.launch
 
+/** Extracts ASCII/Unicode decimal digits from clipboard input up to [maxPinLength] (WCAG 3.3.8). */
+internal fun sanitizePastedPin(raw: String, maxPinLength: Int): String =
+    raw.filter { it.isDigit() }.take(maxPinLength.coerceAtLeast(0))
+
 /**
  * Full-screen Dark Obsidian PIN lock overlay preventing underlying app content from appearing
- * until verified. Supports 4–8 digit PINs, failure/lockout feedback, and optional biometric trigger.
+ * until verified. Supports 4–8 digit PINs, clipboard paste (WCAG 3.3.8), manual confirmation,
+ * non-clearing error preservation, failure/lockout feedback, and optional biometric trigger.
  */
 @Composable
 fun RavenAppLockOverlay(
@@ -67,12 +73,14 @@ fun RavenAppLockOverlay(
     val shake = rememberPinErrorShake(errorShakeTrigger, motionReduced)
 
     fun finishUnlock(accepted: Boolean) {
-        if (!accepted) {
+        if (accepted) {
+            localError = null
+            pin = ""
+        } else {
             feedback.perform(RavenFeedbackEffect.ERROR)
             errorShakeTrigger++
+            localError = "PIN 密码不正确"
         }
-        localError = if (accepted) null else "PIN 密码不正确"
-        pin = ""
     }
 
     fun unlock() {
@@ -100,11 +108,18 @@ fun RavenAppLockOverlay(
                 "OK" -> unlock()
                 else -> if (pin.length < maxPinLength) {
                     pin += key
-                    if (minPinLength == maxPinLength && pin.length == maxPinLength) unlock()
                 }
             }
         }
-        PinLockBiometric(onBiometricClick, enabled = !lockedOut)
+        PinLockActions(
+            enabled = !lockedOut && !isSubmitting,
+            maxPinLength = maxPinLength,
+            onPastePin = { pasted ->
+                localError = null
+                pin = pasted
+            },
+            onBiometricClick = onBiometricClick,
+        )
     }
 }
 
@@ -136,28 +151,53 @@ private fun PinLockDots(
             minPinLength = minPinLength,
             maxPinLength = maxPinLength,
         )
-        val showEmptyError = hasError && pinLength == 0
         repeat(dotSlots) { idx ->
             PinIndicatorDot(
                 filled = idx < pinLength,
-                hasError = showEmptyError,
+                hasError = hasError,
                 motionReduced = motionReduced,
             )
         }
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
-private fun PinLockBiometric(onBiometricClick: (() -> Unit)?, enabled: Boolean) {
-    if (onBiometricClick != null) {
-        RavenSecondaryButton(
-            text = "生物识别解锁",
-            onClick = onBiometricClick,
+private fun PinLockActions(
+    enabled: Boolean,
+    maxPinLength: Int,
+    onPastePin: (String) -> Unit,
+    onBiometricClick: (() -> Unit)?,
+) {
+    val clipboard = LocalClipboardManager.current
+    val feedback = LocalRavenFeedback.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RavenTextButton(
+            text = "粘贴 PIN",
             enabled = enabled,
-            leadingIcon = RavenIcons.Outlined.Fingerprint,
-            shape = RavenShapes.PillShape,
+            onClick = {
+                val clipText = clipboard.getText()?.text.orEmpty()
+                val pasted = sanitizePastedPin(clipText, maxPinLength)
+                if (pasted.isNotEmpty()) {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    onPastePin(pasted)
+                }
+            },
         )
-    } else {
+        if (onBiometricClick != null) {
+            RavenSecondaryButton(
+                text = "生物识别解锁",
+                onClick = onBiometricClick,
+                enabled = enabled,
+                leadingIcon = RavenIcons.Outlined.Fingerprint,
+                shape = RavenShapes.PillShape,
+            )
+        }
+    }
+    if (onBiometricClick == null) {
         Spacer(modifier = Modifier.height(8.dp))
     }
 }

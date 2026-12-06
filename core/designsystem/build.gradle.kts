@@ -1,5 +1,6 @@
 plugins {
     id("raven.compose.library")
+    id("raven.screenshots")
 }
 
 android {

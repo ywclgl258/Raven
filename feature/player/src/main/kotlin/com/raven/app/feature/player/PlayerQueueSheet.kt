@@ -68,7 +68,7 @@ internal fun PlayerQueueSheet(
                     text = "取消自动连播 · ${queue.autoContinueRemainingSeconds} 秒后继续",
                     onClick = onCancelAutoContinue,
                     modifier = Modifier.fillMaxWidth(),
-                    variant = RavenSecondaryButtonVariant.Crimson,
+                    variant = RavenSecondaryButtonVariant.CrimsonTint,
                     maxLines = 2,
                 )
             }

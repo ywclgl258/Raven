@@ -119,17 +119,21 @@ class RavenIconsTest {
         val requiredFilled = setOf(
             "Bookmark",
             "Explore",
+            "FilterList",
             "Forward10",
             "Home",
             "Person",
+            "RadioButtonChecked",
             "Replay10",
             "Search",
             "SkipNext",
             "SkipPrevious",
             "VideoLibrary",
+            "VolumeUp",
         )
         val missingFilled = requiredFilled - filledNames
         assertEquals("Missing Filled icons", emptySet<String>(), missingFilled)
+        assertTrue("Missing Outlined.Downloading", "Downloading" in outlinedNames)
 
         val requiredSemantics = setOf(
             "Add", "AddLink", "AdminPanelSettings", "Apps", "Archive", "ArrowBack", "AspectRatio",
@@ -167,6 +171,63 @@ class RavenIconsTest {
         )
         val missingSemantics = requiredSemantics - allNames
         assertEquals("Missing semantic icons from full repo audit", emptySet<String>(), missingSemantics)
+    }
+
+    @Test
+    fun v31AddedIconVariants_provideDistinctValidGeometry() {
+        assertNotEquals(RavenIcons.Outlined.FilterList, RavenIcons.Filled.FilterList)
+        assertNotEquals(RavenIcons.AutoMirrored.VolumeUp, RavenIcons.Filled.VolumeUp)
+        assertNotEquals(RavenIcons.Outlined.RadioButtonUnchecked, RavenIcons.Filled.RadioButtonChecked)
+        assertNotEquals(RavenIcons.Outlined.Download, RavenIcons.Outlined.Downloading)
+        assertEquals("RavenIcons.Filled.FilterList", RavenIcons.Filled.FilterList.name)
+        assertEquals("RavenIcons.Filled.VolumeUp", RavenIcons.Filled.VolumeUp.name)
+        assertEquals("RavenIcons.Filled.RadioButtonChecked", RavenIcons.Filled.RadioButtonChecked.name)
+        assertEquals("RavenIcons.Outlined.Downloading", RavenIcons.Outlined.Downloading.name)
+    }
+
+    @Test
+    fun caliberBOpticalStroke_scalesAcrossTiersAndIsolatesCacheEntries() {
+        assertEquals(RavenIconStrokeTier.BOLD, resolveIconStrokeTier(24.dp))
+        assertEquals(RavenIconStrokeTier.BOLD, resolveIconStrokeTier(22.dp))
+        assertEquals(RavenIconStrokeTier.NORMAL, resolveIconStrokeTier(20.dp))
+        assertEquals(RavenIconStrokeTier.NORMAL, resolveIconStrokeTier(18.dp))
+        assertEquals(RavenIconStrokeTier.NORMAL, resolveIconStrokeTier(16.dp))
+        assertEquals(RavenIconStrokeTier.FINE, resolveIconStrokeTier(14.dp))
+        assertEquals(RavenIconStrokeTier.FINE, resolveIconStrokeTier(12.dp))
+
+        assertEquals(2.0f, resolveCaliberBViewportStrokeWidth(24.dp), 0.001f)
+        assertEquals(2.1f, resolveCaliberBViewportStrokeWidth(20.dp), 0.001f)
+        assertEquals(2.333f, resolveCaliberBViewportStrokeWidth(18.dp), 0.001f)
+        assertEquals(2.625f, resolveCaliberBViewportStrokeWidth(16.dp), 0.001f)
+        assertEquals(2.571f, resolveCaliberBViewportStrokeWidth(14.dp), 0.001f)
+        assertEquals(3.0f, resolveCaliberBViewportStrokeWidth(12.dp), 0.001f)
+
+        val base = RavenIcons.Outlined.Download
+        val scaled24 = base.withOpticalStroke(24.dp)
+        val scaled16 = base.withOpticalStroke(16.dp)
+        val scaled12 = base.withOpticalStroke(12.dp)
+
+        assertNotEquals(scaled24, scaled16)
+        assertNotEquals(scaled16, scaled12)
+        assertNotEquals(scaled24, scaled12)
+
+        // Multi-tier cache isolation: repeated lookups return the exact cached instance without overwrite.
+        assertSame(scaled24, base.withOpticalStroke(24.dp))
+        assertSame(scaled16, base.withOpticalStroke(16.dp))
+        assertSame(scaled12, base.withOpticalStroke(12.dp))
+
+        assertEquals(2.0f, collectPaths(scaled24.root).first().strokeLineWidth, 0.001f)
+        assertEquals(2.625f, collectPaths(scaled16.root).first().strokeLineWidth, 0.001f)
+        assertEquals(3.0f, collectPaths(scaled12.root).first().strokeLineWidth, 0.001f)
+
+        // Filled paths remain untouched (stroke == null, strokeLineWidth unchanged).
+        val filledScaled = RavenIcons.Filled.FilterList.withOpticalStroke(16.dp)
+        val filledPaths = collectPaths(filledScaled.root)
+        assertTrue(filledPaths.isNotEmpty())
+        filledPaths.forEach { path ->
+            assertEquals(null, path.stroke)
+            assertEquals(0f, path.strokeLineWidth, 0.001f)
+        }
     }
 
     private fun extractIconGetters(holder: Any): List<Pair<String, () -> ImageVector>> =

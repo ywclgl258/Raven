@@ -28,12 +28,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenHeightClass
+import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import com.raven.app.core.designsystem.theme.tabular
+
+/** Compact / SHORT-height top bar minimum height. */
+internal val RAVEN_TOP_BAR_MIN_HEIGHT_SHORT: Dp = 56.dp
+
+/** Expanded top bar minimum height on non-SHORT wide viewports. */
+internal val RAVEN_TOP_BAR_MIN_HEIGHT_EXPANDED: Dp = 64.dp
+
+/** Caps expanded top bar minimum height to `56.dp` under [RavenHeightClass.SHORT]. */
+internal fun resolveTopBarMinHeight(
+    heightClass: RavenHeightClass,
+    expanded: Boolean = true,
+): Dp = if (expanded && heightClass != RavenHeightClass.SHORT) {
+    RAVEN_TOP_BAR_MIN_HEIGHT_EXPANDED
+} else {
+    RAVEN_TOP_BAR_MIN_HEIGHT_SHORT
+}
 
 /** App bar with a scroll-linked backdrop, interpolated title and optional slots. */
 @Composable
@@ -57,6 +78,11 @@ fun RavenTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val windowSize = rememberRavenWindowSize()
+    val barMinHeight = resolveTopBarMinHeight(
+        heightClass = resolveRavenHeightClass(windowSize.heightDp),
+        expanded = clampedCollapse < 0.5f && windowSize.widthDp >= RavenLayout.BREAKPOINT_LG_DP,
+    )
     val resolvedTitleStyle = rememberRavenInterpolatedTextStyle(
         restStyle = MaterialTheme.typography.titleLarge,
         emphasizedStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -78,7 +104,7 @@ fun RavenTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
-                .heightIn(min = 56.dp)
+                .heightIn(min = barMinHeight)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

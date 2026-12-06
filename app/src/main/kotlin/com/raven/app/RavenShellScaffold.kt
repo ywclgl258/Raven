@@ -47,33 +47,25 @@ internal fun RavenShellScaffold(
     lastTopDestinationState: MutableState<RavenTopDestination> = rememberSaveable(
         saver = enumStateSaver(RavenTopDestination.entries),
     ) { mutableStateOf(RavenTopDestination.HOME) },
+    railExtended: Boolean = false,
+    onToggleRailExtended: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     content: @Composable (String?) -> Unit,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
     val isReader = currentDestination?.hasRoute<RavenRoute.Reader>() == true
-
     val activeTopDestination: RavenTopDestination? =
-        if (navBackStackEntry == null) {
-            RavenTopDestination.HOME
-        } else {
-            navBackStackEntry?.resolveTopLevelDestination()
-        }
+        if (navBackStackEntry == null) RavenTopDestination.HOME else navBackStackEntry?.resolveTopLevelDestination()
 
     var lastTopDestination by lastTopDestinationState
     var lastTransitionKey by remember { mutableStateOf<String?>(null) }
     var wasOnTopLevel by remember { mutableStateOf(true) }
     LaunchedEffect(activeTopDestination, navBackStackEntry?.id) {
         val isTopLevel = activeTopDestination != null
-        if (activeTopDestination != null) {
-            lastTopDestination = activeTopDestination
-        }
-        // Top-level tab switches use EnterTransition.None/ExitTransition.None; only boost refresh
-        // rate on actual push/pop route fades involving non-top-level destinations.
-        if (!isTopLevel || !wasOnTopLevel) {
-            lastTransitionKey = navBackStackEntry?.id
-        }
+        if (activeTopDestination != null) lastTopDestination = activeTopDestination
+        // Only boost refresh rate on push/pop route fades involving non-top-level destinations.
+        if (!isTopLevel || !wasOnTopLevel) lastTransitionKey = navBackStackEntry?.id
         wasOnTopLevel = isTopLevel
     }
     val badges = remember(unreadInboxCount) {
@@ -94,14 +86,14 @@ internal fun RavenShellScaffold(
         badges = badges,
         isIncognito = showIncognito,
         onExitIncognito = if (showIncognito) onExitIncognito else null,
+        railExtended = railExtended,
+        onToggleRailExtended = onToggleRailExtended,
         // 音声后台播放时的底部迷你控制栏；音声详情页与沉浸式阅读器隐藏。
         bottomOverlay = { applyNavigationBarsPadding ->
             AudioMiniBar(
                 visible = showAudioMiniBar,
                 applyNavigationBarsPadding = applyNavigationBarsPadding,
-                onOpen = { route ->
-                    navController.navigate(route) { launchSingleTop = true }
-                },
+                onOpen = { route -> navController.navigate(route) { launchSingleTop = true } },
             )
         },
         modifier = modifier.fillMaxSize(),

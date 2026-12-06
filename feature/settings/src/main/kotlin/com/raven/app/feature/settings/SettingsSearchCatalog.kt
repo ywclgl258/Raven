@@ -4,7 +4,8 @@ import java.util.Locale
 
 private val settingsGroupSearchKeywords: Map<SettingsGroup, List<String>> = mapOf(
     SettingsGroup.GENERAL to listOf(
-        "通用", "外观", "启动", "默认站点", "降低透明度", "磨砂", "音效", "触感",
+        "通用", "外观", "启动", "默认站点", "降低透明度", "磨砂", "减弱动效", "动效", "动画",
+        "音效", "触感", "触感反馈", "震动", "motion", "haptic",
         "标签翻译", "词典", "教程", "引导", "主题", "深色", "浅色", "动态取色", "theme", "dynamic",
     ),
     SettingsGroup.PRIVACY to listOf(

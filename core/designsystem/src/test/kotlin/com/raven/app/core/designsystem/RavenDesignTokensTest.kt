@@ -16,8 +16,10 @@ import com.raven.app.core.designsystem.component.resolveRavenNavigationSuiteType
 import com.raven.app.core.designsystem.component.resolveSafeCoverVisualMode
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
+import com.raven.app.core.designsystem.theme.RavenBodyParagraphStyle
 import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenDarkColorScheme
+import com.raven.app.core.designsystem.theme.RavenDuration
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -25,6 +27,9 @@ import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.RavenTypography
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColor
 import com.raven.app.core.designsystem.theme.extractAmbientCoverColorFromArgb
+import com.raven.app.core.designsystem.theme.ravenPressScaleFor
+import com.raven.app.core.designsystem.theme.resolveConcentricCornerRadius
+import com.raven.app.core.designsystem.theme.resolveMicroCornerRadius
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenRoute
@@ -33,6 +38,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,24 +47,35 @@ class RavenDesignTokensTest {
     @Test
     fun `obsidian palette matches locked hex specification with zero legacy pink`() {
         assertEquals(Color(0xFF09090B), RavenColors.Canvas)
-        assertEquals(Color(0xFF121216), RavenColors.Surface1)
-        assertEquals(Color(0xFF1B1B22), RavenColors.Surface2)
-        assertEquals(Color(0xFF24242D), RavenColors.Surface3)
+        assertEquals(Color(0xFF16151A), RavenColors.Surface1)
+        assertEquals(Color(0xFF23232B), RavenColors.Surface2)
+        assertEquals(Color(0xFF33333E), RavenColors.Surface3)
         assertEquals(Color(0x14FFFFFF), RavenColors.Hairline)
         assertEquals(Color(0xFF2A2A33), RavenColors.OutlineSubtle)
+        assertEquals(Color(0xFF72727E), RavenColors.ControlStroke)
+        assertEquals(Color(0xD9FF4D58), RavenColors.FocusRing)
         assertEquals(Color(0xFFF5F5F7), RavenColors.InkPrimary)
         assertEquals(Color(0xFF9E9EA8), RavenColors.InkSecondary)
         assertEquals(Color(0xFF8C8C98), RavenColors.InkTertiary)
+        assertEquals(Color(0xFF6E6E7A), RavenColors.InkQuaternary)
         assertEquals(Color(0xFFFF4D58), RavenColors.Crimson)
         assertEquals(Color(0xFFD02835), RavenColors.CrimsonFill)
+        assertEquals(Color(0xFFFF8A92), RavenColors.CrimsonText)
         assertEquals(Color(0xFFF5F5F7), RavenColors.PrimaryCtaContainer)
         assertEquals(Color(0xFF09090B), RavenColors.PrimaryCtaInk)
-        assertEquals(0.78f, RavenColors.SecondaryCtaContainer.alpha, 0.01f)
-        assertEquals(0.92f, RavenColors.FrostedFallbackScrim.alpha, 0.01f)
-        assertEquals(Color(0xFF30D158), RavenColors.Success)
-        assertEquals(Color(0xFFFFD60A), RavenColors.Warning)
-        assertEquals(Color(0xFFFF453A), RavenColors.Error)
+        assertEquals(RavenColors.Surface2.copy(alpha = 0.78f), RavenColors.SecondaryCtaContainer)
+        assertEquals(RavenColors.Surface1.copy(alpha = 0.78f), RavenColors.FrostedSurfaceOverlay)
+        assertEquals(RavenColors.Surface1.copy(alpha = 0.92f), RavenColors.FrostedFallbackScrim)
+        assertEquals(Color(0xFF1A191F), RavenColors.ShimmerBase)
+        assertEquals(Color(0xFF2A2933), RavenColors.ShimmerHighlight)
+        assertEquals(Color(0xFF4AE89C), RavenColors.Success)
+        assertEquals(Color(0xFFE8B828), RavenColors.Warning)
+        assertEquals(Color(0xFFFF6B4A), RavenColors.Error)
         assertEquals(Color(0xFFD2281C), RavenColors.ErrorFill)
+        assertEquals(Color(0xFF0F3D26), RavenColors.SuccessContainer)
+        assertEquals(Color(0xFF9CF5C8), RavenColors.OnSuccessContainer)
+        assertEquals(Color(0xFF3D2E00), RavenColors.WarningContainer)
+        assertEquals(Color(0xFFFFD98A), RavenColors.OnWarningContainer)
 
         // Regression guard against legacy R34V pink theme (#FF8DB4)
         val legacyPink = Color(0xFFFF8DB4)
@@ -82,9 +99,19 @@ class RavenDesignTokensTest {
 
         val extended = RavenExtendedColors()
         assertEquals(RavenColors.Canvas, extended.canvas)
+        assertEquals(RavenColors.ControlStroke, extended.controlStroke)
+        assertEquals(RavenColors.FocusRing, extended.focusRing)
+        assertEquals(RavenColors.InkQuaternary, extended.inkQuaternary)
         assertEquals(RavenColors.Crimson, extended.crimson)
         assertEquals(RavenColors.CrimsonFill, extended.crimsonFill)
+        assertEquals(RavenColors.CrimsonText, extended.crimsonText)
         assertEquals(RavenColors.ErrorFill, extended.errorFill)
+        assertEquals(RavenColors.ErrorContainer, extended.errorContainer)
+        assertEquals(RavenColors.OnErrorContainer, extended.onErrorContainer)
+        assertEquals(RavenColors.SuccessContainer, extended.successContainer)
+        assertEquals(RavenColors.OnSuccessContainer, extended.onSuccessContainer)
+        assertEquals(RavenColors.WarningContainer, extended.warningContainer)
+        assertEquals(RavenColors.OnWarningContainer, extended.onWarningContainer)
     }
 
     @Test
@@ -104,7 +131,13 @@ class RavenDesignTokensTest {
 
     @Test
     fun `typography enforces HarmonyOS readable tracking and tabular numerals`() {
-        assertEquals((-0.1f), RavenTypography.displayLarge.letterSpacing.value, 0.001f)
+        assertEquals((-0.8f), RavenTypography.displayLarge.letterSpacing.value, 0.001f)
+        assertEquals(16f, RavenTypography.titleMedium.fontSize.value, 0.001f)
+        assertEquals(22f, RavenTypography.titleMedium.lineHeight.value, 0.001f)
+        assertEquals(14f, RavenTypography.titleSmall.fontSize.value, 0.001f)
+        assertEquals(19f, RavenTypography.titleSmall.lineHeight.value, 0.001f)
+        assertEquals(16f, RavenBodyParagraphStyle.fontSize.value, 0.001f)
+        assertEquals(25f, RavenBodyParagraphStyle.lineHeight.value, 0.001f)
         val neutralStyles = listOf(
             RavenTypography.displayMedium,
             RavenTypography.displaySmall,
@@ -128,8 +161,8 @@ class RavenDesignTokensTest {
                 0.001f,
             )
         }
-        assertTrue(RavenTypography.labelMedium.letterSpacing.value in 0f..0.1f)
-        assertTrue(RavenTypography.labelSmall.letterSpacing.value in 0f..0.1f)
+        assertEquals(0.05f, RavenTypography.labelMedium.letterSpacing.value, 0.001f)
+        assertEquals(0.05f, RavenTypography.labelSmall.letterSpacing.value, 0.001f)
 
         assertEquals(RAVEN_TABULAR_FONT_FEATURE, RavenTabularTextStyle.fontFeatureSettings)
         assertEquals("tnum", RavenTypography.bodyMedium.tabular().fontFeatureSettings)
@@ -146,15 +179,24 @@ class RavenDesignTokensTest {
         assertEquals(28.dp, RavenShapes.DialogRadius)
         assertEquals(32.dp, RavenShapes.SheetRadius)
         assertEquals(CircleShape, RavenShapes.PillShape)
+
+        assertEquals(RavenShapes.MicroRadius, resolveMicroCornerRadius(12.dp))
+        assertEquals(RavenShapes.BadgeRadius, resolveMicroCornerRadius(18.dp))
+        assertEquals(RavenShapes.BadgeRadius, resolveMicroCornerRadius(20.dp))
+        assertEquals(RavenShapes.SmallRadius, resolveMicroCornerRadius(24.dp))
+        assertEquals(12.dp, resolveConcentricCornerRadius(outerRadius = 16.dp, padding = 4.dp))
+        assertNull(resolveConcentricCornerRadius(outerRadius = 16.dp, padding = 16.dp))
+        assertNull(resolveConcentricCornerRadius(outerRadius = 16.dp, padding = 20.dp))
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun `harmony optical light and material tokens stay bounded and consistent`() {
         assertEquals(Color(0x2EFFFFFF), RavenColors.LightRimTop)
         assertEquals(Color(0x0AFFFFFF), RavenColors.LightRimBottom)
-        assertEquals(Color(0x26FFFFFF), RavenColors.InteractiveGlow)
+        assertEquals(Color(0x2EFFFFFF), RavenColors.InteractiveGlow)
         assertEquals(Color(0x38FF4D58), RavenColors.AccentGlow)
-        assertEquals(Color(0xE0121216), RavenColors.FloatingBarScrim)
+        assertEquals(RavenColors.Surface1.copy(alpha = 0.88f), RavenColors.FloatingBarScrim)
 
         val extended = RavenExtendedColors()
         assertEquals(RavenColors.LightRimTop, extended.lightRimTop)
@@ -166,7 +208,25 @@ class RavenDesignTokensTest {
 
     @Test
     fun `motion enforces spring press scale, ambient glow cap, and API 31 blur gating`() {
-        assertEquals(0.968f, RavenMotion.SPRING_PRESSED_SCALE, 0.0001f)
+        assertEquals(0.960f, RavenMotion.SPRING_PRESSED_SCALE, 0.0001f)
+        assertEquals(280, RavenMotion.PUSH_TRANSITION_DURATION_MS)
+        assertEquals(33, RavenMotion.STAGGER_STEP_MS)
+        assertEquals(33.33f, RavenMotion.RAVEN_FRAME_ALIGNED_STEP_MS, 0.001f)
+        assertEquals(120, RavenDuration.Micro)
+        assertEquals(110, RavenDuration.MicroFast)
+        assertEquals(180, RavenDuration.State)
+        assertEquals(220, RavenDuration.StateLong)
+        assertEquals(260, RavenDuration.Enter)
+        assertEquals(33.33f, RavenDuration.EnterStaggerMs, 0.001f)
+        assertEquals(280, RavenDuration.Transition)
+        assertEquals(480, RavenDuration.Exit)
+
+        assertNull(ravenPressScaleFor(16.dp))
+        assertNull(ravenPressScaleFor(20.dp))
+        assertEquals(0.9375f, ravenPressScaleFor(24.dp) ?: 0f, 0.0001f)
+        assertEquals(0.960f, ravenPressScaleFor(47.dp) ?: 0f, 0.0001f)
+        assertEquals(0.960f, ravenPressScaleFor(56.dp) ?: 0f, 0.0001f)
+
         assertEquals(0.18f, RavenMotion.AMBIENT_GLOW_MAX_ALPHA, 0.0001f)
         assertEquals(220, RavenMotion.IMAGE_CROSSFADE_MILLIS)
         assertEquals(220, RavenMotion.TAB_TRANSITION_DURATION_MS)

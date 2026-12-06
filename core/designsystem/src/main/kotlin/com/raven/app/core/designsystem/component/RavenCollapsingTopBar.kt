@@ -69,10 +69,15 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenHeightClass
+import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenHeightClass
 import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import com.raven.app.core.designsystem.theme.tabular
 import kotlinx.coroutines.yield
 import kotlin.math.abs
@@ -149,42 +154,38 @@ fun computeExpandingSearchWidthPx(
     return (minWidth + ((maxWidth - minWidth) * clamped).roundToInt()).coerceIn(minWidth, maxWidth)
 }
 
-/**
- * Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyListState].
- */
+@Composable
+private fun rememberEffectiveCollapseRangePx(collapseRangeDp: Dp): Float {
+    val effective = if (rememberRavenHeightClass() == RavenHeightClass.SHORT) {
+        minOf(collapseRangeDp, RAVEN_TOP_BAR_MIN_HEIGHT_SHORT)
+    } else collapseRangeDp
+    return with(LocalDensity.current) { effective.toPx() }
+}
+
+/** Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyListState]. */
 @Composable
 fun rememberRavenLargeTitleCollapseFraction(
     listState: LazyListState,
     collapseRangeDp: Dp = 64.dp,
 ): State<Float> {
-    val rangePx = with(LocalDensity.current) { collapseRangeDp.toPx() }
+    val rangePx = rememberEffectiveCollapseRangePx(collapseRangeDp)
     return remember(listState, rangePx) {
         derivedStateOf {
-            computeLargeTitleCollapseFraction(
-                firstVisibleItemIndex = listState.firstVisibleItemIndex,
-                firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
-                rangePx = rangePx,
-            )
+            computeLargeTitleCollapseFraction(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, rangePx)
         }
     }
 }
 
-/**
- * Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyStaggeredGridState].
- */
+/** Remembers a [derivedStateOf] large-title collapse fraction (`0f..1f`) for a [LazyStaggeredGridState]. */
 @Composable
 fun rememberRavenLargeTitleCollapseFraction(
     gridState: LazyStaggeredGridState,
     collapseRangeDp: Dp = 64.dp,
 ): State<Float> {
-    val rangePx = with(LocalDensity.current) { collapseRangeDp.toPx() }
+    val rangePx = rememberEffectiveCollapseRangePx(collapseRangeDp)
     return remember(gridState, rangePx) {
         derivedStateOf {
-            computeLargeTitleCollapseFraction(
-                firstVisibleItemIndex = gridState.firstVisibleItemIndex,
-                firstVisibleItemScrollOffset = gridState.firstVisibleItemScrollOffset,
-                rangePx = rangePx,
-            )
+            computeLargeTitleCollapseFraction(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset, rangePx)
         }
     }
 }
@@ -422,30 +423,28 @@ fun RavenExpandableSearchTopBar(
 
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
     val clampedTitleAlpha = if (titleAlpha.isFinite()) titleAlpha.coerceIn(0f, 1f) else 1f
-    val baseTitleStyle = MaterialTheme.typography.titleLarge
-    val collapsedTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+    val windowSize = rememberRavenWindowSize()
+    val barMinHeight = resolveTopBarMinHeight(
+        resolveRavenHeightClass(windowSize.heightDp),
+        expanded = clampedCollapse < 0.5f && windowSize.widthDp >= RavenLayout.BREAKPOINT_LG_DP,
+    )
     val resolvedTitleStyle = rememberRavenInterpolatedTextStyle(
-        restStyle = baseTitleStyle,
-        emphasizedStyle = collapsedTitleStyle,
+        restStyle = MaterialTheme.typography.titleLarge,
+        emphasizedStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
         fraction = clampedCollapse,
         restWidth = 100f,
         emphasizedWidth = 98f,
     )
-
     RavenTopBarContainer(
-        modifier = modifier,
-        frosted = frosted,
-        frostedFraction = frostedFraction,
-        showBottomHairline = showBottomHairline,
-        applyStatusBarsPadding = applyStatusBarsPadding,
-        ambientTint = ambientTint,
-        ambientGlowAlpha = ambientGlowAlpha,
+        modifier = modifier, frosted = frosted, frostedFraction = frostedFraction,
+        showBottomHairline = showBottomHairline, applyStatusBarsPadding = applyStatusBarsPadding,
+        ambientTint = ambientTint, ambientGlowAlpha = ambientGlowAlpha,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
-                .heightIn(min = 56.dp)
+                .heightIn(min = barMinHeight)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .ravenMotionFrameRate(active = isAnimating),
             contentAlignment = Alignment.Center,

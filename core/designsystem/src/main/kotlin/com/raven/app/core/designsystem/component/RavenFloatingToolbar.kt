@@ -174,8 +174,8 @@ fun RavenFloatingToolbar(
         shape = RavenShapes.PillShape,
         reduceTransparency = reduceTransparency,
         borderColor = colors.lightRimTop,
-        borderWidth = 0.75.dp,
-        tier = RavenMaterialTier.THICK,
+        borderWidth = 1.5.dp,
+        tier = RavenMaterialTier.THIN,
         contentAlignment = Alignment.Center,
     ) {
         Row(

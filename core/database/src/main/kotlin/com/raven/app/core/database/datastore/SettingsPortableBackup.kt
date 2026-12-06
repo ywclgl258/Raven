@@ -44,6 +44,9 @@ internal object SettingsPortableBackup {
         Keys.KEY_DYNAMIC_COLOR_ENABLED,
         Keys.KEY_REDUCE_TRANSPARENCY,
         Keys.KEY_UI_SOUND_EFFECTS_ENABLED,
+        Keys.KEY_REDUCE_MOTION,
+        Keys.KEY_HAPTIC_FEEDBACK,
+        Keys.KEY_RAIL_EXTENDED,
         Keys.KEY_AUTO_UPDATE_CHECK,
         Keys.KEY_TAG_DICT_AUTO_SYNC,
         Keys.KEY_BLOCK_TAGS_GLOBALLY,
@@ -115,6 +118,9 @@ internal object SettingsPortableBackup {
         put(Keys.KEY_DYNAMIC_COLOR_ENABLED, current.dynamicColorEnabled.toString())
         put(Keys.KEY_REDUCE_TRANSPARENCY, current.reduceTransparency.toString())
         put(Keys.KEY_UI_SOUND_EFFECTS_ENABLED, current.uiSoundEffectsEnabled.toString())
+        put(Keys.KEY_REDUCE_MOTION, current.reduceMotion.toString())
+        put(Keys.KEY_HAPTIC_FEEDBACK, current.hapticFeedbackEnabled.toString())
+        put(Keys.KEY_RAIL_EXTENDED, current.railExtended.toString())
         put(Keys.KEY_AUTO_UPDATE_CHECK, current.autoUpdateCheck.toString())
         put(Keys.KEY_TAG_DICT_AUTO_SYNC, current.tagDictAutoSync.toString())
         put(Keys.KEY_BLOCK_TAGS_GLOBALLY, current.blockTagsGlobally.toString())
@@ -171,6 +177,9 @@ internal object SettingsPortableBackup {
         restoreBoolean(Keys.DYNAMIC_COLOR_ENABLED)
         restoreBoolean(Keys.REDUCE_TRANSPARENCY)
         restoreBoolean(Keys.UI_SOUND_EFFECTS_ENABLED)
+        restoreBoolean(Keys.REDUCE_MOTION)
+        restoreBoolean(Keys.HAPTIC_FEEDBACK)
+        restoreBoolean(Keys.RAIL_EXTENDED)
         restoreBoolean(Keys.AUTO_UPDATE_CHECK)
         restoreBoolean(Keys.TAG_DICT_AUTO_SYNC)
         restoreBoolean(Keys.BLOCK_TAGS_GLOBALLY)

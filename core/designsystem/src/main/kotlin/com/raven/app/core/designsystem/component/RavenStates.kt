@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -75,9 +76,7 @@ import com.raven.app.core.designsystem.motion.BloubMood
 import com.raven.app.core.designsystem.motion.runAmbientFrameLoop
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
@@ -93,6 +92,17 @@ enum class RavenStatusTone {
     WARNING,
     ERROR,
 }
+
+private val StatusPillDefaultIcons: Map<RavenStatusTone, () -> ImageVector> = mapOf(
+    RavenStatusTone.ACCENT to { RavenIcons.Outlined.LocalFireDepartment },
+    RavenStatusTone.SUCCESS to { RavenIcons.Outlined.CheckCircle },
+    RavenStatusTone.WARNING to { RavenIcons.Outlined.WarningAmber },
+    RavenStatusTone.ERROR to { RavenIcons.Outlined.ErrorOutline },
+)
+
+/** Default semantic prefix icon for colorblind dual-channel [RavenStatusPill] tones. */
+internal fun defaultStatusPillIcon(tone: RavenStatusTone): ImageVector? =
+    StatusPillDefaultIcons[tone]?.invoke()
 
 /**
  * Compact semantic status pill (e.g., download state, offline badge, HD quality, auth status).
@@ -119,38 +129,22 @@ fun RavenStatusPill(
     val colorSpec = if (motionReduced) {
         snap<Color>()
     } else {
-        tween<Color>(
-            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-            easing = RavenMotion.HarmonyDecelerationEasing,
-        )
+        tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
     }
-    val animatedAccent by animateColorAsState(
-        targetValue = accent,
-        animationSpec = colorSpec,
-        label = "ravenStatusPillAccent",
-    )
+    val animatedAccent by animateColorAsState(accent, colorSpec, label = "ravenStatusPillAccent")
     val container by animateColorAsState(
-        targetValue = when (tone) {
-            RavenStatusTone.NEUTRAL -> colors.surface2
-            else -> accent.copy(alpha = 0.14f)
-        },
-        animationSpec = colorSpec,
+        if (tone == RavenStatusTone.NEUTRAL) colors.surface2 else accent.copy(alpha = 0.14f),
+        colorSpec,
         label = "ravenStatusPillContainer",
     )
     val borderColor by animateColorAsState(
-        targetValue = when (tone) {
-            RavenStatusTone.NEUTRAL -> colors.hairline
-            else -> accent.copy(alpha = 0.34f)
-        },
-        animationSpec = colorSpec,
+        if (tone == RavenStatusTone.NEUTRAL) colors.hairline else accent.copy(alpha = 0.34f),
+        colorSpec,
         label = "ravenStatusPillBorder",
     )
     val contentColor by animateColorAsState(
-        targetValue = when (tone) {
-            RavenStatusTone.NEUTRAL -> colors.inkPrimary
-            else -> accent
-        },
-        animationSpec = colorSpec,
+        if (tone == RavenStatusTone.NEUTRAL) colors.inkPrimary else accent,
+        colorSpec,
         label = "ravenStatusPillContent",
     )
     val pillRimModifier = if (reduceTransparency) {
@@ -186,27 +180,20 @@ fun RavenStatusPill(
             .then(pillRimModifier)
             .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (pulsing) {
+        val resolvedIcon = icon ?: defaultStatusPillIcon(tone)
+        if (resolvedIcon != null) {
+            Icon(
+                imageVector = resolvedIcon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp),
+            )
+        } else if (pulsing) {
             RavenLivingBrandDot(
                 size = 6.dp,
                 color = animatedAccent,
-            )
-        } else if (icon == null && tone != RavenStatusTone.NEUTRAL) {
-            Box(
-                modifier = Modifier
-                    .size(5.5.dp)
-                    .clip(CircleShape)
-                    .background(animatedAccent),
-            )
-        }
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(13.dp),
             )
         }
         // Status text swaps with a short rise so 排队→下载中→已完成 reads as a change, not a jump.
@@ -325,9 +312,12 @@ fun RavenEmptyState(
     }
 }
 
+private const val DEFAULT_ERROR_TITLE = "加载失败"
+private const val DEFAULT_RETRY_LABEL = "重试"
+
 /**
- * Centered Obsidian error state with high-contrast Retry CTA and optional secondary action
- * (e.g., sign-in / mirror switch).
+ * Centered Obsidian error state with high-contrast Retry CTA, optional [category] preset metadata,
+ * assertive live-region announcement, and optional secondary action.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -335,13 +325,23 @@ fun RavenErrorState(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "加载失败",
-    retryLabel: String = "重试",
+    title: String = DEFAULT_ERROR_TITLE,
+    retryLabel: String = DEFAULT_RETRY_LABEL,
     secondaryActionLabel: String? = null,
     onSecondaryActionClick: (() -> Unit)? = null,
+    category: RavenErrorCategory? = null,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
+    val motionReduced = LocalMotionReduced.current
+    val spec = remember(category) { category?.let(::resolveErrorCategorySpec) }
+    val resolvedTitle = if (spec != null && title == DEFAULT_ERROR_TITLE) spec.title else title
+    val resolvedRetryLabel = if (spec != null && retryLabel == DEFAULT_RETRY_LABEL) spec.primaryActionLabel else retryLabel
+    val resolvedSecondary = secondaryActionLabel ?: spec?.secondaryActionLabel
+    val revealAlpha = remember(message, motionReduced) { Animatable(if (motionReduced) 1f else 0f) }
+    LaunchedEffect(message, motionReduced) {
+        if (motionReduced) revealAlpha.snapTo(1f)
+        else revealAlpha.animateTo(1f, tween(RavenMotion.CONTENT_REVEAL_MS, easing = RavenMotion.HarmonyDecelerationEasing))
+    }
 
     Column(
         modifier = modifier
@@ -351,48 +351,37 @@ fun RavenErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RavenBloubPresence(
-            mood = BloubMood.ERROR,
-            size = 64.dp,
-            accentColor = colors.error,
-            interactive = false,
-        )
-
+        ErrorStatePresence(badgeIcon = spec?.icon)
         Text(
-            text = title,
+            text = resolvedTitle,
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
-
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkSecondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            modifier = Modifier
+                .graphicsLayer { alpha = revealAlpha.value }
+                .semantics { liveRegion = LiveRegionMode.Assertive },
         )
-
         Spacer(modifier = Modifier.height(4.dp))
-
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RavenPrimaryButton(
-                text = retryLabel,
+                text = resolvedRetryLabel,
                 onClick = onRetry,
                 variant = RavenPrimaryButtonVariant.Cta,
                 leadingIcon = RavenIcons.Outlined.Refresh,
                 modifier = Modifier.testTag("raven_error_retry"),
             )
-
-            if (!secondaryActionLabel.isNullOrBlank() && onSecondaryActionClick != null) {
-                RavenSecondaryButton(
-                    text = secondaryActionLabel,
-                    onClick = onSecondaryActionClick,
-                )
+            if (!resolvedSecondary.isNullOrBlank() && onSecondaryActionClick != null) {
+                RavenSecondaryButton(text = resolvedSecondary, onClick = onSecondaryActionClick)
             }
         }
     }

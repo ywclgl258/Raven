@@ -26,6 +26,7 @@ import com.raven.app.core.designsystem.motion.starXAt
 import com.raven.app.core.designsystem.motion.starYAt
 import com.raven.app.core.designsystem.motion.stardustCount
 import com.raven.app.core.designsystem.motion.supportsAgslShaders
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -49,8 +50,9 @@ fun resolveAmbientGlowRenderMode(
     glowAlpha: Float,
     sdkInt: Int = Build.VERSION.SDK_INT,
     reduceTransparency: Boolean = false,
+    motionReduced: Boolean = false,
 ): RavenAmbientGlowRenderMode {
-    if (reduceTransparency || !breathingGlow || RavenMotion.clampAmbientGlowAlpha(glowAlpha) <= 0f) {
+    if (reduceTransparency || motionReduced || !breathingGlow || RavenMotion.clampAmbientGlowAlpha(glowAlpha) <= 0f) {
         return RavenAmbientGlowRenderMode.NONE
     }
     return if (supportsAgslShaders(sdkInt = sdkInt, reduceTransparency = false)) {
@@ -106,11 +108,13 @@ fun RavenAmbientBackdrop(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
+    val motionReduced = LocalMotionReduced.current
     val renderStardust = shouldRenderAmbientStardust(style.stardust, reduceTransparency)
     val glowRenderMode = resolveAmbientGlowRenderMode(
         breathingGlow = style.breathingGlow,
         glowAlpha = style.glowAlpha,
         reduceTransparency = reduceTransparency,
+        motionReduced = motionReduced,
     )
     val time = rememberRavenAmbientTime(
         enabled = renderStardust || glowRenderMode != RavenAmbientGlowRenderMode.NONE,

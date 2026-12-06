@@ -1,6 +1,10 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.designsystem.component.MANGA_MIN_CARD_WIDTH_DP
+import com.raven.app.core.designsystem.component.VIDEO_MIN_CARD_WIDTH_DP
+import com.raven.app.core.designsystem.component.resolveGridColumns
+import com.raven.app.core.designsystem.component.resolveMaxGridColumns
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
@@ -51,16 +55,22 @@ internal fun recordBoundedAspectRatio(
     cache[key] = ratio
 }
 
-private val galleryColumns = listOf(1280 to 6, 1024 to 5, 840 to 4, 600 to 3)
-private val videoColumns = listOf(1280 to 5, 960 to 4, 600 to 3)
 private val siteSwitcherColumns = listOf(720 to 4, 480 to 3)
 
 private fun columnsFor(widthDp: Int, breakpoints: List<Pair<Int, Int>>): Int =
     breakpoints.firstOrNull { widthDp >= it.first }?.second ?: 2
 
-fun computeGalleryGridColumns(widthDp: Int): Int = columnsFor(widthDp, galleryColumns)
+fun computeGalleryGridColumns(widthDp: Int): Int = resolveGridColumns(
+    availableWidthDp = widthDp,
+    minCardWidthDp = MANGA_MIN_CARD_WIDTH_DP,
+    maxColumns = resolveMaxGridColumns(widthDp),
+)
 
-fun computeVideoGridColumns(widthDp: Int): Int = columnsFor(widthDp, videoColumns)
+fun computeVideoGridColumns(widthDp: Int): Int = resolveGridColumns(
+    availableWidthDp = widthDp,
+    minCardWidthDp = VIDEO_MIN_CARD_WIDTH_DP,
+    maxColumns = resolveMaxGridColumns(widthDp),
+)
 
 fun computeSiteSwitcherColumns(widthDp: Int): Int = columnsFor(widthDp, siteSwitcherColumns)
 

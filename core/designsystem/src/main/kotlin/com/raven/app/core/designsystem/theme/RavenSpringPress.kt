@@ -18,9 +18,23 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+/**
+ * Resolves the v3.1 tactile press scale for a control of visual size [sizeDp]:
+ * - `<= 20.dp` (e.g. 20dp Checkbox): `null` (press scaling disabled)
+ * - `>= 47.dp`: standard [RavenMotion.SPRING_PRESSED_SCALE] (`0.960f`)
+ * - `(20.dp, 47.dp)`: `(1f - 1.5f / sizeDp)` clamped into `0.90f..SPRING_PRESSED_SCALE`
+ */
+fun ravenPressScaleFor(sizeDp: Dp): Float? {
+    if (!sizeDp.value.isFinite() || sizeDp <= 20.dp) return null
+    if (sizeDp >= 47.dp) return RavenMotion.SPRING_PRESSED_SCALE
+    return (1f - 1.5f / sizeDp.value).coerceIn(0.90f, RavenMotion.SPRING_PRESSED_SCALE)
+}
 
 /** Spring-driven press scale. Reduced motion keeps the control at its resting size. */
 fun Modifier.ravenSpringPress(

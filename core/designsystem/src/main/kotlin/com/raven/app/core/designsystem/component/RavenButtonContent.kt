@@ -72,12 +72,14 @@ internal fun RavenIconButtonVisualSurface(
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
+    outerModifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     if (visualSize != null) {
         Box(
             modifier = Modifier
                 .size(visualSize)
+                .then(outerModifier)
                 .clip(shape)
                 .background(containerColor, shape)
                 .then(modifier),

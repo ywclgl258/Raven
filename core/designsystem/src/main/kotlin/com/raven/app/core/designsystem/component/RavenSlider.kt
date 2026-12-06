@@ -3,6 +3,8 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -15,9 +17,13 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -28,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,12 +49,16 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -56,6 +67,8 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -155,6 +168,7 @@ private val SliderHorizontalPad = 11.dp
  * - Enforces `>= 48dp` touch height, RTL direction, keyboard arrow stepping, and TalkBack
  *   [progressSemantics] + [setProgress].
  */
+@Suppress("LongParameterList")
 @Composable
 fun RavenSlider(
     value: Float,
@@ -168,6 +182,8 @@ fun RavenSlider(
     activeTrackColor: Color = LocalRavenColors.current.crimson,
     inactiveTrackColor: Color = LocalRavenColors.current.surface3,
     thumbColor: Color = LocalRavenColors.current.inkPrimary,
+    showValueBubble: Boolean = false,
+    valueBubbleFormatter: ((Float) -> String)? = null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -200,9 +216,7 @@ fun RavenSlider(
         animationSpec = if (motionReduced) snap() else RavenMotion.responsiveSpringSpec(),
         label = "ravenSliderDragEmphasis",
     )
-    val isAnimating = !motionReduced && (
-        activeInteraction || abs(dragEmphasisState.value - dragEmphasisTarget) > 0.002f
-        )
+    val isAnimating = !motionReduced && (activeInteraction || abs(dragEmphasisState.value - dragEmphasisTarget) > 0.002f)
 
     val dispatchFractionState = rememberUpdatedState<(Float) -> Unit> { rawFraction ->
         val currentSteps = currentStepsState.value
@@ -212,52 +226,29 @@ fun RavenSlider(
             lastHapticStep = stepIdx
             feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
         }
-        val nextValue = sliderValueFromFraction(snappedFraction, currentValueRangeState.value, currentSteps)
-        currentOnValueChangeState.value(nextValue)
+        currentOnValueChangeState.value(sliderValueFromFraction(snappedFraction, currentValueRangeState.value, currentSteps))
     }
     val keyboardCommitState = rememberUpdatedState<(Float) -> Unit> { next ->
         feedback.perform(RavenFeedbackEffect.TAB_SWITCH, hapticOnly = true)
         currentOnValueChangeState.value(next)
         currentOnValueChangeFinishedState.value?.invoke()
     }
-    val drawPalette = SliderDrawColors(
-        colors = colors,
-        activeTrack = activeTrackColor,
-        inactiveTrack = inactiveTrackColor,
-        thumb = thumbColor,
-    )
+    val drawPalette = SliderDrawColors(colors, activeTrackColor, inactiveTrackColor, thumbColor)
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(SliderTouchHeight)
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .ravenSliderKeyboardStepping(
-                enabled = enabled,
-                isRtl = isRtl,
-                currentValueState = currentValueState,
-                valueRangeState = currentValueRangeState,
-                stepsState = currentStepsState,
-                onStepCommitState = keyboardCommitState,
-            )
-            .ravenSliderGestures(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                isRtl = isRtl,
-                onInteractingChange = { localInteracting = it },
-                dispatchFractionState = dispatchFractionState,
-                onFinishedState = currentOnValueChangeFinishedState,
-            )
+            .ravenSliderKeyboardStepping(enabled, isRtl, currentValueState, currentValueRangeState, currentStepsState, keyboardCommitState)
+            .ravenSliderGestures(enabled, interactionSource, isRtl, { localInteracting = it }, dispatchFractionState, currentOnValueChangeFinishedState)
             .progressSemantics(clampedValue, valueRange, steps)
             .semantics(mergeDescendants = true) {
                 if (!enabled) disabled()
                 setProgress { target ->
                     if (!enabled) return@setProgress false
-                    val targetFraction = normalizeSliderValue(target, valueRange)
-                    val snapped = sliderValueFromFraction(targetFraction, valueRange, steps)
-                    if (snapped == clampedValue) {
-                        false
-                    } else {
+                    val snapped = sliderValueFromFraction(normalizeSliderValue(target, valueRange), valueRange, steps)
+                    if (snapped == clampedValue) false else {
                         onValueChange(snapped)
                         onValueChangeFinished?.invoke()
                         true
@@ -266,40 +257,46 @@ fun RavenSlider(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(SliderTouchHeight)
-                .ravenMotionFrameRate(active = isAnimating),
-        ) {
+        if (showValueBubble && activeInteraction) {
+            val visualFraction = if (isRtl) 1f - normalizedFraction else normalizedFraction
+            val label = valueBubbleFormatter?.invoke(clampedValue) ?: "${(normalizedFraction * 100f).roundToInt()}%"
+            SliderValueBubble(label = label, trackWidthPx = constraints.maxWidth.toFloat(), visualFraction = visualFraction)
+        }
+        Canvas(modifier = Modifier.fillMaxWidth().height(SliderTouchHeight).ravenMotionFrameRate(active = isAnimating)) {
             val emphasis = dragEmphasisState.value.coerceIn(0f, 1f)
             val layout = computeSliderTrackLayout(
-                widthPx = size.width,
-                heightPx = size.height,
-                padPx = SliderHorizontalPad.toPx(),
-                trackHeightPx = lerpSlider(SliderRestTrackHeight.toPx(), SliderDragTrackHeight.toPx(), emphasis),
-                normalizedFraction = normalizedFraction,
-                enabled = enabled,
-                isRtl = isRtl,
+                size.width, size.height, SliderHorizontalPad.toPx(),
+                lerpSlider(SliderRestTrackHeight.toPx(), SliderDragTrackHeight.toPx(), emphasis),
+                normalizedFraction, enabled, isRtl,
             )
-            drawRavenSliderTrack(
-                layout = layout,
-                palette = drawPalette,
-                normalizedFraction = normalizedFraction,
-                emphasis = emphasis,
-                tickFractions = tickFractions,
-                enabled = enabled,
-                isRtl = isRtl,
-                reduceTransparency = reduceTransparency,
-            )
-            drawRavenSliderThumb(
-                layout = layout,
-                palette = drawPalette,
-                emphasis = emphasis,
-                enabled = enabled,
-                isFocused = isFocused,
-                reduceTransparency = reduceTransparency,
-            )
+            drawRavenSliderTrack(layout, drawPalette, normalizedFraction, emphasis, tickFractions, enabled, isRtl, reduceTransparency)
+            drawRavenSliderThumb(layout, drawPalette, emphasis, enabled, isFocused, reduceTransparency)
+        }
+    }
+}
+
+@Composable
+private fun SliderValueBubble(label: String, trackWidthPx: Float, visualFraction: Float) {
+    val colors = LocalRavenColors.current
+    val density = LocalDensity.current
+    val padPx = with(density) { SliderHorizontalPad.toPx() }
+    val usable = (trackWidthPx - padPx * 2f).coerceAtLeast(1f)
+    val thumbX = (padPx + usable * visualFraction).roundToInt()
+    val yOffsetPx = with(density) { -30.dp.roundToPx() }
+    Popup(
+        alignment = Alignment.TopStart,
+        offset = IntOffset((thumbX - with(density) { 22.dp.roundToPx() }).coerceAtLeast(0), yOffsetPx),
+        properties = PopupProperties(focusable = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RavenShapes.PillShape)
+                .background(colors.surface3)
+                .border(0.5.dp, colors.rimHighlight, RavenShapes.PillShape)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodySmall.tabular(), color = colors.inkPrimary, maxLines = 1)
         }
     }
 }
@@ -523,7 +520,7 @@ private fun DrawScope.drawRavenSliderTrack(
                 color = if (isTickActive) {
                     palette.colors.inkPrimary.copy(alpha = 0.72f * layout.disabledAlpha)
                 } else {
-                    palette.colors.inkTertiary.copy(alpha = 0.55f * layout.disabledAlpha)
+                    palette.colors.controlStroke.copy(alpha = layout.disabledAlpha)
                 },
                 radius = tickRadius,
                 center = Offset(tickX, layout.centerY),

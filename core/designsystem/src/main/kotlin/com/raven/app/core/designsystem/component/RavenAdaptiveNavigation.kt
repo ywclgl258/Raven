@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItemDefaults
-import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuite
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
@@ -43,6 +42,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.ravenFrostedBackdropLayer
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 
 @Composable
 internal fun RavenAdaptiveNavigation(
@@ -51,26 +51,51 @@ internal fun RavenAdaptiveNavigation(
     currentDestination: RavenTopDestination,
     badges: Map<RavenTopDestination, Int>,
     onDestinationSelected: (RavenTopDestination) -> Unit,
+    railExtended: Boolean = false,
+    onToggleRailExtended: (() -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
     val reduceTransparency = LocalReduceTransparency.current
-    val itemColors = ravenNavigationItemColors(colors, reduceTransparency)
+    val windowSize = rememberRavenWindowSize()
     val navigationSafety = if (layoutType == NavigationSuiteType.NavigationBar) {
         WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     } else {
         WindowInsets.displayCutout.union(WindowInsets.captionBar)
             .only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
     }
+    val containerModifier = Modifier
+        .ravenFrostedBackdropLayer(reduceTransparency, RectangleShape, tier = RavenMaterialTier.REGULAR)
+        .windowInsetsPadding(navigationSafety)
 
+    when {
+        isCompactShortNavigationRail(layoutType, windowSize.heightDp) -> RavenShortNavigationRail(
+            interactive, currentDestination, badges, onDestinationSelected, containerModifier,
+        )
+        isExtendedNavigationRailEligible(layoutType, windowSize.widthDp, windowSize.heightDp) &&
+            (railExtended || onToggleRailExtended != null) -> RavenExtendedNavigationRail(
+            interactive, currentDestination, badges, onDestinationSelected, railExtended,
+            onToggleRailExtended, containerModifier,
+        )
+        else -> RavenStandardNavigationSuite(
+            layoutType, interactive, currentDestination, badges, onDestinationSelected, containerModifier,
+        )
+    }
+}
+
+@Composable
+private fun RavenStandardNavigationSuite(
+    layoutType: NavigationSuiteType,
+    interactive: Boolean,
+    currentDestination: RavenTopDestination,
+    badges: Map<RavenTopDestination, Int>,
+    onDestinationSelected: (RavenTopDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val reduceTransparency = LocalReduceTransparency.current
+    val itemColors = ravenNavigationItemColors(colors, reduceTransparency)
     NavigationSuite(
-        modifier = Modifier
-            .ravenFrostedBackdropLayer(
-                reduceTransparency = reduceTransparency,
-                shape = RectangleShape,
-                tier = RavenMaterialTier.THIN,
-            )
-            .windowInsetsPadding(navigationSafety),
+        modifier = modifier,
         layoutType = layoutType,
         colors = NavigationSuiteDefaults.colors(
             navigationBarContainerColor = Color.Transparent,
@@ -85,13 +110,6 @@ internal fun RavenAdaptiveNavigation(
         RavenTopDestination.entries.forEach { destination ->
             val selected = destination == currentDestination
             val badgeCount = badges[destination] ?: 0
-            val itemModifier = Modifier.ravenNavItemModifier(
-                destination = destination,
-                selected = selected,
-                interactive = interactive,
-                layoutType = layoutType,
-                indicatorBorder = indicatorBorder,
-            )
             item(
                 selected = selected,
                 onClick = {
@@ -100,19 +118,11 @@ internal fun RavenAdaptiveNavigation(
                         onDestinationSelected(destination)
                     }
                 },
-                modifier = itemModifier,
-                icon = {
-                    RavenNavDestinationIcon(destination, selected, layoutType, indicatorBorder)
-                },
+                modifier = Modifier.ravenNavItemModifier(destination, selected, interactive, layoutType, indicatorBorder),
+                icon = { RavenNavDestinationIcon(destination, selected, layoutType, indicatorBorder) },
                 label = { RavenNavDestinationLabel(destination.label, selected) },
                 badge = if (badgeCount > 0) {
-                    {
-                        RavenPopBadge(
-                            count = badgeCount,
-                            containerColor = colors.crimsonFill,
-                            contentColor = colors.inkPrimary,
-                        )
-                    }
+                    { RavenPopBadge(count = badgeCount, containerColor = colors.crimsonFill, contentColor = colors.inkPrimary) }
                 } else {
                     null
                 },
@@ -138,15 +148,7 @@ private fun ravenNavigationItemColors(
             disabledIconColor = colors.inkTertiary,
             disabledTextColor = colors.inkTertiary,
         ),
-        navigationRailItemColors = NavigationRailItemDefaults.colors(
-            selectedIconColor = colors.inkPrimary,
-            selectedTextColor = colors.inkPrimary,
-            indicatorColor = activeIndicator,
-            unselectedIconColor = colors.inkSecondary,
-            unselectedTextColor = colors.inkSecondary,
-            disabledIconColor = colors.inkTertiary,
-            disabledTextColor = colors.inkTertiary,
-        ),
+        navigationRailItemColors = ravenRailItemColors(colors, reduceTransparency),
         navigationDrawerItemColors = NavigationDrawerItemDefaults.colors(
             selectedContainerColor = activeIndicator,
             unselectedContainerColor = Color.Transparent,
@@ -159,7 +161,7 @@ private fun ravenNavigationItemColors(
 }
 
 @Composable
-private fun RavenNavDestinationLabel(label: String, selected: Boolean) {
+internal fun RavenNavDestinationLabel(label: String, selected: Boolean) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall.copy(
@@ -175,29 +177,23 @@ internal fun resolveNavActiveIndicatorBorderColor(
     reduceTransparency: Boolean,
 ): Color = if (reduceTransparency) colors.crimson.copy(alpha = 0.45f) else Color.Transparent
 
-private fun Modifier.ravenNavItemModifier(
+internal fun Modifier.ravenNavItemModifier(
     destination: RavenTopDestination,
     selected: Boolean,
     interactive: Boolean,
     layoutType: NavigationSuiteType,
     indicatorBorder: Color,
 ): Modifier {
-    val base = this.testTag(destination.testTag).then(
+    val base = testTag(destination.testTag).then(
         if (selected && layoutType == NavigationSuiteType.NavigationDrawer && indicatorBorder != Color.Transparent) {
             Modifier.border(1.dp, indicatorBorder, CircleShape)
-        } else {
-            Modifier
-        },
+        } else Modifier,
     )
-    return if (interactive) {
-        base
-    } else {
-        base.focusProperties { canFocus = false }.semantics { hideFromAccessibility() }
-    }
+    return if (interactive) base else base.focusProperties { canFocus = false }.semantics { hideFromAccessibility() }
 }
 
 @Composable
-private fun RavenNavDestinationIcon(
+internal fun RavenNavDestinationIcon(
     destination: RavenTopDestination,
     selected: Boolean,
     layoutType: NavigationSuiteType,

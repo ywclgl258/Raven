@@ -19,15 +19,18 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenDownloadRowState
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.state.resolveDownloadRecoverySpec
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.media.download.GalleryDownloadQuality
+import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -73,22 +76,62 @@ internal fun DownloadPosterCard(
     }
 }
 
-internal fun DownloadStatus.downloadStatusTone(): RavenStatusTone = when (this) {
-    DownloadStatus.COMPLETED -> RavenStatusTone.SUCCESS
-    DownloadStatus.DOWNLOADING -> RavenStatusTone.ACCENT
-    DownloadStatus.QUEUED, DownloadStatus.PAUSED, DownloadStatus.RETRY_WAIT -> RavenStatusTone.WARNING
-    DownloadStatus.FAILED, DownloadStatus.CANCELLED -> RavenStatusTone.ERROR
+private val DefaultDownloadRowStates: Map<DownloadStatus, RavenDownloadRowState> = mapOf(
+    DownloadStatus.QUEUED to RavenDownloadRowState.QUEUED,
+    DownloadStatus.DOWNLOADING to RavenDownloadRowState.DOWNLOADING,
+    DownloadStatus.PAUSED to RavenDownloadRowState.PAUSED_USER,
+    DownloadStatus.RETRY_WAIT to RavenDownloadRowState.PAUSED_METERED,
+    DownloadStatus.COMPLETED to RavenDownloadRowState.COMPLETED,
+    DownloadStatus.FAILED to RavenDownloadRowState.FAILED,
+    DownloadStatus.CANCELLED to RavenDownloadRowState.CANCELLED,
+)
+
+private val MeteredPauseKeywords: List<String> = listOf("wi-fi", "wifi", "计费", "流量", "移动网络", "metered")
+
+internal fun resolveDownloadItemRowState(
+    status: DownloadStatus,
+    errorCategory: DownloadErrorCategory? = null,
+    errorMessage: String? = null,
+): RavenDownloadRowState {
+    if (errorCategory == DownloadErrorCategory.RATE_LIMITED &&
+        (status == DownloadStatus.PAUSED || status == DownloadStatus.RETRY_WAIT || status == DownloadStatus.FAILED)
+    ) {
+        return RavenDownloadRowState.RATE_LIMITED
+    }
+    if (status == DownloadStatus.PAUSED &&
+        errorMessage != null &&
+        MeteredPauseKeywords.any { errorMessage.contains(it, ignoreCase = true) }
+    ) {
+        return RavenDownloadRowState.PAUSED_METERED
+    }
+    if (status == DownloadStatus.FAILED && errorCategory == DownloadErrorCategory.STORAGE) {
+        return RavenDownloadRowState.NO_SPACE
+    }
+    return DefaultDownloadRowStates.getValue(status)
 }
+
+internal fun DownloadStatus.downloadStatusTone(
+    errorCategory: DownloadErrorCategory? = null,
+    errorMessage: String? = null,
+): RavenStatusTone = resolveDownloadRecoverySpec(
+    resolveDownloadItemRowState(this, errorCategory, errorMessage),
+).tone
 
 /** Download status pill; completed items read as a neutral check badge instead of a green success pill. */
 @Composable
 internal fun DownloadStatusPill(
     status: DownloadStatus,
     modifier: Modifier = Modifier,
+    errorCategory: DownloadErrorCategory? = null,
+    errorMessage: String? = null,
 ) {
     RavenStatusPill(
         text = status.displayLabel(),
-        tone = if (status == DownloadStatus.COMPLETED) RavenStatusTone.NEUTRAL else status.downloadStatusTone(),
+        tone = if (status == DownloadStatus.COMPLETED) {
+            RavenStatusTone.NEUTRAL
+        } else {
+            status.downloadStatusTone(errorCategory, errorMessage)
+        },
         icon = if (status == DownloadStatus.COMPLETED) RavenIcons.Outlined.Check else null,
         modifier = modifier,
     )

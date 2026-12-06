@@ -2,6 +2,10 @@ package com.raven.app.core.designsystem.theme
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+/** Optional long-form paragraph style (detail synopsis, release notes) with generous `25sp` leading. */
+val RavenBodyParagraphStyle: TextStyle = RavenTypography.bodyLarge.copy(lineHeight = 25.sp)
 
 /**
  * Tabular `labelSmall` (`11sp / 14sp`, `tnum`) for compact HUD telemetry, page indices, and badges.

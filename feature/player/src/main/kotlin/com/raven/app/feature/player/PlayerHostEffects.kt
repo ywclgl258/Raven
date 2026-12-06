@@ -12,6 +12,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.designsystem.component.rememberTouchExplorationEnabled
+import com.raven.app.core.designsystem.state.RavenPlayerPosture
+import com.raven.app.core.designsystem.state.shouldAutoHidePlayerControls
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.FlowPreview
@@ -109,6 +112,7 @@ internal fun PlayerOverlayEffects(
     isFullscreen: Boolean?,
     isInPipMode: Boolean,
     onInteractiveOverlayChanged: (Boolean) -> Unit,
+    isTabletopPosture: Boolean = false,
 ) {
     val currentOverlayCallback by rememberUpdatedState(onInteractiveOverlayChanged)
     LaunchedEffect(overlay.activeSheet) {
@@ -155,7 +159,7 @@ internal fun PlayerOverlayEffects(
         challengeRequired = uiState.challengeRequired,
         onRetry = { viewModel.retryLoad() },
     )
-    PlayerOverlayTimers(viewModel, uiState, overlay, isInPipMode)
+    PlayerOverlayTimers(viewModel, uiState, overlay, isInPipMode, isTabletopPosture)
 }
 
 @OptIn(FlowPreview::class)
@@ -182,10 +186,32 @@ internal fun PlayerOverlayTimers(
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     isInPipMode: Boolean,
+    isTabletopPosture: Boolean = false,
 ) {
-    // Auto-hide controls after 4.5s while playing
-    LaunchedEffect(overlay.controlsVisible, uiState.isPlaying, overlay.activeSheet, overlay.isScrubbing, isInPipMode, uiState.isLocked) {
-        if (overlay.controlsVisible &&
+    val touchExplorationEnabled = rememberTouchExplorationEnabled()
+    val posture = when {
+        isInPipMode -> RavenPlayerPosture.PIP
+        isTabletopPosture -> RavenPlayerPosture.TABLETOP
+        uiState.isFullscreen -> RavenPlayerPosture.FULLSCREEN
+        else -> RavenPlayerPosture.PORTRAIT
+    }
+    val allowAutoHide = !touchExplorationEnabled && (
+        shouldAutoHidePlayerControls(posture, touchExplorationEnabled) ||
+            posture == RavenPlayerPosture.PORTRAIT
+        )
+
+    // Auto-hide controls after 4.5s while playing (disabled when TalkBack is active)
+    LaunchedEffect(
+        overlay.controlsVisible,
+        uiState.isPlaying,
+        overlay.activeSheet,
+        overlay.isScrubbing,
+        isInPipMode,
+        uiState.isLocked,
+        allowAutoHide,
+    ) {
+        if (allowAutoHide &&
+            overlay.controlsVisible &&
             uiState.isPlaying &&
             overlay.activeSheet == null &&
             !overlay.isScrubbing &&

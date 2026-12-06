@@ -24,6 +24,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
@@ -63,13 +67,7 @@ fun RavenExpandableSection(
     val transition = updateTransition(expanded, label = "ravenExpandableSection")
     val isAnimating = !motionReduced && transition.isRunning
     val chevronRotation by transition.animateFloat(
-        transitionSpec = {
-            if (motionReduced) {
-                snap()
-            } else {
-                RavenMotion.interactiveSpringSpec()
-            }
-        },
+        transitionSpec = { if (motionReduced) snap() else RavenMotion.interactiveSpringSpec() },
         label = "ravenExpandableChevron",
     ) { open -> if (open) 180f else 0f }
 
@@ -121,7 +119,10 @@ fun RavenExpandableSection(
             icon = icon,
             enabled = enabled,
             onClick = { onExpandedChange(!expanded) },
-            modifier = modifier,
+            modifier = modifier.semantics {
+                role = Role.Button
+                stateDescription = if (expanded) "已展开" else "已折叠"
+            },
             trailingContent = {
                 Icon(
                     imageVector = RavenIcons.Outlined.ExpandMore,

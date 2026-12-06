@@ -23,12 +23,9 @@ internal fun LazyListScope.generalGroup(
         SettingsGeneralGroup(
             title = SettingsGroup.GENERAL.label,
             uiState = uiState,
+            actions = actions,
             onOpenStartupDefaultSitePicker = { onOpenSheet(SettingsSheetKind.STARTUP_DEFAULT_SITE) },
-            onToggleReduceTransparency = actions.onToggleReduceTransparency,
-            onToggleUiSoundEffects = actions.onToggleUiSoundEffects,
-            onToggleTranslateTags = actions.onToggleTranslateTags,
             onOpenTagDictionary = navigator::openTagDictionary,
-            onResetFeatureTutorials = actions.onResetFeatureTutorials,
         )
         Spacer(modifier = Modifier.height(12.dp))
         ThemeAppearanceSettings(

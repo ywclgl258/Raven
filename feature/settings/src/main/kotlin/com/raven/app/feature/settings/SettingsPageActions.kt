@@ -70,6 +70,8 @@ internal class SettingsPageActions(
     val privacyExtras: @Composable () -> Unit,
     val onSelectThemeMode: (ThemeMode) -> Unit,
     val onToggleDynamicColor: (Boolean) -> Unit,
+    val onToggleReduceMotion: (Boolean) -> Unit = {},
+    val onToggleHapticFeedback: (Boolean) -> Unit = {},
 )
 
 internal fun SettingsViewModel.settingsActions(
@@ -165,4 +167,6 @@ internal fun SettingsViewModel.settingsActions(
     privacyExtras = privacyExtras,
     onSelectThemeMode = ::setThemeMode,
     onToggleDynamicColor = ::setDynamicColorEnabled,
+    onToggleReduceMotion = ::setReduceMotion,
+    onToggleHapticFeedback = ::setHapticFeedbackEnabled,
 )

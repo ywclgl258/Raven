@@ -26,7 +26,7 @@ class RecommendationScreenshotTest : RavenScreenshotTest() {
             SmartRecommendationCard(item, "Archive", "Liked tag", emptyList(), 1.0)
         }
         val uiState = ExploreRecommendationsUiState(likedWorksCount = 5, recommendations = cards)
-        val columns = mapOf(360 to 2, 600 to 3, 840 to 4, 1200 to 5).getValue(viewport.widthDp)
+        val columns = mapOf(360 to 2, 600 to 3, 840 to 4, 1200 to 6).getValue(viewport.widthDp)
         var opened: MediaItem? = null
         fun card(index: Int) = compose.onNode(hasText(cards[index].item.title) and hasClickAction())
         capture("recommendations", viewport, "explore_recommendation_section", {

@@ -91,7 +91,7 @@ internal fun resolveCompactPillColors(
         RavenCompactPillTone.Overlay -> RavenCompactPillColors(
             container = if (reduceTransparency) colors.surface2 else colors.badgeBackdrop,
             content = colors.inkPrimary,
-            border = if (reduceTransparency) colors.outlineSubtle else colors.rimHighlight,
+            border = if (reduceTransparency) colors.controlStroke else colors.rimHighlight,
         )
         RavenCompactPillTone.Accent -> RavenCompactPillColors(
             container = colors.crimsonFill,

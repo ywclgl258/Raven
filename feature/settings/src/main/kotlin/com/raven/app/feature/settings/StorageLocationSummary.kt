@@ -114,7 +114,7 @@ internal fun LazyListScope.storageLocationNotices(
                         onClick = onCancelPendingSwitch,
                         enabled = uiState.canCancelPendingSwitch,
                         size = RavenButtonSize.Small,
-                        tone = RavenTextButtonTone.Primary,
+                        tone = RavenTextButtonTone.Neutral,
                         modifier = Modifier.testTag("storage_cancel_pending_switch_button"),
                     )
                 },

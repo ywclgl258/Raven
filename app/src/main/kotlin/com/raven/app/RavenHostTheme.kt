@@ -29,6 +29,8 @@ internal fun Activity.RavenHostTheme(
         safeCoverMode = safeCoverMode,
         themeMode = settings.themeMode,
         dynamicColor = settings.dynamicColorEnabled,
+        reduceMotion = settings.reduceMotion,
+        hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
     ) {
         val darkIcons = !darkMediaChrome && !LocalRavenDarkTheme.current
         SideEffect { window.applySystemBarAppearance(darkStatusIcons = darkIcons, darkNavigationIcons = darkIcons) }

@@ -91,6 +91,9 @@ data class AppSettings(
     val pendingStorageLocation: StorageLocation? = null,
     val reduceTransparency: Boolean = false,
     val uiSoundEffectsEnabled: Boolean = true,
+    val reduceMotion: Boolean = false,
+    val hapticFeedbackEnabled: Boolean = true,
+    val railExtended: Boolean = false,
     val autoUpdateCheck: Boolean = true,
     val siteSwitchTutorialSeen: Boolean = false,
     val seenTutorials: Set<String> = emptySet(),
@@ -186,13 +189,8 @@ data class AppSettings(
 
     companion object {
         val DEFAULT_ACTIVE_SITE_ID: SiteId = SiteId.HANIME1
-        val DEFAULT_MEDIA_KIND_ORDER: List<MediaKind> = listOf(
-            MediaKind.VIDEO,
-            MediaKind.COMIC,
-            MediaKind.SERIAL_COMIC,
-            MediaKind.PHOTO,
-            MediaKind.AUDIO,
-        )
+        val DEFAULT_MEDIA_KIND_ORDER: List<MediaKind> =
+            listOf(MediaKind.VIDEO, MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.PHOTO, MediaKind.AUDIO)
         const val DEFAULT_PREFERRED_QUALITY: String = "auto"
         const val DEFAULT_DYNAMIC_SITE_SORTING: Boolean = true
         const val DEFAULT_PLAYBACK_SPEED: Float = 1.0f

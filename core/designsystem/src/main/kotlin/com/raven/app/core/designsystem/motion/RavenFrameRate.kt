@@ -41,7 +41,7 @@ const val RAVEN_AMBIENT_MICRO_TARGET_FPS: Int = 30
 const val RAVEN_MOTION_BOOST_WINDOW_MS: Long = 520L
 
 /** Long linear progress bars (e.g. hero auto-advance) redraw in at most this many discrete steps. */
-const val RAVEN_STEPPED_PROGRESS_STEPS: Int = 96
+const val RAVEN_STEPPED_PROGRESS_STEPS: Int = 180
 
 private const val MIN_STEPPED_PROGRESS_INTERVAL_MS: Long = 16L
 

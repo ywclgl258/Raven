@@ -37,14 +37,19 @@ import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
 
+internal data class HeroAmbientConfig(
+    val tint: Color,
+    val glowAlpha: Float,
+    val pageIndex: Int = 0,
+)
+
 @Composable
 internal fun HeroPage(
     item: MediaItem,
     height: Dp,
     hasControls: Boolean,
     maxPills: Int,
-    ambientTint: Color,
-    ambientGlowAlpha: Float,
+    ambient: HeroAmbientConfig,
     pageOffset: () -> Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -68,7 +73,7 @@ internal fun HeroPage(
                 scaleY = transform.artworkScale
             },
         )
-        HeroScrims(height, ambientTint, ambientGlowAlpha)
+        HeroScrims(height, ambient)
         HeroForeground(
             item = item,
             maxPills = maxPills,
@@ -81,15 +86,16 @@ internal fun HeroPage(
 }
 
 @Composable
-private fun BoxScope.HeroScrims(height: Dp, ambientTint: Color, ambientGlowAlpha: Float) {
+private fun BoxScope.HeroScrims(height: Dp, ambient: HeroAmbientConfig) {
     val colors = LocalRavenColors.current
     Box(
         modifier = Modifier
             .heroScrim(140.dp)
             .align(Alignment.TopCenter)
             .ambientHeroGlow(
-                tint = ambientTint,
-                alpha = RavenMotion.clampAmbientGlowAlpha(ambientGlowAlpha),
+                tint = ambient.tint,
+                alpha = RavenMotion.clampAmbientGlowAlpha(ambient.glowAlpha),
+                pageIndex = ambient.pageIndex,
             )
             .background(
                 brush = Brush.verticalGradient(

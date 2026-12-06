@@ -61,7 +61,11 @@ internal fun RowScope.DownloadRowDescription(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            DownloadStatusPill(status = item.status)
+            DownloadStatusPill(
+                status = item.status,
+                errorCategory = item.errorCategory,
+                errorMessage = item.errorMessage,
+            )
             if (item.pinnedKeep) {
                 RavenStatusPill(
                     text = "保留",

@@ -86,6 +86,9 @@ class SettingsDataStoreTest {
             assertFalse(initial.dynamicColorEnabled)
             assertFalse(initial.reduceTransparency)
             assertTrue(initial.uiSoundEffectsEnabled)
+            assertFalse(initial.reduceMotion)
+            assertTrue(initial.hapticFeedbackEnabled)
+            assertFalse(initial.railExtended)
             assertTrue(initial.autoUpdateCheck)
             assertFalse(initial.siteSwitchTutorialSeen)
             assertTrue(initial.tagDictAutoSync)
@@ -170,6 +173,15 @@ class SettingsDataStoreTest {
 
             settingsStore.setUiSoundEffectsEnabled(false)
             assertFalse(awaitItem().uiSoundEffectsEnabled)
+
+            settingsStore.setReduceMotion(true)
+            assertTrue(awaitItem().reduceMotion)
+
+            settingsStore.setHapticFeedbackEnabled(false)
+            assertFalse(awaitItem().hapticFeedbackEnabled)
+
+            settingsStore.setRailExtended(true)
+            assertTrue(awaitItem().railExtended)
 
             settingsStore.setAutoUpdateCheck(false)
             assertFalse(awaitItem().autoUpdateCheck)
@@ -410,6 +422,38 @@ class SettingsDataStoreTest {
         val settings = restored.readPersistedSettings()
         assertEquals(ThemeMode.SYSTEM, settings.themeMode)
         assertTrue(settings.dynamicColorEnabled)
+    }
+
+    @Test
+    fun `reduceMotion, hapticFeedbackEnabled, and railExtended survive portable backup export and restore`() = runTest {
+        val store = SettingsDataStore(InMemoryPreferencesDataStore())
+        assertFalse(store.currentSettings().reduceMotion)
+        assertTrue(store.currentSettings().hapticFeedbackEnabled)
+        assertFalse(store.currentSettings().railExtended)
+
+        store.setReduceMotion(true)
+        store.setHapticFeedbackEnabled(false)
+        store.setRailExtended(true)
+
+        val exported = store.exportPortableSettings()
+        assertEquals("true", exported[SettingsDataStore.KEY_REDUCE_MOTION])
+        assertEquals("false", exported[SettingsDataStore.KEY_HAPTIC_FEEDBACK])
+        assertEquals("true", exported[SettingsDataStore.KEY_RAIL_EXTENDED])
+
+        val restored = SettingsDataStore(InMemoryPreferencesDataStore())
+        restored.applyBackupSettings(exported, emptyMap())
+        restored.applyBackupSettings(
+            mapOf(
+                SettingsDataStore.KEY_REDUCE_MOTION to "not-a-bool",
+                SettingsDataStore.KEY_HAPTIC_FEEDBACK to "invalid",
+                SettingsDataStore.KEY_RAIL_EXTENDED to "invalid",
+            ),
+            emptyMap(),
+        )
+        val settings = restored.readPersistedSettings()
+        assertTrue(settings.reduceMotion)
+        assertFalse(settings.hapticFeedbackEnabled)
+        assertTrue(settings.railExtended)
     }
 
     @Test

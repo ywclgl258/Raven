@@ -160,6 +160,8 @@ internal fun DownloadPosterCover(
             )
             DownloadStatusPill(
                 status = item.status,
+                errorCategory = item.errorCategory,
+                errorMessage = item.errorMessage,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp),

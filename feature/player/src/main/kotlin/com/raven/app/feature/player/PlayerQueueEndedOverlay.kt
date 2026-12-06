@@ -79,7 +79,7 @@ internal fun PlayerQueueEndedOverlay(
                 RavenSecondaryButton(
                     text = if (queue.autoContinueCountdownActive) "取消连播" else "结束队列",
                     onClick = if (queue.autoContinueCountdownActive) onCancelAutoContinue else onEndQueue,
-                    variant = RavenSecondaryButtonVariant.Muted,
+                    variant = RavenSecondaryButtonVariant.Surface2,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     leadingIcon = RavenIcons.Outlined.Close,
                     maxLines = 2,

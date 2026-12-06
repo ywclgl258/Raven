@@ -246,11 +246,15 @@ class SettingsViewModelTest {
             assertEquals(5, initial.authSites.size)
             assertTrue(initial.authSites.first { it.descriptor.id == SiteId.R34V }.authState.isAuthenticated)
             assertFalse(initial.settings.autoFullscreen)
+            assertFalse(initial.settings.reduceMotion)
+            assertTrue(initial.settings.hapticFeedbackEnabled)
             assertNull(initial.settings.startupDefaultSiteId)
             assertEquals(2, initial.readingCache.totalPages)
             assertEquals(3072L, initial.readingCache.totalBytes)
 
             vm.setReduceTransparency(true)
+            vm.setReduceMotion(true)
+            vm.setHapticFeedbackEnabled(false)
             vm.setUiSoundEffectsEnabled(false)
             vm.setTranslateTags(false)
             vm.setAutoFullscreen(true)
@@ -265,6 +269,8 @@ class SettingsViewModelTest {
 
             val updated = expectMostRecentItem()
             assertTrue(updated.settings.reduceTransparency)
+            assertTrue(updated.settings.reduceMotion)
+            assertFalse(updated.settings.hapticFeedbackEnabled)
             assertFalse(updated.settings.uiSoundEffectsEnabled)
             assertFalse(updated.settings.translateTags)
             assertTrue(updated.settings.autoFullscreen)
@@ -279,15 +285,25 @@ class SettingsViewModelTest {
 
             // Verify DataStore persistence matches UI state
             val persisted = db.preferencesRepository.currentSettings()
+            assertTrue(persisted.reduceMotion)
+            assertFalse(persisted.hapticFeedbackEnabled)
             assertTrue(persisted.autoFullscreen)
             assertEquals("1080p", persisted.preferredQuality)
             assertEquals(SiteId.NHENTAI, persisted.startupDefaultSiteId)
             assertEquals(1.5f, persisted.defaultPlaybackSpeed, 0.001f)
 
+            vm.setReduceMotion(false)
+            vm.setHapticFeedbackEnabled(true)
             vm.setStartupDefaultSiteId(null)
             advanceUntilIdle()
-            assertNull(expectMostRecentItem().settings.startupDefaultSiteId)
-            assertNull(db.preferencesRepository.currentSettings().startupDefaultSiteId)
+            val reverted = expectMostRecentItem().settings
+            assertFalse(reverted.reduceMotion)
+            assertTrue(reverted.hapticFeedbackEnabled)
+            assertNull(reverted.startupDefaultSiteId)
+            val persistedReverted = db.preferencesRepository.currentSettings()
+            assertFalse(persistedReverted.reduceMotion)
+            assertTrue(persistedReverted.hapticFeedbackEnabled)
+            assertNull(persistedReverted.startupDefaultSiteId)
             cancelAndIgnoreRemainingEvents()
         }
     }
