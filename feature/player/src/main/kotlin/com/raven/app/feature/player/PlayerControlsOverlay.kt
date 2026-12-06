@@ -53,6 +53,7 @@ internal fun PlayerControlsOverlay(
     onExecuteSkipPrompt: () -> Unit = {},
     onDismissSkipPrompt: () -> Unit = {},
     onStopCast: () -> Unit = {},
+    onOpenSiteChallenge: () -> Unit = {},
 ) {
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     val errorMessage = if (uiState.isLocalVideoMissing) {
@@ -91,7 +92,10 @@ internal fun PlayerControlsOverlay(
         PlayerSkipOverlay(uiState, onExecuteSkipPrompt, onDismissSkipPrompt, activeError, showChrome, timelineHeight)
 
         PlayerWaitingOverlay(waitingLabel)
-        PlayerErrorOverlay(uiState, onRetry, onOpenLocalLibrary, onOpenSiteAccount, onOpenExternalPlayers, activeError)
+        PlayerErrorOverlay(
+            uiState, onRetry, onOpenLocalLibrary, onOpenSiteAccount, onOpenExternalPlayers,
+            activeError, onOpenSiteChallenge,
+        )
         PlayerQueueOverlay(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue, onCancelAutoContinue)
     }
 }

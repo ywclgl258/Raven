@@ -79,6 +79,7 @@ class JavMenuSitePluginTest {
         assertTrue(stream.isHls)
         assertTrue(result.externalPlayers.isEmpty())
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION))
+        assertTrue(plugin.descriptor.networkProfile.useBrowserChallengeHtml)
         assertTrue(plugin.descriptor.matchesMediaHost("javmenu.com"))
         assertFalse(plugin.descriptor.matchesMediaHost("t36.cdn2020.com"))
         assertEquals("$ORIGIN/", plugin.descriptor.networkProfile.mediaReferer)

@@ -126,6 +126,17 @@ interface AuthProvider {
     suspend fun importCookies(cookies: Map<String, String>): AuthState =
         throw SiteException.Unsupported("Cookie import is not supported for this site")
 
+    /**
+     * Fallback used only when the official isolated WebView already loaded the site's target page
+     * and native OkHttp verification was blocked by a browser TLS/JA3 challenge. Implementations
+     * MUST still verify account identity from [verifiedPageHtml] before persisting [cookies].
+     */
+    suspend fun importCookiesFromVerifiedPage(
+        cookies: Map<String, String>,
+        finalUrl: String,
+        verifiedPageHtml: String,
+    ): AuthState = importCookies(cookies)
+
     /** Called only after the user explicitly confirms the site's stated minimum age. */
     suspend fun confirmAge(): AuthState =
         throw SiteException.Unsupported("Age confirmation is not supported for this site")

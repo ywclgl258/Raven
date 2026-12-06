@@ -50,6 +50,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     var resumeVerification = false
     var forumErrorShown = false
     var challengeLoadFailed = false
+    var challengeHttpStatus = 200
     var challengeAutoSavePending = false
     var challengeClientHints: ChallengeClientHints? = null
     var targetVisitStarted = false

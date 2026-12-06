@@ -119,6 +119,26 @@ class ChallengePassthroughTest {
         assertEquals(mapOf("account" to "active"), store.getCookies(siteId))
     }
 
+    @Test
+    fun `isolated request keeps caller supplied clearance cookie on official host`() = withServer { server, tls ->
+        val origin = server.url("/").newBuilder().host(host).build()
+        val isolatedReq = SiteHttpRequest(
+            url = origin.toString(),
+            siteId = siteId,
+            kind = SiteRequestKind.PAGE,
+            allowCookies = false,
+            allowRetry = false,
+            sessionScope = com.raven.app.core.sitespi.RequestSessionScope.ISOLATED,
+        )
+        server.enqueue(MockResponse().setBody("ok"))
+        val request = taggedRequest(origin, SiteRequestKind.PAGE, isolatedReq).newBuilder()
+            .header("Cookie", "hanime1_session=s1; cf_clearance=caller-cf")
+            .build()
+        tls(pool.clientFor(isolatedReq)).newCall(request).execute().close()
+
+        assertEquals("hanime1_session=s1; cf_clearance=caller-cf", server.recorded().getHeader("Cookie"))
+    }
+
     private fun taggedRequest(
         url: HttpUrl,
         kind: SiteRequestKind,

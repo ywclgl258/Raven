@@ -119,6 +119,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             networkProfile = SiteNetworkProfile(
                 referer = "${JavMenuParser.BASE_URL}/",
                 mediaReferer = "${JavMenuParser.BASE_URL}/",
+                useBrowserChallengeHtml = true,
             ),
         )
     }

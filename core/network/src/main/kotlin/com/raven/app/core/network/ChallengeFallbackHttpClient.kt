@@ -48,12 +48,13 @@ class ChallengeFallbackHttpClient(
             val transport = transportProvider()
             val fetched = transport?.fetchPage(targetSite, request.url)
             if (fetched != null) {
-                return SiteHttpResponse(
+                val fallback = SiteHttpResponse(
                     code = fetched.code,
                     finalUrl = fetched.finalUrl,
                     headers = fetched.headers,
                     body = fetched.html.toByteArray(Charsets.UTF_8),
                 )
+                if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) return fallback
             }
         }
         // The fallback could not help: drop a stale session so the UI stops advertising it.

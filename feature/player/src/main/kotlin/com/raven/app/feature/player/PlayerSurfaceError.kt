@@ -37,24 +37,34 @@ internal fun PlayerSurfaceErrorOverlay(
     onOpenSiteAccount: () -> Unit,
     onOpenExternalPlayers: () -> Unit,
     modifier: Modifier = Modifier,
+    challengeRequired: Boolean = false,
+    supportsChallengeVerification: Boolean = false,
+    onOpenSiteChallenge: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
     val isLocalVideoMissing = onOpenLocalLibrary != null
+    val canVerifyChallenge = !isLocalVideoMissing && challengeRequired && supportsChallengeVerification
     val primaryLabel = when {
         isLocalVideoMissing -> stringResource(R.string.player_open_local_library)
+        canVerifyChallenge -> "打开安全验证"
         requiresAuth -> "前往登录"
         else -> "重试"
     }
-    val primaryTag = when {
-        isLocalVideoMissing -> Modifier.testTag(PlayerTestTags.PLAYER_ERROR_OPEN_LOCAL_LIBRARY)
-        requiresAuth -> Modifier
-        else -> Modifier.testTag(PlayerTestTags.PLAYER_ERROR_RETRY)
+    val primaryTag = if (isLocalVideoMissing) {
+        Modifier.testTag(PlayerTestTags.PLAYER_ERROR_OPEN_LOCAL_LIBRARY)
+    } else if (requiresAuth || canVerifyChallenge) {
+        Modifier
+    } else {
+        Modifier.testTag(PlayerTestTags.PLAYER_ERROR_RETRY)
     }
-
+    val primaryAction = onOpenLocalLibrary ?: when {
+        canVerifyChallenge -> onOpenSiteChallenge
+        requiresAuth -> onOpenSiteAccount
+        else -> onRetry
+    }
     RavenFrostedBox(
         shape = RavenShapes.CardShape,
-        reduceTransparency = reduceTransparency,
+        reduceTransparency = LocalReduceTransparency.current,
         borderColor = colors.rimHighlight,
         modifier = modifier.padding(horizontal = 24.dp),
     ) {
@@ -71,33 +81,63 @@ internal fun PlayerSurfaceErrorOverlay(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                RavenPrimaryButton(
-                    text = primaryLabel,
-                    onClick = onOpenLocalLibrary ?: if (requiresAuth) onOpenSiteAccount else onRetry,
-                    modifier = primaryTag,
-                    size = RavenButtonSize.Small,
-                    variant = RavenPrimaryButtonVariant.Cta,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    leadingIcon = if (requiresAuth || isLocalVideoMissing) null else RavenIcons.Outlined.Refresh,
-                    maxLines = 2,
-                )
+            PlayerErrorActionButtons(
+                primaryLabel = primaryLabel,
+                primaryTag = primaryTag,
+                primaryAction = primaryAction,
+                showRefreshIcon = !requiresAuth && !canVerifyChallenge && !isLocalVideoMissing,
+                isLocalVideoMissing = isLocalVideoMissing,
+                canVerifyChallenge = canVerifyChallenge,
+                hasExternalPlayers = hasExternalPlayers,
+                onRetry = onRetry,
+                onOpenExternalPlayers = onOpenExternalPlayers,
+            )
+        }
+    }
+}
 
-                if (isLocalVideoMissing || hasExternalPlayers) {
-                    RavenSecondaryButton(
-                        text = if (isLocalVideoMissing) stringResource(R.string.player_retry_restored_video) else "站外播放",
-                        onClick = if (isLocalVideoMissing) onRetry else onOpenExternalPlayers,
-                        modifier = if (isLocalVideoMissing) Modifier.testTag(PlayerTestTags.PLAYER_ERROR_RETRY) else Modifier,
-                        size = RavenButtonSize.Small,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        maxLines = if (isLocalVideoMissing) 2 else 1,
-                    )
-                }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerErrorActionButtons(
+    primaryLabel: String,
+    primaryTag: Modifier,
+    primaryAction: () -> Unit,
+    showRefreshIcon: Boolean,
+    isLocalVideoMissing: Boolean,
+    canVerifyChallenge: Boolean,
+    hasExternalPlayers: Boolean,
+    onRetry: () -> Unit,
+    onOpenExternalPlayers: () -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        RavenPrimaryButton(
+            text = primaryLabel,
+            onClick = primaryAction,
+            modifier = primaryTag,
+            size = RavenButtonSize.Small,
+            variant = RavenPrimaryButtonVariant.Cta,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            leadingIcon = if (showRefreshIcon) RavenIcons.Outlined.Refresh else null,
+            maxLines = 2,
+        )
+        if (isLocalVideoMissing || canVerifyChallenge || hasExternalPlayers) {
+            val secondaryText = when {
+                isLocalVideoMissing -> stringResource(R.string.player_retry_restored_video)
+                canVerifyChallenge -> "重试"
+                else -> "站外播放"
             }
+            RavenSecondaryButton(
+                text = secondaryText,
+                onClick = if (isLocalVideoMissing || canVerifyChallenge) onRetry else onOpenExternalPlayers,
+                modifier = if (isLocalVideoMissing || canVerifyChallenge) Modifier.testTag(PlayerTestTags.PLAYER_ERROR_RETRY) else Modifier,
+                size = RavenButtonSize.Small,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                maxLines = if (isLocalVideoMissing) 2 else 1,
+            )
         }
     }
 }

@@ -35,6 +35,7 @@ class SiteAuthWebPolicyTest {
         assertFalse(policy.allowsResource(phase, "GET", "$target/"))
 
         assertEquals(setOf("'self'", turnstile), policy.documentPolicies.cspSources(login, "frame-src"))
+        assertEquals(setOf("'self'", turnstile), policy.documentPolicies.cspSources(login, "connect-src"))
         val scriptSources = policy.documentPolicies.cspSources(login, "script-src")
             .filterNot { it.startsWith("'unsafe-") }.toSet()
         assertEquals(setOf("'self'", turnstile), scriptSources)
@@ -53,6 +54,29 @@ class SiteAuthWebPolicyTest {
         assertFalse(policy.allowsResource(SiteAuthPhase.FORUM, "GET", "$turnstile/turnstile/v0/api.js"))
         assertEquals(SiteAuthNavigation.FAIL_TARGET, policy.onMainFrameNavigation(phase, "$login/"))
         assertEquals(setOf("'self'"), policy.documentPolicies.cspSources(target, "frame-src"))
+    }
+
+    @Test
+    fun sameHostLoginWaitsUntilNavigationLeavesLoginPathBeforeAutoAdvancing() {
+        val sameHostDescriptor = SiteDescriptor(
+            id = SiteId.HANIME1,
+            displayName = "Hanime1",
+            primaryKind = MediaKind.VIDEO,
+            defaultHost = "hanime1.me",
+        )
+        val policy = SiteAuthPolicy(
+            descriptor = sameHostDescriptor,
+            loginUrl = "https://hanime1.me/login",
+            targetUrl = "https://hanime1.me/",
+            allowedHosts = setOf("hanime1.me", "www.hanime1.me", "challenges.cloudflare.com"),
+            requiredCookies = setOf("hanime1_session"),
+        )
+        val guestCookies = mapOf("hanime1_session" to "guest-session")
+        assertTrue(policy.allowsChallenge)
+        assertFalse(policy.shouldAutoAdvanceFromForum("https://hanime1.me/login", guestCookies))
+        assertFalse(policy.shouldAutoAdvanceFromForum("https://hanime1.me/login?redirect=/", guestCookies))
+        assertTrue(policy.shouldAutoAdvanceFromForum("https://hanime1.me/", guestCookies))
+        assertFalse(policy.shouldAutoAdvanceFromForum("https://hanime1.me/", emptyMap()))
     }
 
     private fun loginPolicy(withTurnstile: Boolean): SiteAuthPolicy = SiteAuthPolicy(

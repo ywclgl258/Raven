@@ -343,7 +343,7 @@ internal class CrossHostCredentialGuardInterceptor(
             siteRequest?.kind != SiteRequestKind.PROBE && descriptor.matchesMediaHost(hopHost)
         ) challengeFor(siteId, request.url) else null
         val currentCookie = request.header("Cookie").takeIf { allowAccountHeaders }
-        val cookie = if (managesChallenge) challengeCookieHeader(currentCookie, clearance?.clearanceCookie) else currentCookie
+        val cookie = if (managesChallenge && !isolated) challengeCookieHeader(currentCookie, clearance?.clearanceCookie) else currentCookie
         val stripCredentials = hasCredentials && !allowAccountHeaders
 
         if (!stripCredentials && safeReferer == referer && cookie == currentCookie && clearance == null) {

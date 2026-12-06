@@ -116,8 +116,8 @@ private const val CLIENT_HINTS_JS =
         "return d ? {b: d.brands || [], m: !!d.mobile, p: d.platform || ''} : null; } catch (e) { return null; } })()"
 private const val CHALLENGE_STATE_JS =
     "(() => { try { return {t: document.title || '', " +
-        "c: !!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage'), " +
-        "u: !!document.querySelector('#turnstile-wrapper')}; } catch (e) { return null; } })()"
+        "c: !!document.querySelector('#challenge-form,#cf-challenge-running,#challenge-stage,#challenge-error-text'), " +
+        "u: !!document.querySelector('#turnstile-wrapper,.cf-turnstile,[name=\"cf-turnstile-response\"],iframe[src*=\"challenges.cloudflare.com\"]')}; } catch (e) { return null; } })()"
 
 internal fun SiteAuthSession.collectLoginCookies(): Map<String, String> {
     val activeAuth = authMode ?: return emptyMap()
@@ -193,10 +193,20 @@ internal fun SiteAuthSession.verifyTarget(web: WebView) {
 
     updatePhase(SiteAuthPhase.VERIFYING)
     updateStatus("正在通过加密网络通道验证 ${plugin.descriptor.displayName} 权限…", isError = false)
+    val pageUrlForChallenge = currentTargetUrl ?: activeAuth.targetUrl
+    persistLoginChallengeSession(web, values, pageUrlForChallenge)
     verificationJob = activity.lifecycleScope.launch {
         try {
-            withContext(dispatchers.io) {
-                plugin.authProvider.importCookies(values)
+            try {
+                withContext(dispatchers.io) {
+                    plugin.authProvider.importCookies(values)
+                }
+            } catch (challenge: SiteException.Forbidden) {
+                if (!challenge.isChallenge) throw challenge
+                val verifiedPage = readVerifiedTargetPage(web, activePolicy) ?: throw challenge
+                withContext(dispatchers.io) {
+                    plugin.authProvider.importCookiesFromVerifiedPage(values, verifiedPage.first, verifiedPage.second)
+                }
             }
             if (isCurrent(web)) {
                 activity.setResult(Activity.RESULT_OK)

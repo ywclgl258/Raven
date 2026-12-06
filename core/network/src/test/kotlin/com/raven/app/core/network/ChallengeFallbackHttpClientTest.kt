@@ -146,6 +146,17 @@ class ChallengeFallbackHttpClientTest {
     }
 
     @Test
+    fun `browser fallback returning challenge still clears stale session`() = runTest {
+        val store = storeWithSession()
+        val transport = RecordingTransport(ChallengeHtmlFetch(403, "https://$host/album/a", "<html><title>Just a moment...</title></html>"))
+        val result = client(RecordingDelegate(challengeResponse()), store, transport).execute(request())
+
+        assertEquals(403, result.code)
+        assertNull(store.getChallengeSession(site))
+        assertEquals(2L, store.challengeEpoch(site))
+    }
+
+    @Test
     fun `currentRouteKey is delegated`() {
         val delegate = RecordingDelegate(SiteHttpResponse(code = 200, finalUrl = origin))
         assertEquals("route-2", client(delegate, InMemorySiteSessionStore(), null).currentRouteKey(listOf("a", "b")))

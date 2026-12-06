@@ -47,6 +47,9 @@ interface PlayerNavigator {
     /** Optional hook when a site requires login before playing a video. */
     fun openSiteAccount(siteId: SiteId) {}
 
+    /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */
+    fun openSiteChallenge(siteId: SiteId, targetUrl: String? = null) {}
+
     fun openLocalLibrary()
 
     /** Optional hook when switching videos in-place so the host Activity can keep metadata fresh. */

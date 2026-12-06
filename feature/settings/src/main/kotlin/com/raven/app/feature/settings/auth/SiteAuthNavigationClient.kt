@@ -59,6 +59,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrent(view)) return
+        challengeHttpStatus = 200
         if (verificationMode == VerificationMode.CHALLENGE) {
             challengeAutoSavePending = false
             if (!allowsMainFrameRequest(phase, "GET", url)) {
@@ -83,7 +84,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
             if (challengeLoadFailed || challengePolicy?.isAllowedMainFrameUrl(url) != true) return
             captureChallengeClientHints(view)
             val clearance = collectChallengeClearance(url)
-            if (clearance != null) {
+            if (clearance != null && challengeHttpStatus !in CHALLENGE_HTTP_CODES) {
                 updatePhase(SiteAuthPhase.TARGET_READY)
                 updateStatus("已检测到安全验证凭证，正在自动保存并返回…", isError = false)
                 scheduleChallengeAutoSave(view, url)
@@ -94,6 +95,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
             return
         }
         val activePolicy = policy ?: return
+        if (activePolicy.allowsChallenge) captureChallengeClientHints(view)
         when (phase) {
             SiteAuthPhase.LOADING_TARGET -> {
                 if (!targetVisitStarted) {
@@ -103,6 +105,10 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                     return
                 }
                 if (activePolicy.acceptsPage(phase, url)) {
+                    if (activePolicy.allowsChallenge && challengeHttpStatus in CHALLENGE_HTTP_CODES) {
+                        updateStatus("请在下方页面完成安全验证…", isError = false)
+                        return
+                    }
                     updatePhase(SiteAuthPhase.TARGET_READY)
                     verifyTarget(view)
                 } else {
@@ -111,8 +117,12 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
             }
             SiteAuthPhase.FORUM -> {
                 if (!activePolicy.acceptsPage(phase, url)) return
+                if (activePolicy.allowsChallenge && challengeHttpStatus in CHALLENGE_HTTP_CODES) {
+                    updateStatus("请先在下方页面完成浏览器安全验证，再继续登录。", isError = false)
+                    return
+                }
                 val values = collectLoginCookies()
-                if (activePolicy.hasRequiredIdentity(values)) {
+                if (activePolicy.shouldAutoAdvanceFromForum(url, values)) {
                     copyIdentityToTarget(view, values)
                 } else if (!forumErrorShown) {
                     updateStatus("请在官方页面完成登录，然后点击“验证登录”。", isError = false)
@@ -128,11 +138,12 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         errorResponse: WebResourceResponse,
     ) {
         if (request.isForMainFrame) {
-            if (verificationMode == VerificationMode.CHALLENGE &&
-                (errorResponse.statusCode == 403 || errorResponse.statusCode == 503) &&
+            val allowsChallengeStatus = (verificationMode == VerificationMode.CHALLENGE || policy?.allowsChallenge == true) &&
+                errorResponse.statusCode in CHALLENGE_HTTP_CODES &&
                 allowsMainFrameRequest(phase, request.method, request.url.toString())
-            ) {
-                // Official challenge pages can render the widget while responding with HTTP 403/503.
+            if (allowsChallengeStatus) {
+                // Official challenge pages render the verification widget while returning HTTP 403/503.
+                challengeHttpStatus = errorResponse.statusCode
                 return
             }
             val message = if (verificationMode == VerificationMode.CHALLENGE) {
@@ -187,6 +198,8 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         return true
     }
 }
+
+private val CHALLENGE_HTTP_CODES = setOf(403, 503)
 
 private fun SiteAuthSession.allowsResource(phase: SiteAuthPhase, method: String, url: String): Boolean =
     if (verificationMode == VerificationMode.CHALLENGE) {

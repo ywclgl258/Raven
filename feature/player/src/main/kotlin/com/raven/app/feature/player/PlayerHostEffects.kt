@@ -12,10 +12,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 
 private const val CONTROLS_AUTO_HIDE_MS: Long = 4_500L
 private const val UNLOCK_PILL_AUTO_HIDE_MS: Long = 3_000L
@@ -144,7 +150,30 @@ internal fun PlayerOverlayEffects(
             viewModel.clearSeekPreviewFrame()
         }
     }
+    PlayerChallengeAutoRetry(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onRetry = { viewModel.retryLoad() },
+    )
     PlayerOverlayTimers(viewModel, uiState, overlay, isInPipMode)
+}
+
+@OptIn(FlowPreview::class)
+@Composable
+internal fun PlayerChallengeAutoRetry(
+    siteId: SiteId?,
+    challengeRequired: Boolean,
+    onRetry: () -> Unit,
+    sessionStore: SiteSessionStore? = GlobalContext.getOrNull()?.getOrNull(),
+) {
+    val retry by rememberUpdatedState(onRetry)
+    LaunchedEffect(siteId, challengeRequired, sessionStore) {
+        if (siteId == null || !challengeRequired || sessionStore == null) return@LaunchedEffect
+        sessionStore.challengeEpochFlow(siteId)
+            .drop(1)
+            .debounce(250L)
+            .collect { retry() }
+    }
 }
 
 @Composable

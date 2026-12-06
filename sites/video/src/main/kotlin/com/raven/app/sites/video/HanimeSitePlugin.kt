@@ -18,22 +18,16 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
-import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
-import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
-import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
-import com.raven.app.core.sitespi.cookieRequestHeaders
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
@@ -154,237 +148,7 @@ class HanimeSitePlugin(
         }
     }
 
-    override val authProvider: AuthProvider = object : AuthProvider {
-        /**
-         * Hanime1 guards its login form with per-session Cloudflare / Laravel challenge tokens, so a
-         * plain POST frequently fails with "站点可能要求浏览器验证". WebViewCookie mirrors the
-         * site's own browser flow and is the primary path; `loginWithCredentials` stays available as
-         * a fast path, and both write into the same session bucket below.
-         */
-        override val mode: AuthMode = AuthMode.WebViewCookie(
-            loginUrl = "$BASE_URL/login",
-            targetUrl = "$BASE_URL/",
-            allowedHosts = setOf(
-                "hanime1.me",
-                "www.hanime1.me",
-                "challenges.cloudflare.com",
-            ),
-            requiredCookies = setOf("cf_clearance"),
-            optionalCookies = setOf("PHPSESSID", "__cf_bm", "laravel_session"),
-        )
-
-        override val supportsCredentialFallback: Boolean = true
-
-        override suspend fun loginWithCredentials(username: String, password: String): AuthState {
-            val trimmedEmail = username.trim()
-            if (trimmedEmail.isBlank() || password.isEmpty()) {
-                throw SiteException.AuthRequired("请填写邮箱和密码", siteId = SiteId.HANIME1)
-            }
-            // Candidate handshake runs fully ISOLATED: every hop carries only the cookies we have
-            // collected ourselves, and no Set-Cookie reaches the vault. A failed or half-completed
-            // login therefore cannot bump the auth epoch, evict the live session, or leave a
-            // foreign account's cookies cached for the next PAGE/API request.
-            val candidate = LinkedHashMap<String, String>()
-            seedBotManagementCookies(candidate)
-
-            val loginUrl = "$BASE_URL/login"
-            val getResp = http.execute(
-                SiteHttpRequest(
-                    url = loginUrl,
-                    siteId = SiteId.HANIME1,
-                    kind = SiteRequestKind.PAGE,
-                    headers = cookieRequestHeaders(candidate),
-                    allowCache = false,
-                    allowRetry = false,
-                    sessionScope = RequestSessionScope.ISOLATED,
-                ),
-            )
-            val loginHtml = VideoSiteSupport.ensureSuccess(getResp, SiteId.HANIME1, checkChallenge = true)
-            candidate.putAll(VideoSiteSupport.extractSetCookies(getResp))
-
-            val token = Jsoup.parse(loginHtml)
-                .selectFirst("input[name=_token]")
-                ?.attr("value")
-                ?.takeIf { it.isNotBlank() }
-                ?: throw SiteException.ParseError("无法读取登录令牌，站点可能要求浏览器验证", siteId = SiteId.HANIME1)
-
-            val postResp = http.postForm(
-                url = loginUrl,
-                fields = linkedMapOf(
-                    "_token" to token,
-                    "email" to trimmedEmail,
-                    "password" to password,
-                ),
-                siteId = SiteId.HANIME1,
-                headers = cookieRequestHeaders(candidate),
-                followRedirects = true,
-                sessionScope = RequestSessionScope.ISOLATED,
-            )
-            if (postResp.code >= 400) {
-                throw VideoSiteSupport.toSiteException(postResp, SiteId.HANIME1)
-            }
-            candidate.putAll(VideoSiteSupport.extractSetCookies(postResp))
-
-            // Laravel convention on hanime1: an authenticated GET /login returns HTTP 404.
-            val verifyResp = http.execute(
-                SiteHttpRequest(
-                    url = loginUrl,
-                    siteId = SiteId.HANIME1,
-                    kind = SiteRequestKind.PAGE,
-                    headers = cookieRequestHeaders(candidate),
-                    allowCache = false,
-                    allowRetry = false,
-                    sessionScope = RequestSessionScope.ISOLATED,
-                ),
-            )
-            if (verifyResp.code != 404) {
-                if (verifyResp.code == 403 || verifyResp.code == 429 || verifyResp.code >= 500) {
-                    throw VideoSiteSupport.toSiteException(verifyResp, SiteId.HANIME1)
-                }
-                throw SiteException.AuthRequired("邮箱或密码错误，或站点要求完成验证", siteId = SiteId.HANIME1)
-            }
-            candidate.putAll(VideoSiteSupport.extractSetCookies(verifyResp))
-
-            // Verified. Persist ONLY the verified candidate set in one atomic snapshot, replacing any
-            // cookies belonging to the previous account, and record identity in the same write.
-            val userId = extractUserId(verifyResp.bodyText())
-            sessionStore.storeSessionSnapshot(
-                siteId = SiteId.HANIME1,
-                cookies = candidate,
-                secrets = buildMap<String, String?> {
-                    put(SESSION_MARKER_KEY, "1")
-                    put(HANIME_USER_ID_KEY, userId?.takeIf { it.isNotBlank() })
-                    put(HANIME_ACCOUNT_EMAIL_KEY, trimmedEmail)
-                },
-                bumpEpoch = true,
-            )
-            sessionStore.saveUsername(SiteId.HANIME1, trimmedEmail)
-            return AuthState(
-                isAuthenticated = true,
-                username = trimmedEmail,
-                epoch = sessionStore.authEpoch(SiteId.HANIME1),
-            )
-        }
-
-        /**
-         * Bot-management cookies (`cf_clearance` / `__cf_bm`) are host-scoped anti-automation
-         * tokens, not account identity, and are required to reach the login page at all. Nothing
-         * account-identifying (`PHPSESSID`, `laravel_session`, `XSRF-TOKEN`) is ever replayed.
-         */
-        private fun seedBotManagementCookies(target: MutableMap<String, String>) {
-            val stored = sessionStore.getCookies(SiteId.HANIME1)
-            for (name in BOT_MANAGEMENT_COOKIES) {
-                stored[name]?.takeIf { it.isNotBlank() }?.let { target[name] = it }
-            }
-        }
-
-        override suspend fun logout() {
-            sessionStore.clearSite(SiteId.HANIME1)
-        }
-
-        /**
-         * WebView / manual cookie import path. Verifies the imported session against the site
-         * before persisting so an expired or invalid cookie set cannot masquerade as signed in.
-         *
-         * This is an *account identity* check, not a status-code check: hanime1 serves its
-         * anonymous homepage with HTTP 200 too, so a bare "200 OK" proves nothing. A signed-in
-         * page renders the header's `/user/<uid>` link; an anonymous page never does.
-         */
-        override suspend fun importCookies(cookies: Map<String, String>): AuthState {
-            if (cookies.isEmpty() || !hasHanimeSessionCookie(cookies)) {
-                throw SiteException.AuthRequired(
-                    "未获取到有效的 Hanime1 会话 Cookie，请重新登录",
-                    siteId = SiteId.HANIME1,
-                )
-            }
-            // Candidate verification is ISOLATED: only these cookies are presented, and nothing the
-            // probe returns may be merged into (or epoch-bump) the live session bucket.
-            val verifyResp = http.execute(
-                SiteHttpRequest(
-                    url = "$BASE_URL/",
-                    siteId = SiteId.HANIME1,
-                    kind = SiteRequestKind.PAGE,
-                    headers = cookieRequestHeaders(cookies),
-                    allowCookies = false,
-                    allowCache = false,
-                    allowRetry = false,
-                    sessionScope = RequestSessionScope.ISOLATED,
-                ),
-            )
-            if (verifyResp.code == 403 || verifyResp.code == 429 || verifyResp.code >= 500) {
-                throw VideoSiteSupport.toSiteException(verifyResp, SiteId.HANIME1)
-            }
-            if (verifyResp.code != 200) {
-                throw SiteException.AuthRequired("Hanime1 会话验证失败（HTTP ${verifyResp.code}）", siteId = SiteId.HANIME1)
-            }
-            val body = verifyResp.bodyText()
-            if (VideoSiteSupport.isChallengeResponse(verifyResp, body)) {
-                throw SiteException.Forbidden(
-                    isChallenge = true,
-                    message = "Hanime1 验证被浏览器挑战拦截，请稍后重试",
-                    siteId = SiteId.HANIME1,
-                )
-            }
-            val accountUserId = extractUserId(body)
-                ?: throw SiteException.AuthRequired(
-                    "Hanime1 返回的是匿名首页（HTTP 200），该 Cookie 未登录任何账号，请重新登录",
-                    siteId = SiteId.HANIME1,
-                )
-            val previousUserId = sessionStore.getSecret(SiteId.HANIME1, HANIME_USER_ID_KEY)
-            val sameAccount = previousUserId == null || previousUserId == accountUserId
-            val previousEmail = if (sameAccount) {
-                sessionStore.getSecret(SiteId.HANIME1, HANIME_ACCOUNT_EMAIL_KEY)?.takeIf { it.isNotBlank() }
-            } else {
-                null
-            }
-            val resolvedUsername = previousEmail ?: "UID $accountUserId"
-            sessionStore.storeSessionSnapshot(
-                siteId = SiteId.HANIME1,
-                cookies = cookies,
-                secrets = buildMap<String, String?> {
-                    put(SESSION_MARKER_KEY, "1")
-                    put(HANIME_USER_ID_KEY, accountUserId)
-                    put(HANIME_ACCOUNT_EMAIL_KEY, previousEmail)
-                },
-                bumpEpoch = true,
-            )
-            sessionStore.saveUsername(SiteId.HANIME1, resolvedUsername)
-            return AuthState(
-                isAuthenticated = true,
-                username = resolvedUsername,
-                epoch = sessionStore.authEpoch(SiteId.HANIME1),
-            )
-        }
-
-        override suspend fun currentAuthState(): AuthState {
-            // Signed-in state requires a verifiable account identity. Anonymous visitors also carry
-            // PHPSESSID / cf_clearance, so the presence of a session cookie alone means nothing.
-            val hasSessionCookie = hasHanimeSessionCookie(sessionStore.getCookies(SiteId.HANIME1))
-            val userId = sessionStore.getSecret(SiteId.HANIME1, HANIME_USER_ID_KEY)?.takeIf { it.isNotBlank() }
-            val accountEmail = sessionStore.getSecret(SiteId.HANIME1, HANIME_ACCOUNT_EMAIL_KEY)?.takeIf { it.isNotBlank() }
-            val hasAccountIdentity = userId != null || accountEmail != null
-            val hasMarker = sessionStore.getSecret(SiteId.HANIME1, SESSION_MARKER_KEY) == "1"
-            val isAuthenticated = hasSessionCookie && hasAccountIdentity && hasMarker
-            val resolvedUsername = if (isAuthenticated) {
-                sessionStore.getUsername(SiteId.HANIME1)?.takeIf { it.isNotBlank() }
-                    ?: accountEmail
-                    ?: userId?.let { "UID $it" }
-            } else {
-                null
-            }
-            return AuthState(
-                isAuthenticated = isAuthenticated,
-                username = resolvedUsername,
-                epoch = sessionStore.authEpoch(SiteId.HANIME1),
-            )
-        }
-
-        private fun hasHanimeSessionCookie(cookies: Map<String, String>): Boolean =
-            cookies["hanime1_session"]?.isNotBlank() == true ||
-                cookies["PHPSESSID"]?.isNotBlank() == true ||
-                cookies["laravel_session"]?.isNotBlank() == true ||
-                cookies["cf_clearance"]?.isNotBlank() == true
-    }
+    override val authProvider: AuthProvider = HanimeAuthProvider(http, sessionStore)
 
     override val linkResolver: LinkResolver = object : LinkResolver {
         override fun canHandle(url: String): Boolean {
@@ -480,20 +244,7 @@ class HanimeSitePlugin(
 
     companion object {
         const val BASE_URL: String = "https://hanime1.me"
-        private const val SESSION_MARKER_KEY = "hanime_session_ok"
-
-        /** Numeric Hanime1 account id parsed from the header's `/user/<uid>` link. */
-        private const val HANIME_USER_ID_KEY = "hanime_user_id"
-
-        /** Email that owns the current session; lets a later candidate login replace, not merge. */
-        private const val HANIME_ACCOUNT_EMAIL_KEY = "hanime_account_email"
-
-        /**
-         * Anti-automation cookies that must ride along on a candidate login handshake. They are
-         * host/scraper tokens, never account identity, so replaying them is safe while `PHPSESSID`
-         * and `laravel_session` never are.
-         */
-        private val BOT_MANAGEMENT_COOKIES: Set<String> = setOf("cf_clearance", "__cf_bm", "_cfuvid")
+        private const val HANIME_USER_ID_KEY = HanimeAuthProvider.HANIME_USER_ID_KEY
 
         private val USER_ID_REGEX = Regex("/user/(\\d+)")
 
@@ -549,7 +300,9 @@ class HanimeSitePlugin(
                 SiteCapability.RELATED,
                 SiteCapability.AUTH,
                 SiteCapability.STREAM_QUALITIES,
+                SiteCapability.CHALLENGE_VERIFICATION,
             ),
+            accessNote = "部分页面受 Cloudflare 安全验证保护，遇到验证提示时点击「打开安全验证」手动完成即可。",
             feedSorts = listOf(
                 FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
                 FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION,
@@ -597,6 +350,7 @@ class HanimeSitePlugin(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
+                useBrowserChallengeHtml = true,
             ),
         )
 

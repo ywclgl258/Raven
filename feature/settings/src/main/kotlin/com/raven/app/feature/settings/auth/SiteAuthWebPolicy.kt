@@ -56,6 +56,6 @@ private fun authDocumentPolicy(
     // CSP checks redirect hops that WebViewClient misses. Blob workers inherit the document CSP.
     return "default-src 'self'; base-uri 'self'; object-src 'none'; " +
         "script-src 'self' 'unsafe-inline' 'unsafe-eval'$challengeSource; style-src 'self' 'unsafe-inline'; " +
-        "frame-src 'self'$challengeSource; connect-src 'self'; worker-src blob:; " +
+        "frame-src 'self'$challengeSource; connect-src 'self'$challengeSource; worker-src blob:; " +
         "img-src 'self' data: blob:$mediaSource; font-src 'self' data:; form-action $formSource"
 }

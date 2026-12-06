@@ -123,6 +123,8 @@ internal fun buildPlayerUiState(
         loadError = local.loadError,
         isLocalVideoMissing = local.isLocalVideoMissing,
         requiresAuth = local.requiresAuth,
+        challengeRequired = local.challengeRequired,
+        supportsChallengeVerification = local.supportsChallengeVerification,
         isInitialized = currentEngine,
         isPlaying = currentEngine && engine.isPlaying,
         playWhenReady = currentEngine && engine.playWhenReady,

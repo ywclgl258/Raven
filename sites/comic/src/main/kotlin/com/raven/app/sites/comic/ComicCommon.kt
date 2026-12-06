@@ -33,8 +33,7 @@ internal fun SiteHttpResponse.throwIfNotSuccessful(siteId: SiteId, siteName: Str
             siteId = siteId,
         )
         403 -> {
-            val isChallenge = header("cf-mitigated").equals("challenge", ignoreCase = true) ||
-                bodyText().let { it.contains("cf-challenge", ignoreCase = true) || it.contains("Just a moment", ignoreCase = true) }
+            val isChallenge = isChallengeResponse()
             throw SiteException.Forbidden(
                 isChallenge = isChallenge,
                 message = if (isChallenge) "$siteName 触发浏览器验证挑战" else "$siteName 拒绝访问（HTTP 403）",
@@ -45,6 +44,15 @@ internal fun SiteHttpResponse.throwIfNotSuccessful(siteId: SiteId, siteName: Str
             message = "$siteName 资源不存在或已被移除（HTTP 404）",
             siteId = siteId,
         )
+        503 -> if (isChallengeResponse()) {
+            throw SiteException.Forbidden(
+                isChallenge = true,
+                message = "$siteName 触发浏览器验证挑战",
+                siteId = siteId,
+            )
+        } else {
+            throw SiteException.Network(message = "$siteName 请求失败：HTTP $code", siteId = siteId)
+        }
         509 -> throw SiteException.QuotaExceeded(
             message = "$siteName 图片配额已用尽（HTTP 509）",
             siteId = siteId,
@@ -54,6 +62,15 @@ internal fun SiteHttpResponse.throwIfNotSuccessful(siteId: SiteId, siteName: Str
             siteId = siteId,
         )
     }
+}
+
+private fun SiteHttpResponse.isChallengeResponse(): Boolean {
+    if (header("cf-mitigated").equals("challenge", ignoreCase = true)) return true
+    val body = bodyText()
+    return body.contains("cf-challenge", ignoreCase = true) ||
+        body.contains("Just a moment", ignoreCase = true) ||
+        body.contains("Checking your browser", ignoreCase = true) ||
+        body.contains("DDoS-Guard", ignoreCase = true)
 }
 
 internal fun JsonElement?.safePrimitiveContent(): String? =

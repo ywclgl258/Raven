@@ -28,6 +28,8 @@ internal data class PlayerLocalState(
     val loadError: String? = null,
     val isLocalVideoMissing: Boolean = false,
     val requiresAuth: Boolean = false,
+    val challengeRequired: Boolean = false,
+    val supportsChallengeVerification: Boolean = false,
     val siteDisplayName: String = "",
     val sessionUserSpeed: Float? = null,
     val isTemporarySpeedActive: Boolean = false,

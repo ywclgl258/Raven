@@ -82,6 +82,9 @@ class SiteChallengePolicyTest {
     fun autoSaveProbeRequiresACleanNonChallengePage() {
         assertTrue(ChallengeAutoSaveProbe.isClean("Starlight Photobook", hasChallengeForm = false, hasTurnstile = false))
         assertFalse(ChallengeAutoSaveProbe.isClean("Just a moment...", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("请稍候…", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("請稍候…", hasChallengeForm = false, hasTurnstile = false))
+        assertFalse(ChallengeAutoSaveProbe.isClean("正在验证您的浏览器", hasChallengeForm = false, hasTurnstile = false))
         assertFalse(ChallengeAutoSaveProbe.isClean("Checking your browser", hasChallengeForm = false, hasTurnstile = false))
         assertFalse(ChallengeAutoSaveProbe.isClean("Album", hasChallengeForm = true, hasTurnstile = false))
         assertFalse(ChallengeAutoSaveProbe.isClean("Album", hasChallengeForm = false, hasTurnstile = true))

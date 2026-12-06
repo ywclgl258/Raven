@@ -1264,4 +1264,95 @@ class R34vAndHanimeSitePluginTest {
         val loginRateErr = runCatching { plugin.authProvider.loginWithCredentials("alice", "pw") }.exceptionOrNull()
         assertTrue("Login POST rate limit must map to RateLimited, got $loginRateErr", loginRateErr is SiteException.RateLimited)
     }
+
+    @Test
+    fun `hanime1 supports challenge verification, separates cf_clearance from account cookies, and verifies fallback page`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        val plugin = HanimeSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
+
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION))
+        assertTrue(plugin.descriptor.networkProfile.useBrowserChallengeHtml)
+        val mode = plugin.authProvider.mode as AuthMode.WebViewCookie
+        assertEquals(setOf("hanime1_session"), mode.requiredCookies)
+        assertFalse("cf_clearance" in mode.requiredCookies)
+
+        // Having only cf_clearance (without a real session cookie) must never count as authenticated.
+        store.saveCookies(SiteId.HANIME1, mapOf("cf_clearance" to "cf-only"))
+        store.saveSecret(SiteId.HANIME1, "hanime_session_ok", "1")
+        store.saveSecret(SiteId.HANIME1, "hanime_user_id", "4242")
+        assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
+        assertTrue(
+            runCatching { plugin.authProvider.importCookies(mapOf("cf_clearance" to "cf-only")) }
+                .exceptionOrNull() is SiteException.AuthRequired,
+        )
+
+        // Verified-page fallback rejects challenge HTML, anonymous pages, and foreign hosts,
+        // and accepts an authenticated official page while keeping cf_clearance out of account cookies.
+        store.clearSite(SiteId.HANIME1)
+        val candidate = mapOf("hanime1_session" to "sess-99", "cf_clearance" to "cf-99")
+        val challengeErr = runCatching {
+            plugin.authProvider.importCookiesFromVerifiedPage(
+                candidate,
+                "https://hanime1.me/",
+                "<html><title>Just a moment...</title></html>",
+            )
+        }.exceptionOrNull()
+        assertTrue(challengeErr is SiteException.Forbidden && challengeErr.isChallenge)
+
+        val anonErr = runCatching {
+            plugin.authProvider.importCookiesFromVerifiedPage(candidate, "https://hanime1.me/", "<html><body>guest</body></html>")
+        }.exceptionOrNull()
+        assertTrue(anonErr is SiteException.AuthRequired)
+
+        val foreignErr = runCatching {
+            plugin.authProvider.importCookiesFromVerifiedPage(candidate, "https://evil.example/", """<a href="/user/777">me</a>""")
+        }.exceptionOrNull()
+        assertTrue(foreignErr is SiteException.AuthRequired)
+
+        val verified = plugin.authProvider.importCookiesFromVerifiedPage(
+            candidate,
+            "https://hanime1.me/",
+            """<html><body><a href="/user/777">me</a></body></html>""",
+        )
+        assertTrue(verified.isAuthenticated)
+        assertEquals("UID 777", verified.username)
+        assertEquals("sess-99", store.getCookies(SiteId.HANIME1)["hanime1_session"])
+        assertNull(store.getCookies(SiteId.HANIME1)["cf_clearance"])
+
+        // Credential login reuses the stored ChallengeSession's cf_clearance and browser UA.
+        store.saveChallengeSession(
+            SiteId.HANIME1,
+            com.raven.app.core.sitespi.ChallengeSession(
+                clearanceCookie = "cf-from-challenge",
+                userAgent = "CustomWebViewUA/1.0",
+                issuingOrigin = "https://hanime1.me/",
+                secChUa = "\"Chromium\";v=\"130\"",
+            ),
+        )
+        var loggedIn = false
+        fakeHttp.onGetDynamic("https://hanime1.me/login") { req ->
+            assertTrue(req.headers["Cookie"].orEmpty().contains("cf_clearance=cf-from-challenge"))
+            assertEquals("CustomWebViewUA/1.0", req.headers["User-Agent"])
+            assertEquals("\"Chromium\";v=\"130\"", req.headers["Sec-CH-UA"])
+            if (!loggedIn) {
+                SiteHttpResponse(200, req.url, body = """<form><input name="_token" value="tok_cf" /></form>""".toByteArray())
+            } else {
+                SiteHttpResponse(404, req.url, body = """<a href="/user/888">me</a>""".toByteArray())
+            }
+        }
+        fakeHttp.onPost("https://hanime1.me/login") { req ->
+            loggedIn = true
+            SiteHttpResponse(
+                200,
+                req.url,
+                headers = mapOf("Set-Cookie" to listOf("hanime1_session=s_cf; Path=/")),
+                body = "ok".toByteArray(),
+            )
+        }
+        val authed = plugin.authProvider.loginWithCredentials("user@hanime.test", "pw")
+        assertTrue(authed.isAuthenticated)
+        assertEquals("s_cf", store.getCookies(SiteId.HANIME1)["hanime1_session"])
+        assertNull(store.getCookies(SiteId.HANIME1)["cf_clearance"])
+    }
 }

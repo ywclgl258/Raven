@@ -89,6 +89,10 @@ internal class WebViewChallengeHtmlTransport(
             }
 
             web.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView, startedUrl: String, favicon: android.graphics.Bitmap?) {
+                    status = 200
+                }
+
                 override fun shouldInterceptRequest(
                     view: WebView,
                     request: WebResourceRequest,

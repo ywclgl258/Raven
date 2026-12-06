@@ -30,7 +30,18 @@ internal data class ChallengeClientHints(
 
 /** Pure predicate: a challenge page has finished only when its title/DOM no longer show a widget. */
 internal object ChallengeAutoSaveProbe {
-    private val challengeTitles = listOf("just a moment", "checking your browser", "attention required")
+    private val challengeTitles = listOf(
+        "just a moment",
+        "checking your browser",
+        "attention required",
+        "请稍候",
+        "請稍候",
+        "稍等片刻",
+        "正在验证",
+        "正在驗證",
+        "安全检查",
+        "安全檢查",
+    )
 
     fun isClean(title: String, hasChallengeForm: Boolean, hasTurnstile: Boolean): Boolean {
         val normalized = title.trim().lowercase(Locale.ROOT)

@@ -54,6 +54,7 @@ internal fun BoxScope.PlayerErrorOverlay(
     onOpenSiteAccount: () -> Unit,
     onOpenExternalPlayers: () -> Unit,
     activeError: String?,
+    onOpenSiteChallenge: () -> Unit = {},
 ) {
     val motionReduced = LocalMotionReduced.current
     // 6. Error overlay inside video viewport
@@ -72,6 +73,9 @@ internal fun BoxScope.PlayerErrorOverlay(
                 onOpenLocalLibrary = onOpenLocalLibrary.takeIf { uiState.isLocalVideoMissing },
                 onOpenSiteAccount = onOpenSiteAccount,
                 onOpenExternalPlayers = onOpenExternalPlayers,
+                challengeRequired = uiState.challengeRequired,
+                supportsChallengeVerification = uiState.supportsChallengeVerification,
+                onOpenSiteChallenge = onOpenSiteChallenge,
             )
         }
     }

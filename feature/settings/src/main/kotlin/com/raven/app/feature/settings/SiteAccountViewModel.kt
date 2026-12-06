@@ -113,7 +113,7 @@ class SiteAccountViewModel(
         submitAuth(
             current = current,
             request = { targetPlugin.authProvider.loginWithCredentials(username, password) },
-            onFailure = { error -> copy(errorMessage = error.message ?: "登录失败，请检查账号密码或网络代理") },
+            onFailure = { error -> copy(errorMessage = authErrorMessage(error, "登录失败，请检查账号密码或网络代理")) },
         ) { state ->
             copy(
                 authState = state,
@@ -175,21 +175,13 @@ class SiteAccountViewModel(
             current = current,
             request = { targetPlugin.authProvider.importCookies(parsed) },
             onFailure = { error ->
-                val message = if (error is SiteException.AuthRequired) {
-                    error.message.ifBlank {
-                        "Cookie 校验未通过或账号暂无 ${targetPlugin.descriptor.displayName} 访问权限，未保存任何会话"
-                    }
-                } else {
-                    error.message ?: "Cookie 验证失败，请检查网络连接"
-                }
-                copy(errorMessage = message)
+                val fallback = if (error is SiteException.AuthRequired) {
+                    "Cookie 校验未通过或账号暂无 ${targetPlugin.descriptor.displayName} 访问权限，未保存任何会话"
+                } else "Cookie 验证失败，请检查网络连接"
+                copy(errorMessage = authErrorMessage(error, fallback))
             },
         ) { state ->
-            copy(
-                authState = state,
-                cookieInput = "",
-                successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话",
-            )
+            copy(authState = state, cookieInput = "", successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话")
         }
     }
 
@@ -240,6 +232,11 @@ class SiteAccountViewModel(
             }
         }
     }
+
+    private fun SiteAccountUiState.authErrorMessage(error: Exception, fallback: String): String =
+        if (error is SiteException.Forbidden && error.isChallenge && supportsWebViewLogin) {
+            "站点触发浏览器验证挑战，请点击上方「打开官方登录页（隔离 WebView）」完成验证并登录。"
+        } else error.message?.takeIf(String::isNotBlank) ?: fallback
 
     fun clearMessages() {
         _uiState.update { it.copy(errorMessage = null, successMessage = null, ageConfirmationFailed = false) }

@@ -34,8 +34,13 @@ class SiteAuthPolicy(
 
     private val documentHosts = normalizedAllowedHosts - CHALLENGE_HOST
     private val allowChallenge = CHALLENGE_HOST in normalizedAllowedHosts
-    private val loginHost = authHttpsUrl(loginUrl)?.host
+    val allowsChallenge: Boolean get() = allowChallenge
+    private val loginParsed = authHttpsUrl(loginUrl)
+    private val loginHost = loginParsed?.host
+    private val loginPath = loginParsed?.encodedPath?.trimEnd('/').orEmpty()
     private val targetHost = authHttpsUrl(targetUrl)?.host
+    private val sameHostLogin = loginHost != null && targetHost != null &&
+        loginHost.removePrefix("www.") == targetHost.removePrefix("www.")
     private val targetHosts = documentHosts.filterTo(mutableSetOf()) {
         it == targetHost || descriptor.matchesHost(it)
     }
@@ -64,6 +69,18 @@ class SiteAuthPolicy(
             else -> return false
         }
         return allowsAuthResource(method, url, hosts, allowChallenge)
+    }
+
+    /**
+     * True when [SiteAuthPhase.FORUM] may auto-advance to target verification.
+     * For same-host login flows (e.g. Laravel `/login` -> `/`), guest visits already receive a
+     * session cookie on `/login`, so auto-advancing must wait until navigation leaves the login path.
+     */
+    fun shouldAutoAdvanceFromForum(currentUrl: String, cookies: Map<String, String>): Boolean {
+        if (!hasRequiredIdentity(cookies)) return false
+        if (!sameHostLogin || loginPath.isEmpty()) return true
+        val currentPath = authHttpsUrl(currentUrl)?.encodedPath?.trimEnd('/').orEmpty()
+        return currentPath != loginPath
     }
 
     /**

@@ -81,6 +81,9 @@ internal fun PlayerViewportControls(
         onOpenSiteAccount = {
             uiState.siteId?.let(navigator::openSiteAccount)
         },
+        onOpenSiteChallenge = {
+            uiState.siteId?.let { navigator.openSiteChallenge(it, uiState.url) }
+        },
         onOpenExternalPlayers = { overlay.activeSheet = PlayerSheet.ExternalPlayers },
         onConfirmQueueNext = { viewModel.confirmAdvanceQueue() },
         onEndQueue = { viewModel.endQueue() },

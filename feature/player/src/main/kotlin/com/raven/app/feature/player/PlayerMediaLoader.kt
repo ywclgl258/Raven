@@ -73,6 +73,10 @@ internal class PlayerMediaLoader(
     fun hasVideoDownloadSource(siteId: SiteId?): Boolean =
         siteId != null && !siteId.isLocal && siteRegistry.get(siteId)?.videoSource != null
 
+    fun supportsChallengeVerification(siteId: SiteId): Boolean =
+        !siteId.isLocal &&
+            siteRegistry.get(siteId)?.descriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
+
     /** Cancels work that is only valid for the previous media target. */
     fun cancelPendingWork() {
         metadataEnrichJob?.cancel()
@@ -152,6 +156,7 @@ internal class PlayerMediaLoader(
                 detail = detail,
                 loadError = null,
                 requiresAuth = false,
+                challengeRequired = false,
                 resumedFromMs = effectiveResumeMs.takeIf { pos -> pos > 0L },
                 localNotice = resumeNotice,
             )
@@ -234,7 +239,18 @@ internal class PlayerMediaLoader(
                 it.copy(
                     isLoadingDetail = false,
                     requiresAuth = true,
+                    challengeRequired = false,
                     loadError = auth.message.ifBlank { "该视频需要登录后观看" },
+                )
+            }
+            null
+        } catch (forbidden: SiteException.Forbidden) {
+            session.localState.update {
+                it.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    challengeRequired = forbidden.isChallenge,
+                    loadError = if (forbidden.isChallenge) "站点要求完成人机验证。" else forbidden.message.ifBlank { "站点拒绝访问" },
                 )
             }
             null
@@ -250,6 +266,7 @@ internal class PlayerMediaLoader(
                 it.copy(
                     isLoadingDetail = false,
                     requiresAuth = false,
+                    challengeRequired = false,
                     loadError = msg,
                 )
             }
@@ -259,6 +276,7 @@ internal class PlayerMediaLoader(
                 it.copy(
                     isLoadingDetail = false,
                     requiresAuth = false,
+                    challengeRequired = false,
                     loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
                 )
             }

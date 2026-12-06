@@ -8,10 +8,12 @@ import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.player.PlayerNavigator
+import com.raven.app.feature.settings.auth.SiteAuthActivity
 
 internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : PlayerNavigator {
     override fun openTagFeed(siteId: SiteId, tag: TagRef) {
@@ -85,6 +87,29 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
 
     override fun openSiteAccount(siteId: SiteId) {
         navigateBackToMain(RavenRoute.SiteAccount(siteId = siteId.value))
+    }
+
+    override fun openSiteChallenge(siteId: SiteId, targetUrl: String?) {
+        val descriptor = siteRegistry.get(siteId)?.descriptor ?: return
+        if (descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) {
+            suppressAutoPipOnce = true
+            suppressBackgroundAudioOnce = true
+            updatePipParams()
+            runCatching {
+                startActivity(SiteAuthActivity.createChallengeIntent(this@createPlayerNavigator, siteId, targetUrl))
+            }.onFailure {
+                suppressAutoPipOnce = false
+                suppressBackgroundAudioOnce = false
+                updatePipParams()
+                hostNotices.tryEmit(HostNotice("无法打开安全验证页面"))
+            }
+            return
+        }
+        val url = targetUrl?.let(UrlSanitizer::parseUriOrNull)?.takeIf {
+            it.scheme.equals("https", ignoreCase = true) && it.rawUserInfo == null &&
+                (it.port == -1 || it.port == 443) && it.host?.let(descriptor::matchesHost) == true
+        } ?: run { hostNotices.tryEmit(HostNotice("无法打开站点的官方 HTTPS 页面")); return }
+        openExternalUrl(url.toASCIIString())
     }
 
     override fun openLocalLibrary() {

@@ -79,6 +79,7 @@ internal class PlayerMediaOpening(
                     return@launch
                 }
                 val siteDisplay = mediaLoader.siteDisplayName(normalizedArgs.siteId)
+                val supportsChallenge = mediaLoader.supportsChallengeVerification(normalizedArgs.siteId)
                 if (previousTarget?.siteId != normalizedArgs.siteId) {
                     session.effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
                 }
@@ -91,6 +92,8 @@ internal class PlayerMediaOpening(
                         loadError = null,
                         isLocalVideoMissing = false,
                         requiresAuth = false,
+                        challengeRequired = false,
+                        supportsChallengeVerification = supportsChallenge,
                         siteDisplayName = siteDisplay,
                         isTemporarySpeedActive = false,
                         isTemporarySpeedLocked = false,

@@ -274,4 +274,45 @@ class SiteAccountViewModelTest {
         assertFalse(registry.get(SiteId.EXHENTAI)!!.authProvider.currentAuthState().isAuthenticated)
         assertTrue(sessionStore.getCookies(SiteId.EXHENTAI.accountId).isEmpty())
     }
+
+    @Test
+    fun `credential login hitting browser challenge points WebView-enabled site to WebView login`() = runTest {
+        val plugin = object : com.raven.app.core.sitespi.SitePlugin {
+            override val descriptor = com.raven.app.core.model.SiteDescriptor(
+                id = SiteId.HANIME1,
+                displayName = "Hanime1",
+                primaryKind = com.raven.app.core.model.MediaKind.VIDEO,
+                defaultHost = "hanime1.me",
+            )
+            override val authProvider = object : com.raven.app.core.sitespi.AuthProvider {
+                override val mode = AuthMode.WebViewCookie(
+                    loginUrl = "https://hanime1.me/login",
+                    targetUrl = "https://hanime1.me/",
+                    allowedHosts = setOf("hanime1.me", "challenges.cloudflare.com"),
+                    requiredCookies = setOf("hanime1_session"),
+                )
+                override val supportsCredentialFallback = true
+                override suspend fun loginWithCredentials(username: String, password: String): com.raven.app.core.sitespi.AuthState {
+                    throw com.raven.app.core.model.SiteException.Forbidden(
+                        isChallenge = true,
+                        message = "站点触发浏览器验证挑战 (HTTP 403)",
+                        siteId = SiteId.HANIME1,
+                    )
+                }
+            }
+        }
+        val vm = SiteAccountViewModel(
+            route = RavenRoute.SiteAccount(SiteId.HANIME1.value),
+            siteRegistry = com.raven.app.core.sitespi.SiteRegistry(listOf(plugin)),
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        vm.updateUsername("user@hanime.test")
+        vm.updatePassword("secret")
+        vm.loginWithCredentials()
+        advanceUntilIdle()
+
+        val message = vm.uiState.value.errorMessage.orEmpty()
+        assertTrue("Expected WebView guidance, got: $message", message.contains("打开官方登录页"))
+    }
 }
