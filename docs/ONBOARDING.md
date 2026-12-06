@@ -141,7 +141,7 @@ flowchart TB
 
 ### 2.2 全部 19 模块清册
 
-> 源码静态计数为 **1,421 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 20 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
+> 源码静态计数为 **1,423 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 20 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -150,7 +150,7 @@ flowchart TB
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | — | `SitePlugin.kt`、`SiteCapabilities.kt`、`SiteRegistry.kt`、`SiteHttp.kt`、`SiteSessionStore.kt`、`MediaTransportHook.kt`、`ImageUnscrambler.kt` 与跨站通用工具 | `.\gradlew.bat :core:site-spi:test --no-daemon` |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `coreSecurityModule` | `CoreSecurityModule.kt`, `SessionVault.kt`, `VaultCipher.kt`, `BackupCodec.kt`, `BackupValidator.kt`, `LegacyR34vBackupAdapter.kt` | `.\gradlew.bat :core:security:testDebugUnitTest --no-daemon` |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | `coreNetworkModule` | `CoreNetworkModule.kt`, `RavenOkHttpPool.kt`, `SiteHttpClient.kt`, `HostPacer.kt`, `SiteCookieJar.kt`, `Ipv4FirstDns.kt`, `SystemProxySelector.kt`, `NetworkMonitor.kt`, `RavenImageLoaderFactory.kt` | `.\gradlew.bat :core:network:testDebugUnitTest --no-daemon` |
-| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (30 表 / Schema v14), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (17 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
+| 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (31 表 / Schema v15), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (18 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
 | 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 12 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |

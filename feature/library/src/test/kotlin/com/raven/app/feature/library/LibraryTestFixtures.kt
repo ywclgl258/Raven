@@ -423,10 +423,13 @@ internal class LibraryTestHarness(
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
     val favoriteFolderDao = InMemoryFavoriteFolderDao(favoriteDao)
     val mediaAuthorOverrideDao = InMemoryMediaAuthorOverrideDao()
+    val mediaTagOverrideDao = InMemoryMediaTagOverrideDao()
     val favoriteFolderRepository =
         com.raven.app.core.database.repository.FavoriteFolderRepository(favoriteFolderDao, transactionRunner, clock)
     val mediaAuthorOverrideRepository =
         com.raven.app.core.database.repository.MediaAuthorOverrideRepository(mediaAuthorOverrideDao, clock)
+    val mediaTagOverrideRepository =
+        com.raven.app.core.database.repository.MediaTagOverrideRepository(mediaTagOverrideDao, clock)
     val shelfRepository = ShelfRepository(
         shelfDao = shelfDao,
         shelfItemDao = shelfItemDao,
@@ -1182,6 +1185,20 @@ internal class InMemoryMediaAuthorOverrideDao : com.raven.app.core.database.dao.
     override fun observeAll() = rows
     override suspend fun get(siteId: String, mediaId: String) = rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId }
     override suspend fun upsert(entity: com.raven.app.core.database.entity.MediaAuthorOverrideEntity) {
+        rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
+    }
+    override suspend fun delete(siteId: String, mediaId: String) {
+        rows.update { list -> list.filterNot { it.siteId == siteId && it.mediaId == mediaId } }
+    }
+    override suspend fun deleteBySite(siteId: String) { rows.update { list -> list.filterNot { it.siteId == siteId } } }
+    override suspend fun deleteAll() { rows.value = emptyList() }
+}
+
+internal class InMemoryMediaTagOverrideDao : com.raven.app.core.database.dao.MediaTagOverrideDao {
+    private val rows = MutableStateFlow<List<com.raven.app.core.database.entity.MediaTagOverrideEntity>>(emptyList())
+    override fun observeAll() = rows
+    override suspend fun get(siteId: String, mediaId: String) = rows.value.firstOrNull { it.siteId == siteId && it.mediaId == mediaId }
+    override suspend fun upsert(entity: com.raven.app.core.database.entity.MediaTagOverrideEntity) {
         rows.update { list -> list.filterNot { it.siteId == entity.siteId && it.mediaId == entity.mediaId } + entity }
     }
     override suspend fun delete(siteId: String, mediaId: String) {

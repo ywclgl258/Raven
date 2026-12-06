@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.PlaybackQueueStore
@@ -63,21 +64,25 @@ class ShelfDetailViewModel(
     ) { watches, readings, downloads, batch ->
         ShelfAuxState(watches, readings, readings.latestReadingByWork(), downloads, batch)
     }
-
     private val initialState = ShelfDetailUiState(
         isSmartShelf = target is ShelfDetailTarget.Smart,
         filterState = ShelfDetailFilterState(viewSort = initialSort),
         allSiteOptions = if (privateLibrary == null) allSiteOptions else emptyList(),
     )
+    private var policySeen = false; private var lastPolicy: PrivateLibraryVisibility? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<ShelfDetailUiState> = visibility.flatMapLatest { policy ->
-        combine(sourcePayloadFlow, auxFlow, filterState, ephemeralState) { source, aux, filters, ephemeral ->
+        // Seed the empty state only on the first collection or an actual visibility change.
+        val policyChanged = !policySeen || policy != lastPolicy
+        policySeen = true; lastPolicy = policy
+        val content = combine(sourcePayloadFlow, auxFlow, filterState, ephemeralState) { source, aux, filters, ephemeral ->
             projection.buildUiState(source, aux, filters, ephemeral, policy)
-        }.onStart { emit(initialState.copy(visibility = policy)) }
+        }
+        if (policyChanged) content.onStart { emit(initialState.copy(visibility = policy)) } else content
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = initialState,
     )
 

@@ -150,7 +150,7 @@ class BrowseDownloadControlsAndroidTest {
                     up()
                 }
                 compose.waitUntil(10_000) { compose.onNodeWithText("已选 2").isDisplayed() }
-                compose.onNodeWithContentDescription("取消选择").performClick()
+                compose.onNodeWithTag("selection_exit_button").performClick()
                 compose.waitUntil(10_000) {
                     compose.onAllNodesWithText("已选 ", substring = true).fetchSemanticsNodes().isEmpty()
                 }

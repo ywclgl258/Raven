@@ -1,7 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -109,63 +107,6 @@ private fun FolderManagerRow(
     }
 }
 
-/** Assign favorites to folders (many-to-many) and edit the author tag override. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun FavoriteOrganizeSheet(
-    items: List<FavoriteItem>,
-    folders: List<FavoriteFolderSummary>,
-    foldersByKey: Map<String, Set<String>>,
-    currentAuthor: String,
-    onApplyFolders: (Set<String>) -> Unit,
-    onApplyAuthor: (String) -> Unit,
-    onManageFolders: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val initial = remember(items, foldersByKey) {
-        if (items.isEmpty()) emptySet()
-        else items.first().let { foldersByKey[favoriteKey(it)].orEmpty() }
-    }
-    var selected by remember { mutableStateOf(initial) }
-    var author by remember { mutableStateOf(currentAuthor) }
-    RavenBottomSheet(onDismissRequest = onDismiss, title = "整理收藏", subtitle = "可同时放入多个文件夹") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("文件夹", color = LocalRavenColors.current.inkPrimary, fontWeight = FontWeight.SemiBold)
-            RavenTextButton(text = "管理", onClick = onManageFolders)
-        }
-        LazyColumn(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            items(folders, key = { it.id }) { folder ->
-                val checked = folder.id in selected
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        selected = if (checked) selected - folder.id else selected + folder.id
-                    }.padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        if (checked) RavenIcons.Outlined.CheckCircle else RavenIcons.Outlined.RadioButtonUnchecked,
-                        null, tint = LocalRavenColors.current.crimson, modifier = Modifier.size(20.dp),
-                    )
-                    Text(folder.name, color = LocalRavenColors.current.inkPrimary, modifier = Modifier.padding(start = 8.dp).weight(1f))
-                }
-            }
-        }
-        Text("作者标签", color = LocalRavenColors.current.inkPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-        LibraryTextInputField(
-            value = author,
-            onValueChange = { author = it },
-            placeholder = "设置作者（留空恢复站点默认）",
-            supportingText = "自定义作者优先于站点标签，并影响分组与搜索",
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
-        RavenTextButton(
-            text = "保存",
-            onClick = { onApplyFolders(selected); onApplyAuthor(author.trim()); onDismiss() },
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-        )
-    }
-}
-
 /** All favorites overlays (dialogs + organize + folder manager) in one place. */
 @Composable
 internal fun FavoritesOverlays(
@@ -194,8 +135,10 @@ internal fun FavoritesOverlays(
             folders = uiState.folders,
             foldersByKey = uiState.foldersByKey,
             currentAuthor = uiState.effectiveAuthors[favoriteKey(targets.first())].orEmpty().joinToString(" / "),
+            currentTags = uiState.tagsByKey[favoriteKey(targets.first())].orEmpty(),
             onApplyFolders = { viewModel.setFoldersForItems(targets, it) },
             onApplyAuthor = { viewModel.setAuthorOverride(targets.first(), it) },
+            onApplyTags = { viewModel.setTagOverride(targets.first(), it) },
             onManageFolders = onOpenFolderManager,
             onDismiss = onDismissOrganize,
         )

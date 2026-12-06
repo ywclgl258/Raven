@@ -116,7 +116,7 @@ class SiteFeedViewModel(
             loader::loadIfNeeded, loader::stop,
         ).stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+            SharingStarted.WhileSubscribed(5_000L),
             SiteFeedUiState(site = plugin?.descriptor, title = route.title ?: plugin?.descriptor?.displayName ?: route.siteId),
         )
 

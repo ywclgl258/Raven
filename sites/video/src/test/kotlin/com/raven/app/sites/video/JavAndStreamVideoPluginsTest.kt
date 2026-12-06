@@ -330,7 +330,11 @@ class JavAndStreamVideoPluginsTest {
         // MissAV
         val missav = MissavSitePlugin(http, rateLimitBackoffMs = 0L)
         assertEquals(
-            listOf(FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR),
+            listOf(
+                FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS,
+                FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH,
+                FeedSort.LIKES, FeedSort.POPULAR,
+            ),
             missav.searchSource.supportedSearchSorts(SearchScope.ALL),
         )
         assertEquals(
@@ -352,6 +356,14 @@ class JavAndStreamVideoPluginsTest {
         assertEquals(
             "https://missav.ws/search/midv?sort=today_views",
             MissavSitePlugin.resolveFeedUrl(FeedRequest(SiteId.MISSAV, query = "midv", sort = FeedSort.POPULAR)),
+        )
+        assertEquals(
+            "https://missav.ws/search/midv?sort=weekly_views",
+            MissavSitePlugin.resolveFeedUrl(FeedRequest(SiteId.MISSAV, query = "midv", sort = FeedSort.VIEWS_WEEK)),
+        )
+        assertEquals(
+            "https://missav.ws/search/midv?sort=monthly_views",
+            MissavSitePlugin.resolveFeedUrl(FeedRequest(SiteId.MISSAV, query = "midv", sort = FeedSort.VIEWS_MONTH)),
         )
         val savedLink = missav.linkResolver.resolve("https://missav.ws/search/midv?sort=saved") as ResolvedLink.Feed
         assertEquals(FeedSort.LIKES, savedLink.request.sort)

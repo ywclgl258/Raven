@@ -84,6 +84,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -171,6 +173,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -252,6 +256,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -317,6 +323,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -373,6 +381,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -440,6 +450,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -504,6 +516,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -545,6 +559,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -604,6 +620,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )
@@ -695,6 +713,8 @@ class DownloadsViewModelTest {
             siteRegistry = harness.siteRegistry,
             dispatchers = harness.dispatchers,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
             preferencesRepository = harness.preferencesRepository,
             tagDictionary = harness.runtimeDictionary,
         )

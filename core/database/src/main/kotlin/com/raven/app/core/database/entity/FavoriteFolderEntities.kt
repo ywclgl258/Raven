@@ -72,3 +72,19 @@ data class MediaAuthorOverrideEntity(
     @ColumnInfo(name = "authors_json", defaultValue = "'[]'") val authorsJson: String,
     @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
+
+/**
+ * User override for a work's own tags. When present it replaces the site-provided tag cache for
+ * grouping, filtering and local search; author tags are still edited separately.
+ */
+@Entity(
+    tableName = "media_tag_overrides",
+    primaryKeys = ["site_id", "media_id"],
+)
+data class MediaTagOverrideEntity(
+    @ColumnInfo(name = "site_id") val siteId: String,
+    @ColumnInfo(name = "media_id") val mediaId: String,
+    // JSON-encoded List<TagRef>
+    @ColumnInfo(name = "tags_json", defaultValue = "'[]'") val tagsJson: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)

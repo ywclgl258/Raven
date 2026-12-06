@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.SiteId
@@ -22,7 +24,9 @@ class DownloadsViewModel(
     private val downloadGateway: LibraryDownloadGateway,
     siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
-    mediaTagCacheRepository: MediaTagCacheRepository,
+    private val mediaTagCacheRepository: MediaTagCacheRepository,
+    private val tagOverrideRepository: MediaTagOverrideRepository,
+    private val authorOverrideRepository: MediaAuthorOverrideRepository,
     private val preferencesRepository: PreferencesRepository,
     tagDictionary: TagDictionary = TagDictionary.default,
     initialSiteId: SiteId? = null,
@@ -33,6 +37,13 @@ class DownloadsViewModel(
 
     private val integrityActions = DownloadsIntegrityActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
     private val transferActions = DownloadsTransferActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
+    private val metadataActions = DownloadsMetadataActions(
+        viewModelScope, dispatchers, mediaTagCacheRepository, tagOverrideRepository, authorOverrideRepository, feedback,
+    )
+    internal val metadataEditor = metadataActions.state
+    fun openMetadataEditor(item: DownloadItem) = metadataActions.open(item)
+    fun saveMetadata(tags: String, author: String) = metadataActions.save(tags, author)
+    fun dismissMetadataEditor() = metadataActions.dismiss()
 
     private val sources = combine(
         downloadGateway.downloads,
@@ -46,9 +57,10 @@ class DownloadsViewModel(
     val uiState: StateFlow<DownloadsUiState> = combine(
         sources,
         mediaTagCacheRepository.observeAllTags(),
+        tagOverrideRepository.observeAll(),
         preferencesRepository.settings,
-    ) { source, cachedTags, settings ->
-        source.toUiState(cachedTags, settings, tagDictionary, siteRegistry)
+    ) { source, cachedTags, tagOverrides, settings ->
+        source.toUiState(cachedTags + tagOverrides, settings, tagDictionary, siteRegistry)
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),

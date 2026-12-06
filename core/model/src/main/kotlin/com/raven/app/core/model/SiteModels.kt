@@ -110,7 +110,8 @@ value class SiteId(val value: String) {
         val ASMR_VIDEO_SITES: Set<SiteId> = setOf(ASMRPLEASURE)
 
         val VIDEO_SITES: List<SiteId> = listOf(
-            HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE, ASMRPLEASURE,
+            HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE, COSERTV,
+            ASMRPLEASURE,
         )
 
         val COMIC_SITES: List<SiteId> = listOf(
@@ -123,7 +124,7 @@ value class SiteId(val value: String) {
 
         val PHOTO_SITES: List<SiteId> = listOf(
             FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, FOAMGIRL, XXCOSPLAY, NUDEBIRD, COSERSLOVE,
-            COSERTV, COSWIVES, COSBLAY,
+            COSWIVES, COSBLAY,
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(
@@ -189,6 +190,9 @@ enum class FeedSort {
     POPULAR,
     TRENDING,
     VIEWS,
+    VIEWS_TODAY,
+    VIEWS_WEEK,
+    VIEWS_MONTH,
     LIKES,
     RATING,
     DURATION,

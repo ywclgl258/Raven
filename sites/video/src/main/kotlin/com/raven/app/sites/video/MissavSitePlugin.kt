@@ -120,19 +120,21 @@ class MissavSitePlugin(
                 fromCache = response.fromCache,
             )
         }
-
         override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
             !request.query.isNullOrBlank() -> if (request.scope == SearchScope.ALL) {
-                listOf(FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
+                listOf(FeedSort.RELEVANCE) + viewSorts
             } else {
-                listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
+                viewSorts
             }
-            !request.category.isNullOrBlank() -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
+            !request.category.isNullOrBlank() -> viewSorts
             request.section in setOf("popular", "today-hot", "weekly-hot", "monthly-hot") -> listOf(FeedSort.POPULAR)
-            else -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
+            else -> viewSorts
         }
+        private val viewSorts = listOf(
+            FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
+            FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR,
+        )
     }
-
     override val searchSource: SearchSource = object : SearchSource {
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
         override val supportedScopes: Set<SearchScope> = setOf(
@@ -142,13 +144,14 @@ class MissavSitePlugin(
         )
         override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
-            if (scope == SearchScope.ALL) {
-                listOf(FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
-            } else {
-                listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR)
-            }
+            if (scope == SearchScope.ALL) listOf(
+                FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY,
+                FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR,
+            ) else listOf(
+                FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR,
+            )
     }
-
     override val videoSource: VideoSource = object : VideoSource {
         override suspend fun loadVideoDetail(url: String): VideoDetail {
             val canonicalUrl = canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())
@@ -169,7 +172,6 @@ class MissavSitePlugin(
             return parseDetail(doc, canonicalUrl, assetOrigin, streams, vttUrl)
         }
     }
-
     override val directorySource: DirectorySource = object : DirectorySource {
         override suspend fun loadDirectory(
             section: String,
@@ -224,23 +226,19 @@ class MissavSitePlugin(
                 entries.filter { it.title.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) }
             }
         }
-
         override fun directorySections(): List<SiteSectionSpec> =
             descriptor.sections.filter { it.isDirectory }
     }
-
     override val linkResolver: LinkResolver = object : LinkResolver {
         override fun canHandle(url: String): Boolean {
             val host = UrlSanitizer.extractHost(url) ?: return false
             return descriptor.matchesHost(host) || host in hostRouter.candidateHosts()
         }
-
         override fun canonicalize(url: String): String? {
             if (!canHandle(url)) return null
             canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())?.let { return it }
             return UrlSanitizer.normalizeHttpsUrl(url)
         }
-
         override fun resolve(url: String): ResolvedLink? {
             if (!canHandle(url)) return null
             canonicalVideoUrl(url, mirrors = hostRouter.candidateHosts())?.let { canonical ->
@@ -368,7 +366,6 @@ class MissavSitePlugin(
             }
         }
     }
-
     companion object {
         const val BASE_URL: String = "https://missav.ws"
         private val videoPathRegex = Regex("^/([a-z0-9]+(?:[-_][a-z0-9]+)+)/?$", RegexOption.IGNORE_CASE)
@@ -385,7 +382,6 @@ class MissavSitePlugin(
             "today-hot", "weekly-hot", "monthly-hot",
             "series", "labels", "tags",
         )
-
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.MISSAV,
             displayName = "MissAV",
@@ -406,7 +402,10 @@ class MissavSitePlugin(
                 SiteCapability.STREAM_QUALITIES,
             ),
             accessNote = "受限时切换镜像",
-            feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR),
+            feedSorts = listOf(
+                FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR,
+            ),
             sections = listOf(
                 SiteSectionSpec("new", "最近更新", "刚上架的作品", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec("release", "新作上市", defaultSort = FeedSort.NEWEST),
@@ -444,6 +443,7 @@ class MissavSitePlugin(
                 val sortParam = when (request.sort) {
                     FeedSort.NEWEST -> if (isSearch) "released_at" else null
                     FeedSort.VIEWS -> "views"
+                    FeedSort.VIEWS_TODAY -> "today_views"; FeedSort.VIEWS_WEEK -> "weekly_views"; FeedSort.VIEWS_MONTH -> "monthly_views"
                     FeedSort.LIKES -> "saved"
                     FeedSort.POPULAR -> if (isSearch) "today_views" else "monthly_views"
                     else -> null

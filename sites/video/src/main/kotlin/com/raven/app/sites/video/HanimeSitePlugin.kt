@@ -528,12 +528,8 @@ class HanimeSitePlugin(
         )
 
         val SEARCH_SORTS: List<FeedSort> = listOf(
-            FeedSort.RELEVANCE,
-            FeedSort.NEWEST,
-            FeedSort.VIEWS,
-            FeedSort.LIKES,
-            FeedSort.POPULAR,
-            FeedSort.DURATION,
+            FeedSort.RELEVANCE, FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY,
+            FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION,
         )
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
@@ -555,11 +551,8 @@ class HanimeSitePlugin(
                 SiteCapability.STREAM_QUALITIES,
             ),
             feedSorts = listOf(
-                FeedSort.NEWEST,
-                FeedSort.VIEWS,
-                FeedSort.LIKES,
-                FeedSort.POPULAR,
-                FeedSort.DURATION,
+                FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION,
             ),
             sections = listOf(
                 SiteSectionSpec("recent", "最新上市", "刚上架的作品", defaultSort = FeedSort.DEFAULT),
@@ -711,6 +704,9 @@ class HanimeSitePlugin(
         private fun sortToHanime(sort: FeedSort): String = when (sort) {
             FeedSort.NEWEST -> "最新上傳"
             FeedSort.VIEWS -> "觀看次數"
+            FeedSort.VIEWS_TODAY -> "本日排行"
+            FeedSort.VIEWS_WEEK -> "本週排行"
+            FeedSort.VIEWS_MONTH -> "本月排行"
             FeedSort.LIKES, FeedSort.RATING -> "讚好比例"
             FeedSort.DURATION -> "時長最長"
             FeedSort.POPULAR, FeedSort.RANDOM, FeedSort.TRENDING -> "本日排行"
@@ -722,7 +718,9 @@ class HanimeSitePlugin(
             "觀看次數" -> FeedSort.VIEWS
             "讚好比例" -> FeedSort.LIKES
             "時長最長" -> FeedSort.DURATION
-            "本日排行", "本週排行", "本月排行" -> FeedSort.POPULAR
+            "本日排行" -> FeedSort.VIEWS_TODAY
+            "本週排行" -> FeedSort.VIEWS_WEEK
+            "本月排行" -> FeedSort.VIEWS_MONTH
             else -> null
         }
 

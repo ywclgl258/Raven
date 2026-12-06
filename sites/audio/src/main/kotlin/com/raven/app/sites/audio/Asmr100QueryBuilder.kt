@@ -169,7 +169,8 @@ internal object Asmr100QueryBuilder {
      * API 排序参数映射 `(order, sort)`（均已针对 `api.asmr-200.com` 实测校验）。
      */
     fun orderSortFor(sort: FeedSort, section: String? = null): Pair<String, String> = when (sort) {
-        FeedSort.POPULAR, FeedSort.VIEWS -> "dl_count" to "desc"
+        FeedSort.POPULAR, FeedSort.VIEWS,
+        FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH -> "dl_count" to "desc"
         FeedSort.RATING -> "rate_average_2dp" to "desc"
         FeedSort.TRENDING -> "rate_count" to "desc"
         FeedSort.LIKES -> "review_count" to "desc"

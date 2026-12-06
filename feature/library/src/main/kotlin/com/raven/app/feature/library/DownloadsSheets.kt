@@ -35,6 +35,7 @@ internal fun DownloadQueueActions(
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
     onEditGroup: () -> Unit,
+    onEditMetadata: () -> Unit,
     onInspectIntegrity: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -66,6 +67,18 @@ internal fun DownloadQueueActions(
                 onDismiss()
                 onEditGroup()
             },
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = "编辑标签与作者",
+            subtitle = "自定义作品标签与作者，用于筛选和搜索",
+            icon = RavenIcons.Outlined.Tag,
+            showChevron = true,
+            onClick = {
+                onDismiss()
+                onEditMetadata()
+            },
+            modifier = Modifier.testTag("download_edit_metadata_row"),
         )
         if (onInspectIntegrity != null) {
             RavenGroupedDivider(insetWithIcon = true)
@@ -142,6 +155,7 @@ internal fun DownloadItemActionSheet(
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
     onEditGroup: () -> Unit,
+    onEditMetadata: () -> Unit,
     onInspectIntegrity: (() -> Unit)?,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -160,7 +174,7 @@ internal fun DownloadItemActionSheet(
         ) {
             DownloadQueueActions(
                 item, onOpenOffline, onPause, onResume, onRetry, onPrioritize, onMoveUp, onMoveDown,
-                onEditGroup, onInspectIntegrity, onDismiss,
+                onEditGroup, onEditMetadata, onInspectIntegrity, onDismiss,
             )
 
             DownloadFileActions(item, onDelete, onDismiss, onTogglePinnedKeep, onCancelQueued)

@@ -43,7 +43,6 @@ import com.raven.app.core.model.DownloadStatus
 internal fun RowScope.DownloadRowDescription(
     item: DownloadItem,
     siteLabel: String,
-    tone: RavenStatusTone,
 ) {
     val colors = LocalRavenColors.current
     Column(
@@ -62,7 +61,7 @@ internal fun RowScope.DownloadRowDescription(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            RavenStatusPill(text = item.status.displayLabel(), tone = tone)
+            DownloadStatusPill(status = item.status)
             if (item.pinnedKeep) {
                 RavenStatusPill(
                     text = "保留",
@@ -113,7 +112,6 @@ internal fun DownloadRowContent(
     onMenuClick: () -> Unit,
     selectionMode: Boolean,
     selected: Boolean,
-    tone: RavenStatusTone,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -147,7 +145,7 @@ internal fun DownloadRowContent(
             if (!selectionMode) DownloadPrimaryGlyph(item.status, Modifier.align(Alignment.Center))
         }
 
-        DownloadRowDescription(item, siteLabel, tone)
+        DownloadRowDescription(item, siteLabel)
 
         if (!selectionMode) DownloadOverflowAction(onMenuClick)
     }
@@ -164,14 +162,12 @@ internal fun DownloadItemCard(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val tone = item.status.downloadStatusTone()
-
     Column(
         modifier = modifier.downloadCardSurface(item, selectionMode, selected, onPrimaryClick, onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DownloadRowContent(item, siteLabel, onMenuClick, selectionMode, selected, tone)
+        DownloadRowContent(item, siteLabel, onMenuClick, selectionMode, selected)
 
         DownloadRowProgress(item)
     }

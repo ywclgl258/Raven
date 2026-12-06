@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenLinearProgress
-import com.raven.app.core.designsystem.component.RavenStatusPill
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -124,7 +122,6 @@ internal fun DownloadPosterCover(
     item: DownloadItem,
     selectionMode: Boolean,
     selected: Boolean,
-    tone: RavenStatusTone,
     onPrimaryClick: () -> Unit,
     onMenuClick: () -> Unit,
 ) {
@@ -161,9 +158,8 @@ internal fun DownloadPosterCover(
                         ),
                     ),
             )
-            RavenStatusPill(
-                text = item.status.displayLabel(),
-                tone = tone,
+            DownloadStatusPill(
+                status = item.status,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(7.dp),

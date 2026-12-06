@@ -26,8 +26,9 @@ class SiteModelsTest {
 
     @Test
     fun `site catalog has 37 live media sources plus local and retired IDs`() {
-        assertEquals(12, SiteId.VIDEO_SITES.size)
+        assertEquals(13, SiteId.VIDEO_SITES.size)
         assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)
+        assertTrue(SiteId.COSERTV in SiteId.VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.ASMR_VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.VIDEO_SITES)
         assertTrue(SiteId.JAVMENU in SiteId.AV_SITES)
@@ -35,8 +36,7 @@ class SiteModelsTest {
         assertEquals(SiteId.HANIME1, SiteId.VIDEO_SITES.first())
         assertEquals(6, SiteId.COMIC_SITES.size)
         assertEquals(6, SiteId.SERIAL_COMIC_SITES.size)
-        assertEquals(12, SiteId.PHOTO_SITES.size)
-        assertTrue(SiteId.COSERTV in SiteId.PHOTO_SITES)
+        assertEquals(11, SiteId.PHOTO_SITES.size)
         assertTrue(SiteId.COSWIVES in SiteId.PHOTO_SITES)
         assertTrue(SiteId.COSBLAY in SiteId.PHOTO_SITES)
         assertTrue(SiteId.NUDEBIRD in SiteId.PHOTO_SITES)

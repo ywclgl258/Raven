@@ -89,7 +89,7 @@ internal class LibrarySearchViewModel(
                 LibrarySearchState(failed = true, imported = imported)
             }
             emit(result)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), LibrarySearchState())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), LibrarySearchState())
 
     suspend fun openImportedResult(navigator: LibraryNavigator, item: MediaItem) {
         if (privateLibrary.current().allowsMedia(item.siteId, item.id)) {

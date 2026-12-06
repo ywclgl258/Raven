@@ -32,11 +32,12 @@ internal fun favoriteItemKey(section: FavoriteSection, item: FavoriteItem, mode:
 internal fun effectiveTags(
     item: FavoriteItem,
     cachedTags: Map<String, List<TagRef>>,
+    tagOverrides: Map<String, List<TagRef>>,
     authorOverrides: Map<String, List<TagRef>>,
     siteAuthors: Map<String, List<TagRef>>,
 ): List<TagRef> {
     val key = favoriteKey(item)
-    val cached = cachedTags[key].orEmpty()
+    val cached = tagOverrides[key] ?: cachedTags[key].orEmpty()
     val authors = EffectiveWorkTags.effectiveAuthorTags(
         siteAuthors = siteAuthors[key].orEmpty(),
         override = authorOverrides[key],
@@ -60,6 +61,7 @@ internal fun effectiveAuthorLabels(
 internal fun buildFavoriteTagIndex(
     items: List<FavoriteItem>,
     cachedTags: Map<String, List<TagRef>>,
+    tagOverrides: Map<String, List<TagRef>>,
     siteAuthors: Map<String, List<TagRef>>,
     authorOverrides: Map<String, List<TagRef>>,
 ): FavoriteTagIndex {
@@ -67,7 +69,7 @@ internal fun buildFavoriteTagIndex(
     val counts = HashMap<String, Int>()
     val tagsByKey = HashMap<String, List<TagRef>>(items.size)
     for (item in items) {
-        val tags = effectiveTags(item, cachedTags, authorOverrides, siteAuthors)
+        val tags = effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors)
             .filterNot(EffectiveWorkTags::isAuthorTag)
             .distinctBy { "${it.namespace}:${it.slug.lowercase(Locale.ROOT)}" }
         tagsByKey[favoriteKey(item)] = tags
@@ -87,13 +89,14 @@ internal fun buildFavoriteTagIndex(
 internal fun favoriteSearchText(
     item: FavoriteItem,
     cachedTags: Map<String, List<TagRef>>,
+    tagOverrides: Map<String, List<TagRef>>,
     authorOverrides: Map<String, List<TagRef>>,
     siteAuthors: Map<String, List<TagRef>>,
     siteLabel: String,
 ): String = buildString {
     append(item.title).append(' ').append(item.targetId).append(' ').append(siteLabel).append(' ')
     append(item.siteId.value)
-    effectiveTags(item, cachedTags, authorOverrides, siteAuthors).forEach {
+    effectiveTags(item, cachedTags, tagOverrides, authorOverrides, siteAuthors).forEach {
         append(' ').append(it.slug).append(' ').append(it.label)
     }
 }.lowercase(Locale.ROOT)

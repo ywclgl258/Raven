@@ -9,6 +9,7 @@ import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.FavoriteItem
@@ -34,6 +35,7 @@ class FavoritesViewModel(
     private val favoriteRepository: FavoriteRepository,
     private val folderRepository: FavoriteFolderRepository,
     private val authorOverrideRepository: MediaAuthorOverrideRepository,
+    private val tagOverrideRepository: MediaTagOverrideRepository,
     private val mediaTagCacheRepository: MediaTagCacheRepository,
     private val preferencesRepository: PreferencesRepository,
     private val shelfRepository: ShelfRepository,
@@ -51,6 +53,7 @@ class FavoritesViewModel(
         dispatchers = dispatchers,
         folderRepository = folderRepository,
         authorOverrideRepository = authorOverrideRepository,
+        tagOverrideRepository = tagOverrideRepository,
         shelfRepository = shelfRepository,
         feedback = feedback,
         onSelectionClear = ::clearSelection,
@@ -67,15 +70,24 @@ class FavoritesViewModel(
         }
     }
 
+    private var policySeen = false
+    private var lastPolicy: PrivateLibraryVisibility? = null
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<FavoritesUiState> = visibility.flatMapLatest { policy ->
-        observeFavoritesState(
+        // Re-subscribing after a background pause must reuse the retained state; only the first
+        // collection or a real visibility change should seed the empty loading state.
+        val policyChanged = !policySeen || policy != lastPolicy
+        policySeen = true
+        lastPolicy = policy
+        val content = observeFavoritesState(
             policy, favoriteRepository, shelfRepository, folderRepository,
-            mediaTagCacheRepository, authorOverrideRepository, siteRegistry, controls,
-        ).onStart { emit(FavoritesUiState(visibility = policy)) }
+            mediaTagCacheRepository, authorOverrideRepository, tagOverrideRepository, siteRegistry, controls,
+        )
+        if (policyChanged) content.onStart { emit(FavoritesUiState(visibility = policy)) } else content
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = FavoritesUiState(),
     )
 
@@ -177,4 +189,6 @@ class FavoritesViewModel(
         actions.setFoldersForItems(items, folderIds)
     fun setAuthorOverride(item: FavoriteItem, authorLabel: String) =
         actions.setAuthorOverride(item, authorLabel)
+    fun setTagOverride(item: FavoriteItem, tags: List<String>) =
+        actions.setTagOverride(item, tags)
 }

@@ -157,7 +157,7 @@ class ExploreViewModel(
     ) { state, settings, visibility, discovery, home ->
         state.copy(interests = interests.state(state, settings, visibility, discovery.interest, home))
     }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), ExploreUiState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ExploreUiState())
 
     fun selectSite(siteId: SiteId) {
         val site = uiState.value.allSites.firstOrNull { it.id == siteId } ?: return

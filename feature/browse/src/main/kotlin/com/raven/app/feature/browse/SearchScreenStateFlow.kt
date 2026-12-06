@@ -140,7 +140,7 @@ internal class SearchScreenStateFlow(
         )
     }.flowOn(dispatchers.default).buffer(0).stateIn(
         scope,
-        SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        SharingStarted.WhileSubscribed(5_000L),
         initialValue = if (hasPrivateLibrary) {
             SearchUiState(mode = session.input.value.mode)
         } else {

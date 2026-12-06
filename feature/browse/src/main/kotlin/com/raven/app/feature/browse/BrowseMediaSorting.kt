@@ -17,9 +17,15 @@ internal fun parseDateSortKey(raw: String?): Long? {
     return ((((year * 100L + month) * 100L + day) * 100L + hour) * 100L) + minute
 }
 
+private val viewsComparator = compareBy<MediaItem> { it.views == null }
+    .thenByDescending { it.views ?: Long.MIN_VALUE }
+
 private val metricSorts = mapOf(
-    FeedSort.VIEWS to compareBy<MediaItem> { it.views == null }
-        .thenByDescending { it.views ?: Long.MIN_VALUE },
+    FeedSort.VIEWS to viewsComparator,
+    // Windowed sorts rely on the site's own period filter; locally we can only rank by views.
+    FeedSort.VIEWS_TODAY to viewsComparator,
+    FeedSort.VIEWS_WEEK to viewsComparator,
+    FeedSort.VIEWS_MONTH to viewsComparator,
     FeedSort.LIKES to compareBy<MediaItem> { it.likes == null }
         .thenByDescending { it.likes ?: Long.MIN_VALUE }
         .thenBy { it.rating == null }

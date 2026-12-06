@@ -24,11 +24,11 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 
 /**
- * Coser.tv (`https://coser.tv`) cosplay archive.
+ * Coser.tv (`https://coser.tv`) cosplay video site.
  *
- * Videos on this site are hosted by third-party embed providers without direct media URLs,
- * so Raven exposes each post's photo extras (and video still previews when a post has no
- * standalone photos) through the native gallery reader.
+ * Posts are videos hosted by third-party embed providers without direct media URLs, so Raven
+ * exposes each post's photo extras (and video still previews when a post has no standalone
+ * photos) through the native gallery reader while classifying the site as a video site.
  */
 class CoserTvSitePlugin(
     private val http: HttpClientAdapter,
@@ -185,32 +185,34 @@ class CoserTvSitePlugin(
     companion object {
         internal const val BASE_URL = CoserTvParsers.BASE_URL
 
-        internal val LATEST_SECTION = SiteSectionSpec("latest", "最新更新", mediaKind = MediaKind.PHOTO)
+        internal val LATEST_SECTION = SiteSectionSpec("latest", "最新更新", mediaKind = MediaKind.VIDEO)
         internal val TRENDING_SECTION = SiteSectionSpec(
             "trending",
             "本周热门",
             defaultSort = FeedSort.TRENDING,
-            mediaKind = MediaKind.PHOTO,
+            mediaKind = MediaKind.VIDEO,
         )
         internal val MOST_VIEWED_SECTION = SiteSectionSpec(
             "most-viewed",
             "最多观看",
             defaultSort = FeedSort.VIEWS,
-            mediaKind = MediaKind.PHOTO,
+            mediaKind = MediaKind.VIDEO,
         )
 
         val DESCRIPTOR = SiteDescriptor(
             id = SiteId.COSERTV,
             displayName = "Coser.tv",
             shortName = "CoserTV",
-            primaryKind = MediaKind.PHOTO,
-            supportedKinds = setOf(MediaKind.PHOTO),
+            primaryKind = MediaKind.VIDEO,
+            supportedKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO),
             defaultHost = CoserTvParsers.HOST,
             capabilities = setOf(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
+                // Third-party video embeds have no direct media URL; only stills/photos are native.
+                SiteCapability.PREVIEW_ONLY,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.TRENDING, FeedSort.VIEWS),
             sections = listOf(LATEST_SECTION, TRENDING_SECTION, MOST_VIEWED_SECTION),

@@ -104,7 +104,8 @@ fun FavoritesScreen(
                 { showClearConfirm = true }, { topBarHeightPx = it.height })
         }
         if (uiState.selectionMode) {
-            FavoritesSelectionToolbar(uiState, viewModel, { shelfPickerTargets = it }, { showBulkRemoveConfirm = true })
+            FavoritesSelectionToolbar(uiState, viewModel, onOrganize = { organizeTargets = it },
+                onAddToShelf = { shelfPickerTargets = it }, onRemove = { showBulkRemoveConfirm = true })
         }
         key(uiState.visibility) {
             LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)

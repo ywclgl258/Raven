@@ -20,7 +20,9 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
@@ -61,12 +63,11 @@ internal fun DownloadPosterCard(
     selected: Boolean = false,
     onLongClick: (() -> Unit)? = null,
 ) {
-    val tone = item.status.downloadStatusTone()
     val detailLine = remember(item) { downloadDetailLine(item) }
     Column(
         modifier = modifier.downloadCardSurface(item, selectionMode, selected, onPrimaryClick, onLongClick),
     ) {
-        DownloadPosterCover(item, selectionMode, selected, tone, onPrimaryClick, onMenuClick)
+        DownloadPosterCover(item, selectionMode, selected, onPrimaryClick, onMenuClick)
 
         DownloadPosterDetails(item, siteLabel, detailLine)
     }
@@ -77,6 +78,20 @@ internal fun DownloadStatus.downloadStatusTone(): RavenStatusTone = when (this) 
     DownloadStatus.DOWNLOADING -> RavenStatusTone.ACCENT
     DownloadStatus.QUEUED, DownloadStatus.PAUSED, DownloadStatus.RETRY_WAIT -> RavenStatusTone.WARNING
     DownloadStatus.FAILED, DownloadStatus.CANCELLED -> RavenStatusTone.ERROR
+}
+
+/** Download status pill; completed items read as a neutral check badge instead of a green success pill. */
+@Composable
+internal fun DownloadStatusPill(
+    status: DownloadStatus,
+    modifier: Modifier = Modifier,
+) {
+    RavenStatusPill(
+        text = status.displayLabel(),
+        tone = if (status == DownloadStatus.COMPLETED) RavenStatusTone.NEUTRAL else status.downloadStatusTone(),
+        icon = if (status == DownloadStatus.COMPLETED) RavenIcons.Outlined.Check else null,
+        modifier = modifier,
+    )
 }
 
 @Composable

@@ -67,7 +67,7 @@ class ExploreRecommendationsViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0L),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = ExploreRecommendationsUiState(),
     )
 

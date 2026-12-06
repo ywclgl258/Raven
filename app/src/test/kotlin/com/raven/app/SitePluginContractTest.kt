@@ -74,7 +74,13 @@ class SitePluginContractTest {
             assertTrue("hostRouter candidates empty for ${plugin.id}", plugin.hostRouter.candidateHosts().isNotEmpty())
 
             when (desc.primaryKind) {
-                MediaKind.VIDEO -> assertNotNull("Missing videoSource for ${plugin.id}", plugin.videoSource)
+                MediaKind.VIDEO -> {
+                    // Preview-only video sites (external embeds without direct media URLs) expose
+                    // their posts through the gallery reader instead of a native VideoSource.
+                    if (!desc.hasCapability(SiteCapability.PREVIEW_ONLY)) {
+                        assertNotNull("Missing videoSource for ${plugin.id}", plugin.videoSource)
+                    }
+                }
                 MediaKind.COMIC,
                 MediaKind.SERIAL_COMIC,
                 MediaKind.PHOTO,

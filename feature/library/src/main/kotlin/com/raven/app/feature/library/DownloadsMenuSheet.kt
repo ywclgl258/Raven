@@ -60,6 +60,7 @@ internal fun DownloadMenuSheet(
                 null
             },
             onEditGroup = { controls.groupEditTarget = item },
+            onEditMetadata = { viewModel.openMetadataEditor(item) },
             onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
                 { viewModel.inspectIntegrity(item) }
             } else {

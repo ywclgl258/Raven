@@ -66,7 +66,7 @@ class SubscriptionsViewModel(
     )
 
     internal val inbox = subscriptionRepository.observeInbox()
-        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(), replay = 1)
     private val repoDataFlow = combine(
         subscriptionRepository.observeAllSubscriptions(),
         subscriptionRepository.observeSavedSearches(),

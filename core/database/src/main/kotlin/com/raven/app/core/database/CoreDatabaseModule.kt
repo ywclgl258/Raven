@@ -13,6 +13,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.LikeRepository
@@ -69,6 +70,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().seriesSkipRuleDao() }
     single { get<RavenDatabase>().favoriteFolderDao() }
     single { get<RavenDatabase>().mediaAuthorOverrideDao() }
+    single { get<RavenDatabase>().mediaTagOverrideDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
@@ -102,15 +104,9 @@ val coreDatabaseModule: Module = module {
             privateLibrary = get(),
         )
     }
-    single {
-        FavoriteFolderRepository(
-            dao = get(),
-            transactionRunner = get(),
-        )
-    }
-    single {
-        MediaAuthorOverrideRepository(dao = get())
-    }
+    single { FavoriteFolderRepository(dao = get(), transactionRunner = get()) }
+    single { MediaAuthorOverrideRepository(dao = get()) }
+    single { MediaTagOverrideRepository(dao = get()) }
     single {
         LikeRepository(
             mediaLikeDao = get(),

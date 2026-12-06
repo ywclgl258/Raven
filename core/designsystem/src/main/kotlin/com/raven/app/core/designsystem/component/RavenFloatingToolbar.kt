@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
@@ -68,7 +69,7 @@ fun RavenFloatingToolbar(
 ) {
     val colors = LocalRavenColors.current
     RavenFloatingToolbar(modifier = modifier) {
-        if (selectedCount != null && selectedCount > 0) {
+        if (selectedCount != null || onClearSelection != null) {
             Row(
                 modifier = Modifier
                     .clip(RavenShapes.PillShape)
@@ -83,19 +84,23 @@ fun RavenFloatingToolbar(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "已选 $selectedCount",
+                    text = if ((selectedCount ?: 0) > 0) "已选 $selectedCount" else "选择模式",
                     style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.crimson,
                     maxLines = 1,
                 )
             }
             if (onClearSelection != null) {
-                RavenIconButton(
-                    icon = RavenIcons.Outlined.Close,
-                    contentDescription = "取消选择",
+                // Always visible in selection mode — including when nothing is selected — so the
+                // user is never stuck with only a hidden/system-back way out.
+                RavenTextButton(
+                    text = "退出",
                     onClick = onClearSelection,
-                    tint = colors.inkSecondary,
-                    iconSize = 18.dp,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Neutral,
+                    leadingIcon = RavenIcons.Outlined.Close,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("selection_exit_button"),
                 )
             }
             Box(

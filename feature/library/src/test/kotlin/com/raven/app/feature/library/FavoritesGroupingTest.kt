@@ -22,13 +22,13 @@ class FavoritesGroupingTest {
         val siteAuthors = mapOf("coserslove:a1" to listOf(TagRef("wrong-author", "Wrong Author", "author")))
         val override = mapOf("coserslove:a1" to listOf(TagRef("right-author", "Right Author", "author")))
 
-        val text = favoriteSearchText(item, cached, override, siteAuthors, "CosersLove")
+        val text = favoriteSearchText(item, cached, emptyMap(), override, siteAuthors, "CosersLove")
         assertTrue(text.contains("right author"))
         assertTrue(!text.contains("wrong author"))
 
         val sections = buildFavoriteSections(
             items = listOf(item), groupMode = FavoriteGroupMode.AUTHOR, folders = emptyList(),
-            foldersByKey = emptyMap(), tagIndex = buildFavoriteTagIndex(listOf(item), cached, siteAuthors, override),
+            foldersByKey = emptyMap(), tagIndex = buildFavoriteTagIndex(listOf(item), cached, emptyMap(), siteAuthors, override),
             authorOverrides = override, siteAuthors = siteAuthors,
             siteRegistry = com.raven.app.core.sitespi.SiteRegistry(emptyList()), collapsedKeys = emptySet(),
         )

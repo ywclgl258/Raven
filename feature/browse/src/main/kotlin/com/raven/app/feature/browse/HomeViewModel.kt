@@ -138,7 +138,7 @@ class HomeViewModel(
             val publicVisibility = privateLibrary?.snapshot(includeUnlocked = false)
             if (privateLibrary == null || publicVisibility != null) discoveryHome?.publish(state, publicVisibility)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0), HomeUiState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), HomeUiState())
 
     init {
         viewModelScope.launch {

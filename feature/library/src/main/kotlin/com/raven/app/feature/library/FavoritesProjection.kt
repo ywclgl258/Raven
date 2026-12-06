@@ -8,6 +8,7 @@ import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.SiteId
@@ -34,6 +35,7 @@ internal fun observeFavoritesState(
     folders: FavoriteFolderRepository,
     tags: MediaTagCacheRepository,
     overrides: MediaAuthorOverrideRepository,
+    tagOverrides: MediaTagOverrideRepository,
     registry: SiteRegistry,
     controls: MutableStateFlow<FavoritesControls>,
 ): Flow<FavoritesUiState> = combine(
@@ -44,6 +46,7 @@ internal fun observeFavoritesState(
     tags.observeAllTags(),
     tags.observeAllAuthors(),
     overrides.observeAll(),
+    tagOverrides.observeAll(),
     controls,
 ) { values ->
     @Suppress("UNCHECKED_CAST")
@@ -54,20 +57,24 @@ internal fun observeFavoritesState(
     val cachedTags = values[4] as Map<String, List<TagRef>>
     val siteAuthors = values[5] as Map<String, List<TagRef>>
     val overrideMap = values[6] as Map<String, List<TagRef>>
-    val ctrl = values[7] as FavoritesControls
+    val tagOverrideMap = values[7] as Map<String, List<TagRef>>
+    val ctrl = values[8] as FavoritesControls
 
     val allFavorites = favoriteItems.filter { policy?.allowsMedia(it.siteId, it.targetId) != false }
     val query = ctrl.searchQuery.trim().lowercase()
     val filtered = allFavorites.filter { fav ->
         val matchesSite = ctrl.siteFilter == null || fav.siteId == ctrl.siteFilter
         matchesSite && (query.isEmpty() ||
-            favoriteSearchText(fav, cachedTags, overrideMap, siteAuthors, registry.displayNameFor(fav.siteId)).contains(query))
+            favoriteSearchText(
+                fav, cachedTags, tagOverrideMap, overrideMap, siteAuthors,
+                registry.displayNameFor(fav.siteId),
+            ).contains(query))
     }
     val foldersByKey = memberships.groupBy({ "${it.siteId}:${it.targetId}" }, { it.folderId }).mapValues { it.value.toSet() }
     val folderSummaries = folderEntities.map { f ->
         FavoriteFolderSummary(f.id, f.name, f.position, filtered.count { favoriteKey(it) in foldersByKey[favoriteKey(it)].orEmpty() })
     }
-    val tagIndex = buildFavoriteTagIndex(filtered, cachedTags, siteAuthors, overrideMap)
+    val tagIndex = buildFavoriteTagIndex(filtered, cachedTags, tagOverrideMap, siteAuthors, overrideMap)
     val sections = buildFavoriteSections(
         items = filtered, groupMode = ctrl.groupMode, folders = folderSummaries, foldersByKey = foldersByKey,
         tagIndex = tagIndex, authorOverrides = overrideMap, siteAuthors = siteAuthors,
@@ -84,6 +91,7 @@ internal fun observeFavoritesState(
         folders = folderSummaries,
         foldersByKey = foldersByKey,
         effectiveAuthors = filtered.associate { favoriteKey(it) to effectiveAuthorLabels(it, overrideMap, siteAuthors) },
+        tagsByKey = tagIndex.tagsByKey,
         tagOptions = tagIndex.options,
         siteOptions = registry.buildSiteFilterOptions(allFavorites.map { it.siteId }),
         siteLabels = allFavorites.associate { it.siteId to registry.displayNameFor(it.siteId) },

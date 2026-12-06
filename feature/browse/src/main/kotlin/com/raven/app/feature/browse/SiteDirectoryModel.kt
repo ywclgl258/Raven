@@ -70,7 +70,7 @@ class SiteDirectoryViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = SiteDirectoryUiState(
             site = plugin?.descriptor,
             activeSection = activeSection.value,

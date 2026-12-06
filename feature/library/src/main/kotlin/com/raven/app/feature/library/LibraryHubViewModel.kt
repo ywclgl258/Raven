@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
@@ -71,13 +72,22 @@ class LibraryHubViewModel(
     internal fun currentVisibility() = privateLibrary?.snapshot()
 
     private val initialState = LibraryHubUiState(selectedTab = selectedTab.value)
+    private var policySeen = false
+    private var lastPolicy: PrivateLibraryVisibility? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val contentFlow = visibility.flatMapLatest { policy ->
-        observeLibraryHubContent(
+        // Only seed the empty loading state on the first collection or an actual visibility change.
+        // A plain re-subscribe (returning from background) must keep the retained content so the
+        // list scroll position survives instead of flashing back to the top.
+        val policyChanged = !policySeen || policy != lastPolicy
+        policySeen = true
+        lastPolicy = policy
+        val content = observeLibraryHubContent(
             shelfRepository, siteRegistry, clockMs, preferencesRepository, policy,
             allSiteOptions, importState, transientMessage,
-        ).onStart { emit(initialState.copy(visibility = policy)) }
+        )
+        if (policyChanged) content.onStart { emit(initialState.copy(visibility = policy)) } else content
     }.flowOn(dispatchers.default)
 
     val uiState = combine(
@@ -87,7 +97,7 @@ class LibraryHubViewModel(
         content.copy(selectedTab = tab)
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0),
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = initialState,
     )
 

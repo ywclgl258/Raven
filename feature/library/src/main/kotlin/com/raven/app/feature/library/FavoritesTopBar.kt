@@ -96,6 +96,7 @@ internal fun BoxScope.FavoritesTopBar(
 internal fun BoxScope.FavoritesSelectionToolbar(
     uiState: FavoritesUiState,
     viewModel: FavoritesViewModel,
+    onOrganize: (List<FavoriteItem>) -> Unit,
     onAddToShelf: (List<FavoriteItem>) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -110,6 +111,13 @@ internal fun BoxScope.FavoritesSelectionToolbar(
                 icon = RavenIcons.Outlined.SelectAll,
                 enabled = uiState.items.isNotEmpty(),
                 onClick = viewModel::selectAllVisible,
+            ),
+            RavenToolbarAction(
+                id = "organize",
+                label = "整理",
+                icon = RavenIcons.Outlined.Folder,
+                enabled = selectedItems.isNotEmpty(),
+                onClick = { if (selectedItems.isNotEmpty()) onOrganize(selectedItems) },
             ),
             RavenToolbarAction(
                 id = "add_shelf",

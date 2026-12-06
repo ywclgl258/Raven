@@ -5,6 +5,7 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
 
 /** Grouping modes for the favorites screen (mirrors the downloads grouping model). */
 enum class FavoriteGroupMode(val label: String) {
@@ -60,6 +61,7 @@ data class FavoritesUiState(
     val folders: List<FavoriteFolderSummary> = emptyList(),
     val foldersByKey: Map<String, Set<String>> = emptyMap(),
     val effectiveAuthors: Map<String, List<String>> = emptyMap(),
+    val tagsByKey: Map<String, List<TagRef>> = emptyMap(),
     val tagOptions: List<FavoriteTagOption> = emptyList(),
     val siteOptions: List<SiteFilterOption> = emptyList(),
     val siteLabels: Map<SiteId, String> = emptyMap(),

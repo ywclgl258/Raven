@@ -77,6 +77,7 @@ class LibraryActionFeedbackTest {
             favoriteRepository = repository,
             folderRepository = harness.favoriteFolderRepository,
             authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
             preferencesRepository = harness.preferencesRepository,
             shelfRepository = harness.shelfRepository,

@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
+import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.TagRef
@@ -18,6 +19,7 @@ internal class FavoritesActions(
     private val dispatchers: AppDispatchers,
     private val folderRepository: FavoriteFolderRepository,
     private val authorOverrideRepository: MediaAuthorOverrideRepository,
+    private val tagOverrideRepository: MediaTagOverrideRepository,
     private val shelfRepository: ShelfRepository,
     private val feedback: LibraryActionFeedback,
     private val onSelectionClear: () -> Unit,
@@ -62,6 +64,14 @@ internal class FavoritesActions(
                     listOf(TagRef(slug = label.lowercase(), label = label, namespace = "author")),
                 )
             }.onSuccess { feedback.show(if (label.isEmpty()) "已清除作者" else "已更新作者") }
+        }
+    }
+
+    fun setTagOverride(item: FavoriteItem, tags: List<String>) {
+        val custom = parseCustomWorkTags(tags.joinToString("，"))
+        scope.launch(dispatchers.io) {
+            libraryActionResult { tagOverrideRepository.set(item.siteId, item.targetId, custom) }
+                .onSuccess { feedback.show(if (custom.isEmpty()) "已恢复站点标签" else "已更新作品标签") }
         }
     }
 

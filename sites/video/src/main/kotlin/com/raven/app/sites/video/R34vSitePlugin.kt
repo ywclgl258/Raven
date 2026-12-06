@@ -68,7 +68,7 @@ class R34vSitePlugin(
             val popularRequest = FeedRequest(
                 siteId = SiteId.R34V,
                 section = "popular",
-                sort = FeedSort.VIEWS,
+                sort = FeedSort.VIEWS_WEEK,
             )
             val latestPage = loadFeed(latestRequest)
             val popularPage = suspendRunCatching { loadFeed(popularRequest) }.getOrNull()
@@ -77,7 +77,7 @@ class R34vSitePlugin(
                 primaryTitle = "最新更新",
                 primaryPage = latestPage,
                 primarySeeAll = latestRequest,
-                rankedTitle = "热门榜",
+                rankedTitle = "本周热门",
                 rankedPage = popularPage,
                 rankedSeeAll = popularRequest,
             )
@@ -614,13 +614,16 @@ class R34vSitePlugin(
                 FeedSort.RELEVANCE,
                 FeedSort.NEWEST,
                 FeedSort.VIEWS,
+                FeedSort.VIEWS_TODAY,
+                FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH,
                 FeedSort.LIKES,
                 FeedSort.RATING,
                 FeedSort.DURATION,
                 FeedSort.RANDOM,
             ),
             sections = listOf(
-                SiteSectionSpec("popular", "热门榜", "看看大家最近在看什么", defaultSort = FeedSort.VIEWS),
+                SiteSectionSpec("popular", "本周热门", "最近一周最多播放", defaultSort = FeedSort.VIEWS_WEEK),
                 SiteSectionSpec("latest", "最新更新", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec("rated", "高分榜", defaultSort = FeedSort.RATING),
                 SiteSectionSpec("foryou", "为你推荐", defaultSort = FeedSort.DEFAULT),
@@ -751,7 +754,11 @@ class R34vSitePlugin(
 
         private fun sortToParam(sort: FeedSort): String = when (sort) {
             FeedSort.NEWEST -> "post_date"
-            FeedSort.VIEWS, FeedSort.POPULAR -> "video_viewed"
+            FeedSort.VIEWS -> "video_viewed"
+            FeedSort.VIEWS_TODAY -> "video_viewed_today"
+            FeedSort.VIEWS_WEEK -> "video_viewed_week"
+            FeedSort.VIEWS_MONTH -> "video_viewed_month"
+            FeedSort.POPULAR -> "video_viewed_week"
             FeedSort.LIKES -> "most_favourited"
             FeedSort.RATING -> "rating"
             FeedSort.DURATION -> "duration"
@@ -762,6 +769,9 @@ class R34vSitePlugin(
         private fun parseSortParam(raw: String?): FeedSort = when (raw?.lowercase()) {
             "post_date" -> FeedSort.NEWEST
             "video_viewed" -> FeedSort.VIEWS
+            "video_viewed_today" -> FeedSort.VIEWS_TODAY
+            "video_viewed_week" -> FeedSort.VIEWS_WEEK
+            "video_viewed_month" -> FeedSort.VIEWS_MONTH
             "most_favourited" -> FeedSort.LIKES
             "rating" -> FeedSort.RATING
             "duration" -> FeedSort.DURATION

@@ -82,9 +82,9 @@ class R34vAndHanimeSitePluginTest {
     @Test
     fun `r34v home loads latest and popular sequentially and continues on listing routes`() = runTest {
         val latestUrl = "https://rule34video.com/latest-updates/"
-        val popularUrl = "https://rule34video.com/most-popular/?sort_by=video_viewed"
+        val popularUrl = "https://rule34video.com/most-popular/?sort_by=video_viewed_week"
         val latestNextUrl = "https://rule34video.com/latest-updates/2/"
-        val popularNextUrl = "https://rule34video.com/most-popular/2/?sort_by=video_viewed"
+        val popularNextUrl = "https://rule34video.com/most-popular/2/?sort_by=video_viewed_week"
         val popularStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         val releaseLatest = kotlinx.coroutines.CompletableDeferred<Unit>()
         val fakeHttp = FakeHttpClientAdapter()
@@ -570,6 +570,9 @@ class R34vAndHanimeSitePluginTest {
                 FeedSort.RELEVANCE,
                 FeedSort.NEWEST,
                 FeedSort.VIEWS,
+                FeedSort.VIEWS_TODAY,
+                FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH,
                 FeedSort.LIKES,
                 FeedSort.RATING,
                 FeedSort.DURATION,
@@ -591,6 +594,14 @@ class R34vAndHanimeSitePluginTest {
             R34vSitePlugin.resolveFeedUrl(FeedRequest(SiteId.R34V, query = "elf", sort = FeedSort.VIEWS)),
         )
         assertEquals(
+            "https://rule34video.com/search/elf/?sort_by=video_viewed_today",
+            R34vSitePlugin.resolveFeedUrl(FeedRequest(SiteId.R34V, query = "elf", sort = FeedSort.VIEWS_TODAY)),
+        )
+        assertEquals(
+            "https://rule34video.com/most-popular/?sort_by=video_viewed_month",
+            R34vSitePlugin.resolveFeedUrl(FeedRequest(SiteId.R34V, section = "popular", sort = FeedSort.VIEWS_MONTH)),
+        )
+        assertEquals(
             "https://rule34video.com/search/elf/?sort_by=duration",
             R34vSitePlugin.resolveFeedUrl(FeedRequest(SiteId.R34V, query = "elf", sort = FeedSort.DURATION)),
         )
@@ -603,6 +614,9 @@ class R34vAndHanimeSitePluginTest {
                 FeedSort.RELEVANCE,
                 FeedSort.NEWEST,
                 FeedSort.VIEWS,
+                FeedSort.VIEWS_TODAY,
+                FeedSort.VIEWS_WEEK,
+                FeedSort.VIEWS_MONTH,
                 FeedSort.LIKES,
                 FeedSort.POPULAR,
                 FeedSort.DURATION,

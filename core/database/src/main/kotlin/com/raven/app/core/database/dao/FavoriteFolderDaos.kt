@@ -8,6 +8,7 @@ import androidx.room.Upsert
 import com.raven.app.core.database.entity.FavoriteFolderEntity
 import com.raven.app.core.database.entity.FavoriteFolderItemEntity
 import com.raven.app.core.database.entity.MediaAuthorOverrideEntity
+import com.raven.app.core.database.entity.MediaTagOverrideEntity
 import com.raven.app.core.model.FavoriteKind
 import kotlinx.coroutines.flow.Flow
 
@@ -74,5 +75,26 @@ interface MediaAuthorOverrideDao {
     suspend fun deleteBySite(siteId: String)
 
     @Query("DELETE FROM media_author_overrides")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface MediaTagOverrideDao {
+    @Query("SELECT * FROM media_tag_overrides")
+    fun observeAll(): Flow<List<MediaTagOverrideEntity>>
+
+    @Query("SELECT * FROM media_tag_overrides WHERE site_id = :siteId AND media_id = :mediaId")
+    suspend fun get(siteId: String, mediaId: String): MediaTagOverrideEntity?
+
+    @Upsert
+    suspend fun upsert(entity: MediaTagOverrideEntity)
+
+    @Query("DELETE FROM media_tag_overrides WHERE site_id = :siteId AND media_id = :mediaId")
+    suspend fun delete(siteId: String, mediaId: String)
+
+    @Query("DELETE FROM media_tag_overrides WHERE site_id = :siteId")
+    suspend fun deleteBySite(siteId: String)
+
+    @Query("DELETE FROM media_tag_overrides")
     suspend fun deleteAll()
 }

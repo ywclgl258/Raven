@@ -69,6 +69,7 @@ class CollectionViewModelsTest {
             favoriteRepository = harness.favoriteRepository,
             folderRepository = harness.favoriteFolderRepository,
             authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
             mediaTagCacheRepository = harness.mediaTagCacheRepository,
             preferencesRepository = harness.preferencesRepository,
             shelfRepository = harness.shelfRepository,
@@ -97,6 +98,83 @@ class CollectionViewModelsTest {
             vm.clearSiteFavorites(SiteId.NHENTAI)
             advanceUntilIdle()
             assertEquals(1, expectMostRecentItem().totalCount)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `favorites custom tag override feeds tag options and tag grouping`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("col-tags"))
+        val item = FavoriteItem(
+            siteId = SiteId.R34V,
+            targetId = "v-tag",
+            kind = FavoriteKind.VIDEO,
+            title = "Tagged Work",
+            url = "https://rule34video.com/video/v-tag/",
+            addedAt = 100L,
+        )
+        harness.favoriteRepository.add(item)
+        val vm = FavoritesViewModel(
+            favoriteRepository = harness.favoriteRepository,
+            folderRepository = harness.favoriteFolderRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
+            shelfRepository = harness.shelfRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+        )
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            vm.setTagOverride(item, listOf("自定义标签"))
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().tagOptions.any { it.label == "自定义标签" })
+            vm.selectGroupMode(FavoriteGroupMode.TAG)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().sections.any { it.title.contains("自定义标签") })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `favorites keep their content after the screen is away past the subscription stop timeout`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("col-retain"))
+        harness.favoriteRepository.add(
+            FavoriteItem(
+                siteId = SiteId.R34V,
+                targetId = "v-keep",
+                kind = FavoriteKind.VIDEO,
+                title = "Kept Favorite",
+                url = "https://rule34video.com/video/v-keep/",
+                addedAt = 100L,
+            ),
+        )
+        val vm = FavoritesViewModel(
+            favoriteRepository = harness.favoriteRepository,
+            folderRepository = harness.favoriteFolderRepository,
+            authorOverrideRepository = harness.mediaAuthorOverrideRepository,
+            tagOverrideRepository = harness.mediaTagOverrideRepository,
+            mediaTagCacheRepository = harness.mediaTagCacheRepository,
+            preferencesRepository = harness.preferencesRepository,
+            shelfRepository = harness.shelfRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            assertEquals(listOf("v-keep"), expectMostRecentItem().items.map { it.targetId })
+        }
+
+        // Opening a work removes the collector; after the 5s stop timeout the retained state must
+        // still be the populated list. Resetting it to the initial empty value would rewind the
+        // list to the top when the user returns.
+        advanceUntilIdle()
+        vm.uiState.test {
+            assertEquals(listOf("v-keep"), awaitItem().items.map { it.targetId })
             cancelAndIgnoreRemainingEvents()
         }
     }

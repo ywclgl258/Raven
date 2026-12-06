@@ -41,6 +41,7 @@ fun DownloadsScreen(
     onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val metadataEditor by viewModel.metadataEditor.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
 
     val controls = rememberDownloadScreenControls(collectionLayout)
@@ -87,6 +88,10 @@ fun DownloadsScreen(
 
     // Per-Item Action Bottom Sheet
     DownloadMenuSheet(navigator, viewModel, uiState, controls)
+
+    metadataEditor?.let { state ->
+        DownloadMetadataEditorSheet(state, viewModel::saveMetadata, viewModel::dismissMetadataEditor)
+    }
 
     DownloadBatchDialogs(viewModel, uiState, controls)
 

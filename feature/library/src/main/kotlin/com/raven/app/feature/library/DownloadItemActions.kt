@@ -28,7 +28,7 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 
 private val downloadPrimaryIcons = mapOf(
-    DownloadStatus.COMPLETED to RavenIcons.Filled.OfflinePin,
+    DownloadStatus.COMPLETED to RavenIcons.Filled.CheckCircle,
     DownloadStatus.DOWNLOADING to RavenIcons.Outlined.Pause,
     DownloadStatus.QUEUED to RavenIcons.Outlined.Pause,
     DownloadStatus.RETRY_WAIT to RavenIcons.Outlined.Pause,
@@ -43,7 +43,7 @@ internal fun DownloadPrimaryGlyph(status: DownloadStatus, modifier: Modifier = M
     Icon(
         imageVector = downloadPrimaryIcons.getValue(status),
         contentDescription = null,
-        tint = if (status == DownloadStatus.COMPLETED) colors.success else colors.inkPrimary,
+        tint = colors.inkPrimary,
         modifier = modifier.size(30.dp).background(colors.surface2, CircleShape).padding(6.dp),
     )
 }
