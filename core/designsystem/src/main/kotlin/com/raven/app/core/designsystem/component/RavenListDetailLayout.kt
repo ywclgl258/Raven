@@ -35,29 +35,45 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.rememberRavenMotionBoost
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.rememberRavenEmphasisTextStyle
-import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import kotlin.math.roundToInt
 
 /** Default master-list pane width on expanded tablet / unfolded foldable layouts (`840..1199dp`). */
-const val RAVEN_LIST_PANE_COMPACT_DP: Int = 304
+const val RAVEN_LIST_PANE_COMPACT_DP: Int = 360
 
-/** Wider master-list pane width on desktop / large freeform windows (`>= 1200dp`). */
-const val RAVEN_LIST_PANE_WIDE_DP: Int = 340
+/** Wider master-list pane width on large desktop / tablet windows (`1200..1599dp`). */
+const val RAVEN_LIST_PANE_WIDE_DP: Int = 400
 
-/** Pure helper determining whether [widthDp] enters split list-detail layout. */
-fun resolveListDetailExpanded(widthDp: Int): Boolean = widthDp >= RavenLayout.BREAKPOINT_LG_DP
+/** Extra-large master-list pane width on ultra-wide viewports (`>= 1600dp`). */
+const val RAVEN_LIST_PANE_EXTRA_LARGE_DP: Int = 440
 
 /**
- * Pure helper resolving adaptive master-list pane width in `dp` (`0` on single-pane layouts,
- * `304dp` on expanded tablets, `340dp` on large/desktop freeform windows).
+ * Pure helper determining whether ([widthDp], [heightDp]) enters split list-detail layout.
+ * Disabled on [RavenHeightClass.SHORT] (`< 480dp`) so landscape phones stay single-pane.
  */
-fun resolveListDetailPaneWidthDp(widthDp: Int): Int = when {
-    widthDp < RavenLayout.BREAKPOINT_LG_DP -> 0
+fun resolveListDetailExpanded(
+    widthDp: Int,
+    heightDp: Int = Int.MAX_VALUE,
+): Boolean = widthDp >= RavenLayout.BREAKPOINT_LG_DP &&
+    resolveRavenHeightClass(heightDp) != RavenHeightClass.SHORT
+
+/**
+ * Pure helper resolving adaptive master-list pane width in `dp` (`0` on single-pane or SHORT
+ * layouts, `360dp` for `840..1199dp`, `400dp` for `1200..1599dp`, `440dp` for `>= 1600dp`).
+ */
+fun resolveListDetailPaneWidthDp(
+    widthDp: Int,
+    heightDp: Int = Int.MAX_VALUE,
+): Int = when {
+    !resolveListDetailExpanded(widthDp, heightDp) -> 0
     widthDp < RavenLayout.BREAKPOINT_DESKTOP_DP -> RAVEN_LIST_PANE_COMPACT_DP
-    else -> RAVEN_LIST_PANE_WIDE_DP
+    widthDp < RavenLayout.BREAKPOINT_XL_DP -> RAVEN_LIST_PANE_WIDE_DP
+    else -> RAVEN_LIST_PANE_EXTRA_LARGE_DP
 }
 
 /**
@@ -91,7 +107,9 @@ fun RavenListDetailLayout(
     modifier: Modifier = Modifier,
     detailPane: @Composable (expanded: Boolean) -> Unit,
 ) {
-    val fallbackWindowWidthDp = rememberRavenWindowWidthDp()
+    val windowSize = rememberRavenWindowSize()
+    val fallbackWindowWidthDp = windowSize.widthDp
+    val windowHeightDp = windowSize.heightDp
     val motionReduced = LocalMotionReduced.current
     val boundsTransform = remember(motionReduced) { ravenAdaptiveBoundsTransform(motionReduced) }
 
@@ -101,8 +119,8 @@ fun RavenListDetailLayout(
             maxWidthDp = maxWidth.value,
             fallbackWindowWidthDp = fallbackWindowWidthDp,
         )
-        val expanded = resolveListDetailExpanded(availableWidthDp)
-        val paneWidthDp = resolveListDetailPaneWidthDp(availableWidthDp)
+        val expanded = resolveListDetailExpanded(availableWidthDp, windowHeightDp)
+        val paneWidthDp = resolveListDetailPaneWidthDp(availableWidthDp, windowHeightDp)
         val layoutBoost = rememberRavenMotionBoost(trigger = expanded to paneWidthDp)
         RavenListDetailPaneRow(
             expanded = expanded,

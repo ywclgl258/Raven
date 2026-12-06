@@ -173,11 +173,13 @@ object RavenMotion {
     /** Returns true when multi-stop optical translucent gradients and top specular rims should render. */
     fun supportsOpticalFrost(reduceTransparency: Boolean = false): Boolean = !reduceTransparency
 
-    /** Computes horizontal parent offset in pixels during an iOS-style push transition (`-18%`). */
-    fun computeNavPushParentExitOffset(fullWidth: Int): Int = computeNavPushParentExitOffsetPx(fullWidth)
+    /** Computes horizontal parent offset in pixels during an iOS-style push transition (`-18%`, or `0` under reduced motion). */
+    fun computeNavPushParentExitOffset(fullWidth: Int, motionReduced: Boolean = false): Int =
+        computeNavPushParentExitOffsetPx(fullWidth, motionReduced)
 
-    /** Computes horizontal parent entry offset in pixels during an iOS-style pop transition (`-20%`). */
-    fun computeNavPopParentEnterOffset(fullWidth: Int): Int = computeNavPopParentEnterOffsetPx(fullWidth)
+    /** Computes horizontal parent entry offset in pixels during an iOS-style pop transition (`-20%`, or `0` under reduced motion). */
+    fun computeNavPopParentEnterOffset(fullWidth: Int, motionReduced: Boolean = false): Int =
+        computeNavPopParentEnterOffsetPx(fullWidth, motionReduced)
 
     /** Computes signed direction (`1` forward, `-1` backward, `0` neutral) between two top-level tabs. */
     fun computeTabSlideDirection(fromIndex: Int?, toIndex: Int?): Int = computeTabSlideDirectionValue(fromIndex, toIndex)
@@ -185,6 +187,7 @@ object RavenMotion {
     /** Computes subtle pixel slide distance for directional top-level tab switching. */
     fun computeTabSlideOffset(fullWidth: Int, direction: Int): Int = computeTabSlideOffsetPx(fullWidth, direction)
 
-    /** Computes Hero carousel artwork parallax fraction, subtle zoom scale, and foreground alpha. */
-    fun computeHeroPageTransform(pageOffset: Float): RavenHeroPageTransform = computeHeroPageTransformValue(pageOffset)
+    /** Computes Hero carousel artwork parallax fraction, subtle zoom scale, and foreground alpha (identity under reduced motion). */
+    fun computeHeroPageTransform(pageOffset: Float, motionReduced: Boolean = false): RavenHeroPageTransform =
+        computeHeroPageTransformValue(pageOffset, motionReduced)
 }

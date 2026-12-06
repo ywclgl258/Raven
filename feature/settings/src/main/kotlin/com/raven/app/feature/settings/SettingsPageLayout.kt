@@ -40,7 +40,7 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.rememberRavenWindowWidthDp
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
@@ -143,7 +143,8 @@ internal fun SettingsPageLayout(
 ) {
     val colors = LocalRavenColors.current
     val density = LocalDensity.current
-    val isWide = resolveListDetailExpanded(rememberRavenWindowWidthDp())
+    val windowSize = rememberRavenWindowSize()
+    val isWide = resolveListDetailExpanded(windowSize.widthDp, windowSize.heightDp)
     val detailListState = rememberLazyListState()
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val matchedGroups = remember(searchQuery) { filterSettingsGroups(searchQuery) }

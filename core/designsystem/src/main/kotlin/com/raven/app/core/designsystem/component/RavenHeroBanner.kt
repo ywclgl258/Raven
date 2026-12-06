@@ -24,7 +24,9 @@ import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenColors
+import com.raven.app.core.designsystem.theme.RavenHeightClass
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.resolveRavenHeightClass
 import com.raven.app.core.model.MediaItem
 
 /**
@@ -55,12 +57,20 @@ fun RavenHeroBanner(
     val motionReduced = LocalMotionReduced.current
     val fontScale = LocalDensity.current.fontScale
     val screenHeightDp = rememberRavenWindowSize().heightDp
-    val height = heroBannerHeight(bannerHeight, screenHeightDp, fontScale)
+    val height = heroBannerHeight(bannerHeight, screenHeightDp)
     val hasControls = items.size > 1
     val pagerState = rememberPagerState(pageCount = { items.size })
-    var paused by rememberSaveable { mutableStateOf(false) }
+    val touchExplorationEnabled = rememberTouchExplorationEnabled()
+    var paused by rememberSaveable(touchExplorationEnabled) { mutableStateOf(touchExplorationEnabled) }
+    val effectiveAutoAdvanceMillis = resolveHeroAutoAdvanceMillis(autoAdvanceMillis, touchExplorationEnabled)
     HeroPageChangeEffect(pagerState, items.size, onCurrentPageChanged)
-    val progress = rememberHeroAutoAdvanceProgress(pagerState, items.size, paused, motionReduced, autoAdvanceMillis)
+    val progress = rememberHeroAutoAdvanceProgress(
+        pagerState = pagerState,
+        itemCount = items.size,
+        paused = paused,
+        motionReduced = motionReduced,
+        autoAdvanceMillis = effectiveAutoAdvanceMillis,
+    )
 
     Box(
         modifier = modifier
@@ -77,8 +87,7 @@ fun RavenHeroBanner(
                 height = height,
                 hasControls = hasControls,
                 maxPills = if (fontScale >= 1.5f || screenHeightDp in 1..600) 3 else 5,
-                ambientTint = ambientTint,
-                ambientGlowAlpha = ambientGlowAlpha,
+                ambient = HeroAmbientConfig(ambientTint, ambientGlowAlpha, page),
                 pageOffset = pageOffset,
                 onClick = { onItemClick(item) },
             ) {
@@ -105,11 +114,12 @@ fun RavenHeroBanner(
     }
 }
 
-private fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int, fontScale: Float): Dp {
-    if (screenHeightDp !in 1..600) return bannerHeight
-    val minHeightForFont = (240f + (fontScale - 1f).coerceAtLeast(0f) * 90f).dp
-    return minOf(bannerHeight, (screenHeightDp * 0.65f).dp)
-        .coerceAtLeast(minHeightForFont.coerceAtMost(bannerHeight))
+internal fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int): Dp {
+    if (screenHeightDp <= 0 || resolveRavenHeightClass(screenHeightDp) != RavenHeightClass.SHORT) {
+        return bannerHeight
+    }
+    return minOf(bannerHeight, (screenHeightDp * 0.60f).dp)
+        .coerceAtLeast(240.dp.coerceAtMost(bannerHeight))
 }
 
 @Composable

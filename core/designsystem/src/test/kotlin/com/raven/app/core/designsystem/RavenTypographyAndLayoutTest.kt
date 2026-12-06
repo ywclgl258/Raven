@@ -8,6 +8,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import com.raven.app.core.designsystem.component.RAVEN_EDGE_FEATHER_HEIGHT_DP
 import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_COMPACT_DP
+import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_EXTRA_LARGE_DP
 import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_WIDE_DP
 import com.raven.app.core.designsystem.component.ravenAdaptiveBoundsTransform
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
@@ -235,7 +236,8 @@ class RavenTypographyAndLayoutTest {
         assertEquals(RAVEN_LIST_PANE_COMPACT_DP, resolveListDetailPaneWidthDp(840))
         assertEquals(RAVEN_LIST_PANE_COMPACT_DP, resolveListDetailPaneWidthDp(1199))
         assertEquals(RAVEN_LIST_PANE_WIDE_DP, resolveListDetailPaneWidthDp(1200))
-        assertEquals(RAVEN_LIST_PANE_WIDE_DP, resolveListDetailPaneWidthDp(1600))
+        assertEquals(RAVEN_LIST_PANE_WIDE_DP, resolveListDetailPaneWidthDp(1599))
+        assertEquals(RAVEN_LIST_PANE_EXTRA_LARGE_DP, resolveListDetailPaneWidthDp(1600))
 
         val initial = Rect(0f, 0f, 400f, 800f)
         val target = Rect(304f, 0f, 1000f, 800f)

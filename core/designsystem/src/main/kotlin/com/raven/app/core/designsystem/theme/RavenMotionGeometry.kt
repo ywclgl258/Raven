@@ -79,13 +79,13 @@ internal fun computeListStaggerDelayMs(
     return ((index / batchSize) * RavenMotion.RAVEN_FRAME_ALIGNED_STEP_MS).roundToInt()
 }
 
-internal fun computeNavPushParentExitOffsetPx(fullWidth: Int): Int {
-    if (fullWidth <= 0) return 0
+internal fun computeNavPushParentExitOffsetPx(fullWidth: Int, motionReduced: Boolean = false): Int {
+    if (motionReduced || fullWidth <= 0) return 0
     return -(fullWidth * RavenMotion.PUSH_EXIT_PARALLAX_FRACTION).roundToInt()
 }
 
-internal fun computeNavPopParentEnterOffsetPx(fullWidth: Int): Int {
-    if (fullWidth <= 0) return 0
+internal fun computeNavPopParentEnterOffsetPx(fullWidth: Int, motionReduced: Boolean = false): Int {
+    if (motionReduced || fullWidth <= 0) return 0
     return -(fullWidth / RavenMotion.POP_ENTER_PARALLAX_DIVISOR)
 }
 
@@ -99,8 +99,11 @@ internal fun computeTabSlideOffsetPx(fullWidth: Int, direction: Int): Int {
     return (fullWidth * RavenMotion.TAB_SLIDE_OFFSET_FRACTION * direction).roundToInt()
 }
 
-internal fun computeHeroPageTransformValue(pageOffset: Float): RavenHeroPageTransform {
-    if (!pageOffset.isFinite()) {
+internal fun computeHeroPageTransformValue(
+    pageOffset: Float,
+    motionReduced: Boolean = false,
+): RavenHeroPageTransform {
+    if (motionReduced || !pageOffset.isFinite()) {
         return RavenHeroPageTransform(
             parallaxFraction = 0f,
             artworkScale = 1f,

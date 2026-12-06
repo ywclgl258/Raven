@@ -430,6 +430,7 @@ class AndroidRavenFeedbackController(
     context: Context,
     private val hapticProvider: () -> HapticFeedback,
     private val soundEnabledProvider: () -> Boolean,
+    private val hapticEnabledProvider: () -> Boolean = { true },
 ) : RavenFeedbackController {
 
     private val appContext = context.applicationContext
@@ -514,10 +515,8 @@ class AndroidRavenFeedbackController(
     }
 
     override fun perform(effect: RavenFeedbackEffect, hapticOnly: Boolean) {
-        if (!performComposedHaptic(effect)) {
-            runCatching {
-                hapticProvider().performHapticFeedback(effect.hapticType)
-            }
+        if (hapticEnabledProvider() && !performComposedHaptic(effect)) {
+            runCatching { hapticProvider().performHapticFeedback(effect.hapticType) }
         }
         if (released.get() || hapticOnly || !soundEnabledProvider() || !canPlaySound()) return
 

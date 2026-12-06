@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -34,8 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -85,86 +91,81 @@ fun RavenGroupedRow(
         label = "ravenGroupedRowPressHighlight",
     )
 
-    val resolvedTitleColor = when {
-        !enabled -> colors.inkQuaternary
-        destructive -> colors.error
-        else -> colors.inkPrimary
+    val resolvedTitleColor = if (!enabled) colors.inkQuaternary else if (destructive) colors.error else colors.inkPrimary
+    val resolvedIconTint = if (!enabled) colors.inkQuaternary else if (destructive) colors.error else iconTint
+    val resolvedIconBg = if (destructive) colors.error.copy(alpha = 0.14f) else iconContainerColor
+    val disabledSemantics = if (!enabled && !subtitle.isNullOrBlank()) {
+        Modifier.semantics { disabled(); stateDescription = subtitle }
+    } else {
+        Modifier
     }
-    val resolvedIconTint = when {
-        !enabled -> colors.inkQuaternary
-        destructive -> colors.error
-        else -> iconTint
-    }
-    val resolvedIconBg = when {
-        destructive -> colors.error.copy(alpha = 0.14f)
-        else -> iconContainerColor
-    }
-
     val clickModifier = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
             role = Role.Button,
-            onClick = {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                onClick()
-            },
+            onClick = { feedback.perform(RavenFeedbackEffect.TAP); onClick() },
         )
     } else {
         Modifier
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .drawBehind {
-                val bg = rowBackdropColorState.value
-                if (bg != Color.Transparent) drawRect(bg)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val availableWidthDp = maxWidth.value
+        val fontScale = LocalDensity.current.fontScale
+        val metrics = resolveGroupedRowMetrics(availableWidthDp, fontScale)
+        val stackValue = !value.isNullOrBlank() && shouldStackGroupedRowValue(value, availableWidthDp, fontScale)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .drawBehind { val bg = rowBackdropColorState.value; if (bg != Color.Transparent) drawRect(bg) }
+                .then(disabledSemantics)
+                .then(clickModifier)
+                .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                RavenGroupedRowIconBadge(icon, resolvedIconTint, resolvedIconBg, destructive, metrics.iconBadgeSize, metrics.iconSize)
+                Spacer(modifier = Modifier.width(8.dp))
             }
-            .then(clickModifier)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            RavenGroupedRowIconBadge(
-                icon = icon,
-                iconTint = resolvedIconTint,
-                iconBg = resolvedIconBg,
-                destructive = destructive,
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            RavenGroupedRowLabels(title, subtitle, resolvedTitleColor, enabled, subtitleMaxLines, if (stackValue) value else null)
+            RavenGroupedRowTrailing(if (stackValue) null else value, metrics, trailingContent, showChevron)
         }
+    }
+}
 
-        RavenGroupedRowLabels(title, subtitle, resolvedTitleColor, enabled, subtitleMaxLines)
-
-        if (!value.isNullOrBlank()) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium.tabular(),
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 148.dp),
-            )
-        }
-
-        if (trailingContent != null) {
-            Spacer(modifier = Modifier.width(8.dp))
-            trailingContent()
-        }
-
-        if (showChevron) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
-                contentDescription = null,
-                tint = colors.inkQuaternary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+@Composable
+private fun RavenGroupedRowTrailing(
+    inlineValue: String?,
+    metrics: RavenGroupedRowMetrics,
+    trailingContent: (@Composable () -> Unit)?,
+    showChevron: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    if (!inlineValue.isNullOrBlank()) {
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = inlineValue,
+            style = MaterialTheme.typography.bodyMedium.tabular(),
+            color = colors.inkSecondary,
+            maxLines = 2,
+            modifier = Modifier.widthIn(max = metrics.maxValueWidth),
+        )
+    }
+    if (trailingContent != null) {
+        Spacer(modifier = Modifier.width(8.dp))
+        trailingContent()
+    }
+    if (showChevron) {
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
+            contentDescription = null,
+            tint = colors.inkQuaternary,
+            modifier = Modifier.size(metrics.chevronSize),
+        )
     }
 }
 
@@ -174,12 +175,14 @@ internal fun RavenGroupedRowIconBadge(
     iconTint: Color,
     iconBg: Color,
     destructive: Boolean = false,
+    badgeSize: Dp = 32.dp,
+    iconSize: Dp = 18.dp,
 ) {
     val colors = LocalRavenColors.current
     val border = if (destructive) colors.error.copy(alpha = 0.35f) else colors.hairline
     Box(
         modifier = Modifier
-            .size(32.dp)
+            .size(badgeSize)
             .clip(RavenShapes.ControlShape)
             .background(iconBg)
             .border(0.5.dp, border, RavenShapes.ControlShape),
@@ -189,7 +192,7 @@ internal fun RavenGroupedRowIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }
@@ -201,6 +204,7 @@ internal fun RowScope.RavenGroupedRowLabels(
     titleColor: Color,
     enabled: Boolean,
     subtitleMaxLines: Int,
+    stackedValue: String? = null,
 ) {
     val colors = LocalRavenColors.current
     Column(
@@ -221,6 +225,14 @@ internal fun RowScope.RavenGroupedRowLabels(
                 color = if (enabled) colors.inkSecondary else colors.inkQuaternary,
                 maxLines = subtitleMaxLines,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!stackedValue.isNullOrBlank()) {
+            Text(
+                text = stackedValue,
+                style = MaterialTheme.typography.bodyMedium.tabular(),
+                color = colors.inkSecondary,
+                maxLines = 2,
             )
         }
     }

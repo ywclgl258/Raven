@@ -36,6 +36,7 @@ import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.Constraints
@@ -402,7 +403,7 @@ private class RavenPressHapticNode(
         if (!enabled || !isAttached) return
         interactionJob = coroutineScope.launch {
             source.interactions.collect { interaction ->
-                if (interaction is PressInteraction.Release && enabled) {
+                if (interaction is PressInteraction.Release && enabled && currentValueOf(LocalHapticEnabled)) {
                     currentValueOf(LocalHapticFeedback).performHapticFeedback(hapticType)
                 }
             }
@@ -432,7 +433,9 @@ private class RavenPressHapticNode(
         }
         if (match.changedToUpIgnoreConsumed()) {
             trackedPointerId = null
-            currentValueOf(LocalHapticFeedback).performHapticFeedback(hapticType)
+            if (currentValueOf(LocalHapticEnabled)) {
+                currentValueOf(LocalHapticFeedback).performHapticFeedback(hapticType)
+            }
         }
     }
 
@@ -475,6 +478,7 @@ internal fun computeSpringTiltAngles(
 private const val DEFAULT_SPRING_TILT_DEGREES: Float = 3.0f
 private const val MAX_SPRING_TILT_DEGREES: Float = 8.0f
 private const val TILT_CAMERA_DISTANCE_FACTOR: Float = 12f
+private const val MIN_SPRING_TILT_SIZE_DP: Int = 48
 
 private val TiltPressSpring = spring(
     dampingRatio = 0.86f,
@@ -584,14 +588,8 @@ private class RavenSpringTiltNode(
                 when (interaction) {
                     is PressInteraction.Press -> {
                         activePresses.add(interaction)
-                        if (enabled && maxTiltDegrees > 0f) {
-                            val angles = computeSpringTiltAngles(
-                                pointerX = interaction.pressPosition.x,
-                                pointerY = interaction.pressPosition.y,
-                                width = lastWidth,
-                                height = lastHeight,
-                                maxDegrees = maxTiltDegrees,
-                            )
+                        if (enabled && maxTiltDegrees > 0f && isTiltSizeEligible(lastWidth, lastHeight)) {
+                            val angles = computeSpringTiltAngles(interaction.pressPosition.x, interaction.pressPosition.y, lastWidth, lastHeight, maxTiltDegrees)
                             animateTilt(angles.rotationX, angles.rotationY, pressing = true)
                         }
                     }
@@ -628,6 +626,11 @@ private class RavenSpringTiltNode(
         }
     }
 
+    private fun isTiltSizeEligible(widthPx: Float, heightPx: Float): Boolean {
+        val minSizePx = with(currentValueOf(LocalDensity)) { MIN_SPRING_TILT_SIZE_DP.dp.toPx() }
+        return minOf(widthPx, heightPx) >= minSizePx
+    }
+
     override fun onPointerEvent(
         pointerEvent: PointerEvent,
         pass: PointerEventPass,
@@ -635,15 +638,11 @@ private class RavenSpringTiltNode(
     ) {
         if (interactionSource != null || !enabled || maxTiltDegrees <= 0f || pass != PointerEventPass.Main) return
         val pressedChange = pointerEvent.changes.firstOrNull { it.pressed }
-        if (pressedChange != null) {
+        val w = bounds.width.toFloat()
+        val h = bounds.height.toFloat()
+        if (pressedChange != null && isTiltSizeEligible(w, h)) {
             pointerActive = true
-            val angles = computeSpringTiltAngles(
-                pointerX = pressedChange.position.x,
-                pointerY = pressedChange.position.y,
-                width = bounds.width.toFloat(),
-                height = bounds.height.toFloat(),
-                maxDegrees = maxTiltDegrees,
-            )
+            val angles = computeSpringTiltAngles(pressedChange.position.x, pressedChange.position.y, w, h, maxTiltDegrees)
             animateTilt(angles.rotationX, angles.rotationY, pressing = true)
         } else if (pointerActive) {
             pointerActive = false

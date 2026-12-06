@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -79,13 +80,12 @@ fun RavenVideoCard(
     val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
     val metadataLine = subtitleOverride ?: remember(item) { buildMediaMetadataLine(item) }
     val posterGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
-        )
+        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
     }
 
     Column(
         modifier = modifier
+            .semantics(mergeDescendants = true) {}
             .ravenSpringPress(interactionSource = interactionSource)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -288,13 +288,12 @@ fun RavenGalleryCard(
     }
     val metadataLine = remember(item) { buildMediaMetadataLine(item) }
     val posterGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
-        )
+        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
     }
 
     Column(
         modifier = modifier
+            .semantics(mergeDescendants = true) {}
             .ravenSpringPress(interactionSource = interactionSource)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -427,15 +426,14 @@ fun RavenCompactMediaRow(
     }
     val resolvedSubtitle = subtitle ?: remember(item) { buildMediaMetadataLine(item) }
     val cardGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
-        )
+        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 76.dp)
+            .semantics(mergeDescendants = true) {}
             .ravenSpringPress(interactionSource = interactionSource)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)

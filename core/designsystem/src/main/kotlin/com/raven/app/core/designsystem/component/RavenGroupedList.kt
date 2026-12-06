@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,8 +34,13 @@ fun RavenGroupedSection(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val sectionModifier = if (!title.isNullOrBlank()) {
+        modifier.fillMaxWidth().semantics { paneTitle = title }
+    } else {
+        modifier.fillMaxWidth()
+    }
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = sectionModifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!title.isNullOrBlank()) {

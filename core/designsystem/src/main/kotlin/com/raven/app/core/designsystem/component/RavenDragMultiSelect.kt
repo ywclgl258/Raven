@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -13,6 +14,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 
@@ -143,3 +147,48 @@ fun Modifier.ravenDragMultiSelect(
     onDragRangeChanged = onDragRangeChanged,
     onDragEnd = onDragEnd,
 )
+
+/**
+ * WCAG 2.5.7 single-pointer alternative to drag multi-select: long-press enters selection mode;
+ * while [selectionMode] is active, single tap toggles selection with [Role.Checkbox] and
+ * [selected] semantics instead of triggering [onNormalClick].
+ */
+fun Modifier.ravenSinglePointerMultiSelect(
+    selectionMode: Boolean,
+    selected: Boolean,
+    onEnterSelectionMode: () -> Unit,
+    onToggleSelect: () -> Unit,
+    onNormalClick: () -> Unit,
+): Modifier = composed {
+    val feedback = LocalRavenFeedback.current
+    this
+        .semantics {
+            if (selectionMode) {
+                this.selected = selected
+            }
+        }
+        .combinedClickable(
+            role = if (selectionMode) Role.Checkbox else Role.Button,
+            onLongClickLabel = if (selectionMode) null else "进入多选模式",
+            onClick = {
+                if (selectionMode) {
+                    feedback.perform(
+                        if (selected) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
+                        hapticOnly = true,
+                    )
+                    onToggleSelect()
+                } else {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    onNormalClick()
+                }
+            },
+            onLongClick = if (selectionMode) {
+                null
+            } else {
+                {
+                    feedback.perform(RavenFeedbackEffect.TOGGLE_ON, hapticOnly = true)
+                    onEnterSelectionMode()
+                }
+            },
+        )
+}

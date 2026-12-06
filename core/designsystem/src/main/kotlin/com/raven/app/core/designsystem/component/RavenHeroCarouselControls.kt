@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -37,6 +38,12 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+internal fun formatHeroPageCounter(currentPage: Int, itemCount: Int): String {
+    val safeTotal = itemCount.coerceAtLeast(1)
+    val safePage = currentPage.coerceIn(0, safeTotal - 1) + 1
+    return "第 $safePage 页，共 $safeTotal 页"
+}
 
 @Composable
 internal fun HeroCarouselControls(
@@ -50,6 +57,7 @@ internal fun HeroCarouselControls(
 ) {
     val feedback = LocalRavenFeedback.current
     val scope = rememberCoroutineScope()
+    val currentPage = pagerState.currentPage
     Row(
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -62,10 +70,12 @@ internal fun HeroCarouselControls(
                 .weight(1f)
                 .padding(end = 8.dp)
                 .horizontalScroll(rememberScrollState())
+                .semantics {
+                    contentDescription = formatHeroPageCounter(currentPage, itemCount)
+                }
                 .testTag("hero_page_indicators"),
         ) {
             val dotMinWidth = if (itemCount <= 5) 36.dp else 28.dp
-            val currentPage = pagerState.currentPage
             repeat(itemCount) { index ->
                 val active = currentPage == index
                 HeroPageIndicator(
@@ -154,6 +164,7 @@ private fun HeroPauseToggle(paused: Boolean, onTogglePause: () -> Unit) {
         onClick = onTogglePause,
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { stateDescription = if (paused) "已暂停" else "自动轮播中" }
             .testTag("hero_pause_toggle"),
         contentDescription = if (paused) "恢复轮播" else "暂停轮播",
     ) {
