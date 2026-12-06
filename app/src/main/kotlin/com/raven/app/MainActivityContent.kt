@@ -86,6 +86,9 @@ private fun MainActivity.MainNavigation(
     val toggleSafeCoverMode: () -> Unit = remember(appLockCoordinator, safeCoverMode) {
         { appLockCoordinator.setSafeCoverMode(!safeCoverMode) }
     }
+    val toggleRailExtended: () -> Unit = remember(preferencesRepository, appSettings.railExtended) {
+        { lifecycleScope.launch { preferencesRepository.setRailExtended(!appSettings.railExtended) } }
+    }
     val exitIncognito: () -> Unit = remember(preferencesRepository, galleryPageRepository) {
         {
             lifecycleScope.launch {
@@ -103,6 +106,8 @@ private fun MainActivity.MainNavigation(
         onExitIncognito = exitIncognito,
         safeCoverMode = safeCoverMode,
         onToggleSafeCoverMode = toggleSafeCoverMode,
+        railExtended = appSettings.railExtended,
+        onToggleRailExtended = toggleRailExtended,
         navController = rememberNavController(),
         pendingNavigationRoute = requests.pendingNavigationRoute.takeUnless { decoy },
         onConsumeNavigationRoute = { requests.pendingNavigationRoute = null },

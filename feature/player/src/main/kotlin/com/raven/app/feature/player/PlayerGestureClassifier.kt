@@ -7,7 +7,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import kotlin.math.abs
+import com.raven.app.core.designsystem.state.shouldTreatScrubberGestureAsSeek
 import kotlin.math.hypot
 
 internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
@@ -72,7 +72,7 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
             tapMemory.lastTapTimeMs = 0L
             tapMemory.lastSkipZone = null
             drag.dragMode = when {
-                abs(dx) >= abs(dy) -> {
+                shouldTreatScrubberGestureAsSeek(dx.toDp().value, dy.toDp().value) -> {
                     if (input.value.durationMs > 0L) {
                         drag.seekStartMs = input.value.currentPositionMsProvider()
                         drag.cumulativeDeltaX = dx

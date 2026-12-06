@@ -34,7 +34,7 @@ internal fun resolveHeroAutoAdvanceMillis(
 
 /** Observes [AccessibilityManager.isTouchExplorationEnabled] safely for TalkBack-aware defaults. */
 @Composable
-internal fun rememberTouchExplorationEnabled(): Boolean {
+fun rememberTouchExplorationEnabled(): Boolean {
     val context = LocalContext.current
     val accessibilityManager = remember(context) {
         runCatching {

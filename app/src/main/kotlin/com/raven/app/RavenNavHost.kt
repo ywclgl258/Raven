@@ -38,6 +38,8 @@ fun RavenAppShell(
     onExitIncognito: (() -> Unit)? = null,
     safeCoverMode: Boolean = false,
     onToggleSafeCoverMode: (() -> Unit)? = null,
+    railExtended: Boolean = false,
+    onToggleRailExtended: (() -> Unit)? = null,
     navController: NavHostController = rememberNavController(),
     hostSnackbarState: SnackbarHostState? = null,
 ) {
@@ -63,13 +65,8 @@ fun RavenAppShell(
     val latestSafeCoverMode = rememberUpdatedState(safeCoverMode)
     val latestToggleSafeCoverMode = rememberUpdatedState(onToggleSafeCoverMode)
     val browseNavigator = rememberRavenBrowseNavigator(
-        navController = navController,
-        hostActions = hostActions,
-        openSearchRoute = openSearchRoute,
-        navigateReaderRoute = navigateReaderRoute,
-        onToggleSafeCoverMode = latestToggleSafeCoverMode,
+        navController, hostActions, openSearchRoute, navigateReaderRoute, latestToggleSafeCoverMode,
     )
-
     val libraryNavigator = rememberRavenLibraryNavigator(navController, hostActions, openSearchRoute, navigateReaderRoute)
     val readerNavigator = remember(navController, siteRegistry, hostActions, navigateReaderRoute, libraryNavigator) {
         RavenReaderNavigator(navController, siteRegistry, hostActions, navigateReaderRoute, libraryNavigator)
@@ -84,6 +81,8 @@ fun RavenAppShell(
         onExitIncognito = onExitIncognito,
         hostSnackbarState = hostSnackbarState,
         lastTopDestinationState = lastTopDestinationState,
+        railExtended = railExtended,
+        onToggleRailExtended = onToggleRailExtended,
         modifier = modifier,
     ) { routeKey ->
         RavenRouteHost(navController, routeKey) {

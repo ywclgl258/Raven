@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +102,7 @@ fun shouldEmitDownloadBytesUpdate(lastUpdateMs: Long, nowMs: Long): Boolean =
  * Stateless v3.1 download row featuring a `4dp` progress bar, `tnum` byte summary,
  * colorblind-safe [RavenStatusPill], and automatic trailing-action collapse at `<= 320dp`.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RavenDownloadRow(
     model: RavenDownloadRowUiModel,
@@ -141,18 +144,23 @@ fun RavenDownloadRow(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RavenStatusPill(text = model.statusText, tone = tone, pulsing = pulsing)
+                        val downloadIcon = if (model.state == RavenDownloadRowState.DOWNLOADING) {
+                            RavenIcons.Outlined.Downloading
+                        } else {
+                            null
+                        }
+                        RavenStatusPill(text = model.statusText, tone = tone, icon = downloadIcon, pulsing = pulsing)
                         if (model.byteSummary.isNotBlank()) {
                             Text(
                                 text = model.byteSummary,
                                 style = MaterialTheme.typography.bodySmall.tabular(),
                                 color = colors.inkSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
                             )
                         }
                     }

@@ -1,5 +1,8 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -11,11 +14,32 @@ import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationRailDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import com.raven.app.core.designsystem.theme.RavenMotion
 import kotlin.math.roundToInt
+
+@Composable
+internal fun rememberNavigationVisibilityFraction(
+    visible: Boolean,
+    motionReduced: Boolean,
+): () -> Float {
+    val target = if (visible) 1f else 0f
+    val progress = animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (motionReduced) snap() else tween(
+            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
+            easing = RavenMotion.HarmonyStandardEasing,
+        ),
+        label = "ravenNavigationVisibility",
+    )
+    return remember(motionReduced, target, progress) {
+        { if (motionReduced) target else progress.value }
+    }
+}
 
 @Composable
 internal fun RavenNavigationLayout(

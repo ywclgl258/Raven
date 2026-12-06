@@ -182,12 +182,6 @@ fun RavenStatusPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (pulsing) {
-            RavenLivingBrandDot(
-                size = 6.dp,
-                color = animatedAccent,
-            )
-        }
         val resolvedIcon = icon ?: defaultStatusPillIcon(tone)
         if (resolvedIcon != null) {
             Icon(
@@ -195,6 +189,11 @@ fun RavenStatusPill(
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(14.dp),
+            )
+        } else if (pulsing) {
+            RavenLivingBrandDot(
+                size = 6.dp,
+                color = animatedAccent,
             )
         }
         // Status text swaps with a short rise so 排队→下载中→已完成 reads as a change, not a jump.

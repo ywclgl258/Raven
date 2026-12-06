@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
+import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
@@ -65,36 +67,28 @@ fun SiteSwitcherSheet(
         },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        if (mode == SiteSwitcherMode.Browse) scopeSelector?.invoke()
-        SiteSwitcherDrawerContent(
-            sites = sites,
-            activeSiteId = activeSiteId,
-            pinnedSiteIds = pinnedSiteIds,
-            siteOpenCounts = siteOpenCounts,
-            startupDefaultSiteId = startupDefaultSiteId,
-            editPinsMode = mode == SiteSwitcherMode.Manage,
-            startupSiteMode = mode == SiteSwitcherMode.Startup,
-            dynamicSiteSorting = dynamicSiteSorting,
-            onDynamicSiteSortingChange = onDynamicSiteSortingChange,
-            onReorderPinnedSites = onReorderPinnedSites,
-            onToggleStartupSiteMode = {
-                mode = if (mode == SiteSwitcherMode.Startup) SiteSwitcherMode.Manage else SiteSwitcherMode.Startup
-            },
-            onSelectStartupDefaultSite = { siteId ->
-                onSelectStartupDefaultSite(siteId)
-                mode = SiteSwitcherMode.Manage
-            },
-            onSelectSite = { siteId ->
-                onSelectSite(siteId)
-                onDismissRequest()
-            },
-            onTogglePinSite = onTogglePinSite,
-            authenticatedSiteIds = authenticatedSiteIds,
-            unhealthySiteIds = unhealthySiteIds,
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
-        )
+        Column(modifier = Modifier.fillMaxWidth().testTag(RAVEN_SITE_SWITCH_STATE_TAG)) {
+            if (mode == SiteSwitcherMode.Browse) scopeSelector?.invoke()
+            SiteSwitcherDrawerContent(
+                sites = sites, activeSiteId = activeSiteId, pinnedSiteIds = pinnedSiteIds,
+                siteOpenCounts = siteOpenCounts, startupDefaultSiteId = startupDefaultSiteId,
+                editPinsMode = mode == SiteSwitcherMode.Manage, startupSiteMode = mode == SiteSwitcherMode.Startup,
+                dynamicSiteSorting = dynamicSiteSorting, onDynamicSiteSortingChange = onDynamicSiteSortingChange,
+                onReorderPinnedSites = onReorderPinnedSites,
+                onToggleStartupSiteMode = {
+                    mode = if (mode == SiteSwitcherMode.Startup) SiteSwitcherMode.Manage else SiteSwitcherMode.Startup
+                },
+                onSelectStartupDefaultSite = { siteId ->
+                    onSelectStartupDefaultSite(siteId)
+                    mode = SiteSwitcherMode.Manage
+                },
+                onSelectSite = { siteId -> onSelectSite(siteId); onDismissRequest() },
+                onTogglePinSite = onTogglePinSite, authenticatedSiteIds = authenticatedSiteIds,
+                unhealthySiteIds = unhealthySiteIds, safeCoverMode = safeCoverMode,
+                onToggleSafeCoverMode = onToggleSafeCoverMode,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
+            )
+        }
     }
 }
 
