@@ -349,17 +349,17 @@ internal class CrossHostCredentialGuardInterceptor(
         if (!stripCredentials && safeReferer == referer && cookie == currentCookie && clearance == null) {
             return chain.proceed(request)
         }
-        val sanitized = request.newBuilder()
-        if (stripCredentials) CREDENTIAL_HEADERS.forEach { sanitized.removeHeader(it) }
-        if (cookie != currentCookie) {
-            if (cookie == null) sanitized.removeHeader("Cookie") else sanitized.header("Cookie", cookie)
-        }
-        if (safeReferer != referer) {
-            if (safeReferer == null) sanitized.removeHeader("Referer") else sanitized.header("Referer", safeReferer)
-        }
-        if (clearance != null) applyChallengeHeaders(sanitized, clearance)
-        return chain.proceed(sanitized.build())
+        return chain.proceed(
+            request.newBuilder().apply {
+                if (stripCredentials) CREDENTIAL_HEADERS.forEach(::removeHeader)
+                if (cookie != currentCookie) replaceOrRemoveHeader("Cookie", cookie)
+                if (safeReferer != referer) replaceOrRemoveHeader("Referer", safeReferer)
+                if (clearance != null) applyChallengeHeaders(this, clearance)
+            }.build(),
+        )
     }
+    private fun okhttp3.Request.Builder.replaceOrRemoveHeader(name: String, value: String?) =
+        if (value == null) removeHeader(name) else header(name, value)
 
     private fun isCurrentEpoch(accountId: SiteId, requestEpoch: Long?): Boolean {
         val epoch = requestEpoch ?: SiteCookieEpochScope.epochFor(accountId) ?: return true

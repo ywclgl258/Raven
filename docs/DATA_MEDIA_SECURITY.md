@@ -92,7 +92,7 @@ flowchart LR
 
 ### 1.3 `SettingsDataStore` 固定偏好与动态站点键
 
-- `SettingsKeys.kt` 声明 **59** 个由 `KEY_*` 常量命名的固定偏好字段和 **2** 类动态站点键。`SettingsDataStore.kt` 提供读写入口，两个文件均位于 `core/database/src/main/kotlin/com/raven/app/core/database/datastore/`。
+- `SettingsKeys.kt` 声明 **62** 个由 `KEY_*` 常量命名的固定偏好字段和 **2** 类动态站点键。`SettingsDataStore.kt` 提供读写入口，两个文件均位于 `core/database/src/main/kotlin/com/raven/app/core/database/datastore/`。
 - 带恢复 ID 的偏好恢复会在同一次 DataStore 写入中保存 `applied_backup_restore_id`，供重试识别已经应用的恢复。`discovery_scope` 和 `discovery_interest` 是 `DiscoverySettings` 的本地键。
 - **持久化文件**：`raven_settings.preferences_pb` 损坏时由 `ReplaceFileCorruptionHandler` 重置偏好。若主 PIN 仍存在且没有保存明确的停用设置，应用保持锁定，只接受主 PIN 或已启用的生物识别。暂时的 `IOException` 仍按读取场景报告或重试。
 - `SettingsPortableBackup.kt` 维护 `PORTABLE_BACKUP_KEYS` 的 **40** 项。设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与站点凭证保留在本机。
