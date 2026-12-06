@@ -55,7 +55,7 @@ internal fun PlayerTagTranslationEditor(
                     onClick = { isEditingTranslation = false },
                     modifier = Modifier.weight(1f),
                     size = RavenButtonSize.Small,
-                    variant = RavenSecondaryButtonVariant.Muted,
+                    variant = RavenSecondaryButtonVariant.Surface2,
                     maxLines = 2,
                 )
                 RavenPrimaryButton(

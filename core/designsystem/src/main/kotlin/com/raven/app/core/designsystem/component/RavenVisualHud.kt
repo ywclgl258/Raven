@@ -11,7 +11,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -62,27 +66,13 @@ fun RavenVisualHud(
     progress: Float? = null,
     accentColor: Color = LocalRavenColors.current.inkPrimary,
 ) {
-    val colors = LocalRavenColors.current
-    RavenVisualHudLayout(
-        visible = visible,
-        label = label,
-        modifier = modifier,
-        progress = progress,
-        accentColor = accentColor,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = colors.inkPrimary,
-            modifier = Modifier.size(20.dp),
-        )
+    val tint = LocalRavenColors.current.inkPrimary
+    RavenVisualHudLayout(visible, label, modifier, progress, accentColor) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
-/**
- * Morphing-glyph overload of [RavenVisualHud] using [RavenMorphIcon] inside the same frosted
- * capsule HUD layout.
- */
+/** Morphing-glyph overload of [RavenVisualHud] using [RavenMorphIcon] inside the same frosted capsule HUD. */
 @Composable
 fun RavenVisualHud(
     visible: Boolean,
@@ -92,19 +82,9 @@ fun RavenVisualHud(
     progress: Float? = null,
     accentColor: Color = LocalRavenColors.current.inkPrimary,
 ) {
-    val colors = LocalRavenColors.current
-    RavenVisualHudLayout(
-        visible = visible,
-        label = label,
-        modifier = modifier,
-        progress = progress,
-        accentColor = accentColor,
-    ) {
-        RavenMorphIcon(
-            glyph = glyph,
-            tint = colors.inkPrimary,
-            size = 20.dp,
-        )
+    val tint = LocalRavenColors.current.inkPrimary
+    RavenVisualHudLayout(visible, label, modifier, progress, accentColor) {
+        RavenMorphIcon(glyph = glyph, tint = tint, size = 20.dp)
     }
 }
 
@@ -126,38 +106,22 @@ private fun RavenVisualHudLayout(
         if (motionReduced) {
             fadeIn(snap())
         } else {
-            fadeIn(
-                tween(
-                    durationMillis = 120,
-                    easing = RavenMotion.HarmonyStandardEasing,
-                ),
-            ) + scaleIn(
-                initialScale = 0.90f,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 520f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
+            fadeIn(tween(120, easing = RavenMotion.HarmonyStandardEasing)) +
+                scaleIn(
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f, visibilityThreshold = 0.001f),
+                    initialScale = 0.90f,
+                )
         }
     }
     val exitTransition = remember(motionReduced) {
         if (motionReduced) {
             fadeOut(snap())
         } else {
-            fadeOut(
-                tween(
-                    durationMillis = 140,
-                    easing = RavenMotion.HarmonyStandardEasing,
-                ),
-            ) + scaleOut(
-                targetScale = 0.92f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = 560f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
+            fadeOut(tween(140, easing = RavenMotion.HarmonyStandardEasing)) +
+                scaleOut(
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f, visibilityThreshold = 0.001f),
+                    targetScale = 0.92f,
+                )
         }
     }
 
@@ -173,24 +137,18 @@ private fun RavenVisualHudLayout(
             animationSpec = if (motionReduced) {
                 snap()
             } else {
-                spring(
-                    dampingRatio = 0.94f,
-                    stiffness = 680f,
-                    visibilityThreshold = 0.002f,
-                )
+                spring(dampingRatio = 0.94f, stiffness = 680f, visibilityThreshold = 0.002f)
             },
             label = "ravenHudProgress",
         )
         val progressAnimating = targetProgress != null && abs(animatedProgressState.value - targetProgress) > 0.002f
 
-        RavenFrostedBox(
-            modifier = Modifier.ravenMotionFrameRate(active = !motionReduced && (visibilityBoost || progressAnimating)),
-            shape = RavenShapes.PillShape,
+        val frameRateModifier = Modifier.ravenMotionFrameRate(
+            active = !motionReduced && (visibilityBoost || progressAnimating),
+        )
+        RavenVisualHudShell(
+            modifier = frameRateModifier,
             reduceTransparency = reduceTransparency,
-            borderColor = colors.lightRimTop,
-            borderWidth = 0.75.dp,
-            tier = RavenMaterialTier.THICK,
-            contentAlignment = Alignment.Center,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -198,66 +156,13 @@ private fun RavenVisualHudLayout(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 iconContent()
-
                 if (targetProgress != null) {
-                    Canvas(
-                        modifier = Modifier
-                            .width(108.dp)
-                            .height(5.dp),
-                    ) {
-                        val h = size.height
-                        val corner = CornerRadius(h * 0.5f, h * 0.5f)
-                        val fraction = animatedProgressState.value.coerceIn(0f, 1f)
-
-                        // Recessed obsidian channel
-                        drawRoundRect(
-                            color = colors.surface3,
-                            topLeft = Offset.Zero,
-                            size = size,
-                            cornerRadius = corner,
-                        )
-                        if (!reduceTransparency) {
-                            drawRoundRect(
-                                color = colors.hairline,
-                                topLeft = Offset.Zero,
-                                size = size,
-                                cornerRadius = corner,
-                                style = Stroke(width = 0.5.dp.toPx()),
-                            )
-                        }
-
-                        // Luminous cinema progress beam + leading specular dot
-                        if (fraction > 0.005f) {
-                            val fillW = (size.width * fraction).coerceAtLeast(h.coerceAtMost(size.width))
-                            if (!reduceTransparency) {
-                                drawRoundRect(
-                                    color = accentColor.copy(alpha = 0.22f),
-                                    topLeft = Offset(0f, -1.dp.toPx()),
-                                    size = Size(fillW, h + 2.dp.toPx()),
-                                    cornerRadius = CornerRadius((h + 2.dp.toPx()) * 0.5f),
-                                )
-                            }
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(accentColor.copy(alpha = 0.78f), accentColor),
-                                    startX = 0f,
-                                    endX = fillW,
-                                ),
-                                topLeft = Offset.Zero,
-                                size = Size(fillW, h),
-                                cornerRadius = corner,
-                            )
-                            if (fraction < 0.99f && fillW > h) {
-                                drawCircle(
-                                    color = colors.inkPrimary.copy(alpha = 0.75f),
-                                    radius = h * 0.34f,
-                                    center = Offset(fillW - h * 0.5f, h * 0.5f),
-                                )
-                            }
-                        }
-                    }
+                    RavenVisualHudBar(
+                        fraction = animatedProgressState.value.coerceIn(0f, 1f),
+                        accentColor = accentColor,
+                        reduceTransparency = reduceTransparency,
+                    )
                 }
-
                 Text(
                     text = label,
                     style = RavenTabularTextStyle.copy(
@@ -267,6 +172,85 @@ private fun RavenVisualHudLayout(
                     ),
                     color = colors.inkPrimary,
                     maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RavenVisualHudShell(
+    modifier: Modifier,
+    reduceTransparency: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    if (reduceTransparency) {
+        Box(
+            modifier = modifier
+                .clip(RavenShapes.PillShape)
+                .background(colors.surface2, RavenShapes.PillShape)
+                .border(1.dp, colors.controlStroke, RavenShapes.PillShape),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    } else {
+        RavenFrostedBox(
+            modifier = modifier,
+            shape = RavenShapes.PillShape,
+            reduceTransparency = false,
+            borderColor = colors.lightRimTop,
+            borderWidth = 1.5.dp,
+            tier = RavenMaterialTier.ULTRA_THIN,
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
+}
+
+@Composable
+private fun RavenVisualHudBar(
+    fraction: Float,
+    accentColor: Color,
+    reduceTransparency: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    Canvas(modifier = Modifier.width(108.dp).height(5.dp)) {
+        val h = size.height
+        val corner = CornerRadius(h * 0.5f, h * 0.5f)
+        drawRoundRect(color = colors.surface3, topLeft = Offset.Zero, size = size, cornerRadius = corner)
+        if (!reduceTransparency) {
+            drawRoundRect(
+                color = colors.hairline,
+                topLeft = Offset.Zero,
+                size = size,
+                cornerRadius = corner,
+                style = Stroke(width = 0.5.dp.toPx()),
+            )
+        }
+        if (fraction > 0.005f) {
+            val fillW = (size.width * fraction).coerceAtLeast(h.coerceAtMost(size.width))
+            if (!reduceTransparency) {
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.22f),
+                    topLeft = Offset(0f, -1.dp.toPx()),
+                    size = Size(fillW, h + 2.dp.toPx()),
+                    cornerRadius = CornerRadius((h + 2.dp.toPx()) * 0.5f),
+                )
+            }
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(accentColor.copy(alpha = 0.78f), accentColor),
+                    startX = 0f,
+                    endX = fillW,
+                ),
+                topLeft = Offset.Zero,
+                size = Size(fillW, h),
+                cornerRadius = corner,
+            )
+            if (fraction < 0.99f && fillW > h) {
+                drawCircle(
+                    color = colors.inkPrimary.copy(alpha = 0.75f),
+                    radius = h * 0.34f,
+                    center = Offset(fillW - h * 0.5f, h * 0.5f),
                 )
             }
         }

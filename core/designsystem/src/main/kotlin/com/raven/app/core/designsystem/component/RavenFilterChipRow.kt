@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,10 +21,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,11 +36,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -51,8 +54,8 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 
 /**
- * Obsidian filter pill chip with HarmonyOS gravity spring response, pointer-origin interactive
- * light, and guaranteed `>= 48dp` interactive touch bounds.
+ * Obsidian filter pill chip with vertical `>= 48dp` touch bounds (preserving `8dp` horizontal
+ * spacing), optional long-press, and optional independent trailing dismiss button.
  */
 @Composable
 fun RavenFilterChip(
@@ -62,20 +65,10 @@ fun RavenFilterChip(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     enabled: Boolean = true,
-    /** Optional long-press action; `null` preserves the original selectable-only behavior. */
     onLongClick: (() -> Unit)? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
-    RavenFilterChipImpl(
-        label = label,
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier,
-        leadingIcon = leadingIcon,
-        enabled = enabled,
-        onLongClick = onLongClick,
-        highlightState = null,
-        highlightKey = null,
-    )
+        RavenFilterChipImpl(label, selected, onClick, modifier, leadingIcon, enabled, onLongClick, onDismiss, null, null)
 }
 
 @Composable
@@ -87,6 +80,7 @@ private fun RavenFilterChipImpl(
     leadingIcon: ImageVector?,
     enabled: Boolean,
     onLongClick: (() -> Unit)?,
+    onDismiss: (() -> Unit)?,
     highlightState: RavenHighlightState?,
     highlightKey: Any?,
 ) {
@@ -96,60 +90,40 @@ private fun RavenFilterChipImpl(
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val usesSharedHighlight = highlightState != null && highlightKey != null && !motionReduced
-
     val colorSpec = if (motionReduced) {
         snap<Color>()
     } else {
-        tween<Color>(
-            durationMillis = RavenMotion.CHIP_TRANSITION_DURATION_MS,
-            easing = RavenMotion.HarmonyDecelerationEasing,
-        )
+        tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)
     }
-
     val containerColorState = animateColorAsState(
-        targetValue = resolveFilterChipContainerColor(colors, enabled, selected, usesSharedHighlight),
-        animationSpec = colorSpec,
+        resolveFilterChipContainerColor(colors, enabled, selected, usesSharedHighlight),
+        colorSpec,
         label = "ravenChipContainerColor",
     )
     val contentColor by animateColorAsState(
-        targetValue = resolveFilterChipContentColor(colors, enabled, selected),
-        animationSpec = colorSpec,
+        resolveFilterChipContentColor(colors, enabled, selected),
+        colorSpec,
         label = "ravenChipContentColor",
     )
     val borderColor by animateColorAsState(
-        targetValue = resolveFilterChipBorderColor(colors, enabled, selected),
-        animationSpec = colorSpec,
+        resolveFilterChipBorderColor(colors, enabled, selected),
+        colorSpec,
         label = "ravenChipBorderColor",
     )
-
-    val clickModifier = Modifier.filterChipClickModifier(
-        selected = selected,
-        enabled = enabled,
-        interactionSource = interactionSource,
-        onLongClick = onLongClick,
-        onClick = {
-            feedback.perform(
-                if (!selected) RavenFeedbackEffect.TAB_SWITCH else RavenFeedbackEffect.TAP,
-            )
-            onClick()
-        },
+    val clickModifier = Modifier.filterChipClickModifier(selected, enabled, interactionSource, onLongClick) {
+        feedback.perform(if (!selected) RavenFeedbackEffect.TAB_SWITCH else RavenFeedbackEffect.TAP)
+        onClick()
+    }
+    val chipRimModifier = Modifier.filterChipRimModifier(
+        colors, enabled, selected, usesSharedHighlight, reduceTransparency, borderColor,
     )
     Box(
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
-        val chipRimModifier = Modifier.filterChipRimModifier(
-            colors = colors,
-            enabled = enabled,
-            selected = selected,
-            usesSharedHighlight = usesSharedHighlight,
-            reduceTransparency = reduceTransparency,
-            borderColor = borderColor,
-        )
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
@@ -163,17 +137,17 @@ private fun RavenFilterChipImpl(
                     if (bg != Color.Transparent) drawRect(bg)
                 }
                 .then(chipRimModifier)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(
+                    start = 14.dp,
+                    end = if (onDismiss != null) 4.dp else 14.dp,
+                    top = if (onDismiss != null) 1.dp else 7.dp,
+                    bottom = if (onDismiss != null) 1.dp else 7.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (leadingIcon != null) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp),
-                )
+                Icon(leadingIcon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
             }
             Text(
                 text = label,
@@ -184,7 +158,33 @@ private fun RavenFilterChipImpl(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (onDismiss != null) {
+                FilterChipDismissButton(label = label, tint = contentColor, enabled = enabled, onDismiss = onDismiss)
+            }
         }
+    }
+}
+
+@Composable
+private fun FilterChipDismissButton(
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val feedback = LocalRavenFeedback.current
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .semantics { contentDescription = "移除 $label" }
+            .clickable(enabled = enabled, role = Role.Button) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onDismiss()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(RavenIcons.Outlined.Close, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
     }
 }
 
@@ -259,16 +259,12 @@ private fun Modifier.filterChipRimModifier(
 ): Modifier = when {
     selected && !usesSharedHighlight && !reduceTransparency -> border(
         width = 0.5.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(Color.White.copy(alpha = 0.45f), Color.Transparent),
-        ),
+        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
         shape = RavenShapes.PillShape,
     )
     !selected && enabled && !reduceTransparency -> border(
         width = 0.5.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.hairline),
-        ),
+        brush = Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline)),
         shape = RavenShapes.PillShape,
     )
     else -> border(0.5.dp, borderColor, RavenShapes.PillShape)
@@ -309,21 +305,13 @@ fun <T> RavenFilterChipRow(
             contentPadding = contentPadding,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(
-                items = items,
-                key = keyProvider,
-            ) { item ->
+            items(items = items, key = keyProvider) { item ->
                 val itemKey: Any? = keyProvider?.invoke(item) ?: item
                 RavenFilterChipImpl(
-                    label = labelProvider(item),
-                    selected = item == selectedItem,
-                    leadingIcon = iconProvider?.invoke(item),
-                    onClick = { onItemSelected(item) },
-                    modifier = Modifier,
-                    enabled = true,
-                    onLongClick = null,
-                    highlightState = highlightState,
-                    highlightKey = itemKey,
+                    label = labelProvider(item), selected = item == selectedItem,
+                    onClick = { onItemSelected(item) }, modifier = Modifier,
+                    leadingIcon = iconProvider?.invoke(item), enabled = true,
+                    onLongClick = null, onDismiss = null, highlightState = highlightState, highlightKey = itemKey,
                 )
             }
         }

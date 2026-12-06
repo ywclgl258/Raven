@@ -154,7 +154,7 @@ internal fun RestoredAnchorBanner(
             text = "隐藏",
             onClick = onDismiss,
             size = RavenButtonSize.Small,
-            tone = RavenTextButtonTone.Subtle,
+            tone = RavenTextButtonTone.Neutral,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
         )
     }

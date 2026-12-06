@@ -119,6 +119,7 @@ object RavenIcons {
 
         // Downloads, Files, Folders & Cloud
         val Download: ImageVector get() = ravenIconDownloadOutlined()
+        val Downloading: ImageVector get() = ravenIconDownloadingOutlined()
         val OfflinePin: ImageVector get() = ravenIconOfflinePinOutlined()
         val Upload: ImageVector get() = ravenIconUploadOutlined()
         val UploadFile: ImageVector get() = ravenIconUploadFileOutlined()
@@ -233,6 +234,7 @@ object RavenIcons {
         val Replay10: ImageVector get() = ravenIconReplay10Filled()
         val Audiotrack: ImageVector get() = ravenIconAudiotrackFilled()
         val Headphones: ImageVector get() = ravenIconHeadphonesFilled()
+        val VolumeUp: ImageVector get() = ravenIconVolumeUpFilled()
         val Movie: ImageVector get() = ravenIconMovieFilled()
         val Mic: ImageVector get() = ravenIconMicFilled()
         val CastConnected: ImageVector get() = ravenIconCastConnectedFilled()
@@ -288,6 +290,8 @@ object RavenIcons {
         val Cancel: ImageVector get() = ravenIconCancelFilled()
         val Delete: ImageVector get() = ravenIconDeleteFilled()
         val CheckBox: ImageVector get() = ravenIconCheckBoxFilled()
+        val RadioButtonChecked: ImageVector get() = ravenIconRadioButtonCheckedFilled()
+        val FilterList: ImageVector get() = ravenIconFilterListFilled()
         val AutoAwesome: ImageVector get() = ravenIconAutoAwesomeFilled()
     }
 

@@ -90,6 +90,7 @@ fun RavenBottomSheet(
     confirmValueChange: (SheetValue) -> Boolean = { true },
     dismissOnBackPress: Boolean = dismissOnScrimClick,
     secure: Boolean = false,
+    tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -128,6 +129,7 @@ fun RavenBottomSheet(
             confirmValueChange = confirmValueChange,
             dismissOnBackPress = dismissOnBackPress,
             secure = secure,
+            tier = tier,
         ) { sheetContent(it, true) }
     }
 }
@@ -144,6 +146,7 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
+    tier: RavenMaterialTier,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -198,7 +201,7 @@ private fun RavenAnchoredSheet(
         val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
         val detentModifier = resolveAnchoredSheetDetentModifier(detent, shortMaxHeight)
         val sheetBackdropModifier = if (frosted) {
-            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = RavenMaterialTier.THICK)
+            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
         } else {
             Modifier
         }

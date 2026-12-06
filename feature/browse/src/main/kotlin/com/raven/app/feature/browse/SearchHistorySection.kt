@@ -161,7 +161,7 @@ internal fun SearchHistorySection(
                 text = "清空",
                 onClick = onClearHistory,
                 size = RavenButtonSize.Small,
-                tone = RavenTextButtonTone.Subtle,
+                tone = RavenTextButtonTone.Neutral,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                 leadingIcon = RavenIcons.Outlined.DeleteOutline,
             )

@@ -40,7 +40,7 @@ internal fun ReaderBookmarkToggle(isCurrentPageBookmarked: Boolean, onToggleCurr
         text = if (isCurrentPageBookmarked) "取消本页" else "添加本页",
         onClick = onToggleCurrentPageBookmark,
         size = RavenButtonSize.Small,
-        tone = RavenTextButtonTone.Primary,
+        tone = RavenTextButtonTone.Neutral,
     ) {
         RavenMorphIcon(
             glyph = if (isCurrentPageBookmarked) RavenMorphIcons.BookmarkFilled else RavenMorphIcons.BookmarkOutline,

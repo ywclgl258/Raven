@@ -64,7 +64,7 @@ internal fun RavenAdaptiveNavigation(
         .ravenFrostedBackdropLayer(
             reduceTransparency = reduceTransparency,
             shape = RectangleShape,
-            tier = RavenMaterialTier.THIN,
+            tier = RavenMaterialTier.REGULAR,
         )
         .windowInsetsPadding(navigationSafety)
 

@@ -144,7 +144,7 @@ internal fun PlayerSkipRuleSheet(
                         text = "清除规则",
                         onClick = onClear,
                         modifier = Modifier.weight(1f),
-                        variant = RavenSecondaryButtonVariant.Muted,
+                        variant = RavenSecondaryButtonVariant.Surface2,
                     )
                 }
                 RavenPrimaryButton(

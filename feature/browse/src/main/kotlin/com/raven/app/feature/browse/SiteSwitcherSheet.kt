@@ -104,7 +104,7 @@ private fun SiteSwitcherEditButton(editing: Boolean, onClick: () -> Unit) {
         text = stringResource(if (editing) R.string.site_switcher_done else R.string.site_switcher_manage),
         onClick = onClick,
         modifier = Modifier.testTag("site_switcher_edit_pins_button"),
-        tone = if (editing) RavenTextButtonTone.Accent else RavenTextButtonTone.Primary,
+        tone = if (editing) RavenTextButtonTone.Accent else RavenTextButtonTone.Neutral,
         maxLines = 2,
     )
 }
