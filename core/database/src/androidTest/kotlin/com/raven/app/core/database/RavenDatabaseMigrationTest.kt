@@ -248,11 +248,7 @@ class RavenDatabaseMigrationTest {
             }
             helper.runMigrationsAndValidate(
                 name, RavenDatabase.SCHEMA_VERSION, true,
-                RavenDatabase.MIGRATION_1_2, RavenDatabase.MIGRATION_2_3,
-                RavenDatabase.MIGRATION_3_4, RavenDatabase.MIGRATION_4_5, RavenDatabase.MIGRATION_5_6, RavenDatabase.MIGRATION_6_7, RavenDatabase.MIGRATION_7_8,
-                RavenDatabase.MIGRATION_8_9, RavenDatabase.MIGRATION_9_10,
-                RavenDatabase.MIGRATION_10_11, RavenDatabase.MIGRATION_11_12,
-                RavenDatabase.MIGRATION_12_13, MIGRATION_13_14,
+                *RavenDatabase.ALL_MIGRATIONS,
             ).close()
             val room = Room.databaseBuilder(context, RavenDatabase::class.java, name).build()
             try {
@@ -275,6 +271,9 @@ class RavenDatabaseMigrationTest {
                 }
                 db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='inbox_dismissed'").use {
                     assertTrue("迁移后应存在 inbox_dismissed 墓碑表", it.moveToFirst())
+                }
+                db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='media_tag_overrides'").use {
+                    assertTrue("迁移后应存在 media_tag_overrides 表", it.moveToFirst())
                 }
                 db.query("SELECT * FROM reader_preferences ORDER BY crop_percent").use {
                     repeat(3) { level ->
