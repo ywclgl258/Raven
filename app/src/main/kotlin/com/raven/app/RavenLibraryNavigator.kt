@@ -7,6 +7,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.feature.library.LibraryNavigator
+import com.raven.app.feature.library.openMedia
 import com.raven.app.feature.player.PlayerLaunchArgs
 
 @Composable
