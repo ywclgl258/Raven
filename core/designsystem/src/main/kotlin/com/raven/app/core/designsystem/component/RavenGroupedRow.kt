@@ -111,7 +111,15 @@ fun RavenGroupedRow(
         Modifier
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .drawBehind { val bg = rowBackdropColorState.value; if (bg != Color.Transparent) drawRect(bg) }
+            .then(disabledSemantics)
+            .then(clickModifier),
+        contentAlignment = Alignment.CenterStart,
+    ) {
         val availableWidthDp = maxWidth.value
         val fontScale = LocalDensity.current.fontScale
         val metrics = resolveGroupedRowMetrics(availableWidthDp, fontScale)
@@ -119,10 +127,6 @@ fun RavenGroupedRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .drawBehind { val bg = rowBackdropColorState.value; if (bg != Color.Transparent) drawRect(bg) }
-                .then(disabledSemantics)
-                .then(clickModifier)
                 .padding(horizontal = metrics.horizontalPadding, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

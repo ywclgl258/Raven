@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -81,7 +82,16 @@ class RavenDesignSystemV31ScreenshotTest {
     }
 
     @Test
-    fun groupedRowBaseline360Font100() = captureBoard("ds-grouped-row-360dp-font100", widthDp = 360, fontScale = 1.0f) {
+    fun groupedRowBaseline360Font100() = captureBoard(
+        name = "ds-grouped-row-360dp-font100",
+        widthDp = 360,
+        fontScale = 1.0f,
+        verifySemantics = {
+            compose.onNodeWithTag("grouped_row_speed")
+                .assertTextContains("默认播放倍速")
+                .assertTextContains("1.25x")
+        },
+    ) {
         GroupedRowSpecFixture()
     }
 
@@ -154,6 +164,7 @@ class RavenDesignSystemV31ScreenshotTest {
         fontScale: Float = 1.0f,
         themeMode: ThemeMode = ThemeMode.DARK,
         padded: Boolean = true,
+        verifySemantics: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
         val orientation = if (widthDp > heightDp) "land" else "port"
@@ -187,6 +198,7 @@ class RavenDesignSystemV31ScreenshotTest {
             }
 
             compose.onNodeWithTag("ds_snapshot_root", useUnmergedTree = true).assertIsDisplayed()
+            verifySemantics()
             compose.onRoot().captureRoboImage(
                 "$name.png",
                 roborazziOptions = RoborazziOptions(
