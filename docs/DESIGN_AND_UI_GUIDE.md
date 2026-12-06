@@ -417,7 +417,7 @@ return cols.coerceIn(2, maxColumns) // 默认上限 6，EXTRA_LARGE (>= 1600dp) 
 - **主栏固定宽度表**：`< 840dp` 单栏 / `840–1199dp → 360dp` / `1200–1599dp → 400dp` / `>= 1600dp → 440dp`（`SHORT` 高度档强制单栏）。
 - **已覆盖页面**：设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）、发现页（`ExploreScreen`），以及视频播放器（`>= 840dp`）、音声作品页（`>= 600dp`）与图集/漫画详情页（`>= 840dp`）。
 
-#### 折叠屏 Tabletop / Book 姿态适配（`androidx-window:1.3.0` + `windowPosture`）
+#### 折叠屏 Tabletop / Book 姿态适配（`androidx.compose.material3.adaptive` + `windowPosture`）
 - **播放器 Tabletop 桌面态（`PlayerTabletopControlDeck`，`feature/player/.../PlayerTabletopDeck.kt`）**：当折叠屏进入水平半折桌面姿态（`currentWindowAdaptiveInfo().windowPosture.isTabletop`）时，视频画面固定在铰链上半屏零遮挡播放，下半屏呈现专用的进度条、快进/快退、跳过片头、倍速/清晰度/队列与时间书签操作台。
 - **阅读器 Book 书本态（`rememberBookPostureSplit` / `computeBookPostureSplit`，`feature/reader/.../ReaderErgonomics.kt`）**：监听 `windowPosture.hingeList` 中的垂直分离铰链（`hinge.isVertical`），当左右两侧可用宽度均 `>= 120dp` 时返回精确的 `BookPostureSplit(leftPaneWidthDp, hingeWidthDp, rightPaneWidthDp)`，双页模式自动避开中缝折痕渲染。
 

@@ -13,13 +13,16 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | 文档 | 定位 | 适用场景 / 核心内容 |
 |---|---|---|
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
+| **[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)** | 视觉语言与设计系统 v3.1 唯一权威规范入口 | 路线 B 色阶、深浅双主题、15 档排版字阶、五档宽/三档高断点、WCAG 2.2 双通道规则与组件状态机规范 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 装配约定、设计令牌、32 个已注册目的地、Room 31 表、DataStore 偏好、加密备份与站点协议 |
 | **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 37 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
-| **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 品牌与自适应图标（`0.68` 安全区缩放）、色板/排版(`tnum`)/圆角/动效磨砂令牌、`:core:designsystem` 组件目录、3-Activity 导航架构、Feature Navigator 解耦、无障碍与 `testTag` 规范 |
+| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 37 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
+| **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 对齐 Design System v3.1 路线 B、深浅双主题与无障碍规则、自适应图标（`0.68` 安全区缩放）、`:core:designsystem` 组件目录、3-Activity 导航架构与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
-| **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 项目调研、新功能、路线图与优化方案 | `v0.9.6` 全仓基线与短板盘点、12 项新功能详细设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）、四大热点拆分与百处按钮收口、性能/CI/文档治理与四阶段演进路线图 |
+| **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 历史路线图参考（`v0.9.6` 基线） | `v0.9.6` 全仓基线与短板盘点、12 项新功能设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）及 Phase 1–4 实施状态留档 |
+| **[docs/DEAD_CODE_AUDIT.md](docs/DEAD_CODE_AUDIT.md)** | 历史审计：无用代码审计归档 | 已清理符号记录与待遥测确认的兼容层保留清单 |
 | **[docs/audit-env.md](docs/audit-env.md)** | 历史审计：构建环境与工具链基线 | JDK 17、Android SDK API 36、Gradle 缓存、Windows 增量编译与 API 37 依赖断层实测依据 |
 | **[docs/audit-app-ux.md](docs/audit-app-ux.md)** | 历史审计：应用架构与 UX 重构输入 | 旧版 R34V 功能盘点与 Raven 现代化重构对比基线 |
 | **[docs/audit-sites.md](docs/audit-sites.md)** | 历史审计：19 站网络协议规范基准（新增站点未覆盖） | 19 个在线站点的抓包/协议细节与边界条件基线 |
@@ -28,12 +31,12 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ## 核心亮点
 
-- **Dark Obsidian × Apple HIG × Netflix Cinema 设计系统**
-  - 纯黑曜石画布 `#09090B` + 三级暗色表面阶梯（`#121216` / `#1B1B22` / `#24242D`）+ `0.5dp` Translucent Hairline + 唯一品牌点缀色 **Raven Crimson `#FF4D58`**。
+- **Dark Obsidian × Apple HIG × Netflix Cinema 设计系统（v3.1）**
+  - 纯黑曜石画布 `#09090B` + **路线 B** 三级暗色表面阶梯（`#16151A` / `#23232B` / `#33333E`）+ `0.5dp` Translucent Hairline 与可交互控件描边 `ControlStroke #72727E` + 三分离品牌绯红令牌（**Raven Crimson `#FF4D58`** / `CrimsonFill #D02835` / `CrimsonText #FF8A92`），支持深浅/跟随系统主题（`theme_mode`）与无障碍开关（`reduce_motion`、`reduce_transparency`、`dynamic_color_enabled`）。
   - **视频站点首页**：全出血 Hero Banner 轮播 + 顶部毛玻璃/暗色顶栏 + 继续观看（`2.5dp` 绯红进度条）+ Top 10 排行 + 横向片单货架。
   - **漫画与写真站点首页**：无边框原生宽高比瀑布流（`2–6` 列自适应）+ 置顶续读卡 + 多本未读完“继续阅读”横排 + 单行语言筛选栏。
   - **Apple HIG 分组内嵌列表 & 单屏表单**：设置、高级筛选、播放偏好与阅读覆盖全面采用圆角分组卡片与单屏 `ModalBottomSheet`，彻底杜绝递归弹窗。
-  - **自适应导航壳**：手机 `< 600dp` 采用极简底部导航栏，平板 `>= 600dp` 切换左侧持久 `NavigationRail`，大屏 `>= 1200dp` 展开 `NavigationDrawer`；支持无痕模式提示条、应用 PIN/生物识别锁（`RavenAppLockOverlay`）与隐私防截屏保护（`FLAG_SECURE`）。
+  - **五档宽 × 三档高自适应导航壳**：手机 `< 600dp` 采用极简底部导航栏，平板 `600–839dp` 切换 `72dp` `NavigationRail`，`840–1199dp` 切换 `96dp` Extended Rail，`>= 1200dp` 展开 `NavigationDrawer`，并结合 `RavenHeightClass` 适配短高窗口；支持无痕模式提示条、应用 PIN/生物识别锁（`RavenAppLockOverlay`）与隐私防截屏保护（`FLAG_SECURE`）。
 - **3-Activity 无堆栈泄漏边界**
   - `MainActivity`（`singleTop`）承载 32 个类型安全的 Compose 导航目的地、分享链接待确认状态、SAF 文档操作与阅读器硬件按键。
   - `PlayerActivity`（`singleTop` + API 26+ PiP）：独立画中画播放壳，相关视频与队列切换全程 **in-place** 切换，支持完整队列面板/任意跳转/移除、可取消的自动连播倒计时、手势调光/音量/快进、倍速、A-B 循环、睡眠定时器与清晰度自动降级。
@@ -55,9 +58,9 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | | `:feature:player` | Media3 视频详情与播放器界面、完整播放队列与任意切项、自动连播倒计时、可视化手势 HUD、拖动缩略图预览（本地帧 / WebVTT 雪碧图）、分组控制 Sheet、音轨字幕切换、局域网投屏（`LanCastManager` 本地中继）与 PiP 宿主 |
 | | `:feature:reader` | 图集详情（内嵌视频、片单、底部相似推荐、标签/作者长按菜单）与 4 模式沉浸阅读器（条漫 / 左到右 / 右到左 / 双页）、色彩滤镜与自动白边裁切、拖动页码缩略图浮窗、连载跨话连读、连载选话/已读标记/下一未读、三区翻页、宽图拆分、缩放裁边、缩略图总览、书签与 CBZ/图片导出 |
 | | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
-| **Site Plugins** | `:sites:video` | 12 个视频站点插件 |
+| **Site Plugins** | `:sites:video` | 13 个视频站点插件（含 `Coser.tv`，其解析实现复用 `:sites:gallery`） |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
-| | `:sites:gallery` | 12 个写真和图集站点插件 |
+| | `:sites:gallery` | 11 个写真和图集站点插件（同时承载 `Coser.tv` 共用解析实现） |
 | | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`UnwrappingMediaDataSource`、局域网投屏、图集页缓存与条带重组、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
@@ -75,10 +78,10 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
-| **视频（Video）** | 12 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `ASMRPleasure`（ASMR 视频） |
+| **视频（Video）** | 13 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `Coser.tv`（配图与剧照预览）· `ASMRPleasure`（ASMR 视频） |
 | **漫画（Comic）** | 6 | `E-Hentai` · `ExHentai`（官方 WebView 登录态门禁）· `nhentai` · `Hitomi.la`（Nozomi + B-Tree）· `WNACG` · `JMComic`（镜像租约 + 条带还原） |
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
-| **写真（Photo / Gallery）** | 12 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `NudeBird` · `CosersLove`（Cloudflare 人工安全验证）· `Coser.tv`（配图与剧照预览）· `CosWives` · `CosBlay` |
+| **写真（Photo / Gallery）** | 11 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `NudeBird` · `CosersLove`（Cloudflare 人工安全验证）· `CosWives` · `CosBlay` |
 | **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 
@@ -112,7 +115,13 @@ CosersLove（`coserslove.com`）的 HTML 路由受 Cloudflare 安全验证保护
 # 在已连接的测试设备或模拟器上运行 Android 仪器测试
 .\gradlew.bat :app:connectedDebugAndroidTest :core:database:connectedDebugAndroidTest :core:media:connectedDebugAndroidTest --no-daemon
 
-# 核对当前源码计数及文档声明
+# 运行本地门禁（Quick：文档基线 + 静态红线 + Detekt；Full：含全量单测、Lint 与 Debug APK）
+.\scripts\local-gate.ps1 -Mode Quick
+.\scripts\local-gate.ps1 -Mode Full
+
+# 单独运行静态红线、Detekt 与文档基线校验
+pwsh -File .\scripts\check-redlines.ps1
+.\gradlew.bat detekt --no-daemon
 pwsh -File .\scripts\audit-stats.ps1 -Verify
 ```
 

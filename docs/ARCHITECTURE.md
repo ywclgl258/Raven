@@ -44,7 +44,7 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ## 2. 19-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **34 live site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **37 live site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 
@@ -59,9 +59,9 @@ flowchart TD
     fr[":feature:reader"]
     fs[":feature:settings"]
 
-    sv[":sites:video<br/>12 Video Plugins · Pure JVM"]
+    sv[":sites:video<br/>13 Video Plugins · Pure JVM"]
     sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
-    sg[":sites:gallery<br/>9 Photo Plugins · Pure JVM"]
+    sg[":sites:gallery<br/>11 Photo Plugins · Pure JVM"]
     sa[":sites:audio<br/>1 Audio/ASMR Plugin (asmr100) · Pure JVM"]
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
@@ -110,9 +110,9 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 31 Room entities (schema v15), FTS4 library index, 18 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 13 video plugins (incl. `Coser.tv` reusing `:sites:gallery` parsers) with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
-| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 9 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
+| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 11 photo and gallery plugins (plus shared `Coser.tv` parsers), shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:sites:audio` | Pure JVM | `com.raven.app.sites.audio` | 1 audio/ASMR plugin: `asmr100` (`MediaKind.AUDIO`) + JVM fixture tests | Audio Sites Builder |
 | 13 | `:feature:browse` | Android Lib + Compose | `com.raven.app.feature.browse` | Video/Audio Cinema Home (Hero/Top 10/Shelves), Comic/Photo Masonry Home, Explore with advanced/date filters, Single/Cross-Site Search, Site Switcher Drawer, Site Functions, Directory | Browse Feature Builder |
 | 14 | `:feature:library` | Android Lib + Compose | `com.raven.app.feature.library` | Grouped Profile hub, ranged `StatsScreen`, Library Hub, Shelves, Smart Shelves, Favorites/Downloads (`pinnedKeep` + drag multi-select + floating toolbar), Subscriptions (smart cadence prediction), Global Inbox, History, Image Favorites, Local Library | Library Feature Builder |
@@ -147,9 +147,9 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `RavenOkHttpPool` (`page`, `api`, `image`, `media`, `probe`, `lan` qualifiers + isolated `externalApiClient`/`externalDownloadClient`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3), `NetworkDiagnostics` |
 | `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v15, 31 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 18 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `OfflineAutoCleanup`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
-| `:sites:video` | `videoSitesModule` | 7 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
+| `:sites:video` | `videoSitesModule` | 13 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
-| `:sites:gallery` | `gallerySitesModule` | 5 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
+| `:sites:gallery` | `gallerySitesModule` | 11 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:audio` | `audioSitesModule` | 1 audio/ASMR `SitePlugin` singleton (`asmr100`) bound with `bind<SitePlugin>()` |
 | `:feature:*` | `browseFeatureModule`, `libraryFeatureModule`, `playerFeatureModule`, `readerFeatureModule`, `settingsFeatureModule` | Feature ViewModels (`viewModelOf(...)`) and feature-scoped UseCases |
 | `:app` | `appModule` | `SiteRegistry(getAll<SitePlugin>())`, `AppNavigationCoordinator`, `AppUpdater` |
@@ -177,34 +177,38 @@ Notice how `SiteRegistry` sorts all injected `SitePlugin`s deterministically acc
 
 ---
 
-## 4. Raven Design System — Dark Obsidian × Apple HIG Precision × Netflix Cinema
+## 4. Raven Design System v3.1 — Dark Obsidian × Apple HIG Precision × Netflix Cinema
 
-All visual tokens live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
+All visual tokens live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`); the authoritative specification is [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
 
-### 4.1 Color Tokens (`RavenColors`)
+### 4.1 Color Tokens (`RavenColors` — Dark Obsidian Route B)
 
 | Semantic Token | Hex / Value | Role & Usage Constraints |
 |---|---|---|
 | `Canvas` / `Background` | `#09090B` | Pure dark OLED canvas; maximizes poster contrast and battery savings |
-| `Surface1` (`Card`) | `#121216` | Primary cards, grouped inset list containers, inactive chips (alias `#131317` deprecated in favor of `#121216`) |
-| `Surface2` (`Sheet`) | `#1B1B22` | `ModalBottomSheet`, floating menus, search input fields, secondary buttons |
-| `Surface3` (`Elevated`) | `#24242D` | Selected chips, pressed containers, slider tracks, top-tier popovers |
-| `Hairline` | `#FFFFFF` @ `8%` (`0x14FFFFFF`) | Crisp Apple HIG `0.5dp`–`1dp` translucent separators & card rims |
-| `OutlineSubtle` | `#2A2A33` | Opaque fallback outline for high-contrast controls & form borders |
+| `Surface1` (`Card`) | `#16151A` | Route B primary cards, grouped inset list containers, inactive chips, navigation base |
+| `Surface2` (`Sheet`) | `#23232B` | Route B `ModalBottomSheet`, floating menus, search/input fields, secondary buttons, Snackbar |
+| `Surface3` (`Elevated`) | `#33333E` | Route B selected chips, pressed containers, slider tracks, top-tier popovers (`InkTertiary` prohibited here) |
+| `Hairline` | `#FFFFFF` @ `8%` (`0x14FFFFFF`) | Crisp Apple HIG `0.5dp`–`1dp` decorative separators & card rims (not sole control border) |
+| `OutlineSubtle` | `#2A2A33` | Opaque decorative fallback border |
+| `ControlStroke` | `#72727E` | Mandatory interactive control borders (switches, text fields, checkboxes, radios, secondary buttons) |
+| `FocusRing` | `#FF4D58` @ `85%` | Global keyboard focus ring (`1.25dp` + `2dp` outset) paired with surface tint |
 | `InkPrimary` | `#F5F5F7` | Primary headlines, titles, active icons (Apple off-white avoids OLED halation) |
-| `InkSecondary` | `#9E9EA8` | Subtitles, metadata, inactive tabs, captions |
-| `InkTertiary` | `#868692` | Timestamps, placeholders, disabled labels (`>= 4.66:1` WCAG AA across `Canvas` / `Surface1` / `Surface2`) |
-| `Crimson` (`Accent`) | `#FF4D58` | **Raven Crimson** — strictly reserved for active nav indicator, playback/reading progress bars, brand eye accent. **Never** flood full-screen backgrounds |
-| `CrimsonFill` | `#D02835` | Deeper WCAG AA (`4.78:1`) filled-surface Crimson for `InkPrimary` (`#F5F5F7`) buttons & unread `RavenPopBadge` |
+| `InkSecondary` | `#9E9EA8` | Subtitles, metadata, inactive nav items, captions |
+| `InkTertiary` | `#8C8C98` | Timestamps, readable tertiary metadata (restricted to `Canvas` / `Surface1` / `Surface2`) |
+| `InkQuaternary` | `#6E6E7A` | Placeholders, disabled text/icons, drag handles, row chevrons, secondary HUD icons |
+| `Crimson` (`Accent`) | `#FF4D58` | **Raven Crimson** — strokes, icons, progress bars, `>=18sp` SemiBold+ headlines, brand eye accent. **Never** flood full-screen backgrounds |
+| `CrimsonFill` | `#D02835` | Deeper WCAG AA (`4.78:1`) filled-surface Crimson for primary Crimson buttons & unread `RavenPopBadge` |
+| `CrimsonText` | `#FF8A92` | High-contrast (`8.28:1` on `Surface1`) `12–16sp` Crimson labels, links, and text buttons |
 | `PrimaryCtaContainer` | `#F5F5F7` | High-contrast Netflix-style primary Play / Read CTA background |
 | `PrimaryCtaInk` | `#09090B` | High-contrast ink on primary white CTA |
-| `SecondaryCtaContainer` | `#1B1B22` @ `78%` | Frosted translucent secondary CTA (Watch Later / Info) with `1dp` `#FFFFFF @ 12%` rim |
+| `SecondaryCtaContainer` | `#23232B` @ `78%` | Frosted translucent secondary CTA (Watch Later / Info) with `RimHighlight`; opaque `#23232B` fallback |
 | `ScrimTop` / `ScrimBottom` | `#09090B` @ `0%` -> `100%` | Edge-to-edge Hero & player HUD vignette gradients |
-| `Success` / `Warning` / `Error` / `ErrorFill` | `#30D158` / `#FFD60A` / `#FF453A` / `#D2281C` | Download complete, metered/rate-limit warning, error text/icons, and WCAG AA (`4.75:1`) destructive button fill (`ErrorFill`) |
-| `ShimmerBase` / `ShimmerHighlight` | `#16161C` / `#262630` | Dark skeleton shimmer gradient stops |
-| `LightRimTop` / `LightRimBottom` | `#FFFFFF` @ `18%` / `4%` | HarmonyOS optical top/bottom refraction edges |
-| `InteractiveGlow` / `AccentGlow` | `#FFFFFF` @ `15%` / `#FF4D58` @ `22%` | Pointer-origin interaction light and crimson focus halo |
-| `FloatingBarScrim` | `#E0121216` | Translucent floating navigation/sheet backdrop |
+| `Success` / `Warning` / `Error` / `ErrorFill` | `#4AE89C` / `#E8B828` / `#FF6B4A` / `#D2281C` | Download complete, metered/rate-limit warning, error text/strokes, and WCAG AA (`4.75:1`) destructive button fill (`ErrorFill`) |
+| `ShimmerBase` / `ShimmerHighlight` | `#1A191F` / `#2A2933` | Dark skeleton shimmer gradient stops |
+| `LightRimTop` / `LightRimBottom` | `#FFFFFF` @ `18%` / `4%` | Optical top/bottom refraction edges |
+| `InteractiveGlow` / `AccentGlow` | `#FFFFFF` @ `18%` / `#FF4D58` @ `22%` | Pointer-origin interaction light and crimson focus halo |
+| `FrostedSurfaceOverlay` / `FrostedFallbackScrim` | `#16151A` @ `78%` / `#16151A` @ `92%` | Frosted optical surface tint and reduced-transparency fallback (replaces deprecated `FloatingBarScrim`) |
 
 > **Ambient Artwork Glow Rule**: Optional low-saturation ambient tint derived from Hero artwork is restricted to the top Hero/Detail backdrop at `alpha <= 0.18f`. It **never** mutates `MaterialTheme.colorScheme.primary` or replaces Raven Crimson `#FF4D58`.
 
@@ -221,9 +225,9 @@ All visual tokens live exclusively in `:core:designsystem` (`package com.raven.a
 - **Tactile Motion (`RavenMotion`)**:
   - Spring press feedback defaults to `scale = 0.968f`, driven by the responsive/interactive gravity spring specs; reduced-motion mode uses `snap()`.
   - `HarmonyDecelerationEasing = CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)` for route/modal/sheet/tab transitions.
-  - Five-tier optical frosted materials use native API 31+ rendering when `reduceTransparency == false`; API 24–30 or reduced-transparency mode falls back to `#121216 @ 92%` plus `Hairline`. **Zero** third-party `backdrop` dependency.
+  - Five-tier optical frosted materials use native API 31+ rendering when `reduceTransparency == false`; API 24–30 or reduced-transparency mode falls back to `#16151A @ 92%` plus `Hairline`. **Zero** third-party `backdrop` dependency.
 - **Grouped Inset Settings & Sheets**:
-  - All settings, advanced search filters, smart-shelf builders, playback preferences, and per-book reader overrides use **grouped inset rows** (`Surface1` `#121216` rounded `16dp` containers with `Hairline` internal dividers) inside a single-screen `RavenBottomSheet` or sub-page.
+  - All settings, advanced search filters, smart-shelf builders, playback preferences, and per-book reader overrides use **grouped inset rows** (`Surface1` `#16151A` rounded `16dp` containers with `Hairline` internal dividers) inside a single-screen `RavenBottomSheet` or sub-page.
   - **Prohibited**: Chained / recursive `AlertDialog` workflows.
 
 ### 4.3 Netflix Cinema & Gallery Showcase Patterns
@@ -236,11 +240,12 @@ All visual tokens live exclusively in `:core:designsystem` (`package com.raven.a
   - Frameless native-aspect-ratio `LazyVerticalStaggeredGrid` (2 cols phone / 3 cols `>=600dp` or compact comic / 4 cols `>=840dp` / 5 cols `>=1024dp` / 6 cols `>=1280dp`).
   - Compact resume card pinned at top when an unfinished book exists.
   - Collapsible single-row comic language filter bar (`全部 / 中文 / 日文 / 中＋日`) for sites declaring `SiteCapability.LANGUAGE_FILTER`.
-- **Adaptive Navigation (`NavigationSuiteScaffold`)**:
+- **Adaptive Navigation (`RavenAdaptiveScaffold`)**:
   - 5 top-level destinations: **首页 (Home)** · **发现 (Explore)** · **搜索 (Search)** · **资料库 (Library)** · **我的 (Profile)**.
-  - `< 600dp`: Clean bottom bar (`Surface1` + top `Hairline`, crimson active indicator & icon tint).
-  - `600dp..1199dp` (tablet / foldable / landscape): Persistent left `NavigationRail` + top bar site switcher pill, maximizing vertical canvas space.
-  - `>= 1200dp` (large tablet / desktop window): Permanent `NavigationDrawer` enabled via Material 3 Adaptive V2 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`.
+  - `< 600dp` (`COMPACT`): Clean bottom bar (`Surface1` + top `Hairline`, crimson active indicator & icon tint).
+  - `600dp..839dp` (`MEDIUM`): Persistent `72dp` `NavigationRail` + top bar site switcher pill.
+  - `840dp..1199dp` (`EXPANDED`): Persistent `96dp` Extended `NavigationRail` (collapsible via `rail_extended`).
+  - `>= 1200dp` (`LARGE` / `EXTRA_LARGE`): Permanent `NavigationDrawer` enabled via Material 3 Adaptive V2 `currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true)`, paired with `RavenHeightClass` (`SHORT` / `NORMAL` / `TALL`) degradation for landscape/compact heights.
 
 ---
 
@@ -382,15 +387,19 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 | `media_tag_cache` | `(site_id, media_id)` | `(updated_at DESC)` | Cached per-item tag metadata used for local filtering & blocking |
 | `local_media_metadata` | `local_id` | — | Editable metadata (`title`, `author`, `series`, `language`, `tags_json`, `custom_cover_page`) for locally imported books (v10) |
 | `series_skip_rules` | `(site_id, series_key)` | — | Offline per-series video intro/outro skip rules (`intro_start_ms`, `intro_end_ms`, `outro_start_ms`, `auto_skip`, v11) |
+| `favorite_folders` | `id` | `(position)` | User-defined favorites folders, persisted even when empty (v14) |
+| `favorite_folder_items` | `(folder_id, site_id, kind, target_id)` | `(site_id, kind, target_id)`, `(folder_id)` | Many-to-many favorites folder memberships with cascading FKs (v14) |
+| `media_author_overrides` | `(site_id, media_id)` | — | User author-tag overrides superseding site-provided authors (v14) |
+| `media_tag_overrides` | `(site_id, media_id)` | — | User per-work tag overrides replacing site tag cache for grouping/filtering/search (v15) |
 | `library_search_fts` | `rowid` | FTS4 (`unicode61`, `prefix='2,3,4'`, `notindexed` incl. `sync_key`) | Local full-text search across 14 library source tables with transaction-safe triggers |
 
 All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
 
-`RavenDatabase.build()` registers a migration for each schema step from v1 through v15. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides. Exported schemas `1.json` … `15.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v13-与迁移链)
+`RavenDatabase.build()` registers a migration for each schema step from v1 through v15. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides. Exported schemas `1.json` … `15.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v15-与迁移链)
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 
-The current source declares **59 fixed keys**, including **40** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
+The current source declares **62 fixed keys**, including **43** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -415,8 +424,13 @@ The current source declares **59 fixed keys**, including **40** in `PORTABLE_BAC
 | `download_view` | `String` (JSON) | `RECENT` / `NONE` / `false` | Download sort, grouping, and tag-match presentation preferences |
 | `storage_location` | `String` | `"PRIVATE"` | `PRIVATE` (`filesDir`) vs `SHARED` (`/storage/emulated/0/Raven`) |
 | `pending_storage_location` | `String` | `""` | Deferred storage root applied on next cold start |
+| `theme_mode` | `String` | `"DARK"` | Theme mode (`DARK` / `LIGHT` / `SYSTEM`) |
+| `dynamic_color_enabled` | `Boolean` | `false` | Optional Android 12+ Material You dynamic color toggle |
 | `reduce_transparency` | `Boolean` | `false` | Replace optical materials with the dark fallback scrim |
 | `ui_sound_effects_enabled` | `Boolean` | `true` | Enable UI sound effects |
+| `reduce_motion` | `Boolean` | `false` | Reduce animations and spring motion (`snap()`) |
+| `haptic_feedback` | `Boolean` | `true` | Enable tactile haptic feedback on controls |
+| `rail_extended` | `Boolean` | `false` | Remember expanded/collapsed state of medium/expanded `NavigationRail` |
 | `auto_update_check` | `Boolean` | `true` | Startup GitHub Release check with a 12-hour per-installation throttle |
 | `site_switch_tutorial_seen` | `Boolean` | `false` | One-shot site switcher hint state |
 | `seen_tutorials` | `String` (JSON list) | `"[]"` | One-shot tutorial IDs already consumed |

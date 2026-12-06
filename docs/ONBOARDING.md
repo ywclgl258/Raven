@@ -2,7 +2,7 @@
 
 > **适用读者**：首次接手、日常维护、评审 PR 或为 Raven 扩展新功能模块/页面的 Android 工程师  
 > **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 19 模块 Clean Architecture
-> **关联手册**：仓库与发布红线见 [AGENTS.md](../AGENTS.md) · 签名与发布指南见 [SIGNING.md](SIGNING.md) · 架构总览见 [ARCHITECTURE.md](ARCHITECTURE.md) · 站点插件见 [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · 设计与 UI 见 [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md) · 数据/媒体/安全见 [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md)
+> **关联手册**：仓库与发布红线见 [AGENTS.md](../AGENTS.md) · 签名与发布指南见 [SIGNING.md](SIGNING.md) · 架构总览见 [ARCHITECTURE.md](ARCHITECTURE.md) · 站点插件见 [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · 视觉与设计规范见 [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md) · 设计与 UI 见 [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md) · 数据/媒体/安全见 [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md)
 
 ---
 
@@ -73,7 +73,7 @@
   3. 命令行优先附加 `--no-daemon`，避免 Windows 下残留后台 Daemon 锁定 `build/` 目录。
 
 #### 避坑 2：AGP 内置 Kotlin 与工具链兼容性
-- Android 模块使用 AGP 内置 Kotlin，严禁应用 `org.jetbrains.kotlin.android` 或 `kotlin-kapt`。纯 JVM 模块通过版本目录使用 `org.jetbrains.kotlin.jvm`。Kotlin 编译配置使用 `compilerOptions`，JVM 目标保持 17。
+- Android 模块使用 AGP 内置 Kotlin，严禁应用 `org.jetbrains.kotlin.android` 或 `kotlin-kapt`。纯 JVM 模块应用 `id("org.jetbrains.kotlin.jvm")`（版本由根 `build.gradle.kts` 的 `buildscript` 绑定版本目录 `kotlin-gradle-plugin`）。Kotlin 编译配置使用 `compilerOptions`，JVM 目标保持 17。
 - API 37 的最低要求为 Android Studio Panda 3（2025.3.3 Patch 1）及 AGP `9.1.1`。当前版本目录中的 AGP 为 `9.5.3`，要求 Gradle `9.6.0` 或更高并可在 JDK 17 上运行。当前 Wrapper 满足该要求。建议使用支持 AGP 9.5 的 Android Studio，例如 Rabbit 2（2026.2.2 Patch 3）。[Android API 级别兼容矩阵](https://developer.android.com/build/releases/about-agp#api-level-support) · [AGP 9.5 发布说明](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
 - Kotlin `2.4.21` 的完整支持范围涵盖 Wrapper 使用的 Gradle `9.6.0`，AGP 上限为 `9.3.1`。当前 AGP `9.5.3` 超出该范围。调整工具链版本时，验证 Kotlin Gradle Plugin、Compose 编译器、序列化插件、KSP 和 Release R8。[Kotlin Gradle 插件兼容矩阵](https://kotlinlang.org/docs/gradle-configure-project.html) · [Kotlin 字节码的 AGP / D8 / R8 要求](https://developer.android.com/build/kotlin-support)
 
@@ -104,9 +104,9 @@ flowchart TB
     end
 
     subgraph SITES["Site Plugin 层（37 个在线站点，Koin bind SitePlugin::class）"]
-        SV[":sites:video (12)"]
+        SV[":sites:video (13)"]
         SC[":sites:comic (12 = 6 + 6)"]
-        SG[":sites:gallery (8)"]
+        SG[":sites:gallery (11)"]
         SA[":sites:audio (1)"]
     end
 
@@ -141,7 +141,7 @@ flowchart TB
 
 ### 2.2 全部 19 模块清册
 
-> 源码静态计数为 **1,501 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 20 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
+> 源码静态计数为 **1,501 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -153,9 +153,9 @@ flowchart TB
 | 6 | `:core:database` | Android Lib (KSP) | `com.raven.app.core.database` | `coreDatabaseModule` | `CoreDatabaseModule.kt`, `RavenDatabase.kt` (31 表 / Schema v15), `LibraryFtsDao.kt`, `SettingsDataStore.kt`, `entity/*`, `dao/*`, `repository/*` (18 仓储) | `.\gradlew.bat :core:database:testDebugUnitTest --no-daemon` |
 | 7 | `:core:designsystem` | Android Lib (Compose) | `com.raven.app.core.designsystem` | — | `theme/RavenTheme.kt`, `RavenColors.kt`, `RavenTypography.kt`, `RavenShapes.kt`, `RavenMotion.kt`, `component/*` | `.\gradlew.bat :core:designsystem:testDebugUnitTest --no-daemon` |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | `coreMediaModule` | `CoreMediaModule.kt`, `playback/PlayerSessionController.kt`, `reader/GalleryPageRepository.kt`, `reader/ReaderBuffer.kt`, `download/DownloadCoordinator.kt`, `storage/StorageRootManager.kt`, `LocalLibraryImporter.kt`, `DuplicateScanner.kt` | `.\gradlew.bat :core:media:testDebugUnitTest --no-daemon` |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 12 个视频站点插件 | `.\gradlew.bat :sites:video:test --no-daemon` |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | `videoSitesModule` | `VideoSitesModule.kt`, 13 个视频站点插件（含复用 `:sites:gallery` 解析的 `Coser.tv`） | `.\gradlew.bat :sites:video:test --no-daemon` |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | `comicSitesModule` | `ComicSitesModule.kt`, `EhSharedEngine.kt`, 12 个漫画插件（普通漫画 6 + 连载漫画 6） | `.\gradlew.bat :sites:comic:test --no-daemon` |
-| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | `gallerySitesModule` | `GallerySitesModule.kt`, 8 个写真和图集站点插件 | `.\gradlew.bat :sites:gallery:test --no-daemon` |
+| 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | `gallerySitesModule` | `GallerySitesModule.kt`, 11 个写真和图集站点插件（并承载 `Coser.tv` 共用解析实现） | `.\gradlew.bat :sites:gallery:test --no-daemon` |
 | 12 | `:feature:browse` | Android Lib (Compose) | `com.raven.app.feature.browse` | `browseFeatureModule` | `BrowseFeatureModule.kt`, `BrowseNavigator.kt`, `HomeScreen.kt`, `ExploreScreen.kt`, `SearchScreen.kt`, `SiteFeedScreen.kt`, `SiteDirectoryScreen.kt`, `SiteFunctionsScreen.kt`, `SiteSwitcherSheet.kt` | `.\gradlew.bat :feature:browse:testDebugUnitTest --no-daemon` |
 | 13 | `:feature:library` | Android Lib (Compose) | `com.raven.app.feature.library` | `libraryFeatureModule` | `LibraryFeatureModule.kt`, `LibraryNavigator.kt`, `ProfileScreen.kt`, `LibraryHubScreen.kt`, `ShelfDetailScreen.kt`, `FavoritesScreen.kt`, `HistoryScreen.kt`, `ImageFavoritesScreen.kt`, `DownloadsScreen.kt`, `SubscriptionsScreen.kt`, `GlobalInboxScreen.kt`, `LocalLibraryScreen.kt` | `.\gradlew.bat :feature:library:testDebugUnitTest --no-daemon` |
 | 14 | `:feature:player` | Android Lib (Compose) | `com.raven.app.feature.player` | `playerFeatureModule` | `PlayerFeatureModule.kt`, `PlayerContracts.kt`, `PlayerViewModel.kt`, `VideoPlayerScreen.kt`, `PlayerControlsOverlay.kt`, `PlayerGestures.kt`, `PlayerSheets.kt`, `PlayerDetailPane.kt` | `.\gradlew.bat :feature:player:testDebugUnitTest --no-daemon` |
@@ -168,7 +168,7 @@ flowchart TB
 ### 2.3 应用启动装配顺序（`RavenApplication.kt`）
 
 `RavenApplication.onCreate()` 严格保证**零主线程阻塞 I/O**：
-1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（全部 14 个 Koin 模块；`AppModule.kt` 自动将 33 个多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`）。
+1. 初始化 Koin，挂载 `workManagerFactory()` 与 `allRavenKoinModules`（全部 14 个 Koin 模块；`AppModule.kt` 自动将 37 个多绑定 `SitePlugin` 按 `SiteId.ALL_LIVE` 顺序组装为不可变 `SiteRegistry`）。
 2. 通过 `SingletonImageLoader.setSafe(this)` 挂载 Koin 管理的单例分站 Coil 3 `ImageLoader`。
 3. 启动 `NetworkMonitor.start()` 监听网络切换、计费网络状态与代理变化（触发 `routeEpoch` 递增与连接池刷新）。
 4. 在 `ApplicationScope` 的 `dispatchers.io` 协程中，**严格按序**先执行 `StorageRootManager.applyPendingOnColdStart()`（应用冷启动待切换存储根与重装接管），再执行 `DownloadCoordinator.start()`，确保 Media3 缓存与离线侧车在正确存储根上打开。
@@ -233,8 +233,8 @@ try {
 
 **基线维护**
 
-- `:detekt` 报告保存在 `build/reports/detekt/`。复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、函数参数 10 个、构造参数 12 个、每文件 40 个函数、每类 30 个函数。现有问题按签名记录在 `config/detekt/baseline.xml`，新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
-- `check-redlines.ps1` 对主源码执行架构检查。超过 1,000 行的已登记文件输出警告，新增超限文件会使 CI 失败。拆分旧文件后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对 `config/redlines-baseline.json` 中移除的路径。该清单只记录文件大小例外。
+- `:detekt` 报告保存在 `build/reports/detekt/`。复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、函数参数 10 个、构造参数 12 个、每文件 40 个函数、每类 30 个函数。现有问题按签名记录在 `config/detekt/baseline.xml`（当前 43 条），新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
+- `check-redlines.ps1` 对 `src/main` 源码执行架构与体积红线检查（单文件 ≤ 250 行、单个 `@Composable` ≤ 80 行、禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 37 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 仅登记存量超限文件/组件行数上限与规则上限（当前 142 条）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
 
 ### 3.3 真机 / 模拟器安装、冒烟测试与 Logcat 排错
 
@@ -398,7 +398,7 @@ data class LibraryStats(
     val siteId: String? = null, // 显式传 SiteId.value，严禁读全局状态
 ) : RavenRoute
 ```
-> 同步在 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 的 `allCurrentRavenRoutesRoundTripThroughSerializationAndIntentContract` 中补充新路由的 JSON 往返测试并更新总数断言（当前为 29 条路由）。
+> 同步在 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 的 `allCurrentRavenRoutesRoundTripThroughSerializationAndIntentContract` 中补充新路由的 JSON 往返测试（当前 `RavenRoute.kt` 共声明 34 个路由类型、App 注册 32 个目的地）。
 
 #### Step 2：编写响应式 ViewModel 与不可变 UiState
 在目标 Feature 模块内新建 `LibraryStatsViewModel.kt`（不依赖 Android `Context`/`Activity`）：
