@@ -56,7 +56,7 @@ internal class SiteChallengePolicy(
     requestedTargetUrl: String? = null,
 ) {
     val allowedHosts: Set<String> = normalizeAuthHosts(descriptor.allHosts) - CHALLENGE_HOST
-    /** Same-eTLD image hosts (e.g. `img.coserslove.com`) allowed for read-only previews. */
+    /** Same-eTLD image hosts allowed for read-only previews. */
     val mediaHosts: Set<String> = normalizeAuthHosts(descriptor.networkProfile.mediaDomains)
     val startUrl: String = requestedTargetUrl?.let(::authHttpsUrl)
         ?.takeIf { it.host in allowedHosts }

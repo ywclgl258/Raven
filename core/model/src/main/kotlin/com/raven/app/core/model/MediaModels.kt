@@ -9,12 +9,14 @@ enum class MediaKind {
     COMIC,
     SERIAL_COMIC,
     PHOTO,
-    AUDIO;
+    AUDIO,
+    NOVEL;
 
     val isVideo: Boolean get() = this == VIDEO
     val isGallery: Boolean get() = this == COMIC || this == SERIAL_COMIC || this == PHOTO
     val isSerialComic: Boolean get() = this == SERIAL_COMIC
     val isAudio: Boolean get() = this == AUDIO
+    val isNovel: Boolean get() = this == NOVEL
 }
 
 @Serializable

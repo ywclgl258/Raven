@@ -15,4 +15,5 @@
     <string name="site_switcher_category_asmr">ASMR</string>
     <string name="site_switcher_category_comic">漫画</string>
     <string name="site_switcher_category_serial_comic">连载漫画</string>
+    <string name="site_switcher_category_novel">轻小说</string>
 </resources>

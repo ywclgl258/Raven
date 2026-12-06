@@ -1,0 +1,138 @@
+package com.raven.app.sites.novel
+
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LinovelibSitePluginTest {
+
+    private class StubHttp : HttpClientAdapter {
+        private val responses = LinkedHashMap<String, String>()
+        fun stub(url: String, html: String) {
+            responses[url] = html
+        }
+
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            val html = responses[request.url]
+                ?: error("Unexpected request: ${request.url}")
+            return SiteHttpResponse(
+                code = 200,
+                finalUrl = request.url,
+                body = html.toByteArray(),
+            )
+        }
+    }
+
+    @Test
+    fun `loads feed detail catalog and multi-page chapter with illustrations`() = runTest {
+        val http = StubHttp()
+        http.stub(
+            "https://www.linovelib.com/top/lastupdate/1.html",
+            """
+            <html><body><div class="rankpage_box">
+              <div class="rank_d_list">
+                <div class="rank_d_book_img"><a href="/novel/1.html"><img src="/themes/zhpc/images/book-cover-no.svg" data-original="https://www.linovelib.com/files/article/image/0/1/1s.jpg"></a></div>
+                <div class="rank_d_book_intro">
+                  <div class="rank_d_b_name"><a href="/novel/1.html">恶魔高校DxD</a></div>
+                  <div class="rank_d_b_cate"><a>石踏一荣</a>|<a>富士见文库</a>|<a>完结</a></div>
+                  <div class="rank_d_b_info">校园奇幻轻小说简介</div>
+                </div>
+              </div>
+            </div></body></html>
+            """.trimIndent(),
+        )
+        http.stub(
+            "https://www.linovelib.com/novel/1.html",
+            """
+            <html><head>
+              <meta property="og:novel:author" content="石踏一荣"/>
+              <meta property="og:novel:tags" content="校园 奇幻"/>
+            </head><body>
+              <div class="book-img"><img src="https://www.linovelib.com/files/article/image/0/1/1s.jpg"></div>
+              <div class="book-info">
+                <h1 class="book-name">恶魔高校DxD</h1>
+                <div class="book-label"><a class="state">完结</a><a class="label">富士见文库</a><span><a>校园</a><a>奇幻</a></span></div>
+                <div class="book-dec"><p>第一段简介</p><p class="backupname">别名</p></div>
+              </div>
+            </body></html>
+            """.trimIndent(),
+        )
+        http.stub(
+            "https://www.linovelib.com/novel/1/catalog",
+            """
+            <html><body><div id="volume-list">
+              <div class="volume">
+                <a class="volume-cover"><img data-original="https://img3.readpai.com/cover/1/1.jpg"></a>
+                <h2 class="v-line">第一卷</h2>
+                <ul class="chapter-list">
+                  <li><a href="/novel/1/2.html">Life.0</a></li>
+                  <li><a href="/novel/1/3.html">Life.1</a></li>
+                </ul>
+              </div>
+            </div></body></html>
+            """.trimIndent(),
+        )
+        http.stub(
+            "https://www.linovelib.com/novel/1/2.html",
+            """
+            <html><body>
+              <h1>Life.0</h1>
+              <div id="TextContent">
+                <p>第一页第一段</p>
+                <p>（內容加載失敗！請刷新或更換瀏覽器）</p>
+                <img data-original="https://img3.readpai.com/2/1.jpg">
+              </div>
+              <div class="mlfy_page"><a href="/novel/1/1.html">上一章</a><a href="/novel/1/2_2.html">下一页</a></div>
+            </body></html>
+            """.trimIndent(),
+        )
+        http.stub(
+            "https://www.linovelib.com/novel/1/2_2.html",
+            """
+            <html><body>
+              <div id="TextContent"><p>第二页内容</p></div>
+              <div class="mlfy_page"><a href="/novel/1/2.html">上一页</a><a href="/novel/1/3.html">下一章</a></div>
+            </body></html>
+            """.trimIndent(),
+        )
+
+        val plugin = LinovelibSitePlugin(http)
+        val feed = plugin.feedSource.loadFeed(FeedRequest(SiteId.LINOVELIB, sort = FeedSort.NEWEST, page = 1))
+        assertEquals(1, feed.items.size)
+        assertEquals(MediaKind.NOVEL, feed.items.first().kind)
+        assertEquals("https://www.linovelib.com/files/article/image/0/1/1s.jpg", feed.items.first().coverUrl)
+
+        val detail = plugin.novelSource.loadNovelDetail("https://www.linovelib.com/novel/1.html")
+        assertEquals("恶魔高校DxD", detail.item.title)
+        assertEquals("石踏一荣", detail.authors.first().name)
+        assertEquals(2, detail.allChapters.size)
+
+        val chapter = plugin.novelSource.loadChapterContent("https://www.linovelib.com/novel/1/2.html")
+        assertEquals("Life.0", chapter.title)
+        assertEquals(3, chapter.blocks.size)
+        assertTrue(chapter.blocks[0] is NovelContentBlock.Paragraph)
+        assertTrue(chapter.blocks[1] is NovelContentBlock.Image)
+        assertEquals("第二页内容", (chapter.blocks[2] as NovelContentBlock.Paragraph).text)
+        assertEquals("https://www.linovelib.com/novel/1/3.html", chapter.nextChapterUrl)
+
+        val resolved = plugin.linkResolver.resolve("https://linovelib.com/novel/1/2.html")
+        assertEquals(
+            ResolvedLink.Novel(SiteId.LINOVELIB, "1", "https://www.linovelib.com/novel/1.html", "2", "https://www.linovelib.com/novel/1/2.html"),
+            resolved,
+        )
+        assertNull(plugin.linkResolver.resolve("https://evil.example/novel/1.html"))
+        assertNotNull(plugin.descriptor.networkProfile.referer)
+    }
+}

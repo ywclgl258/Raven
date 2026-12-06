@@ -109,6 +109,7 @@ internal class CanaryRunner(
                 MediaKind.VIDEO, MediaKind.COMIC, MediaKind.AUDIO -> "a"
                 MediaKind.SERIAL_COMIC -> "我"
                 MediaKind.PHOTO -> "cosplay"
+                MediaKind.NOVEL -> "轻小说"
             }
             val page = source.search(FeedRequest(plugin.id, language = descriptor.defaultLanguage, query = query, scope = scope))
             if (page.items.isEmpty() && (page.totalCount ?: 0) > 0) {
@@ -117,7 +118,11 @@ internal class CanaryRunner(
             page.items
         }
         val candidates = sequenceOf(home.value.orEmpty(), search.value.orEmpty()).flatten().filter {
-            val supported = if (it.kind.isVideo || it.kind.isAudio) plugin.videoSource != null else plugin.gallerySource != null
+            val supported = when {
+                it.kind.isVideo || it.kind.isAudio -> plugin.videoSource != null
+                it.kind.isNovel -> plugin.novelSource != null
+                else -> plugin.gallerySource != null
+            }
             supported && it.siteId == plugin.id && it.url.isNotBlank()
         }
         val sample = candidates.firstOrNull { it.kind == descriptor.primaryKind } ?: candidates.firstOrNull()
@@ -130,12 +135,19 @@ internal class CanaryRunner(
     }
 
     private suspend fun loadDetail(plugin: SitePlugin, sample: MediaItem) {
-        val item = if (sample.kind.isVideo || sample.kind.isAudio) {
-            val source = plugin.videoSource ?: throw SiteException.Unsupported("No video/audio detail source", plugin.id)
-            source.loadVideoDetail(sample.url).item
-        } else {
-            val source = plugin.gallerySource ?: throw SiteException.Unsupported("No gallery detail source", plugin.id)
-            source.loadGalleryDetail(sample.url).item
+        val item = when {
+            sample.kind.isVideo || sample.kind.isAudio -> {
+                val source = plugin.videoSource ?: throw SiteException.Unsupported("No video/audio detail source", plugin.id)
+                source.loadVideoDetail(sample.url).item
+            }
+            sample.kind.isNovel -> {
+                val source = plugin.novelSource ?: throw SiteException.Unsupported("No novel detail source", plugin.id)
+                source.loadNovelDetail(sample.url).item
+            }
+            else -> {
+                val source = plugin.gallerySource ?: throw SiteException.Unsupported("No gallery detail source", plugin.id)
+                source.loadGalleryDetail(sample.url).item
+            }
         }
         if (item.siteId != plugin.id || item.id.isBlank() || item.title.isBlank()) {
             throw SiteException.ParseError("Detail did not identify a usable item", plugin.id)

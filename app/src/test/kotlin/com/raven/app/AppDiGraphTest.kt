@@ -19,6 +19,7 @@ import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
@@ -55,6 +56,7 @@ class AppDiGraphTest {
                 comicSitesModule,
                 gallerySitesModule,
                 audioSitesModule,
+                novelSitesModule,
                 appModule,
             )
         }
@@ -66,8 +68,8 @@ class AppDiGraphTest {
     }
 
     @Test
-    fun allRavenKoinModulesRegistersExact14ModulesWithoutConflicts() {
-        assertEquals(14, allRavenKoinModules.size)
+    fun allRavenKoinModulesRegistersExact15ModulesWithoutConflicts() {
+        assertEquals(15, allRavenKoinModules.size)
         val koinApp = koinApplication {
             modules(allRavenKoinModules)
         }
@@ -89,11 +91,12 @@ class AppDiGraphTest {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(37, registry.size)
+        assertEquals(36, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
-        assertNotNull(registry.get(SiteId.COSERSLOVE))
+        assertNotNull(registry.get(SiteId.FOURKHD))
+        assertNotNull(registry.get(SiteId.LINOVELIB))
         assertEquals(SiteId.HANIME1, orderedIds.first())
-        assertEquals(SiteId.ASMR100, orderedIds.last())
+        assertEquals(SiteId.LINOVELIB, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
         assertEquals(orderedIds, registry.allDescriptors().map { it.id })
 
@@ -112,6 +115,10 @@ class AppDiGraphTest {
         assertEquals(
             SiteId.AUDIO_SITES,
             registry.byPrimaryKind(MediaKind.AUDIO).map { it.id },
+        )
+        assertEquals(
+            SiteId.NOVEL_SITES,
+            registry.byPrimaryKind(MediaKind.NOVEL).map { it.id },
         )
     }
 
@@ -218,12 +225,10 @@ class AppDiGraphTest {
         assertEquals(SiteId.FOURKHD, fourKhd!!.first.id)
         assertTrue(fourKhd.second is ResolvedLink.Gallery)
 
-        val coserslove = registry.resolveLinkFromText(
-            "Album https://coserslove.com/album/11111111-1111-4111-8111-111111111111#p=2",
-        )
-        assertNotNull(coserslove)
-        assertEquals(SiteId.COSERSLOVE, coserslove!!.first.id)
-        assertTrue(coserslove.second is ResolvedLink.Gallery)
+        val linovelib = registry.resolveLinkFromText("Novel https://www.linovelib.com/novel/1.html")
+        assertNotNull(linovelib)
+        assertEquals(SiteId.LINOVELIB, linovelib!!.first.id)
+        assertTrue(linovelib.second is ResolvedLink.Novel)
 
         // Unknown external domain must not resolve
         assertNull(registry.resolveLinkFromText("https://example.invalid/watch?v=1"))
@@ -267,6 +272,11 @@ class AppDiGraphTest {
             RavenRoute.History,
             RavenRoute.ImageFavorites,
             RavenRoute.AudioWork(SiteId.ASMR100.value, "RJ100", "https://example.test/work/RJ100", showDownloadOptions = true),
+            RavenRoute.NovelDetail(SiteId.LINOVELIB.value, "1", "https://www.linovelib.com/novel/1.html", title = "Demo"),
+            RavenRoute.NovelReader(
+                SiteId.LINOVELIB.value, "1", "https://www.linovelib.com/novel/1.html",
+                chapterId = "2", chapterUrl = "https://www.linovelib.com/novel/1/2.html",
+            ),
             RavenRoute.Subscriptions(siteId = SiteId.IWARA.value),
             RavenRoute.GlobalInbox,
             RavenRoute.LocalLibrary,

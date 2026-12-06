@@ -6,6 +6,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
@@ -71,9 +72,11 @@ internal class ReaderPreferenceController(
                 recommendedBytes = recommendedOffscreenBudgetBytes,
             )
             val targetConcurrency = resolveConcurrency(settings.imageLoadConcurrency)
+            val targetUpscale = ImageUpscaleMode.fromFactor(settings.readerImageUpscaleScale)
             pageBuffer.prefetchAhead = targetPrefetch
             pageBuffer.budgetBytes = targetBudgetBytes
             pageBuffer.concurrency = targetConcurrency
+            pageBuffer.upscaleMode = targetUpscale
         }
 
     private fun observeAppSettings() {
@@ -86,13 +89,12 @@ internal class ReaderPreferenceController(
                 )
                 val targetBudgetMb = (targetBudgetBytes / (1024L * 1024L)).toInt()
                 val targetConcurrency = resolveConcurrency(appSettings.imageLoadConcurrency)
+                val targetUpscale = ImageUpscaleMode.fromFactor(appSettings.readerImageUpscaleScale)
                 update { state ->
                     state.copy(
-                        showStatusBar = appSettings.readerShowStatusBar,
-                        tapZonesEnabled = appSettings.readerTapZonesEnabled,
-                        autoSplitWidePages = appSettings.readerAutoSplitWidePages,
-                        offscreenMemoryBudgetMb = targetBudgetMb,
-                        recommendedMemoryBudgetMb = recommendedBudgetMb,
+                        showStatusBar = appSettings.readerShowStatusBar, tapZonesEnabled = appSettings.readerTapZonesEnabled,
+                        autoSplitWidePages = appSettings.readerAutoSplitWidePages, imageUpscaleMode = targetUpscale,
+                        offscreenMemoryBudgetMb = targetBudgetMb, recommendedMemoryBudgetMb = recommendedBudgetMb,
                         showReaderTutorial = !appSettings.hasSeenTutorial(FeatureTutorialIds.READER_SERIAL),
                     )
                 }
@@ -101,25 +103,22 @@ internal class ReaderPreferenceController(
                     pageBuffer.current() != null &&
                     (pageBuffer.prefetchAhead != targetPrefetch ||
                         pageBuffer.budgetBytes != targetBudgetBytes ||
-                        pageBuffer.concurrency != targetConcurrency)
+                        pageBuffer.concurrency != targetConcurrency ||
+                        pageBuffer.upscaleMode != targetUpscale)
                 ) {
                     pageBuffer.rebuild(
-                        detail = detail,
-                        pageNumbers = state().pageNumbers,
-                        sourceRoot = state().sourceRoot,
-                        preferOriginal = pageBuffer.preferOriginal,
-                        prefetchAhead = targetPrefetch,
-                        offscreenBudgetBytes = targetBudgetBytes,
-                        maxConcurrency = targetConcurrency,
+                        detail = detail, pageNumbers = state().pageNumbers, sourceRoot = state().sourceRoot,
+                        preferOriginal = pageBuffer.preferOriginal, prefetchAhead = targetPrefetch,
+                        offscreenBudgetBytes = targetBudgetBytes, maxConcurrency = targetConcurrency, upscaleMode = targetUpscale,
                     )
                     appendedChapters.reattachLiveBuffers(
-                        chapters = state().appendedChapters,
-                        preferOriginal = pageBuffer.preferOriginal,
+                        chapters = state().appendedChapters, preferOriginal = pageBuffer.preferOriginal, upscaleMode = targetUpscale,
                     )
                 } else {
                     pageBuffer.prefetchAhead = targetPrefetch
                     pageBuffer.budgetBytes = targetBudgetBytes
                     pageBuffer.concurrency = targetConcurrency
+                    pageBuffer.upscaleMode = targetUpscale
                 }
             }
         }
@@ -155,9 +154,11 @@ internal class ReaderPreferenceController(
 
     fun setAutoSplitWidePages(enabled: Boolean) {
         update { it.copy(autoSplitWidePages = enabled) }
-        scope.launch(dispatchers.io) {
-            repository.setReaderAutoSplitWidePages(enabled)
-        }
+        scope.launch(dispatchers.io) { repository.setReaderAutoSplitWidePages(enabled) }
+    }
+    fun setImageUpscaleMode(mode: ImageUpscaleMode) {
+        update { it.copy(imageUpscaleMode = mode) }
+        scope.launch(dispatchers.io) { repository.setReaderImageUpscaleScale(mode.factor) }
     }
 
     fun observe() {
@@ -205,15 +206,10 @@ internal class ReaderPreferenceController(
         if (detail != null && pageBuffer.current() != null && pageBuffer.preferOriginal != nextPreferOriginal) {
             val updated = state()
             pageBuffer.rebuild(
-                detail = detail,
-                pageNumbers = updated.pageNumbers,
-                sourceRoot = updated.sourceRoot,
-                preferOriginal = nextPreferOriginal,
+                detail = detail, pageNumbers = updated.pageNumbers,
+                sourceRoot = updated.sourceRoot, preferOriginal = nextPreferOriginal,
             )
-            appendedChapters.reattachLiveBuffers(
-                chapters = updated.appendedChapters,
-                preferOriginal = nextPreferOriginal,
-            )
+            appendedChapters.reattachLiveBuffers(chapters = updated.appendedChapters, preferOriginal = nextPreferOriginal)
         }
     }
 

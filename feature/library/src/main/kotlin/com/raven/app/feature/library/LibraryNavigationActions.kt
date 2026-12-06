@@ -69,6 +69,7 @@ fun LibraryNavigator.openResolvedLink(
             }
         }
         is ResolvedLink.Directory -> openSiteDirectory(link.siteId, link.section)
+        is ResolvedLink.Novel -> openNovel(link.siteId, link.id, link.canonicalUrl, title = fallbackTitle.orEmpty())
     }
 }
 
@@ -89,6 +90,7 @@ fun LibraryNavigator.openFavorite(
             offlineOnly = item.siteId.isLocal,
         )
         FavoriteKind.AUDIO -> openAudioWork(item.siteId, item.targetId, item.url, item.title, item.coverUrl)
+        FavoriteKind.NOVEL -> openNovel(item.siteId, item.targetId, item.url, item.title, item.coverUrl)
         FavoriteKind.COMIC, FavoriteKind.PHOTO -> {
             if (item.siteId.isLocal) {
                 openReader(

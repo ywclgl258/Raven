@@ -8,6 +8,7 @@ import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.media.reader.ReaderBufferState
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PageBookmark
@@ -78,6 +79,7 @@ data class ReaderUiState(
     val showStatusBar: Boolean = false,
     val tapZonesEnabled: Boolean = true,
     val autoSplitWidePages: Boolean = false,
+    val imageUpscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
     val currentWidePageHalf: WidePageHalf = WidePageHalf.FULL,
     val autoWebtoonUndoFromMode: ReaderMode? = null,
     val offscreenMemoryBudgetMb: Int = (ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES / (1024L * 1024L)).toInt(),
@@ -88,10 +90,8 @@ data class ReaderUiState(
     val smoothStripScroll: Boolean = false,
     val resumeStripScrollAfterTouch: Boolean = false,
     val slideshowOrder: SlideshowOrder = SlideshowOrder.SEQUENTIAL,
-    val pageBookmarks: List<PageBookmark> = emptyList(),
-    val imageFavoritePages: Set<Int> = emptySet(),
-    val thumbnailPageBookmarks: List<PageBookmark> = emptyList(),
-    val queueSession: PlaybackQueueSession? = null,
+    val pageBookmarks: List<PageBookmark> = emptyList(), val imageFavoritePages: Set<Int> = emptySet(),
+    val thumbnailPageBookmarks: List<PageBookmark> = emptyList(), val queueSession: PlaybackQueueSession? = null,
     val showQueueNextCard: Boolean = false,
     val previousChapter: MediaItem? = null,
     val nextChapter: MediaItem? = null,

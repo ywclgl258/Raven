@@ -72,6 +72,7 @@ internal class SettingsPageActions(
     val onToggleDynamicColor: (Boolean) -> Unit,
     val onToggleReduceMotion: (Boolean) -> Unit = {},
     val onToggleHapticFeedback: (Boolean) -> Unit = {},
+    val onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
 )
 
 internal fun SettingsViewModel.settingsActions(
@@ -169,4 +170,5 @@ internal fun SettingsViewModel.settingsActions(
     onToggleDynamicColor = ::setDynamicColorEnabled,
     onToggleReduceMotion = ::setReduceMotion,
     onToggleHapticFeedback = ::setHapticFeedbackEnabled,
+    onChangeReaderImageUpscaleScale = ::setReaderImageUpscaleScale,
 )

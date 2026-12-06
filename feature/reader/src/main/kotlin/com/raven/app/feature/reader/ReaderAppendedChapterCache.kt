@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.media.reader.ReaderBufferState
+import com.raven.app.core.model.ImageUpscaleMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
@@ -63,6 +64,7 @@ internal class ReaderAppendedChapterCache(
         preferOriginal: Boolean,
         initialPage: Int? = null,
         initialVisible: Set<Int>? = null,
+        upscaleMode: ImageUpscaleMode = uiState().imageUpscaleMode,
     ) {
         val chapterId = chapter.mediaId
         collectJobs.remove(chapterId)?.cancel()
@@ -87,6 +89,7 @@ internal class ReaderAppendedChapterCache(
                     offlineOnly = false,
                     sourceRoot = chapter.sourceRoot,
                     preparedPage = chapter.preparedPageLinks[pageNumber].takeIf { preferOriginal == chapter.preparedPreferOriginal },
+                    upscaleMode = upscaleMode,
                 )
                     .also { autoTrim.onDecoded(chapterId, pageNumber, it) }
             },
@@ -177,7 +180,11 @@ internal class ReaderAppendedChapterCache(
     }
 
     /** Reattaches currently live appended chapter buffers (e.g. after budget/prefetch/concurrency changes). */
-    fun reattachLiveBuffers(chapters: List<SerialStripChapter>, preferOriginal: Boolean) {
+    fun reattachLiveBuffers(
+        chapters: List<SerialStripChapter>,
+        preferOriginal: Boolean,
+        upscaleMode: ImageUpscaleMode = uiState().imageUpscaleMode,
+    ) {
         val byId = chapters.associateBy { it.mediaId }
         val activeIds = buffers.keys.toList()
         for (chapterId in activeIds) {
@@ -190,6 +197,7 @@ internal class ReaderAppendedChapterCache(
                 preferOriginal = preferOriginal,
                 initialPage = anchor,
                 initialVisible = visible,
+                upscaleMode = upscaleMode,
             )
         }
     }

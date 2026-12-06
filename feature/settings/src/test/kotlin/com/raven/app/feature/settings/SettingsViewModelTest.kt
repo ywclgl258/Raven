@@ -486,6 +486,7 @@ class SettingsViewModelTest {
             vm.setReaderPrefetchPages(5)
             vm.setReaderMemoryBudgetMb(48)
             vm.setReaderAutoSplitWidePages(true)
+            vm.setReaderImageUpscaleScale(4)
             vm.setBackgroundSubscriptionSync(false)
             advanceUntilIdle()
 
@@ -502,6 +503,7 @@ class SettingsViewModelTest {
             assertEquals(5, updated.settings.readerPrefetchPages)
             assertEquals(48, updated.settings.readerMemoryBudgetMb)
             assertTrue(updated.settings.readerAutoSplitWidePages)
+            assertEquals(4, updated.settings.readerImageUpscaleScale)
             assertFalse(updated.settings.backgroundSubscriptionSync)
             vm.assertAndAcknowledgeFeedback("已设置应用锁 PIN 并开启锁定保护")
 

@@ -177,6 +177,8 @@ sealed interface ResolvedLink {
     ) : ResolvedLink
 
     data class Directory(val siteId: SiteId, val section: String, val canonicalUrl: String) : ResolvedLink
+
+    data class Novel(val siteId: SiteId, val id: String, val canonicalUrl: String, val chapterId: String? = null, val chapterUrl: String? = null) : ResolvedLink
 }
 
 interface LinkResolver {

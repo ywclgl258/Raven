@@ -9,6 +9,7 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
 import java.nio.file.Files
 import java.nio.file.Path
@@ -53,6 +54,7 @@ internal fun productionRegistry(http: HttpClientAdapter): SiteRegistry {
             comicSitesModule,
             gallerySitesModule,
             audioSitesModule,
+            novelSitesModule,
         )
     }
     try {

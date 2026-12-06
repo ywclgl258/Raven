@@ -50,6 +50,13 @@ internal fun ColumnScope.SearchCollapsibleControls(
             SearchTagSuggestions(queryActions, uiState, controlsVisible)
             if (!compactFilters) {
                 SearchModeFilters(queryActions, sites, uiState, overlays, activeSite, controlsVisible)
+            } else if (uiState.mode == SearchMode.CROSS_SITE && uiState.searchableSites.isNotEmpty()) {
+                CrossSiteQuickKindRow(
+                    searchableSites = uiState.searchableSites,
+                    selectedSiteIds = uiState.selectedCrossSiteIds,
+                    onSelectAll = sites.onSelectAllCrossSites,
+                    onToggleKind = sites.onToggleCrossSitesByKind,
+                )
             }
 
             HorizontalDivider(

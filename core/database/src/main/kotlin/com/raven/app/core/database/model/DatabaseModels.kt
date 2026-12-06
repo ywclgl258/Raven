@@ -113,6 +113,8 @@ data class AppSettings(
     val readerPrefetchPages: Int = DEFAULT_READER_PREFETCH_PAGES,
     val readerMemoryBudgetMb: Int = DEFAULT_READER_MEMORY_BUDGET_MB,
     val readerAutoSplitWidePages: Boolean = false,
+    val readerImageUpscaleScale: Int = 1,
+    val novelTypography: NovelTypographySettings = NovelTypographySettings(),
     val imageLoadConcurrency: Int = DEFAULT_IMAGE_CONCURRENCY,
     val backgroundSubscriptionSync: Boolean = true,
     // Phase D privacy, app lock, incognito & WebDAV sync metadata
@@ -190,7 +192,7 @@ data class AppSettings(
     companion object {
         val DEFAULT_ACTIVE_SITE_ID: SiteId = SiteId.HANIME1
         val DEFAULT_MEDIA_KIND_ORDER: List<MediaKind> =
-            listOf(MediaKind.VIDEO, MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.PHOTO, MediaKind.AUDIO)
+            listOf(MediaKind.VIDEO, MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.PHOTO, MediaKind.AUDIO, MediaKind.NOVEL)
         const val DEFAULT_PREFERRED_QUALITY: String = "auto"
         const val DEFAULT_DYNAMIC_SITE_SORTING: Boolean = true
         const val DEFAULT_PLAYBACK_SPEED: Float = 1.0f
@@ -304,8 +306,6 @@ data class TagDictionaryStats(
 ) {
     val totalCount: Int get() = builtInCount + communityCount + customCount
 }
-
-
 enum class OfflineAutoCleanupPolicy(val days: Int) {
     OFF(0), WEEK(7), TWO_WEEKS(14), MONTH(30);
 

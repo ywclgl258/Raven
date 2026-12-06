@@ -46,7 +46,7 @@ import org.koin.android.ext.android.getKoin
 class GalleryUnlockActivity : ComponentActivity() {
 
     private var webView: WebView? = null
-    private var siteId: SiteId = SiteId.COSERSLOVE
+    private var siteId: SiteId = SiteId.LOCAL
     private var albumUrl: String = ""
     private var albumId: String = ""
     private var totalPages: Int = 1

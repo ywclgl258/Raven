@@ -27,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.ImageUpscaleMode
 import kotlin.math.roundToInt
 
 @Composable
@@ -76,6 +77,7 @@ internal fun SettingsReadingGroup(
     onChangeReaderPrefetch: (Int) -> Unit,
     onChangeReaderMemoryBudget: (Int) -> Unit,
     onChangeImageLoadConcurrency: (Int) -> Unit,
+    onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
 ) {
     var sliderPrefetch by remember(uiState.settings.readerPrefetchPages) {
         mutableIntStateOf(uiState.settings.readerPrefetchPages)
@@ -118,6 +120,11 @@ internal fun SettingsReadingGroup(
         ImageLoadConcurrencyRow(
             selectedThreads = uiState.settings.imageLoadConcurrency.coerceIn(2, 3),
             onSelectThreads = onChangeImageLoadConcurrency,
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        ImageUpscaleChipRow(
+            selectedFactor = uiState.settings.readerImageUpscaleScale,
+            onSelectFactor = onChangeReaderImageUpscaleScale,
         )
     }
 }
@@ -169,6 +176,45 @@ private fun ImageLoadConcurrencyRow(
                     selected = selectedThreads == threads,
                     onClick = { onSelectThreads(threads) },
                     modifier = Modifier.testTag("settings_image_concurrency_$threads"),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImageUpscaleChipRow(
+    selectedFactor: Int,
+    onSelectFactor: (Int) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("settings_reader_upscale_chips"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Memory,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("图片阅读超分放大（Rust 原生）", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                Text("对漫画与写真图页执行 Lanczos3 + 边缘锐化，按设备预算限制防 OOM", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ImageUpscaleMode.entries.forEach { mode ->
+                RavenFilterChip(
+                    label = mode.label,
+                    selected = selectedFactor == mode.factor,
+                    onClick = { onSelectFactor(mode.factor) },
+                    modifier = Modifier.testTag("settings_reader_upscale_${mode.factor}"),
                 )
             }
         }

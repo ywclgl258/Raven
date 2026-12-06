@@ -9,14 +9,17 @@ import com.raven.app.core.database.datastore.SettingsSerialization.decodeDownloa
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeSiteIdList
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeStringSet
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeDownloadView
+import com.raven.app.core.database.datastore.SettingsSerialization.encodeNovelTypography
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeSiteIdList
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeStringSet
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeWebDavAutoSyncState
 import com.raven.app.core.database.datastore.SettingsSerialization.parseStorageLocationOrNull
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.DownloadViewPreferences
+import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.util.Locale
@@ -123,6 +126,12 @@ internal class SettingsWrites(private val store: DataStore<Preferences>) {
         Keys.IMAGE_LOAD_CONCURRENCY,
         threads.coerceIn(AppSettings.MIN_IMAGE_CONCURRENCY, AppSettings.MAX_IMAGE_CONCURRENCY),
     )
+
+    suspend fun setReaderImageUpscaleScale(factor: Int) =
+        set(Keys.READER_IMAGE_UPSCALE_SCALE, ImageUpscaleMode.fromFactor(factor).factor)
+
+    suspend fun setNovelTypography(settings: NovelTypographySettings) =
+        set(Keys.NOVEL_TYPOGRAPHY, encodeNovelTypography(settings.sanitized()))
 
     suspend fun setSiteHidden(siteId: SiteId, hidden: Boolean) {
         val value = SiteId.of(siteId.value).value

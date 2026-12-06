@@ -24,18 +24,18 @@ import org.junit.Test
 
 class ChallengeFallbackHttpClientTest {
 
-    private val site = SiteId.COSERSLOVE
-    private val host = "coserslove.com"
+    private val site = SiteId("challenge-test")
+    private val host = "challenge.example.test"
     private val origin = "https://$host/"
 
     private val plugin = object : SitePlugin {
         override val descriptor = SiteDescriptor(
             id = site,
-            displayName = "CosersLove",
+            displayName = "ChallengeTest",
             primaryKind = MediaKind.PHOTO,
             defaultHost = host,
             capabilities = setOf(SiteCapability.CHALLENGE_VERIFICATION),
-            networkProfile = SiteNetworkProfile(mediaDomains = setOf("img.coserslove.com"), useBrowserChallengeHtml = true),
+            networkProfile = SiteNetworkProfile(mediaDomains = setOf("img.challenge.example.test"), useBrowserChallengeHtml = true),
         )
     }
 
@@ -135,11 +135,11 @@ class ChallengeFallbackHttpClientTest {
         val store = storeWithSession()
         val other = SiteHttpResponse(
             code = 403,
-            finalUrl = "https://img.coserslove.com/pic/a/b/md.avif",
+            finalUrl = "https://img.challenge.example.test/pic/a/b/md.avif",
             headers = mapOf("cf-mitigated" to listOf("challenge")),
         )
         client(RecordingDelegate(other), store, transport = null)
-            .execute(request(url = "https://img.coserslove.com/pic/a/b/md.avif"))
+            .execute(request(url = "https://img.challenge.example.test/pic/a/b/md.avif"))
 
         assertNotNull(store.getChallengeSession(site))
         assertEquals(1L, store.challengeEpoch(site))

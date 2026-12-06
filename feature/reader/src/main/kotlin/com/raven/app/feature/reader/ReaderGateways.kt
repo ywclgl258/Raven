@@ -13,6 +13,7 @@ import com.raven.app.core.media.reader.SafSaveOutcome
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
@@ -53,13 +54,9 @@ interface ReaderPageLoader {
     ): OfflineGallerySnapshot
 
     suspend fun loadRenderedPage(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        preferOriginal: Boolean,
-        forceReload: Boolean,
-        offlineOnly: Boolean,
-        sourceRoot: String,
-        preparedPage: GalleryPage? = null,
+        detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
+        offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage? = null,
+        upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
     ): LoadedReaderPage
 
     suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage?
@@ -135,22 +132,13 @@ class RepositoryReaderPageLoader(
     )
 
     override suspend fun loadRenderedPage(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        preferOriginal: Boolean,
-        forceReload: Boolean,
-        offlineOnly: Boolean,
-        sourceRoot: String,
-        preparedPage: GalleryPage?,
+        detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
+        offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage?, upscaleMode: ImageUpscaleMode,
     ): LoadedReaderPage {
         val rendered = repository.loadRenderedPage(
-            detail = detail,
-            pageIndex = pageIndex,
-            preferOriginal = preferOriginal,
-            forceReload = forceReload,
-            offlineOnly = offlineOnly,
-            sourceRoot = sourceRoot,
-            preparedPage = preparedPage,
+            detail = detail, pageIndex = pageIndex, preferOriginal = preferOriginal,
+            forceReload = forceReload, offlineOnly = offlineOnly, sourceRoot = sourceRoot,
+            preparedPage = preparedPage, upscaleMode = upscaleMode,
         )
         val bmp = rendered.bitmap
         val bytes = maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
@@ -283,17 +271,7 @@ class MediaGalleryExportGateway(
         onProgress = onProgress,
     )
 
-    override fun prepareShareUris(
-        context: Context,
-        authority: String,
-        prepared: PreparedExport,
-    ): List<Uri> = exporter.prepareShareUris(
-        context = context,
-        authority = authority,
-        prepared = prepared,
-    )
-
-    override fun removeStagingFolder(folder: java.io.File) {
-        exporter.removeStagingFolder(folder)
-    }
+    override fun prepareShareUris(context: Context, authority: String, prepared: PreparedExport): List<Uri> =
+        exporter.prepareShareUris(context = context, authority = authority, prepared = prepared)
+    override fun removeStagingFolder(folder: java.io.File) = exporter.removeStagingFolder(folder)
 }

@@ -21,14 +21,14 @@ import org.junit.Test
 
 class BrowseEpochFlowTest {
 
-    private val challengeSite = SiteId.COSERSLOVE
+    private val challengeSite = SiteId("challenge-test")
 
     private val challengePlugin = object : SitePlugin {
         override val descriptor = SiteDescriptor(
             id = challengeSite,
-            displayName = "CosersLove",
+            displayName = "ChallengeTest",
             primaryKind = MediaKind.PHOTO,
-            defaultHost = "coserslove.com",
+            defaultHost = "challenge.example.test",
             capabilities = setOf(SiteCapability.CHALLENGE_VERIFICATION),
         )
         override val authProvider: AuthProvider = AuthProvider.None
@@ -43,7 +43,7 @@ class BrowseEpochFlowTest {
             yield()
             store.saveChallengeSession(
                 challengeSite,
-                ChallengeSession(clearanceCookie = "cf", userAgent = "ua", issuingOrigin = "https://coserslove.com/"),
+                ChallengeSession(clearanceCookie = "cf", userAgent = "ua", issuingOrigin = "https://challenge.example.test/"),
             )
             yield()
             job.cancel()

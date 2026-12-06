@@ -31,6 +31,7 @@ interface SitePlugin {
     val searchSource: SearchSource? get() = null
     val directorySource: DirectorySource? get() = null
     val seriesSource: SeriesSource? get() = null
+    val novelSource: NovelSource? get() = null
     val authProvider: AuthProvider get() = AuthProvider.None
     val linkResolver: LinkResolver? get() = null
     val hostRouter: HostRouter get() = HostRouter.Standard(descriptor.allHosts)

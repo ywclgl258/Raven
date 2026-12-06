@@ -53,7 +53,7 @@ class BackupValidatorTest {
             stubPlugin(SiteId.MISSAV, "missav.ws", mirrors = listOf("missav.media")),
             stubPlugin(SiteId.EHENTAI, "e-hentai.org", kind = MediaKind.COMIC),
             stubPlugin(SiteId.EXHENTAI, "exhentai.org", kind = MediaKind.COMIC),
-            stubPlugin(SiteId.COSERSLOVE, "coserslove.com", kind = MediaKind.PHOTO),
+            stubPlugin(SiteId.FOURKHD, "4khd.com", kind = MediaKind.PHOTO),
         ),
     )
 
@@ -62,7 +62,7 @@ class BackupValidatorTest {
     @Test
     fun `validates well-formed payload with live retired and local records and builds BackupSummary`() {
         val localHash = "a".repeat(64)
-        val coserslove = SiteId("coserslove")
+        val retiredPhoto = SiteId.RETIRED_COSERSLOVE
         val albumId = "11111111-1111-4111-8111-111111111111"
         val albumUrl = "https://coserslove.com/album/$albumId"
         val payload = RavenBackupPayload(
@@ -81,7 +81,7 @@ class BackupValidatorTest {
             ),
             readingProgress = listOf(
                 ReadingProgress(
-                    siteId = coserslove,
+                    siteId = retiredPhoto,
                     mediaId = albumId,
                     url = albumUrl,
                     title = "Archived album",
@@ -109,7 +109,7 @@ class BackupValidatorTest {
                     addedAt = 1_700_000_000_000L,
                 ),
                 FavoriteItem(
-                    siteId = coserslove,
+                    siteId = retiredPhoto,
                     targetId = albumId,
                     kind = FavoriteKind.PHOTO,
                     title = "Archived album",
@@ -143,7 +143,7 @@ class BackupValidatorTest {
                 "translate_tags" to "true",
                 "default_playback_speed" to "1.5",
                 "cross_search_site_ids" to "r34v,kbj",
-                "startup_default_site_id" to "coserslove",
+                "startup_default_site_id" to "4khd",
                 "download_view" to "{\"sort\":\"TITLE\",\"groupMode\":\"TAG\",\"tagMatchAll\":true}",
             ),
         )
@@ -155,7 +155,7 @@ class BackupValidatorTest {
         assertEquals(1, summary.shelvesCount)
         assertEquals(1, summary.shelfItemsCount)
         assertEquals(1, summary.imageFavoritesCount)
-        assertEquals(setOf(SiteId.RETIRED_KBJ), summary.retiredSiteIdsPresent)
+        assertEquals(setOf(SiteId.RETIRED_KBJ, SiteId.RETIRED_COSERSLOVE), summary.retiredSiteIdsPresent)
         assertTrue(summary.toDisplayText().contains("收藏 3 项"))
         assertTrue(summary.toDisplayText().contains("kbj"))
     }

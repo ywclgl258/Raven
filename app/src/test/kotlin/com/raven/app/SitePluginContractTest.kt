@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.featuredSections
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +49,7 @@ class SitePluginContractTest {
                 comicSitesModule,
                 gallerySitesModule,
                 audioSitesModule,
+                novelSitesModule,
                 appModule,
             )
         }
@@ -87,6 +89,7 @@ class SitePluginContractTest {
                 -> assertNotNull("Missing gallerySource for ${plugin.id}", plugin.gallerySource)
                 // 音声站复用 VideoSource 承载音频流解析（流的 URL 即音频文件）。
                 MediaKind.AUDIO -> assertNotNull("Missing videoSource for ${plugin.id}", plugin.videoSource)
+                MediaKind.NOVEL -> assertNotNull("Missing novelSource for ${plugin.id}", plugin.novelSource)
             }
 
             val feeds = plugin.feedSections()

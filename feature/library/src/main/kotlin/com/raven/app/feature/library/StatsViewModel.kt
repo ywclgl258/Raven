@@ -189,6 +189,7 @@ class StatsViewModel(
             MediaKind.COMIC to 0,
             MediaKind.PHOTO to 0,
             MediaKind.AUDIO to 0,
+            MediaKind.NOVEL to 0,
         )
         kindByWork.values.forEach { kind ->
             val bucket = kind.takeIf { it in kindCounts } ?: MediaKind.COMIC

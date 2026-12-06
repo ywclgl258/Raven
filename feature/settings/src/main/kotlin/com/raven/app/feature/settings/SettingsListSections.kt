@@ -70,6 +70,7 @@ internal fun LazyListScope.mediaAndStorageGroups(
             onChangeReaderPrefetch = actions.onChangeReaderPrefetch,
             onChangeReaderMemoryBudget = actions.onChangeReaderMemoryBudget,
             onChangeImageLoadConcurrency = actions.onChangeImageLoadConcurrency,
+            onChangeReaderImageUpscaleScale = actions.onChangeReaderImageUpscaleScale,
         )
     }
 

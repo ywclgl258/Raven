@@ -17,12 +17,12 @@ class FavoritesGroupingTest {
 
     @Test
     fun authorOverrideSupersedesSiteAuthorInGroupingAndSearchText() {
-        val item = fav(SiteId.COSERSLOVE, "a1")
+        val item = fav(SiteId.FOURKHD, "a1")
         val cached = mapOf<String, List<TagRef>>()
-        val siteAuthors = mapOf("coserslove:a1" to listOf(TagRef("wrong-author", "Wrong Author", "author")))
-        val override = mapOf("coserslove:a1" to listOf(TagRef("right-author", "Right Author", "author")))
+        val siteAuthors = mapOf("4khd:a1" to listOf(TagRef("wrong-author", "Wrong Author", "author")))
+        val override = mapOf("4khd:a1" to listOf(TagRef("right-author", "Right Author", "author")))
 
-        val text = favoriteSearchText(item, cached, emptyMap(), override, siteAuthors, "CosersLove")
+        val text = favoriteSearchText(item, cached, emptyMap(), override, siteAuthors, "4KHD")
         assertTrue(text.contains("right author"))
         assertTrue(!text.contains("wrong author"))
 

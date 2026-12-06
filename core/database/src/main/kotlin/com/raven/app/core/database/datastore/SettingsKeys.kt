@@ -56,6 +56,8 @@ object SettingsKeys {
     const val KEY_READER_PREFETCH_PAGES: String = "reader_prefetch_pages"
     const val KEY_READER_MEMORY_BUDGET_MB: String = "reader_memory_budget_mb"
     const val KEY_READER_AUTO_SPLIT_WIDE_PAGES: String = "reader_auto_split_wide_pages"
+    const val KEY_READER_IMAGE_UPSCALE_SCALE: String = "reader_image_upscale_scale"
+    const val KEY_NOVEL_TYPOGRAPHY: String = "novel_typography"
     const val KEY_IMAGE_LOAD_CONCURRENCY: String = "image_load_concurrency"
     const val KEY_BACKGROUND_SUBSCRIPTION_SYNC: String = "background_subscription_sync"
     const val KEY_PRIVACY_SCREEN_SECURE: String = "privacy_screen_secure"
@@ -120,6 +122,8 @@ object SettingsKeys {
     val READER_PREFETCH_PAGES = intPreferencesKey(KEY_READER_PREFETCH_PAGES)
     val READER_MEMORY_BUDGET_MB = intPreferencesKey(KEY_READER_MEMORY_BUDGET_MB)
     val READER_AUTO_SPLIT_WIDE_PAGES = booleanPreferencesKey(KEY_READER_AUTO_SPLIT_WIDE_PAGES)
+    val READER_IMAGE_UPSCALE_SCALE = intPreferencesKey(KEY_READER_IMAGE_UPSCALE_SCALE)
+    val NOVEL_TYPOGRAPHY = stringPreferencesKey(KEY_NOVEL_TYPOGRAPHY)
     val IMAGE_LOAD_CONCURRENCY = intPreferencesKey(KEY_IMAGE_LOAD_CONCURRENCY)
     val BACKGROUND_SUBSCRIPTION_SYNC = booleanPreferencesKey(KEY_BACKGROUND_SUBSCRIPTION_SYNC)
     val PRIVACY_SCREEN_SECURE = booleanPreferencesKey(KEY_PRIVACY_SCREEN_SECURE)

@@ -129,3 +129,38 @@ internal fun CrossSiteSourceSelectorBar(
         sourceKindItems(onToggleKind, selectedSet, kindGroups)
     }
 }
+
+@Composable
+internal fun CrossSiteQuickKindRow(
+    searchableSites: List<SiteDescriptor>,
+    selectedSiteIds: List<SiteId>,
+    onSelectAll: () -> Unit,
+    onToggleKind: (MediaKind) -> Unit,
+) {
+    val selectedSet = remember(selectedSiteIds) { selectedSiteIds.toSet() }
+    val allSelected = selectedSet.size == searchableSites.size
+    val kindGroups = remember(searchableSites) {
+        MediaKind.entries.mapNotNull { kind ->
+            searchableSites.filter { it.primaryKind == kind }.takeIf { it.isNotEmpty() }?.let { kind to it }
+        }
+    }
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .testTag("cross_site_quick_kind_bar"),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item(key = "cross_quick_select_all") {
+            RavenFilterChip(
+                label = "全部 (${searchableSites.size})",
+                selected = allSelected,
+                onClick = onSelectAll,
+                modifier = Modifier.testTag("cross_site_select_all"),
+            )
+        }
+        sourceKindItems(onToggleKind, selectedSet, kindGroups)
+    }
+}

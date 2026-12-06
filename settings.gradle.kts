@@ -41,6 +41,7 @@ include(
     ":sites:comic",
     ":sites:gallery",
     ":sites:audio",
+    ":sites:novel",
     ":feature:browse",
     ":feature:library",
     ":feature:player",

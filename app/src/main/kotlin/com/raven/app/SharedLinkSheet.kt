@@ -113,6 +113,11 @@ private fun SharedLinkPrompt.preview(): SharedLinkPreview = when (val link = res
         RavenIcons.Outlined.AutoStories, link.canonicalUrl,
     )
     is ResolvedLink.Directory -> SharedLinkPreview("站点目录", RavenIcons.Outlined.FolderOpen, link.canonicalUrl)
+    is ResolvedLink.Novel -> SharedLinkPreview(
+        if (link.chapterId != null) "轻小说 · 章节" else "轻小说作品",
+        RavenIcons.Outlined.AutoStories,
+        link.chapterUrl ?: link.canonicalUrl,
+    )
     is ResolvedLink.Feed -> SharedLinkPreview("站点列表", RavenIcons.Outlined.Explore, rawText)
     null -> SharedLinkPreview("未识别链接", RavenIcons.Outlined.Link, rawText)
 }

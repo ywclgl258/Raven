@@ -5,15 +5,18 @@ import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeDownloadView
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeLegacyPortableSettings
+import com.raven.app.core.database.datastore.SettingsSerialization.decodeNovelTypography
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeSiteId
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeSiteIdList
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeThemeMode
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeDownloadView
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeLegacyPortableSettings
+import com.raven.app.core.database.datastore.SettingsSerialization.encodeNovelTypography
 import com.raven.app.core.database.datastore.SettingsSerialization.encodeSiteIdList
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.SiteId
 
 /** Exports the portable settings and applies them within the caller's DataStore edit. */
@@ -58,6 +61,8 @@ internal object SettingsPortableBackup {
         Keys.KEY_READER_SHOW_STATUS_BAR,
         Keys.KEY_READER_PREFETCH_PAGES,
         Keys.KEY_READER_AUTO_SPLIT_WIDE_PAGES,
+        Keys.KEY_READER_IMAGE_UPSCALE_SCALE,
+        Keys.KEY_NOVEL_TYPOGRAPHY,
         Keys.KEY_BACKGROUND_SUBSCRIPTION_SYNC,
         Keys.KEY_SUBTITLE_FONT_SCALE,
         Keys.KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION,
@@ -132,6 +137,8 @@ internal object SettingsPortableBackup {
         put(Keys.KEY_READER_SHOW_STATUS_BAR, current.readerShowStatusBar.toString())
         put(Keys.KEY_READER_PREFETCH_PAGES, current.readerPrefetchPages.toString())
         put(Keys.KEY_READER_AUTO_SPLIT_WIDE_PAGES, current.readerAutoSplitWidePages.toString())
+        put(Keys.KEY_READER_IMAGE_UPSCALE_SCALE, current.readerImageUpscaleScale.toString())
+        put(Keys.KEY_NOVEL_TYPOGRAPHY, encodeNovelTypography(current.novelTypography))
         put(Keys.KEY_BACKGROUND_SUBSCRIPTION_SYNC, current.backgroundSubscriptionSync.toString())
         put(Keys.KEY_SUBTITLE_FONT_SCALE, current.subtitleFontScale.toString())
         put(Keys.KEY_SUBTITLE_BOTTOM_MARGIN_FRACTION, current.subtitleBottomMarginFraction.toString())
@@ -193,6 +200,8 @@ internal object SettingsPortableBackup {
             it.toIntOrNull()?.coerceIn(AppSettings.MIN_READER_PREFETCH_PAGES, AppSettings.MAX_READER_PREFETCH_PAGES)
         }
         restoreBoolean(Keys.READER_AUTO_SPLIT_WIDE_PAGES)
+        restore(Keys.READER_IMAGE_UPSCALE_SCALE) { it.toIntOrNull()?.let { f -> ImageUpscaleMode.fromFactor(f).factor } }
+        restore(Keys.NOVEL_TYPOGRAPHY) { raw -> decodeNovelTypography(raw).let(::encodeNovelTypography) }
         restoreBoolean(Keys.BACKGROUND_SUBSCRIPTION_SYNC)
         restore(Keys.SUBTITLE_FONT_SCALE) {
             it.toFloatOrNull()?.coerceIn(AppSettings.MIN_SUBTITLE_FONT_SCALE, AppSettings.MAX_SUBTITLE_FONT_SCALE)

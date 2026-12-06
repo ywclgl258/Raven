@@ -19,16 +19,17 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.VideoSource
 
 /**
- * Coser.tv (`https://coser.tv`) cosplay video site.
+ * Coser.tv (`https://coser.tv`) DUAL-MEDIA cosplay video & photo site.
  *
- * Posts are videos hosted by third-party embed providers without direct media URLs, so Raven
- * exposes each post's photo extras (and video still previews when a post has no standalone
- * photos) through the native gallery reader while classifying the site as a video site.
+ * Resolves embedded Streamtape pages into direct HTTP Range-compatible MP4 streams via [videoSource]
+ * and exposes each post's standalone photos or video-still previews via [gallerySource].
  */
 class CoserTvSitePlugin(
     private val http: HttpClientAdapter,
@@ -36,9 +37,22 @@ class CoserTvSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val feedSource: FeedSource = this
+    override val videoSource: VideoSource = CoserTvVideoSource(http, DESCRIPTOR)
     override val gallerySource: GallerySource = CoserTvGallerySource(http, DESCRIPTOR)
     override val searchSource: SearchSource = this
     override val linkResolver: LinkResolver = this
+
+    override val mediaTransportHook: MediaTransportHook = object : MediaTransportHook {
+        override fun extraMediaHeaders(url: String): Map<String, String> =
+            if (StreamtapeExtractor.isStreamtapeUrl(url)) {
+                mapOf(
+                    "Referer" to CoserTvVideoSource.STREAMTAPE_REFERER,
+                    "User-Agent" to DESCRIPTOR.networkProfile.userAgent,
+                )
+            } else {
+                emptyMap()
+            }
+    }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.NEWEST)
@@ -93,6 +107,7 @@ class CoserTvSitePlugin(
     override fun canHandle(url: String): Boolean = parseSiteUri(url) != null
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
+        is ResolvedLink.Video -> link.canonicalUrl
         is ResolvedLink.Gallery -> link.canonicalUrl
         is ResolvedLink.Feed -> resolveFeedUrl(link.request)
         else -> null
@@ -100,7 +115,10 @@ class CoserTvSitePlugin(
 
     override fun resolve(url: String): ResolvedLink? {
         CoserTvParsers.postId(url, DESCRIPTOR)?.let { postId ->
-            return ResolvedLink.Gallery(id, postId, "$BASE_URL/post/$postId/")
+            val videoIdx = CoserTvParsers.videoFragmentIndex(url)
+            val resolvedId = if (videoIdx != null && videoIdx > 1) "$postId#video-$videoIdx" else postId
+            val resolvedUrl = if (videoIdx != null && videoIdx > 1) "$BASE_URL/post/$postId/#video-$videoIdx" else "$BASE_URL/post/$postId/"
+            return ResolvedLink.Video(id, resolvedId, resolvedUrl)
         }
         val uri = parseSiteUri(url) ?: return null
         val params = GalleryUrlUtils.queryParameters(uri)
@@ -211,8 +229,8 @@ class CoserTvSitePlugin(
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
-                // Third-party video embeds have no direct media URL; only stills/photos are native.
-                SiteCapability.PREVIEW_ONLY,
+                SiteCapability.RELATED,
+                SiteCapability.DUAL_MEDIA,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.TRENDING, FeedSort.VIEWS),
             sections = listOf(LATEST_SECTION, TRENDING_SECTION, MOST_VIEWED_SECTION),

@@ -636,7 +636,7 @@ class BackupValidator(
             "native_speed",
             "download_view",
             "theme_mode",
-            "reader_prefetch_pages",
+            "reader_prefetch_pages", "reader_image_upscale_scale", "novel_typography",
             "offline_cleanup_days",
             "series_auto_cache_count",
             "subtitle_font_scale",

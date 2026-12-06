@@ -73,6 +73,7 @@ fun SettingsScreenContent(
     onToggleDynamicColor: (Boolean) -> Unit = {},
     onToggleReduceMotion: (Boolean) -> Unit = {},
     onToggleHapticFeedback: (Boolean) -> Unit = {},
+    onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
     privacyExtras: @Composable () -> Unit = {},
 ) = SettingsPage(uiState, navigator, route, modifier, SettingsPageActions(
     onToggleReduceTransparency, onToggleTranslateTags, onToggleAutoFullscreen, onSelectQuality,
@@ -89,7 +90,7 @@ fun SettingsScreenContent(
     onSelectSeriesRetentionMaxChapters, onToggleAutoDeleteReadChapters, onToggleSiteIncognito,
     onToggleSafeCoverMode, onDisableAppLockVerified, onConfigureAppPinVerified, onClearAppPinVerified,
     onConfigureDecoyPin, onClearDecoyPin, privacyExtras, onSelectThemeMode, onToggleDynamicColor,
-    onToggleReduceMotion, onToggleHapticFeedback,
+    onToggleReduceMotion, onToggleHapticFeedback, onChangeReaderImageUpscaleScale,
 ))
 
 private fun completePrivacyAction(action: () -> Unit, onResult: (Boolean) -> Unit) {

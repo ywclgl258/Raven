@@ -4,6 +4,9 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.feature.reader.novel.NovelChapterCache
+import com.raven.app.feature.reader.novel.NovelDetailViewModel
+import com.raven.app.feature.reader.novel.NovelReaderViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -15,6 +18,7 @@ import org.koin.dsl.module
  */
 val readerFeatureModule: Module = module {
     single { ReaderChapterHandoff() }
+    single { NovelChapterCache(androidContext()) }
 
     viewModel { params ->
         GalleryDetailViewModel(
@@ -56,6 +60,28 @@ val readerFeatureModule: Module = module {
             handoff = get(),
             recommendedOffscreenBudgetBytes = ReaderBuffer.recommendedOffscreenBudgetBytes(androidContext()),
             activeReaderSessions = get(),
+        )
+    }
+
+    viewModel { params ->
+        NovelDetailViewModel(
+            route = params.get<RavenRoute.NovelDetail>(),
+            siteRegistry = get(),
+            favoriteRepository = get(),
+            historyRepository = get(),
+            novelChapterCache = get(),
+            dispatchers = get(),
+        )
+    }
+
+    viewModel { params ->
+        NovelReaderViewModel(
+            route = params.get<RavenRoute.NovelReader>(),
+            siteRegistry = get(),
+            historyRepository = get(),
+            preferencesRepository = get(),
+            novelChapterCache = get(),
+            dispatchers = get(),
         )
     }
 }

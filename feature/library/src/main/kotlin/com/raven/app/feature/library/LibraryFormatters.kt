@@ -110,23 +110,24 @@ fun MediaKind.displayLabel(): String = when (this) {
     MediaKind.COMIC -> "漫画"
     MediaKind.SERIAL_COMIC -> "连载漫画"
     MediaKind.PHOTO -> "写真"
+    MediaKind.NOVEL -> "轻小说"
 }
-
 fun FavoriteKind.displayLabel(): String = when (this) {
     FavoriteKind.VIDEO -> "视频"
     FavoriteKind.AUDIO -> "音声"
     FavoriteKind.COMIC -> "漫画"
     FavoriteKind.PHOTO -> "写真"
+    FavoriteKind.NOVEL -> "轻小说"
     FavoriteKind.TAG -> "标签"
     FavoriteKind.AUTHOR -> "作者"
     FavoriteKind.CHARACTER -> "角色"
 }
-
 fun FavoriteKind.toMediaKindOrNull(): MediaKind? = when (this) {
     FavoriteKind.VIDEO -> MediaKind.VIDEO
     FavoriteKind.AUDIO -> MediaKind.AUDIO
     FavoriteKind.COMIC -> MediaKind.COMIC
     FavoriteKind.PHOTO -> MediaKind.PHOTO
+    FavoriteKind.NOVEL -> MediaKind.NOVEL
     FavoriteKind.TAG, FavoriteKind.AUTHOR, FavoriteKind.CHARACTER -> null
 }
 
@@ -414,13 +415,11 @@ fun WatchProgress.resumeCaption(): String {
     }
 }
 
-fun ReadingProgress.resumeCaption(): String {
-    return when {
-        completed -> "已读完"
-        totalPages > 0 -> "第 ${RavenFormatters.formatPageProgress(currentPage, totalPages)} 页"
-        currentPage > 0 -> "第 $currentPage 页"
-        else -> "继续阅读"
-    }
+fun ReadingProgress.resumeCaption(): String = when {
+    completed -> "已读完"
+    totalPages > 0 -> "第 ${RavenFormatters.formatPageProgress(currentPage, totalPages)} 页"
+    currentPage > 0 -> "第 $currentPage 页"
+    else -> "继续阅读"
 }
 
 fun Throwable.toLibraryErrorMessage(): String = when (this) {

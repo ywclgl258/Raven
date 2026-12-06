@@ -20,7 +20,8 @@ internal enum class SiteSwitcherCategory(
     PHOTO(R.string.site_switcher_category_photo, RavenIcons.Outlined.PhotoLibrary, MediaKind.PHOTO),
     ASMR(R.string.site_switcher_category_asmr, RavenIcons.Outlined.Headphones, MediaKind.AUDIO),
     COMIC(R.string.site_switcher_category_comic, RavenIcons.AutoMirrored.MenuBook, MediaKind.COMIC),
-    SERIAL_COMIC(R.string.site_switcher_category_serial_comic, RavenIcons.Outlined.AutoStories, MediaKind.SERIAL_COMIC);
+    SERIAL_COMIC(R.string.site_switcher_category_serial_comic, RavenIcons.Outlined.AutoStories, MediaKind.SERIAL_COMIC),
+    NOVEL(R.string.site_switcher_category_novel, RavenIcons.Outlined.AutoStories, MediaKind.NOVEL);
 
     fun includes(site: SiteDescriptor): Boolean {
         if (this == ALL) return true

@@ -41,6 +41,14 @@ interface LibraryNavigator {
         url: String,
     )
 
+    fun openNovel(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String = "",
+        coverUrl: String = "",
+    ) {}
+
     fun openReader(
         siteId: SiteId,
         mediaId: String,
@@ -106,30 +114,32 @@ interface LibraryNavigator {
 
     fun navigateBack()
 
-    /**
-     * Routes a [MediaItem] cleanly by its [MediaItem.kind], supporting dual-media sites,
-     * local books, offline-only mode, and sequential queue playback with zero site-ID branching.
-     */
-    fun openMedia(
-        item: MediaItem,
-        offlineOnly: Boolean = false,
-        queueToken: String? = null,
-        startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
-    ) {
-        val local = offlineOnly || item.siteId.isLocal
-        when (item.destination(openReader = local || queueToken != null || startPage > 1)) {
-            MediaDestination.VIDEO -> openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl, local, queueToken)
-            MediaDestination.AUDIO -> if (!offlineOnly) {
-                openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl, queueToken)
-            }
-            MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage, local, queueToken)
-            MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
-        }
-    }
     /** Returns true after the destination accepts this queue item. */
     suspend fun deliverQueueLaunch(item: MediaItem, offlineOnly: Boolean, queueToken: String): Boolean {
         openMedia(item = item, offlineOnly = offlineOnly, queueToken = queueToken)
         return true
+    }
+}
+
+/**
+ * Routes a [MediaItem] cleanly by its [MediaItem.kind], supporting dual-media sites,
+ * local books, offline-only mode, and sequential queue playback with zero site-ID branching.
+ */
+fun LibraryNavigator.openMedia(
+    item: MediaItem,
+    offlineOnly: Boolean = false,
+    queueToken: String? = null,
+    startPage: Int = RavenRoute.Reader.UNSPECIFIED_START_PAGE,
+) {
+    val local = offlineOnly || item.siteId.isLocal
+    when (item.destination(openReader = local || queueToken != null || startPage > 1)) {
+        MediaDestination.VIDEO -> openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl, local, queueToken)
+        MediaDestination.AUDIO -> if (!offlineOnly) {
+            openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl, queueToken)
+        }
+        MediaDestination.NOVEL -> openNovel(item.siteId, item.id, item.url, item.title, item.coverUrl)
+        MediaDestination.READER -> openReader(item.siteId, item.id, item.url, startPage, local, queueToken)
+        MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
     }
 }
 

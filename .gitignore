@@ -45,3 +45,6 @@ docs/agent/FEEDBACK_INBOX.md
 /tmp/
 .agents/
 skills-lock.json
+
+# Rust native build outputs
+native/raven-upscaler/target/

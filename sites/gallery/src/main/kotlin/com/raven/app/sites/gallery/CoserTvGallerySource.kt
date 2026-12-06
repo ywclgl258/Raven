@@ -10,7 +10,7 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
 
-/** Gallery reader for Coser.tv posts, including video-still preview fallbacks. */
+/** Gallery reader for Coser.tv posts, surfacing embedded video choices alongside photos/stills. */
 internal class CoserTvGallerySource(
     private val http: HttpClientAdapter,
     private val descriptor: SiteDescriptor,
@@ -27,11 +27,12 @@ internal class CoserTvGallerySource(
         if (data.images.isEmpty()) {
             throw SiteException.ParseError("Coser.tv 未找到可浏览的图片内容", siteId = id)
         }
+        val postId = CoserTvParsers.postId(canonical, descriptor).orEmpty()
         imageCache.put(canonical, data.images)
         return GalleryDetail(
             item = MediaItem(
                 siteId = id,
-                id = CoserTvParsers.postId(canonical, descriptor).orEmpty(),
+                id = postId,
                 url = canonical,
                 kind = MediaKind.PHOTO,
                 title = data.title,
@@ -47,6 +48,18 @@ internal class CoserTvGallerySource(
             pageCount = data.images.size,
             pages = DirectImageGallery.pages(canonical, data.images, data.thumbs),
             tags = data.tags,
+            embeddedVideos = data.videos.map { choice ->
+                MediaItem(
+                    siteId = id,
+                    id = "$postId#video-${choice.index}",
+                    url = "$canonical#video-${choice.index}",
+                    kind = MediaKind.VIDEO,
+                    title = "${choice.label} · ${data.title}",
+                    coverUrl = choice.thumbUrl.ifBlank { data.coverUrl },
+                    durationSeconds = choice.durationSeconds,
+                    tags = data.tags,
+                )
+            },
             previewPageSize = data.images.size,
         )
     }

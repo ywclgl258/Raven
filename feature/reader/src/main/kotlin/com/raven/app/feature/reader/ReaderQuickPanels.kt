@@ -53,9 +53,11 @@ private fun ReaderQuickPanelContent(panel: ReaderQuickPanel, uiState: ReaderUiSt
             currentFit = uiState.preferences.fit,
             isLandscapeViewport = uiState.isLandscapeViewport,
             stripPageGapDp = uiState.preferences.stripPageGapDp,
+            upscaleMode = uiState.imageUpscaleMode,
             onSelectMode = viewModel::setReadingMode,
             onSelectFit = viewModel::setReaderFit,
             onSelectStripGap = viewModel::setStripPageGapDp,
+            onSelectUpscaleMode = viewModel::setImageUpscaleMode,
         )
         ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> ReaderQuickBrightnessAutoPagePanel(
             brightnessPercent = uiState.preferences.brightnessPercent,

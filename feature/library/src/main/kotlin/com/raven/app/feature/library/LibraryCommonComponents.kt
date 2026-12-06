@@ -28,7 +28,8 @@ enum class LibraryMediaFilter(val label: String, val mediaKind: MediaKind?) {
     COMIC("漫画", MediaKind.COMIC),
     SERIAL_COMIC("连载漫画", MediaKind.SERIAL_COMIC),
     PHOTO("写真", MediaKind.PHOTO),
-    AUDIO("音声", MediaKind.AUDIO);
+    AUDIO("音声", MediaKind.AUDIO),
+    NOVEL("轻小说", MediaKind.NOVEL);
 
     companion object {
         fun fromKind(kind: MediaKind?): LibraryMediaFilter = when (kind) {
@@ -38,6 +39,7 @@ enum class LibraryMediaFilter(val label: String, val mediaKind: MediaKind?) {
             MediaKind.SERIAL_COMIC -> SERIAL_COMIC
             MediaKind.PHOTO -> PHOTO
             MediaKind.AUDIO -> AUDIO
+            MediaKind.NOVEL -> NOVEL
         }
     }
 }

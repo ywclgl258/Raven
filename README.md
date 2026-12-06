@@ -4,7 +4,7 @@
 > Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.4.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
 > 当前版本：`1.0.0`（`versionCode = 30`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
-Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 37 个视频、漫画、连载漫画、写真与音声站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与四模式阅读器体验。
+Raven（**渡鸦**）是一款采用 **20 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 36 个视频、漫画、连载漫画、写真、音声与轻小说站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与多模式阅读器体验。
 
 ---
 
@@ -15,10 +15,10 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 | **[AGENTS.md](AGENTS.md)** | 仓库协作与发布红线（Agent / IDE / CI 必读） | 核心工程不变量、正式版统一打包与签名一致性红线、锁定 SHA-256 指纹、Debug/Release 边界、交付前 `apksigner` 强制验签清单 |
 | **[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)** | 视觉语言与设计系统 v3.1 唯一权威规范入口 | 路线 B 色阶、深浅双主题、15 档排版字阶、五档宽/三档高断点、WCAG 2.2 双通道规则与组件状态机规范 |
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
-| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、19 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
-| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 19 模块依赖 DAG、Koin 装配约定、设计令牌、32 个已注册目的地、Room 31 表、DataStore 偏好、加密备份与站点协议 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 37 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
-| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 37 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
+| **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、20 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
+| **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 20 模块依赖 DAG、Koin 装配约定、设计令牌、34 个已注册目的地、Room 31 表、DataStore 偏好、加密备份与站点协议 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 36 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
+| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 36 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 对齐 Design System v3.1 路线 B、深浅双主题与无障碍规则、自适应图标（`0.68` 安全区缩放）、`:core:designsystem` 组件目录、3-Activity 导航架构与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 历史路线图参考（`v0.9.6` 基线） | `v0.9.6` 全仓基线与短板盘点、12 项新功能设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）及 Phase 1–4 实施状态留档 |
@@ -48,7 +48,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ---
 
-## 19 模块架构总览
+## 20 模块架构总览
 
 | 层级 | 模块 | 核心职责 |
 |---|---|---|
@@ -74,7 +74,7 @@ Raven（**渡鸦**）是一款采用 **19 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 37 个在线站点（+ 本地库）
+## 支持的 36 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
@@ -100,8 +100,8 @@ CosersLove（`coserslove.com`）的 HTML 路由受 Cloudflare 安全验证保护
 `build-logic/` 是独立的 Gradle included build，集中管理 SDK、JDK 17、单测和 Compose 配置。19 个项目模块来自 `settings.gradle.kts`。
 
 ```powershell
-# 运行全部 19 模块的 JVM 单元测试，包含 8 个纯 JVM 模块和 11 个 Android 模块
-.\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
+# 运行全部 20 模块的 JVM 单元测试，包含 9 个纯 JVM 模块和 11 个 Android 模块
+.\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
 # 仅运行单模块单测（推荐日常开发，适配 Windows kotlin.incremental=false 环境）
 .\gradlew.bat :feature:player:testDebugUnitTest --no-daemon
@@ -125,4 +125,4 @@ pwsh -File .\scripts\check-redlines.ps1
 pwsh -File .\scripts\audit-stats.ps1 -Verify
 ```
 
-> 模块源码有 **1,501 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
+> 模块源码有 **1,498 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。

@@ -267,11 +267,7 @@ object SmartShelfEvaluator {
         return namespace to TagDictionary.normalizeBareSlug(name)
     }
 
-    private fun matchesRule(
-        rule: SmartShelfRule,
-        entry: SmartShelfEntry,
-        now: Long,
-    ): Boolean = when (rule) {
+    private fun matchesRule(rule: SmartShelfRule, entry: SmartShelfEntry, now: Long): Boolean = when (rule) {
         SmartShelfRule.UNFINISHED -> entry.started && !entry.completed
         SmartShelfRule.OFFLINE_UNSEEN -> entry.isOffline && !entry.started
         SmartShelfRule.RECENT -> entry.addedAt > 0L && (now - entry.addedAt) <= RECENT_WINDOW_MS
@@ -282,6 +278,7 @@ object SmartShelfEvaluator {
         FavoriteKind.COMIC -> MediaKind.COMIC
         FavoriteKind.PHOTO -> MediaKind.PHOTO
         FavoriteKind.AUDIO -> MediaKind.AUDIO
+        FavoriteKind.NOVEL -> MediaKind.NOVEL
         FavoriteKind.TAG, FavoriteKind.AUTHOR, FavoriteKind.CHARACTER -> null
     }
 

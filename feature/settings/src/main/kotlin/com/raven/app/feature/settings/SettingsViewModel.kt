@@ -122,6 +122,7 @@ class SettingsViewModel(
     fun setReaderPrefetchPages(pages: Int) = writePreference { setReaderPrefetchPages(pages) }
     fun setReaderMemoryBudgetMb(budgetMb: Int) = writePreference { setReaderMemoryBudgetMb(budgetMb) }
     fun setReaderAutoSplitWidePages(enabled: Boolean) = writePreference { setReaderAutoSplitWidePages(enabled) }
+    fun setReaderImageUpscaleScale(factor: Int) = writePreference { setReaderImageUpscaleScale(factor) }
     fun setImageLoadConcurrency(threads: Int) = writePreference { setImageLoadConcurrency(threads) }
     fun setOfflineCleanup(policy: OfflineAutoCleanupPolicy) = writePreference { setOfflineCleanup(policy) }
     fun setSeriesRetentionMaxChapters(maxChapters: Int) = writePreference {

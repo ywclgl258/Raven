@@ -65,6 +65,7 @@ fun SiteRegistry.resolveOpenLinkPreview(rawText: String): OpenLinkPreview? {
         is ResolvedLink.Gallery -> if (link.pageIndex != null) "图集 · 第 ${link.pageIndex} 页" else "漫画 / 图集"
         is ResolvedLink.Feed -> "站点列表 / 标签"
         is ResolvedLink.Directory -> "站点目录"
+        is ResolvedLink.Novel -> if (link.chapterId != null) "轻小说 · 章节" else "轻小说"
     }
     return OpenLinkPreview(
         siteId = plugin.id,

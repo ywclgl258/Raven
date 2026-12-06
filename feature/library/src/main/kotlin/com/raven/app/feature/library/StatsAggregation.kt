@@ -21,6 +21,7 @@ private val favoriteMediaKinds = mapOf(
     FavoriteKind.COMIC to MediaKind.COMIC,
     FavoriteKind.PHOTO to MediaKind.PHOTO,
     FavoriteKind.AUDIO to MediaKind.AUDIO,
+    FavoriteKind.NOVEL to MediaKind.NOVEL,
 )
 
 internal fun FavoriteKind.toStatsMediaKind(): MediaKind? = favoriteMediaKinds[this]
@@ -36,6 +37,7 @@ private val mediaKindLabels = mapOf(
     MediaKind.COMIC to "漫画",
     MediaKind.PHOTO to "写真",
     MediaKind.AUDIO to "音声",
+    MediaKind.NOVEL to "轻小说",
 )
 
 internal fun MediaKind.statsLabel(): String = mediaKindLabels[this] ?: "其他"

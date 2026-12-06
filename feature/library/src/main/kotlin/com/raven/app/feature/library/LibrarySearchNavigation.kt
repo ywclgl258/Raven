@@ -34,6 +34,8 @@ private fun LibraryNavigator.openSearchMedia(hit: LibrarySearchHit, site: SiteId
             )
         hit.kind == MediaKind.AUDIO.name ->
             openAudioWork(site, hit.mediaId, hit.url, title = hit.title)
+        hit.kind == MediaKind.NOVEL.name ->
+            openNovel(site, hit.mediaId, hit.url, title = hit.title)
         hit.pageNumber > 0 -> openReader(site, hit.mediaId, hit.url, startPage = hit.pageNumber, offlineOnly = site.isLocal)
         else -> openGallery(site, hit.mediaId, hit.url)
     }

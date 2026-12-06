@@ -4,6 +4,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.model.DownloadViewPreferences
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
@@ -65,6 +66,13 @@ internal object SettingsSerialization {
 
     fun decodeWebDavAutoSyncState(raw: String?): WebDavAutoSyncState =
         raw?.let { decodeJson<WebDavAutoSyncState>(it) } ?: WebDavAutoSyncState()
+
+    fun encodeNovelTypography(settings: NovelTypographySettings): String =
+        json.encodeToString(settings.sanitized())
+
+    fun decodeNovelTypography(raw: String?): NovelTypographySettings =
+        raw?.takeUnless(String::isBlank)?.let { decodeJson<NovelTypographySettings>(it)?.sanitized() }
+            ?: NovelTypographySettings()
 
     fun parseStorageLocationOrNull(raw: String?): StorageLocation? {
         val name = raw?.trim() ?: return null

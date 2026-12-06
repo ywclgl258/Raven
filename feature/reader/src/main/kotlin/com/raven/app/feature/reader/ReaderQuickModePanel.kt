@@ -15,6 +15,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 
@@ -29,9 +30,11 @@ internal fun ReaderQuickModePanel(
     isLandscapeViewport: Boolean,
     modifier: Modifier = Modifier,
     stripPageGapDp: Int = 0,
+    upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
     onSelectMode: (ReaderMode) -> Unit,
     onSelectFit: (ReaderFit) -> Unit,
     onSelectStripGap: (Int) -> Unit = {},
+    onSelectUpscaleMode: (ImageUpscaleMode) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -76,5 +79,7 @@ internal fun ReaderQuickModePanel(
             )
             ReaderPreferenceChoices(ReaderFit.entries, currentFit, ::readerFitLabel, onSelectFit)
         }
+        Text(text = "图片超分", style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+        ReaderPreferenceChoices(ImageUpscaleMode.entries, upscaleMode, ImageUpscaleMode::label, onSelectUpscaleMode)
     }
 }

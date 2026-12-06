@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.ImageUpscaleMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ internal class ReaderPageBufferController(
     private val onRatiosUpdated: () -> Unit = {},
 ) {
     var preferOriginal: Boolean = false
+    var upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF
     var prefetchAhead: Int = ReaderBuffer.PREFETCH_AHEAD
     var budgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES
     var concurrency: Int = ReaderBuffer.MAX_CONCURRENT_LOADS
@@ -54,10 +56,12 @@ internal class ReaderPageBufferController(
         offscreenBudgetBytes: Long = this.budgetBytes,
         maxConcurrency: Int = this.concurrency,
         preparedPageLinks: Map<Int, GalleryPage> = emptyMap(),
+        upscaleMode: ImageUpscaleMode = this.upscaleMode,
     ) {
         collectJob?.cancel()
         buffer?.close()
         this.preferOriginal = preferOriginal
+        this.upscaleMode = upscaleMode
         this.prefetchAhead = prefetchAhead
         this.budgetBytes = offscreenBudgetBytes
         this.concurrency = maxConcurrency.coerceIn(1, ReaderBuffer.MAX_CONCURRENT_LOADS)
@@ -80,6 +84,7 @@ internal class ReaderPageBufferController(
                     offlineOnly = offlineOnly,
                     sourceRoot = sourceRoot,
                     preparedPage = preparedPageLinks[pageNumber],
+                    upscaleMode = upscaleMode,
                 )
                     .also { autoTrim.onDecoded(state.value.mediaId, pageNumber, it) }
             },

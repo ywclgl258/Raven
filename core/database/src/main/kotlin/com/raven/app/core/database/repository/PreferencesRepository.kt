@@ -169,20 +169,15 @@ class PreferencesRepository(
     suspend fun setBackgroundAudioPlayback(enabled: Boolean) =
         settingsDataStore.setBackgroundAudioPlayback(enabled)
 
-    suspend fun setReaderTapZonesEnabled(enabled: Boolean) =
-        settingsDataStore.setReaderTapZonesEnabled(enabled)
+    suspend fun setReaderTapZonesEnabled(enabled: Boolean) = settingsDataStore.setReaderTapZonesEnabled(enabled)
+    suspend fun setReaderShowStatusBar(enabled: Boolean) = settingsDataStore.setReaderShowStatusBar(enabled)
+    suspend fun setReaderPrefetchPages(pages: Int) = settingsDataStore.setReaderPrefetchPages(pages)
+    suspend fun setReaderMemoryBudgetMb(budgetMb: Int) = settingsDataStore.setReaderMemoryBudgetMb(budgetMb)
 
-    suspend fun setReaderShowStatusBar(enabled: Boolean) =
-        settingsDataStore.setReaderShowStatusBar(enabled)
-
-    suspend fun setReaderPrefetchPages(pages: Int) =
-        settingsDataStore.setReaderPrefetchPages(pages)
-
-    suspend fun setReaderMemoryBudgetMb(budgetMb: Int) =
-        settingsDataStore.setReaderMemoryBudgetMb(budgetMb)
-
-    suspend fun setReaderAutoSplitWidePages(enabled: Boolean) =
-        settingsDataStore.setReaderAutoSplitWidePages(enabled)
+    suspend fun setReaderAutoSplitWidePages(enabled: Boolean) = settingsDataStore.setReaderAutoSplitWidePages(enabled)
+    suspend fun setReaderImageUpscaleScale(factor: Int) = settingsDataStore.setReaderImageUpscaleScale(factor)
+    suspend fun setNovelTypography(settings: com.raven.app.core.database.model.NovelTypographySettings) =
+        settingsDataStore.setNovelTypography(settings)
 
     suspend fun setImageLoadConcurrency(threads: Int) =
         settingsDataStore.setImageLoadConcurrency(threads)

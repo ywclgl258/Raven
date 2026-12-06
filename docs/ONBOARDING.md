@@ -1,7 +1,7 @@
 # Raven（渡鸦）新开发者接手与日常开发指南 (`ONBOARDING.md`)
 
 > **适用读者**：首次接手、日常维护、评审 PR 或为 Raven 扩展新功能模块/页面的 Android 工程师  
-> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 19 模块 Clean Architecture
+> **代码基准**：`d:\Raven` · Application ID `com.raven.app`（Debug：`com.raven.app.debug`）· 当前版本见 [release.properties](../release.properties)· 20 模块 Clean Architecture
 > **关联手册**：仓库与发布红线见 [AGENTS.md](../AGENTS.md) · 签名与发布指南见 [SIGNING.md](SIGNING.md) · 架构总览见 [ARCHITECTURE.md](ARCHITECTURE.md) · 站点插件见 [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · 视觉与设计规范见 [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md) · 设计与 UI 见 [DESIGN_AND_UI_GUIDE.md](DESIGN_AND_UI_GUIDE.md) · 数据/媒体/安全见 [DATA_MEDIA_SECURITY.md](DATA_MEDIA_SECURITY.md)
 
 ---
@@ -55,7 +55,7 @@
    # 1. 对照版本目录核对实际解析的 Kotlin Gradle Plugin
    .\gradlew.bat buildEnvironment --no-daemon | Select-String "kotlin-gradle-plugin"
 
-   # 2. 运行全部 19 模块 JVM 单元测试
+   # 2. 运行全部 20 模块 JVM 单元测试
    .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
    # 3. 构建 Debug APK
@@ -87,7 +87,7 @@
 
 ---
 
-## 2. 19 模块全景地图
+## 2. 20 模块全景地图
 
 ### 2.1 模块层级与依赖方向
 
@@ -103,7 +103,7 @@ flowchart TB
         FS[":feature:settings"]
     end
 
-    subgraph SITES["Site Plugin 层（37 个在线站点，Koin bind SitePlugin::class）"]
+    subgraph SITES["Site Plugin 层（36 个在线站点，Koin bind SitePlugin::class）"]
         SV[":sites:video (13)"]
         SC[":sites:comic (12 = 6 + 6)"]
         SG[":sites:gallery (11)"]
@@ -139,9 +139,9 @@ flowchart TB
 
 四个 `:sites:*` 均为 **Pure JVM**；其项目依赖仅含 `:core:model`、`:core:site-spi`、`:core:common`，不直接依赖 `:core:network`，生产 HTTP/Session 实现由 App 边界通过 SPI 注入。
 
-### 2.2 全部 19 模块清册
+### 2.2 全部 20 模块清册
 
-> 源码静态计数为 **1,501 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 14 个 Koin 模块。
+> 源码静态计数为 **1,498 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**（`:app` 75 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 15 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -182,7 +182,7 @@ flowchart TB
 ### 3.1 测试命令
 
 ```powershell
-# 1. 运行全部 19 模块 JVM 单元测试（8 个 Pure JVM 模块 + 11 个 Android 模块）
+# 1. 运行全部 20 模块 JVM 单元测试（9 个 Pure JVM 模块 + 11 个 Android 模块）
 .\gradlew.bat :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
 # 2. 运行单个 Pure JVM 模块单测（极速，数秒完成）
@@ -234,7 +234,7 @@ try {
 **基线维护**
 
 - `:detekt` 报告保存在 `build/reports/detekt/`。复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、函数参数 10 个、构造参数 12 个、每文件 40 个函数、每类 30 个函数。现有问题按签名记录在 `config/detekt/baseline.xml`（当前 43 条），新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
-- `check-redlines.ps1` 对 `src/main` 源码执行架构与体积红线检查（单文件 ≤ 250 行、单个 `@Composable` ≤ 80 行、禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 37 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 仅登记存量超限文件/组件行数上限与规则上限（当前 142 条）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
+- `check-redlines.ps1` 对 `src/main` 源码执行架构与体积红线检查（单文件 ≤ 250 行、单个 `@Composable` ≤ 80 行、禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 36 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 仅登记存量超限文件/组件行数上限与规则上限（当前 142 条）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
 
 ### 3.3 真机 / 模拟器安装、冒烟测试与 Logcat 排错
 
@@ -297,7 +297,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 # 2. push 前快检 + 纯 JVM 核心与站点单测
 .\scripts\local-gate.ps1 -Mode Quick -IncludeUnitTests
 
-# 3. 完整本地门禁：Quick + 全部 19 模块 JVM 单测（含 :sites:audio:test）+ lintDebug + :app:assembleDebug
+# 3. 完整本地门禁：Quick + 全部 20 模块 JVM 单测（含 :sites:audio:test）+ lintDebug + :app:assembleDebug
 .\scripts\local-gate.ps1 -Mode Full
 
 # 4. 发版前本地预检：Full + verifyRoborazziDebug + 临时隔离 RAVEN_SIGNING_HOME 的无签名 R8 预检

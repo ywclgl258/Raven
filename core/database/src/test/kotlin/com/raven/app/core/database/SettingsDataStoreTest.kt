@@ -398,6 +398,7 @@ class SettingsDataStoreTest {
                 com.raven.app.core.model.MediaKind.VIDEO,
                 com.raven.app.core.model.MediaKind.PHOTO,
                 com.raven.app.core.model.MediaKind.AUDIO,
+                com.raven.app.core.model.MediaKind.NOVEL,
             ),
             snap.sortMediaKindsByUsage(descriptors),
         )

@@ -83,19 +83,9 @@ fun RavenSiteSwitcherPill(
     val motionReduced = LocalMotionReduced.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
-    val kindGlyph = when (mediaKind) {
-        MediaKind.VIDEO -> RavenMorphIcons.Movie
-        MediaKind.COMIC, MediaKind.SERIAL_COMIC -> RavenMorphIcons.Book
-        MediaKind.PHOTO -> RavenMorphIcons.Photo
-        MediaKind.AUDIO -> RavenMorphIcons.VolumeOn
-    }
+    val kindGlyph = siteKindGlyph(mediaKind)
     val kindDotColor by animateColorAsState(
-        targetValue = when (mediaKind) {
-            MediaKind.VIDEO -> colors.crimson
-            MediaKind.COMIC, MediaKind.SERIAL_COMIC -> colors.inkPrimary
-            MediaKind.PHOTO -> colors.inkSecondary
-            MediaKind.AUDIO -> colors.crimson
-        },
+        targetValue = siteKindDotColor(mediaKind, colors),
         animationSpec = if (motionReduced) {
             snap()
         } else {
@@ -106,13 +96,7 @@ fun RavenSiteSwitcherPill(
         },
         label = "ravenSiteSwitcherKindDotColor",
     )
-    val kindLabel = when (mediaKind) {
-        MediaKind.VIDEO -> "视频站点"
-        MediaKind.COMIC -> "漫画站点"
-        MediaKind.SERIAL_COMIC -> "连载漫画站点"
-        MediaKind.PHOTO -> "写真站点"
-        MediaKind.AUDIO -> "音声站点"
-    }
+    val kindLabel = siteKindLabel(mediaKind)
 
     Box(
         modifier = modifier
@@ -217,4 +201,26 @@ fun RavenSiteSwitcherPill(
             }
         }
     }
+}
+
+private fun siteKindGlyph(kind: MediaKind) = when (kind) {
+    MediaKind.VIDEO -> RavenMorphIcons.Movie
+    MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.NOVEL -> RavenMorphIcons.Book
+    MediaKind.PHOTO -> RavenMorphIcons.Photo
+    MediaKind.AUDIO -> RavenMorphIcons.VolumeOn
+}
+
+private fun siteKindDotColor(kind: MediaKind, colors: com.raven.app.core.designsystem.theme.RavenExtendedColors) = when (kind) {
+    MediaKind.VIDEO, MediaKind.AUDIO -> colors.crimson
+    MediaKind.COMIC, MediaKind.SERIAL_COMIC, MediaKind.NOVEL -> colors.inkPrimary
+    MediaKind.PHOTO -> colors.inkSecondary
+}
+
+private fun siteKindLabel(kind: MediaKind): String = when (kind) {
+    MediaKind.VIDEO -> "视频站点"
+    MediaKind.COMIC -> "漫画站点"
+    MediaKind.SERIAL_COMIC -> "连载漫画站点"
+    MediaKind.PHOTO -> "写真站点"
+    MediaKind.AUDIO -> "音声站点"
+    MediaKind.NOVEL -> "轻小说站点"
 }

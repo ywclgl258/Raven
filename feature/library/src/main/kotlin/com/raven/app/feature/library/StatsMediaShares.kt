@@ -37,6 +37,7 @@ private val mediaKindColors = mapOf<MediaKind, (RavenExtendedColors) -> Color>(
     MediaKind.COMIC to { it.inkPrimary },
     MediaKind.PHOTO to { it.inkSecondary },
     MediaKind.AUDIO to { it.warning },
+    MediaKind.NOVEL to { it.success },
 )
 
 private fun mediaKindColor(kind: MediaKind, colors: RavenExtendedColors): Color =

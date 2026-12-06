@@ -35,6 +35,7 @@ private val mediaKindLabels = mapOf(
     MediaKind.SERIAL_COMIC to "连载漫画",
     MediaKind.PHOTO to "写真",
     MediaKind.AUDIO to "音声",
+    MediaKind.NOVEL to "轻小说",
 )
 
 private val readerModeLabels = mapOf(

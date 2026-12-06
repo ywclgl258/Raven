@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,11 +36,50 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTriStateCheckbox
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CrossSiteQuickCategoryBar(
+    kindGroups: List<Pair<MediaKind, List<SiteDescriptor>>>,
+    draft: Set<SiteId>,
+    onDraftChange: (Set<SiteId>) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "快速切换大分类",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkSecondary,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            kindGroups.forEach { (kind, kindSites) ->
+                val kindIds = kindSites.map { it.id }.toSet()
+                val selectedCount = kindIds.count { it in draft }
+                val allKindSelected = selectedCount == kindIds.size
+                RavenFilterChip(
+                    label = "${kind.displayLabel()} $selectedCount/${kindIds.size}",
+                    selected = allKindSelected,
+                    leadingIcon = if (allKindSelected) RavenIcons.Outlined.Check else null,
+                    onClick = { onDraftChange(toggleCategory(draft, kindIds)) },
+                    modifier = Modifier.testTag("source_quick_kind_${kind.name.lowercase()}"),
+                )
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -107,8 +147,8 @@ internal fun CrossSiteGroup(
 }
 
 /**
- * 跨站搜索来源面板：按大分类分组展示全部可搜索站点，支持分类级全选/取消与逐站多选，
- * 应用后一次写回选择，避免逐站切换造成多次持久化。
+ * 跨站搜索来源面板：顶部置顶大分类快捷勾选条，中间按分类分组展示单站开关，
+ * 底部固定应用按钮，应用后一次写回选择。
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -120,42 +160,49 @@ internal fun CrossSiteSourceSheet(
 ) {
     val colors = LocalRavenColors.current
     val allIds = remember(sites) { sites.map { it.id }.toSet() }
+    val kindGroups = remember(sites) {
+        MediaKind.entries.mapNotNull { kind ->
+            sites.filter { it.primaryKind == kind }.takeIf { it.isNotEmpty() }?.let { kind to it }
+        }
+    }
     var draft by remember(selectedIds) { mutableStateOf(selectedIds.toSet()) }
+    val allSelected = draft.size == allIds.size && allIds.isNotEmpty()
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "搜索来源",
-        subtitle = "已选 ${draft.size} / ${allIds.size} 个站点 · 可按分类或单站选择",
+        subtitle = "已选 ${draft.size} / ${allIds.size} 个站点 · 顶部大分类可一键切换",
         trailingAction = {
             RavenTextButton(
-                text = "全选",
-                onClick = { draft = allIds },
+                text = if (allSelected) "清空" else "全选",
+                onClick = { draft = if (allSelected) emptySet() else allIds },
                 size = RavenButtonSize.Small,
+                modifier = Modifier.testTag("cross_source_toggle_all"),
             )
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("cross_site_source_sheet"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            MediaKind.entries.forEach { kind ->
-                val kindSites = sites.filter { it.primaryKind == kind }
-                if (kindSites.isEmpty()) return@forEach
-                val kindIds = kindSites.map { it.id }.toSet()
-                val selectedCount = kindIds.count { it in draft }
-                CrossSiteGroup(draft, kind, kindSites, kindIds, selectedCount, { draft = it })
+        Column(modifier = Modifier.fillMaxWidth().testTag("cross_site_source_sheet")) {
+            CrossSiteQuickCategoryBar(kindGroups, draft, { draft = it })
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), thickness = 0.5.dp, color = colors.hairline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                kindGroups.forEach { (kind, kindSites) ->
+                    val kindIds = kindSites.map { it.id }.toSet()
+                    val selectedCount = kindIds.count { it in draft }
+                    CrossSiteGroup(draft, kind, kindSites, kindIds, selectedCount, { draft = it })
+                }
             }
-
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
             RavenPrimaryButton(
                 text = if (draft.isEmpty()) "至少选择 1 个站点" else "应用 · ${draft.size} 个站点",
                 onClick = { onApply(sites.map { it.id }.filter { it in draft }) },
                 enabled = draft.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("cross_source_apply_button"),
             )
         }
     }

@@ -20,6 +20,7 @@ import com.raven.app.feature.settings.settingsFeatureModule
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
 import org.koin.androidx.workmanager.dsl.workerOf
 import org.koin.core.module.Module
@@ -94,6 +95,7 @@ val allRavenKoinModules: List<Module> = listOf(
     comicSitesModule,
     gallerySitesModule,
     audioSitesModule,
+    novelSitesModule,
     browseFeatureModule,
     libraryFeatureModule,
     playerFeatureModule,

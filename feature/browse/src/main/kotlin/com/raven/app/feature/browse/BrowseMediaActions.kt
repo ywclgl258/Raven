@@ -32,6 +32,7 @@ fun interface BrowseDownloadEnqueuer {
 internal fun favoriteKindFor(kind: MediaKind): FavoriteKind = when (kind) {
     MediaKind.VIDEO -> FavoriteKind.VIDEO
     MediaKind.AUDIO -> FavoriteKind.AUDIO
+    MediaKind.NOVEL -> FavoriteKind.NOVEL
     MediaKind.PHOTO -> FavoriteKind.PHOTO
     MediaKind.COMIC, MediaKind.SERIAL_COMIC -> FavoriteKind.COMIC
 }
@@ -126,6 +127,10 @@ internal class BrowseMediaActions(
             try {
                 if (item.kind.isAudio) {
                     postMessage("请在音声作品页选择音轨并保存到文件")
+                    return@launch
+                }
+                if (item.kind.isNovel) {
+                    postMessage("轻小说暂支持在线阅读")
                     return@launch
                 }
                 val existing = withContext(ioDispatcher) {

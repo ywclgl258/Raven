@@ -14,6 +14,7 @@ import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.HostPacer
@@ -39,6 +40,7 @@ class GalleryPageRepository(
     hostPacer: HostPacer? = null,
     errorReporter: SiteErrorReporter? = null,
     isIncognito: (SiteId?) -> Boolean = { false },
+    private val imageUpscaler: ImageUpscaler = NativeImageUpscalerBridge,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -78,22 +80,16 @@ class GalleryPageRepository(
     fun recommendedImageConcurrency(siteId: SiteId, requested: Int = DEFAULT_IMAGE_CONCURRENCY): Int {
         val clamped = requested.coerceIn(1, MAX_IMAGE_CONCURRENCY)
         val profile = siteRegistryProvider().get(siteId)?.descriptor?.networkProfile ?: return clamped
-        val strict = profile.imageIntervalMs >= STRICT_IMAGE_INTERVAL_THRESHOLD_MS ||
-            profile.pageIntervalMs >= STRICT_PAGE_INTERVAL_THRESHOLD_MS
+        val strict = profile.imageIntervalMs >= STRICT_IMAGE_INTERVAL_THRESHOLD_MS || profile.pageIntervalMs >= STRICT_PAGE_INTERVAL_THRESHOLD_MS
         return if (strict) minOf(clamped, 2) else clamped
     }
 
     fun bookFolder(siteId: SiteId, mediaId: String, layout: StorageLayout): File = offline.bookFolder(siteId, mediaId, layout)
     fun resolveReadingRoot(siteId: SiteId, mediaId: String): String = offline.resolveReadingRoot(siteId, mediaId)
-
-    /** Fast manifest and metadata check for offline badges. */
     fun isDownloaded(siteId: SiteId, mediaId: String, sourceRoot: String = "", quality: GalleryDownloadQuality? = null): Boolean =
         offline.isDownloaded(siteId, mediaId, sourceRoot, quality)
-
-    /** Verifies the image payload of every page for audit or repair. */
     fun isDownloadedDeep(siteId: SiteId, mediaId: String, sourceRoot: String = ""): Boolean =
         offline.isDownloadedDeep(siteId, mediaId, sourceRoot)
-
     fun isCompleteBookDirectory(folder: File): Boolean = offline.readDiskBook(folder)?.isComplete() == true
 
     suspend fun loadDetail(
@@ -110,26 +106,28 @@ class GalleryPageRepository(
         withContext(dispatchers.io) { pages.resolveReaderPageLink(detail, pageIndex, preferOriginal) }
 
     suspend fun loadRenderedPage(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        preferOriginal: Boolean = false,
-        forceReload: Boolean = false,
-        offlineOnly: Boolean = false,
-        sourceRoot: String = "",
-        preparedPage: GalleryPage? = null,
+        detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean = false,
+        forceReload: Boolean = false, offlineOnly: Boolean = false,
+        sourceRoot: String = "", preparedPage: GalleryPage? = null,
+        upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
         val original = pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
-        RenderedGalleryPage(original.page, decodeSampledBitmap(original.bytes, decodePixelBudget), original.fromCache)
+        val decoded = decodeSampledBitmap(original.bytes, decodePixelBudget)
+        val finalBitmap = if (upscaleMode.isEnabled) {
+            withContext(dispatchers.default) {
+                val maxOut = upscaleOutputPixelBudget(decodePixelBudget, upscaleMode, isLowRamDevice)
+                imageUpscaler.upscale(decoded, upscaleMode, maxOut).also { upscaled ->
+                    if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
+                }
+            }
+        } else decoded
+        RenderedGalleryPage(original.page, finalBitmap, original.fromCache)
     }
 
     suspend fun loadOriginalPage(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        preferOriginal: Boolean = false,
-        forceReload: Boolean = false,
-        offlineOnly: Boolean = false,
-        sourceRoot: String = "",
-        preparedPage: GalleryPage? = null,
+        detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean = false,
+        forceReload: Boolean = false, offlineOnly: Boolean = false,
+        sourceRoot: String = "", preparedPage: GalleryPage? = null,
     ): OriginalGalleryPage = withContext(dispatchers.io) {
         pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
     }

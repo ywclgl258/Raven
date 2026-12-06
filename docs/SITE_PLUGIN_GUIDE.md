@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、37 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、36 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -156,7 +156,7 @@ flowchart LR
 
 ---
 
-## 3. 全部 37 个在线站点维护总表
+## 3. 全部 36 个在线站点维护总表
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 

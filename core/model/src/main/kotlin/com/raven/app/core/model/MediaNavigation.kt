@@ -19,12 +19,13 @@ fun FeedRequest.toSiteFeedRoute(title: String? = null): RavenRoute.SiteFeed = Ra
     includeTags = advancedFilters.includeTags.distinct(),
 )
 
-enum class MediaDestination { VIDEO, AUDIO, READER, GALLERY }
+enum class MediaDestination { VIDEO, AUDIO, NOVEL, READER, GALLERY }
 
 /** Browse and library agree on media kind and serial chapters. Library may explicitly resume reading. */
 fun MediaItem.destination(openReader: Boolean = false): MediaDestination = when {
     kind.isVideo -> MediaDestination.VIDEO
     kind.isAudio -> MediaDestination.AUDIO
+    kind.isNovel -> MediaDestination.NOVEL
     openReader || isSerialChapter() -> MediaDestination.READER
     else -> MediaDestination.GALLERY
 }

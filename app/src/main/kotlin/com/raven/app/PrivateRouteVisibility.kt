@@ -9,6 +9,8 @@ internal fun PrivateLibraryVisibility.allows(route: RavenRoute): Boolean = when 
     is RavenRoute.GalleryDetail -> allowsRouteMedia(route.siteId, route.mediaId, route.parent?.seriesId)
     is RavenRoute.Reader -> allowsRouteMedia(route.siteId, route.mediaId, route.parent?.seriesId)
     is RavenRoute.AudioWork -> allowsRouteMedia(route.siteId, route.mediaId)
+    is RavenRoute.NovelDetail -> allowsRouteMedia(route.siteId, route.mediaId)
+    is RavenRoute.NovelReader -> allowsRouteMedia(route.siteId, route.mediaId)
     is RavenRoute.VideoDetail -> allowsRouteMedia(route.siteId, route.mediaId)
     is RavenRoute.VideoLookup -> allows(route.detail) && allows(route.results)
     is RavenRoute.ShelfDetail -> allowsShelf(route.shelfId)
@@ -30,6 +32,7 @@ internal fun PrivateLibraryVisibility.allows(link: SharedLinkPrompt): Boolean = 
     is ResolvedLink.Video -> allowsMedia(target.siteId, target.id)
     is ResolvedLink.Audio -> allowsMedia(target.siteId, target.id)
     is ResolvedLink.Gallery -> allowsMedia(target.siteId, target.id)
+    is ResolvedLink.Novel -> allowsMedia(target.siteId, target.id)
     is ResolvedLink.Feed -> allowsSite(target.request.siteId)
     is ResolvedLink.Directory -> allowsSite(target.siteId)
     null -> !restoring && link.plugin?.id?.let(::allowsSite) != false

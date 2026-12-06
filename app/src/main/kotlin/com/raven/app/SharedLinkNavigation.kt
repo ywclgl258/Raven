@@ -21,53 +21,52 @@ internal fun SharedLinkNavigation(
             onDismissRequest = onDismissSharedLink,
             onConfirmOpen = { link ->
                 onDismissSharedLink()
-                when (link) {
-                    is ResolvedLink.Video -> hostActions.launchPlayer(
-                        PlayerLaunchArgs(
-                            siteId = link.siteId,
-                            mediaId = link.id,
-                            url = link.canonicalUrl,
-                        ),
-                    )
-                    is ResolvedLink.Audio -> navController.navigate(
-                        RavenRoute.AudioWork(
-                            siteId = link.siteId.value,
-                            mediaId = link.id,
-                            url = link.canonicalUrl,
-                        ),
-                    ) {
-                        launchSingleTop = true
-                    }
-                    is ResolvedLink.Gallery -> {
-                        val page = link.pageIndex
-                        if (page != null && page > 0) {
-                            navigateReaderRoute(
-                                RavenRoute.Reader(
-                                    siteId = link.siteId.value,
-                                    mediaId = link.id,
-                                    url = link.canonicalUrl,
-                                    startPage = page,
-                                ),
-                            )
-                        } else {
-                            navController.navigate(
-                                RavenRoute.GalleryDetail(
-                                    siteId = link.siteId.value,
-                                    mediaId = link.id,
-                                    url = link.canonicalUrl,
-                                ),
-                            )
-                        }
-                    }
-                    is ResolvedLink.Feed -> navController.navigate(link.request.toSiteFeedRoute())
-                    is ResolvedLink.Directory -> navController.navigate(
-                        RavenRoute.SiteDirectory(
-                            siteId = link.siteId.value,
-                            section = link.section,
-                        ),
-                    )
-                }
+                navigateResolvedSharedLink(link, navController, hostActions, navigateReaderRoute)
             },
         )
+    }
+}
+
+private fun navigateResolvedSharedLink(
+    link: ResolvedLink,
+    navController: NavHostController,
+    hostActions: MainActivityHostActions,
+    navigateReaderRoute: (RavenRoute.Reader) -> Unit,
+) {
+    when (link) {
+        is ResolvedLink.Video -> hostActions.launchPlayer(
+            PlayerLaunchArgs(siteId = link.siteId, mediaId = link.id, url = link.canonicalUrl),
+        )
+        is ResolvedLink.Audio -> navController.navigate(
+            RavenRoute.AudioWork(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl),
+        ) { launchSingleTop = true }
+        is ResolvedLink.Gallery -> {
+            val page = link.pageIndex
+            if (page != null && page > 0) {
+                navigateReaderRoute(
+                    RavenRoute.Reader(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl, startPage = page),
+                )
+            } else {
+                navController.navigate(
+                    RavenRoute.GalleryDetail(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl),
+                )
+            }
+        }
+        is ResolvedLink.Feed -> navController.navigate(link.request.toSiteFeedRoute())
+        is ResolvedLink.Directory -> navController.navigate(
+            RavenRoute.SiteDirectory(siteId = link.siteId.value, section = link.section),
+        )
+        is ResolvedLink.Novel -> if (link.chapterId != null && link.chapterUrl != null) {
+            navController.navigate(
+                RavenRoute.NovelReader(
+                    siteId = link.siteId.value, mediaId = link.id, novelUrl = link.canonicalUrl,
+                    chapterId = link.chapterId!!, chapterUrl = link.chapterUrl!!,
+                ),
+            ) { launchSingleTop = true }
+        } else {
+            navController.navigate(
+                RavenRoute.NovelDetail(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl),
+            ) { launchSingleTop = true }
+        }
     }
 }

@@ -19,6 +19,7 @@ import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.ReaderBuffer
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderColorFilter
@@ -173,6 +174,7 @@ class ReaderViewModel internal constructor(
     fun setShowStatusBar(show: Boolean) = preferences.setShowStatusBar(show)
     fun setTapZonesEnabled(enabled: Boolean) = preferences.setTapZonesEnabled(enabled)
     fun setAutoSplitWidePages(enabled: Boolean) = preferences.setAutoSplitWidePages(enabled)
+    fun setImageUpscaleMode(mode: ImageUpscaleMode) = preferences.setImageUpscaleMode(mode)
     fun setPerBookOverride(enabled: Boolean) = preferences.setPerBookOverride(enabled)
     fun resetToSiteDefault() = preferences.resetToSiteDefault()
     fun setReadingMode(mode: ReaderMode) = preferences.setReadingMode(mode)
@@ -201,9 +203,7 @@ class ReaderViewModel internal constructor(
         preferences.updatePreferences { it.copy(spreadSoloWidePages = enabled) }
         viewport.refreshSpreadWindow()
     }
-    fun setAutoScrollSpeedDp(speed: Int) = preferences.updatePreferences {
-        it.copy(autoScrollSpeedDp = speed.coerceIn(STRIP_SCROLL_SPEED_RANGE))
-    }
+    fun setAutoScrollSpeedDp(speed: Int) = preferences.updatePreferences { it.copy(autoScrollSpeedDp = speed.coerceIn(STRIP_SCROLL_SPEED_RANGE)) }
     fun setCombineCover(combineCover: Boolean) = preferences.setCombineCover(combineCover)
     fun setPreferOriginalImages(preferOriginal: Boolean) = preferences.setPreferOriginalImages(preferOriginal)
     fun setVolumeKeyPaging(enabled: Boolean) = preferences.setVolumeKeyPaging(enabled)

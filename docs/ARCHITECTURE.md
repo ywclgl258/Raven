@@ -42,9 +42,9 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ---
 
-## 2. 19-Module Architecture, Dependency Graph & Ownership
+## 2. 20-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **19 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 4 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **37 live site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **20 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **36 live site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 

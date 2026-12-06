@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.database.datastore.SettingsKeys as Keys
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeDownloadView
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeExploreFilter
+import com.raven.app.core.database.datastore.SettingsSerialization.decodeNovelTypography
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeSiteId
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeSiteIdList
 import com.raven.app.core.database.datastore.SettingsSerialization.decodeStringSet
@@ -14,6 +15,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.ThemeMode
@@ -89,6 +91,8 @@ internal fun mapSettingsSnapshot(prefs: Preferences): AppSettings {
         readerMemoryBudgetMb = prefs.getOrDefault(Keys.READER_MEMORY_BUDGET_MB, AppSettings.DEFAULT_READER_MEMORY_BUDGET_MB)
             .coerceIn(AppSettings.MIN_READER_MEMORY_BUDGET_MB, AppSettings.MAX_READER_MEMORY_BUDGET_MB),
         readerAutoSplitWidePages = prefs.getOrDefault(Keys.READER_AUTO_SPLIT_WIDE_PAGES, false),
+        readerImageUpscaleScale = ImageUpscaleMode.fromFactor(prefs.getOrDefault(Keys.READER_IMAGE_UPSCALE_SCALE, 1)).factor,
+        novelTypography = decodeNovelTypography(prefs[Keys.NOVEL_TYPOGRAPHY]),
         imageLoadConcurrency = prefs.getOrDefault(Keys.IMAGE_LOAD_CONCURRENCY, AppSettings.DEFAULT_IMAGE_CONCURRENCY)
             .coerceIn(AppSettings.MIN_IMAGE_CONCURRENCY, AppSettings.MAX_IMAGE_CONCURRENCY),
         backgroundSubscriptionSync = prefs.getOrDefault(Keys.BACKGROUND_SUBSCRIPTION_SYNC, true),

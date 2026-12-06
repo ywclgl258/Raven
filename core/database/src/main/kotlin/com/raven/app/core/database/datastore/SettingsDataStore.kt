@@ -93,6 +93,9 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setReaderPrefetchPages(pages: Int) = writes.setReaderPrefetchPages(pages)
     suspend fun setReaderMemoryBudgetMb(budgetMb: Int) = writes.setReaderMemoryBudgetMb(budgetMb)
     suspend fun setReaderAutoSplitWidePages(enabled: Boolean) = writes.set(Keys.READER_AUTO_SPLIT_WIDE_PAGES, enabled)
+    suspend fun setReaderImageUpscaleScale(factor: Int) = writes.setReaderImageUpscaleScale(factor)
+    suspend fun setNovelTypography(settings: com.raven.app.core.database.model.NovelTypographySettings) =
+        writes.setNovelTypography(settings)
     suspend fun setImageLoadConcurrency(threads: Int) = writes.setImageLoadConcurrency(threads)
     suspend fun setBackgroundSubscriptionSync(enabled: Boolean) = writes.set(Keys.BACKGROUND_SUBSCRIPTION_SYNC, enabled)
     suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) = writes.set(Keys.SERIES_RETENTION_MAX_CHAPTERS, maxChapters.coerceAtLeast(0))
@@ -108,8 +111,6 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setStorageLocation(location: StorageLocation) = writes.set(Keys.STORAGE_LOCATION, location.name)
     suspend fun setPendingStorageLocation(location: StorageLocation?) = writes.set(Keys.PENDING_STORAGE_LOCATION, location?.name.orEmpty())
-
-    /** Applies the pending storage root once and returns the location if one was queued. */
     suspend fun applyPendingStorageLocation(): StorageLocation? = writes.applyPendingStorageLocation()
 
     suspend fun setThemeMode(mode: ThemeMode) = writes.set(Keys.THEME_MODE, mode.name)
@@ -152,16 +153,12 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
 
     internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) = writes.applyBackupHiddenSites(hiddenSites)
 
-    /** Imports portable settings and site languages without altering device-local preferences. */
     suspend fun applyBackupSettings(settingsMap: Map<String, String>, siteLanguages: Map<SiteId, ComicLanguage>) =
         commitBackupSettings(restoreId = null) { settingsMap to siteLanguages }
-
-    /** Records the restore ID in the same edit so retries preserve subsequent user changes. */
     internal suspend fun commitBackupSettings(
         restoreId: String?,
         snapshot: () -> Pair<Map<String, String>, Map<SiteId, ComicLanguage>>,
     ) = incognito.updatePolicy { prefs -> SettingsPortableBackup.applyRestore(prefs, restoreId, snapshot) }
-
     companion object {
         /** Produces `raven_settings.preferences_pb` via [Context.preferencesDataStoreFile]. */
         const val FILE_NAME: String = "raven_settings"

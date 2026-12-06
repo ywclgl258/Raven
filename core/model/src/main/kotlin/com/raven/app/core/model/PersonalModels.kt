@@ -68,17 +68,10 @@ fun MediaItem.isSerialChapter(): Boolean {
 
 @Serializable
 enum class FavoriteKind {
-    VIDEO,
-    COMIC,
-    PHOTO,
-    AUDIO,
-    TAG,
-    AUTHOR,
-    CHARACTER,
-    ;
+    VIDEO, COMIC, PHOTO, AUDIO, NOVEL, TAG, AUTHOR, CHARACTER;
 
     val isMediaWork: Boolean
-        get() = this == VIDEO || this == COMIC || this == PHOTO || this == AUDIO
+        get() = this == VIDEO || this == COMIC || this == PHOTO || this == AUDIO || this == NOVEL
 }
 
 @Serializable

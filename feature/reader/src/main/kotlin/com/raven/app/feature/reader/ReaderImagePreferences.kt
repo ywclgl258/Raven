@@ -6,6 +6,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
@@ -18,9 +19,12 @@ internal fun ReaderImagePreferences(
     onAutoWebtoonDetectChange: (Boolean) -> Unit,
     onShowStatusBarChange: (Boolean) -> Unit,
     onAutoSplitWidePagesChange: (Boolean) -> Unit,
+    onImageUpscaleModeChange: (ImageUpscaleMode) -> Unit,
     onPreferOriginalChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
 ) {
+    ReaderUpscalePreferenceRow(selectedMode = uiState.imageUpscaleMode, onSelectMode = onImageUpscaleModeChange)
+    RavenGroupedDivider(insetWithIcon = true)
     if (prefs.mode == ReaderMode.LTR || prefs.mode == ReaderMode.RTL) {
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
@@ -82,6 +86,7 @@ internal fun ReaderPageLayoutSettings(
     onAutoWebtoonDetectChange: (Boolean) -> Unit,
     onShowStatusBarChange: (Boolean) -> Unit,
     onAutoSplitWidePagesChange: (Boolean) -> Unit,
+    onImageUpscaleModeChange: (ImageUpscaleMode) -> Unit,
     onPreferOriginalChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
 ) {
@@ -107,7 +112,7 @@ internal fun ReaderPageLayoutSettings(
             onCheckedChange = onAutoTrimMarginsChange,
         )
         ReaderSpreadPreferences(onCombineCoverChange, onSpreadSoloWidePagesChange, onToggleSpreadShift, prefs)
-        ReaderImagePreferences(uiState, onSmartEdgeBackgroundChange, onAutoWebtoonDetectChange, onShowStatusBarChange, onAutoSplitWidePagesChange, onPreferOriginalChange, prefs)
+        ReaderImagePreferences(uiState, onSmartEdgeBackgroundChange, onAutoWebtoonDetectChange, onShowStatusBarChange, onAutoSplitWidePagesChange, onImageUpscaleModeChange, onPreferOriginalChange, prefs)
     }
 }
 
@@ -128,6 +133,7 @@ internal fun ReaderPageLayoutSettingsBound(uiState: ReaderUiState, viewModel: Re
         onAutoWebtoonDetectChange = viewModel::setAutoWebtoonDetect,
         onShowStatusBarChange = viewModel::setShowStatusBar,
         onAutoSplitWidePagesChange = viewModel::setAutoSplitWidePages,
+        onImageUpscaleModeChange = viewModel::setImageUpscaleMode,
         onPreferOriginalChange = viewModel::setPreferOriginalImages,
         prefs = prefs,
     )

@@ -41,6 +41,14 @@ interface BrowseNavigator {
         url: String,
     )
 
+    fun openNovel(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String = "",
+        coverUrl: String = "",
+    ) {}
+
     fun openReader(
         siteId: SiteId,
         mediaId: String,
@@ -93,6 +101,7 @@ interface BrowseNavigator {
         when (item.destination()) {
             MediaDestination.VIDEO -> openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
             MediaDestination.AUDIO -> openAudioWork(item.siteId, item.id, item.url, item.title, item.coverUrl)
+            MediaDestination.NOVEL -> openNovel(item.siteId, item.id, item.url, item.title, item.coverUrl)
             MediaDestination.READER -> openReader(item.siteId, item.id, item.url)
             MediaDestination.GALLERY -> openGallery(item.siteId, item.id, item.url)
         }
@@ -140,6 +149,12 @@ fun BrowseNavigator.openResolvedLink(
         is ResolvedLink.Directory -> openSiteDirectory(
             siteId = link.siteId,
             section = link.section,
+        )
+        is ResolvedLink.Novel -> openNovel(
+            siteId = link.siteId,
+            mediaId = link.id,
+            url = link.canonicalUrl,
+            title = fallbackTitle.orEmpty(),
         )
     }
 }

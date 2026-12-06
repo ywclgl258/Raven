@@ -131,6 +131,28 @@ sealed interface RavenRoute {
         val showDownloadOptions: Boolean = false,
     ) : RavenRoute
 
+    /** 轻小说详情与目录页。 */
+    @Serializable
+    data class NovelDetail(
+        val siteId: String,
+        val mediaId: String,
+        val url: String,
+        val title: String = "",
+        val coverUrl: String = "",
+    ) : RavenRoute
+
+    /** 轻小说阅读器页。 */
+    @Serializable
+    data class NovelReader(
+        val siteId: String,
+        val mediaId: String,
+        val novelUrl: String,
+        val chapterId: String,
+        val chapterUrl: String,
+        val novelTitle: String = "",
+        val coverUrl: String = "",
+    ) : RavenRoute
+
     // Library Sub-Routes
     @Serializable
     data class Downloads(

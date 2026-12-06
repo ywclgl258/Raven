@@ -727,11 +727,14 @@ class ReaderViewModelTest {
         validVm.setShowStatusBar(true)
         validVm.setTapZonesEnabled(false)
         validVm.setAutoSplitWidePages(true)
+        validVm.setImageUpscaleMode(com.raven.app.core.model.ImageUpscaleMode.X4)
         advanceUntilIdle()
         val settings = harness.preferencesRepository.currentSettings()
         assertTrue(settings.readerShowStatusBar)
         assertFalse(settings.readerTapZonesEnabled)
         assertTrue(settings.readerAutoSplitWidePages)
+        assertEquals(4, settings.readerImageUpscaleScale)
+        assertEquals(com.raven.app.core.model.ImageUpscaleMode.X4, validVm.uiState.value.imageUpscaleMode)
 
         // Ensure lifecycle pause suspends auto-page without resetting the user interval
         validVm.onVisiblePagesChanged(anchorPage = 1, visiblePages = setOf(1))

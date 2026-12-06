@@ -27,6 +27,7 @@ dependencies {
     implementation(project(":sites:comic"))
     implementation(project(":sites:gallery"))
     implementation(project(":sites:audio"))
+    implementation(project(":sites:novel"))
 
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)

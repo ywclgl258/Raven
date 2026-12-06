@@ -1,0 +1,110 @@
+package com.raven.app.feature.reader.novel
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.database.model.NovelReadingDirection
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSlider
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
+import kotlin.math.roundToInt
+
+@Composable
+internal fun NovelReaderHudOverlay(
+    uiState: NovelReaderUiState,
+    ttsActive: Boolean,
+    pagedIndex: Int,
+    pagedTotal: Int,
+    onBack: () -> Unit,
+    onToggleTts: () -> Unit,
+    onSeekPercent: (Int) -> Unit,
+    onJumpPage: (Int) -> Unit,
+    viewModel: NovelReaderViewModel,
+) {
+    val colors = LocalRavenColors.current
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = uiState.showChrome, modifier = Modifier.align(Alignment.TopCenter)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RavenIconButton(onClick = onBack, icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回")
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(uiState.content?.title ?: uiState.novelTitle, style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (uiState.novelTitle.isNotBlank()) {
+                        Text(uiState.novelTitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                RavenIconButton(
+                    icon = if (ttsActive) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Headphones,
+                    contentDescription = if (ttsActive) "停止听书" else "开始听书",
+                    onClick = onToggleTts,
+                )
+            }
+        }
+        AnimatedVisibility(visible = uiState.showChrome, modifier = Modifier.align(Alignment.BottomCenter)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    RavenTextButton(text = "上一章", onClick = { viewModel.openPreviousChapter() }, accent = false)
+                    RavenTextButton(text = "目录", onClick = { viewModel.setTocSheetVisible(true) }, accent = false)
+                    RavenTextButton(text = if (ttsActive) "停听" else "听书", onClick = onToggleTts, accent = ttsActive)
+                    RavenTextButton(text = "设置", onClick = { viewModel.setSettingsSheetVisible(true) }, accent = false)
+                    RavenTextButton(text = "下一章", onClick = { viewModel.openNextChapter() }, accent = true)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NovelHudProgressRow(
+    uiState: NovelReaderUiState,
+    pagedIndex: Int,
+    pagedTotal: Int,
+    onSeekPercent: (Int) -> Unit,
+    onJumpPage: (Int) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val isPaged = uiState.typography.readingDirection != NovelReadingDirection.SCROLL
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val label = if (isPaged) "${pagedIndex + 1}/$pagedTotal" else "${uiState.readingPercent}%"
+        Text(label, style = MaterialTheme.typography.labelMedium.tabular(), color = colors.inkSecondary)
+        if (isPaged && pagedTotal > 1) {
+            RavenSlider(
+                value = (pagedIndex + 1).toFloat(),
+                onValueChange = { onJumpPage((it.roundToInt() - 1).coerceIn(0, pagedTotal - 1)) },
+                valueRange = 1f..pagedTotal.toFloat(),
+                steps = (pagedTotal - 2).coerceAtLeast(0),
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            RavenSlider(
+                value = uiState.readingPercent.toFloat(),
+                onValueChange = { onSeekPercent(it.roundToInt()) },
+                valueRange = 0f..100f,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}

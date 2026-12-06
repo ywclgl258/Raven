@@ -217,6 +217,7 @@ dependencies {
     implementation(project(":sites:comic"))
     implementation(project(":sites:gallery"))
     implementation(project(":sites:audio"))
+    implementation(project(":sites:novel"))
     implementation(project(":feature:browse"))
     implementation(project(":feature:library"))
     implementation(project(":feature:player"))

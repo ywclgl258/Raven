@@ -18,6 +18,10 @@ import com.raven.app.feature.reader.GalleryDetailViewModel
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderScreen
 import com.raven.app.feature.reader.ReaderViewModel
+import com.raven.app.feature.reader.novel.NovelDetailScreen
+import com.raven.app.feature.reader.novel.NovelDetailViewModel
+import com.raven.app.feature.reader.novel.NovelReaderScreen
+import com.raven.app.feature.reader.novel.NovelReaderViewModel
 import kotlin.reflect.typeOf
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -71,6 +75,43 @@ internal fun NavGraphBuilder.mediaDestinations(
             onOpenSearch = { query -> openSearchRoute(RavenRoute.Search(initialQuery = query, sourceSiteId = route.siteId)) },
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
             showDownloadOptions = route.showDownloadOptions,
+        )
+    }
+
+    // ---- 轻小说详情与正文阅读路由 ----
+    privateDestination<RavenRoute.NovelDetail>(navController, visibilityState) { route ->
+        val viewModel: NovelDetailViewModel = koinViewModel(
+            key = "novel_detail_${route.siteId}_${route.mediaId}",
+            parameters = { parametersOf(route) },
+        )
+        NovelDetailScreen(
+            viewModel = viewModel,
+            onOpenChapter = { detail, chapter ->
+                navController.navigate(
+                    RavenRoute.NovelReader(
+                        siteId = route.siteId,
+                        mediaId = route.mediaId,
+                        novelUrl = detail.item.url,
+                        chapterId = chapter.id,
+                        chapterUrl = chapter.url,
+                        novelTitle = detail.item.title,
+                        coverUrl = detail.item.coverUrl,
+                    ),
+                ) { launchSingleTop = true }
+            },
+            onBack = { navController.popBackStack() },
+        )
+    }
+    privateDestination<RavenRoute.NovelReader>(navController, visibilityState) { route ->
+        val viewModel: NovelReaderViewModel = koinViewModel(
+            key = "novel_reader_${route.siteId}_${route.mediaId}_${route.chapterId}",
+            parameters = { parametersOf(route) },
+        )
+        NovelReaderScreen(
+            viewModel = viewModel,
+            onBack = { navController.popBackStack() },
+            navigator = readerNavigator,
+            registerVolumeKeyHandler = hostActions::registerVolumeKeyHandler,
         )
     }
 }
