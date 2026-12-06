@@ -119,7 +119,7 @@ class BrowseRecoveryAndroidTest {
                 val sources = awaitTag("cross_site_source_chip")
                 sources.assertTextContains("来源 2 站").performClick()
                 compose.onNodeWithTag("source_site_${fixture.id.value}").performScrollTo().performClick()
-                compose.onNodeWithText("应用 · 1 个站点").performScrollTo().performClick()
+                await(compose.onNodeWithText("应用 · 1 个站点")).performClick()
                 await(compose.onNodeWithText("来源 1 站"))
                 filters.assertTextContains("筛选 2")
                 submit(crossQuery, scenario)
