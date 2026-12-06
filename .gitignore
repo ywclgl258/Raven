@@ -41,6 +41,7 @@ docs/agent/FEEDBACK_INBOX.md
 # Agent runtime scratch (coordination state, local logs)
 .pi/
 .tmp/
+.tmp-ci/
 /tmp/
 .agents/
 skills-lock.json
