@@ -130,7 +130,7 @@ private fun RavenDialogTextInput(
         singleLine = singleLine,
         isError = isError,
         placeholder = placeholder?.let { hint ->
-            { Text(text = hint, style = MaterialTheme.typography.bodyMedium, color = colors.inkTertiary) }
+            { Text(text = hint, style = MaterialTheme.typography.bodyMedium, color = colors.inkQuaternary) }
         },
         supportingText = supportingText?.let { support ->
             {

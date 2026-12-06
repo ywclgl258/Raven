@@ -66,7 +66,7 @@ val RavenLineHeightStyle: LineHeightStyle = LineHeightStyle(
  * HarmonyOS readable typographic hierarchy on system sans-serif (`FontFamily.SansSerif`),
  * tuned for OLED CJK/Latin readability, balanced line-height rhythm (`1.15x..1.44x`),
  * and 200% font-scale resilience.
- * Uses neutral tracking (`0.sp`, `-0.1.sp` on hero display) rather than tight negative compression.
+ * Uses neutral tracking (`0.sp`, `-0.8.sp` on hero display) rather than tight negative compression.
  */
 val RavenTypography: Typography = Typography(
     displayLarge = TextStyle(
@@ -74,7 +74,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 40.sp,
         lineHeight = 46.sp,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = (-0.8).sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     displayMedium = TextStyle(
@@ -128,16 +128,16 @@ val RavenTypography: Typography = Typography(
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
         letterSpacing = 0.sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
         letterSpacing = 0.sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
@@ -186,7 +186,7 @@ val RavenTypography: Typography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         lineHeightStyle = RavenLineHeightStyle,
     ),
 )

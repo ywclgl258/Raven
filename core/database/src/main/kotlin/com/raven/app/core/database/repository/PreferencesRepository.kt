@@ -117,15 +117,12 @@ class PreferencesRepository(
         settingsDataStore.applyPendingStorageLocation()
 
     suspend fun setThemeMode(mode: ThemeMode) = settingsDataStore.setThemeMode(mode)
-
     suspend fun setDynamicColorEnabled(enabled: Boolean) = settingsDataStore.setDynamicColorEnabled(enabled)
-
-    suspend fun setReduceTransparency(enabled: Boolean) =
-        settingsDataStore.setReduceTransparency(enabled)
-
-    suspend fun setUiSoundEffectsEnabled(enabled: Boolean) =
-        settingsDataStore.setUiSoundEffectsEnabled(enabled)
-
+    suspend fun setReduceTransparency(enabled: Boolean) = settingsDataStore.setReduceTransparency(enabled)
+    suspend fun setUiSoundEffectsEnabled(enabled: Boolean) = settingsDataStore.setUiSoundEffectsEnabled(enabled)
+    suspend fun setReduceMotion(enabled: Boolean) = settingsDataStore.setReduceMotion(enabled)
+    suspend fun setHapticFeedbackEnabled(enabled: Boolean) = settingsDataStore.setHapticFeedbackEnabled(enabled)
+    suspend fun setRailExtended(enabled: Boolean) = settingsDataStore.setRailExtended(enabled)
     suspend fun setAutoUpdateCheck(enabled: Boolean) = settingsDataStore.setAutoUpdateCheck(enabled)
 
     suspend fun consumeSiteSwitchTutorial(): Boolean = settingsDataStore.consumeSiteSwitchTutorial()

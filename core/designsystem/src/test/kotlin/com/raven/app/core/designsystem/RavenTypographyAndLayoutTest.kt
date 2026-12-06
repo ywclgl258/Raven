@@ -142,7 +142,7 @@ class RavenTypographyAndLayoutTest {
             fraction = 0.5f,
             sdkInt = 24,
         )
-        assertEquals(16.5f, morphedLegacy.fontSize.value, 0.01f)
+        assertEquals(17.0f, morphedLegacy.fontSize.value, 0.01f)
         assertEquals(650, morphedLegacy.fontWeight?.weight)
         assertSame(FontFamily.SansSerif, morphedLegacy.fontFamily)
 
@@ -152,7 +152,7 @@ class RavenTypographyAndLayoutTest {
             fraction = 0.5f,
             sdkInt = 35,
         )
-        assertEquals(16.5f, morphedModern.fontSize.value, 0.01f)
+        assertEquals(17.0f, morphedModern.fontSize.value, 0.01f)
         assertEquals(650, morphedModern.fontWeight?.weight)
         assertNotEquals(FontFamily.SansSerif, morphedModern.fontFamily)
     }

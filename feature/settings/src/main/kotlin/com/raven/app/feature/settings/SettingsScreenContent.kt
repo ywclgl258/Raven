@@ -71,6 +71,8 @@ fun SettingsScreenContent(
     onClearDecoyPin: VerifyCurrentPin = { _, _, onResult -> onResult(false) },
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
+    onToggleReduceMotion: (Boolean) -> Unit = {},
+    onToggleHapticFeedback: (Boolean) -> Unit = {},
     privacyExtras: @Composable () -> Unit = {},
 ) = SettingsPage(uiState, navigator, route, modifier, SettingsPageActions(
     onToggleReduceTransparency, onToggleTranslateTags, onToggleAutoFullscreen, onSelectQuality,
@@ -87,6 +89,7 @@ fun SettingsScreenContent(
     onSelectSeriesRetentionMaxChapters, onToggleAutoDeleteReadChapters, onToggleSiteIncognito,
     onToggleSafeCoverMode, onDisableAppLockVerified, onConfigureAppPinVerified, onClearAppPinVerified,
     onConfigureDecoyPin, onClearDecoyPin, privacyExtras, onSelectThemeMode, onToggleDynamicColor,
+    onToggleReduceMotion, onToggleHapticFeedback,
 ))
 
 private fun completePrivacyAction(action: () -> Unit, onResult: (Boolean) -> Unit) {

@@ -67,7 +67,7 @@ fun RavenRadioButton(
             !enabled -> colors.hairline
             isFocused -> colors.inkPrimary.copy(alpha = 0.88f)
             selected -> colors.crimson
-            else -> colors.outlineSubtle
+            else -> colors.controlStroke
         },
         animationSpec = if (motionReduced) snap() else tween(RavenMotion.CHIP_TRANSITION_DURATION_MS),
         label = "ravenRadioRingColor",

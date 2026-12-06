@@ -71,7 +71,7 @@ import com.raven.app.core.designsystem.theme.ravenInteractiveLight
  * across dialogs, sheets, and settings forms.
  *
  * Enforces `Surface1` recessed obsidian container, `RavenShapes.ControlShape` (`12dp`),
- * Raven Crimson focus ring & cursor, and crisp `OutlineSubtle` / `Error` borders.
+ * Raven Crimson focus ring & cursor, and crisp `ControlStroke` / `Error` borders.
  */
 @Composable
 fun RavenTextField(
@@ -101,7 +101,7 @@ fun RavenTextField(
     val resolvedFieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = colors.inkPrimary,
         unfocusedTextColor = colors.inkPrimary,
-        disabledTextColor = colors.inkTertiary,
+        disabledTextColor = colors.inkQuaternary,
         errorTextColor = colors.inkPrimary,
         focusedContainerColor = containerColor,
         unfocusedContainerColor = containerColor,
@@ -110,25 +110,25 @@ fun RavenTextField(
         cursorColor = colors.crimson,
         errorCursorColor = colors.error,
         focusedBorderColor = colors.crimson,
-        unfocusedBorderColor = colors.outlineSubtle,
+        unfocusedBorderColor = colors.controlStroke,
         disabledBorderColor = colors.hairline,
         errorBorderColor = colors.error,
         focusedLabelColor = colors.crimson,
         unfocusedLabelColor = colors.inkSecondary,
-        disabledLabelColor = colors.inkTertiary,
+        disabledLabelColor = colors.inkQuaternary,
         errorLabelColor = colors.error,
-        focusedPlaceholderColor = colors.inkTertiary,
-        unfocusedPlaceholderColor = colors.inkTertiary,
-        disabledPlaceholderColor = colors.inkTertiary.copy(alpha = 0.7f),
+        focusedPlaceholderColor = colors.inkQuaternary,
+        unfocusedPlaceholderColor = colors.inkQuaternary,
+        disabledPlaceholderColor = colors.inkQuaternary.copy(alpha = 0.7f),
         focusedLeadingIconColor = colors.crimson,
         unfocusedLeadingIconColor = colors.inkSecondary,
-        disabledLeadingIconColor = colors.inkTertiary,
+        disabledLeadingIconColor = colors.inkQuaternary,
         focusedTrailingIconColor = colors.inkPrimary,
         unfocusedTrailingIconColor = colors.inkSecondary,
-        disabledTrailingIconColor = colors.inkTertiary,
+        disabledTrailingIconColor = colors.inkQuaternary,
         focusedSupportingTextColor = colors.inkSecondary,
         unfocusedSupportingTextColor = colors.inkTertiary,
-        disabledSupportingTextColor = colors.inkTertiary,
+        disabledSupportingTextColor = colors.inkQuaternary,
         errorSupportingTextColor = colors.error,
     )
 
@@ -351,12 +351,12 @@ fun RavenDropdownMenuItem(
     val interactionSource = remember { MutableInteractionSource() }
 
     val resolvedTextColor = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         destructive -> colors.error
         else -> colors.inkPrimary
     }
     val resolvedIconTint = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         iconTint != Color.Unspecified -> iconTint
         destructive -> colors.error
         else -> colors.inkSecondary

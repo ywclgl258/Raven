@@ -52,8 +52,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun recordSiteOpen(siteId: SiteId) = incognito.recordSiteOpen(siteId)
     suspend fun recordSectionOpen(siteId: SiteId, sectionId: String) = incognito.recordSectionOpen(siteId, sectionId)
 
-    suspend fun setSiteExploreFilter(siteId: SiteId, filter: ExploreFilterState?) =
-        incognito.setExploreFilter(siteId, filter)
+    suspend fun setSiteExploreFilter(siteId: SiteId, filter: ExploreFilterState?) = incognito.setExploreFilter(siteId, filter)
 
     suspend fun setSiteExploreFilterAndRecordSection(
         siteId: SiteId,
@@ -73,8 +72,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setTagDictEtag(etag: String) = writes.set(Keys.TAG_DICT_ETAG, etag.trim())
     suspend fun setTagDictReleaseTag(releaseTag: String) = writes.set(Keys.TAG_DICT_RELEASE_TAG, releaseTag.trim())
     suspend fun setTagDictUpdatedAt(updatedAt: Long) = writes.set(Keys.TAG_DICT_UPDATED_AT, updatedAt.coerceAtLeast(0L))
-    suspend fun setTagDictSyncState(etag: String, releaseTag: String, updatedAt: Long) =
-        writes.setTagDictSyncState(etag, releaseTag, updatedAt)
+    suspend fun setTagDictSyncState(etag: String, releaseTag: String, updatedAt: Long) = writes.setTagDictSyncState(etag, releaseTag, updatedAt)
 
     suspend fun setAutoFullscreen(enabled: Boolean) = writes.set(Keys.AUTO_FULLSCREEN, enabled)
     suspend fun setPreferredQuality(quality: String) = writes.setPreferredQuality(quality)
@@ -97,8 +95,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setReaderAutoSplitWidePages(enabled: Boolean) = writes.set(Keys.READER_AUTO_SPLIT_WIDE_PAGES, enabled)
     suspend fun setImageLoadConcurrency(threads: Int) = writes.setImageLoadConcurrency(threads)
     suspend fun setBackgroundSubscriptionSync(enabled: Boolean) = writes.set(Keys.BACKGROUND_SUBSCRIPTION_SYNC, enabled)
-    suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) =
-        writes.set(Keys.SERIES_RETENTION_MAX_CHAPTERS, maxChapters.coerceAtLeast(0))
+    suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) = writes.set(Keys.SERIES_RETENTION_MAX_CHAPTERS, maxChapters.coerceAtLeast(0))
     suspend fun setAutoDeleteReadChapters(enabled: Boolean) = writes.set(Keys.AUTO_DELETE_READ_CHAPTERS, enabled)
 
     suspend fun setOfflineCleanup(policy: OfflineAutoCleanupPolicy) = writes.set(Keys.OFFLINE_CLEANUP_DAYS, policy.days)
@@ -110,8 +107,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setFavoritesGroupMode(groupMode: String) = writes.set(Keys.FAVORITES_GROUP_MODE, groupMode)
 
     suspend fun setStorageLocation(location: StorageLocation) = writes.set(Keys.STORAGE_LOCATION, location.name)
-    suspend fun setPendingStorageLocation(location: StorageLocation?) =
-        writes.set(Keys.PENDING_STORAGE_LOCATION, location?.name.orEmpty())
+    suspend fun setPendingStorageLocation(location: StorageLocation?) = writes.set(Keys.PENDING_STORAGE_LOCATION, location?.name.orEmpty())
 
     /** Applies the pending storage root once and returns the location if one was queued. */
     suspend fun applyPendingStorageLocation(): StorageLocation? = writes.applyPendingStorageLocation()
@@ -120,6 +116,9 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setDynamicColorEnabled(enabled: Boolean) = writes.set(Keys.DYNAMIC_COLOR_ENABLED, enabled)
     suspend fun setReduceTransparency(enabled: Boolean) = writes.set(Keys.REDUCE_TRANSPARENCY, enabled)
     suspend fun setUiSoundEffectsEnabled(enabled: Boolean) = writes.set(Keys.UI_SOUND_EFFECTS_ENABLED, enabled)
+    suspend fun setReduceMotion(enabled: Boolean) = writes.set(Keys.REDUCE_MOTION, enabled)
+    suspend fun setHapticFeedbackEnabled(enabled: Boolean) = writes.set(Keys.HAPTIC_FEEDBACK, enabled)
+    suspend fun setRailExtended(enabled: Boolean) = writes.set(Keys.RAIL_EXTENDED, enabled)
     suspend fun setAutoUpdateCheck(enabled: Boolean) = writes.set(Keys.AUTO_UPDATE_CHECK, enabled)
     suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = writes.set(Keys.UPDATE_NOTIFICATIONS_ENABLED, enabled)
 
@@ -142,17 +141,14 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setSiteIncognito(siteId: SiteId, enabled: Boolean) = setSiteIncognito(siteId.value, enabled)
     suspend fun setSiteIncognito(siteId: String, enabled: Boolean) = incognito.setSiteIncognito(siteId, enabled)
 
-    suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) =
-        writes.setWebDavSyncCompleted(epochMs, state)
-    suspend fun setWebDavAutoSyncState(state: WebDavAutoSyncState) =
-        writes.set(Keys.WEBDAV_AUTO_SYNC_STATE, SettingsSerialization.encodeWebDavAutoSyncState(state))
+    suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) = writes.setWebDavSyncCompleted(epochMs, state)
+    suspend fun setWebDavAutoSyncState(state: WebDavAutoSyncState) = writes.set(Keys.WEBDAV_AUTO_SYNC_STATE, SettingsSerialization.encodeWebDavAutoSyncState(state))
     suspend fun clearWebDavSyncState() = writes.clearWebDavSyncState()
 
     /** Exports portable user settings for encrypted backups. */
     suspend fun exportPortableSettings(): Map<String, String> = readPortableSettingsSnapshot().second
 
-    internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> =
-        SettingsPortableBackup.readSnapshot(dataStore.data.first())
+    internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> = SettingsPortableBackup.readSnapshot(dataStore.data.first())
 
     internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) = writes.applyBackupHiddenSites(hiddenSites)
 
@@ -198,6 +194,9 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
         const val KEY_DYNAMIC_COLOR_ENABLED: String = SettingsKeys.KEY_DYNAMIC_COLOR_ENABLED
         const val KEY_REDUCE_TRANSPARENCY: String = SettingsKeys.KEY_REDUCE_TRANSPARENCY
         const val KEY_UI_SOUND_EFFECTS_ENABLED: String = SettingsKeys.KEY_UI_SOUND_EFFECTS_ENABLED
+        const val KEY_REDUCE_MOTION: String = SettingsKeys.KEY_REDUCE_MOTION
+        const val KEY_HAPTIC_FEEDBACK: String = SettingsKeys.KEY_HAPTIC_FEEDBACK
+        const val KEY_RAIL_EXTENDED: String = SettingsKeys.KEY_RAIL_EXTENDED
         const val KEY_AUTO_UPDATE_CHECK: String = SettingsKeys.KEY_AUTO_UPDATE_CHECK
         const val KEY_SITE_SWITCH_TUTORIAL_SEEN: String = SettingsKeys.KEY_SITE_SWITCH_TUTORIAL_SEEN
         const val KEY_SEEN_TUTORIALS: String = SettingsKeys.KEY_SEEN_TUTORIALS

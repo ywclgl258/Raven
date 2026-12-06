@@ -108,7 +108,7 @@ internal fun RavenSearchFieldContent(
                     text = placeholder,
                     modifier = Modifier.semantics { hideFromAccessibility() },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkTertiary,
+                    color = colors.inkQuaternary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -151,11 +151,7 @@ private fun Modifier.ravenSearchFieldBorder(
     focusBreathTime: State<Float>,
     colors: RavenExtendedColors,
 ): Modifier = drawWithCache {
-    val unfocusedBorderBrush = if (reduceTransparency) {
-        SolidColor(colors.outlineSubtle)
-    } else {
-        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.hairline))
-    }
+    val unfocusedBorderBrush = SolidColor(colors.controlStroke)
     onDrawWithContent {
         val pulse = if (focused && !motionReduced) ambientPingPong(focusBreathTime.value, 1.8f) { it } else 0f
         if (focused && !reduceTransparency) {
@@ -169,7 +165,7 @@ private fun Modifier.ravenSearchFieldBorder(
             )
         }
         drawContent()
-        val strokePx = if (focused) 1.25.dp.toPx() else 0.5.dp.toPx()
+        val strokePx = if (focused) 1.25.dp.toPx() else 1.dp.toPx()
         val inset = strokePx * 0.5f
         val borderSize = Size(size.width - strokePx, size.height - strokePx)
         val innerCorner = CornerRadius(borderSize.height * 0.5f)

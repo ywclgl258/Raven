@@ -2,6 +2,7 @@ package com.raven.app.core.designsystem
 
 import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.motion.AmbientFrameGate
+import com.raven.app.core.designsystem.motion.RAVEN_STEPPED_PROGRESS_STEPS
 import com.raven.app.core.designsystem.motion.ambientPingPong
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
 import com.raven.app.core.designsystem.motion.runSteppedProgress
@@ -70,10 +71,11 @@ class RavenFrameRateTest {
 
     @Test
     fun `stepped progress is monotonic and ends exactly at one`() {
-        assertEquals(0f, steppedProgress(0, 96), 0f)
-        assertEquals(0.5f, steppedProgress(48, 96), 1e-6f)
-        assertEquals(1f, steppedProgress(96, 96), 0f)
-        assertEquals(1f, steppedProgress(200, 96), 0f)
+        assertEquals(180, RAVEN_STEPPED_PROGRESS_STEPS)
+        assertEquals(0f, steppedProgress(0, 180), 0f)
+        assertEquals(0.5f, steppedProgress(90, 180), 1e-6f)
+        assertEquals(1f, steppedProgress(180, 180), 0f)
+        assertEquals(1f, steppedProgress(200, 180), 0f)
         assertEquals(1f, steppedProgress(3, 0), 0f)
 
         val values = mutableListOf<Float>()

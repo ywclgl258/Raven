@@ -11,9 +11,12 @@ internal object RavenLightColors {
     val InkPrimary = Color(0xFF19191F)
     val InkSecondary = Color(0xFF484750)
     val InkTertiary = Color(0xFF5D5B65)
+    val InkQuaternary = Color(0xFF8A8794)
     val Outline = Color(0xFF76737F)
+    val ControlStroke = Outline
     val OutlineVariant = Color(0xFFC8C5D0)
     val Crimson = Color(0xFFA31C30)
+    val CrimsonText = Crimson
     val CrimsonContainer = Color(0xFFFFD9DA)
     val CrimsonFixedDim = Color(0xFFFFB3B7)
     val OnCrimsonContainer = Color(0xFF560917)
@@ -22,6 +25,10 @@ internal object RavenLightColors {
     val Error = Color(0xFF9E241D)
     val ErrorContainer = Color(0xFFFFDAD6)
     val OnErrorContainer = Color(0xFF410002)
+    val SuccessContainer = Color(0xFFCFF5E0)
+    val OnSuccessContainer = Color(0xFF06391E)
+    val WarningContainer = Color(0xFFFFEFC2)
+    val OnWarningContainer = Color(0xFF3D2A00)
 }
 
 val RavenLightColorScheme = with(RavenLightColors) {
@@ -47,7 +54,7 @@ val RavenLightColorScheme = with(RavenLightColors) {
         surfaceTint = Color.Transparent,
         inverseSurface = RavenColors.Surface3,
         inverseOnSurface = RavenColors.InkPrimary,
-        inversePrimary = RavenColors.Crimson,
+        inversePrimary = RavenColors.CrimsonText,
         outline = Outline,
         outlineVariant = OutlineVariant,
         scrim = RavenColors.Canvas,

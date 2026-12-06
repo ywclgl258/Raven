@@ -113,17 +113,17 @@ fun RavenGroupedSliderRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                RavenGroupedRowIconBadge(icon, if (enabled) iconTint else colors.inkTertiary, iconContainerColor)
+                RavenGroupedRowIconBadge(icon, if (enabled) iconTint else colors.inkQuaternary, iconContainerColor)
                 Spacer(modifier = Modifier.width(8.dp))
             }
             RavenGroupedRowLabels(
-                title, subtitle, if (enabled) colors.inkPrimary else colors.inkTertiary, enabled, subtitleMaxLines = 2,
+                title, subtitle, if (enabled) colors.inkPrimary else colors.inkQuaternary, enabled, subtitleMaxLines = 2,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = valueLabel,
                 style = MaterialTheme.typography.labelLarge.tabular(),
-                color = if (enabled) colors.inkPrimary else colors.inkTertiary,
+                color = if (enabled) colors.inkPrimary else colors.inkQuaternary,
                 maxLines = 1,
             )
         }

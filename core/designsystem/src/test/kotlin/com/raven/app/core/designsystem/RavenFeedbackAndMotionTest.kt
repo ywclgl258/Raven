@@ -155,7 +155,18 @@ class RavenFeedbackAndMotionTest {
     fun `motion spring specs maintain responsive faster-than-interactive stiffness`() {
         val responsive = RavenMotion.responsiveSpringSpec<Float>()
         val interactive = RavenMotion.interactiveSpringSpec<Float>()
+        val gentle = RavenMotion.gentleSpatialSpringSpec<Float>()
+        assertEquals(900f, responsive.stiffness, 0.001f)
+        assertEquals(0.90f, responsive.dampingRatio, 0.001f)
+        assertEquals(460f, interactive.stiffness, 0.001f)
+        assertEquals(0.90f, interactive.dampingRatio, 0.001f)
+        assertEquals(280f, gentle.stiffness, 0.001f)
+        assertEquals(0.88f, gentle.dampingRatio, 0.001f)
         assertTrue(responsive.stiffness > interactive.stiffness)
-        assertTrue(interactive.dampingRatio in 0.7f..1.0f)
+
+        assertEquals(0f, RavenMotion.HarmonyAccelerationEasing.transform(0f), 0.0001f)
+        assertEquals(1f, RavenMotion.HarmonyAccelerationEasing.transform(1f), 0.0001f)
+        assertEquals(0f, RavenMotion.HarmonyEmphasizedEasing.transform(0f), 0.0001f)
+        assertEquals(1f, RavenMotion.HarmonyEmphasizedEasing.transform(1f), 0.0001f)
     }
 }

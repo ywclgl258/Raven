@@ -185,7 +185,7 @@ fun RavenSecondaryButton(
             containerColor = containerColor,
             contentColor = palette.contentColor,
             disabledContainerColor = colors.surface1,
-            disabledContentColor = colors.inkTertiary,
+            disabledContentColor = colors.inkQuaternary,
         ),
         modifier = Modifier
             .ravenButtonTouchGuard(modifier, size.minHeight)
@@ -230,21 +230,21 @@ private fun resolveSecondaryButtonPalette(
         contentColor = colors.inkPrimary,
         baseContainer = colors.surface1,
         hoverContainer = colors.surface2,
-        baseBorderColor = colors.outlineSubtle,
+        baseBorderColor = colors.controlStroke,
         hoverBorderColor = colors.rimHighlight,
     )
     RavenSecondaryButtonVariant.Surface2 -> SecondaryButtonPalette(
         contentColor = colors.inkPrimary,
         baseContainer = colors.surface2,
         hoverContainer = colors.surface3,
-        baseBorderColor = colors.outlineSubtle,
+        baseBorderColor = colors.controlStroke,
         hoverBorderColor = colors.rimHighlight,
     )
     RavenSecondaryButtonVariant.Muted -> SecondaryButtonPalette(
         contentColor = colors.inkSecondary,
         baseContainer = colors.surface2,
         hoverContainer = colors.surface3,
-        baseBorderColor = colors.outlineSubtle,
+        baseBorderColor = colors.controlStroke,
         hoverBorderColor = colors.rimHighlight,
     )
     RavenSecondaryButtonVariant.Crimson -> SecondaryButtonPalette(
@@ -350,7 +350,7 @@ fun RavenTextButton(
         colors = ButtonDefaults.textButtonColors(
             containerColor = hoverContainer,
             contentColor = contentColor,
-            disabledContentColor = colors.inkTertiary,
+            disabledContentColor = colors.inkQuaternary,
         ),
         modifier = Modifier
             .ravenButtonTouchGuard(modifier, size.minHeight)
@@ -509,8 +509,8 @@ fun RavenDangerButton(
                     colors.errorFill
                 },
                 contentColor = colors.inkPrimary,
-                disabledContainerColor = colors.surface3,
-                disabledContentColor = colors.inkTertiary,
+                disabledContainerColor = colors.surface2,
+                disabledContentColor = colors.inkQuaternary,
             ),
             modifier = commonModifier,
         ) {
@@ -611,7 +611,7 @@ fun RavenIconButton(
             visualSize = visualSize,
             shape = shape,
             containerColor = resolvedContainer,
-            contentColor = if (enabled) contentColor else colors.inkTertiary,
+            contentColor = if (enabled) contentColor else colors.inkQuaternary,
             modifier = borderModifier.then(lightModifier),
             content = content,
         )

@@ -221,7 +221,7 @@ private fun RavenSheetDragHandle() {
                 .width(44.dp)
                 .height(4.5.dp)
                 .clip(CircleShape)
-                .background(colors.inkTertiary.copy(alpha = 0.72f)),
+                .background(colors.inkQuaternary),
         )
     }
 }

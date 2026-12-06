@@ -3,6 +3,7 @@ package com.raven.app.core.designsystem.theme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -63,6 +64,19 @@ internal fun computeListStaggerDelayMs(
     // Only the first screenful is choreographed; later rows (scrolled in) must appear instantly.
     if (index >= maxItems) return 0
     return stepMs * index
+}
+
+internal fun computeListStaggerDelayMs(
+    index: Int,
+    itemCount: Int,
+): Int {
+    if (index <= 0 || itemCount <= 1) return 0
+    if (itemCount <= 16) {
+        val step = maxOf(17f, 266.64f / itemCount)
+        return (index * step).roundToInt()
+    }
+    val batchSize = ceil(itemCount / 16f).toInt().coerceAtLeast(1)
+    return ((index / batchSize) * RavenMotion.RAVEN_FRAME_ALIGNED_STEP_MS).roundToInt()
 }
 
 internal fun computeNavPushParentExitOffsetPx(fullWidth: Int): Int {

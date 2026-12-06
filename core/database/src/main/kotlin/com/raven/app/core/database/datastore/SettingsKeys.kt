@@ -36,6 +36,9 @@ object SettingsKeys {
     const val KEY_DYNAMIC_COLOR_ENABLED: String = "dynamic_color_enabled"
     const val KEY_REDUCE_TRANSPARENCY: String = "reduce_transparency"
     const val KEY_UI_SOUND_EFFECTS_ENABLED: String = "ui_sound_effects_enabled"
+    const val KEY_REDUCE_MOTION: String = "reduce_motion"
+    const val KEY_HAPTIC_FEEDBACK: String = "haptic_feedback"
+    const val KEY_RAIL_EXTENDED: String = "rail_extended"
     const val KEY_AUTO_UPDATE_CHECK: String = "auto_update_check"
     const val KEY_SITE_SWITCH_TUTORIAL_SEEN: String = "site_switch_tutorial_seen"
     const val KEY_SEEN_TUTORIALS: String = "seen_tutorials"
@@ -97,6 +100,9 @@ object SettingsKeys {
     val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey(KEY_DYNAMIC_COLOR_ENABLED)
     val REDUCE_TRANSPARENCY = booleanPreferencesKey(KEY_REDUCE_TRANSPARENCY)
     val UI_SOUND_EFFECTS_ENABLED = booleanPreferencesKey(KEY_UI_SOUND_EFFECTS_ENABLED)
+    val REDUCE_MOTION = booleanPreferencesKey(KEY_REDUCE_MOTION)
+    val HAPTIC_FEEDBACK = booleanPreferencesKey(KEY_HAPTIC_FEEDBACK)
+    val RAIL_EXTENDED = booleanPreferencesKey(KEY_RAIL_EXTENDED)
     val AUTO_UPDATE_CHECK = booleanPreferencesKey(KEY_AUTO_UPDATE_CHECK)
     val SITE_SWITCH_TUTORIAL_SEEN = booleanPreferencesKey(KEY_SITE_SWITCH_TUTORIAL_SEEN)
     val SEEN_TUTORIALS = stringPreferencesKey(KEY_SEEN_TUTORIALS)

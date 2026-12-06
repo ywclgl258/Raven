@@ -102,6 +102,8 @@ class SettingsViewModel(
     fun setThemeMode(mode: ThemeMode) = writePreference { setThemeMode(mode) }
     fun setDynamicColorEnabled(enabled: Boolean) = writePreference { setDynamicColorEnabled(enabled) }
     fun setReduceTransparency(enabled: Boolean) = writePreference { setReduceTransparency(enabled) }
+    fun setReduceMotion(enabled: Boolean) = writePreference { setReduceMotion(enabled) }
+    fun setHapticFeedbackEnabled(enabled: Boolean) = writePreference { setHapticFeedbackEnabled(enabled) }
     fun setUiSoundEffectsEnabled(enabled: Boolean) = writePreference { setUiSoundEffectsEnabled(enabled) }
     fun setTranslateTags(enabled: Boolean) = writePreference { setTranslateTags(enabled) }
     fun setAutoFullscreen(enabled: Boolean) = writePreference { setAutoFullscreen(enabled) }
@@ -120,21 +122,14 @@ class SettingsViewModel(
     fun setReaderPrefetchPages(pages: Int) = writePreference { setReaderPrefetchPages(pages) }
     fun setReaderMemoryBudgetMb(budgetMb: Int) = writePreference { setReaderMemoryBudgetMb(budgetMb) }
     fun setReaderAutoSplitWidePages(enabled: Boolean) = writePreference { setReaderAutoSplitWidePages(enabled) }
-
     fun setImageLoadConcurrency(threads: Int) = writePreference { setImageLoadConcurrency(threads) }
-
     fun setOfflineCleanup(policy: OfflineAutoCleanupPolicy) = writePreference { setOfflineCleanup(policy) }
-
     fun setSeriesRetentionMaxChapters(maxChapters: Int) = writePreference {
         setSeriesRetentionMaxChapters(maxChapters.coerceAtLeast(0))
     }
-
     fun setAutoDeleteReadChapters(enabled: Boolean) = writePreference { setAutoDeleteReadChapters(enabled) }
-
     fun setSeriesAutoCacheCount(count: Int) = writePreference { setSeriesAutoCacheCount(count) }
-
     fun setBackgroundSubscriptionSync(enabled: Boolean) = writePreference { setBackgroundSubscriptionSync(enabled) }
-
     fun setUpdateNotificationsEnabled(enabled: Boolean) = writePreference { setUpdateNotificationsEnabled(enabled) }
 
     fun configureAppPin(

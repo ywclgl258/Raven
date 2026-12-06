@@ -86,12 +86,12 @@ fun RavenGroupedRow(
     )
 
     val resolvedTitleColor = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         destructive -> colors.error
         else -> colors.inkPrimary
     }
     val resolvedIconTint = when {
-        !enabled -> colors.inkTertiary
+        !enabled -> colors.inkQuaternary
         destructive -> colors.error
         else -> iconTint
     }
@@ -161,7 +161,7 @@ fun RavenGroupedRow(
             Icon(
                 imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
                 contentDescription = null,
-                tint = colors.inkTertiary,
+                tint = colors.inkQuaternary,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -218,7 +218,7 @@ internal fun RowScope.RavenGroupedRowLabels(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (enabled) colors.inkSecondary else colors.inkTertiary,
+                color = if (enabled) colors.inkSecondary else colors.inkQuaternary,
                 maxLines = subtitleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )

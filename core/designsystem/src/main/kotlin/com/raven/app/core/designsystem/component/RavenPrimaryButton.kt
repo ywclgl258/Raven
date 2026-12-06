@@ -107,7 +107,7 @@ private fun ravenPrimaryButtonColors(
     val motionReduced = LocalMotionReduced.current
     val (baseContainer, ink) = when {
         success -> colors.success to colors.canvas
-        !interactive -> colors.surface3 to colors.inkTertiary
+        !interactive -> colors.surface2 to colors.inkQuaternary
         variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaContainer to colors.primaryCtaInk
         else -> colors.crimsonFill to colors.inkPrimary
     }

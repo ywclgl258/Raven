@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem
 
+import androidx.compose.ui.graphics.Color
 import com.raven.app.core.designsystem.component.checkboxSelectedGradientEnd
 import com.raven.app.core.designsystem.theme.RavenDarkColorScheme
 import com.raven.app.core.designsystem.theme.RavenLightColorScheme
@@ -34,8 +35,16 @@ class RavenThemeContrastTest {
                 "tertiary fixed" to (scheme.onTertiaryFixed to scheme.tertiaryFixed),
                 "tertiary fixed dim" to (scheme.onTertiaryFixedVariant to scheme.tertiaryFixedDim),
                 "error" to (scheme.onError to scheme.error),
-                "error container" to (scheme.onErrorContainer to scheme.errorContainer),
-                "tertiary ink" to (colors.inkTertiary to colors.surface3),
+                "error container" to (colors.onErrorContainer to colors.errorContainer),
+                "success container" to (colors.onSuccessContainer to colors.successContainer),
+                "warning container" to (colors.onWarningContainer to colors.warningContainer),
+                "tertiary ink on canvas" to (colors.inkTertiary to colors.canvas),
+                "tertiary ink on surface1" to (colors.inkTertiary to colors.surface1),
+                "tertiary ink on surface2" to (colors.inkTertiary to colors.surface2),
+                "crimson text on canvas" to (colors.crimsonText to colors.canvas),
+                "crimson text on surface1" to (colors.crimsonText to colors.surface1),
+                "crimson text on surface2" to (colors.crimsonText to colors.surface2),
+                "crimson text on surface3" to (colors.crimsonText to colors.surface3),
                 "filled accent" to (colors.inkPrimary to colors.crimsonFill),
                 "filled error" to (colors.inkPrimary to colors.errorFill),
             )
@@ -43,8 +52,26 @@ class RavenThemeContrastTest {
                 val ratio = computeWcagContrastRatio(pair.first, pair.second)
                 assertTrue("$role, darkTheme=$darkTheme: $ratio", ratio >= 4.5f)
             }
+
             val outlineContrast = computeWcagContrastRatio(scheme.outline, scheme.surface)
             assertTrue("outline, darkTheme=$darkTheme: $outlineContrast", outlineContrast >= 3f)
+
+            val controlSurfaces = mapOf(
+                "canvas" to colors.canvas,
+                "surface1" to colors.surface1,
+                "surface2" to colors.surface2,
+            )
+            controlSurfaces.forEach { (surfaceName, bg) ->
+                val strokeRatio = computeWcagContrastRatio(colors.controlStroke, bg)
+                assertTrue("controlStroke on $surfaceName, darkTheme=$darkTheme: $strokeRatio", strokeRatio >= 3f)
+            }
+
+            val focusSurfaces = controlSurfaces + ("surface3" to colors.surface3)
+            focusSurfaces.forEach { (surfaceName, bg) ->
+                val blendedRing = compositeOver(colors.focusRing, bg)
+                val ringRatio = computeWcagContrastRatio(blendedRing, bg)
+                assertTrue("focusRing on $surfaceName, darkTheme=$darkTheme: $ringRatio", ringRatio >= 3f)
+            }
         }
     }
 
@@ -67,5 +94,15 @@ class RavenThemeContrastTest {
             assertEquals(false, ThemeMode.LIGHT.isDark(systemDark))
             assertEquals(true, ThemeMode.DARK.isDark(systemDark))
         }
+    }
+
+    private fun compositeOver(fg: Color, bg: Color): Color {
+        val a = fg.alpha.coerceIn(0f, 1f)
+        return Color(
+            red = fg.red * a + bg.red * (1f - a),
+            green = fg.green * a + bg.green * (1f - a),
+            blue = fg.blue * a + bg.blue * (1f - a),
+            alpha = 1f,
+        )
     }
 }

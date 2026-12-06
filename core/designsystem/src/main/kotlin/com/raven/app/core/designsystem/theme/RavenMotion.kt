@@ -13,11 +13,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Whether frosted blur layers should degrade to a clean opaque dark scrim (`#121216 @ 92%`). */
+/** Whether frosted blur layers should degrade to a clean opaque dark scrim (`#16151A @ 92%`). */
 val LocalReduceTransparency = staticCompositionLocalOf { false }
 
 /** Whether motion/shimmer/spring animations should snap for accessibility or reduced-motion settings. */
 val LocalMotionReduced = staticCompositionLocalOf { false }
+
+/** Eight semantic motion duration tiers for Raven Design System v3.1. */
+object RavenDuration {
+    const val Micro: Int = RavenMotion.MICRO_TRANSITION_DURATION_MS
+    const val MicroFast: Int = RavenMotion.LABEL_EXIT_MS
+    const val State: Int = RavenMotion.NAV_TRANSITION_DURATION_MS
+    const val StateLong: Int = RavenMotion.TAB_TRANSITION_DURATION_MS
+    const val Enter: Int = RavenMotion.CONTENT_REVEAL_MS
+    const val EnterStaggerMs: Float = RavenMotion.RAVEN_FRAME_ALIGNED_STEP_MS
+    const val Transition: Int = RavenMotion.PUSH_TRANSITION_DURATION_MS
+    const val Exit: Int = RavenMotion.HUD_DISMISS_DURATION_MS
+}
 
 /**
  * Single source of truth for Raven's HarmonyOS motion curves, gravity springs, optical material
@@ -25,17 +37,23 @@ val LocalMotionReduced = staticCompositionLocalOf { false }
  * `RavenMotionGeometry.kt` and `RavenMotionTransitions.kt`.
  */
 object RavenMotion {
-    /** Crisp tactile press scale (`0.968f`) with natural gravity spring recovery. */
-    const val SPRING_PRESSED_SCALE: Float = 0.968f
+    /** Crisp tactile press scale (`0.960f`) with natural gravity spring recovery. */
+    const val SPRING_PRESSED_SCALE: Float = 0.960f
     const val AMBIENT_GLOW_MAX_ALPHA: Float = RavenColors.AMBIENT_GLOW_MAX_ALPHA
     val DefaultFrostBlurRadius: Dp = 18.dp
 
     // Scale changes by only a few percent. The default 0.01 threshold visibly truncates the tail.
-    internal val pressScaleSpring = spring(stiffness = 620f, dampingRatio = 0.92f, visibilityThreshold = 0.0004f)
-    internal val releaseScaleSpring = spring(stiffness = 380f, dampingRatio = 0.82f, visibilityThreshold = 0.0004f)
+    internal val pressScaleSpring = spring(stiffness = 900f, dampingRatio = 0.90f, visibilityThreshold = 0.0004f)
+    internal val releaseScaleSpring = spring(stiffness = 460f, dampingRatio = 0.90f, visibilityThreshold = 0.0004f)
 
     /** HarmonyOS Design official Friction curve `(0.2, 0.0, 0.1, 1.0)` for route, modal, sheet, and tab transitions. */
     val HarmonyDecelerationEasing: CubicBezierEasing = CubicBezierEasing(0.2f, 0.0f, 0.1f, 1.0f)
+
+    /** HarmonyOS Design acceleration curve `(0.3, 0.0, 0.8, 0.15)` for exits and dismissals. */
+    val HarmonyAccelerationEasing: CubicBezierEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+
+    /** Emphasized deceleration curve `(0.05, 0.7, 0.1, 1.0)` for expressive hero/modal reveals. */
+    val HarmonyEmphasizedEasing: CubicBezierEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
 
     /** HarmonyOS Design standard optical easing curve `(0.2, 0.0, 0.0, 1.0)` for micro-emphasis fades and highlights. */
     val HarmonyStandardEasing: CubicBezierEasing = CubicBezierEasing(0.20f, 0f, 0f, 1f)
@@ -43,7 +61,7 @@ object RavenMotion {
     /** Navigation choreography & rhythm timing constants. */
     const val NAV_TRANSITION_DURATION_MS: Int = 180
     const val TAB_TRANSITION_DURATION_MS: Int = 220
-    const val PUSH_TRANSITION_DURATION_MS: Int = 320
+    const val PUSH_TRANSITION_DURATION_MS: Int = 280
     const val CHIP_TRANSITION_DURATION_MS: Int = 180
     const val MICRO_TRANSITION_DURATION_MS: Int = 120
     const val HUD_DISMISS_DURATION_MS: Int = 480
@@ -52,7 +70,11 @@ object RavenMotion {
     const val LABEL_EXIT_MS: Int = 110
     const val LABEL_SWAP_MS: Int = 180
     const val CONTENT_REVEAL_MS: Int = 260
-    const val STAGGER_STEP_MS: Int = 34
+    const val STAGGER_STEP_MS: Int = 33
+    const val RAVEN_FRAME_ALIGNED_STEP_MS: Float = 33.33f
+    const val LABEL_SWAP_START_MS: Int = 70
+    const val CONTENT_REVEAL_START_MS: Int = 110
+    const val VERTICAL_RHYTHM_TOTAL_MS: Int = 370
     const val STAGGER_MAX_ITEMS: Int = 8
     const val LABEL_SWAP_SLIDE_DP: Int = 6
 
@@ -112,11 +134,11 @@ object RavenMotion {
         durationMillis: Int = NAV_TRANSITION_DURATION_MS,
     ): ExitTransition = ravenRouteFadeExit(motionReduced, durationMillis)
 
-    /** Finger-tracking / instant press-down gravity spring (`damping = 0.92`, `stiffness = 620`). */
-    fun <T> responsiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.92f, stiffness = 620f)
+    /** Finger-tracking / instant press-down gravity spring (`damping = 0.90`, `stiffness = 900`). */
+    fun <T> responsiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.90f, stiffness = 900f)
 
-    /** Control release & state-switch gravity spring (`damping = 0.82`, `stiffness = 380`). */
-    fun <T> interactiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.82f, stiffness = 380f)
+    /** Control release & state-switch gravity spring (`damping = 0.90`, `stiffness = 460`). */
+    fun <T> interactiveSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.90f, stiffness = 460f)
 
     /** Gentle spatial layout & container gravity spring (`damping = 0.88`, `stiffness = 280`). */
     fun <T> gentleSpatialSpringSpec(): SpringSpec<T> = spring(dampingRatio = 0.88f, stiffness = 280f)
@@ -130,6 +152,13 @@ object RavenMotion {
         stepMs: Int = STAGGER_STEP_MS,
         maxItems: Int = STAGGER_MAX_ITEMS,
     ): Int = computeListStaggerDelayMs(index, stepMs, maxItems)
+
+    /**
+     * Item-count-aware stagger delay: per-item for `<= 16` items (floor `17ms`), batched into
+     * `ceil(itemCount / 16)` groups at `33.33ms` per batch for larger lists.
+     */
+    fun listStaggerDelayMs(index: Int, itemCount: Int): Int =
+        computeListStaggerDelayMs(index, itemCount)
 
     /** Clamps any requested ambient hero glow alpha strictly into `0f..0.18f`. */
     fun clampAmbientGlowAlpha(alpha: Float): Float =
