@@ -76,7 +76,7 @@ class NovelReaderViewModel(
     fun toggleChrome() = _uiState.update { it.copy(showChrome = !it.showChrome) }
     fun setTocSheetVisible(visible: Boolean) = _uiState.update { it.copy(showTocSheet = visible) }
     fun setSettingsSheetVisible(visible: Boolean) = _uiState.update { it.copy(showSettingsSheet = visible) }
-    fun selectSettingsTab(tab: Int) = _uiState.update { it.copy(activeSettingsTab = tab.coerceIn(0, 2)) }
+    fun selectSettingsTab(tab: Int) = _uiState.update { it.copy(activeSettingsTab = tab.coerceIn(0, 3)) }
     fun toggleTocOrder() = _uiState.update { it.copy(isTocReversed = !it.isTocReversed) }
 
     fun updateTypography(transform: (NovelTypographySettings) -> NovelTypographySettings) {

@@ -49,6 +49,15 @@ val coreSecurityModule: Module = module {
         )
     }
     single {
+        NovelTtsSourceStore(
+            cipher = get(),
+            storage = SharedPreferencesVaultStorage(
+                androidContext().getSharedPreferences(NovelTtsSourceStore.DEFAULT_PREFS_NAME, Context.MODE_PRIVATE),
+                commitWrites = true,
+            ),
+        )
+    }
+    single {
         LanSyncTrustStore(
             cipher = get(),
             storage = SharedPreferencesVaultStorage(

@@ -47,7 +47,8 @@ fun NovelReaderScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val palette = NovelReaderTheme.fromId(uiState.typography.themeId).resolvePalette(LocalRavenColors.current)
-    val ttsController = remember(context) { NovelTtsController(context) }
+    val apiPlayer = remember(context) { org.koin.java.KoinJavaComponent.get<NovelApiTtsPlayer>(NovelApiTtsPlayer::class.java) }
+    val ttsController = remember(context) { NovelTtsController(context, apiPlayer) }
     val ttsState by ttsController.state.collectAsStateWithLifecycle()
     val events = remember { NovelReaderEvents() }
     var pagedInfo by remember { mutableStateOf(0 to 1) }
@@ -55,6 +56,8 @@ fun NovelReaderScreen(
 
     DisposableEffect(ttsController) { onDispose { ttsController.release() } }
     LaunchedEffect(uiState.typography.ttsSpeechRate) { ttsController.updateSpeechRate(uiState.typography.ttsSpeechRate) }
+    LaunchedEffect(uiState.typography.ttsVoiceName) { ttsController.updateVoice(uiState.typography.ttsVoiceName) }
+    LaunchedEffect(uiState.showSettingsSheet) { if (!uiState.showSettingsSheet) ttsController.refreshApiSource() }
     LaunchedEffect(uiState.content?.chapterId) { if (ttsState.isActive) ttsController.stop() }
     NovelReaderWindowEffects(uiState, viewModel, navigator, registerVolumeKeyHandler) { up ->
         if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) events.scrollDelta.tryEmit(if (up) -1 else 1)

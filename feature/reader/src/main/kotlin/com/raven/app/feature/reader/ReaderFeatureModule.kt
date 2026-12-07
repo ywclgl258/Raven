@@ -4,9 +4,13 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.core.security.NovelTtsSourceStore
+import com.raven.app.feature.reader.novel.NovelApiTtsPlayer
+import com.raven.app.feature.reader.novel.NovelApiTtsSynthesizer
 import com.raven.app.feature.reader.novel.NovelChapterCache
 import com.raven.app.feature.reader.novel.NovelDetailViewModel
 import com.raven.app.feature.reader.novel.NovelReaderViewModel
+import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -19,6 +23,14 @@ import org.koin.dsl.module
 val readerFeatureModule: Module = module {
     single { ReaderChapterHandoff() }
     single { NovelChapterCache(androidContext()) }
+    single { NovelApiTtsSynthesizer(get<OkHttpClient>(NetworkQualifiers.API)) }
+    single {
+        NovelApiTtsPlayer(
+            synthesizer = get(),
+            cacheDir = androidContext().cacheDir.resolve("novel_tts").also { it.mkdirs() },
+            sourceStore = get(),
+        )
+    }
 
     viewModel { params ->
         GalleryDetailViewModel(

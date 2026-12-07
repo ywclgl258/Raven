@@ -43,7 +43,7 @@ internal fun NovelSettingsBottomSheet(
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val tabs = remember { listOf(0 to "排版", 1 to "主题", 2 to "阅读") }
+    val tabs = remember { listOf(0 to "排版", 1 to "主题", 2 to "阅读", 3 to "音源") }
     RavenBottomSheet(onDismissRequest = onDismiss, title = "阅读设置") {
         Column(
             modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -51,17 +51,18 @@ internal fun NovelSettingsBottomSheet(
         ) {
             RavenSegmentedTabs(
                 items = tabs.map { it.first },
-                selectedItem = activeTab.coerceIn(0, 2),
+                selectedItem = activeTab.coerceIn(0, 3),
                 labelProvider = { idx -> tabs[idx].second },
                 onItemSelected = onSelectTab,
                 modifier = Modifier.fillMaxWidth(),
             )
-            when (activeTab.coerceIn(0, 2)) {
+            when (activeTab.coerceIn(0, 3)) {
                 0 -> NovelTypographyTab(typography, onUpdateTypography)
                 1 -> NovelThemeTab(typography.themeId) { nextThemeId ->
                     onUpdateTypography { it.copy(themeId = nextThemeId) }
                 }
-                else -> NovelReadingTab(typography, onUpdateTypography)
+                2 -> NovelReadingTab(typography, onUpdateTypography)
+                else -> NovelTtsSourceTab()
             }
         }
     }
@@ -201,5 +202,8 @@ private fun NovelReadingTab(
                 steps = 13,
             )
         }
+        NovelTtsVoiceSection(selectedVoiceName = typography.ttsVoiceName, onVoiceSelected = { name ->
+            onUpdateTypography { it.copy(ttsVoiceName = name) }
+        })
     }
 }

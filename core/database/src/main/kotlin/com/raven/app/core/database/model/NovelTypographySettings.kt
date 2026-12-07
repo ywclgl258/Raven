@@ -22,6 +22,7 @@ data class NovelTypographySettings(
     val showStatusBar: Boolean = true,
     val volumeKeyPageTurn: Boolean = false,
     val ttsSpeechRate: Float = DEFAULT_TTS_SPEECH_RATE,
+    val ttsVoiceName: String = DEFAULT_TTS_VOICE_NAME,
 ) {
     fun sanitized(): NovelTypographySettings = copy(
         fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP),
@@ -31,6 +32,7 @@ data class NovelTypographySettings(
         horizontalMarginDp = horizontalMarginDp.coerceIn(MIN_HORIZONTAL_MARGIN_DP, MAX_HORIZONTAL_MARGIN_DP),
         themeId = themeId.trim().ifEmpty { DEFAULT_THEME_ID },
         ttsSpeechRate = ttsSpeechRate.coerceIn(MIN_TTS_SPEECH_RATE, MAX_TTS_SPEECH_RATE),
+        ttsVoiceName = ttsVoiceName.trim().take(200),
     )
 
     companion object {
@@ -53,5 +55,6 @@ data class NovelTypographySettings(
         const val DEFAULT_TTS_SPEECH_RATE: Float = 1.0f
         const val MIN_TTS_SPEECH_RATE: Float = 0.6f
         const val MAX_TTS_SPEECH_RATE: Float = 2.0f
+        const val DEFAULT_TTS_VOICE_NAME: String = ""
     }
 }
