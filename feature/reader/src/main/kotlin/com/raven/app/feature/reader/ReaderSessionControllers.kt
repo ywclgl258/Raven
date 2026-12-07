@@ -72,6 +72,10 @@ internal class ReaderSessionControllers(
         dispatchers = dispatchers, viewModelScope = scope, persistenceScope = persistenceScope, clock = clock,
         state = { session.state }, preferencesRepository = preferencesRepository, seriesFor = ::seriesForProgress,
     )
+    private val chapterReadState = ReaderChapterReadState(
+        scope = scope, siteId = session.siteId, isInvalidSiteId = session.isInvalidSiteId,
+        historyRepository = historyRepository, update = session::update,
+    )
     val chapters = ReaderSerialChapterController(
         scope = scope, dispatchers = dispatchers, route = route, siteId = session.siteId, mediaId = session.mediaId,
         offlineOnly = session.offlineOnly, isInvalidSiteId = session.isInvalidSiteId,
@@ -115,6 +119,7 @@ internal class ReaderSessionControllers(
 
     fun start() {
         preferences.observe()
+        chapterReadState.observe()
         autoTrim.observe(scope)
         bookmarks.observe()
         queue.observe()

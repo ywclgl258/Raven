@@ -1,0 +1,194 @@
+package com.raven.app.core.media.download.file
+
+import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.database.dao.DownloadItemDao
+import com.raven.app.core.database.entity.DownloadItemEntity
+import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.DownloadErrorCategory
+import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.DownloadStatus
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.StorageLocation
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class FileDownloadEngineTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun audioDownloadWritesEveryUnitAndCompletes() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val source = RecordingSource(DownloadKind.AUDIO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(source), dispatchers = DefaultAppDispatchers())
+        val spec = FileDownloadSpec(
+            siteId = SiteId.of("asmr100"),
+            mediaId = "work-1",
+            kind = DownloadKind.AUDIO,
+            title = "音声作品",
+            units = listOf(FileUnit("t1", "01.mp3"), FileUnit("t2", "02.mp3")),
+        )
+        val item = engine.enqueue(spec)
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        assertEquals(listOf("01.mp3", "02.mp3"), source.written)
+        assertEquals(2, dao.rows[item.id]?.completedUnits)
+        assertTrue(File(dao.rows[item.id]!!.localPath!!, "01.mp3").isFile)
+        scope.cancel()
+    }
+
+    @Test
+    fun novelDownloadPersistsChaptersAndResumeManifest() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.NOVEL)))
+        val item = engine.enqueue(
+            FileDownloadSpec(
+                siteId = SiteId.of("copynovel"),
+                mediaId = "novel-1",
+                kind = DownloadKind.NOVEL,
+                title = "小说",
+                units = listOf(FileUnit("c1", "ch1.json"), FileUnit("c2", "ch2.json")),
+            ),
+        )
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val folder = File(dao.rows[item.id]!!.localPath!!)
+        assertTrue(File(folder, "ch1.json").isFile)
+        assertTrue(File(folder, "raven-download.json").isFile)
+        scope.cancel()
+    }
+
+    @Test
+    fun deleteRemovesFolderAndRow() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.AUDIO)))
+        val item = engine.enqueue(
+            FileDownloadSpec(SiteId.of("asmr100"), "w2", DownloadKind.AUDIO, "t", units = listOf(FileUnit("a", "a.mp3"))),
+        )
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val folder = File(dao.rows[item.id]!!.localPath!!)
+        engine.delete(item.id)
+        assertFalse(folder.exists())
+        assertTrue(dao.rows.isEmpty())
+        scope.cancel()
+    }
+
+    private suspend fun waitFor(condition: () -> Boolean) {
+        repeat(200) {
+            if (condition()) return
+            delay(20)
+        }
+        throw AssertionError("condition not met")
+    }
+
+    private fun storage(): StorageRootManager = StorageRootManager(
+        context = null,
+        settingsDataStore = null,
+        privateRootOverride = tempFolder.newFolder("private"),
+        sharedRootOverride = null,
+        dispatchers = DefaultAppDispatchers(),
+    )
+
+    private class RecordingSource(private val kind: DownloadKind) : FileDownloadSource {
+        val written = mutableListOf<String>()
+        override fun supports(kind: DownloadKind): Boolean = kind == this.kind
+        override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+            target.writeText("data:${unit.key}")
+            written += unit.fileName
+            return true
+        }
+    }
+
+    private class FakeDao : DownloadItemDao {
+        private val items = MutableStateFlow<Map<String, DownloadItemEntity>>(emptyMap())
+        val rows: Map<String, DownloadItemEntity> get() = items.value
+
+        override fun observeAll(): Flow<List<DownloadItemEntity>> = items.map { it.values.toList() }
+        override fun observeByStatus(status: DownloadStatus): Flow<List<DownloadItemEntity>> =
+            observeAll().map { list -> list.filter { it.status == status } }
+        override fun observeByStatuses(statuses: List<DownloadStatus>): Flow<List<DownloadItemEntity>> =
+            observeAll().map { list -> list.filter { it.status in statuses } }
+        override fun observeBySite(siteId: String): Flow<List<DownloadItemEntity>> =
+            observeAll().map { list -> list.filter { it.siteId == siteId } }
+        override fun observeById(id: String): Flow<DownloadItemEntity?> = items.map { it[id] }
+        override fun observeByMedia(siteId: String, mediaId: String): Flow<List<DownloadItemEntity>> =
+            observeAll().map { list -> list.filter { it.siteId == siteId && it.mediaId == mediaId } }
+        override fun observeCompletedCount(): Flow<Int> =
+            items.map { map -> map.values.count { it.status == DownloadStatus.COMPLETED } }
+
+        override suspend fun getById(id: String): DownloadItemEntity? = items.value[id]
+        override suspend fun getByMedia(siteId: String, mediaId: String): List<DownloadItemEntity> =
+            items.value.values.filter { it.siteId == siteId && it.mediaId == mediaId }
+        override suspend fun getAll(): List<DownloadItemEntity> = items.value.values.toList()
+        override suspend fun autoCleanupCandidates(cutoff: Long, hiddenSites: List<String>, downloadId: String?): List<DownloadItemEntity> = emptyList()
+
+        override suspend fun upsert(entity: DownloadItemEntity) { items.value = items.value + (entity.id to entity) }
+        override suspend fun upsertAll(entities: List<DownloadItemEntity>) { items.value = items.value + entities.associateBy { it.id } }
+
+        override suspend fun updateStatus(
+            id: String,
+            status: DownloadStatus,
+            errorCategory: DownloadErrorCategory?,
+            errorMessage: String?,
+            retryAtEpochMs: Long?,
+            updatedAt: Long,
+        ) {
+            val existing = items.value[id] ?: return
+            upsert(existing.copy(status = status, errorCategory = errorCategory, errorMessage = errorMessage, retryAtEpochMs = retryAtEpochMs, updatedAt = updatedAt))
+        }
+
+        override suspend fun updateProgress(
+            id: String,
+            progressFraction: Float,
+            completedUnits: Int,
+            totalUnits: Int,
+            downloadedBytes: Long,
+            totalBytes: Long?,
+            updatedAt: Long,
+        ) {
+            val existing = items.value[id] ?: return
+            upsert(existing.copy(progressFraction = progressFraction, completedUnits = completedUnits, totalUnits = totalUnits, downloadedBytes = downloadedBytes, totalBytes = totalBytes, updatedAt = updatedAt))
+        }
+
+        override suspend fun updatePriority(id: String, priority: Int, updatedAt: Long) {
+            val existing = items.value[id] ?: return
+            upsert(existing.copy(priority = priority, updatedAt = updatedAt))
+        }
+
+        override suspend fun updateGroupName(id: String, groupName: String, updatedAt: Long) {
+            val existing = items.value[id] ?: return
+            upsert(existing.copy(groupName = groupName, updatedAt = updatedAt))
+        }
+
+        override suspend fun updateLocalPath(id: String, storageLocation: StorageLocation, localPath: String?, updatedAt: Long) {
+            val existing = items.value[id] ?: return
+            upsert(existing.copy(storageLocation = storageLocation, localPath = localPath, updatedAt = updatedAt))
+        }
+
+        override suspend fun deleteById(id: String) { items.value = items.value - id }
+        override suspend fun deleteByMedia(siteId: String, mediaId: String) {
+            items.value = items.value.filterValues { !(it.siteId == siteId && it.mediaId == mediaId) }
+        }
+        override suspend fun deleteByStatus(status: DownloadStatus) { items.value = items.value.filterValues { it.status != status } }
+        override suspend fun deleteAll() { items.value = emptyMap() }
+    }
+}

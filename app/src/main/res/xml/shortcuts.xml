@@ -35,4 +35,15 @@
             android:targetPackage="com.raven.app"
             android:targetClass="com.raven.app.LauncherShortcutEntry" />
     </shortcut>
+    <shortcut
+        android:shortcutId="continue_reading"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_continue"
+        android:shortcutShortLabel="@string/shortcut_continue_reading">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="raven://shortcut/reading"
+            android:targetPackage="com.raven.app"
+            android:targetClass="com.raven.app.LauncherShortcutEntry" />
+    </shortcut>
 </shortcuts>

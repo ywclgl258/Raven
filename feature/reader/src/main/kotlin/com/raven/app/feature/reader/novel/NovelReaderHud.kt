@@ -35,6 +35,7 @@ internal fun NovelReaderHudOverlay(
     pagedTotal: Int,
     onBack: () -> Unit,
     onToggleTts: () -> Unit,
+    onExportTxt: () -> Unit,
     onSeekPercent: (Int) -> Unit,
     onJumpPage: (Int) -> Unit,
     viewModel: NovelReaderViewModel,
@@ -54,6 +55,16 @@ internal fun NovelReaderHudOverlay(
                     }
                 }
                 RavenIconButton(
+                    icon = RavenIcons.Outlined.Search,
+                    contentDescription = "书内搜索",
+                    onClick = viewModel::openSearch,
+                )
+                RavenIconButton(
+                    icon = if (uiState.autoScrollEnabled) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
+                    contentDescription = if (uiState.autoScrollEnabled) "暂停自动滚屏" else "开始自动滚屏",
+                    onClick = viewModel::toggleAutoScroll,
+                )
+                RavenIconButton(
                     icon = if (ttsActive) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Headphones,
                     contentDescription = if (ttsActive) "停止听书" else "开始听书",
                     onClick = onToggleTts,
@@ -68,7 +79,9 @@ internal fun NovelReaderHudOverlay(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     RavenTextButton(text = "上一章", onClick = { viewModel.openPreviousChapter() }, accent = false)
                     RavenTextButton(text = "目录", onClick = { viewModel.setTocSheetVisible(true) }, accent = false)
+                    RavenTextButton(text = "搜索", onClick = viewModel::openSearch, accent = false)
                     RavenTextButton(text = if (ttsActive) "停听" else "听书", onClick = onToggleTts, accent = ttsActive)
+                    RavenTextButton(text = "导出", onClick = onExportTxt, accent = false)
                     RavenTextButton(text = "设置", onClick = { viewModel.setSettingsSheetVisible(true) }, accent = false)
                     RavenTextButton(text = "下一章", onClick = { viewModel.openNextChapter() }, accent = true)
                 }

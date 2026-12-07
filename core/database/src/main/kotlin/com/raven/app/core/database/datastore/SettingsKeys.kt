@@ -51,6 +51,7 @@ object SettingsKeys {
     const val KEY_AUTOPLAY_VIDEO: String = "autoplay_video"
     const val KEY_AUTO_CONTINUE_QUEUE: String = "auto_continue_queue"
     const val KEY_BACKGROUND_AUDIO_PLAYBACK: String = "background_audio_playback"
+    const val KEY_AUTO_PIP_ENABLED: String = "auto_pip_enabled"
     const val KEY_READER_TAP_ZONES_ENABLED: String = "reader_tap_zones_enabled"
     const val KEY_READER_SHOW_STATUS_BAR: String = "reader_show_status_bar"
     const val KEY_READER_PREFETCH_PAGES: String = "reader_prefetch_pages"
@@ -117,6 +118,7 @@ object SettingsKeys {
     val AUTOPLAY_VIDEO = booleanPreferencesKey(KEY_AUTOPLAY_VIDEO)
     val AUTO_CONTINUE_QUEUE = booleanPreferencesKey(KEY_AUTO_CONTINUE_QUEUE)
     val BACKGROUND_AUDIO_PLAYBACK = booleanPreferencesKey(KEY_BACKGROUND_AUDIO_PLAYBACK)
+    val AUTO_PIP_ENABLED = booleanPreferencesKey(KEY_AUTO_PIP_ENABLED)
     val READER_TAP_ZONES_ENABLED = booleanPreferencesKey(KEY_READER_TAP_ZONES_ENABLED)
     val READER_SHOW_STATUS_BAR = booleanPreferencesKey(KEY_READER_SHOW_STATUS_BAR)
     val READER_PREFETCH_PAGES = intPreferencesKey(KEY_READER_PREFETCH_PAGES)

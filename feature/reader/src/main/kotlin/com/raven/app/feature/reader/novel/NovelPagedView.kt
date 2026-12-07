@@ -132,7 +132,7 @@ private fun NovelSinglePageBody(
     ) {
         if (isFirstPage) Text(content.title, style = MaterialTheme.typography.headlineSmall, color = palette.inkPrimary)
         page.items.forEach { item ->
-            NovelContentBlockView(item.block, item.textOverride, typography, palette, false, content.siteId, onOpenImage)
+            NovelContentBlockView(item.block, item.textOverride, typography, palette, isTtsActive = false, siteId = content.siteId, onOpenImage = onOpenImage)
         }
     }
 }

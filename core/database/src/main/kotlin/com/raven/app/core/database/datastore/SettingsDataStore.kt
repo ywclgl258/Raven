@@ -82,6 +82,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setAutoplayVideo(enabled: Boolean) = writes.set(Keys.AUTOPLAY_VIDEO, enabled)
     suspend fun setAutoContinueQueue(enabled: Boolean) = writes.set(Keys.AUTO_CONTINUE_QUEUE, enabled)
     suspend fun setBackgroundAudioPlayback(enabled: Boolean) = writes.set(Keys.BACKGROUND_AUDIO_PLAYBACK, enabled)
+    suspend fun setAutoPipEnabled(enabled: Boolean) = writes.set(Keys.AUTO_PIP_ENABLED, enabled)
     suspend fun setDefaultResizeMode(mode: String) = writes.setDefaultResizeMode(mode)
     suspend fun setVolumeBoostPercent(percent: Int) = writes.setVolumeBoostPercent(percent)
     suspend fun setSubtitleFontScale(scale: Float) = writes.setSubtitleFontScale(scale)
@@ -206,6 +207,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
         const val KEY_AUTOPLAY_VIDEO: String = SettingsKeys.KEY_AUTOPLAY_VIDEO
         const val KEY_AUTO_CONTINUE_QUEUE: String = SettingsKeys.KEY_AUTO_CONTINUE_QUEUE
         const val KEY_BACKGROUND_AUDIO_PLAYBACK: String = SettingsKeys.KEY_BACKGROUND_AUDIO_PLAYBACK
+        const val KEY_AUTO_PIP_ENABLED: String = SettingsKeys.KEY_AUTO_PIP_ENABLED
         const val KEY_READER_TAP_ZONES_ENABLED: String = SettingsKeys.KEY_READER_TAP_ZONES_ENABLED
         const val KEY_READER_SHOW_STATUS_BAR: String = SettingsKeys.KEY_READER_SHOW_STATUS_BAR
         const val KEY_READER_PREFETCH_PAGES: String = SettingsKeys.KEY_READER_PREFETCH_PAGES

@@ -54,6 +54,7 @@ internal fun LazyListScope.mediaAndStorageGroups(
             onToggleAutoplayVideo = actions.onToggleAutoplayVideo,
             onToggleAutoFullscreen = actions.onToggleAutoFullscreen,
             onToggleBackgroundAudio = actions.onToggleBackgroundAudio,
+            onToggleAutoPip = actions.onToggleAutoPip,
             onToggleStreamCache = actions.onToggleStreamCache,
             onToggleSeekCache = actions.onToggleSeekCache,
         )

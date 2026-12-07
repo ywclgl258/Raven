@@ -8,7 +8,7 @@
 
 | 维度 | 强制规范 |
 |---|---|
-| **应用形态** | Kotlin + Jetpack Compose + 20 模块 Clean Architecture 原生 Android 客户端。批准的 SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1，JDK 与 JVM 字节码基线为 17。 |
+| **应用形态** | Kotlin + Jetpack Compose + 21 模块 Clean Architecture 原生 Android 客户端。批准的 SDK 基线为 `minSdk = 24`、`targetSdk = 36`、`compileSdk` 使用 API 37.1，JDK 与 JVM 字节码基线为 17。 |
 | **包名边界** | 正式版 `applicationId = com.raven.app`；开发版 Debug `applicationId = com.raven.app.debug`（可并存，禁止混发） |
 | **版本元数据唯一源** | 根目录 [release.properties](release.properties) 统一提供 `versionName`、`versionCode`、`releaseCertificate`；当前源码为 `1.0.2` / `versionCode = 32`（以 `release.properties` 为准）。**每次正式发布必须严格递增 `versionCode` 并更新 `versionName`** |
 | **工具链红线** | 插件与依赖版本以 [版本目录](gradle/libs.versions.toml) 为准，Gradle 发行版以 [Wrapper 配置](gradle/wrapper/gradle-wrapper.properties) 为准。优先采用与批准 SDK 基线兼容的最新稳定版本，在目录中固定版本并核对上游兼容矩阵、AAR 元数据、Kotlin 元数据及传递依赖。Android 模块使用 AGP 内置 Kotlin，严禁启用 `org.jetbrains.kotlin.android` 与 `kotlin-kapt`。仅 `:core:database` 使用 KSP。升级核对项见 [接手指南](docs/ONBOARDING.md#13-四大环境与工具链避坑红线)。 |
@@ -129,7 +129,7 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 - 视觉语言与设计系统总规范（v3.1，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
-- 20 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 设计系统与 UI 架构手册：[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)
 - 35 站插件架构与新站接入：[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)
 - 数据、媒体内核、加密备份与更新器：[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)

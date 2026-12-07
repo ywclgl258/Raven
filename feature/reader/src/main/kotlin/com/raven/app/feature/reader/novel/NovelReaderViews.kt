@@ -2,6 +2,7 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,6 +43,9 @@ internal fun NovelScrollContentView(
     palette: NovelReaderPalette,
     initialBlockIndex: Int,
     ttsBlockIndex: Int,
+    highlightBlockIndex: Int?,
+    autoScrollEnabled: Boolean,
+    autoScrollSpeedDp: Int,
     seekPercentEvents: SharedFlow<Int>,
     scrollDeltaEvents: SharedFlow<Int>,
     onProgressChanged: (blockIndex: Int, percent: Int) -> Unit,
@@ -51,6 +55,7 @@ internal fun NovelScrollContentView(
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialBlockIndex.coerceAtLeast(0))
     NovelScrollEffects(listState, content, initialBlockIndex, seekPercentEvents, scrollDeltaEvents, onProgressChanged)
+    NovelAutoScrollEffect(listState, autoScrollEnabled, autoScrollSpeedDp)
 
     LazyColumn(
         state = listState,
@@ -67,7 +72,12 @@ internal fun NovelScrollContentView(
             )
         }
         itemsIndexed(content.blocks, key = { idx, _ -> "${content.chapterId}_$idx" }) { idx, block ->
-            NovelContentBlockView(block, null, typography, palette, idx == ttsBlockIndex, content.siteId, onOpenImage)
+            NovelContentBlockView(
+                block, null, typography, palette,
+                isTtsActive = idx == ttsBlockIndex,
+                isHighlighted = idx == highlightBlockIndex,
+                siteId = content.siteId, onOpenImage = onOpenImage,
+            )
         }
         item(key = "footer_${content.chapterId}") {
             NovelChapterFooterNav(onPrevChapter = onPrevChapter, onNextChapter = onNextChapter)
@@ -117,6 +127,7 @@ internal fun NovelContentBlockView(
     typography: NovelTypographySettings,
     palette: NovelReaderPalette,
     isTtsActive: Boolean,
+    isHighlighted: Boolean = false,
     siteId: SiteId,
     onOpenImage: (String) -> Unit,
 ) {
@@ -130,8 +141,9 @@ internal fun NovelContentBlockView(
                 fontSize = typography.fontSizeSp.sp,
                 lineHeight = (typography.fontSizeSp * typography.lineHeight).sp,
                 color = palette.inkPrimary,
-                modifier = if (isTtsActive) {
-                    Modifier.fillMaxWidth().clip(RavenShapes.ControlShape).background(colors.crimson.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp)
+                modifier = if (isTtsActive || isHighlighted) {
+                    Modifier.fillMaxWidth().clip(RavenShapes.ControlShape)
+                        .background(colors.crimson.copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp)
                 } else {
                     Modifier.fillMaxWidth()
                 },
@@ -153,3 +165,23 @@ private fun NovelChapterFooterNav(onPrevChapter: () -> Unit, onNextChapter: () -
         RavenSecondaryButton(text = "下一章", onClick = onNextChapter, modifier = Modifier.weight(1f))
     }
 }
+
+@Composable
+private fun NovelAutoScrollEffect(listState: LazyListState, enabled: Boolean, speedDp: Int) {
+    if (!enabled || speedDp <= 0) return
+    LaunchedEffect(enabled, speedDp) {
+        var carry = 0f
+        while (true) {
+            kotlinx.coroutines.delay(AUTO_SCROLL_FRAME_MS)
+            if (!listState.canScrollForward) break
+            carry += speedDp / (1_000f / AUTO_SCROLL_FRAME_MS)
+            val whole = carry.toInt()
+            if (whole <= 0) continue
+            carry -= whole
+            val consumed = listState.scrollBy(whole.toFloat())
+            if (consumed == 0f) break
+        }
+    }
+}
+
+private const val AUTO_SCROLL_FRAME_MS: Long = 16L

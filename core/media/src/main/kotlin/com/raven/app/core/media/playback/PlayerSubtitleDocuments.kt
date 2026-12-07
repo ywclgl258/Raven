@@ -107,6 +107,7 @@ internal class PlayerSubtitleDocuments(context: Context) {
 
     fun read(uri: Uri): PlayerSubtitleDocument {
         require(uri.scheme == "content") { "Expected a document URI" }
+        // Remote subtitles are normalized to a parsed document before reaching this path.
         val label = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "本地字幕"
         val mime = subtitleMimeTypes[label.substringAfterLast('.', "").lowercase(Locale.ROOT)]
             ?: when (resolver.getType(uri)?.lowercase(Locale.ROOT)) {

@@ -73,6 +73,7 @@ internal fun ReaderChaptersSheet(
                 onRefresh = onRefresh,
                 title = "章节列表",
                 fillAvailableHeight = true,
+                readState = uiState.chapterPickerReadState,
                 modifier = Modifier.weight(1f),
             )
             RavenGroupedSection(

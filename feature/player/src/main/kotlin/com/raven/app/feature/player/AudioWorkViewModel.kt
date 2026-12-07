@@ -174,6 +174,7 @@ class AudioWorkViewModel internal constructor(
     private val preferencesRepository: PreferencesRepository? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val queueStore: PlaybackQueueStore? = null,
+    private val downloadCoordinatorProvider: (() -> com.raven.app.core.media.download.DownloadCoordinator)? = null,
 ) : ViewModel() {
 
     constructor(
@@ -188,6 +189,7 @@ class AudioWorkViewModel internal constructor(
         privateLibrary: PrivateLibraryAccess? = null,
         mediaTagCacheRepository: MediaTagCacheRepository? = null,
         preferencesRepository: PreferencesRepository? = null,
+        downloadCoordinator: com.raven.app.core.media.download.DownloadCoordinator? = null,
     ) : this(
         route = route,
         siteRegistry = siteRegistry,
@@ -200,6 +202,7 @@ class AudioWorkViewModel internal constructor(
         privateLibrary = privateLibrary,
         mediaTagCacheRepository = mediaTagCacheRepository,
         preferencesRepository = preferencesRepository,
+        downloadCoordinatorProvider = downloadCoordinator?.let { { it } },
     )
 
     private val siteId: SiteId = SiteId.of(route.siteId)
@@ -233,9 +236,20 @@ class AudioWorkViewModel internal constructor(
             privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(siteId, route.mediaId) == true
         }
     }
+
     private val latestAppSettings = MutableStateFlow(AppSettings())
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val libraryDownload = AudioWorkLibraryDownload(
+        coordinatorProvider = downloadCoordinatorProvider,
+        downloads = downloads,
+        detail = { contentState.value.detail },
+        scope = viewModelScope,
+        message = { _messages.emit(it) },
+    )
+    val canDownloadAudio: Boolean get() = libraryDownload.available
+    fun downloadToLibrary() = libraryDownload.enqueue()
 
     private var loadJob: Job? = null
     private var playlist = AudioWorkPlaylist()
@@ -310,9 +324,10 @@ class AudioWorkViewModel internal constructor(
                     }
                     return@launch
                 }
-                val detail = withContext(dispatchers.io) {
+                val remoteDetail = withContext(dispatchers.io) {
                     loadAudioWorkDetail(siteRegistry, siteId, route)
                 }
+                val detail = withContext(dispatchers.io) { libraryDownload.offlineDetail(remoteDetail, siteId) }
                 val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
                 val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
                 // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。

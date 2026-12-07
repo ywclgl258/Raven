@@ -104,6 +104,8 @@ class LanMediaCatalog(
             when (offer.kind) {
                 DownloadKind.VIDEO -> installVideo(offer, payload)
                 DownloadKind.COMIC, DownloadKind.PHOTO -> installGallery(offer, payload)
+                // Audio and novel LAN transfers are not supported yet; skip without touching disk.
+                DownloadKind.AUDIO, DownloadKind.NOVEL -> Unit
             }
         }
     }
@@ -115,12 +117,14 @@ class LanMediaCatalog(
         return when (item.kind) {
             DownloadKind.VIDEO -> videoOffer(item.id, item.siteId, item.mediaId, item.quality.orEmpty(), item.title, layout)
             DownloadKind.COMIC, DownloadKind.PHOTO -> galleryOffer(item.siteId, item.mediaId, item.title, item.kind, layout)
+            DownloadKind.AUDIO, DownloadKind.NOVEL -> null
         }
     }
 
     private suspend fun offerFor(record: DiskSidecarRecord): LanMediaOffer? {
         val layout = storageRootManager.resolveSourceLayout(record.sourceRoot)
         return when (record.kind) {
+            DownloadKind.AUDIO, DownloadKind.NOVEL -> null
             DownloadKind.VIDEO -> videoOffer(
                 siteId = record.siteId,
                 cacheKey = record.cacheKey.ifBlank { record.compositeDownloadId },

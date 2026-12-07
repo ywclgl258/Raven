@@ -117,6 +117,8 @@ class SettingsViewModel(
     fun setSeekCacheEnabled(enabled: Boolean) = writePreference { setSeekCacheEnabled(enabled) }
     fun setAutoplayVideo(enabled: Boolean) = writePreference { setAutoplayVideo(enabled) }
     fun setBackgroundAudioPlayback(enabled: Boolean) = writePreference { setBackgroundAudioPlayback(enabled) }
+
+    fun setAutoPipEnabled(enabled: Boolean) = writePreference { setAutoPipEnabled(enabled) }
     fun setReaderTapZonesEnabled(enabled: Boolean) = writePreference { setReaderTapZonesEnabled(enabled) }
     fun setReaderShowStatusBar(enabled: Boolean) = writePreference { setReaderShowStatusBar(enabled) }
     fun setReaderPrefetchPages(pages: Int) = writePreference { setReaderPrefetchPages(pages) }

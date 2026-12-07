@@ -21,6 +21,7 @@ import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -152,6 +153,8 @@ class GalleryDetailViewModel(
         siteRegistry = siteRegistry,
         history = historyRepository,
         subscriptions = subscriptionRepository,
+        preferences = preferencesRepository,
+        downloads = downloadGateway,
         snackbar = ::emitSnackbar,
     )
     private val library = GalleryLibraryActions(
@@ -190,6 +193,12 @@ class GalleryDetailViewModel(
 
     fun loadDetail(forceRefresh: Boolean = false) = loader.load(forceRefresh)
     fun refreshChapters() = loader.refreshChapters()
+
+    /** Enqueues one chapter's full page set; the gallery engine already handles per-chapter rows. */
+    fun downloadChapter(chapter: MediaItem) = loader.downloadChapter(chapter)
+
+    /** Enqueues the next-unread chapter plus its following four (max 5) for offline reading. */
+    fun downloadNextUnreadChapters() = loader.downloadNextUnreadChapters()
     fun toggleSeriesFollow() = loader.toggleSeriesFollow()
 
     fun toggleFavorite() = library.toggleFavorite()

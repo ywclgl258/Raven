@@ -18,6 +18,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.NovelPreferencesRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
@@ -58,6 +59,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().downloadItemDao() }
     single { get<RavenDatabase>().playbackPreferencesDao() }
     single { get<RavenDatabase>().readerPreferencesDao() }
+    single { get<RavenDatabase>().novelPreferencesDao() }
     single { get<RavenDatabase>().browsePositionDao() }
     single { get<RavenDatabase>().tagTranslationDao() }
     single { get<RavenDatabase>().mediaTagCacheDao() }
@@ -186,6 +188,7 @@ val coreDatabaseModule: Module = module {
             readerPreferencesDao = get(),
         )
     }
+    single { NovelPreferencesRepository(dao = get()) }
     single {
         TagDictionaryRepository(
             tagTranslationDao = get(),

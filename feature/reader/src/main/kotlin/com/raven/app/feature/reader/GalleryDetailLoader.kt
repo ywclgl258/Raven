@@ -6,6 +6,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -60,6 +61,8 @@ internal class GalleryDetailLoader(
     siteRegistry: SiteRegistry,
     history: HistoryRepository,
     subscriptions: SubscriptionRepository,
+    preferences: com.raven.app.core.database.repository.PreferencesRepository,
+    downloads: GalleryDownloadGateway,
     snackbar: (String) -> Unit,
 ) {
     private val descriptor = state.value.siteDescriptor
@@ -74,6 +77,8 @@ internal class GalleryDetailLoader(
         history = history,
         favorites = favorites,
         subscriptions = subscriptions,
+        preferences = preferences,
+        downloadsGateway = downloads,
         plugin = { plugin },
         state = { state.value },
         update = { state.update(it) },
@@ -85,6 +90,10 @@ internal class GalleryDetailLoader(
             similar.refresh(detail, resolvedId)
         },
     )
+
+    fun downloadChapter(chapter: MediaItem) = chapters.batchDownloads.downloadChapter(chapter)
+
+    fun downloadNextUnreadChapters() = chapters.batchDownloads.downloadNextChapters()
 
     fun load(forceRefresh: Boolean) {
         if (!forceRefresh && loadJob?.isActive == true) return

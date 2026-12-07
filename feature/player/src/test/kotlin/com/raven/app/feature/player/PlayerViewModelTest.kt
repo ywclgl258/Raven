@@ -384,7 +384,7 @@ class PlayerViewModelTest {
     }
 
     @Test
-    fun expiredStreamRefreshesStrictlyOnceAndStallNeverDowngrades() = runTest {
+    fun expiredStreamRefreshesStrictlyOnce() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val refreshedStreams = listOf(
             VideoStream(quality = "720p", label = "720p", url = "https://cdn.example/fresh/720p.mp4"),
@@ -412,21 +412,48 @@ class PlayerViewModelTest {
         harness.playbackPort.simulateError("HTTP 403 again")
         advanceUntilIdle()
         assertEquals(1, plugin.refreshRequests.size)
+    }
 
-        // A stall cannot switch streams or emit a quality-change notice.
+    @Test
+    fun stallDowngradeLowersQualityAndIncrementsCounter() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        val vm = harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-stall", "https://r34v.example/video/v-stall"),
+        )
+        advanceUntilIdle()
         harness.playbackPort.syncSnapshot(clearError = true)
-        harness.playbackPort.nextStallDowngradeStream = refreshedStreams.last()
+        harness.playbackPort.nextStallDowngradeStream =
+            VideoStream(quality = "480p", label = "480p", url = "https://cdn.example/480p.mp4")
+
         val downgraded = harness.playbackPort.evaluateStallTick()
-        assertNull(downgraded)
+        assertNotNull(downgraded)
+        harness.playbackPort.applyStallDowngrade(downgraded!!)
+
         vm.uiState.test {
             advanceUntilIdle()
             val state = expectMostRecentItem()
-            assertEquals("720p", state.currentStream?.quality)
-            assertFalse(state.noticeMessage.orEmpty().contains("自动切换"))
-            assertFalse(state.noticeMessage.orEmpty().contains("网络较慢"))
-            assertEquals(0, state.autoDowngradeCount)
+            assertEquals(1, state.autoDowngradeCount)
+            assertEquals("480p", state.currentStream?.quality)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun stallDowngradeHoldsWhenAlreadyAtLowestTier() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val (registry, _) = buildRegistry()
+        harness.createViewModel(
+            registry,
+            initialArgs = PlayerLaunchArgs(SiteId.R34V, "v-low", "https://r34v.example/video/v-low"),
+        )
+        advanceUntilIdle()
+        harness.playbackPort.syncSnapshot(clearError = true)
+        harness.playbackPort.nextStallDowngradeStream = harness.playbackPort.state.value.currentStream
+
+        assertNull(harness.playbackPort.evaluateStallTick())
+        assertEquals(0, harness.playbackPort.state.value.autoDowngradeCount)
     }
 
     @Test

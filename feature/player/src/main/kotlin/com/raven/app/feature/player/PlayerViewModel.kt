@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -41,9 +43,9 @@ class PlayerViewModel internal constructor(
     private val latestAppSettings = session.latestAppSettings
     private val skipRuleEditor = PlayerSkipRuleEditor(seriesSkipRuleRepository, session)
     private val settings = PlayerPlaybackSettings(session, playback, preferencesRepository)
-    private val subtitles = PlayerSubtitles(session, playback)
+    private val subtitles = PlayerSubtitles(session, playback, preferencesRepository)
 
-    private val castController = bindPlayerCast(lanCastManager, viewModelScope, session, playback) { uiState.value }
+    internal val cast = bindPlayerCast(lanCastManager, viewModelScope, session, playback) { uiState.value }
     private val sleepTimer = PlayerSleepTimer(
         scope = viewModelScope,
         backgroundScope = { session.backgroundScope },
@@ -70,7 +72,7 @@ class PlayerViewModel internal constructor(
         notice = session::postNotice,
     )
     private val opening: PlayerMediaOpening = PlayerMediaOpening(
-        session, playback, mediaLoader, progressPolicy, queueController, castController, subtitles, privateLibrary,
+        session, playback, mediaLoader, progressPolicy, queueController, cast, subtitles, privateLibrary,
     )
     private val skipPrompts: PlayerSkipPrompts = PlayerSkipPrompts(
         session, playback, progressPolicy, { uiState.value.queue?.hasNext == true }, ::confirmAdvanceQueue, ::seekTo,
@@ -98,11 +100,14 @@ class PlayerViewModel internal constructor(
         mediaLoader.startEngineObservation(onEnded = queueController::maybeStartCountdown)
         settings.observeAppSettingsSync()
         settings.observeEffectiveSpeedSync()
+        subtitles.observeRestoredOffset(viewModelScope)
         skipRuleEditor.observeRules()
         if (initialArgs != null) open(initialArgs)
     }
     fun currentPlayer() = playback.currentPlayer()
+
     fun pipAspectRatioPair(): Pair<Int, Int>? = playback.pipAspectRatioPair()
+
     private fun canOpenQueueItem(item: MediaItem): Boolean = opening.canOpenMedia(item.siteId, item.id)
 
     /** Opens in-place and flushes watch progress before switching media. */
@@ -157,6 +162,7 @@ class PlayerViewModel internal constructor(
     fun updateSeekStepSecondsPreference(seconds: Int) = settings.updateSeekStepSecondsPreference(seconds)
     fun updateGestureSensitivitySecondsPreference(seconds: Int) = settings.updateGestureSensitivitySecondsPreference(seconds)
     fun updateAutoFullscreenPreference(enabled: Boolean) = settings.updateAutoFullscreenPreference(enabled)
+    fun updateAutoDownloadPreference(enabled: Boolean) = settings.updateAutoDownloadPreference(enabled)
     fun resetSitePlaybackPreferences() = settings.resetSitePlaybackPreferences()
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) = subtitles.selectAudioTrack(groupIndex, trackIndex)
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) = subtitles.selectSubtitleTrack(groupIndex, trackIndex)
@@ -173,13 +179,9 @@ class PlayerViewModel internal constructor(
     fun setSleepTimerMinutes(minutes: Int): Boolean = sleepTimer.setMinutes(minutes)
     fun cancelSleepTimer() = sleepTimer.cancel()
     fun evaluateSleepTimerTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean = sleepTimer.evaluateTick(nowElapsedMs)
-    fun discoverCastDevices() = castController.discover()
-    fun castCurrentVideo(device: LanCastDevice) = castController.cast(device)
-    fun stopCast() = castController.stop()
     /** Synchronous relay teardown for Activity `onDestroy`. */
-    fun releaseLanCast() = castController.release()
-    fun launchSystemExternalPlayer(): Boolean = castController.launchExternalPlayer()
-
+    fun releaseLanCast() = cast.release()
+    fun launchSystemExternalPlayer(): Boolean = cast.launchExternalPlayer()
     fun toggleWatchLater() = library.toggleWatchLater()
     fun setShelfMembership(shelfId: String, add: Boolean) = library.setShelfMembership(shelfId, add)
     fun createShelfAndAdd(name: String) = library.createShelfAndAdd(name)
@@ -211,7 +213,6 @@ class PlayerViewModel internal constructor(
     fun cancelAutoContinueCountdown() = queueController.cancelCountdown()
     fun evaluateAutoContinueTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean = queueController.evaluateTick(nowElapsedMs)
     fun endQueue() = queueController.end()
-
     fun backgroundProgressCheckpoint(): (Boolean) -> Unit = progressPolicy.backgroundCheckpoint()
 
     suspend fun flushWatchProgress() { activeTarget.value?.let { progressPolicy.flush(it) } }
@@ -225,7 +226,7 @@ class PlayerViewModel internal constructor(
 
     override fun onCleared() {
         sleepTimer.disarm()
-        castController.release()
+        cast.release()
         activeTarget.value?.let(progressPolicy::persistAsync)
         opening.cancel()
         subtitles.cancel()

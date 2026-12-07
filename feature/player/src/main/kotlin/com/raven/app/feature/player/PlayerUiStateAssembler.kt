@@ -174,6 +174,8 @@ internal fun buildPlayerUiState(
         castDevices = local.castDevices,
         isScanningCast = local.isScanningCast,
         activeCastDevice = local.activeCastDevice,
+        castIsPlaying = local.castIsPlaying,
+        castVolumePercent = local.castVolumePercent,
         loopRange = if (currentEngine) engine.loopRange else VideoLoopRange.NONE,
         sleepTimer = PlayerSleepTimerState(
             isActive = local.sleepTimerDeadlineElapsedMs != null,

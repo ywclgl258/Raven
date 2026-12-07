@@ -10,6 +10,7 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ExploreFilterState
+import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.PlaybackPreferences
@@ -169,6 +170,8 @@ class PreferencesRepository(
     suspend fun setBackgroundAudioPlayback(enabled: Boolean) =
         settingsDataStore.setBackgroundAudioPlayback(enabled)
 
+    suspend fun setAutoPipEnabled(enabled: Boolean) = settingsDataStore.setAutoPipEnabled(enabled)
+
     suspend fun setReaderTapZonesEnabled(enabled: Boolean) = settingsDataStore.setReaderTapZonesEnabled(enabled)
     suspend fun setReaderShowStatusBar(enabled: Boolean) = settingsDataStore.setReaderShowStatusBar(enabled)
     suspend fun setReaderPrefetchPages(pages: Int) = settingsDataStore.setReaderPrefetchPages(pages)
@@ -176,7 +179,7 @@ class PreferencesRepository(
 
     suspend fun setReaderAutoSplitWidePages(enabled: Boolean) = settingsDataStore.setReaderAutoSplitWidePages(enabled)
     suspend fun setReaderImageUpscaleScale(factor: Int) = settingsDataStore.setReaderImageUpscaleScale(factor)
-    suspend fun setNovelTypography(settings: com.raven.app.core.database.model.NovelTypographySettings) =
+    suspend fun setNovelTypography(settings: NovelTypographySettings) =
         settingsDataStore.setNovelTypography(settings)
 
     suspend fun setImageLoadConcurrency(threads: Int) =

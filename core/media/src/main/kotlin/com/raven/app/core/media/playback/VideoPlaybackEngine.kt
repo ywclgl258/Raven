@@ -117,19 +117,24 @@ internal class VideoPlaybackEngine(
     }
 
     /**
-     * Stall observation is retained for diagnostics, but never changes the selected stream.
-     * Recovery stays on the same quality and lets ExoPlayer buffer or report the actual error.
+     * Observes buffering health and returns the next lower stream when a stall policy fires.
+     * Recovery stays on the current stream unless a strictly lower tier exists; the caller
+     * applies the downgrade through [PlayerSessionController.applyStallDowngrade].
      */
     fun evaluateStallTick(): VideoStream? {
         val snapshot = state.value
         if (snapshot.isOffline || snapshot.isLocal) return null
         val exo = player ?: return null
-        stallTracker.evaluate(
+        val decision = stallTracker.evaluate(
             positionMs = exo.currentPosition.coerceAtLeast(0L),
             isBuffering = exo.playbackState == Player.STATE_BUFFERING && exo.playWhenReady,
             nowMs = clockMs(),
         )
-        return null
+        if (decision !is StallDecision.Downgrade) return null
+        val current = snapshot.currentStream ?: return null
+        val lower = StreamSelector.lower(snapshot.availableStreams, current) ?: return null
+        stallTracker.recordDowngrade()
+        return lower
     }
 
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {

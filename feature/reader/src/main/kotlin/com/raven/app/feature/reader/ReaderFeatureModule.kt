@@ -22,7 +22,10 @@ import org.koin.dsl.module
  */
 val readerFeatureModule: Module = module {
     single { ReaderChapterHandoff() }
-    single { NovelChapterCache(androidContext()) }
+    single {
+        val storage = get<com.raven.app.core.media.storage.StorageRootManager>()
+        NovelChapterCache(androidContext(), extraRoots = { storage.readableLayouts().map { it.novelDir } })
+    }
     single { NovelApiTtsSynthesizer(get<OkHttpClient>(NetworkQualifiers.API)) }
     single {
         NovelApiTtsPlayer(
@@ -83,6 +86,7 @@ val readerFeatureModule: Module = module {
             historyRepository = get(),
             novelChapterCache = get(),
             dispatchers = get(),
+            downloadCoordinator = getOrNull(),
         )
     }
 
@@ -94,6 +98,7 @@ val readerFeatureModule: Module = module {
             preferencesRepository = get(),
             novelChapterCache = get(),
             dispatchers = get(),
+            novelPreferences = getOrNull(),
         )
     }
 }

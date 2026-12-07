@@ -297,7 +297,7 @@ class EntityMappersTest {
             defaultSpeed = 9.0f,
             longPressSpeed = 0.5f,
             seekStepSeconds = 999,
-            gestureSensitivitySeconds = 5,
+            gestureSensitivitySeconds = 600,
             preferredQuality = "  ",
             autoFullscreen = false,
             autoDownload = true,
@@ -307,7 +307,7 @@ class EntityMappersTest {
         assertEquals(3.0f, globalPlaybackEntity.defaultSpeed, 0.001f)
         assertEquals(1.0f, globalPlaybackEntity.longPressSpeed, 0.001f)
         assertEquals(60, globalPlaybackEntity.seekStepSeconds)
-        assertEquals(30, globalPlaybackEntity.gestureSensitivitySeconds)
+        assertEquals(300, globalPlaybackEntity.gestureSensitivitySeconds)
         assertEquals("auto", globalPlaybackEntity.preferredQuality)
         assertNull(globalPlaybackEntity.toDomain().siteId)
 

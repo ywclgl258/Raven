@@ -23,6 +23,11 @@ data class NovelReaderUiState(
     val initialBlockIndex: Int = 0,
     val readingPercent: Int = 0,
     val isTocReversed: Boolean = false,
+    val search: NovelSearchState = NovelSearchState(),
+    val highlightBlockIndex: Int? = null,
+    val autoScrollEnabled: Boolean = false,
+    /** Effective window brightness: `-1` follows the system; `0.01..1` pins the window. */
+    val brightnessFraction: Float = -1f,
 )
 
 internal fun resolveNovelChapterIdFromUrl(url: String): String? =

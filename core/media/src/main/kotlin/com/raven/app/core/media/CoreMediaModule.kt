@@ -14,6 +14,7 @@ import com.raven.app.core.media.download.GalleryRetryWakeupWorker
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.download.VideoDownloadEngine
 import com.raven.app.core.media.playback.AudioPlaybackController
+import com.raven.app.core.media.download.file.FileDownloadEngine
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.registerPlaybackBindings
 import com.raven.app.core.media.reader.GalleryExporter
@@ -189,9 +190,21 @@ val coreMediaModule: Module = module {
     }
 
     single {
+        FileDownloadEngine(
+            storage = get(),
+            repository = get(),
+            scope = get(NetworkQualifiers.APPLICATION_SCOPE),
+            sources = listOf(
+                com.raven.app.core.media.download.file.AudioFileDownloadSource(get()),
+                com.raven.app.core.media.download.file.NovelFileDownloadSource(get()),
+            ),
+        )
+    }
+    single {
         DownloadCoordinator(
             videoDownloadEngine = get(),
             galleryDownloadEngine = get(),
+            fileDownloadEngine = get(),
             downloadPolicyController = get(),
             downloadStateRepository = get(),
             storageRootManager = get(),

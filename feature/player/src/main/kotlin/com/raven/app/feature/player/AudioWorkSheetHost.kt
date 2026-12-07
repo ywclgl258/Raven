@@ -75,6 +75,8 @@ internal fun AudioWorkSheetHost(
             tracks = downloadTracks,
             downloads = viewModel.downloads,
             onChooseTrack = onChooseDownloadTrack,
+            onDownloadToLibrary = viewModel::downloadToLibrary,
+            canDownloadToLibrary = viewModel.canDownloadAudio,
             onDismiss = onDismiss,
         )
     }

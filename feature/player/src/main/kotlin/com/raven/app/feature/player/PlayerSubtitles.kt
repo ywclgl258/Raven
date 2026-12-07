@@ -5,16 +5,34 @@ import com.raven.app.core.media.playback.ExternalSubtitleLoadResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 internal class PlayerSubtitles(
     private val session: PlayerSessionState,
     private val playback: PlayerPlaybackPort,
+    private val preferences: com.raven.app.core.database.repository.PreferencesRepository,
 ) {
     private var subtitleJob: Job? = null
+    private var persistJob: Job? = null
     private val offsetMs = MutableStateFlow(0)
     val subtitleOffsetMs = offsetMs.asStateFlow()
+
+    /** Restores the saved subtitle offset for the active target (call after prefs are resolved). */
+    fun restoreSavedOffset() {
+        offsetMs.value = session.effectivePlaybackPrefs.value.subtitleOffsetMs.coerceIn(-10_000, 10_000)
+    }
+
+    /** Keeps the live offset in sync with persisted per-site prefs. */
+    fun observeRestoredOffset(scope: kotlinx.coroutines.CoroutineScope) {
+        scope.launch {
+            session.effectivePlaybackPrefs
+                .map { it.subtitleOffsetMs }.distinctUntilChanged()
+                .collect { restoreSavedOffset() }
+        }
+    }
 
     fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
         playback.selectAudioTrack(groupIndex, trackIndex)
@@ -33,11 +51,26 @@ internal class PlayerSubtitles(
 
     fun setSubtitleOffsetSeconds(seconds: Float) {
         val steps = (seconds * 20f).roundToInt().coerceIn(-200, 200)
-        offsetMs.value = steps * 50
+        applyOffset(steps * 50)
     }
 
     fun adjustSubtitleOffsetMs(deltaMs: Int) {
-        offsetMs.value = (offsetMs.value + deltaMs).coerceIn(-10_000, 10_000)
+        applyOffset((offsetMs.value + deltaMs).coerceIn(-10_000, 10_000))
+    }
+
+    private fun applyOffset(value: Int) {
+        offsetMs.value = value
+        persistOffset(value)
+    }
+
+    private fun persistOffset(valueMs: Int) {
+        val siteId = session.activeTarget.value?.siteId ?: return
+        persistJob?.cancel()
+        persistJob = session.backgroundScope.launch {
+            val current = session.effectivePlaybackPrefs.value.copy(siteId = siteId, subtitleOffsetMs = valueMs)
+            session.effectivePlaybackPrefs.value = current
+            preferences.savePlaybackPreferences(current)
+        }
     }
 
     fun loadPickedSubtitle(targetKey: String, uri: Uri) {
@@ -78,7 +111,6 @@ internal class PlayerSubtitles(
     fun resetOffset() {
         offsetMs.value = 0
     }
-
     fun cancel() {
         subtitleJob?.cancel()
     }

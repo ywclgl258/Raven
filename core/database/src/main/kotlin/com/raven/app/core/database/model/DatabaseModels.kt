@@ -108,6 +108,8 @@ data class AppSettings(
     /** Automatically advances sequential playback queues after a short foreground countdown. */
     val autoContinueQueue: Boolean = false,
     val backgroundAudioPlayback: Boolean = false,
+    /** Auto-enter picture-in-picture when leaving the player while playing (API 31+). */
+    val autoPipEnabled: Boolean = true,
     val readerTapZonesEnabled: Boolean = true,
     val readerShowStatusBar: Boolean = false,
     val readerPrefetchPages: Int = DEFAULT_READER_PREFETCH_PAGES,

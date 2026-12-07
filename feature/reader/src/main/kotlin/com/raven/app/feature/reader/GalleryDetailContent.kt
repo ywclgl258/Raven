@@ -68,6 +68,8 @@ internal fun GalleryDetailContent(
             galleryChaptersItems(
                 uiState, detail, viewModel::refreshChapters, navigation::openChapter, navigation::openChapterDetail,
                 navigation::openReader, viewModel::deleteBookmark, isSerialComic,
+                onDownloadChapter = viewModel::downloadChapter,
+                onDownloadNextChapters = viewModel::downloadNextUnreadChapters,
             )
 
             galleryPreviewItems(

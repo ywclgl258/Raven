@@ -22,6 +22,7 @@ import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.dao.MediaAuthorOverrideDao
 import com.raven.app.core.database.dao.MediaTagOverrideDao
+import com.raven.app.core.database.dao.NovelPreferencesDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.PrivateLibraryDao
@@ -49,6 +50,7 @@ import com.raven.app.core.database.entity.FavoriteFolderEntity
 import com.raven.app.core.database.entity.FavoriteFolderItemEntity
 import com.raven.app.core.database.entity.MediaAuthorOverrideEntity
 import com.raven.app.core.database.entity.MediaTagOverrideEntity
+import com.raven.app.core.database.entity.NovelPreferencesEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
 import com.raven.app.core.database.entity.LibrarySearchEntity
 import com.raven.app.core.database.entity.LocalMediaMetadataEntity
@@ -104,6 +106,7 @@ import com.raven.app.core.database.entity.WatchProgressEntity
         FavoriteFolderItemEntity::class,
         MediaAuthorOverrideEntity::class,
         MediaTagOverrideEntity::class,
+        NovelPreferencesEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -129,6 +132,7 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun downloadItemDao(): DownloadItemDao
     abstract fun playbackPreferencesDao(): PlaybackPreferencesDao
     abstract fun readerPreferencesDao(): ReaderPreferencesDao
+    abstract fun novelPreferencesDao(): NovelPreferencesDao
     abstract fun browsePositionDao(): BrowsePositionDao
     abstract fun tagTranslationDao(): TagTranslationDao
     abstract fun mediaTagCacheDao(): MediaTagCacheDao
@@ -145,7 +149,7 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun mediaTagOverrideDao(): MediaTagOverrideDao
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 15
+        const val SCHEMA_VERSION: Int = 16
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -387,7 +391,7 @@ abstract class RavenDatabase : RoomDatabase() {
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15,
+            MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
         )
 
         fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)

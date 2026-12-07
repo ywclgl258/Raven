@@ -19,8 +19,13 @@ data class NovelChapterProgress(
 
 class NovelChapterCache(
     private val cacheRoot: File,
+    /** Offline download roots (`StorageLayout.novelDir`) searched after the transient cache. */
+    private val extraRoots: () -> List<File> = { emptyList() },
 ) {
     constructor(context: Context) : this(File(context.filesDir, "novel_cache"))
+
+    constructor(context: Context, extraRoots: () -> List<File>) :
+        this(File(context.filesDir, "novel_cache"), extraRoots)
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -29,13 +34,18 @@ class NovelChapterCache(
     private val progressMapSerializer = MapSerializer(String.serializer(), NovelChapterProgress.serializer())
 
     fun readChapter(siteId: SiteId, novelId: String, chapterId: String): NovelChapterContent? {
-        val file = chapterFile(siteId, novelId, chapterId)
-        if (!file.isFile) return null
-        return runCatching {
-            json.decodeFromString(NovelChapterContent.serializer(), file.readText())
-        }.onFailure { err ->
-            RavenLog.w(TAG, "Failed to read cached chapter ${file.name}", err)
-        }.getOrNull()
+        val candidates = listOf(chapterFile(siteId, novelId, chapterId)) +
+            extraRoots().map { root -> chapterFile(root, siteId, novelId, chapterId) }
+        for (file in candidates) {
+            if (!file.isFile) continue
+            val decoded = runCatching {
+                json.decodeFromString(NovelChapterContent.serializer(), file.readText())
+            }.onFailure { err ->
+                RavenLog.w(TAG, "Failed to read cached chapter ${file.name}", err)
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        return null
     }
 
     fun writeChapter(content: NovelChapterContent) {
@@ -56,16 +66,17 @@ class NovelChapterCache(
     }
 
     fun cachedChapterIds(siteId: SiteId, novelId: String): Set<String> {
-        val dir = novelDir(siteId, novelId)
-        if (!dir.isDirectory) return emptySet()
-        return dir.listFiles()
-            .orEmpty()
-            .asSequence()
-            .filter { it.isFile && it.name.startsWith(CHAPTER_PREFIX) && it.name.endsWith(JSON_SUFFIX) }
-            .mapNotNull { file ->
-                file.name.removePrefix(CHAPTER_PREFIX).removeSuffix(JSON_SUFFIX).takeIf(String::isNotBlank)
-            }
-            .toSet()
+        val ids = LinkedHashSet<String>()
+        (listOf(cacheRoot) + extraRoots()).forEach { root ->
+            novelDir(root, siteId, novelId).listFiles().orEmpty()
+                .asSequence()
+                .filter { it.isFile && it.name.startsWith(CHAPTER_PREFIX) && it.name.endsWith(JSON_SUFFIX) }
+                .mapNotNull { file ->
+                    file.name.removePrefix(CHAPTER_PREFIX).removeSuffix(JSON_SUFFIX).takeIf(String::isNotBlank)
+                }
+                .forEach(ids::add)
+        }
+        return ids
     }
 
     fun clearNovelCache(siteId: SiteId, novelId: String) {
@@ -122,11 +133,16 @@ class NovelChapterCache(
         progressFile(siteId, novelId).delete()
     }
 
-    private fun novelDir(siteId: SiteId, novelId: String): File =
-        File(File(cacheRoot, sanitizeToken(siteId.value)), sanitizeToken(novelId))
+    private fun novelDir(siteId: SiteId, novelId: String): File = novelDir(cacheRoot, siteId, novelId)
+
+    private fun novelDir(root: File, siteId: SiteId, novelId: String): File =
+        File(File(root, sanitizeToken(siteId.value)), sanitizeToken(novelId))
 
     private fun chapterFile(siteId: SiteId, novelId: String, chapterId: String): File =
-        File(novelDir(siteId, novelId), "$CHAPTER_PREFIX${sanitizeToken(chapterId)}$JSON_SUFFIX")
+        chapterFile(cacheRoot, siteId, novelId, chapterId)
+
+    private fun chapterFile(root: File, siteId: SiteId, novelId: String, chapterId: String): File =
+        File(novelDir(root, siteId, novelId), "$CHAPTER_PREFIX${sanitizeToken(chapterId)}$JSON_SUFFIX")
 
     private fun progressFile(siteId: SiteId, novelId: String): File =
         File(novelDir(siteId, novelId), PROGRESS_FILE)

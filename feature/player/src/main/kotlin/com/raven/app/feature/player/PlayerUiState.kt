@@ -217,6 +217,8 @@ data class PlayerUiState(
     val castDevices: List<LanCastDevice> = emptyList(),
     val isScanningCast: Boolean = false,
     val activeCastDevice: LanCastDevice? = null,
+    val castIsPlaying: Boolean = false,
+    val castVolumePercent: Int = 100,
     // Controls, loop, sleep timer & lock
     val loopRange: VideoLoopRange = VideoLoopRange.NONE,
     val sleepTimer: PlayerSleepTimerState = PlayerSleepTimerState(),

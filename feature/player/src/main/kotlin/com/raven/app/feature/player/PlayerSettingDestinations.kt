@@ -19,7 +19,7 @@ internal fun PlayerSettingsDestination(
         onOpenTracks = { overlay.show(PlayerSheet.Tracks) },
         onOpenShelfPicker = { overlay.show(PlayerSheet.ShelfPicker) },
         onOpenCast = {
-            viewModel.discoverCastDevices()
+            viewModel.cast.discover()
             overlay.show(PlayerSheet.Cast)
         },
         onOpenAbLoop = { overlay.show(PlayerSheet.AbLoop) },
@@ -47,6 +47,7 @@ internal fun PlayerSettingsDestination(
         onUpdateSeekStepSeconds = viewModel::updateSeekStepSecondsPreference,
         onUpdateGestureSensitivitySeconds = viewModel::updateGestureSensitivitySecondsPreference,
         onUpdateAutoFullscreen = viewModel::updateAutoFullscreenPreference,
+        onUpdateAutoDownload = viewModel::updateAutoDownloadPreference,
         onUpdateVolumeBoostPercent = viewModel::setVolumeBoostPercent,
         onResetSitePreferences = viewModel::resetSitePlaybackPreferences,
     )

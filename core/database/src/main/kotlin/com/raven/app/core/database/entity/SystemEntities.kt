@@ -63,6 +63,7 @@ data class PlaybackPreferencesEntity(
     @ColumnInfo(name = "preferred_quality") val preferredQuality: String,
     @ColumnInfo(name = "auto_fullscreen") val autoFullscreen: Boolean,
     @ColumnInfo(name = "auto_download") val autoDownload: Boolean,
+    @ColumnInfo(name = "subtitle_offset_ms", defaultValue = "0") val subtitleOffsetMs: Int = 0,
 ) {
     companion object {
         const val GLOBAL_SITE_ID: String = "*"

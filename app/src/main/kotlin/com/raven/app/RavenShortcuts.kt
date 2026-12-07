@@ -28,7 +28,8 @@ internal enum class LauncherShortcut(path: String) {
     SEARCH("search"),
     DOWNLOADS("downloads"),
     INCOGNITO("incognito"),
-    CONTINUE_LATEST("latest");
+    CONTINUE_LATEST("latest"),
+    READING("reading");
 
     val uri: Uri = "raven://shortcut/$path".toUri()
 
@@ -132,7 +133,7 @@ internal suspend fun MainActivity.openLauncherShortcut(shortcut: LauncherShortcu
             val message = if (enabled) R.string.shortcut_incognito_on else R.string.shortcut_incognito_off
             postHostNotice(getString(message))
         }
-        LauncherShortcut.CONTINUE_LATEST -> {
+        LauncherShortcut.CONTINUE_LATEST, LauncherShortcut.READING -> {
             reportHistoryShortcutUsed()
             when (val target = historyRepository.observeShortcutHistory(siteRegistry).first()) {
                 is ShortcutHistoryTarget.Audio -> {

@@ -45,6 +45,7 @@ fun SettingsScreenContent(
     onOpenNotificationSettings: (() -> Unit)? = null,
     onToggleAutoplayVideo: (Boolean) -> Unit = {},
     onToggleBackgroundAudio: (Boolean) -> Unit = {},
+    onToggleAutoPip: (Boolean) -> Unit = {},
     onToggleReaderTapZones: (Boolean) -> Unit = {},
     onToggleReaderShowStatusBar: (Boolean) -> Unit = {},
     onToggleReaderAutoSplit: (Boolean) -> Unit = {},
@@ -90,7 +91,7 @@ fun SettingsScreenContent(
     onSelectSeriesRetentionMaxChapters, onToggleAutoDeleteReadChapters, onToggleSiteIncognito,
     onToggleSafeCoverMode, onDisableAppLockVerified, onConfigureAppPinVerified, onClearAppPinVerified,
     onConfigureDecoyPin, onClearDecoyPin, privacyExtras, onSelectThemeMode, onToggleDynamicColor,
-    onToggleReduceMotion, onToggleHapticFeedback, onChangeReaderImageUpscaleScale,
+    onToggleReduceMotion, onToggleHapticFeedback, onChangeReaderImageUpscaleScale, onToggleAutoPip,
 ))
 
 private fun completePrivacyAction(action: () -> Unit, onResult: (Boolean) -> Unit) {

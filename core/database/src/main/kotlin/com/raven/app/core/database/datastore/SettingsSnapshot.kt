@@ -85,6 +85,7 @@ internal fun mapSettingsSnapshot(prefs: Preferences): AppSettings {
         autoplayVideo = prefs.getOrDefault(Keys.AUTOPLAY_VIDEO, true),
         autoContinueQueue = prefs.getOrDefault(Keys.AUTO_CONTINUE_QUEUE, false),
         backgroundAudioPlayback = prefs.getOrDefault(Keys.BACKGROUND_AUDIO_PLAYBACK, false),
+        autoPipEnabled = prefs.getOrDefault(Keys.AUTO_PIP_ENABLED, true),
         readerTapZonesEnabled = prefs.getOrDefault(Keys.READER_TAP_ZONES_ENABLED, true),
         readerShowStatusBar = prefs.getOrDefault(Keys.READER_SHOW_STATUS_BAR, false),
         readerPrefetchPages = prefs.getOrDefault(Keys.READER_PREFETCH_PAGES, AppSettings.DEFAULT_READER_PREFETCH_PAGES)

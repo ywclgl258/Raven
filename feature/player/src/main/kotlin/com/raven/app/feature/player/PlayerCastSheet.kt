@@ -16,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.cast.LanCastDevice
@@ -72,6 +73,9 @@ internal fun PlayerCastSheet(
     onScanDevices: () -> Unit,
     onCastToDevice: (LanCastDevice) -> Unit,
     onStopCast: () -> Unit,
+    onToggleCastPlayback: () -> Unit,
+    onCastSeek: (Long) -> Unit,
+    onCastVolume: (Int) -> Unit,
     onLaunchSystemExternalPlayer: () -> Boolean,
 ) {
     RavenBottomSheet(
@@ -86,18 +90,14 @@ internal fun PlayerCastSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (uiState.activeCastDevice != null) {
-                RavenGroupedSection(title = "当前投屏连接") {
-                    RavenGroupedRow(
-                        title = "断开「${uiState.activeCastDevice.friendlyName}」",
-                        subtitle = uiState.activeCastDevice.host,
-                        icon = RavenIcons.Outlined.Close,
-                        destructive = true,
-                        onClick = {
-                            onStopCast()
-                            onDismiss()
-                        },
-                    )
-                }
+                PlayerCastActiveControls(
+                    uiState = uiState,
+                    onStopCast = onStopCast,
+                    onToggleCastPlayback = onToggleCastPlayback,
+                    onCastSeek = onCastSeek,
+                    onCastVolume = onCastVolume,
+                    onDismiss = onDismiss,
+                )
             }
 
             PlayerCastDevices(uiState, onDismiss, onScanDevices, onCastToDevice)
@@ -114,5 +114,54 @@ internal fun PlayerCastSheet(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerCastActiveControls(
+    uiState: PlayerUiState,
+    onStopCast: () -> Unit,
+    onToggleCastPlayback: () -> Unit,
+    onCastSeek: (Long) -> Unit,
+    onCastVolume: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val device = uiState.activeCastDevice ?: return
+    RavenGroupedSection(title = "当前投屏连接 · ${device.friendlyName}") {
+        RavenGroupedRow(
+            title = if (uiState.castIsPlaying) "暂停投屏" else "继续投屏",
+            icon = if (uiState.castIsPlaying) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
+            onClick = onToggleCastPlayback,
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedSliderRow(
+            title = "投屏进度",
+            subtitle = "拖动后由电视端跳转",
+            value = (uiState.positionMs / 1_000L).toFloat(),
+            onValueChange = { onCastSeek((it * 1_000f).toLong()) },
+            valueLabel = "${uiState.positionMs / 1_000L} 秒",
+            valueRange = 0f..(uiState.durationMs / 1_000f).coerceAtLeast(1f),
+            steps = 0,
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedSliderRow(
+            title = "电视音量",
+            value = uiState.castVolumePercent.toFloat(),
+            onValueChange = { onCastVolume(it.toInt()) },
+            valueLabel = "${uiState.castVolumePercent}%",
+            valueRange = 0f..100f,
+            steps = 9,
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = "断开投屏",
+            subtitle = device.host,
+            icon = RavenIcons.Outlined.Close,
+            destructive = true,
+            onClick = {
+                onStopCast()
+                onDismiss()
+            },
+        )
     }
 }

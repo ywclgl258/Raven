@@ -32,6 +32,7 @@ import com.raven.app.core.model.LikedMedia
 import com.raven.app.core.model.LocalMediaMetadata
 import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.PlayerGestureLimits
 import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.ReadingProgress
@@ -483,8 +484,9 @@ fun PlaybackPreferences.sanitized(): PlaybackPreferences = copy(
     defaultSpeed = defaultSpeed.coerceIn(0.25f, 3.0f),
     longPressSpeed = longPressSpeed.coerceIn(1.0f, 4.0f),
     seekStepSeconds = seekStepSeconds.coerceIn(5, 60),
-    gestureSensitivitySeconds = gestureSensitivitySeconds.coerceIn(30, 600),
+    gestureSensitivitySeconds = PlayerGestureLimits.clamp(gestureSensitivitySeconds),
     preferredQuality = preferredQuality.trim().ifBlank { "auto" },
+    subtitleOffsetMs = subtitleOffsetMs.coerceIn(-10_000, 10_000),
 )
 
 fun PlaybackPreferences.toEntity(): PlaybackPreferencesEntity {
@@ -498,6 +500,7 @@ fun PlaybackPreferences.toEntity(): PlaybackPreferencesEntity {
         preferredQuality = clean.preferredQuality,
         autoFullscreen = clean.autoFullscreen,
         autoDownload = clean.autoDownload,
+        subtitleOffsetMs = clean.subtitleOffsetMs,
     )
 }
 
@@ -511,6 +514,7 @@ fun PlaybackPreferencesEntity.toDomain(): PlaybackPreferences = PlaybackPreferen
     preferredQuality = preferredQuality,
     autoFullscreen = autoFullscreen,
     autoDownload = autoDownload,
+    subtitleOffsetMs = subtitleOffsetMs,
 )
 
 fun ReaderPreferences.sanitized(): ReaderPreferences = copy(

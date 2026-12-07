@@ -45,6 +45,7 @@ internal class PlayerMediaLoader(
     private val preferencesRepository: PreferencesRepository,
     private val progress: PlayerProgressPolicy,
     private val library: PlayerLibraryCoordinator,
+    private val onEffectivePrefsResolved: (() -> Unit)? = null,
 ) {
     private val _seekPreviewFrame = MutableStateFlow<Bitmap?>(null)
     val seekPreviewFrame: StateFlow<Bitmap?> = _seekPreviewFrame.asStateFlow()
@@ -100,6 +101,7 @@ internal class PlayerMediaLoader(
         val effectivePrefs = launch.preferences
         session.latestAppSettings.value = appSettings
         session.effectivePlaybackPrefs.value = effectivePrefs
+        onEffectivePrefsResolved?.invoke()
         // P1-V1: Always synchronize normalized autoplay back to activeTarget before branching
         // so local/offline playback honors manual-play auto-fullscreen consistently with online.
         if (effectiveArgs != session.activeTarget.value) {
@@ -304,6 +306,7 @@ internal class PlayerMediaLoader(
                 streamCacheEnabled = settings.streamCacheEnabled,
                 seekCacheEnabled = settings.seekCacheEnabled,
             )
+            playback.autoAttachSiteSubtitle()
             val vttUrl = detail.seekPreviewVttUrl
             if (!vttUrl.isNullOrBlank()) attachSeekPreview(sourceSiteId, vttUrl)
         } catch (ce: CancellationException) {

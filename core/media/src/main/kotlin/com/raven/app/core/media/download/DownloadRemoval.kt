@@ -50,6 +50,7 @@ internal class DownloadRemoval(
     private val downloadStateRepository: DownloadStateRepository,
     private val videoDownloadEngine: VideoDownloadEngine,
     private val galleryDownloadEngine: GalleryDownloadEngine,
+    private val fileDownloadEngine: com.raven.app.core.media.download.file.FileDownloadEngine,
     private val dispatchers: AppDispatchers,
 ) {
     /**
@@ -73,6 +74,10 @@ internal class DownloadRemoval(
 
     private suspend fun deleteResolved(id: String, item: DownloadItem?, sourceRoot: String) {
         val isVideo = item?.kind == DownloadKind.VIDEO
+        if (item?.kind == DownloadKind.AUDIO || item?.kind == DownloadKind.NOVEL) {
+            fileDownloadEngine.delete(id, sourceRoot)
+            return
+        }
         // Video and gallery download ids never collide (`site:media` vs `site:media:quality`), so an
         // unknown row is guarded too: a folder snapshot from a concurrent scan must not resurrect it.
         val removal = if (isVideo) null else galleryGuard.beginRemoval(id)

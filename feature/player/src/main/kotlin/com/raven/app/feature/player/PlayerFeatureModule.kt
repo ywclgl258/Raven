@@ -89,6 +89,7 @@ val playerFeatureModule: Module = module {
             privateLibrary = getOrNull(),
             mediaTagCacheRepository = getOrNull(),
             preferencesRepository = getOrNull(),
+            downloadCoordinator = getOrNull(),
         )
     }
 }

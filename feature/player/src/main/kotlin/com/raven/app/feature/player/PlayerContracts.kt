@@ -213,7 +213,15 @@ interface PlayerPlaybackPort : PlayerTrackPlayback {
         notice: String? = null,
     )
 
+    /** Applies a stall-driven quality downgrade (optionally shown as a notice) and reports it. */
+    fun applyStallDowngrade(stream: VideoStream) {
+        switchStream(stream, preservePosition = true, notice = "网络波动，已自动降低清晰度")
+    }
+
     suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean
+
+    /** Attaches a site-declared subtitle once the stream is playing (best-effort no-op if none). */
+    suspend fun autoAttachSiteSubtitle() {}
 
     fun play()
 
@@ -337,8 +345,12 @@ class Media3PlayerPlaybackPort(
     override fun switchStream(stream: VideoStream, preservePosition: Boolean, notice: String?) =
         controller.switchStream(stream, preservePosition, notice)
 
+    override fun applyStallDowngrade(stream: VideoStream) = controller.applyStallDowngrade(stream)
+
     override suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean =
         controller.refreshExpiredStream(refresher)
+
+    override suspend fun autoAttachSiteSubtitle() = controller.autoAttachSiteSubtitle()
 
     override fun play() = controller.play()
 

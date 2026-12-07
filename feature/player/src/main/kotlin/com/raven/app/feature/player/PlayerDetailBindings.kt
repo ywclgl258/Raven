@@ -80,7 +80,7 @@ internal fun PlayerDetailBindings(
         },
         onToggleLike = viewModel::toggleLike,
         onOpenCast = {
-            viewModel.discoverCastDevices()
+            viewModel.cast.discover()
             overlay.activeSheet = PlayerSheet.Cast
         },
         onOpenShelfPicker = { overlay.activeSheet = PlayerSheet.ShelfPicker },

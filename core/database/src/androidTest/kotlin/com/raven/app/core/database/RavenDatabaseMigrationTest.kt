@@ -275,6 +275,14 @@ class RavenDatabaseMigrationTest {
                 db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='media_tag_overrides'").use {
                     assertTrue("迁移后应存在 media_tag_overrides 表", it.moveToFirst())
                 }
+                db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='novel_preferences'").use {
+                    assertTrue("迁移后应存在 novel_preferences 表", it.moveToFirst())
+                }
+                db.query(
+                    "SELECT subtitle_offset_ms FROM playback_preferences",
+                ).use {
+                    while (it.moveToNext()) assertEquals(0, it.getInt(0))
+                }
                 db.query("SELECT * FROM reader_preferences ORDER BY crop_percent").use {
                     repeat(3) { level ->
                         assertTrue(it.moveToNext())

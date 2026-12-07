@@ -73,9 +73,12 @@ internal fun PlayerModalHost(
         PlayerSheet.Cast -> PlayerCastSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
-            onScanDevices = viewModel::discoverCastDevices,
-            onCastToDevice = viewModel::castCurrentVideo,
-            onStopCast = viewModel::stopCast,
+            onScanDevices = viewModel.cast::discover,
+            onCastToDevice = viewModel.cast::cast,
+            onStopCast = viewModel.cast::stop,
+            onToggleCastPlayback = viewModel.cast::toggleCastPlayback,
+            onCastSeek = viewModel.cast::seekCastTo,
+            onCastVolume = viewModel.cast::setCastVolume,
             onLaunchSystemExternalPlayer = viewModel::launchSystemExternalPlayer,
         )
     }

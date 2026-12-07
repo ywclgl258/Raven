@@ -23,6 +23,10 @@ data class NovelTypographySettings(
     val volumeKeyPageTurn: Boolean = false,
     val ttsSpeechRate: Float = DEFAULT_TTS_SPEECH_RATE,
     val ttsVoiceName: String = DEFAULT_TTS_VOICE_NAME,
+    /** `-1` follows the system brightness; `1..100` pins the window brightness. */
+    val brightnessPercent: Int = DEFAULT_BRIGHTNESS_PERCENT,
+    /** `0` disables auto-scroll; otherwise the speed in dp per second. */
+    val autoScrollSpeedDp: Int = DEFAULT_AUTO_SCROLL_SPEED_DP,
 ) {
     fun sanitized(): NovelTypographySettings = copy(
         fontSizeSp = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP),
@@ -33,6 +37,8 @@ data class NovelTypographySettings(
         themeId = themeId.trim().ifEmpty { DEFAULT_THEME_ID },
         ttsSpeechRate = ttsSpeechRate.coerceIn(MIN_TTS_SPEECH_RATE, MAX_TTS_SPEECH_RATE),
         ttsVoiceName = ttsVoiceName.trim().take(200),
+        brightnessPercent = brightnessPercent.coerceIn(MIN_BRIGHTNESS_PERCENT, MAX_BRIGHTNESS_PERCENT),
+        autoScrollSpeedDp = autoScrollSpeedDp.coerceIn(0, MAX_AUTO_SCROLL_SPEED_DP),
     )
 
     companion object {
@@ -56,5 +62,14 @@ data class NovelTypographySettings(
         const val MIN_TTS_SPEECH_RATE: Float = 0.6f
         const val MAX_TTS_SPEECH_RATE: Float = 2.0f
         const val DEFAULT_TTS_VOICE_NAME: String = ""
+        const val DEFAULT_BRIGHTNESS_PERCENT: Int = -1
+        const val MIN_BRIGHTNESS_PERCENT: Int = -1
+        const val MAX_BRIGHTNESS_PERCENT: Int = 100
+        const val DEFAULT_AUTO_SCROLL_SPEED_DP: Int = 0
+        const val MAX_AUTO_SCROLL_SPEED_DP: Int = 200
+
+        /** Positive window-brightness fraction, or `-1` to follow the system setting. */
+        fun brightnessFraction(percent: Int): Float =
+            if (percent < 0) -1f else (percent.coerceIn(0, 100) / 100f).coerceIn(0.01f, 1f)
     }
 }

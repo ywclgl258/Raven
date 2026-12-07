@@ -38,6 +38,7 @@ class PlayerSessionController(
     )
     private val subtitles = PlayerSubtitleSession(
         PlayerSubtitleDocuments(appContext), dispatchers, _state, ::currentPlayer, ::loadGeneration, ::reloadForSubtitle,
+        remote = RemoteSubtitleLoader(seekPreviewHttp, dispatchers),
     )
     private val recovery = PlayerStreamRecovery(_state, dispatchers, linkSpeedEstimator, ::loadGeneration, ::switchStream)
     private val media = PlayerSessionMedia(_state, engine, sources, subtitles, recovery, linkSpeedEstimator, isIncognito)
@@ -82,6 +83,9 @@ class PlayerSessionController(
         siteId, mediaId, sourceUrl, streams, preferredQuality, startPositionMs, autoPlay,
         streamCacheEnabled, seekCacheEnabled, bandwidthKbps, title, artworkUrl,
     )
+
+    /** Attaches a site-declared subtitle once the stream is playing (best-effort, no-op if none). */
+    suspend fun autoAttachSiteSubtitle() = subtitles.autoAttachSiteSubtitle()
 
     /** Warms cache metadata on IO before binding the player on main. */
     suspend fun loadOfflineAsync(
@@ -132,6 +136,13 @@ class PlayerSessionController(
 
     fun switchStream(stream: VideoStream, preservePosition: Boolean = true, notice: String? = null): Unit =
         media.switchStream(stream, preservePosition, notice)
+
+    /** Applies a policy-driven quality downgrade and records it for the player HUD. */
+    fun applyStallDowngrade(stream: VideoStream) {
+        media.switchStream(stream, preservePosition = true, notice = AUTO_DOWNGRADE_NOTICE)
+        _state.update { it.copy(autoDowngradeCount = it.autoDowngradeCount + 1) }
+        engine.syncSnapshot()
+    }
 
     suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean = recovery.refresh(refresher)
 
@@ -203,6 +214,7 @@ class PlayerSessionController(
         const val MIN_PIP_RATIO: Float = 1f / 2.39f
         const val MAX_PIP_RATIO: Float = 2.39f
         const val NO_VIDEO_FRAME_WATCHDOG_MS: Long = 3_500L
+        const val AUTO_DOWNGRADE_NOTICE: String = "网络波动，已自动降低清晰度"
 
         fun cacheKey(siteId: SiteId, mediaId: String, quality: String): String = "${siteId.value}:$mediaId:$quality"
 

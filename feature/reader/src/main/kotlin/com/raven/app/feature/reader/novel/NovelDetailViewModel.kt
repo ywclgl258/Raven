@@ -48,6 +48,7 @@ class NovelDetailViewModel(
     private val historyRepository: HistoryRepository,
     private val novelChapterCache: NovelChapterCache,
     private val dispatchers: AppDispatchers,
+    private val downloadCoordinator: com.raven.app.core.media.download.DownloadCoordinator? = null,
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
     private val _uiState = MutableStateFlow(NovelDetailUiState())
@@ -133,7 +134,7 @@ class NovelDetailViewModel(
     fun cacheVolume(volumeIndex: Int) = cacheIndices(listOf(volumeIndex))
     fun cacheAll() {
         val count = _uiState.value.detail?.volumes?.size ?: return
-        if (count > 0) cacheIndices((0 until count).toList())
+        cacheIndices((0 until count).toList())
     }
 
     private fun cacheIndices(volumeIndices: List<Int>) {
@@ -144,6 +145,17 @@ class NovelDetailViewModel(
                 val pending = resolveChaptersForCache(source, volumeIndices).filter { it.id !in _uiState.value.cachedChapterIds }
                 if (pending.isEmpty()) {
                     _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
+                    return@launch
+                }
+                val coordinator = downloadCoordinator
+                if (coordinator != null) {
+                    val item = _uiState.value.detail?.item
+                    if (item != null) {
+                        withContext(dispatchers.io) {
+                            enqueueNovelDownload(coordinator, siteId, route.mediaId, item.title, item.coverUrl, pending)
+                        }
+                    }
+                    _uiState.update { it.copy(cachingLabel = null, actionMessage = "已加入离线下载 ${pending.size} 章，可在「资料库 · 下载」查看进度") }
                     return@launch
                 }
                 var successCount = 0
@@ -205,7 +217,6 @@ class NovelDetailViewModel(
     }
 
     fun clearMessage() = _uiState.update { it.copy(actionMessage = null) }
-
     fun toggleFavorite() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {
@@ -218,11 +229,9 @@ class NovelDetailViewModel(
         }
     }
 
-    private fun observeFavorite() {
-        viewModelScope.launch {
-            favoriteRepository.observeIsFavorite(siteId, FavoriteKind.NOVEL, route.mediaId)
-                .collectLatest { fav -> _uiState.update { it.copy(isFavorite = fav) } }
-        }
+    private fun observeFavorite() = viewModelScope.launch {
+        favoriteRepository.observeIsFavorite(siteId, FavoriteKind.NOVEL, route.mediaId)
+            .collectLatest { fav -> _uiState.update { it.copy(isFavorite = fav) } }
     }
 
     private fun observeProgress() {

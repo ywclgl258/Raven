@@ -38,6 +38,7 @@ internal fun PlayerSettingsSheet(
     onUpdateSeekStepSeconds: (Int) -> Unit,
     onUpdateGestureSensitivitySeconds: (Int) -> Unit,
     onUpdateAutoFullscreen: (Boolean) -> Unit,
+    onUpdateAutoDownload: (Boolean) -> Unit,
     onUpdateVolumeBoostPercent: (Int) -> Unit,
     onResetSitePreferences: () -> Unit,
 ) {
@@ -69,7 +70,7 @@ internal fun PlayerSettingsSheet(
 
             PlayerVolumePreference(uiState, onUpdateVolumeBoostPercent)
 
-            PlayerSitePreferences(uiState, onUpdateDefaultSpeed, onUpdateLongPressSpeed, onUpdateSeekStepSeconds, onUpdateGestureSensitivitySeconds, onUpdateAutoFullscreen, onResetSitePreferences, prefs)
+            PlayerSitePreferences(uiState, onUpdateDefaultSpeed, onUpdateLongPressSpeed, onUpdateSeekStepSeconds, onUpdateGestureSensitivitySeconds, onUpdateAutoFullscreen, onUpdateAutoDownload, onResetSitePreferences, prefs)
         }
     }
 }

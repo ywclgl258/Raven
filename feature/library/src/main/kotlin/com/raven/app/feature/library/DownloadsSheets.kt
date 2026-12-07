@@ -186,8 +186,8 @@ internal fun openDownloadedItem(
     navigator: LibraryNavigator,
     item: DownloadItem,
 ) {
-    if (item.kind == DownloadKind.VIDEO) {
-        navigator.openVideo(
+    when (item.kind) {
+        DownloadKind.VIDEO -> navigator.openVideo(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,
@@ -195,8 +195,14 @@ internal fun openDownloadedItem(
             coverUrl = item.coverUrl,
             offlineOnly = true,
         )
-    } else {
-        navigator.openReader(
+        DownloadKind.AUDIO -> navigator.openAudioWork(
+            siteId = item.siteId,
+            mediaId = item.mediaId,
+            url = item.url,
+            title = item.title,
+            coverUrl = item.coverUrl,
+        )
+        else -> navigator.openReader(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,

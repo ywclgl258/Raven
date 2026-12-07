@@ -22,12 +22,50 @@ internal class PlayerSubtitleSession(
     private val player: () -> ExoPlayer?,
     private val generation: () -> Long,
     private val reloadVideo: () -> Boolean,
+    private val remote: RemoteSubtitleLoader? = null,
 ) {
     private var active: PlayerSubtitleDocument? = null
     private var mergeAllowed = true
+    private var autoAttachAttempted = false
     private val _externalSubtitle = MutableStateFlow<PlayerExternalSubtitle?>(null)
     val externalSubtitle = _externalSubtitle.asStateFlow()
     val documentForMerge: PlayerSubtitleDocument? get() = active.takeIf { mergeAllowed }
+
+    /**
+     * Auto-attaches the first site-declared subtitle for the active stream when nothing is selected
+     * yet. Runs once per media so a user's removal is not undone by the next stream switch.
+     */
+    suspend fun autoAttachSiteSubtitle() {
+        if (autoAttachAttempted || active != null || remote == null) return
+        val snapshot = state.value
+        val siteId = snapshot.siteId ?: return
+        val mediaId = snapshot.mediaId ?: return
+        val stream = snapshot.currentStream ?: return
+        val declared = stream.subtitles.firstOrNull() ?: return
+        autoAttachAttempted = true
+        if (!hasCurrentMedia(siteId, mediaId)) return
+        val startGeneration = generation()
+        val loaded = try {
+            val bytes = withContext(dispatchers.io) {
+                tryMediaOperation("PlayerSubtitle", "Could not load the site subtitle") {
+                    remote.fetch(siteId, declared, stream.headers)
+                }
+            } ?: return
+            remote.parse(bytes, declared.title)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            RavenLog.w("PlayerSubtitle", "Site subtitle unavailable", error)
+            return
+        }
+        if (generation() != startGeneration || !hasCurrentMedia(siteId, mediaId)) return
+        active = loaded
+        selectExternalSubtitle()
+    }
+
+    fun resetAutoAttach() {
+        autoAttachAttempted = false
+    }
 
     fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) {
         val exo = player() ?: return
@@ -110,6 +148,7 @@ internal class PlayerSubtitleSession(
         clearPlayerSelection()
         active = null
         allowMerge()
+        resetAutoAttach()
         updateSelection(false)
     }
 

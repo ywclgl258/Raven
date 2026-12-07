@@ -10,6 +10,7 @@ import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -112,6 +113,28 @@ internal class AudioWorkDownloads(
                 statusState.value = AudioDownloadStatus.Notice.Failed
             }
         }
+    }
+
+    /** Builds a library download spec (one unit per usable track) for the shared offline system. */
+    fun librarySpec(detail: VideoDetail?): com.raven.app.core.media.download.file.FileDownloadSpec? {
+        val work = detail ?: return null
+        val tracks = options(work)
+        if (tracks.isEmpty()) return null
+        return com.raven.app.core.media.download.file.FileDownloadSpec(
+            siteId = siteId,
+            mediaId = work.item.id,
+            kind = DownloadKind.AUDIO,
+            title = work.item.title,
+            coverUrl = work.item.coverUrl,
+            units = tracks.map { track ->
+                com.raven.app.core.media.download.file.FileUnit(
+                    key = track.listKey,
+                    fileName = track.fileName(work.item.title),
+                    url = track.stream.url,
+                    headers = track.stream.headers,
+                )
+            },
+        )
     }
 
     fun cancel() {

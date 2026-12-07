@@ -59,6 +59,8 @@ internal fun AudioWorkDownloadSheet(
     tracks: List<AudioDownloadTrack>,
     downloads: AudioWorkDownloads,
     onChooseTrack: (AudioDownloadTrack) -> Unit,
+    onDownloadToLibrary: () -> Unit,
+    canDownloadToLibrary: Boolean,
     onDismiss: () -> Unit,
 ) {
     val status = downloads.status.collectAsStateWithLifecycle()
@@ -70,6 +72,16 @@ internal fun AudioWorkDownloadSheet(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AudioDownloadStatusContent(status, tracks.isNotEmpty(), downloads::cancel)
+            if (canDownloadToLibrary) {
+                RavenGroupedRow(
+                    title = "下载到资料库",
+                    subtitle = "整部音轨加入统一离线下载，可在「资料库 · 下载」查看进度",
+                    icon = com.raven.app.core.designsystem.icon.RavenIcons.Outlined.Download,
+                    showChevron = true,
+                    enabled = !isBusy,
+                    onClick = onDownloadToLibrary,
+                )
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -96,6 +96,7 @@ data class ReaderUiState(
     val previousChapter: MediaItem? = null,
     val nextChapter: MediaItem? = null,
     val chapters: List<MediaItem> = emptyList(),
+    val readingProgressByMediaId: Map<String, com.raven.app.core.model.ReadingProgress> = emptyMap(),
     val isChapterListReady: Boolean = false,
     val isChapterListLoading: Boolean = false,
     val chapterListError: String? = null,
@@ -135,6 +136,25 @@ data class ReaderUiState(
         } else {
             val index = stripTailChapterIndex
             if (index < 0) null else chapters.getOrNull(index + 1)?.takeIf { it.url.isNotBlank() }
+        }
+
+    /** Read markers and the next-unread target for the reader's chapter sheet (mirrors gallery detail). */
+    internal val chapterPickerReadState: ChapterPickerReadState
+        get() {
+            val current = detail?.item ?: chapters.firstOrNull { it.id == mediaId }
+                ?: return ChapterPickerReadState(progressByMediaId = readingProgressByMediaId)
+            val next = findNextUnreadChapter(chapters, current, readingProgressByMediaId)
+            val allDone = chapters.isNotEmpty() && chapters.all { readingProgressByMediaId[it.id]?.completed == true }
+            val boundary = when {
+                next != null || chapters.isEmpty() -> null
+                allDone -> "全部章节已读完"
+                else -> "后续章节已读完"
+            }
+            return ChapterPickerReadState(
+                progressByMediaId = readingProgressByMediaId,
+                nextUnreadChapter = next,
+                nextUnreadBoundaryLabel = boundary,
+            )
         }
 
     val displayTitle: String

@@ -11,6 +11,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
@@ -49,6 +50,20 @@ internal class PlayerMediaSourceAssembler(
             .setCustomCacheKey(cacheKey)
             .setMimeType(mimeHint)
             .build()
+        val isDash = mimeHint == MimeTypes.APPLICATION_MPD || stream.url.substringBefore('?').endsWith(".mpd", ignoreCase = true)
+        if (isDash) {
+            val factory = caches.createPlaybackDataSourceFactory(
+                offline = false,
+                siteId = siteId,
+                cacheStreaming = effectiveStreamCache,
+                sessionKey = if (effectiveSeekCache) seekSessionKey(cacheKey, stream.url) else null,
+                extraHeaders = stream.headers,
+                incognito = incognito,
+            )
+            return DashMediaSource.Factory(factory).createMediaSource(
+                mediaItem.buildUpon().setMimeType(MimeTypes.APPLICATION_MPD).build(),
+            )
+        }
         if (stream.isHls || mimeHint == MimeTypes.APPLICATION_M3U8) {
             val hlsSeek = if (effectiveSeekCache) {
                 caches.openHlsSeekSession().also { hlsSeekSession = it }

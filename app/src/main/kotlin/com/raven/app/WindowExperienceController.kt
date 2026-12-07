@@ -162,6 +162,7 @@ object WindowExperienceController {
         }
         val supportsSeamlessApi = input.sdkInt >= Build.VERSION_CODES.S
         val autoEnter = supportsSeamlessApi &&
+            input.autoPipEnabled &&
             input.isPlaying &&
             !input.isLocked &&
             input.canExposePlayback &&

@@ -50,6 +50,8 @@ internal data class PlayerLocalState(
     val castDevices: List<LanCastDevice> = emptyList(),
     val isScanningCast: Boolean = false,
     val activeCastDevice: LanCastDevice? = null,
+    val castIsPlaying: Boolean = false,
+    val castVolumePercent: Int = 100,
     val activeSkipRule: SeriesSkipRule? = null,
     val activeSkipSeriesKey: String = "",
     val activeSkipPrompt: ActiveSkipPrompt? = null,

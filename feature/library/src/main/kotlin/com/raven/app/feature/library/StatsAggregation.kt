@@ -30,6 +30,8 @@ internal fun DownloadKind.toStatsMediaKind(): MediaKind = when (this) {
     DownloadKind.VIDEO -> MediaKind.VIDEO
     DownloadKind.COMIC -> MediaKind.COMIC
     DownloadKind.PHOTO -> MediaKind.PHOTO
+    DownloadKind.AUDIO -> MediaKind.AUDIO
+    DownloadKind.NOVEL -> MediaKind.NOVEL
 }
 
 private val mediaKindLabels = mapOf(

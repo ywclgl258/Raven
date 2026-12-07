@@ -34,7 +34,7 @@ internal class PlayerLifecycle(
                 delay(PlayerViewModel.STALL_AND_SLEEP_TICK_MS)
                 val engine = playback.state.value
                 if (engine.isInitialized && !engine.isOffline && !engine.isLocal) {
-                    playback.evaluateStallTick()
+                    playback.evaluateStallTick()?.let(playback::applyStallDowngrade)
                 }
                 sleepTimer.evaluateTick(session.elapsedRealtimeMs())
                 queue.evaluateTick(session.elapsedRealtimeMs())

@@ -47,5 +47,6 @@ include(
     ":feature:player",
     ":feature:reader",
     ":feature:settings",
+    ":feature:widget",
     ":tools:site-canary",
 )

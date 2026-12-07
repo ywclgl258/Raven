@@ -26,6 +26,7 @@ data class PipPolicyInput(
     val documentPickerOpen: Boolean,
     val suppressAutoPipOnce: Boolean,
     val backgroundAudioPlayback: Boolean,
+    val autoPipEnabled: Boolean = true,
     val isInPipMode: Boolean,
     val rawSourceRect: PipRectBounds?,
     val viewportWidth: Int,

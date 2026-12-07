@@ -73,6 +73,7 @@ internal class SettingsPageActions(
     val onToggleReduceMotion: (Boolean) -> Unit = {},
     val onToggleHapticFeedback: (Boolean) -> Unit = {},
     val onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
+    val onToggleAutoPip: (Boolean) -> Unit = {},
 )
 
 internal fun SettingsViewModel.settingsActions(
@@ -171,4 +172,5 @@ internal fun SettingsViewModel.settingsActions(
     onToggleReduceMotion = ::setReduceMotion,
     onToggleHapticFeedback = ::setHapticFeedbackEnabled,
     onChangeReaderImageUpscaleScale = ::setReaderImageUpscaleScale,
+    onToggleAutoPip = ::setAutoPipEnabled,
 )

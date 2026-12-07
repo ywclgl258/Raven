@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import androidx.compose.runtime.getValue
 import kotlin.math.abs
+import com.raven.app.core.model.PlayerGestureLimits
 
 /**
  * Horizontal zone classification for double-tap playback gestures:
@@ -33,7 +34,7 @@ fun computeHorizontalSeekTargetMs(
     if (!deltaX.isFinite() || !surfaceWidthPx.isFinite() || surfaceWidthPx <= 0f) {
         return startPositionMs.coerceIn(0L, durationMs)
     }
-    val spanMs = sensitivitySeconds.coerceIn(15, 300) * 1_000L
+    val spanMs = PlayerGestureLimits.clamp(sensitivitySeconds) * 1_000L
     val deltaMs = ((deltaX / surfaceWidthPx) * spanMs).toLong()
     return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
 }

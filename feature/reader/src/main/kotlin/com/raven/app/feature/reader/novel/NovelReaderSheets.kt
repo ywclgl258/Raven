@@ -194,6 +194,26 @@ private fun NovelReadingTab(
             )
             RavenGroupedDivider()
             RavenGroupedSliderRow(
+                title = "阅读亮度",
+                subtitle = "0 为跟随系统亮度",
+                value = typography.brightnessPercent.toFloat(),
+                onValueChange = { v -> onUpdateTypography { it.copy(brightnessPercent = v.roundToInt()) } },
+                valueLabel = if (typography.brightnessPercent <= 0) "跟随系统" else "${typography.brightnessPercent}%",
+                valueRange = NovelTypographySettings.MIN_BRIGHTNESS_PERCENT.toFloat()..NovelTypographySettings.MAX_BRIGHTNESS_PERCENT.toFloat(),
+                steps = 20,
+            )
+            RavenGroupedDivider()
+            RavenGroupedSliderRow(
+                title = "自动滚屏速度",
+                subtitle = "0 为关闭；轻触正文即可暂停",
+                value = typography.autoScrollSpeedDp.toFloat(),
+                onValueChange = { v -> onUpdateTypography { it.copy(autoScrollSpeedDp = (v / 10f).roundToInt() * 10) } },
+                valueLabel = if (typography.autoScrollSpeedDp <= 0) "关闭" else "${typography.autoScrollSpeedDp} dp/s",
+                valueRange = 0f..NovelTypographySettings.MAX_AUTO_SCROLL_SPEED_DP.toFloat(),
+                steps = 10,
+            )
+            RavenGroupedDivider()
+            RavenGroupedSliderRow(
                 title = "听书语速",
                 value = typography.ttsSpeechRate,
                 onValueChange = { v -> onUpdateTypography { it.copy(ttsSpeechRate = (v * 10f).roundToInt() / 10f) } },

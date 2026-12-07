@@ -22,6 +22,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
+/** Renderer transport snapshot; [durationMs] is `0` when the device does not report one. */
+data class LanCastPosition(val positionMs: Long, val durationMs: Long)
+
 /** Discovered DLNA/UPnP MediaRenderer on the user's private LAN. */
 data class LanCastDevice(
     val id: String,
@@ -115,6 +118,49 @@ class LanCastManager(
             }
         }
 
+        suspend fun pause() = postAvTransport("Pause", buildPauseSoap())
+
+        suspend fun resume() = postAvTransport("Play", buildPlaySoap())
+
+        suspend fun seekTo(positionMs: Long) = postAvTransport("Seek", buildSeekSoap(positionMs))
+
+        /** Reads the renderer's current position/duration; null when the device does not report it. */
+        suspend fun position(): LanCastPosition? = withContext(dispatchers.io) {
+            require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
+            val response = transport.request(
+                method = "POST",
+                rawUrl = device.controlUrl,
+                headers = mapOf(
+                    "SOAPACTION" to "\"$AV_TRANSPORT_SERVICE#GetPositionInfo\"",
+                    "Content-Type" to "text/xml; charset=\"utf-8\"",
+                ),
+                body = buildGetPositionInfoSoap().toByteArray(Charsets.UTF_8),
+            )
+            if (response.statusCode !in 200..299) return@withContext null
+            val xml = String(response.body, Charsets.UTF_8)
+            val positionMs = LanCastSoap.parsePositionMs(xml) ?: return@withContext null
+            LanCastPosition(positionMs, LanCastSoap.parseDurationMs(xml) ?: 0L)
+        }
+
+        suspend fun setVolume(percent: Int) = withContext(dispatchers.io) {
+            require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
+            val response = transport.request(
+                method = "POST",
+                rawUrl = device.controlUrl,
+                headers = mapOf(
+                    "SOAPACTION" to "\"$RENDERING_CONTROL_SERVICE#SetVolume\"",
+                    "Content-Type" to "text/xml; charset=\"utf-8\"",
+                ),
+                body = LanCastSoap.setVolume(percent).toByteArray(Charsets.UTF_8),
+            )
+            if (response.statusCode !in 200..299) throw IOException("DLNA SetVolume 失败 (HTTP ${response.statusCode})")
+        }
+
+        private suspend fun postAvTransport(action: String, body: String) {
+            require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
+            postSoapAction(device.controlUrl, action, body)
+        }
+
         suspend fun stop() {
             close()
             require(isAllowedLanUrl(device.controlUrl)) { "投屏目标地址不在局域网私有网段内" }
@@ -180,6 +226,7 @@ class LanCastManager(
         const val SSDP_MULTICAST_ADDR: String = "239.255.255.250"
         const val SSDP_PORT: Int = 1900
         const val AV_TRANSPORT_SERVICE: String = "urn:schemas-upnp-org:service:AVTransport:1"
+        const val RENDERING_CONTROL_SERVICE: String = "urn:schemas-upnp-org:service:RenderingControl:1"
         internal const val MAX_DESCRIPTION_XML_BYTES: Int = LanCastControlTransport.MAX_DESCRIPTION_XML_BYTES
         private const val LOG_TAG = "LanCast"
 
@@ -204,6 +251,12 @@ class LanCastManager(
         fun buildPlaySoap(): String = LanCastSoap.play()
 
         fun buildStopSoap(): String = LanCastSoap.stop()
+
+        fun buildPauseSoap(): String = LanCastSoap.pause()
+
+        fun buildSeekSoap(positionMs: Long): String = LanCastSoap.seek(positionMs)
+
+        fun buildGetPositionInfoSoap(): String = LanCastSoap.getPositionInfo()
 
         fun buildExternalPlayerIntent(url: String, mimeType: String = "video/*"): Intent? {
             val trimmed = url.trim()

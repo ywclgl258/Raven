@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">Raven 快捷入口</string>
+    <string name="widget_description">继续阅读、离线下载与跨站搜索的桌面快捷入口</string>
+    <string name="widget_title">Raven</string>
+    <string name="widget_continue">继续阅读</string>
+    <string name="widget_downloads">离线下载</string>
+    <string name="widget_search">跨站搜索</string>
+</resources>

@@ -319,6 +319,11 @@ internal class FakePlayerPlaybackPort(
         }
     }
 
+    override fun applyStallDowngrade(stream: VideoStream) {
+        switchStream(stream, preservePosition = true, notice = "网络波动，已自动降低清晰度")
+        _state.update { it.copy(autoDowngradeCount = it.autoDowngradeCount + 1) }
+    }
+
     override suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean {
         val snapshot = _state.value
         if (snapshot.isOffline || snapshot.isLocal || snapshot.hasRefreshedExpiredStream) return false
@@ -408,8 +413,9 @@ internal class FakePlayerPlaybackPort(
 
     override fun evaluateStallTick(): VideoStream? {
         stallTickCount += 1
-        // Stalls are observable but must never mutate the selected quality.
-        return null
+        val next = nextStallDowngradeStream ?: return null
+        val current = _state.value.currentStream ?: return null
+        return next.takeIf { it.url.isNotEmpty() && it.url != current.url }
     }
 
     override fun pipAspectRatioPair(): Pair<Int, Int>? =

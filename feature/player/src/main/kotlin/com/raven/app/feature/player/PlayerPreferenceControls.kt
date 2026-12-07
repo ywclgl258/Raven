@@ -8,6 +8,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.PlayerGestureLimits
 import kotlin.math.roundToInt
 
 @Composable
@@ -68,6 +69,7 @@ internal fun PlayerSitePreferences(
     onUpdateSeekStepSeconds: (Int) -> Unit,
     onUpdateGestureSensitivitySeconds: (Int) -> Unit,
     onUpdateAutoFullscreen: (Boolean) -> Unit,
+    onUpdateAutoDownload: (Boolean) -> Unit,
     onResetSitePreferences: () -> Unit,
     prefs: PlaybackPreferences,
 ) {
@@ -96,13 +98,13 @@ internal fun PlayerSitePreferences(
             subtitle = "划过全屏宽度对应的进度跨度",
             value = prefs.gestureSensitivitySeconds.toFloat(),
             onValueChange = { raw ->
-                val snapped = ((raw / 30f).roundToInt() * 30).coerceIn(30, 180)
+                val snapped = ((raw / 30f).roundToInt() * 30).coerceIn(PlayerGestureLimits.MIN, PlayerGestureLimits.MAX)
                 onUpdateGestureSensitivitySeconds(snapped)
             },
             valueLabel = "${prefs.gestureSensitivitySeconds} 秒",
             icon = RavenIcons.Outlined.Swipe,
-            valueRange = 30f..180f,
-            steps = 4,
+            valueRange = PlayerGestureLimits.MIN.toFloat()..PlayerGestureLimits.MAX.toFloat(),
+            steps = 8,
         )
         RavenGroupedDivider(insetWithIcon = true)
 
@@ -112,6 +114,15 @@ internal fun PlayerSitePreferences(
             checked = prefs.autoFullscreen,
             onCheckedChange = onUpdateAutoFullscreen,
             icon = RavenIcons.Outlined.Fullscreen,
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+
+        RavenGroupedSwitchRow(
+            title = "追更自动下载",
+            subtitle = "新追更的连载默认自动缓存未读章节；单个作品的追更开关优先于此处",
+            checked = prefs.autoDownload,
+            onCheckedChange = onUpdateAutoDownload,
+            icon = RavenIcons.Outlined.Download,
         )
         RavenGroupedDivider(insetWithIcon = true)
 

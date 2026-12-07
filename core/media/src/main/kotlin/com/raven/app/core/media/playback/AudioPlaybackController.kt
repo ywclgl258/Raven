@@ -75,7 +75,7 @@ class AudioPlaybackController(
         engine.onWorkChanged(request)
 
         val mediaSources = request.streams.mapIndexed { index, stream ->
-            buildAudioMediaSource(transportFactory, request, index, stream)
+            buildAudioMediaSource(appContext, transportFactory, request, index, stream)
         }
         val startIndex = request.startTrackIndex.coerceIn(0, request.streams.lastIndex)
         exo.setMediaSources(mediaSources, startIndex, request.startPositionMs.coerceAtLeast(0L))

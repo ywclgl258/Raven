@@ -64,7 +64,7 @@ internal class PlayerCastController(
             try {
                 cast.play()
                 pausePlayback()
-                localState.update { it.copy(activeCastDevice = device) }
+                localState.update { it.copy(activeCastDevice = device, castIsPlaying = true) }
                 message("已投屏至 ${device.friendlyName}")
             } catch (ce: CancellationException) {
                 throw ce
@@ -100,7 +100,37 @@ internal class PlayerCastController(
         castJob = null
         activeCast?.close()
         activeCast = null
-        localState.update { it.copy(activeCastDevice = null) }
+        localState.update { it.copy(activeCastDevice = null, castIsPlaying = false) }
+    }
+
+    /** Pauses/resumes the renderer; the local player stays paused while casting. */
+    fun toggleCastPlayback() {
+        val cast = activeCast ?: return
+        scope.launch {
+            val notice = runCatching {
+                if (localState.value.castIsPlaying) cast.pause() else cast.resume()
+            }.map { localState.update { it.copy(castIsPlaying = !it.castIsPlaying) }; null }
+                .getOrElse { it.message ?: "投屏控制失败" }
+            if (notice != null) message(notice)
+        }
+    }
+
+    fun seekCastTo(positionMs: Long) {
+        val cast = activeCast ?: return
+        scope.launch {
+            runCatching { cast.seekTo(positionMs) }
+                .onFailure { message(it.message ?: "投屏跳转失败") }
+        }
+    }
+
+    fun setCastVolume(percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        localState.update { it.copy(castVolumePercent = clamped) }
+        val cast = activeCast ?: return
+        scope.launch {
+            runCatching { cast.setVolume(clamped) }
+                .onFailure { message(it.message ?: "投屏音量调整失败") }
+        }
     }
 
     fun launchExternalPlayer(): Boolean {

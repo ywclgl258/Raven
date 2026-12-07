@@ -332,10 +332,11 @@ data class PlaybackPreferences(
     val defaultSpeed: Float = 1.0f,
     val longPressSpeed: Float = 2.0f,
     val seekStepSeconds: Int = 10,
-    val gestureSensitivitySeconds: Int = 90,
+    val gestureSensitivitySeconds: Int = PlayerGestureLimits.DEFAULT,
     val preferredQuality: String = "auto",
     val autoFullscreen: Boolean = false,
     val autoDownload: Boolean = false,
+    val subtitleOffsetMs: Int = 0,
 )
 
 @Serializable
@@ -417,10 +418,12 @@ data class SeriesSkipRule(
 )
 
 @Serializable
-enum class DownloadKind {
-    VIDEO,
-    COMIC,
-    PHOTO,
+enum class DownloadKind(val offlineMedia: Boolean) {
+    VIDEO(false),
+    COMIC(false),
+    PHOTO(false),
+    AUDIO(true),
+    NOVEL(true),
 }
 
 @Serializable

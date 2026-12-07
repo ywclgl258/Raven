@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import com.raven.app.core.model.PlayerGestureLimits
 
 internal class PlayerPlaybackSettings(
     private val session: PlayerSessionState,
@@ -164,12 +165,17 @@ internal class PlayerPlaybackSettings(
     }
 
     fun updateGestureSensitivitySecondsPreference(seconds: Int) {
-        val clamped = seconds.coerceIn(30, 180)
+        val clamped = PlayerGestureLimits.clamp(seconds)
         updateSitePlaybackPreferences { it.copy(gestureSensitivitySeconds = clamped) }
     }
 
     fun updateAutoFullscreenPreference(enabled: Boolean) {
         updateSitePlaybackPreferences { it.copy(autoFullscreen = enabled) }
+    }
+
+    /** Seeds new series follows with this site's auto-download default (per-series toggle still wins). */
+    fun updateAutoDownloadPreference(enabled: Boolean) {
+        updateSitePlaybackPreferences { it.copy(autoDownload = enabled) }
     }
 
     fun resetSitePlaybackPreferences() {

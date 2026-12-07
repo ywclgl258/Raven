@@ -96,6 +96,7 @@ internal fun PlayerActivity.updatePipParams(sourceRectHint: android.graphics.Rec
             documentPickerOpen = documentPickerOpen,
             suppressAutoPipOnce = suppressAutoPipOnce,
             backgroundAudioPlayback = latestAppSettings.backgroundAudioPlayback,
+            autoPipEnabled = latestAppSettings.autoPipEnabled,
             isInPipMode = isInPipMode,
             rawSourceRect = sourceRectHint?.toPipRectBounds(),
             viewportWidth = window.decorView.width,

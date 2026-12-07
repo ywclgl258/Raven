@@ -93,7 +93,7 @@ internal fun PlayerViewportControls(
         onUnlockTempSpeed = { viewModel.unlockTemporarySpeed() },
         onExecuteSkipPrompt = { viewModel.executeSkipPrompt() },
         onDismissSkipPrompt = { viewModel.dismissSkipPrompt() },
-        onStopCast = { viewModel.stopCast() },
+        onStopCast = { viewModel.cast.stop() },
     )
 }
 

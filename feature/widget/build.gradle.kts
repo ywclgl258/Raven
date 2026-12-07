@@ -1,0 +1,15 @@
+plugins {
+    id("raven.android.library")
+}
+
+android {
+    namespace = "com.raven.app.feature.widget"
+}
+
+dependencies {
+    implementation(project(":core:designsystem"))
+    implementation(project(":core:model"))
+
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.core.ktx)
+}

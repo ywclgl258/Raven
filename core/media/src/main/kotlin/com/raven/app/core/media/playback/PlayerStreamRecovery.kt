@@ -60,8 +60,11 @@ internal class PlayerStreamRecovery(
             withContext(dispatchers.main) {
                 if (!finishRefresh(attempt) || freshStreams.isEmpty()) return@withContext false
                 val selected = StreamSelector.afterRefresh(freshStreams, attempt.previous, linkSpeedEstimator.estimateKbps())
+                val withSubtitles = selected.copy(
+                    subtitles = selected.subtitles.ifEmpty { attempt.previous.subtitles },
+                )
                 state.update { it.copy(availableStreams = freshStreams) }
-                switchStream(selected, true, "播放地址已自动刷新")
+                switchStream(withSubtitles, true, "播放地址已自动刷新")
                 true
             }
         } catch (cancelled: CancellationException) {

@@ -10,6 +10,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -30,7 +31,15 @@ sealed interface OfflineMediaHandle {
     data class LocalVideo(val bookId: String, val filePath: String) : OfflineMediaHandle
 
     data class LocalComic(val bookId: String, val pageCount: Int) : OfflineMediaHandle
+
+    /** Multiple offline audio files (one per track) resolved from the download row's folder. */
+    data class OfflineAudio(val sourceRoot: String, val files: List<String>) : OfflineMediaHandle
+
+    /** Cached novel chapters resolved from the download row's folder. */
+    data class OfflineNovel(val sourceRoot: String, val folder: String) : OfflineMediaHandle
 }
+
+private const val MANIFEST_NAME = "raven-download.json"
 
 internal class OfflineMediaResolver(
     private val downloadStateRepository: DownloadStateRepository,
@@ -67,6 +76,8 @@ internal class OfflineMediaResolver(
         siteId.isLocal -> findLocal(mediaId, kind)
         kind.isGallery -> roots.firstOrNull { galleryPageRepository.isDownloaded(siteId, mediaId, it) }
             ?.let { OfflineMediaHandle.OfflineGallery(sourceRoot = it, isComplete = true) }
+        kind == MediaKind.AUDIO -> findAudio(siteId, mediaId)
+        kind == MediaKind.NOVEL -> findNovel(siteId, mediaId)
         else -> findVideo(siteId, mediaId, roots)
     }
 
@@ -85,6 +96,26 @@ internal class OfflineMediaResolver(
         } else {
             null
         }
+    }
+
+    private suspend fun findAudio(siteId: SiteId, mediaId: String): OfflineMediaHandle? {
+        val row = downloadStateRepository.getByMedia(siteId, mediaId)
+            .filter { it.kind == DownloadKind.AUDIO && it.status == DownloadStatus.COMPLETED }
+            .maxByOrNull { it.updatedAt } ?: return null
+        val folder = row.localPath?.let(::File) ?: return null
+        val files = folder.listFiles().orEmpty()
+            .filter { it.isFile && it.name != MANIFEST_NAME && !it.name.endsWith(".part") }
+            .sortedBy { it.name }
+            .map { it.absolutePath }
+        return if (files.isEmpty()) null else OfflineMediaHandle.OfflineAudio(row.localPath.orEmpty(), files)
+    }
+
+    private suspend fun findNovel(siteId: SiteId, mediaId: String): OfflineMediaHandle? {
+        val row = downloadStateRepository.getByMedia(siteId, mediaId)
+            .filter { it.kind == DownloadKind.NOVEL && it.status == DownloadStatus.COMPLETED }
+            .maxByOrNull { it.updatedAt } ?: return null
+        val folder = row.localPath ?: return null
+        return OfflineMediaHandle.OfflineNovel(sourceRoot = folder, folder = folder)
     }
 
     private suspend fun findVideo(siteId: SiteId, mediaId: String, roots: List<String>): OfflineMediaHandle? {

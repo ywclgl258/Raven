@@ -20,6 +20,7 @@ internal fun PlaybackBehaviorRows(
     onToggleAutoplayVideo: (Boolean) -> Unit,
     onToggleAutoFullscreen: (Boolean) -> Unit,
     onToggleBackgroundAudio: (Boolean) -> Unit,
+    onToggleAutoPip: (Boolean) -> Unit,
     onToggleStreamCache: (Boolean) -> Unit,
     onToggleSeekCache: (Boolean) -> Unit,
 ) {
@@ -51,6 +52,15 @@ internal fun PlaybackBehaviorRows(
     )
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedSwitchRow(
+        title = "切出播放器自动画中画",
+        subtitle = "播放中离开播放器时自动进入画中画（Android 12+）",
+        icon = RavenIcons.Outlined.PictureInPictureAlt,
+        checked = uiState.settings.autoPipEnabled,
+        onCheckedChange = onToggleAutoPip,
+        modifier = Modifier.testTag("settings_auto_pip"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    RavenGroupedSwitchRow(
         title = "512 MiB 流式缓存",
         subtitle = "播放时缓存媒体分段，减少重复拉流耗流",
         icon = RavenIcons.Outlined.Cached,
@@ -79,6 +89,7 @@ internal fun SettingsVideoPlaybackGroup(
     onToggleAutoplayVideo: (Boolean) -> Unit,
     onToggleAutoFullscreen: (Boolean) -> Unit,
     onToggleBackgroundAudio: (Boolean) -> Unit,
+    onToggleAutoPip: (Boolean) -> Unit,
     onToggleStreamCache: (Boolean) -> Unit,
     onToggleSeekCache: (Boolean) -> Unit,
 ) {
@@ -118,6 +129,7 @@ internal fun SettingsVideoPlaybackGroup(
             onToggleAutoplayVideo,
             onToggleAutoFullscreen,
             onToggleBackgroundAudio,
+            onToggleAutoPip,
             onToggleStreamCache,
             onToggleSeekCache,
         )

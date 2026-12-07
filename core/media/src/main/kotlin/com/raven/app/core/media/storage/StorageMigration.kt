@@ -25,16 +25,24 @@ internal suspend fun migrateStorageFiles(
     val checkActive = currentCoroutineContext()::ensureActive
     check(source.root.canonicalPath != destination.root.canonicalPath) { "来源目录与目标目录相同" }
     for (layout in listOf(source, destination)) {
-        for (dir in listOf(layout.videoMetaDir, layout.videoCacheDir, layout.comicsDir)) ensureConfined(layout.root, dir)
+        for (dir in listOf(layout.videoMetaDir, layout.videoCacheDir) + layout.mediaOfflineDirs) {
+            ensureConfined(layout.root, dir)
+        }
     }
     createDestination()
 
     val comics = collectFiles(source.comicsDir, source.root, checkActive)
     val plan = planComics(comics, source, destination, isCompleteComicBook, checkActive)
+    // Audio and novel offline folders are copied verbatim; their per-item sidecars live inside.
+    val extraOffline = listOf(source.audioDir to destination.audioDir, source.novelDir to destination.novelDir)
+        .flatMap { (fromDir, toDir) ->
+            collectFiles(fromDir, source.root, checkActive).map { it to File(toDir, it.relativeTo(fromDir).path) }
+        }
     val files = collectFiles(source.videoMetaDir, source.root, checkActive)
         .map { it to File(destination.videoMetaDir, it.relativeTo(source.videoMetaDir).path) } +
         comics.filterNot { preservesComic(it, source.comicsDir, plan.preserved, readSidecar) }
-            .map { it to File(destination.comicsDir, it.relativeTo(source.comicsDir).path) }
+            .map { it to File(destination.comicsDir, it.relativeTo(source.comicsDir).path) } +
+        extraOffline
     files.forEach { (from, to) ->
         ensureConfined(source.root, from)
         ensureConfined(destination.root, to)

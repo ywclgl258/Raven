@@ -7,6 +7,7 @@ import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.model.PlayerGestureLimits
 
 /**
  * Thrown when a native or legacy backup payload violates schema, bounds, host ownership,
@@ -380,7 +381,7 @@ class BackupValidator(
             checkRule(pref.defaultSpeed in 0.25f..3.0f) { "默认播放倍速超出范围：${pref.defaultSpeed}" }
             checkRule(pref.longPressSpeed in 1.0f..4.0f) { "长按倍速超出范围：${pref.longPressSpeed}" }
             checkRule(pref.seekStepSeconds in 1..120) { "快进步长超出范围：${pref.seekStepSeconds}" }
-            checkRule(pref.gestureSensitivitySeconds in 10..600) { "手势灵敏度超出范围：${pref.gestureSensitivitySeconds}" }
+            checkRule(pref.gestureSensitivitySeconds in PlayerGestureLimits.MIN..PlayerGestureLimits.MAX) { "手势灵敏度超出范围：${pref.gestureSensitivitySeconds}" }
         }
         for (pref in payload.readerPreferences) {
             pref.siteId?.let(::validateSite)

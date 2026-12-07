@@ -27,6 +27,8 @@ enum class DownloadKindFilter(val label: String, val kind: DownloadKind?) {
     VIDEO("视频", DownloadKind.VIDEO),
     COMIC("漫画", DownloadKind.COMIC),
     PHOTO("写真", DownloadKind.PHOTO),
+    AUDIO("音声", DownloadKind.AUDIO),
+    NOVEL("小说", DownloadKind.NOVEL),
 }
 
 enum class DownloadSort(val label: String) {

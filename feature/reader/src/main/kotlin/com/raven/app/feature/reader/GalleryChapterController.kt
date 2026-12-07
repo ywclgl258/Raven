@@ -35,6 +35,8 @@ internal class GalleryChapterController(
     private val history: HistoryRepository,
     private val favorites: FavoriteRepository,
     private val subscriptions: SubscriptionRepository,
+    private val preferences: com.raven.app.core.database.repository.PreferencesRepository,
+    private val downloadsGateway: GalleryDownloadGateway,
     private val plugin: () -> SitePlugin?,
     private val state: () -> GalleryDetailUiState,
     private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
@@ -42,6 +44,8 @@ internal class GalleryChapterController(
     private val setActiveMediaId: (String) -> Unit,
     private val onChapterResumed: (detail: GalleryDetail, resolvedId: String) -> Unit = { _, _ -> },
 ) {
+    val batchDownloads = ChapterBatchDownloader(scope, dispatchers, downloadsGateway, state, snackbar)
+
     private var chaptersJob: Job? = null
     private var autoResumeJob: Job? = null
     private var resumeApplied: Boolean = false
@@ -165,12 +169,14 @@ internal class GalleryChapterController(
                     subscriptions.unfollowSeries(siteId, seriesId)
                 } else {
                     val chapters = seriesSource.loadChapters(seriesId)
+                    val autoDownload = preferences.observeEffectivePlaybackPreferences(siteId).first().autoDownload
                     subscriptions.followSeries(
                         SeriesFollow(
                             siteId = siteId,
                             seriesId = seriesId,
                             title = seriesTitle,
                             url = seriesUrl,
+                            autoDownload = autoDownload,
                         ),
                         chapters,
                     )

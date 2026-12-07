@@ -88,6 +88,11 @@ $siteModuleFiles = @($mainFiles | Where-Object {
         $_.FullName.Substring($root.Length) -match '^[\\/]sites[\\/]' -and $_.Name -like '*SitesModule.kt'
     })
 $plugins = Get-MatchCount $siteModuleFiles '(?m)^\s*single\s*\{[^}]*\}\s*bind\s+SitePlugin::class'
+$siteModuleCounts = @{}
+foreach ($file in $siteModuleFiles) {
+    $siteModuleCounts[[System.IO.Path]::GetFileNameWithoutExtension($file.Name)] =
+        Get-MatchCount @($file) '(?m)^\s*single\s*\{[^}]*\}\s*bind\s+SitePlugin::class'
+}
 $siteModel = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt"
 $siteGroups = [regex]::Match($siteModel, '(?m)^\s*val ALL_LIVE:\s*List<SiteId>\s*=\s*([^\r\n]+)').Groups[1].Value
 $liveSites = 0
@@ -158,6 +163,17 @@ if ($Verify) {
     Assert-DocPattern "README.md" "\b$($moduleRows.Count)\s*模块" "README.md 模块数"
     Assert-DocPattern "README.md" "(?m)^## 支持的\s*$liveSites\s*个在线站点" "README.md 站点数"
     Assert-DocPattern "README.md" "Room\s*$entities\s*表" "README.md 表数"
+    Assert-DocPattern "README.md" "$navDestinations 个类型安全的 Compose 导航目的地" "README.md 导航目的地数"
+    $galleryPluginCount = if ($siteModuleCounts.ContainsKey('GallerySitesModule')) { $siteModuleCounts['GallerySitesModule'] } else { -1 }
+    Assert-DocPattern "README.md" "$galleryPluginCount 个写真和图集站点插件" "README.md 写真插件数"
+    $videoPluginCount = if ($siteModuleCounts.ContainsKey('VideoSitesModule')) { $siteModuleCounts['VideoSitesModule'] } else { -1 }
+    Assert-DocPattern "README.md" "$videoPluginCount 个视频站点插件" "README.md 视频插件数"
+    $comicPluginCount = if ($siteModuleCounts.ContainsKey('ComicSitesModule')) { $siteModuleCounts['ComicSitesModule'] } else { -1 }
+    Assert-DocPattern "README.md" "$comicPluginCount 个漫画站点插件" "README.md 漫画插件数"
+    $audioPluginCount = if ($siteModuleCounts.ContainsKey('AudioSitesModule')) { $siteModuleCounts['AudioSitesModule'] } else { -1 }
+    Assert-DocPattern "README.md" "$audioPluginCount 个音声站点插件" "README.md 音声插件数"
+    $novelPluginCount = if ($siteModuleCounts.ContainsKey('NovelSitesModule')) { $siteModuleCounts['NovelSitesModule'] } else { -1 }
+    Assert-DocPattern "README.md" "$novelPluginCount 个轻小说站点插件" "README.md 小说插件数"
     $unitDocCount = $unitTestCount.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
     foreach ($doc in @('README.md', 'docs/ONBOARDING.md')) {
         Assert-DocPattern $doc "\b$unitDocCount 处 JVM ``@Test``" "$doc JVM 测试注解数"
