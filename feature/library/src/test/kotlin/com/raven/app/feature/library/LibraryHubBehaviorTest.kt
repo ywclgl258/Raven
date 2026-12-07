@@ -23,7 +23,8 @@ class LibraryHubBehaviorTest {
         assertEquals(LibraryHubTab.DOWNLOADS, resolveInitialLibraryHubTab("DOWNLOADS"))
         assertEquals(LibraryHubTab.LOCAL, resolveInitialLibraryHubTab("local"))
         assertEquals(LibraryHubTab.IMAGE_FAVORITES, resolveInitialLibraryHubTab("images"))
-        assertEquals(LibraryHubTab.SHELVES, resolveInitialLibraryHubTab("favorites"))
+        assertEquals(LibraryHubTab.FAVORITES, resolveInitialLibraryHubTab("favorites"))
+        assertEquals(LibraryHubTab.SHELVES, resolveInitialLibraryHubTab("shelves"))
     }
 
     @Test
@@ -32,7 +33,6 @@ class LibraryHubBehaviorTest {
             "鸦巢",
             resolveLibraryHubTopBarTitle(
                 selectedTab = LibraryHubTab.DOWNLOADS,
-                favoritesSelected = false,
                 showBackButton = false,
                 explicitTitle = "离线下载",
             ),
@@ -41,7 +41,6 @@ class LibraryHubBehaviorTest {
             "离线下载",
             resolveLibraryHubTopBarTitle(
                 selectedTab = LibraryHubTab.SHELVES,
-                favoritesSelected = false,
                 showBackButton = true,
                 explicitTitle = "离线下载",
                 tabChangedByUser = false,
@@ -51,7 +50,6 @@ class LibraryHubBehaviorTest {
             "单图收藏",
             resolveLibraryHubTopBarTitle(
                 selectedTab = LibraryHubTab.IMAGE_FAVORITES,
-                favoritesSelected = false,
                 showBackButton = true,
                 explicitTitle = "离线下载",
                 tabChangedByUser = true,
@@ -60,8 +58,15 @@ class LibraryHubBehaviorTest {
         assertEquals(
             "全部收藏",
             resolveLibraryHubTopBarTitle(
+                selectedTab = LibraryHubTab.FAVORITES,
+                showBackButton = true,
+                explicitTitle = null,
+            ),
+        )
+        assertEquals(
+            "片单",
+            resolveLibraryHubTopBarTitle(
                 selectedTab = LibraryHubTab.SHELVES,
-                favoritesSelected = true,
                 showBackButton = true,
                 explicitTitle = null,
             ),

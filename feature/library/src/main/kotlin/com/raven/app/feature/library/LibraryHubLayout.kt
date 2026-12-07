@@ -23,7 +23,6 @@ import com.raven.app.core.model.SiteId
 @Composable
 internal fun LibraryHubTopBar(
     selectedTab: LibraryHubTab,
-    favoritesSelected: Boolean,
     topBarSearchAction: (@Composable () -> Unit)?,
     downloadsViewModel: DownloadsViewModel?,
     favoritesViewModel: FavoritesViewModel?,
@@ -34,7 +33,6 @@ internal fun LibraryHubTopBar(
     val colors = LocalRavenColors.current
     val resolvedTitle = resolveLibraryHubTopBarTitle(
         selectedTab = selectedTab,
-        favoritesSelected = favoritesSelected,
         showBackButton = topBarConfig.showBackButton,
         explicitTitle = topBarConfig.explicitTitle,
         tabChangedByUser = topBarConfig.tabChangedByUser,
@@ -67,7 +65,6 @@ internal fun LibraryHubTopBar(
         actions = {
             LibraryHubTopBarActions(
                 selectedTab = selectedTab,
-                favoritesSelected = favoritesSelected,
                 topBarSearchAction = topBarSearchAction,
                 downloadsViewModel = downloadsViewModel,
                 favoritesViewModel = favoritesViewModel,
@@ -80,7 +77,6 @@ internal fun LibraryHubTopBar(
 @Composable
 private fun LibraryHubTopBarActions(
     selectedTab: LibraryHubTab,
-    favoritesSelected: Boolean,
     topBarSearchAction: (@Composable () -> Unit)?,
     downloadsViewModel: DownloadsViewModel?,
     favoritesViewModel: FavoritesViewModel?,
@@ -88,13 +84,13 @@ private fun LibraryHubTopBarActions(
 ) {
     val colors = LocalRavenColors.current
     topBarSearchAction?.invoke()
-    if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) || selectedTab == LibraryHubTab.DOWNLOADS) {
+    if (selectedTab == LibraryHubTab.FAVORITES || selectedTab == LibraryHubTab.DOWNLOADS) {
         LibraryCollectionLayoutButton(
             layout = collectionLayout.value,
             onToggle = { collectionLayout.value = collectionLayout.value.toggled() },
         )
     }
-    if ((selectedTab == LibraryHubTab.SHELVES && favoritesSelected) && favoritesViewModel != null) {
+    if (selectedTab == LibraryHubTab.FAVORITES && favoritesViewModel != null) {
         val favoritesState = visibleFavoritesState(favoritesViewModel)
         RavenIconButton(
             onClick = { favoritesViewModel.toggleSelectionMode() },
@@ -142,7 +138,6 @@ private fun DownloadsMultiSelectButton(viewModel: DownloadsViewModel) {
 @Composable
 internal fun ColumnScope.ShelfHubTabContent(
     selectedTab: LibraryHubTab,
-    favoritesSelected: Boolean,
     navigator: LibraryNavigator,
     siteId: SiteId?,
     localLibrary: @Composable () -> Unit,
@@ -155,18 +150,17 @@ internal fun ColumnScope.ShelfHubTabContent(
     CompositionLocalProvider(LocalLibraryHubScrollSink provides scrollSink) {
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
-                LibraryHubTab.SHELVES -> if (favoritesSelected) {
-                    favoritesViewModel?.let {
-                        FavoritesScreen(
-                            navigator = navigator,
-                            siteId = siteId,
-                            embedded = true,
-                            collectionLayout = collectionLayout.value,
-                            viewModel = it,
-                            onScrollFractionChange = scrollSink,
-                        )
-                    }
-                } else shelvesContent()
+                LibraryHubTab.FAVORITES -> favoritesViewModel?.let {
+                    FavoritesScreen(
+                        navigator = navigator,
+                        siteId = siteId,
+                        embedded = true,
+                        collectionLayout = collectionLayout.value,
+                        viewModel = it,
+                        onScrollFractionChange = scrollSink,
+                    )
+                }
+                LibraryHubTab.SHELVES -> shelvesContent()
                 LibraryHubTab.DOWNLOADS -> downloadsViewModel?.let {
                     DownloadsScreen(
                         navigator = navigator,

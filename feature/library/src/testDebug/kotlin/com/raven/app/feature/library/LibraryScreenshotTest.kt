@@ -15,6 +15,7 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
     override fun render(viewport: ScreenshotViewport) {
         val siteId = SiteId("screenshot-library")
         val state = LibraryHubUiState(
+            selectedTab = LibraryHubTab.SHELVES,
             historyCount = 12,
             favoriteCount = 28,
             completedDownloadCount = 8,
@@ -40,7 +41,7 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
         )
 
         capture("library", viewport, "library_hub_screen", {
-            compose.onNodeWithTag("library_shelves_pane_tabs", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("hub_watch_later_shelf", useUnmergedTree = true).assertIsDisplayed()
         }) {
             LibraryHubScreenContent(
                 uiState = state,

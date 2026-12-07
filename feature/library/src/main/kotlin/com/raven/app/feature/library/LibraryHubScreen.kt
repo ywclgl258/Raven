@@ -32,9 +32,15 @@ internal fun ShelfHubTutorial(
             featureTitle = "鸦巢功能导览",
             steps = listOf(
                 RavenTutorialStep(
-                    badge = "收藏与片单",
-                    title = "待看、片单与全部收藏",
-                    description = "「稍后观看」收纳待看作品，自定义片单与智能片单支持新建和编辑；「全部收藏」提供按站点筛选的完整收藏列表。",
+                    badge = "收藏",
+                    title = "跨站收藏统一管理",
+                    description = "「收藏」分栏提供按站点筛选的完整收藏列表，可按文件夹、标签、作者整理并批量移入片单。",
+                    icon = RavenIcons.Outlined.FavoriteBorder,
+                ),
+                RavenTutorialStep(
+                    badge = "片单",
+                    title = "自定义与智能片单",
+                    description = "「片单」分栏收纳待看作品，自定义片单与智能片单支持新建和编辑。",
                     icon = RavenIcons.Outlined.WatchLater,
                 ),
                 RavenTutorialStep(
@@ -63,13 +69,13 @@ internal fun resolveInitialLibraryHubTab(initialTab: String?): LibraryHubTab? = 
     "downloads" -> LibraryHubTab.DOWNLOADS
     "local" -> LibraryHubTab.LOCAL
     "images" -> LibraryHubTab.IMAGE_FAVORITES
-    "favorites", "shelves" -> LibraryHubTab.SHELVES
+    "favorites" -> LibraryHubTab.FAVORITES
+    "shelves" -> LibraryHubTab.SHELVES
     else -> null
 }
 
 internal fun resolveLibraryHubTopBarTitle(
     selectedTab: LibraryHubTab,
-    favoritesSelected: Boolean,
     showBackButton: Boolean,
     explicitTitle: String? = null,
     tabChangedByUser: Boolean = false,
@@ -77,7 +83,8 @@ internal fun resolveLibraryHubTopBarTitle(
     if (!showBackButton) return "鸦巢"
     if (!tabChangedByUser && !explicitTitle.isNullOrBlank()) return explicitTitle
     return when (selectedTab) {
-        LibraryHubTab.SHELVES -> if (favoritesSelected) "全部收藏" else "收藏与片单"
+        LibraryHubTab.FAVORITES -> "全部收藏"
+        LibraryHubTab.SHELVES -> "片单"
         LibraryHubTab.DOWNLOADS -> "离线下载"
         LibraryHubTab.LOCAL -> "本地导入"
         LibraryHubTab.IMAGE_FAVORITES -> "单图收藏"
@@ -94,7 +101,7 @@ data class LibraryHubTopBarConfig(
 /**
  * 「鸦巢」 Asset & Management Hub (`LibraryHubScreen`).
  *
- * 4 个正交分栏：收藏与片单 / 离线下载 / 本地导入 / 单图收藏。
+ * 5 个正交分栏：收藏 / 片单 / 离线下载 / 本地导入 / 单图收藏；收藏为默认首屏。
  * 智能推荐已迁入发现页（`ExplorePane.FOR_YOU`），历史 / 更新 / 统计归「我的」，
  * 「从链接打开」归搜索页顶栏。
  */
@@ -141,7 +148,6 @@ fun LibraryHubScreen(
             tabChangedByUser = true
             viewModel.selectTab(tab)
         },
-        openFavorites = initialTab == "favorites",
         siteId = siteId,
         onCreateShelf = viewModel::createShelf,
         onUpdateShelf = viewModel::updateShelf,
@@ -190,7 +196,6 @@ fun LibraryHubScreenContent(
     onDismissMessage: () -> Unit,
     onCompleteTutorial: () -> Unit = {},
     onSkipAllTutorials: () -> Unit = {},
-    openFavorites: Boolean = false,
     siteId: SiteId? = null,
     librarySearch: (@Composable () -> Unit)? = null,
     topBarSearchAction: (@Composable () -> Unit)? = null,
@@ -200,14 +205,11 @@ fun LibraryHubScreenContent(
     favoritesViewModel: FavoritesViewModel? = null,
     topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
 ) {
-    val controls = rememberShelfHubControls(openFavorites, siteId)
-    val showingFavorites = uiState.selectedTab == LibraryHubTab.SHELVES && controls.shelvesPane == ShelvesPane.ALL_FAVORITES
+    val controls = rememberShelfHubControls(siteId)
 
     LibraryHubLayout(
         selectedTab = uiState.selectedTab,
         onSelectTab = onSelectTab,
-        favoritesSelected = showingFavorites,
-        onSelectFavorites = { controls.shelvesPane = if (it) ShelvesPane.ALL_FAVORITES else ShelvesPane.SHELF_MANAGER },
         navigator = navigator,
         siteId = siteId,
         modifier = modifier,

@@ -182,9 +182,7 @@ class LibraryActionFeedbackAndroidTest {
     }
 
     private fun openFavorites() {
-        openLibraryTab("收藏与片单")
-        awaitDisplayed(compose.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("全部收藏")))
-            .performClick()
+        openLibraryTab("收藏")
         awaitDisplayed(compose.onNodeWithTag("favorites_screen"))
     }
 

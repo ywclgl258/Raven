@@ -52,7 +52,7 @@ class LibraryHubViewModel(
     private val privateLibrary: PrivateLibraryAccess? = null,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
-    private val selectedTab = savedStateHandle.getMutableStateFlow("libraryHubTab", LibraryHubTab.SHELVES)
+    private val selectedTab = savedStateHandle.getMutableStateFlow("libraryHubTab", LibraryHubTab.FAVORITES)
     private val importState = MutableStateFlow(LocalImportState())
     private val imports = LocalLibraryImports(
         scope = viewModelScope,

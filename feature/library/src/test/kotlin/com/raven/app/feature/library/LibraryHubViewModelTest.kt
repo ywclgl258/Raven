@@ -23,7 +23,7 @@ class LibraryHubViewModelTest {
         val vm = harness.libraryHubViewModel()
 
         vm.uiState.test {
-            assertEquals(LibraryHubTab.SHELVES, awaitItem().selectedTab)
+            assertEquals(LibraryHubTab.FAVORITES, awaitItem().selectedTab)
             vm.selectTab(LibraryHubTab.LOCAL)
             assertEquals(LibraryHubTab.LOCAL, awaitItem().selectedTab)
             vm.selectTab(LibraryHubTab.DOWNLOADS)
@@ -38,11 +38,11 @@ class LibraryHubViewModelTest {
         val vm = harness.libraryHubViewModel()
 
         vm.uiState.test {
-            assertEquals(LibraryHubTab.SHELVES, awaitItem().selectedTab)
+            assertEquals(LibraryHubTab.FAVORITES, awaitItem().selectedTab)
             vm.selectTab(LibraryHubTab.DOWNLOADS)
             assertEquals(LibraryHubTab.DOWNLOADS, awaitItem().selectedTab)
 
-            // Simulates returning to top-level Library route (initialTab == null): must NOT reset to SHELVES.
+            // Simulates returning to top-level Library route (initialTab == null): must NOT reset to FAVORITES.
             resolveInitialLibraryHubTab(null)?.let(vm::selectTab)
             assertEquals(LibraryHubTab.DOWNLOADS, vm.uiState.value.selectedTab)
             cancelAndIgnoreRemainingEvents()

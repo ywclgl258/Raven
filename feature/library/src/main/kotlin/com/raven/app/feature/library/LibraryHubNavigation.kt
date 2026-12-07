@@ -34,8 +34,6 @@ import com.raven.app.core.model.SiteId
 internal fun ShelfHubNavigation(
     selectedTab: LibraryHubTab,
     onSelectTab: (LibraryHubTab) -> Unit,
-    favoritesSelected: Boolean,
-    onSelectFavorites: (Boolean) -> Unit,
     expanded: Boolean,
 ) {
     if (!expanded) {
@@ -49,37 +47,12 @@ internal fun ShelfHubNavigation(
                 .testTag("library_hub_tabs"),
         )
     }
-    if (selectedTab == LibraryHubTab.SHELVES) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp)
-                .testTag("library_shelves_pane_tabs"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ShelvesPane.entries.forEach { pane ->
-                val isSelected = if (favoritesSelected) {
-                    pane == ShelvesPane.ALL_FAVORITES
-                } else {
-                    pane == ShelvesPane.SHELF_MANAGER
-                }
-                RavenFilterChip(
-                    label = pane.label,
-                    selected = isSelected,
-                    onClick = { onSelectFavorites(pane == ShelvesPane.ALL_FAVORITES) },
-                )
-            }
-        }
-    }
 }
 
 @Composable
 internal fun ColumnScope.LibraryHubPanes(
     selectedTab: LibraryHubTab,
     onSelectTab: (LibraryHubTab) -> Unit,
-    favoritesSelected: Boolean,
-    onSelectFavorites: (Boolean) -> Unit,
     navigator: LibraryNavigator,
     siteId: SiteId?,
     localLibrary: @Composable () -> Unit,
@@ -108,11 +81,9 @@ internal fun ColumnScope.LibraryHubPanes(
         },
     ) { expanded ->
         Column(Modifier.fillMaxSize()) {
-            ShelfHubNavigation(
-                selectedTab, onSelectTab, favoritesSelected, onSelectFavorites, expanded,
-            )
+            ShelfHubNavigation(selectedTab, onSelectTab, expanded)
             ShelfHubTabContent(
-                selectedTab, favoritesSelected, navigator, siteId, localLibrary, downloadsViewModel,
+                selectedTab, navigator, siteId, localLibrary, downloadsViewModel,
                 favoritesViewModel, shelvesContent, scrollSink, collectionLayout,
             )
         }
@@ -123,8 +94,6 @@ internal fun ColumnScope.LibraryHubPanes(
 internal fun LibraryHubLayout(
     selectedTab: LibraryHubTab,
     onSelectTab: (LibraryHubTab) -> Unit,
-    favoritesSelected: Boolean,
-    onSelectFavorites: (Boolean) -> Unit,
     navigator: LibraryNavigator,
     siteId: SiteId?,
     modifier: Modifier,
@@ -139,8 +108,8 @@ internal fun LibraryHubLayout(
     val collectionLayout = rememberSaveable(saver = LibraryCollectionLayoutSaver) {
         mutableStateOf(defaultCollectionLayout())
     }
-    var activeScrollFraction by remember(selectedTab, favoritesSelected) { mutableFloatStateOf(0f) }
-    val scrollSink: (Float) -> Unit = remember(selectedTab, favoritesSelected) {
+    var activeScrollFraction by remember(selectedTab) { mutableFloatStateOf(0f) }
+    val scrollSink: (Float) -> Unit = remember(selectedTab) {
         { fraction -> activeScrollFraction = fraction }
     }
     val colors = LocalRavenColors.current
@@ -151,13 +120,13 @@ internal fun LibraryHubLayout(
             .testTag("library_hub_screen"),
     ) {
         LibraryHubTopBar(
-            selectedTab, favoritesSelected, topBarSearchAction, downloadsViewModel,
+            selectedTab, topBarSearchAction, downloadsViewModel,
             favoritesViewModel, activeScrollFraction, collectionLayout, topBarConfig,
         )
 
         librarySearch?.invoke()
         LibraryHubPanes(
-            selectedTab, onSelectTab, favoritesSelected, onSelectFavorites, navigator, siteId,
+            selectedTab, onSelectTab, navigator, siteId,
             localLibrary, downloadsViewModel, favoritesViewModel, shelvesContent, scrollSink,
             collectionLayout,
         )

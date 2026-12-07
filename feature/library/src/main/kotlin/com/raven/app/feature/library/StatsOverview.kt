@@ -62,7 +62,7 @@ internal fun LazyListScope.statsOverview(colors: RavenExtendedColors, uiState: S
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 StatMetricCard(
-                    label = "收藏与片单",
+                    label = "收藏",
                     value = "${uiState.favoriteCount} 收藏",
                     caption = "${uiState.shelfCount} 个片单 / 书架",
                     icon = RavenIcons.Outlined.FavoriteBorder,

@@ -22,7 +22,8 @@ internal fun librarySubpageTitleForInitialTab(initialTab: String?): String = whe
     "favorites" -> "全部收藏"
     "local" -> "本地导入"
     "images" -> "单图收藏"
-    else -> "收藏与片单"
+    "shelves" -> "片单"
+    else -> "收藏"
 }
 
 internal fun NavGraphBuilder.libraryDestinations(

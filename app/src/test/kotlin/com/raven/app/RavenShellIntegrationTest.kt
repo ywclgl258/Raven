@@ -212,6 +212,7 @@ class RavenShellIntegrationTest {
         assertEquals("全部收藏", librarySubpageTitleForInitialTab("favorites"))
         assertEquals("本地导入", librarySubpageTitleForInitialTab("local"))
         assertEquals("单图收藏", librarySubpageTitleForInitialTab("images"))
-        assertEquals("收藏与片单", librarySubpageTitleForInitialTab(null))
+        assertEquals("片单", librarySubpageTitleForInitialTab("shelves"))
+        assertEquals("收藏", librarySubpageTitleForInitialTab(null))
     }
 }

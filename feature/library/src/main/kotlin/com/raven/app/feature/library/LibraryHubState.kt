@@ -20,7 +20,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 
 enum class LibraryHubTab(val label: String) {
-    SHELVES("收藏与片单"),
+    FAVORITES("收藏"),
+    SHELVES("片单"),
     DOWNLOADS("离线下载"),
     LOCAL("本地导入"),
     IMAGE_FAVORITES("单图收藏"),
@@ -50,7 +51,7 @@ data class LocalImportState(
 )
 
 data class LibraryHubUiState(
-    val selectedTab: LibraryHubTab = LibraryHubTab.SHELVES,
+    val selectedTab: LibraryHubTab = LibraryHubTab.FAVORITES,
     val historyCount: Int = 0,
     val favoriteCount: Int = 0,
     val completedDownloadCount: Int = 0,

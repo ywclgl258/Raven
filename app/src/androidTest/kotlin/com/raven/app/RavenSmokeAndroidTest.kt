@@ -191,12 +191,11 @@ class RavenSmokeAndroidTest {
         waitForTag("downloads_screen")
         waitForDisplayedTag("downloads_sync_disk_button")
 
-        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("收藏与片单")).performClick()
-        composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("全部收藏")).performClick()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("收藏")).performClick()
         waitForTag("favorites_screen")
         waitForDisplayedTag("favorites_multiselect_button")
 
-        composeRule.onNode(hasAnyAncestor(hasTestTag("library_shelves_pane_tabs")) and hasText("片单")).performClick()
+        composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("片单")).performClick()
         waitForTag("hub_watch_later_shelf")
         composeRule.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("本地导入")).performClick()
         waitForTag("local_library_screen")

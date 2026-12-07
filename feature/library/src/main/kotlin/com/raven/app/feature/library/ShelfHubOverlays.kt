@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
@@ -23,7 +22,6 @@ internal class ShelfHubControls(
     showCreateSmartShelfSheet: MutableState<Boolean>,
     editingSmartShelfId: MutableState<String?>,
     deletingSmartShelfId: MutableState<String?>,
-    shelvesPane: MutableState<ShelvesPane>,
 ) {
     var showCreateShelfSheet by showCreateShelfSheet
     var editingShelfId by editingShelfId
@@ -31,12 +29,10 @@ internal class ShelfHubControls(
     var showCreateSmartShelfSheet by showCreateSmartShelfSheet
     var editingSmartShelfId by editingSmartShelfId
     var deletingSmartShelfId by deletingSmartShelfId
-    var shelvesPane by shelvesPane
 }
 
 @Composable
 internal fun rememberShelfHubControls(
-    openFavorites: Boolean,
     siteId: SiteId?,
 ): ShelfHubControls {
     val showCreateShelfSheetState = rememberSaveable { mutableStateOf(false) }
@@ -47,15 +43,10 @@ internal fun rememberShelfHubControls(
     val editingSmartShelfIdState = remember { mutableStateOf<String?>(null) }
     val deletingSmartShelfIdState = remember { mutableStateOf<String?>(null) }
 
-    val shelvesPaneState = rememberSaveable(openFavorites, siteId?.value, saver = enumStateSaver(ShelvesPane.entries)) {
-        mutableStateOf(if (openFavorites) ShelvesPane.ALL_FAVORITES else ShelvesPane.SHELF_MANAGER)
-    }
-    val controls = ShelfHubControls(
+    return ShelfHubControls(
         showCreateShelfSheetState, editingShelfIdState, deletingShelfIdState,
         showCreateSmartShelfSheetState, editingSmartShelfIdState, deletingSmartShelfIdState,
-        shelvesPaneState,
     )
-    return controls
 }
 
 @Composable
@@ -159,10 +150,4 @@ internal fun ShelfHubSmartDialogs(
             onDismiss = { controls.deletingSmartShelfId = null },
         )
     }
-}
-
-/** 「收藏与片单」分栏内部的子分栏：片单管理视图 / 全部收藏列表。 */
-internal enum class ShelvesPane(val label: String) {
-    SHELF_MANAGER("片单"),
-    ALL_FAVORITES("全部收藏"),
 }
