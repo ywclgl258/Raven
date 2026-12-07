@@ -308,15 +308,16 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 .\scripts\local-gate.ps1 -Mode Screenshots -RecordScreenshots
 ```
 
-`.github/workflows/ci.yml` 采用分层触发策略，减少日常提交噪音并在发版前支持一键全量回归：
+`.github/workflows/ci.yml` 采用分层触发策略：日常 `push` / `pull_request` 仅执行无模拟器快速门禁，重型模拟器回归下沉至每日夜间 `schedule`（UTC 19:17 / 北京时间 03:17）及手动 `workflow_dispatch`：
 
 | CI Job | 触发时机 | 覆盖范围 |
 |---|---|---|
-| `static-gates` | 每次 `push` / `pull_request` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
-| `verify` | 每次 `push` / `pull_request` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 19 模块 JVM 单测、`lintDebug`、Debug APK 与 `androidTest` 编译 |
-| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest、应用测试等路径变更（全 0 SHA / 强推 / diff 失败兜底触发），或手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 用空签名目录运行 `:app:minifyReleaseWithR8`，再运行启用 `-Praven.r8Smoke=true` 的 Debug 设备测试，覆盖导航、备份与网络图片 |
-| `device-tests` | `changes` 命中数据库、媒体、设计系统、网络、安全、站点 SPI、站点插件、App 或功能模块的相关路径，以及版本或设备 CI 配置（同上兜底）。手动触发由 `run_device_tests` 控制（默认 `true`） | API 34 分别运行导航与 Room、运行时与媒体用例。API 27 和 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
-| `screenshot-verify` | Push 或 PR 命中应用源码、设计系统、功能模块或相关构建配置时运行，无法取得可靠差异时也运行。手动触发由 `run_screenshots` 控制（默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
+| `static-gates` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
+| `verify` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 20 模块 JVM 单测、`lintDebug`、Debug APK 与 `androidTest` 编译 |
+| `screenshot-verify` | Push / PR 命中应用源码、设计系统、功能模块或相关构建配置（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_screenshots`，默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
+| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器运行空签名 `:app:minifyReleaseWithR8`，验证正式版 R8 混淆与裁剪规则 |
+| `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation` |
+| `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34 分别运行导航与 Room、运行时与媒体用例；API 27 与 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
 
 ---
 
