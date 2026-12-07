@@ -45,12 +45,36 @@ failed_test_classes() {
     sed -nE 's/^[[:space:]]*[0-9]+\)[[:space:]]+[^()]+\((com\.raven\.app[A-Za-z0-9_.]*)\)[[:space:]]*$/\1/p' "$1" | sort -u
 }
 
+dump_hang_diagnostics() {
+    local report="$1"
+    echo "=== Instrumentation timed out for $report; capturing device diagnostics ===" >&2
+    adb shell dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp' | tee "$report_dir/$report-window.txt" || true
+    local app_pid
+    app_pid=$(adb shell pidof com.raven.app.debug 2>/dev/null | tr -d '\r\n' || true)
+    echo "com.raven.app.debug pid=${app_pid:-none}" | tee -a "$report_dir/$report-window.txt"
+    if [ -n "$app_pid" ]; then
+        adb shell debuggerd -b "$app_pid" > "$report_dir/$report-traces.txt" 2>&1 || true
+        head -n 120 "$report_dir/$report-traces.txt" || true
+    fi
+    adb logcat -d -t "$started" -v threadtime > "$report_dir/$report-logcat.txt" 2>&1 || true
+    grep -Ei 'TestRunner|RAVEN_DIAG|Raven|raven|Compose|ANR|FATAL|AndroidRuntime|ActivityManager|WindowManager|SwiftShader|OpenGL|SQLite|Room' "$report_dir/$report-logcat.txt" | tail -n 120 || true
+    adb shell am force-stop com.raven.app.debug || true
+}
+
 run_instrumentation() {
     local report="$1" package="$2"
     shift 2
     local output="$report_dir/$report.txt"
     local runner="$package/androidx.test.runner.AndroidJUnitRunner"
-    adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$runner" | tr -d '\r' | tee "$output"
+    local rc=0
+    set +e
+    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 "$@" "$runner" | tr -d '\r' | tee "$output"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        dump_hang_diagnostics "$report"
+        return 1
+    fi
     if instrumentation_passed "$output"; then
         return 0
     fi
@@ -63,7 +87,15 @@ run_instrumentation() {
     fi
     echo "Retrying failed device tests once: $retry_classes" | tee -a "$output"
     local retry_output="$report_dir/$report-retry.txt"
-    adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" | tr -d '\r' | tee "$retry_output"
+    rc=0
+    set +e
+    timeout --signal=TERM --kill-after=15 420 adb shell am instrument -w -r -e timeout_msec 180000 -e class "$retry_classes" "$runner" | tr -d '\r' | tee "$retry_output"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+        dump_hang_diagnostics "$report-retry"
+        return 1
+    fi
     if instrumentation_passed "$retry_output"; then
         echo "Flaky device tests passed on retry: $retry_classes" | tee -a "$output"
         return 0
