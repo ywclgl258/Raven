@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
@@ -58,9 +59,9 @@ internal fun AudioWorkCompactBody(
             start = 16.dp,
             end = 16.dp,
             top = topContentInset + 14.dp,
-            bottom = 14.dp,
+            bottom = RavenSpacing.PageBottom,
         ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
         audioCompactHeader(ui, onPrimaryPlayPause, item, isPlaying)
         item(key = "creators") {

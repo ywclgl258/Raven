@@ -1,7 +1,7 @@
-# Raven Visual Language & Design System v3.1 (`DESIGN_SYSTEM.md`)
+# Raven Visual Language & Design System v3.2 (`DESIGN_SYSTEM.md`)
 
 > **定位**：本文件是 Raven（渡鸦）全仓库的**唯一视觉与体验设计规范入口**，置于根目录以便所有人类开发者与 AI 工具（Codex / Antigravity / Claude / Pi / IDE）零障碍读取。  
-> **版本**：v3.1（整合 Phase 1 视觉对标校准 + Phase 2 体验对标校准 + 12 处独立复算修正 + 实仓 5 项落地裁决）  
+> **版本**：v3.2（在 v3.1 基础上增补第 8 节「克制美学：留白节奏、信息密度预算、操作分级与特效白名单」）  
 > **核心代码位置**：`core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/**`  
 > **详细架构与导航说明**：见 [`docs/DESIGN_AND_UI_GUIDE.md`](docs/DESIGN_AND_UI_GUIDE.md) 与 [`AGENTS.md`](AGENTS.md)
 
@@ -174,6 +174,33 @@
 
 ---
 
-## 7. 明确不做（v3.1 红线边界）
+## 7. 明确不做（v3.2 红线边界）
 
-不引入 4dp 间距栅格；不引入 Toast / 面包屑 / ColorPicker / 独立 DatePicker 浮层 / Android TV 遥控适配；不实现 iOS vibrancy；不改 24f 图标视口与 191 既有基名；不破坏 5 导航项上限与组件纯无状态约束。
+不引入繁琐全量 4dp 原子间距栅格（改用第 8 节 5 档语义留白 `RavenSpacing`）；不引入 Toast / 面包屑 / ColorPicker / 独立 DatePicker 浮层 / Android TV 遥控适配；不实现 iOS vibrancy；不改 24f 图标视口与 191 既有基名；不破坏 5 导航项上限与组件纯无状态约束。
+
+---
+
+## 8. 克制美学：留白节奏、信息密度预算、操作分级与特效白名单（v3.2 P0）
+
+### 8.1 5 档语义留白节奏（`RavenSpacing`）
+- `Tight 4dp`（行内紧邻图标/标签微距） / `Inline 8dp`（封面与标题、标题与副标题、单行动作槽间隔） / `Item 12dp`（同组卡片横距、相邻列表项、货架头与列表间隔） / `GridRow 16dp`（瀑布流与网格纵向行距） / `Section 28dp`（大区块呼吸留白） / `PageBottom 36dp`（列表底部留白）。
+- **比例硬红线**：`Section >= 2 × Item`（大区块留白至少为组内项距的两倍），`GridRow > Item`（行距略大于列距以建立水平阅读节律）；页面左右边距 `ScreenHorizontal = 16dp`（`MEDIUM+` 跟随 `RavenLayout.gridSpecForWidth().margin` 扩至 `24/32dp`）。
+
+### 8.2 高频信息密度预算
+- **`RavenHeroBanner`**：元数据胶囊单行硬上限 **常规 `≤ 3` / 大字体或矮屏 `≤ 2`**（`FlowRow(maxLines = 1)`，不塞标签，不折行成胶囊墙）。
+- **媒体卡片（`RavenVideoCard` / `RavenGalleryCard`）**：底部元数据行硬上限 **`≤ 2` 段**（`·` 分隔），封面角标 `≤ 2` 处；常规卡片边缘仅保留极轻静态 `0.5dp Hairline`，避免高光反光噪点。
+- **分组列表行（`RavenGroupedRow`）**：默认 `subtitleMaxLines = 2`。
+- **标签区（`RavenCollapsibleTagSection`）**：详情页默认展示 **`≤ 8` 个**标签，超出部分折叠至「+N 更多」胶囊按需展开。
+- **顶部横幅互斥（`RavenTopBannerSlot`）**：信息流顶部同一时刻最多展示 **1 条**系统提示/恢复横幅（`位置恢复 > 站点切换轻提示`）；已有「多本继续阅读」横排时不再叠放独立单本续读卡。
+- **语义色相并发上限**：除品牌 `Crimson` 与媒体封面外，单屏非中性语义状态容器（`Success / Warning / Error`）并发 **≤ 2 种**；常规分类与已完成状态优先用中性 `Surface1/2 + InkSecondary`。
+
+### 8.3 核心 / 次要操作分级（零功能删减）
+- 三大媒体详情页（图集 / 视频 / 音声）统一采用 **「1 个高对比主 CTA + 单行 ≤ 4–5 个核心动作（`RavenDetailActionBar`）+『更多』分组 `RavenBottomSheet`」**。
+- 导出、跨站搜同作、分享、浏览器/站外打开、投屏、片单补充入口统一收敛进「更多操作」`RavenBottomSheet`，严禁在首屏铺设多排等权工具按钮墙。
+
+### 8.4 零废话微文案与非阻断原则
+- 禁止在 `SectionHeader` / `TopBar` 副标题中常驻“轻点… · 长按…”操作说明书，或复述下方已可见的分区标题。
+- 禁止在首次进入 5 大主 Tab、搜索、详情页或阅读器时自动弹出阻断式多步 `RavenFeatureTutorialDialog`；功能指南保留于设置页按需查阅。
+
+### 8.5 光学与装饰特效白名单（由 `RavenDesignSystemRulesTest` 锁定）
+- `ambientHeroGlow`、`RavenAmbientBackdrop`、`ravenSpringTilt`、`RavenShimmerText` 仅限 **Hero Banner、详情页首屏、播放器/阅读器 HUD、目录加载态与锁屏浮层**；常规瀑布流、搜索结果、资料库与设置页禁止常驻装饰光晕与扫光。

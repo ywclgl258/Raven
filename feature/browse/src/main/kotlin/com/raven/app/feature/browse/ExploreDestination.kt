@@ -28,6 +28,7 @@ import com.raven.app.core.designsystem.component.RavenListDetailLayout
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.state.enumStateSaver
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import kotlinx.coroutines.awaitCancellation
 
 /** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
@@ -135,8 +136,13 @@ internal fun ExploreSiteList(
         modifier = Modifier
             .fillMaxSize()
             .testTag("explore_site_list"),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = PaddingValues(
+            start = RavenSpacing.Item,
+            top = RavenSpacing.Item,
+            end = RavenSpacing.Item,
+            bottom = RavenSpacing.PageBottom,
+        ),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
         item(key = "sites_title") { RavenSectionHeader(title = "${kind.displayLabel()}站点") }
         items(orderedSites, key = { it.id.value }) { site ->

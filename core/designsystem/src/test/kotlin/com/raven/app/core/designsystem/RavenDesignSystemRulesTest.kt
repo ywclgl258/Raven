@@ -119,6 +119,45 @@ class RavenDesignSystemRulesTest {
         assertTrue("Missing controlStroke contract in: $missing", missing.isEmpty())
     }
 
+    @Test
+    fun decorativeAmbientEffectsStayWithinAllowlist() {
+        val allowedFiles = setOf(
+            "SingleSiteDirectoryResults.kt",
+            "ProfileHeroCard.kt",
+            "AudioWorkCompactBody.kt",
+            "AudioWorkWideBody.kt",
+            "GalleryDetailHero.kt",
+        )
+        val pattern = Regex("""\b(?:RavenAmbientBackdrop|ravenSpringTilt|RavenShimmerText|ambientHeroGlow)\b""")
+        val featureRoots = File(repoRoot, "feature").listFiles { it.isDirectory }
+            .orEmpty()
+            .map { File(it, "src/main/kotlin") }
+            .filter(File::isDirectory)
+        val violations = featureRoots.flatMap(::collectKotlinFiles).filter { file ->
+            file.name !in allowedFiles && pattern.containsMatchIn(stripKotlinComments(file.readText()))
+        }
+        assertNoViolations(
+            "Decorative ambient/shimmer/tilt effects must stay within v3.2 allowlisted files",
+            violations,
+        )
+    }
+
+    @Test
+    fun noInstructionalTagGuideSubtitlesInFeatures() {
+        val pattern = Regex("""轻点(?:搜索|浏览)\s*·\s*长按""")
+        val featureRoots = File(repoRoot, "feature").listFiles { it.isDirectory }
+            .orEmpty()
+            .map { File(it, "src/main/kotlin") }
+            .filter(File::isDirectory)
+        val violations = featureRoots.flatMap(::collectKotlinFiles).filter { file ->
+            pattern.containsMatchIn(file.readText())
+        }
+        assertNoViolations(
+            "Permanent instructional tag subtitles ('轻点… · 长按…') are forbidden by v3.2",
+            violations,
+        )
+    }
+
     private fun componentSources(): List<File> {
         val dir = File(repoRoot, COMPONENT_DIR)
         val files = collectKotlinFiles(dir)

@@ -38,6 +38,7 @@ import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
@@ -188,8 +189,8 @@ private fun PlayerDetailList(modifier: Modifier, listState: LazyListState, conte
                 .fillMaxSize()
                 .navigationBarsPadding()
                 .testTag(PlayerTestTags.PLAYER_DETAIL_PANE),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             content()
         }

@@ -18,6 +18,7 @@ internal fun LazyStaggeredGridScope.resumeReadingCard(
     uiState: HomeUiState,
     navigator: BrowseNavigator,
 ) {
+    if (uiState.continueReading.size > 1) return
     val resume = uiState.resumeReading
     if (resume != null) {
         item(
@@ -44,12 +45,11 @@ internal fun LazyStaggeredGridScope.continueReadingShelf(
     uiState: HomeUiState,
     navigator: BrowseNavigator,
 ) {
-    val additionalReading = if (uiState.resumeReading != null) uiState.continueReading.drop(1) else emptyList()
+    val additionalReading = if (uiState.continueReading.size > 1) uiState.continueReading else emptyList()
     if (additionalReading.isNotEmpty()) {
         galleryShelf(key = "gallery_continue_reading_shelf", contentType = "section") {
             RavenHorizontalShelf(
                 title = "继续阅读",
-                subtitle = "更多未读完的作品",
                 actionLabel = "历史记录",
                 onActionClick = navigator::openHistory,
                 modifier = Modifier.testTag("home_continue_reading_shelf"),

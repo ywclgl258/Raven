@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.GalleryDetail
@@ -61,7 +62,7 @@ internal fun GalleryHeroHeader(
                 top = topContentInset + 16.dp,
                 bottom = 16.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
     ) {
         val canReadImages = detail.pageCount > 0 || detail.pages.isNotEmpty()
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

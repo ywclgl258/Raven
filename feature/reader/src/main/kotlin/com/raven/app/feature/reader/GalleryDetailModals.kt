@@ -116,7 +116,7 @@ internal fun GalleryDetailModals(
                 ),
                 RavenTutorialStep(
                     badge = "标签菜单",
-                    title = "轻点搜索 · 长按管理标签",
+                    title = "标签快捷操作",
                     description = "轻点标签即可搜索相关作品。长按可订阅标签更新、复制标签名或编辑中文译名。",
                     icon = RavenIcons.Outlined.Search,
                 ),

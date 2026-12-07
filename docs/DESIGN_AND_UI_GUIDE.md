@@ -1,6 +1,6 @@
 # Raven（渡鸦）设计系统与 UI 架构手册 (`DESIGN_AND_UI_GUIDE.md`)
 
-> **版本**：v3.1（同步根规范 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md)）  
+> **版本**：v3.2（同步根规范 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md)）  
 > **适用范围**：`:core:designsystem`、`com.raven.app` 壳层（`MainActivity` / `PlayerActivity` / `RavenNavHost`）以及全部 5 个 `:feature:*` 模块的视觉规范、组件调用与导航开发  
 > **单一事实来源**：根目录 [`DESIGN_SYSTEM.md`](../DESIGN_SYSTEM.md) · `core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/**` · `core/model/.../RavenRoute.kt` · `app/src/main/kotlin/com/raven/app/**`
 
@@ -321,6 +321,10 @@ RavenTheme(
 | `RavenSegmentedTabs` | `RavenSegmentedTabs.kt` | 等宽分段标签、滑动选中底板、`10dp` 水平内边距、键盘焦点环（`focusRing`）与 200% 大字体三级降级（自动扩高至 `56dp` 并启用可滚轨道） | 调用方通过 `itemModifier` 提供 |
 | `RavenFilterChip` / `RavenFilterChipRow` | `RavenFilterChipRow.kt` | 胶囊筛选条（`8dp` 水平间距、仅垂直扩展 `>= 48dp` 触控热区、可选独立尾部移除按钮 `onDismiss`、共享弹簧滑块与 `ravenSpringPress`） | — |
 | `RavenTag` | `RavenTag.kt` | 纯静态元数据标签（`Surface1 + 0.5dp Hairline`、`heightIn(min = 34.dp)`、零点击与焦点语义，与 `RavenFilterChip` 严格区分） | — |
+| `RavenCollapsibleTagSection` | `RavenCollapsibleTagSection.kt` | v3.2 统一可折叠标签区：默认显示 `RAVEN_DEFAULT_COLLAPSED_TAG_COUNT (8)` 个标签并支持平滑展开/收起 | `raven_tags_toggle` |
+| `RavenDetailActionBar` | `RavenDetailActionBar.kt` | v3.2 统一详情页单行核心动作栏（`<= 5` 等宽槽、`>= 52dp` 触控区、`ravenSpringPress`、可选 `frosted` 表面与溢出「更多」入口） | 由调用方 `RavenDetailActionItem.testTag` 指定 |
+| `RavenTopBannerSlot` | `RavenTopBannerSlot.kt` | v3.2 信息流顶部唯一横幅仲裁槽：按优先级裁决强制同屏 `<= 1` 条系统横幅 | — |
+| `RavenSpacing` | `theme/RavenSpacing.kt` | v3.2 5 档语义留白常数（`Tight 4dp` / `Inline 8dp` / `Item 12dp` / `GridRow 16dp` / `Section 28dp` / `PageBottom 36dp`） | — |
 | `RavenRadioButton` / `RavenCheckbox` / `RavenSwitch` | `RavenRadioButton.kt` · `RavenSelectionControls.kt` · `RavenSwitch.kt` | 全部未选态描边统一使用 `ControlStroke`：`RavenRadioButton`（固定 `1.5dp` 外圈 + `10dp` 弹簧实心圆点 + 交互态光晕）、`RavenCheckbox`/`RavenTriStateCheckbox`（20dp 禁用按压缩放 + 渐进勾勒）、`RavenSwitch`（弹性拉伸拇指 + 独立语义） | — |
 | `RavenLanguageBar` | `RavenLanguageBar.kt` | `(selected: ComicLanguage, onSelected, modifier, visible = true, languages = ComicLanguage.entries, showBottomHairline = true)` — 带 `AnimatedVisibility` 垂直折叠的单行语言条（`全部 / 中文 / 日文 / 中＋日`），用于声明 `SiteCapability.LANGUAGE_FILTER` 的漫画站 | `raven_language_bar`, `lang_pill_${language.name.lowercase()}` |
 | `RavenGroupedSection` | `RavenGroupedList.kt` | `(modifier, title = null, footer = null, content: ColumnScope.() -> Unit)` — 圆角内嵌分组卡（`Surface1`、`RavenShapes.CardRadius = 16dp`、`0.5dp Hairline`） | — |

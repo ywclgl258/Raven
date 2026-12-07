@@ -96,7 +96,7 @@ data class AppSettings(
     val railExtended: Boolean = false,
     val autoUpdateCheck: Boolean = true,
     val siteSwitchTutorialSeen: Boolean = false,
-    val seenTutorials: Set<String> = emptySet(),
+    val seenTutorials: Set<String> = com.raven.app.core.model.FeatureTutorialIds.ALL,
     val tagDictAutoSync: Boolean = true,
     val tagDictEtag: String = "",
     val tagDictReleaseTag: String = "",

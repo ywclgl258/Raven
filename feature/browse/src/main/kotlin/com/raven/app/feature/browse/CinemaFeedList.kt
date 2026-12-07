@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
+import com.raven.app.core.designsystem.component.RavenTopBannerItem
+import com.raven.app.core.designsystem.component.RavenTopBannerSlot
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -44,8 +47,8 @@ internal fun CinemaFeedList(
 
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("cinema_home_list"),
@@ -121,26 +124,35 @@ internal fun LazyListScope.cinemaNotices(
     onRestore: (BrowsePosition, Int) -> Unit,
     gridColumns: Int,
 ) {
-    if (showSiteSwitchCard) {
-        item(key = "cinema_site_switch_tutorial") {
-            SiteSwitchTutorialCard(
-                siteCount = uiState.allSites.size,
-                onOpenSwitcher = actions.onOpenSiteSwitcher,
-                onDismiss = actions.onDismissTutorial,
-                modifier = Modifier.padding(horizontal = 16.dp),
+    val candidates = buildList {
+        uiState.restoredPosition?.let { restoredPos ->
+            add(
+                RavenTopBannerItem(key = "cinema_restored_anchor", priority = 0) {
+                    RestoredAnchorBanner(
+                        throughPage = restoredPos.throughPage,
+                        onJump = { onRestore(restoredPos, gridColumns) },
+                        onDismiss = actions.onDismissRestoredPosition,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                },
+            )
+        }
+        if (showSiteSwitchCard) {
+            add(
+                RavenTopBannerItem(key = "cinema_site_switch_tutorial", priority = 1) {
+                    SiteSwitchTutorialCard(
+                        siteCount = uiState.allSites.size,
+                        onOpenSwitcher = actions.onOpenSiteSwitcher,
+                        onDismiss = actions.onDismissTutorial,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                },
             )
         }
     }
-
-    val restoredPos = uiState.restoredPosition
-    if (restoredPos != null) {
-        item(key = "cinema_restored_anchor") {
-            RestoredAnchorBanner(
-                throughPage = restoredPos.throughPage,
-                onJump = { onRestore(restoredPos, gridColumns) },
-                onDismiss = actions.onDismissRestoredPosition,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+    if (candidates.isNotEmpty()) {
+        item(key = "cinema_top_banner") {
+            RavenTopBannerSlot(items = candidates)
         }
     }
 }

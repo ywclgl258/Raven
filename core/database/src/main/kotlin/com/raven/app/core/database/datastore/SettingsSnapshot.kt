@@ -15,6 +15,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
@@ -74,7 +75,7 @@ internal fun mapSettingsSnapshot(prefs: Preferences): AppSettings {
         railExtended = prefs.getOrDefault(Keys.RAIL_EXTENDED, false),
         autoUpdateCheck = prefs.getOrDefault(Keys.AUTO_UPDATE_CHECK, true),
         siteSwitchTutorialSeen = prefs.getOrDefault(Keys.SITE_SWITCH_TUTORIAL_SEEN, false),
-        seenTutorials = decodeStringSet(prefs[Keys.SEEN_TUTORIALS]),
+        seenTutorials = prefs[Keys.SEEN_TUTORIALS]?.let(::decodeStringSet) ?: FeatureTutorialIds.ALL,
         tagDictAutoSync = prefs.getOrDefault(Keys.TAG_DICT_AUTO_SYNC, true),
         tagDictEtag = prefs[Keys.TAG_DICT_ETAG].orEmpty(),
         tagDictReleaseTag = prefs[Keys.TAG_DICT_RELEASE_TAG].orEmpty(),

@@ -86,7 +86,7 @@ fun RavenHeroBanner(
                 item = item,
                 height = height,
                 hasControls = hasControls,
-                maxPills = if (fontScale >= 1.5f || screenHeightDp in 1..600) 3 else 5,
+                maxPills = resolveHeroMaxPills(fontScale, screenHeightDp),
                 ambient = HeroAmbientConfig(ambientTint, ambientGlowAlpha, page),
                 pageOffset = pageOffset,
                 onClick = { onItemClick(item) },
@@ -113,6 +113,9 @@ fun RavenHeroBanner(
         }
     }
 }
+
+internal fun resolveHeroMaxPills(fontScale: Float, screenHeightDp: Int): Int =
+    if (fontScale >= 1.5f || screenHeightDp in 1..600) 2 else 3
 
 internal fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int): Dp {
     if (screenHeightDp <= 0 || resolveRavenHeightClass(screenHeightDp) != RavenHeightClass.SHORT) {

@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.RavenTopBannerItem
+import com.raven.app.core.designsystem.component.RavenTopBannerSlot
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.SiteId
 
@@ -82,15 +85,15 @@ internal fun GalleryFeedGrid(
                 start = GalleryGridInset,
                 end = GalleryGridInset,
                 top = chrome.reservedHeight + 10.dp,
-                bottom = 28.dp,
+                bottom = RavenSpacing.PageBottom,
             ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 12.dp,
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("gallery_masonry_grid"),
         ) {
-            galleryNotices(actions, uiState, showSiteSwitchCard)
+            galleryTopBanner(actions, uiState, showSiteSwitchCard, onRestore)
             if (uiState.featuredSections.isNotEmpty()) {
                 galleryShelf(key = "home_site_channels", contentType = "site_channels") {
                     HomeChannelShortcuts(siteId, uiState.featuredSections, navigator)
@@ -99,8 +102,6 @@ internal fun GalleryFeedGrid(
             resumeReadingCard(uiState, navigator)
 
             continueReadingShelf(actions, uiState, navigator)
-
-            galleryRestoreBanner(actions, uiState, onRestore)
 
             gallerySectionShelves(sections, uiState, actions, navigator)
 
@@ -116,41 +117,42 @@ internal fun GalleryFeedGrid(
     }
 }
 
-internal fun LazyStaggeredGridScope.galleryNotices(
+internal fun LazyStaggeredGridScope.galleryTopBanner(
     actions: HomeFeedActions,
     uiState: HomeUiState,
     showSiteSwitchCard: Boolean,
+    onRestore: (BrowsePosition, Int) -> Unit,
 ) {
-    if (showSiteSwitchCard) {
-        item(
-            key = "gallery_site_switch_tutorial",
-            span = StaggeredGridItemSpan.FullLine,
-        ) {
-            SiteSwitchTutorialCard(
-                siteCount = uiState.allSites.size,
-                onOpenSwitcher = actions.onOpenSiteSwitcher,
-                onDismiss = actions.onDismissTutorial,
+    val candidates = buildList {
+        uiState.restoredPosition?.let { restoredPos ->
+            add(
+                RavenTopBannerItem(key = "gallery_restored_anchor", priority = 0) {
+                    RestoredAnchorBanner(
+                        throughPage = restoredPos.throughPage,
+                        onJump = { onRestore(restoredPos, 1) },
+                        onDismiss = actions.onDismissRestoredPosition,
+                    )
+                },
+            )
+        }
+        if (showSiteSwitchCard) {
+            add(
+                RavenTopBannerItem(key = "gallery_site_switch_tutorial", priority = 1) {
+                    SiteSwitchTutorialCard(
+                        siteCount = uiState.allSites.size,
+                        onOpenSwitcher = actions.onOpenSiteSwitcher,
+                        onDismiss = actions.onDismissTutorial,
+                    )
+                },
             )
         }
     }
-}
-
-internal fun LazyStaggeredGridScope.galleryRestoreBanner(
-    actions: HomeFeedActions,
-    uiState: HomeUiState,
-    onRestore: (BrowsePosition, Int) -> Unit,
-) {
-    val restoredPos = uiState.restoredPosition
-    if (restoredPos != null) {
+    if (candidates.isNotEmpty()) {
         item(
-            key = "gallery_restored_anchor",
+            key = "gallery_top_banner",
             span = StaggeredGridItemSpan.FullLine,
         ) {
-            RestoredAnchorBanner(
-                throughPage = restoredPos.throughPage,
-                onJump = { onRestore(restoredPos, 1) },
-                onDismiss = actions.onDismissRestoredPosition,
-            )
+            RavenTopBannerSlot(items = candidates)
         }
     }
 }

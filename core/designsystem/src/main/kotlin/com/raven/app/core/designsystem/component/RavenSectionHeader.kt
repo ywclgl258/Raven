@@ -40,6 +40,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.rememberRavenInterpolatedTextStyle
 import com.raven.app.core.designsystem.theme.rememberRavenVariableFontFamily
@@ -158,15 +159,15 @@ fun RavenHorizontalShelf(
     val colors = LocalRavenColors.current
     val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency = LocalReduceTransparency.current)
     val startEdgeFeather = remember(colors.canvas) {
-        Brush.horizontalGradient(colors = listOf(colors.canvas.copy(alpha = 0.72f), Color.Transparent))
+        Brush.horizontalGradient(colors = listOf(colors.canvas.copy(alpha = 0.48f), Color.Transparent))
     }
     val endEdgeFeather = remember(colors.canvas) {
-        Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.72f)))
+        Brush.horizontalGradient(colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.48f)))
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
         if (!title.isNullOrBlank()) {
             RavenSectionHeader(

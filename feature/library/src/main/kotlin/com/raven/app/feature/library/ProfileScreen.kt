@@ -23,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import org.koin.androidx.compose.koinViewModel
 
 /**
@@ -53,7 +54,7 @@ fun ProfileScreenContent(
     RavenReselectScrollEffect(listState)
     val collapseFractionState = rememberRavenLargeTitleCollapseFraction(listState)
     val readCollapseFraction: () -> Float = remember(collapseFractionState) { { collapseFractionState.value } }
-    val profileSubtitle = if (uiState.isIncognito) "无痕模式 · 个人消费动态" else "续看、历史、订阅与统计"
+    val profileSubtitle = if (uiState.isIncognito) "无痕模式" else null
 
     Box(
         modifier = modifier
@@ -66,8 +67,8 @@ fun ProfileScreenContent(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("profile_list"),
-            contentPadding = PaddingValues(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             item(key = "profile_large_title") {
                 RavenLargeTitleHeader(

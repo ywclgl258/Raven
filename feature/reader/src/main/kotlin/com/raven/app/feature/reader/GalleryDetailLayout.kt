@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.TagRef
 
 @Composable
@@ -51,8 +52,8 @@ internal fun GalleryWideDetail(
                 .width((containerMaxWidth * 0.38f).coerceIn(320.dp, 420.dp))
                 .fillMaxHeight()
                 .verticalScroll(leftPaneScrollState)
-                .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(bottom = RavenSpacing.PageBottom),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             heroBlock()
             tagsBlock(true)
@@ -70,10 +71,10 @@ internal fun GalleryWideDetail(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = topContentInset + 16.dp, bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = topContentInset + 16.dp, bottom = RavenSpacing.PageBottom),
+                verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
             ) {
-                detailBodyItems(allTags.size > 18)
+                detailBodyItems(false)
             }
             RavenScrollToTopButton(
                 listState = listState,
@@ -95,8 +96,8 @@ internal fun BoxScope.GalleryNarrowDetail(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(bottom = RavenSpacing.PageBottom),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
     ) {
         item(key = "hero_header") {
             heroBlock()

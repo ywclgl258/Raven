@@ -74,9 +74,9 @@ internal fun GalleryMasonryHome(
     val onRestore = rememberHomePositionRestore(uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
-        index + listOf(showSiteSwitchCard, uiState.resumeReading != null,
-            uiState.continueReading.size > 1, uiState.restoredPosition != null,
-            uiState.featuredSections.isNotEmpty()).count { it } + sectionPreviews.size
+        val hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null
+        val hasReadingResume = uiState.resumeReading != null || uiState.continueReading.size > 1
+        index + listOf(hasTopBanner, hasReadingResume, uiState.featuredSections.isNotEmpty()).count { it } + sectionPreviews.size
     }
     val chrome = rememberGalleryChrome(uiState, activeSite)
 

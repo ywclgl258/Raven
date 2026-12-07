@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
@@ -52,7 +53,8 @@ class GalleryDetailActionsTest {
                     }
                 }
             }
-            compose.onNodeWithText("分享").performClick()
+            compose.onNodeWithText("更多").performClick()
+            compose.onNodeWithText("分享").performScrollTo().performClick()
             compose.runOnIdle {
                 val chooser = started.single()
                 assertEquals(Intent.ACTION_CHOOSER, chooser.action)
@@ -62,11 +64,12 @@ class GalleryDetailActionsTest {
                 val expected = if (siteId.isLocal) item.title else "${item.title}\n$url"
                 assertEquals(expected, share.getStringExtra(Intent.EXTRA_TEXT))
             }
+            compose.onNodeWithText("更多").performClick()
             val browser = compose.onNodeWithText("浏览器打开")
             if (siteId.isLocal) {
                 browser.assertDoesNotExist()
             } else {
-                browser.performClick()
+                browser.performScrollTo().performClick()
                 compose.runOnIdle {
                     assertEquals(Intent.ACTION_VIEW, started.last().action)
                     assertEquals(url, started.last().dataString)

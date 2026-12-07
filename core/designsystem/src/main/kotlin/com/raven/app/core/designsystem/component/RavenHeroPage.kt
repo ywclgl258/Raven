@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
@@ -170,8 +171,9 @@ private fun HeroMetadataRow(item: MediaItem, maxPills: Int) {
     if (pills.isEmpty()) return
 
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        maxLines = 1,
+        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
     ) {
         pills.forEach { text ->
             Box(
@@ -193,20 +195,15 @@ private fun HeroMetadataRow(item: MediaItem, maxPills: Int) {
     }
 }
 
-private fun heroMetadata(item: MediaItem): List<String> = buildList {
+internal fun heroMetadata(item: MediaItem): List<String> = buildList {
     val duration = RavenFormatters.formatDuration(item.durationSeconds)
     if (duration.isNotEmpty()) add(duration)
     val pages = RavenFormatters.formatPageCount(item.pageCount)
     if (pages.isNotEmpty()) add(pages)
-    val views = RavenFormatters.formatCount(item.views)
-    if (views.isNotEmpty()) add("$views 观看")
     item.rating?.takeIf { it > 0f }?.let { add(formatOneDecimal(it) + "★") }
     item.author?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
-    if (size < 3) {
-        item.tags.take(3 - size).forEach { tag ->
-            if (tag.label.isNotBlank()) add(tag.label)
-        }
-    }
+    val views = RavenFormatters.formatCount(item.views)
+    if (views.isNotEmpty()) add("$views 观看")
 }
 
 private fun formatOneDecimal(value: Float): String {

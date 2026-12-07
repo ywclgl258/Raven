@@ -71,7 +71,7 @@ internal fun SearchSortPickerSheet(
 ) {
     val colors = LocalRavenColors.current
     val subtitle = when (mode) {
-        SearchMode.CROSS_SITE -> "向各站点请求最匹配排序，并按所选条件合并重排"
+        SearchMode.CROSS_SITE -> "按所选条件合并重排"
         SearchMode.SINGLE_SITE -> activeSiteName?.let { "当前站点：$it" }
     }
     RavenBottomSheet(
@@ -97,7 +97,7 @@ internal fun SearchSortPickerSheet(
             if (mode == SearchMode.SINGLE_SITE && localSorts.isNotEmpty()) {
                 RavenGroupedSection(
                     title = "已加载结果排序",
-                    footer = "当前站点搜索接口未原生提供以下排序，将在已加载结果内实时重排",
+                    footer = "仅在已加载结果内实时重排",
                 ) {
                     SearchSortRows(selectedSort, onSelectSort, activeSitePrimaryKind, localSorts)
                 }

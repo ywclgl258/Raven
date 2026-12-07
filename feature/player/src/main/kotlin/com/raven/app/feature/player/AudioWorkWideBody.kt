@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
@@ -61,18 +62,18 @@ internal fun AudioCoverAndMetadata(
         onRestartFromBeginning = onRestartFromBeginning,
     )
     ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(RavenSpacing.Section))
         AudioWorkDescription(description)
     }
     ui.detail?.comments?.takeIf { it.isNotEmpty() }?.let { comments ->
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(RavenSpacing.Section))
         AudioCommentsSection(comments = comments)
     }
     ui.detail?.related?.takeIf { it.isNotEmpty() }?.let { related ->
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(RavenSpacing.Section))
         AudioRelatedRow(items = related, onOpen = onOpenMedia)
     }
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(RavenSpacing.PageBottom))
 }
 
 @Composable

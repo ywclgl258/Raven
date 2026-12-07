@@ -77,7 +77,7 @@ internal fun CinemaVideoHome(
         uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) listState.scrollToItem(it) else listState.animateScrollToItem(it) },
     ) { index, columns ->
-        val headers = listOf(showSiteSwitchCard, uiState.restoredPosition != null,
+        val headers = listOf(showSiteSwitchCard || uiState.restoredPosition != null,
             uiState.continueWatching.isNotEmpty(), uiState.featuredSections.isNotEmpty()).count { it }
         2 + headers + uiState.sections.size + index / columns
     }

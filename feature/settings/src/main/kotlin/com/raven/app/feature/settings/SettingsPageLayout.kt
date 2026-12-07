@@ -40,6 +40,7 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.rememberRavenLargeTitleCollapseFraction
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -60,9 +61,9 @@ private fun SettingsDetailList(
             state = listState,
             contentPadding = PaddingValues(
                 top = if (expanded) topBarClearance + 16.dp else topBarClearance,
-                bottom = 24.dp,
+                bottom = RavenSpacing.PageBottom,
             ),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("settings_list"),

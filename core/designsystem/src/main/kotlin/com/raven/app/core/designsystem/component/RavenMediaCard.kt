@@ -52,6 +52,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
@@ -79,9 +80,6 @@ fun RavenVideoCard(
     val interactionSource = remember { MutableInteractionSource() }
     val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
     val metadataLine = subtitleOverride ?: remember(item) { buildMediaMetadataLine(item) }
-    val posterGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
-    }
 
     Column(
         modifier = modifier
@@ -104,7 +102,7 @@ fun RavenVideoCard(
                 },
             )
             .testTag("raven_video_card_${item.id}"),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
         Box(
             modifier = Modifier
@@ -164,11 +162,11 @@ fun RavenVideoCard(
                 )
             }
 
-            // Inner 0.5dp translucent glass rim rendered over artwork so dark posters pop off #09090B OLED canvas
+            // Subtle static 0.5dp hairline over poster artwork keeps dark cards distinct without rim glare
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(0.5.dp, posterGlassRim, RavenShapes.CardShape),
+                    .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
             )
         }
 
@@ -287,9 +285,6 @@ fun RavenGalleryCard(
         }
     }
     val metadataLine = remember(item) { buildMediaMetadataLine(item) }
-    val posterGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
-    }
 
     Column(
         modifier = modifier
@@ -312,7 +307,7 @@ fun RavenGalleryCard(
                 },
             )
             .testTag("raven_gallery_card_${item.id}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
         Box(
             modifier = Modifier
@@ -364,11 +359,11 @@ fun RavenGalleryCard(
                 )
             }
 
-            // Inner 0.5dp translucent glass rim rendered over poster artwork
+            // Subtle static 0.5dp hairline over poster artwork
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(0.5.dp, posterGlassRim, RavenShapes.CardShape),
+                    .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
             )
         }
 
@@ -425,9 +420,6 @@ fun RavenCompactMediaRow(
         }
     }
     val resolvedSubtitle = subtitle ?: remember(item) { buildMediaMetadataLine(item) }
-    val cardGlassRim = remember(colors.lightRimTop, colors.lightRimBottom) {
-        Brush.verticalGradient(colors = listOf(colors.lightRimTop, colors.lightRimBottom))
-    }
 
     Row(
         modifier = modifier
@@ -439,7 +431,7 @@ fun RavenCompactMediaRow(
             .background(colors.surface1)
             .border(
                 width = 0.5.dp,
-                brush = cardGlassRim,
+                color = colors.hairline,
                 shape = RavenShapes.CardShape,
             )
             .combinedClickable(
@@ -618,10 +610,10 @@ private fun OverlayMicroBadge(
     }
 }
 
-private fun buildMediaMetadataLine(item: MediaItem): String = buildList {
+internal fun buildMediaMetadataLine(item: MediaItem): String = buildList {
     item.author?.name?.takeIf { it.isNotBlank() }?.let { add(it) }
     val views = RavenFormatters.formatCount(item.views)
     if (views.isNotEmpty()) add("$views 次")
     item.dateLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
-    item.language?.takeIf { it.isNotBlank() && size < 2 }?.let { add(it) }
-}.joinToString(" · ")
+    item.language?.takeIf { it.isNotBlank() }?.let { add(it) }
+}.take(2).joinToString(" · ")

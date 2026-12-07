@@ -78,16 +78,11 @@ internal fun AudioPrimaryActionBar(
             }
         }
         if (ui.hasOtherActiveAudio) {
-            val otherTitle = ui.playback?.title.orEmpty()
             Text(
-                text = if (otherTitle.isNotBlank()) {
-                    "后台正在播放「$otherTitle」· 点击播放或选轨将切换至此作品"
-                } else {
-                    "后台正在播放其他音声 · 点击播放或选轨将切换至此作品"
-                },
+                text = "后台播放中 · 点击将切换至此作品",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.inkTertiary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()

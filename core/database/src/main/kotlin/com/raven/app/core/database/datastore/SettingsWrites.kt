@@ -192,7 +192,7 @@ internal class SettingsWrites(private val store: DataStore<Preferences>) {
 
     suspend fun resetAllTutorials() {
         store.edit { prefs ->
-            prefs.remove(Keys.SEEN_TUTORIALS)
+            prefs[Keys.SEEN_TUTORIALS] = ""
             prefs[Keys.SITE_SWITCH_TUTORIAL_SEEN] = false
         }
     }
