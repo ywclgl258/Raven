@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +26,11 @@ internal fun NovelTocBottomSheet(
     currentChapterId: String?,
     cachedChapterIds: Set<String>,
     chapterProgress: Map<String, NovelChapterProgress>,
+    loadingVolumeIds: Set<String> = emptySet(),
+    volumeErrors: Map<String, String> = emptyMap(),
     isReversed: Boolean,
     onToggleOrder: () -> Unit,
+    onExpandVolume: (Int) -> Unit = {},
     onSelectChapter: (NovelChapterRef) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -36,9 +38,8 @@ internal fun NovelTocBottomSheet(
         val indexed = volumes.mapIndexed { idx, vol -> idx to vol }
         if (isReversed) indexed.reversed() else indexed
     }
-    var expandedVolumes by remember(volumes, currentChapterId) {
-        val idx = volumes.indexOfFirst { vol -> vol.chapters.any { it.id == currentChapterId } }
-        mutableStateOf(setOf(if (idx >= 0) idx else 0))
+    var expandedVolumes by remember(currentChapterId, volumes.size) {
+        mutableStateOf(setOf(resolveVolumeIndexForChapter(volumes, currentChapterId).coerceAtLeast(0)))
     }
 
     RavenBottomSheet(
@@ -57,35 +58,24 @@ internal fun NovelTocBottomSheet(
             modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            orderedVolumes.forEach { (volIdx, vol) ->
-                val isExpanded = volIdx in expandedVolumes
-                val readCount = vol.chapters.count { (chapterProgress[it.id]?.percent ?: 0) >= 95 }
-                val cachedCount = vol.chapters.count { it.id in cachedChapterIds }
-                item(key = "toc_vol_$volIdx") {
-                    NovelVolumeHeader(
-                        volume = vol,
-                        expanded = isExpanded,
-                        readCount = readCount,
-                        cachedCount = cachedCount,
-                        onToggleExpand = {
-                            expandedVolumes = if (isExpanded) expandedVolumes - volIdx else expandedVolumes + volIdx
-                        },
-                        onCacheVolume = null,
-                    )
-                }
-                if (isExpanded) {
-                    val chList = if (isReversed) vol.chapters.reversed() else vol.chapters
-                    items(chList, key = { "${volIdx}_${it.id}" }) { ch ->
-                        NovelChapterRow(
-                            chapter = ch,
-                            isActive = ch.id == currentChapterId,
-                            isCached = ch.id in cachedChapterIds,
-                            progressPercent = chapterProgress[ch.id]?.percent,
-                            onClick = { onSelectChapter(ch) },
-                        )
-                    }
-                }
-            }
+            novelVolumeCatalogItems(
+                orderedVolumes = orderedVolumes,
+                expandedVolumes = expandedVolumes,
+                loadingVolumeIds = loadingVolumeIds,
+                volumeErrors = volumeErrors,
+                cachedChapterIds = cachedChapterIds,
+                chapterProgress = chapterProgress,
+                activeChapterId = currentChapterId,
+                isReversed = isReversed,
+                keyPrefix = "toc",
+                onToggleExpand = { volIdx ->
+                    val expanding = volIdx !in expandedVolumes
+                    expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
+                    if (expanding) onExpandVolume(volIdx)
+                },
+                onRetryVolume = onExpandVolume,
+                onOpenChapter = onSelectChapter,
+            )
         }
     }
 }

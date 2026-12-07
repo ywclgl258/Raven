@@ -9,15 +9,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SiteSessionStore
-import java.security.MessageDigest
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
-import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -27,21 +22,12 @@ import kotlinx.serialization.json.JsonObject
  */
 internal object CopyHotApiSupport {
 
-    const val DEFAULT_COPY_APP_VERSION: String = "3.1.1"
-    const val DEFAULT_COPY_VERSION_CODE: String = "85"
-    const val COPY_OFFICIAL_CERT_MD5: String = "3af08590311032efe0660550a0563a53"
+    const val DEFAULT_COPY_APP_VERSION: String = CopyAppProtocol.DEFAULT_COPY_APP_VERSION
+    const val DEFAULT_COPY_VERSION_CODE: String = CopyAppProtocol.DEFAULT_COPY_VERSION_CODE
+    const val COPY_OFFICIAL_CERT_MD5: String = CopyAppProtocol.COPY_OFFICIAL_CERT_MD5
     const val HOTMANGA_WEB_VERSION: String = "2024.04.28"
 
-    val COPY_API_HOSTS: List<String> = listOf(
-        "api.copy202601.com",
-        "api.copy202602.com",
-        "api.copy4000.com",
-        "api.copy5000.com",
-        "api.copy3000.com",
-        "api.2026copy.com",
-        "api.mangacopy.com",
-        "mapi.mangacopy.com",
-    )
+    val COPY_API_HOSTS: List<String> = CopyAppProtocol.COPY_API_HOSTS
 
     val HOTMANGA_API_HOSTS: List<String> = listOf(
         "mapi.hotmangasg.com",
@@ -53,26 +39,9 @@ internal object CopyHotApiSupport {
         "mapi.fgjfghkk.club",
     )
 
-    val COPY_UM_STRING: String = md5Hex(COPY_OFFICIAL_CERT_MD5)
+    val COPY_UM_STRING: String = CopyAppProtocol.COPY_UM_STRING
 
-    val COVER_SIZE_REGEX = Regex("""\.\d+x\d+\.\w+$""")
-
-    private const val DEVICE_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    private const val SECRET_KEY_DEVICE = "copy_device_id"
-    private const val SECRET_KEY_PSEUDO = "copy_pseudo_id"
-
-    private val processIdentityLock = Any()
-    private var processIdentity: Pair<String, String>? = null
-
-    private val IP_BLOCKED_KEYWORDS = listOf(
-        "請到官網更新最新APP",
-        "請到官网更新最新APP",
-        "下載過破解版本",
-        "下载过破解版本",
-        "限制會自動解除",
-        "限制会自动解除",
-        "copy4000.com/download",
-    )
+    val COVER_SIZE_REGEX = CopyAppProtocol.COVER_SIZE_REGEX
 
     val THEMES: List<Pair<String, String>> = listOf(
         "aiqing" to "爱情",
@@ -159,59 +128,14 @@ internal object CopyHotApiSupport {
             )
         }
 
-    fun md5Hex(input: String): String {
-        val digest = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
+    fun md5Hex(input: String): String = CopyAppProtocol.md5Hex(input)
 
-    fun hmacSha256Hex(key: String, message: String): String {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        val bytes = mac.doFinal(message.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    fun hmacSha256Hex(key: String, message: String): String = CopyAppProtocol.hmacSha256Hex(key, message)
 
-    fun utc8Date(epochMillis: Long): String {
-        val fmt = SimpleDateFormat("yyyy.MM.dd", Locale.ROOT).apply {
-            timeZone = TimeZone.getTimeZone("GMT+8")
-        }
-        return fmt.format(epochMillis)
-    }
+    fun utc8Date(epochMillis: Long): String = CopyAppProtocol.utc8Date(epochMillis)
 
-    fun stableDeviceIdentity(sessionStore: SiteSessionStore?, siteId: SiteId): Pair<String, String> {
-        if (sessionStore != null) {
-            val savedDevice = sessionStore.getSecret(siteId, SECRET_KEY_DEVICE)?.takeIf { it.isNotBlank() }
-            val savedPseudo = sessionStore.getSecret(siteId, SECRET_KEY_PSEUDO)?.takeIf { it.isNotBlank() }
-            if (savedDevice != null && savedPseudo != null) {
-                return savedDevice to savedPseudo
-            }
-            synchronized(processIdentityLock) {
-                val recheckDevice = sessionStore.getSecret(siteId, SECRET_KEY_DEVICE)?.takeIf { it.isNotBlank() }
-                val recheckPseudo = sessionStore.getSecret(siteId, SECRET_KEY_PSEUDO)?.takeIf { it.isNotBlank() }
-                if (recheckDevice != null && recheckPseudo != null) {
-                    return recheckDevice to recheckPseudo
-                }
-                val generated = processIdentity ?: (randomToken(16) to randomToken(16)).also {
-                    processIdentity = it
-                }
-                sessionStore.saveSecret(siteId, SECRET_KEY_DEVICE, generated.first)
-                sessionStore.saveSecret(siteId, SECRET_KEY_PSEUDO, generated.second)
-                return generated
-            }
-        }
-        return synchronized(processIdentityLock) {
-            processIdentity ?: (randomToken(16) to randomToken(16)).also { processIdentity = it }
-        }
-    }
-
-    private fun randomToken(length: Int): String {
-        val rng = java.security.SecureRandom()
-        return buildString(length) {
-            repeat(length) {
-                append(DEVICE_ALPHABET[rng.nextInt(DEVICE_ALPHABET.length)])
-            }
-        }
-    }
+    fun stableDeviceIdentity(sessionStore: SiteSessionStore?, siteId: SiteId): Pair<String, String> =
+        CopyAppProtocol.stableDeviceIdentity(sessionStore, siteId)
 
     fun buildCopyAppHeaders(
         version: String = DEFAULT_COPY_APP_VERSION,
@@ -220,37 +144,17 @@ internal object CopyHotApiSupport {
         pseudoId: String,
         token: String? = null,
         epochMillis: Long = System.currentTimeMillis(),
-    ): Map<String, String> {
-        val tsSeconds = (epochMillis / 1_000L).coerceAtLeast(0L).toString()
-        val sig = hmacSha256Hex(COPY_OFFICIAL_CERT_MD5, tsSeconds)
-        return buildMap {
-            put("User-Agent", "COPY/$version")
-            put("source", "copyApp")
-            put("version", version)
-            put("versioncode", versionCode)
-            put("platform", "3")
-            put("region", "1")
-            put("webp", "1")
-            put("device", device)
-            put("deviceinfo", "Android-generic")
-            put("pseudoid", pseudoId)
-            put("umstring", COPY_UM_STRING)
-            put("Referer", "com.copymanga.app-$version")
-            put("Accept", "application/json")
-            put("Accept-Language", "")
-            put("dt", utc8Date(epochMillis))
-            put("X-Auth-Timestamp", tsSeconds)
-            put("X-Auth-Signature", sig)
-            if (!token.isNullOrBlank()) {
-                put("Authorization", "Token $token")
-            }
-        }
-    }
+    ): Map<String, String> = CopyAppProtocol.buildCopyAppHeaders(
+        version = version,
+        versionCode = versionCode,
+        device = device,
+        pseudoId = pseudoId,
+        token = token,
+        epochMillis = epochMillis,
+    )
 
-    fun isPinnedApiHost(host: String, pinnedHosts: List<String>): Boolean {
-        val normalized = host.trim()
-        return pinnedHosts.any { it.equals(normalized, ignoreCase = true) }
-    }
+    fun isPinnedApiHost(host: String, pinnedHosts: List<String>): Boolean =
+        CopyAppProtocol.isPinnedApiHost(host, pinnedHosts)
 
     fun accountHeaders(
         store: SiteSessionStore?,
@@ -258,15 +162,13 @@ internal object CopyHotApiSupport {
         expectedEpoch: Long?,
         isPinnedHost: Boolean,
         switchedMessage: String,
-    ): Map<String, String> {
-        if (store == null) return emptyMap()
-        if (expectedEpoch != null && expectedEpoch != store.authEpoch(siteId)) {
-            throw SiteException.Cancelled(switchedMessage, siteId = siteId)
-        }
-        if (!isPinnedHost) return emptyMap()
-        val token = store.getBearerToken(siteId)?.takeIf { it.isNotBlank() } ?: return emptyMap()
-        return mapOf("Authorization" to "Token $token")
-    }
+    ): Map<String, String> = CopyAppProtocol.accountHeaders(
+        store = store,
+        siteId = siteId,
+        expectedEpoch = expectedEpoch,
+        isPinnedHost = isPinnedHost,
+        switchedMessage = switchedMessage,
+    )
 
     fun buildHotmangaHeaders(token: String? = null): Map<String, String> = buildMap {
         put("Accept", "application/json")
@@ -281,15 +183,12 @@ internal object CopyHotApiSupport {
     }
 
     fun encodeLoginPassword(password: String, salt: Int): String =
-        Base64.encode("$password-$salt".toByteArray(Charsets.UTF_8))
+        CopyAppProtocol.encodeLoginPassword(password, salt)
 
-    fun stripCoverSize(cover: String): String =
-        cover.trim().replace(COVER_SIZE_REGEX, "")
+    fun stripCoverSize(cover: String): String = CopyAppProtocol.stripCoverSize(cover)
 
-    fun isIpOrClientBlocked210(code: Int, message: String): Boolean {
-        if (code == 210) return true
-        return IP_BLOCKED_KEYWORDS.any { message.contains(it, ignoreCase = true) }
-    }
+    fun isIpOrClientBlocked210(code: Int, message: String): Boolean =
+        CopyAppProtocol.isIpOrClientBlocked210(code, message)
 
     fun parseComicSummary(
         rawObj: JsonObject,
@@ -409,18 +308,5 @@ internal object CopyHotApiSupport {
         code: Int,
         message: String,
         siteId: SiteId,
-    ): SiteException? {
-        if (code == 200) return null
-        if (code == 401) {
-            return SiteException.AuthRequired("登录已过期，请重新登录：${message.ifBlank { "HTTP 401" }}", siteId = siteId)
-        }
-        if (isIpOrClientBlocked210(code, message)) {
-            return SiteException.Forbidden(
-                isChallenge = true,
-                message = "上游风控限制 ($code)：${message.ifBlank { "当前网络/客户端暂受限制，请切换节点或稍后重试" }}",
-                siteId = siteId,
-            )
-        }
-        return SiteException.ParseError("接口返回 $code：${message.ifBlank { "未知错误" }}", siteId = siteId)
-    }
+    ): SiteException? = CopyAppProtocol.parseApiErrorOrNull(code, message, siteId)
 }

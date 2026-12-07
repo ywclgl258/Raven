@@ -45,8 +45,8 @@ internal class NovelApiTtsSynthesizer(
             NovelTtsSourceKind.MINIMAX -> minimaxRequest(config, apiKey, text)
         }
         apiClient.newCall(request).execute().use { response ->
-            val body = response.body?.bytes()
-            if (!response.isSuccessful || body == null) {
+            val body = response.body.bytes()
+            if (!response.isSuccessful) {
                 return NovelTtsSynthesisResult.Failure("API 返回 ${response.code}")
             }
             if (response.header("Content-Type")?.contains("application/json") == true) {

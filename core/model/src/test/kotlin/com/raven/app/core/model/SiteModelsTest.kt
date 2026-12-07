@@ -11,12 +11,18 @@ class SiteModelsTest {
 
     @Test
     fun sharedAccountsListCanonicalOwnerFirstAndPreserveIndependentIdentities() {
-        val shared = listOf(SiteId.EHENTAI, SiteId.EXHENTAI)
-        for (id in shared) {
+        val sharedEh = listOf(SiteId.EHENTAI, SiteId.EXHENTAI)
+        for (id in sharedEh) {
             assertEquals(SiteId.EHENTAI, id.accountId)
-            assertEquals(shared, id.accountStorageOwners())
+            assertEquals(sharedEh, id.accountStorageOwners())
         }
-        for (id in SiteId.ALL_LIVE - shared.toSet() + SiteId.RETIRED_KBJ + SiteId.of("custom")) {
+        val sharedCopy = listOf(SiteId.MANGACOPY, SiteId.COPYNOVEL)
+        for (id in sharedCopy) {
+            assertEquals(SiteId.MANGACOPY, id.accountId)
+            assertEquals(sharedCopy, id.accountStorageOwners())
+        }
+        val excluded = (sharedEh + sharedCopy).toSet()
+        for (id in SiteId.ALL_LIVE - excluded + SiteId.RETIRED_KBJ + SiteId.of("custom")) {
             assertEquals(id, id.accountId)
             assertEquals(listOf(id), id.accountStorageOwners())
         }
@@ -25,10 +31,11 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
-    fun `site catalog has 37 live media sources plus local and retired IDs`() {
-        assertEquals(13, SiteId.VIDEO_SITES.size)
+    fun `site catalog has 35 live media sources plus local and retired IDs`() {
+        assertEquals(12, SiteId.VIDEO_SITES.size)
         assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)
-        assertTrue(SiteId.COSERTV in SiteId.VIDEO_SITES)
+        assertTrue(SiteId.RETIRED_COSERTV in SiteId.RETIRED_HOSTS)
+        assertFalse(SiteId.RETIRED_COSERTV in SiteId.VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.ASMR_VIDEO_SITES)
         assertTrue(SiteId.ASMRPLEASURE in SiteId.VIDEO_SITES)
         assertTrue(SiteId.JAVMENU in SiteId.AV_SITES)
@@ -48,11 +55,12 @@ class SiteModelsTest {
         assertTrue(SiteId.HOHOJ in SiteId.AV_SITES)
         assertEquals(1, SiteId.AUDIO_SITES.size)
         assertEquals(SiteId.ASMR100, SiteId.AUDIO_SITES.first())
-        assertEquals(1, SiteId.NOVEL_SITES.size)
+        assertEquals(2, SiteId.NOVEL_SITES.size)
         assertEquals(SiteId.LINOVELIB, SiteId.NOVEL_SITES.first())
+        assertTrue(SiteId.COPYNOVEL in SiteId.NOVEL_SITES)
         assertEquals(36, SiteId.ALL_LIVE.size)
         assertEquals(SiteId.HANIME1, SiteId.ALL_LIVE.first())
-        assertEquals(SiteId.LINOVELIB, SiteId.ALL_LIVE.last())
+        assertEquals(SiteId.COPYNOVEL, SiteId.ALL_LIVE.last())
         assertEquals(36, SiteId.ALL_LIVE.toSet().size)
         assertEquals(37, SiteId.LIBRARY_SOURCES.size)
         assertTrue(SiteId.LOCAL.isLocal)
@@ -87,6 +95,9 @@ class SiteModelsTest {
         assertTrue(SiteId.RETIRED_NUDEBIRD.isKnown)
         assertFalse(SiteId.RETIRED_NUDEBIRD.isLive)
         assertTrue(SiteId.RETIRED_NUDEBIRD.isRetired)
+        assertTrue(SiteId.RETIRED_COSERTV.isKnown)
+        assertFalse(SiteId.RETIRED_COSERTV.isLive)
+        assertTrue(SiteId.RETIRED_COSERTV.isRetired)
         assertFalse(SiteId("unknown").isKnown)
     }
 
@@ -96,6 +107,7 @@ class SiteModelsTest {
         assertEquals("\"cosplaytele\"", encoded)
         assertEquals(SiteId.COSPLAYTELE, json.decodeFromString<SiteId>(encoded))
         assertEquals(SiteId.RETIRED_COSERSLOVE, json.decodeFromString<SiteId>("\"coserslove\""))
+        assertEquals(SiteId.RETIRED_COSERTV, json.decodeFromString<SiteId>("\"cosertv\""))
         assertEquals(SiteId.R34V, SiteId.of("  R34V "))
     }
 

@@ -10,15 +10,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,26 +50,32 @@ internal fun LibraryBasicInput(
     onFocus: (Boolean) -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val state = rememberTextFieldState(initialText = value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnImeAction by rememberUpdatedState(onImeAction)
+    LaunchedEffect(value) {
+        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }.collect { latestOnValueChange(it) }
+    }
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         enabled = enabled,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
+        lineLimits = if (singleLine) {
+            TextFieldLineLimits.SingleLine
+        } else {
+            TextFieldLineLimits.MultiLine(minHeightInLines = minLines, maxHeightInLines = maxLines)
+        },
         textStyle = MaterialTheme.typography.bodyMedium.copy(
             color = if (enabled) colors.inkPrimary else colors.inkTertiary,
         ),
         cursorBrush = SolidColor(colors.crimson),
         keyboardOptions = KeyboardOptions(imeAction = imeAction),
-        keyboardActions = KeyboardActions(
-            onDone = { onImeAction?.invoke() },
-            onGo = { onImeAction?.invoke() },
-            onSearch = { onImeAction?.invoke() },
-        ),
+        onKeyboardAction = onImeAction?.let { KeyboardActionHandler { latestOnImeAction?.invoke() } },
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { state -> onFocus(state.isFocused) },
+            .onFocusChanged { focusState -> onFocus(focusState.isFocused) },
     )
 }
 

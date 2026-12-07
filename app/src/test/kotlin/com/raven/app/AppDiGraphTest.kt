@@ -95,8 +95,9 @@ class AppDiGraphTest {
         assertEquals(SiteId.ALL_LIVE, orderedIds)
         assertNotNull(registry.get(SiteId.FOURKHD))
         assertNotNull(registry.get(SiteId.LINOVELIB))
+        assertNotNull(registry.get(SiteId.COPYNOVEL))
         assertEquals(SiteId.HANIME1, orderedIds.first())
-        assertEquals(SiteId.LINOVELIB, orderedIds.last())
+        assertEquals(SiteId.COPYNOVEL, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
         assertEquals(orderedIds, registry.allDescriptors().map { it.id })
 
@@ -229,6 +230,16 @@ class AppDiGraphTest {
         assertNotNull(linovelib)
         assertEquals(SiteId.LINOVELIB, linovelib!!.first.id)
         assertTrue(linovelib.second is ResolvedLink.Novel)
+
+        val copynovel = registry.resolveLinkFromText("CopyNovel https://www.mangacopy.com/book/demo")
+        assertNotNull(copynovel)
+        assertEquals(SiteId.COPYNOVEL, copynovel!!.first.id)
+        assertTrue(copynovel.second is ResolvedLink.Novel)
+
+        val mangacopy = registry.resolveLinkFromText("CopyManga https://www.mangacopy.com/comic/demo")
+        assertNotNull(mangacopy)
+        assertEquals(SiteId.MANGACOPY, mangacopy!!.first.id)
+        assertTrue(mangacopy.second is ResolvedLink.Gallery)
 
         // Unknown external domain must not resolve
         assertNull(registry.resolveLinkFromText("https://example.invalid/watch?v=1"))

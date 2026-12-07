@@ -20,8 +20,8 @@ import org.junit.Test
 class AppLockSessionCoordinatorTest {
 
     private class FakeVaultCipher : VaultCipher {
-        override fun encrypt(plaintext: ByteArray, aad: ByteArray): ByteArray = plaintext.copyOf()
-        override fun decrypt(ciphertext: ByteArray, aad: ByteArray): ByteArray = ciphertext.copyOf()
+        override fun encrypt(plaintext: ByteArray, associatedData: ByteArray): ByteArray = plaintext.copyOf()
+        override fun decrypt(ciphertext: ByteArray, associatedData: ByteArray): ByteArray = ciphertext.copyOf()
     }
 
     private class InMemoryVaultStorage : VaultStorage {

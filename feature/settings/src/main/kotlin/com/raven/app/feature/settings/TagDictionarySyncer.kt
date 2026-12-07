@@ -155,7 +155,7 @@ class EhTagTranslationSyncer(
                             entryCount = existingCommunityCount,
                         )
                     }
-                    val body = response.body?.string().orEmpty()
+                    val body = response.body.string()
                     if ((response.code == 403 || response.code == 404 || response.code == 429) &&
                         releasesApiBaseUrlOverride == null
                     ) {
@@ -235,7 +235,7 @@ class EhTagTranslationSyncer(
                         return@withContext TagSyncResult.Error("下载社区词库失败：HTTP ${response.code}")
                     }
                     assetEtag = response.header("ETag").orEmpty().trim()
-                    val body = response.body ?: throw IOException("词库响应内容为空")
+                    val body = response.body
                     readBoundedBytes(body.byteStream(), MAX_DOWNLOAD_BYTES)
                 }
 

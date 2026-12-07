@@ -64,7 +64,6 @@
 | XXCosplay `xxcosplay` | 最新图集 | 最新图集 | Coser、标签目录，条目可打开相应图集列表。关键词搜索分页，图片顺序沿用原站灯箱 | 核对 `/artists`、`/tags` 的次页和子列表排序字段 |
 | NudeBird `nudebird` | 最新写真、精选、Cosplay、Sexy、Lolita、Hot Sister | 最新写真 | WordPress 关键词搜索与分类归档，详情读取站内原图 | 用 `/latest-posts/` 和 `/category/<slug>/` 各两页确认分页及原图路径 |
 | CosersLove `coserslove` | 最新图集、含视频图集、Coser 目录、分类目录、标签目录 | 最新图集 | 关键词、标签与作者搜索；目录按 Coser、分类、标签浏览。HTML 路由需先完成一次 Cloudflare 人工安全验证 | 验证后核对 `/page/2`、`/album/{uuid}` 与 `md/lg/xl.avif` 直连；无有效会话时应回到验证提示 |
-| Coser.tv `cosertv` | 最新更新、本周热门、最多观看 | 最新更新 | 关键词与标签搜索。详情读取配图与视频剧照；原站视频仅外链嵌入，不提供应用内播放 | 视频帖无独立配图时确认剧照回退数量；外链播放器若新增直链需重新评估视频能力 |
 | CosWives `coswives` | 最新写真、热门写真 | 最新写真 | 关键词与标签搜索，详情读取完整 RSC `imagesArray`，展示 Coser 与标签 | 用 `?page=2` 与 `?q=`、`?tag=` 次页核对卡片和分页按钮；抽查含多 Coser 标签的详情 |
 | CosBlay `cosblay` | 最新写真、Cosplay、欧美写真、纯美写真 | 最新写真 | 分类归档与多内容页图集。原站搜索被拒绝，不提供搜索 | 用分类 `/page/2` 与 `/<id>.html/<page>` 核对分页图源；关注原站是否恢复搜索入口 |
 

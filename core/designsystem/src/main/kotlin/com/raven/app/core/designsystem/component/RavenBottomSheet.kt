@@ -19,7 +19,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -154,11 +154,13 @@ private fun RavenAnchoredSheet(
     val focusRequester = remember { FocusRequester() }
     val latestDismissOnScrimClick by rememberUpdatedState(dismissOnScrimClick)
     val latestConfirmValueChange by rememberUpdatedState(confirmValueChange)
-    val resolvedSheetState = sheetState ?: rememberModalBottomSheetState(
-        skipPartiallyExpanded = detent == RavenSheetDetent.Large || detent == RavenSheetDetent.Auto,
-        confirmValueChange = { target ->
-            (latestDismissOnScrimClick || target != SheetValue.Hidden) && latestConfirmValueChange(target)
-        },
+    val enabledSheetValues = if (detent == RavenSheetDetent.Large || detent == RavenSheetDetent.Auto) {
+        setOf(SheetValue.Hidden, SheetValue.Expanded)
+    } else setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+    val resolvedSheetState = sheetState ?: rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = enabledSheetValues,
+        confirmValueChange = { (latestDismissOnScrimClick || it != SheetValue.Hidden) && latestConfirmValueChange(it) },
     )
     val frosted = !LocalReduceTransparency.current
     val scope = rememberCoroutineScope()

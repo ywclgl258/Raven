@@ -102,7 +102,7 @@ private fun NovelReaderStage(
         val content = uiState.content
         when {
             uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
-            uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage ?: "章节加载失败", viewModel::reloadCurrent)
+            uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, viewModel::reloadCurrent)
             content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
                 content, uiState.typography, palette, uiState.initialBlockIndex, ttsState.currentBlockIndex,
                 events.seekPercent, events.scrollDelta, viewModel::reportReadingPosition, onOpenImage,
@@ -141,8 +141,17 @@ private fun NovelReaderDialogs(
 ) {
     if (uiState.showTocSheet) {
         NovelTocBottomSheet(
-            uiState.volumes, uiState.content?.chapterId, uiState.cachedChapterIds, uiState.chapterProgress,
-            uiState.isTocReversed, viewModel::toggleTocOrder, viewModel::openChapter, { viewModel.setTocSheetVisible(false) },
+            volumes = uiState.volumes,
+            currentChapterId = uiState.content?.chapterId,
+            cachedChapterIds = uiState.cachedChapterIds,
+            chapterProgress = uiState.chapterProgress,
+            loadingVolumeIds = uiState.loadingVolumeIds,
+            volumeErrors = uiState.volumeErrors,
+            isReversed = uiState.isTocReversed,
+            onToggleOrder = viewModel::toggleTocOrder,
+            onExpandVolume = viewModel::ensureVolumeLoaded,
+            onSelectChapter = viewModel::openChapter,
+            onDismiss = { viewModel.setTocSheetVisible(false) },
         )
     }
     if (uiState.showSettingsSheet) {

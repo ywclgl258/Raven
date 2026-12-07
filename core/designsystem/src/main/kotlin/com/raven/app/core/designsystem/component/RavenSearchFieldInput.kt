@@ -1,5 +1,7 @@
 package com.raven.app.core.designsystem.component
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,22 +15,22 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 
 private const val MAX_PENDING_QUERIES = 32
 
 /** Holds the editor's selection and composition while the caller owns the search query. */
 internal class RavenSearchFieldInput(initialQuery: String) {
     var focused by mutableStateOf(false)
-    var value by mutableStateOf(textWithEndCursor(initialQuery))
-        private set
+    val state = TextFieldState(initialText = initialQuery, initialSelection = TextRange(initialQuery.length))
 
     private val pendingDispatched = ArrayDeque<String>()
     private var lastExternalQuery = initialQuery
+    private var lastObservedText = initialQuery
 
     fun syncExternalQuery(query: String) {
+        val currentText = state.text.toString()
         if (query == lastExternalQuery) {
-            if (!focused && query != value.text && pendingDispatched.isEmpty()) reset(query)
+            if (!focused && query != currentText && pendingDispatched.isEmpty()) reset(query)
             return
         }
 
@@ -37,19 +39,17 @@ internal class RavenSearchFieldInput(initialQuery: String) {
         if (matchedIndex >= 0) {
             // An echo can arrive after newer edits. Leave their text and selection in the field.
             repeat(matchedIndex + 1) { pendingDispatched.removeFirst() }
-        } else if (query != value.text) {
+        } else if (query != currentText) {
             reset(query)
         }
     }
 
-    fun edit(updated: TextFieldValue, onQueryChange: (String) -> Unit) {
-        val textChanged = updated.text != value.text
-        value = updated
-        if (!textChanged) return
-
+    fun onStateTextChanged(updated: String, onQueryChange: (String) -> Unit) {
+        if (updated == lastObservedText) return
+        lastObservedText = updated
         if (pendingDispatched.size >= MAX_PENDING_QUERIES) pendingDispatched.removeFirst()
-        pendingDispatched.addLast(updated.text)
-        onQueryChange(updated.text)
+        pendingDispatched.addLast(updated)
+        onQueryChange(updated)
     }
 
     fun clearFromButton() {
@@ -58,7 +58,7 @@ internal class RavenSearchFieldInput(initialQuery: String) {
     }
 
     fun escape(clearFocus: () -> Unit, onClear: () -> Unit) {
-        if (value.text.isEmpty()) {
+        if (state.text.isEmpty()) {
             clearFocus()
         } else {
             reset("")
@@ -68,11 +68,10 @@ internal class RavenSearchFieldInput(initialQuery: String) {
 
     private fun reset(query: String) {
         pendingDispatched.clear()
-        value = textWithEndCursor(query)
+        lastObservedText = query
+        state.setTextAndPlaceCursorAtEnd(query)
     }
 }
-
-private fun textWithEndCursor(text: String) = TextFieldValue(text = text, selection = TextRange(text.length))
 
 internal fun Modifier.ravenSearchInput(
     focusRequester: FocusRequester?,

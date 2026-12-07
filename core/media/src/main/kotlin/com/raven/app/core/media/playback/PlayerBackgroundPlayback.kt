@@ -210,7 +210,6 @@ internal class BackgroundSessionPlayer(player: Player, privateTitle: String) : F
                     Player.COMMAND_CHANGE_MEDIA_ITEMS,
                     Player.COMMAND_SET_MEDIA_ITEM,
                     Player.COMMAND_SET_PLAYLIST_METADATA,
-                    Player.COMMAND_SET_MEDIA_ITEMS_METADATA,
                     Player.COMMAND_GET_TRACKS,
                     Player.COMMAND_GET_TEXT,
                 )

@@ -8,9 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -73,12 +74,17 @@ internal fun NovelVolumeHeader(
     cachedCount: Int,
     onToggleExpand: () -> Unit,
     onCacheVolume: (() -> Unit)? = null,
+    isLoading: Boolean = false,
 ) {
     val colors = LocalRavenColors.current
     val total = volume.chapters.size
-    val statusText = buildString {
-        append(if (total > 0 && readCount >= total) "已读完" else "已读 $readCount/$total 章")
-        if (cachedCount > 0) append(" · 已缓存 $cachedCount")
+    val statusText = when {
+        isLoading -> "正在加载分卷目录…"
+        volume.lazyChapters && total == 0 -> "点击展开加载章节"
+        else -> buildString {
+            append(if (total > 0 && readCount >= total) "已读完" else "已读 $readCount/$total 章")
+            if (cachedCount > 0) append(" · 已缓存 $cachedCount")
+        }
     }
     Row(
         modifier = Modifier
@@ -158,12 +164,74 @@ internal fun NovelChapterRow(
 }
 
 @Composable
-internal fun NovelCenteredLoading(message: String) {
+internal fun NovelVolumeStatusRow(isLoading: Boolean, errorMessage: String?, onRetry: () -> Unit) {
     val colors = LocalRavenColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RavenShapes.CardShape).background(colors.surface1)
+            .border(0.5.dp, colors.hairline, RavenShapes.CardShape).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (isLoading) {
             RavenCircularProgress()
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+            Text("正在加载分卷目录…", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+        } else {
+            Text(errorMessage ?: "分卷目录为空", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, modifier = Modifier.weight(1f))
+            RavenTextButton(text = "重试", onClick = onRetry, size = RavenButtonSize.Small)
+        }
+    }
+}
+
+internal fun LazyListScope.novelVolumeCatalogItems(
+    orderedVolumes: List<Pair<Int, NovelVolume>>,
+    expandedVolumes: Set<Int>,
+    loadingVolumeIds: Set<String>,
+    volumeErrors: Map<String, String>,
+    cachedChapterIds: Set<String>,
+    chapterProgress: Map<String, NovelChapterProgress>,
+    activeChapterId: String?,
+    isReversed: Boolean,
+    keyPrefix: String = "vol",
+    onToggleExpand: (Int) -> Unit,
+    onRetryVolume: (Int) -> Unit,
+    onCacheVolume: ((Int) -> Unit)? = null,
+    onOpenChapter: (NovelChapterRef) -> Unit,
+) {
+    orderedVolumes.forEach { (volIndex, volume) ->
+        val volKey = volume.id.ifBlank { volIndex.toString() }
+        val isExpanded = volIndex in expandedVolumes
+        val isVolLoading = volKey in loadingVolumeIds
+        val volError = volumeErrors[volKey]
+        val readCount = volume.chapters.count { (chapterProgress[it.id]?.percent ?: 0) >= 95 }
+        val cachedCount = volume.chapters.count { it.id in cachedChapterIds }
+        item(key = "${keyPrefix}_header_$volIndex") {
+            NovelVolumeHeader(
+                volume = volume,
+                expanded = isExpanded,
+                readCount = readCount,
+                cachedCount = cachedCount,
+                onToggleExpand = { onToggleExpand(volIndex) },
+                onCacheVolume = onCacheVolume?.let { cb -> { cb(volIndex) } },
+                isLoading = isVolLoading,
+            )
+        }
+        if (isExpanded) {
+            if (isVolLoading || volError != null) {
+                item(key = "${keyPrefix}_status_$volIndex") {
+                    NovelVolumeStatusRow(isLoading = isVolLoading, errorMessage = volError, onRetry = { onRetryVolume(volIndex) })
+                }
+            } else {
+                val chapters = if (isReversed) volume.chapters.reversed() else volume.chapters
+                items(chapters, key = { "${keyPrefix}_${volIndex}_${it.id}" }) { chapter ->
+                    NovelChapterRow(
+                        chapter = chapter,
+                        isActive = activeChapterId == chapter.id,
+                        isCached = chapter.id in cachedChapterIds,
+                        progressPercent = chapterProgress[chapter.id]?.percent,
+                        onClick = { onOpenChapter(chapter) },
+                    )
+                }
+            }
         }
     }
 }

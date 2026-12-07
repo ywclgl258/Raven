@@ -57,7 +57,6 @@ class LanCastMediaOpenerAndroidTest {
             session.url
         }
         assertThrows(IOException::class.java) { get(url) }
-        Unit
     }
 
     @Test

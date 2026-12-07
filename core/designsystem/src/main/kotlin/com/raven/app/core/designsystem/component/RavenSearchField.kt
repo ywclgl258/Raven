@@ -2,12 +2,16 @@ package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -45,11 +49,15 @@ fun RavenSearchField(
     val focusManager = LocalFocusManager.current
     val feedback = LocalRavenFeedback.current
     val clearQuery = onClear ?: { onQueryChange("") }
+    val latestOnQueryChange by rememberUpdatedState(onQueryChange)
     val accessibilityHint = placeholder.ifBlank { stringResource(R.string.raven_nav_search) }
     SideEffect { input.syncExternalQuery(query) }
+    LaunchedEffect(input) {
+        snapshotFlow { input.state.text.toString() }
+            .collect { input.onStateTextChanged(it, latestOnQueryChange) }
+    }
 
-    val value = input.value
-    val queryIsEmpty = value.text.isEmpty()
+    val queryIsEmpty = input.state.text.isEmpty()
     RavenSearchFieldContent(
         focused = input.focused,
         placeholder = placeholder,
@@ -65,15 +73,14 @@ fun RavenSearchField(
     ) {
         val colors = LocalRavenColors.current
         BasicTextField(
-            value = value,
-            onValueChange = { input.edit(it, onQueryChange) },
+            state = input.state,
             enabled = enabled,
             readOnly = readOnly,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.inkPrimary),
             cursorBrush = SolidColor(colors.crimson),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke(input.value.text) }),
+            onKeyboardAction = { onSearch?.invoke(input.state.text.toString()) },
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics { hintText = accessibilityHint }

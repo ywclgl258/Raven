@@ -11,7 +11,9 @@ import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -28,9 +30,12 @@ data class NovelDetailUiState(
     val detail: NovelDetail? = null,
     val errorMessage: String? = null,
     val isFavorite: Boolean = false,
+    val supportsTagAndAuthorBrowse: Boolean = false,
     val resumeChapter: NovelChapterRef? = null,
     val cachedChapterIds: Set<String> = emptySet(),
     val chapterProgress: Map<String, NovelChapterProgress> = emptyMap(),
+    val loadingVolumeIds: Set<String> = emptySet(),
+    val volumeErrors: Map<String, String> = emptyMap(),
     val isOrderReversed: Boolean = false,
     val cachingLabel: String? = null,
     val actionMessage: String? = null,
@@ -48,6 +53,9 @@ class NovelDetailViewModel(
     private val _uiState = MutableStateFlow(NovelDetailUiState())
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     private var cacheJob: Job? = null
+    private val volumeLoadJobs = mutableMapOf<String, Job>()
+    private var latestHistoryChapterId: String? = null
+    private var latestHistoryUrl: String? = null
 
     init {
         load()
@@ -57,17 +65,22 @@ class NovelDetailViewModel(
 
     fun load() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, volumeErrors = emptyMap()) }
             try {
                 val plugin = siteRegistry.require(siteId)
-                val source = plugin.novelSource
-                    ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                val source = plugin.novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                val canBrowse = plugin.searchSource != null || plugin.descriptor.hasCapability(SiteCapability.SEARCH)
                 val detail = withContext(dispatchers.io) { source.loadNovelDetail(route.url) }
                 _uiState.update { state ->
-                    val resume = state.resumeChapter ?: detail.allChapters.firstOrNull()
-                    state.copy(isLoading = false, detail = detail, resumeChapter = resume)
+                    state.copy(
+                        isLoading = false, detail = detail, supportsTagAndAuthorBrowse = canBrowse,
+                        resumeChapter = detail.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)
+                            ?: state.resumeChapter ?: detail.allChapters.firstOrNull(),
+                    )
                 }
                 refreshLocalState()
+                val targetVolIdx = resolveVolumeIndexForChapter(detail.volumes, latestHistoryChapterId)
+                if (targetVolIdx >= 0) ensureVolumeLoaded(targetVolIdx)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
@@ -78,32 +91,62 @@ class NovelDetailViewModel(
         }
     }
 
+    fun ensureVolumeLoaded(volumeIndex: Int) {
+        val volume = _uiState.value.detail?.volumes?.getOrNull(volumeIndex) ?: return
+        if (!volume.lazyChapters || volume.chapters.isNotEmpty() || volume.detailUrl.isBlank()) return
+        val volKey = volume.id.ifBlank { volumeIndex.toString() }
+        if (volumeLoadJobs[volKey]?.isActive == true) return
+        _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds + volKey, volumeErrors = it.volumeErrors - volKey) }
+        volumeLoadJobs[volKey] = viewModelScope.launch {
+            try {
+                val chapters = withContext(dispatchers.io) { fetchLazyVolumeChapters(siteRegistry, siteId, volume) }
+                _uiState.update { state ->
+                    val cur = state.detail ?: return@update state
+                    val updated = cur.copy(volumes = cur.volumes.withLoadedVolumeChapters(volumeIndex, chapters))
+                    state.copy(
+                        detail = updated,
+                        resumeChapter = updated.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)
+                            ?: state.resumeChapter ?: updated.allChapters.firstOrNull(),
+                        loadingVolumeIds = state.loadingVolumeIds - volKey,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds - volKey) }
+                throw ce
+            } catch (error: Throwable) {
+                val msg = error.message?.takeIf(String::isNotBlank) ?: "分卷目录加载失败"
+                _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds - volKey, volumeErrors = it.volumeErrors + (volKey to msg)) }
+            }
+        }
+    }
+
     fun refreshLocalState() {
         viewModelScope.launch {
             val (cached, progress) = withContext(dispatchers.io) {
-                novelChapterCache.cachedChapterIds(siteId, route.mediaId) to
-                    novelChapterCache.readProgressMap(siteId, route.mediaId)
+                novelChapterCache.cachedChapterIds(siteId, route.mediaId) to novelChapterCache.readProgressMap(siteId, route.mediaId)
             }
             _uiState.update { it.copy(cachedChapterIds = cached, chapterProgress = progress) }
         }
     }
 
-    fun toggleOrder() {
-        _uiState.update { it.copy(isOrderReversed = !it.isOrderReversed) }
+    fun toggleOrder() = _uiState.update { it.copy(isOrderReversed = !it.isOrderReversed) }
+    fun cacheVolume(volumeIndex: Int) = cacheIndices(listOf(volumeIndex))
+    fun cacheAll() {
+        val count = _uiState.value.detail?.volumes?.size ?: return
+        if (count > 0) cacheIndices((0 until count).toList())
     }
 
-    fun cacheChapters(chapters: List<NovelChapterRef>) {
-        if (chapters.isEmpty()) return
+    private fun cacheIndices(volumeIndices: List<Int>) {
         cacheJob?.cancel()
-        val pending = chapters.filter { it.id !in _uiState.value.cachedChapterIds }
-        if (pending.isEmpty()) {
-            _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
-            return
-        }
         cacheJob = viewModelScope.launch {
-            var successCount = 0
             val source = runCatching { siteRegistry.require(siteId).novelSource }.getOrNull() ?: return@launch
             try {
+                val pending = resolveChaptersForCache(source, volumeIndices).filter { it.id !in _uiState.value.cachedChapterIds }
+                if (pending.isEmpty()) {
+                    _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
+                    return@launch
+                }
+                var successCount = 0
                 pending.forEachIndexed { idx, chapter ->
                     _uiState.update { it.copy(cachingLabel = "正在缓存 ${idx + 1}/${pending.size}…") }
                     val content = withContext(dispatchers.io) {
@@ -117,13 +160,34 @@ class NovelDetailViewModel(
                         _uiState.update { it.copy(cachedChapterIds = it.cachedChapterIds + chapter.id) }
                     }
                 }
-                _uiState.update {
-                    it.copy(cachingLabel = null, actionMessage = "已完成缓存 $successCount/${pending.size} 章")
-                }
+                _uiState.update { it.copy(cachingLabel = null, actionMessage = "已完成缓存 $successCount/${pending.size} 章") }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (error: Throwable) {
+                _uiState.update { it.copy(cachingLabel = null, actionMessage = error.message?.takeIf(String::isNotBlank) ?: "缓存失败") }
             } finally {
                 _uiState.update { it.copy(cachingLabel = null) }
             }
         }
+    }
+
+    private suspend fun resolveChaptersForCache(source: NovelSource, volumeIndices: List<Int>): List<NovelChapterRef> {
+        val result = mutableListOf<NovelChapterRef>()
+        for (idx in volumeIndices) {
+            val vol = _uiState.value.detail?.volumes?.getOrNull(idx) ?: continue
+            if (vol.lazyChapters && vol.chapters.isEmpty() && vol.detailUrl.isNotBlank()) {
+                _uiState.update { it.copy(cachingLabel = "正在读取「${vol.title}」目录…") }
+                val loaded = withContext(dispatchers.io) { source.loadVolumeChapters(vol.detailUrl) }
+                _uiState.update { state ->
+                    val cur = state.detail ?: return@update state
+                    state.copy(detail = cur.copy(volumes = cur.volumes.withLoadedVolumeChapters(idx, loaded)))
+                }
+                result += loaded
+            } else {
+                result += vol.chapters
+            }
+        }
+        return result
     }
 
     fun cancelCaching() {
@@ -140,20 +204,14 @@ class NovelDetailViewModel(
         }
     }
 
-    fun clearMessage() {
-        _uiState.update { it.copy(actionMessage = null) }
-    }
+    fun clearMessage() = _uiState.update { it.copy(actionMessage = null) }
 
     fun toggleFavorite() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {
             val item = FavoriteItem(
-                siteId = siteId,
-                targetId = detail.item.id,
-                kind = FavoriteKind.NOVEL,
-                title = detail.item.title,
-                url = detail.item.url,
-                coverUrl = detail.item.coverUrl,
+                siteId = siteId, targetId = detail.item.id, kind = FavoriteKind.NOVEL,
+                title = detail.item.title, url = detail.item.url, coverUrl = detail.item.coverUrl,
                 addedAt = System.currentTimeMillis(),
             )
             withContext(dispatchers.io) { favoriteRepository.toggle(item) }
@@ -170,13 +228,11 @@ class NovelDetailViewModel(
     private fun observeProgress() {
         viewModelScope.launch {
             historyRepository.observeReadingHistory().collectLatest { entries ->
-                val latest = entries.firstOrNull {
-                    it.siteId == siteId && (it.seriesId == route.mediaId || it.mediaId == route.mediaId)
-                }
-                val chapters = _uiState.value.detail?.allChapters.orEmpty()
-                val chapterId = latest?.mediaId?.substringAfter(':', "")
-                val matched = chapters.firstOrNull { it.id == chapterId || it.url == latest?.url }
-                if (matched != null) {
+                val latest = entries.firstOrNull { it.siteId == siteId && (it.seriesId == route.mediaId || it.mediaId == route.mediaId) }
+                latestHistoryChapterId = latest?.mediaId?.substringAfter(':', "")
+                latestHistoryUrl = latest?.url
+                val detail = _uiState.value.detail ?: return@collectLatest
+                detail.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)?.let { matched ->
                     _uiState.update { it.copy(resumeChapter = matched) }
                 }
             }

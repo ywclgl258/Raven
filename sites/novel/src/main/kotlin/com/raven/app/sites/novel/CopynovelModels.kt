@@ -1,0 +1,128 @@
+package com.raven.app.sites.novel
+
+import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+
+internal object CopynovelModels {
+
+    private val ENTRY_SUFFIX_REGEX = Regex("""^(.+)-e(\d+)$""")
+    private val LAST_SUFFIX_REGEX = Regex("""^(.+)-last$""")
+
+    internal data class CopyContentEntry(
+        val name: String,
+        val contentType: Int,
+        val content: String? = null,
+        val startLines: Int = -1,
+        val endLines: Int = -1,
+    ) {
+        val isText: Boolean get() = contentType == 1
+        val isImage: Boolean get() = contentType == 2
+    }
+
+    internal data class CopyVolumeSummary(
+        val id: String,
+        val name: String,
+        val prevId: String? = null,
+        val nextId: String? = null,
+        val contents: List<CopyContentEntry> = emptyList(),
+    )
+
+    internal data class CopyVolumeDetail(
+        val bookPathWord: String,
+        val bookName: String,
+        val volume: CopyVolumeSummary,
+        val txtAddr: String,
+        val txtEncoding: String,
+        val isLocked: Boolean,
+        val isLoggedIn: Boolean,
+        val isMobileBound: Boolean,
+        val isVip: Boolean,
+    )
+
+    internal data class GroupedEntry(
+        val entryIndex: Int,
+        val chapterId: String,
+        val title: String,
+        val isImageGroup: Boolean,
+        val textEntry: CopyContentEntry? = null,
+        val imageUrls: List<String> = emptyList(),
+    )
+
+    internal data class ParsedBookTarget(
+        val pathWord: String,
+        val volumeId: String? = null,
+        val entryIndex: Int? = null,
+        val openLast: Boolean = false,
+    )
+
+    fun buildVolumeChapters(pathWord: String, volume: CopyVolumeSummary): List<NovelChapterRef> =
+        groupVolumeEntries(volume).map { g ->
+            NovelChapterRef(
+                id = g.chapterId,
+                title = g.title,
+                url = "${CopynovelDescriptor.BASE_URL}/book/$pathWord/volume/${g.chapterId}",
+                volumeTitle = volume.name,
+            )
+        }
+
+    fun groupVolumeEntries(volume: CopyVolumeSummary): List<GroupedEntry> {
+        val out = mutableListOf<GroupedEntry>()
+        val entries = volume.contents
+        var i = 0
+        var textOrdinal = 0
+        while (i < entries.size) {
+            val entry = entries[i]
+            if (entry.isText) {
+                textOrdinal++
+                val clean = CopynovelTextDecoder.stripVolumePrefix(entry.name, volume.name)
+                    .ifBlank { "第${textOrdinal}章" }
+                out += GroupedEntry(i, "${volume.id}-e$i", clean, isImageGroup = false, textEntry = entry)
+                i++
+            } else if (entry.isImage) {
+                val startIdx = i
+                val urls = mutableListOf<String>()
+                while (i < entries.size && entries[i].isImage) {
+                    val imgUrl = entries[i].content?.trim().orEmpty()
+                    if (imgUrl.startsWith("http://") || imgUrl.startsWith("https://")) urls += imgUrl
+                    i++
+                }
+                if (urls.isNotEmpty()) {
+                    val title = if (urls.size == 1) {
+                        CopynovelTextDecoder.stripVolumePrefix(entry.name, volume.name).ifBlank { "插图" }
+                    } else {
+                        "插图 (${urls.size}P)"
+                    }
+                    out += GroupedEntry(startIdx, "${volume.id}-e$startIdx", title, isImageGroup = true, imageUrls = urls)
+                }
+            } else {
+                i++
+            }
+        }
+        return out
+    }
+
+    fun findGroupIndex(grouped: List<GroupedEntry>, targetEntryIndex: Int): Int {
+        val exact = grouped.indexOfFirst { it.entryIndex == targetEntryIndex }
+        if (exact >= 0) return exact
+        val enclosing = grouped.indexOfLast { it.entryIndex <= targetEntryIndex }
+        return if (enclosing >= 0) enclosing else 0
+    }
+
+    fun parseBookPath(rawPath: String?): ParsedBookTarget? {
+        val segments = rawPath?.trim('/')?.split('/')?.filter { it.isNotEmpty() }.orEmpty()
+        if (segments.size < 2 || segments[0] != "book") return null
+        val pathWord = HtmlUrlCleaner.decodePathSegment(segments[1]).takeIf { it.isNotBlank() } ?: return null
+        if (segments.size == 2) return ParsedBookTarget(pathWord)
+        if (segments.size >= 4 && segments[2] == "volume") {
+            val seg = HtmlUrlCleaner.decodePathSegment(segments[3]).takeIf { it.isNotBlank() } ?: return null
+            ENTRY_SUFFIX_REGEX.matchEntire(seg)?.let { m ->
+                return ParsedBookTarget(pathWord, m.groupValues[1], m.groupValues[2].toIntOrNull(), openLast = false)
+            }
+            LAST_SUFFIX_REGEX.matchEntire(seg)?.let { m ->
+                return ParsedBookTarget(pathWord, m.groupValues[1], entryIndex = null, openLast = true)
+            }
+            return ParsedBookTarget(pathWord, seg)
+        }
+        return null
+    }
+}

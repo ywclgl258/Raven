@@ -1,8 +1,8 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @file:Suppress("UnsafeOptInUsageError")
 
 package com.raven.app.core.media.playback
 
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
@@ -35,7 +35,6 @@ data class ImportedVideo(
  * Packs offline Media3 spans with a manifest. A download uses its primary cache key and may
  * also have adaptive stream entries such as `downloadId|hls|<uri>`.
  */
-@OptIn(UnstableApi::class)
 class VideoCachePackager(
     private val caches: DownloadCaches,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -120,7 +119,6 @@ class VideoCachePackager(
         return manifest.takeIf { it.validate(cacheKey, it.totalBytes) != null }
     }
 
-    @OptIn(UnstableApi::class)
     private suspend fun copySpansOut(cache: SimpleCache, manifest: VideoCacheManifest, out: OutputStream) {
         val source = readOnlyCacheDataSource(cache)
             .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)

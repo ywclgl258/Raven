@@ -46,7 +46,7 @@ internal class UpdateApkFiles(
         }
         return client.newCall(request).awaitResponse().use { response ->
             check(response.isSuccessful) { "更新下载失败：HTTP ${response.code}" }
-            val body = response.body ?: throw IOException("更新响应内容为空")
+            val body = response.body
             writeVerified(body, targetDir, release, onProgress)
         }
     }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
@@ -35,8 +37,10 @@ import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.TagRef
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -48,6 +52,8 @@ internal fun NovelDetailHeaderCard(
     onToggleFavorite: () -> Unit,
     onCoverClick: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onAuthorClick: ((AuthorRef) -> Unit)? = null,
+    onTagClick: ((TagRef) -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val tint = rememberRavenCoverTint(detail.item.coverUrl, detail.item.siteId) ?: colors.crimson
@@ -64,7 +70,7 @@ internal fun NovelDetailHeaderCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        NovelHeaderSummaryRow(detail, onCoverClick)
+        NovelHeaderSummaryRow(detail, onCoverClick, onAuthorClick, onTagClick)
         if (detail.description.isNotBlank()) {
             Text(
                 text = detail.description,
@@ -95,7 +101,12 @@ internal fun NovelDetailHeaderCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NovelHeaderSummaryRow(detail: NovelDetail, onCoverClick: () -> Unit) {
+private fun NovelHeaderSummaryRow(
+    detail: NovelDetail,
+    onCoverClick: () -> Unit,
+    onAuthorClick: ((AuthorRef) -> Unit)?,
+    onTagClick: ((TagRef) -> Unit)?,
+) {
     val colors = LocalRavenColors.current
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
         RavenImage(
@@ -110,22 +121,57 @@ private fun NovelHeaderSummaryRow(detail: NovelDetail, onCoverClick: () -> Unit)
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(detail.item.title, style = MaterialTheme.typography.titleMedium, color = colors.inkPrimary)
-            val meta = listOfNotNull(
-                detail.authors.firstOrNull()?.name?.takeIf(String::isNotBlank),
+            val author = detail.authors.firstOrNull()?.takeIf { it.name.isNotBlank() }
+            val metaTail = listOfNotNull(
                 detail.imprint.takeIf(String::isNotBlank),
                 detail.statusLabel.takeIf(String::isNotBlank),
             ).joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-            Text("共 ${detail.volumes.size} 卷 · ${detail.allChapters.size} 章", style = MaterialTheme.typography.labelMedium, color = colors.inkTertiary)
+            if (author != null || metaTail.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (author != null) {
+                        val canTapAuthor = onAuthorClick != null && author.id.isNotBlank()
+                        Text(
+                            text = author.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (canTapAuthor) colors.crimson else colors.inkSecondary,
+                            modifier = if (canTapAuthor) Modifier.clickable { onAuthorClick.invoke(author) } else Modifier,
+                        )
+                    }
+                    if (metaTail.isNotEmpty()) {
+                        Text(if (author != null) "· $metaTail" else metaTail, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                    }
+                }
+            }
+            val hasLazyVolumes = detail.volumes.any { it.lazyChapters && it.chapters.isEmpty() }
+            val countText = if (hasLazyVolumes) "共 ${detail.volumes.size} 卷" else "共 ${detail.volumes.size} 卷 · ${detail.allChapters.size} 章"
+            Text(countText, style = MaterialTheme.typography.labelMedium, color = colors.inkTertiary)
             if (detail.tags.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     detail.tags.take(8).forEach { tag ->
-                        Box(modifier = Modifier.clip(RavenShapes.PillShape).background(colors.surface2).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                        val canTapTag = onTagClick != null && tag.slug.isNotBlank()
+                        Box(
+                            modifier = Modifier
+                                .clip(RavenShapes.PillShape)
+                                .background(colors.surface2)
+                                .then(if (canTapTag) Modifier.clickable { onTagClick.invoke(tag) } else Modifier)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
                             Text(tag.label, style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun NovelCenteredLoading(message: String) {
+    val colors = LocalRavenColors.current
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            RavenCircularProgress()
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
         }
     }
 }

@@ -54,7 +54,7 @@ internal fun NovelTtsVoiceSection(
             voices = list
             tts?.shutdown()
         }
-        onDispose { runCatching { tts?.stop(); tts?.shutdown() } }
+        onDispose { runCatching { tts.stop(); tts.shutdown() } }
     }
 
     RavenGroupedSection(title = "听书音色") {

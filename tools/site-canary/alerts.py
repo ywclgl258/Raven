@@ -12,7 +12,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 STAGES = {"home", "search", "detail"}
-EXPECTED_SITE_COUNT = 34
+EXPECTED_SITE_COUNT = 35
 OUTCOMES = {"passed", "failed", "skipped"}
 INCONCLUSIVE_SKIP_REASONS = {"request-budget-exhausted", "challenge-verification-required"}
 SITE_ID = re.compile(r"[a-z0-9]{1,32}")

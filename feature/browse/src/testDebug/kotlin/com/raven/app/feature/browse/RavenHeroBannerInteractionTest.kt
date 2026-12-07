@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -38,9 +39,13 @@ class RavenHeroBannerInteractionTest {
     }
 
     // Keep the countdown on the test clock and complete pager motion on its first frame.
-    @get:Rule val compose = createComposeRule(effectContext = object : MotionDurationScale {
-        override val scaleFactor = 0f
-    })
+    @get:Rule val compose = createComposeRule(
+        ComposeUiTestConfig(
+            effectContext = object : MotionDurationScale {
+                override val scaleFactor = 0f
+            },
+        ),
+    )
 
     @Test
     fun autoAdvanceWaitsForResumeAndRestartsItsCountdownAfterPause() {

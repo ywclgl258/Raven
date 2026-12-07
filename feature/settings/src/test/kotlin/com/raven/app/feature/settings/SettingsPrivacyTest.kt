@@ -222,8 +222,8 @@ class SettingsPrivacyTest {
         const val MAIN_PIN = "2468"
         const val DECOY_PIN = "8642"
         val testCipher = object : VaultCipher {
-            override fun encrypt(plaintext: ByteArray, aad: ByteArray) = plaintext.copyOf()
-            override fun decrypt(ciphertext: ByteArray, aad: ByteArray) = ciphertext.copyOf()
+            override fun encrypt(plaintext: ByteArray, associatedData: ByteArray) = plaintext.copyOf()
+            override fun decrypt(ciphertext: ByteArray, associatedData: ByteArray) = ciphertext.copyOf()
         }
     }
 }

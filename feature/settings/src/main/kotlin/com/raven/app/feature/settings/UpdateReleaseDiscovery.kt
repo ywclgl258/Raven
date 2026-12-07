@@ -60,7 +60,7 @@ internal class UpdateReleaseDiscovery(
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code}")
             }
-            val body = response.body ?: throw IOException("发布信息为空")
+            val body = response.body
             val source = body.source()
             val limit = RavenUpdater.MAX_METADATA_BYTES
             if (body.contentLength() > limit || source.request(limit + 1L)) {

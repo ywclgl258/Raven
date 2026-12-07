@@ -15,6 +15,9 @@ data class NovelVolume(
     val title: String,
     val coverUrl: String = "",
     val chapters: List<NovelChapterRef> = emptyList(),
+    val id: String = "",
+    val detailUrl: String = "",
+    val lazyChapters: Boolean = false,
 )
 
 @Serializable

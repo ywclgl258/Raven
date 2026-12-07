@@ -27,6 +27,21 @@ internal data class FavoritesControls(
     val selectedKeys: Set<String> = emptySet(),
 )
 
+private data class FavoritesCoreInputs(
+    val favoriteItems: List<FavoriteItem>,
+    val shelfList: List<ShelfWithSummary>,
+    val folderEntities: List<FavoriteFolderEntity>,
+    val memberships: List<FavoriteFolderItemEntity>,
+    val ctrl: FavoritesControls,
+)
+
+private data class FavoritesMetaInputs(
+    val cachedTags: Map<String, List<TagRef>>,
+    val siteAuthors: Map<String, List<TagRef>>,
+    val overrideMap: Map<String, List<TagRef>>,
+    val tagOverrideMap: Map<String, List<TagRef>>,
+)
+
 /** Builds the favorites UI state from repository flows + local controls. */
 internal fun observeFavoritesState(
     policy: PrivateLibraryVisibility?,
@@ -38,27 +53,27 @@ internal fun observeFavoritesState(
     tagOverrides: MediaTagOverrideRepository,
     registry: SiteRegistry,
     controls: MutableStateFlow<FavoritesControls>,
-): Flow<FavoritesUiState> = combine(
-    favorites.observeMediaFavorites(),
-    shelves.observeShelvesWithSummary(),
-    folders.observeFolders(),
-    folders.observeMemberships(),
-    tags.observeAllTags(),
-    tags.observeAllAuthors(),
-    overrides.observeAll(),
-    tagOverrides.observeAll(),
-    controls,
-) { values ->
-    @Suppress("UNCHECKED_CAST")
-    val favoriteItems = values[0] as List<FavoriteItem>
-    val shelfList = values[1] as List<ShelfWithSummary>
-    val folderEntities = values[2] as List<FavoriteFolderEntity>
-    val memberships = values[3] as List<FavoriteFolderItemEntity>
-    val cachedTags = values[4] as Map<String, List<TagRef>>
-    val siteAuthors = values[5] as Map<String, List<TagRef>>
-    val overrideMap = values[6] as Map<String, List<TagRef>>
-    val tagOverrideMap = values[7] as Map<String, List<TagRef>>
-    val ctrl = values[8] as FavoritesControls
+): Flow<FavoritesUiState> {
+    val coreFlow = combine(
+        favorites.observeMediaFavorites(),
+        shelves.observeShelvesWithSummary(),
+        folders.observeFolders(),
+        folders.observeMemberships(),
+        controls,
+    ) { favoriteItems, shelfList, folderEntities, memberships, ctrl ->
+        FavoritesCoreInputs(favoriteItems, shelfList, folderEntities, memberships, ctrl)
+    }
+    val metaFlow = combine(
+        tags.observeAllTags(),
+        tags.observeAllAuthors(),
+        overrides.observeAll(),
+        tagOverrides.observeAll(),
+    ) { cachedTags, siteAuthors, overrideMap, tagOverrideMap ->
+        FavoritesMetaInputs(cachedTags, siteAuthors, overrideMap, tagOverrideMap)
+    }
+    return combine(coreFlow, metaFlow) { core, meta ->
+        val (favoriteItems, shelfList, folderEntities, memberships, ctrl) = core
+        val (cachedTags, siteAuthors, overrideMap, tagOverrideMap) = meta
 
     val allFavorites = favoriteItems.filter { policy?.allowsMedia(it.siteId, it.targetId) != false }
     val query = ctrl.searchQuery.trim().lowercase()
@@ -100,4 +115,5 @@ internal fun observeFavoritesState(
         selectedKeys = ctrl.selectedKeys.intersect(validKeys),
         visibility = policy,
     )
+    }
 }

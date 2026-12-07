@@ -111,7 +111,7 @@ class MediaBandwidthProber(
         val response = call.awaitResponse()
         response.use { res ->
             if (!res.isSuccessful) throw IOException("媒体探测 HTTP ${res.code}")
-            val source = res.body?.source() ?: throw IOException("媒体没有响应体")
+            val source = res.body.source()
             val startedMs = clockMs()
             val playlist = playlistUrl ||
                 HlsDownloadSupport.isHlsUrl(res.request.url.toString(), hook) ||

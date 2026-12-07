@@ -123,7 +123,7 @@ class RavenMediaBitmapLoader(
         call.timeout().timeout(timeoutMs.coerceAtLeast(MIN_ARTWORK_TIMEOUT_MS), TimeUnit.MILLISECONDS)
         return call.awaitResponse().use { response ->
             if (!response.isSuccessful) throw IOException("Artwork HTTP ${response.code}")
-            val body = response.body ?: throw IOException("Empty artwork response body")
+            val body = response.body
             val declaredLength = body.contentLength()
             if (declaredLength > maxEncodedBytes.toLong()) {
                 throw IOException("Artwork response exceeds max size ($declaredLength > $maxEncodedBytes)")

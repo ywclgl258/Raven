@@ -8,8 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import com.raven.app.core.designsystem.component.RavenDangerButton
 import com.raven.app.core.designsystem.component.RavenMorphIconButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
@@ -149,11 +147,7 @@ internal fun SettingsTextField(
                 )
             }
         },
-        visualTransformation = if (isPassword && !passwordVisible) {
-            PasswordVisualTransformation()
-        } else {
-            VisualTransformation.None
-        },
+        maskInput = isPassword && !passwordVisible,
         trailingIcon = if (isPassword && onTogglePasswordVisibility != null) {
             {
                 RavenMorphIconButton(

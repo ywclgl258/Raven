@@ -1,7 +1,6 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.sites.gallery.CoserTvSitePlugin
 import org.koin.core.module.Module
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -22,6 +21,5 @@ val videoSitesModule: Module = module {
     single { LeakGallerySitePlugin(get()) } bind SitePlugin::class
     single { JavMenuSitePlugin(get()) } bind SitePlugin::class
     single { CospieSitePlugin(get(), get()) } bind SitePlugin::class
-    single { CoserTvSitePlugin(get()) } bind SitePlugin::class
     single { AsmrPleasureSitePlugin(get()) } bind SitePlugin::class
 }

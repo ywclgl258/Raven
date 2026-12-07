@@ -17,8 +17,8 @@ Raven（**渡鸦**）是一款采用 **20 模块 Clean Architecture** 构建的�
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、20 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 20 模块依赖 DAG、Koin 装配约定、设计令牌、34 个已注册目的地、Room 31 表、DataStore 偏好、加密备份与站点协议 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 36 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
-| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 36 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 35 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
+| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 35 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 对齐 Design System v3.1 路线 B、深浅双主题与无障碍规则、自适应图标（`0.68` 安全区缩放）、`:core:designsystem` 组件目录、3-Activity 导航架构与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 历史路线图参考（`v0.9.6` 基线） | `v0.9.6` 全仓基线与短板盘点、12 项新功能设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）及 Phase 1–4 实施状态留档 |
@@ -58,9 +58,9 @@ Raven（**渡鸦**）是一款采用 **20 模块 Clean Architecture** 构建的�
 | | `:feature:player` | Media3 视频详情与播放器界面、完整播放队列与任意切项、自动连播倒计时、可视化手势 HUD、拖动缩略图预览（本地帧 / WebVTT 雪碧图）、分组控制 Sheet、音轨字幕切换、局域网投屏（`LanCastManager` 本地中继）与 PiP 宿主 |
 | | `:feature:reader` | 图集详情（内嵌视频、片单、底部相似推荐、标签/作者长按菜单）与 4 模式沉浸阅读器（条漫 / 左到右 / 右到左 / 双页）、色彩滤镜与自动白边裁切、拖动页码缩略图浮窗、连载跨话连读、连载选话/已读标记/下一未读、三区翻页、宽图拆分、缩放裁边、缩略图总览、书签与 CBZ/图片导出 |
 | | `:feature:settings` | Apple HIG 分组设置、多站点账号管理、`SiteAuthActivity`、存储迁移、存储空间体检、重复作品清理、加密备份恢复、WebDAV 云同步、网络诊断、局域网离线媒体快传、隐私锁与 GitHub Release 签名校验更新器 |
-| **Site Plugins** | `:sites:video` | 13 个视频站点插件（含 `Coser.tv`，其解析实现复用 `:sites:gallery`） |
+| **Site Plugins** | `:sites:video` | 12 个视频站点插件 |
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
-| | `:sites:gallery` | 11 个写真和图集站点插件（同时承载 `Coser.tv` 共用解析实现） |
+| | `:sites:gallery` | 11 个写真和图集站点插件 |
 | | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`UnwrappingMediaDataSource`、局域网投屏、图集页缓存与条带重组、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
@@ -78,11 +78,12 @@ Raven（**渡鸦**）是一款采用 **20 模块 Clean Architecture** 构建的�
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
-| **视频（Video）** | 13 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `Coser.tv`（配图与剧照预览）· `ASMRPleasure`（ASMR 视频） |
+| **视频（Video）** | 12 | `R34Video` · `Hanime1` · `Iwara`（双媒体：视频 + 图集）· `MissAV` · `Jable` · `Rou.video`（PNG-HLS 协议）· `Pornhub` · `HohoJ` · `LeakGallery` · `JavMenu` · `Cospie` · `ASMRPleasure`（ASMR 视频） |
 | **漫画（Comic）** | 6 | `E-Hentai` · `ExHentai`（官方 WebView 登录态门禁）· `nhentai` · `Hitomi.la`（Nozomi + B-Tree）· `WNACG` · `JMComic`（镜像租约 + 条带还原） |
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
-| **写真（Photo / Gallery）** | 11 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `NudeBird` · `CosersLove`（Cloudflare 人工安全验证）· `CosWives` · `CosBlay` |
+| **写真（Photo / Gallery）** | 9 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `CosWives` · `CosBlay` |
 | **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
+| **轻小说（Novel）** | 2 | `哔哩轻小说` · `拷贝轻小说`（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 
 CosersLove（`coserslove.com`）的 HTML 路由受 Cloudflare 安全验证保护。首次打开图集时点击「打开安全验证」在官方页面完成一次人工验证，应用会自动保存加密会话并在有效期内复用；图床 `img.coserslove.com` 的 md/lg/xl.avif 直连读取。
@@ -125,4 +126,4 @@ pwsh -File .\scripts\check-redlines.ps1
 pwsh -File .\scripts\audit-stats.ps1 -Verify
 ```
 
-> 模块源码有 **1,511 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
+> 模块源码有 **1,513 处 JVM `@Test`** 和 **105 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。

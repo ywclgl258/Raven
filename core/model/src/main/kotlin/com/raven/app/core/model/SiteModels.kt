@@ -23,9 +23,9 @@ value class SiteId(val value: String) {
     /**
      * Identity under which credentials/session cookies are stored.
      *
-     * E-Hentai (`e-hentai.org`) and ExHentai (`exhentai.org`) are two hostnames of one account and
-     * share the same forum cookies (`ipb_member_id` / `ipb_pass_hash` / `igneous`), so both map to
-     * [EHENTAI]. Every other site is its own account holder.
+     * E-Hentai (`e-hentai.org`) and ExHentai (`exhentai.org`) share one forum-cookie account bucket
+     * ([EHENTAI]); CopyManga (`mangacopy`) and CopyNovel (`copynovel`) share one token bucket
+     * ([MANGACOPY]). Every other site is its own account holder.
      */
     val accountId: SiteId
         get() = ACCOUNT_OWNERS[this] ?: this
@@ -80,7 +80,6 @@ value class SiteId(val value: String) {
         val COSPLAYTELE = SiteId("cosplaytele")
         val XXCOSPLAY = SiteId("xxcosplay")
         val FOAMGIRL = SiteId("foamgirl")
-        val COSERTV = SiteId("cosertv")
         val COSWIVES = SiteId("coswives")
         val COSBLAY = SiteId("cosblay")
 
@@ -89,8 +88,9 @@ value class SiteId(val value: String) {
 
         // Novel sites
         val LINOVELIB = SiteId("linovelib")
+        val COPYNOVEL = SiteId("copynovel")
 
-        private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI)
+        private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI, COPYNOVEL to MANGACOPY)
 
         // Local non-network library source
         val LOCAL = SiteId("local")
@@ -108,12 +108,13 @@ value class SiteId(val value: String) {
         val RETIRED_VOMIC = SiteId("vomic")
         val RETIRED_NUDEBIRD = SiteId("nudebird")
         val RETIRED_COSERSLOVE = SiteId("coserslove")
+        val RETIRED_COSERTV = SiteId("cosertv")
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, JABLE, HOHOJ, JAVMENU)
         val ASMR_VIDEO_SITES: Set<SiteId> = setOf(ASMRPLEASURE)
 
         val VIDEO_SITES: List<SiteId> = listOf(
-            HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE, COSERTV,
+            HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE,
             ASMRPLEASURE,
         )
 
@@ -131,7 +132,7 @@ value class SiteId(val value: String) {
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(ASMR100)
-        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB)
+        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL)
 
         /** All live network sites in switcher display order. */
         val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES + NOVEL_SITES
@@ -151,6 +152,7 @@ value class SiteId(val value: String) {
             RETIRED_VOMIC to "www.vomicmh.com",
             RETIRED_NUDEBIRD to "nudebird.biz",
             RETIRED_COSERSLOVE to "coserslove.com",
+            RETIRED_COSERTV to "coser.tv",
         )
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))

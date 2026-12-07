@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,15 +33,18 @@ import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
-import com.raven.app.core.model.NovelVolume
+import com.raven.app.core.model.TagRef
 
 @Composable
 fun NovelDetailScreen(
     viewModel: NovelDetailViewModel,
     onOpenChapter: (NovelDetail, NovelChapterRef) -> Unit,
     onBack: () -> Unit,
+    onAuthorClick: ((AuthorRef) -> Unit)? = null,
+    onTagClick: ((TagRef) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = LocalRavenColors.current
@@ -75,6 +76,8 @@ fun NovelDetailScreen(
                     onOpenChapter = { chapter -> onOpenChapter(detail, chapter) },
                     onCoverClick = { showCoverLightbox = true },
                     onOpenBrowser = { runCatching { uriHandler.openUri(detail.item.url) } },
+                    onAuthorClick = onAuthorClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
+                    onTagClick = onTagClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
                     viewModel = viewModel,
                 )
             }
@@ -119,13 +122,15 @@ private fun NovelDetailBody(
     onOpenChapter: (NovelChapterRef) -> Unit,
     onCoverClick: () -> Unit,
     onOpenBrowser: () -> Unit,
+    onAuthorClick: ((AuthorRef) -> Unit)?,
+    onTagClick: ((TagRef) -> Unit)?,
     viewModel: NovelDetailViewModel,
 ) {
     val orderedVolumes = remember(detail.volumes, uiState.isOrderReversed) {
         val indexed = detail.volumes.mapIndexed { idx, vol -> idx to vol }
         if (uiState.isOrderReversed) indexed.reversed() else indexed
     }
-    val initialExpanded = remember(detail.item.id, uiState.resumeChapter?.id) {
+    val initialExpanded = remember(detail.item.id) {
         val resumeId = uiState.resumeChapter?.id
         val foundIdx = detail.volumes.indexOfFirst { vol -> vol.chapters.any { it.id == resumeId } }
         setOf(if (foundIdx >= 0) foundIdx else 0)
@@ -146,6 +151,8 @@ private fun NovelDetailBody(
                 onToggleFavorite = viewModel::toggleFavorite,
                 onCoverClick = onCoverClick,
                 onOpenBrowser = onOpenBrowser,
+                onAuthorClick = onAuthorClick,
+                onTagClick = onTagClick,
             )
         }
         item(key = "catalog_toolbar") {
@@ -154,57 +161,29 @@ private fun NovelDetailBody(
                 cachingLabel = uiState.cachingLabel,
                 hasCache = uiState.cachedChapterIds.isNotEmpty(),
                 onToggleOrder = viewModel::toggleOrder,
-                onCacheAll = { viewModel.cacheChapters(detail.allChapters) },
+                onCacheAll = viewModel::cacheAll,
                 onCancelCache = viewModel::cancelCaching,
                 onClearCache = viewModel::clearCache,
             )
         }
-        novelVolumeItems(
+        novelVolumeCatalogItems(
             orderedVolumes = orderedVolumes,
             expandedVolumes = expandedVolumes,
-            uiState = uiState,
+            loadingVolumeIds = uiState.loadingVolumeIds,
+            volumeErrors = uiState.volumeErrors,
+            cachedChapterIds = uiState.cachedChapterIds,
+            chapterProgress = uiState.chapterProgress,
+            activeChapterId = uiState.resumeChapter?.id,
+            isReversed = uiState.isOrderReversed,
+            keyPrefix = "detail",
             onToggleExpand = { volIdx ->
-                expandedVolumes = if (volIdx in expandedVolumes) expandedVolumes - volIdx else expandedVolumes + volIdx
+                val expanding = volIdx !in expandedVolumes
+                expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
+                if (expanding) viewModel.ensureVolumeLoaded(volIdx)
             },
-            onCacheVolume = viewModel::cacheChapters,
+            onRetryVolume = viewModel::ensureVolumeLoaded,
+            onCacheVolume = viewModel::cacheVolume,
             onOpenChapter = onOpenChapter,
         )
-    }
-}
-
-private fun LazyListScope.novelVolumeItems(
-    orderedVolumes: List<Pair<Int, NovelVolume>>,
-    expandedVolumes: Set<Int>,
-    uiState: NovelDetailUiState,
-    onToggleExpand: (Int) -> Unit,
-    onCacheVolume: (List<NovelChapterRef>) -> Unit,
-    onOpenChapter: (NovelChapterRef) -> Unit,
-) {
-    orderedVolumes.forEach { (volIndex, volume) ->
-        val isExpanded = volIndex in expandedVolumes
-        val readCount = volume.chapters.count { (uiState.chapterProgress[it.id]?.percent ?: 0) >= 95 }
-        val cachedCount = volume.chapters.count { it.id in uiState.cachedChapterIds }
-        item(key = "vol_header_$volIndex") {
-            NovelVolumeHeader(
-                volume = volume,
-                expanded = isExpanded,
-                readCount = readCount,
-                cachedCount = cachedCount,
-                onToggleExpand = { onToggleExpand(volIndex) },
-                onCacheVolume = { onCacheVolume(volume.chapters) },
-            )
-        }
-        if (isExpanded) {
-            val chapters = if (uiState.isOrderReversed) volume.chapters.reversed() else volume.chapters
-            items(chapters, key = { "${volIndex}_${it.id}" }) { chapter ->
-                NovelChapterRow(
-                    chapter = chapter,
-                    isActive = uiState.resumeChapter?.id == chapter.id,
-                    isCached = chapter.id in uiState.cachedChapterIds,
-                    progressPercent = uiState.chapterProgress[chapter.id]?.percent,
-                    onClick = { onOpenChapter(chapter) },
-                )
-            }
-        }
     }
 }

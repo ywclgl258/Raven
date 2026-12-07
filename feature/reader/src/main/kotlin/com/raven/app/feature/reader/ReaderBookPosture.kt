@@ -1,6 +1,6 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -42,7 +42,7 @@ internal fun computeBookPostureSplit(
  */
 @Composable
 internal fun rememberBookPostureSplit(viewportWidthPx: Int): BookPostureSplit? {
-    val adaptiveInfo = currentWindowAdaptiveInfo()
+    val adaptiveInfo = currentWindowAdaptiveInfoV2()
     val density = LocalDensity.current
     val verticalHingeBounds: Rect? = adaptiveInfo.windowPosture.hingeList
         .firstOrNull { hinge ->

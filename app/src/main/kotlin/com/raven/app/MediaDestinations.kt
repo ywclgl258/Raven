@@ -8,6 +8,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
 import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.library.openMedia
@@ -101,6 +102,8 @@ internal fun NavGraphBuilder.mediaDestinations(
                 ) { launchSingleTop = true }
             },
             onBack = { navController.popBackStack() },
+            onAuthorClick = { author -> readerNavigator.openAuthorFeed(SiteId.of(route.siteId), author) },
+            onTagClick = { tag -> readerNavigator.openTagFeed(SiteId.of(route.siteId), tag) },
         )
     }
     privateDestination<RavenRoute.NovelReader>(navController, visibilityState) { route ->

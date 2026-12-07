@@ -99,4 +99,10 @@ class NovelReaderSupportTest {
         assertEquals(NovelTypographySettings.DEFAULT_THEME_ID, clamped.themeId)
         assertEquals(NovelTypographySettings.MAX_TTS_SPEECH_RATE, clamped.ttsSpeechRate)
     }
+
+    @Test
+    fun `resolveNovelChapterIdFromUrl preserves copynovel volume entry ids`() {
+        assertEquals("7-e0", resolveNovelChapterIdFromUrl("https://www.mangacopy.com/book/demo/volume/7-e0"))
+        assertEquals("a1b2-c3d4-e12", resolveNovelChapterIdFromUrl("https://www.mangacopy.com/book/demo/volume/a1b2-c3d4-e12"))
+    }
 }

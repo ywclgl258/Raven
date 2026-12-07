@@ -41,6 +41,7 @@ class NovelReaderViewModel(
     private var latestBlockIndex: Int = 0
     private var latestPercent: Int = 0
     private var prefetchJob: Job? = null
+    private val volumeLoadJobs = mutableMapOf<String, Job>()
 
     init {
         observeTypography()
@@ -137,8 +138,36 @@ class NovelReaderViewModel(
                         coverUrl = it.coverUrl.ifBlank { detail.item.coverUrl },
                     )
                 }
+                ensureActiveVolumeLoaded()
             }.onFailure { err -> RavenLog.d("NovelReaderVM", "Catalog prefetch failed: ${err.message}") }
         }
+    }
+
+    fun ensureVolumeLoaded(volumeIndex: Int) {
+        val vol = _uiState.value.volumes.getOrNull(volumeIndex) ?: return
+        if (!vol.lazyChapters || vol.chapters.isNotEmpty() || vol.detailUrl.isBlank()) return
+        val key = vol.id.ifBlank { volumeIndex.toString() }
+        if (volumeLoadJobs[key]?.isActive == true) return
+        _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds + key, volumeErrors = it.volumeErrors - key) }
+        volumeLoadJobs[key] = viewModelScope.launch {
+            try {
+                val chapters = withContext(dispatchers.io) { fetchLazyVolumeChapters(siteRegistry, siteId, vol) }
+                _uiState.update { state ->
+                    state.copy(volumes = state.volumes.withLoadedVolumeChapters(volumeIndex, chapters), loadingVolumeIds = state.loadingVolumeIds - key)
+                }
+            } catch (ce: CancellationException) {
+                _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds - key) }
+                throw ce
+            } catch (error: Throwable) {
+                val msg = error.message?.takeIf(String::isNotBlank) ?: "分卷目录加载失败"
+                _uiState.update { it.copy(loadingVolumeIds = it.loadingVolumeIds - key, volumeErrors = it.volumeErrors + (key to msg)) }
+            }
+        }
+    }
+
+    private fun ensureActiveVolumeLoaded() {
+        val idx = resolveVolumeIndexForChapter(_uiState.value.volumes, _uiState.value.content?.chapterId ?: route.chapterId)
+        if (idx >= 0) ensureVolumeLoaded(idx)
     }
 
     private fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
@@ -165,6 +194,7 @@ class NovelReaderViewModel(
                         readingPercent = latestPercent, cachedChapterIds = it.cachedChapterIds + content.chapterId,
                     )
                 }
+                ensureActiveVolumeLoaded()
                 persistProgressAsync(content, latestPercent, latestBlockIndex)
                 prefetchNextChapter(content)
             } catch (ce: CancellationException) {

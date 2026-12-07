@@ -7,7 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -57,7 +57,7 @@ fun VideoPlayerScreen(
         strokeAlpha = uiState.subtitleStrokeAlpha.coerceIn(0f, 1f),
     )
     val snackbarHostState = remember { SnackbarHostState() }
-    val isTabletopPosture = currentWindowAdaptiveInfo(supportLargeAndXLargeWidth = true).windowPosture.isTabletop
+    val isTabletopPosture = currentWindowAdaptiveInfoV2().windowPosture.isTabletop
     val audioManager = remember(context) {
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }

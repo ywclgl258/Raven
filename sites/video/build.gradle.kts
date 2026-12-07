@@ -20,9 +20,6 @@ dependencies {
     api(project(":core:model"))
     api(project(":core:site-spi"))
     implementation(project(":core:common"))
-    // Coser.tv is a video site whose posts expose gallery previews; reuse the shared HTML/image
-    // helpers rather than duplicating them here.
-    implementation(project(":sites:gallery"))
 
     implementation(libs.jsoup)
     compileOnly(libs.jspecify)

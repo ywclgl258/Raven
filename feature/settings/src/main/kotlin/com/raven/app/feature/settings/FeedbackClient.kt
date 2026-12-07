@@ -76,7 +76,7 @@ open class FeedbackClient(
                 if (!response.isSuccessful) {
                     throw FeedbackException(errorMessage(response.code))
                 }
-                val text = response.body?.string().orEmpty()
+                val text = response.body.string()
                 val accepted = runCatching {
                     json.decodeFromString(FeedbackAccepted.serializer(), text)
                 }.getOrElse { throw FeedbackException("反馈服务返回了无法识别的结果", it) }

@@ -319,7 +319,7 @@ class WebDavSyncClient(
                 if (!response.isSuccessful) {
                     return@withContext WebDavSyncOutcome.Error("下载云端备份失败：HTTP ${response.code}")
                 }
-                val body = response.body ?: throw IOException("WebDAV 返回空响应")
+                val body = response.body
                 rawBytes = readBoundedBytes(body.byteStream(), BackupRestoreViewModel.MAX_BACKUP_WIRE_BYTES)
                 WebDavAutoSyncState(
                     targetKey = syncTargetKey(config),
@@ -396,7 +396,7 @@ class WebDavSyncClient(
             executeFollowingSafeRedirects(fileRequest(config, url).get().build(), originOf(config)).use { response ->
                 if (!response.isSuccessful || response.request.url != url) return null
                 val etag = response.strongEtag() ?: return null
-                val body = response.body ?: return null
+                val body = response.body
                 val downloaded = readBoundedBytes(body.byteStream(), encoded.size)
                 try {
                     etag.takeIf { downloaded.contentEquals(encoded) }

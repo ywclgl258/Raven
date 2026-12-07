@@ -18,6 +18,8 @@ data class NovelReaderUiState(
     val coverUrl: String = "",
     val cachedChapterIds: Set<String> = emptySet(),
     val chapterProgress: Map<String, NovelChapterProgress> = emptyMap(),
+    val loadingVolumeIds: Set<String> = emptySet(),
+    val volumeErrors: Map<String, String> = emptyMap(),
     val initialBlockIndex: Int = 0,
     val readingPercent: Int = 0,
     val isTocReversed: Boolean = false,

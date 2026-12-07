@@ -30,8 +30,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -101,11 +99,7 @@ fun RavenStyledTextField(
         if (isDisabled) stateDescription = "不可编辑" else if (isReadOnly) stateDescription = "只读"
     }
     val sizeModifier = if (variant == RavenTextFieldVariant.MultiLine) modifier.heightIn(min = 96.dp, max = 240.dp) else modifier
-    val visualTransform = if (variant == RavenTextFieldVariant.Password && !passwordVisible) {
-        PasswordVisualTransformation()
-    } else {
-        VisualTransformation.None
-    }
+    val maskInput = variant == RavenTextFieldVariant.Password && !passwordVisible
     val useTabular = variant == RavenTextFieldVariant.Number || variant == RavenTextFieldVariant.Pin
 
     RavenTextField(
@@ -135,7 +129,7 @@ fun RavenStyledTextField(
         },
         supportingText = { StyledFieldSupportingRow(variant, value.length, config, isError) },
         isError = isError,
-        visualTransformation = visualTransform,
+        maskInput = maskInput,
         keyboardOptions = keyboardOptionsForVariant(variant),
         keyboardActions = config.keyboardActions,
         singleLine = variant != RavenTextFieldVariant.MultiLine,
