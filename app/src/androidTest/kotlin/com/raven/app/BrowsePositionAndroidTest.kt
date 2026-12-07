@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -80,7 +81,8 @@ class BrowsePositionAndroidTest {
             assertEquals(initialTop, await(anchor).topPx(), 1f)
         }
         anchor.performClick()
-        await(compose.onNodeWithTag("gallery_action_find_same_work")).performClick()
+        await(compose.onNodeWithTag("gallery_action_more")).performClick()
+        await(compose.onNodeWithTag("gallery_action_find_same_work")).performScrollTo().performClick()
         await(compose.onNodeWithTag("browse_search_screen"))
         await(compose.onNodeWithContentDescription("返回")).performClick()
         await(compose.onNodeWithTag("gallery_detail_screen"))
