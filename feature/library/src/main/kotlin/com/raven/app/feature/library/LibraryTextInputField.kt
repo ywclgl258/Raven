@@ -13,18 +13,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +30,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenSearchField
+import com.raven.app.core.designsystem.component.rememberSyncedTextFieldState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 
@@ -50,15 +47,8 @@ internal fun LibraryBasicInput(
     onFocus: (Boolean) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val state = rememberTextFieldState(initialText = value)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val state = rememberSyncedTextFieldState(value, onValueChange)
     val latestOnImeAction by rememberUpdatedState(onImeAction)
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) state.setTextAndPlaceCursorAtEnd(value)
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { latestOnValueChange(it) }
-    }
     BasicTextField(
         state = state,
         enabled = enabled,

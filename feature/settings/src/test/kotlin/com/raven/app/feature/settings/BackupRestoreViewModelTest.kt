@@ -279,4 +279,19 @@ class BackupRestoreViewModelTest {
         assertFalse(vm.uiState.value.hasSelectedImportFile)
         assertTrue(validUri in saf.releasedGrants)
     }
+
+    @Test
+    fun `noop export password updates after export completion preserve exportCompleted`() = runTest {
+        val (vm, _, saf) = createEnv()
+        val exportUri = "content://saf/noop-echo.rvnbk"
+        vm.updateExportPassword("test-backup-123")
+        vm.updateExportPasswordConfirm("test-backup-123")
+        vm.exportToDocument(exportUri)
+        advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.exportCompleted)
+        vm.updateExportPassword("")
+        vm.updateExportPasswordConfirm("")
+        assertNotNull(vm.uiState.value.exportCompleted)
+    }
 }

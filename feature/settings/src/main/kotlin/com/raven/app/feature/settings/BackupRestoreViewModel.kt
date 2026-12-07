@@ -64,11 +64,11 @@ class BackupRestoreViewModel(
     fun selectTab(tab: BackupRestoreTab) = withOwner { _uiState.update { it.copy(activeTab = tab) } }
 
     fun updateExportPassword(value: String) = withOwner {
-        _uiState.update { it.copy(exportPassword = value, exportError = null, exportCompleted = null) }
+        _uiState.update { if (it.exportPassword == value) it else it.copy(exportPassword = value, exportError = null, exportCompleted = null) }
     }
 
     fun updateExportPasswordConfirm(value: String) = withOwner {
-        _uiState.update { it.copy(exportPasswordConfirm = value, exportError = null, exportCompleted = null) }
+        _uiState.update { if (it.exportPasswordConfirm == value) it else it.copy(exportPasswordConfirm = value, exportError = null, exportCompleted = null) }
     }
 
     fun onExportPasswordRequired() = withOwner {
