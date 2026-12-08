@@ -231,7 +231,7 @@ class RavenDatabaseMigrationTest {
                     assertTrue(cursor.moveToFirst())
                     assertEquals("index_download_items_status_priority_created_at", cursor.getString(0))
                     assertTrue(cursor.moveToNext())
-                    assertEquals("index_favorites_site_id_kind_added_at", cursor.getString(1))
+                    assertEquals("index_favorites_site_id_kind_added_at", cursor.getString(0))
                     assertFalse(cursor.moveToNext())
                 }
             }
