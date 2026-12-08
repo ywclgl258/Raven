@@ -1,8 +1,8 @@
 [versions]
 # Core Toolchain
 agp = "9.5.3"
-kotlin = "2.4.21"
-ksp = "2.3.14"
+kotlin = "2.5.0"
+ksp = "2.3.15"
 
 # Static analysis (Detekt CLI; AGP 9 built-in Kotlin is untouched).
 # 2.x line is still preview-only (latest coordinate 2.0.0-alpha.7); keeping current alpha until a stable lands.
@@ -18,7 +18,7 @@ lifecycle = "2.11.1"
 navigationCompose = "2.10.2"
 
 # Compose & Adaptive
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 material3Adaptive = "1.3.0"
 material3AdaptiveNavigationSuite = "1.5.0"
 zxingCore = "3.5.4"
@@ -52,14 +52,14 @@ bouncycastle = "1.87"
 # Testing
 junit = "4.13.2"
 turbine = "1.2.1"
-sqliteJdbc = "3.41.2.2"
+sqliteJdbc = "3.54.1.0"
 androidxTestRunner = "1.7.0"
 androidxTestRules = "1.7.0"
 androidxTestExtJunit = "1.3.0"
 androidxTestEspresso = "3.7.0"
 androidxTestCore = "1.7.0"
 robolectric = "4.18.1"
-roborazzi = "1.80.0"
+roborazzi = "1.81.0"
 
 [libraries]
 # Build-logic and buildscript classpath
