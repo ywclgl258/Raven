@@ -13,6 +13,7 @@ import java.util.TreeMap
 import kotlinx.coroutines.CancellationException
 
 private const val MAX_CUE_GROUPS = 25_000
+private const val DEFAULT_LYRIC_LINE_MS = 5_000L
 internal const val MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
 
 internal val subtitleMimeTypes = mapOf(
@@ -29,6 +30,17 @@ fun parseAudioSubtitle(format: String, document: String): (Long) -> String {
     val mime = requireNotNull(subtitleMimeTypes[format]) { "Unsupported subtitle format" }
     val subtitle = parseSubtitleDocument("", mime, text.toByteArray(Charsets.UTF_8))
     return { positionMs -> subtitle.cuesAt(positionMs, 0).mapNotNull { it.text }.joinToString("\n") }
+}
+
+/** A single timestamped lyric line shown on the full-screen lyrics page. */
+data class AudioLyricLine(val startMs: Long, val endMs: Long, val text: String)
+
+/** Parses any supported subtitle/lyric document into ordered lines for full-screen lyrics. */
+fun parseAudioSubtitleLines(format: String, document: String): List<AudioLyricLine> {
+    val text = document.removePrefix("\uFEFF")
+    if (format == "lrc") return parseLrcLines(text)
+    val mime = subtitleMimeTypes[format] ?: return emptyList()
+    return parseSubtitleDocument("", mime, text.toByteArray(Charsets.UTF_8)).toLyricLines()
 }
 
 internal fun parseSubtitleDocument(label: String, mime: String, bytes: ByteArray): PlayerExternalSubtitle {
@@ -57,6 +69,20 @@ private val lrcTime = Regex("""\[(\d{1,6}):([0-5]\d)(?:[.:](\d{1,3}))?\]""")
 private val lrcOffset = Regex("""(?im)^\s*\[offset:\s*([+-]?\d{1,9})\s*\]""")
 
 private fun parseLrc(text: String): (Long) -> String {
+    val lines = parseLrcMap(text)
+    return { positionMs -> lines.floorEntry(positionMs)?.value.orEmpty().joinToString("\n") }
+}
+
+private fun parseLrcLines(text: String): List<AudioLyricLine> {
+    val lines = parseLrcMap(text)
+    val times = lines.keys.toList()
+    return times.mapIndexed { index, start ->
+        val end = times.getOrNull(index + 1) ?: (start + DEFAULT_LYRIC_LINE_MS)
+        AudioLyricLine(start, end, lines.getValue(start).joinToString("\n"))
+    }.filter { it.text.isNotEmpty() }
+}
+
+private fun parseLrcMap(text: String): TreeMap<Long, MutableList<String>> {
     val offset = lrcOffset.find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
     val lines = TreeMap<Long, MutableList<String>>()
     var cueCount = 0
@@ -75,5 +101,5 @@ private fun parseLrc(text: String): (Long) -> String {
         starts.forEach { time -> lines.getOrPut(time) { mutableListOf() }.add(lyric) }
     }
     require(lines.values.any { group -> group.any { it.isNotEmpty() } }) { "No timestamped lyrics" }
-    return { positionMs -> lines.floorEntry(positionMs)?.value.orEmpty().joinToString("\n") }
+    return lines
 }

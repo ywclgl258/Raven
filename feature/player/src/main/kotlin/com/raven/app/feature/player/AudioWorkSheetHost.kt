@@ -4,11 +4,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
+import com.raven.app.core.media.download.PlaybackQueueSession
 
 internal enum class AudioWorkSheet {
     Playlist,
+    QueueEdit,
     SleepTimer,
     Speed,
+    Equalizer,
     ShelfPicker,
     Downloads,
 }
@@ -19,10 +22,12 @@ internal fun AudioWorkSheetHost(
     activeSheet: AudioWorkSheet?,
     ui: AudioWorkUiState,
     actions: AudioWorkActions,
+    queue: PlaybackQueueSession?,
     downloadTracks: List<AudioDownloadTrack>,
     downloads: AudioWorkDownloads,
     canDownloadToLibrary: Boolean,
     onChooseDownloadTrack: (AudioDownloadTrack) -> Unit,
+    onOpenQueueEdit: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     when (activeSheet) {
@@ -39,9 +44,20 @@ internal fun AudioWorkSheetHost(
                     actions.selectTrack(index)
                     onDismiss()
                 },
+                onMoveTrack = actions.movePlaybackTrack,
+                onRemoveTrack = actions.removePlaybackTrack,
                 onDismiss = onDismiss,
+                queueCount = queue?.items?.size,
+                onOpenQueueEdit = onOpenQueueEdit,
             )
         }
+
+        AudioWorkSheet.QueueEdit -> AudioQueueEditSheet(
+            queue = queue,
+            onMove = actions.moveQueueItem,
+            onRemove = actions.removeQueueItem,
+            onDismiss = onDismiss,
+        )
 
         AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
             sleepTimer = ui.sleepTimer,
@@ -53,8 +69,19 @@ internal fun AudioWorkSheetHost(
 
         AudioWorkSheet.Speed -> AudioSpeedSheet(
             currentSpeed = ui.effectiveSpeed,
+            seekStepSeconds = ui.audioSeekStepSeconds,
             onDismiss = onDismiss,
             onSelectSpeed = actions.setSpeed,
+            onSelectSeekStep = actions.setSeekStepSeconds,
+        )
+
+        AudioWorkSheet.Equalizer -> AudioEqualizerSheet(
+            enabled = ui.audioEqualizerEnabled,
+            bands = ui.audioEqualizerBands,
+            onEnabledChange = actions.setEqualizerEnabled,
+            onBandChange = actions.setEqualizerBand,
+            onPreset = actions.applyEqualizerPreset,
+            onDismiss = onDismiss,
         )
 
         AudioWorkSheet.ShelfPicker -> RavenShelfPickerSheet(

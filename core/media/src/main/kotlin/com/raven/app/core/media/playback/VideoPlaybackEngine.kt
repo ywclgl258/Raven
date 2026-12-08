@@ -26,6 +26,7 @@ internal class VideoPlaybackEngine(
 ) {
     var player: ExoPlayer? = null
         private set
+    private var repeatOne = false
     private val volumeBoost = PlayerVolumeBoost()
     val stallTracker = StallTracker(clockMs)
     val presentation = PlayerVideoPresentation(state, clockMs, fallback)
@@ -109,6 +110,33 @@ internal class VideoPlaybackEngine(
         state.update { it.copy(playbackSpeed = clamped) }
     }
 
+    /** Session-level single-item loop; keeps the current video replaying without queue advance. */
+    fun setRepeatMode(repeatOne: Boolean) {
+        this.repeatOne = repeatOne
+        player?.repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    /** Live decode statistics for the diagnostics HUD (main-thread snapshot). */
+    fun diagnostics(): PlayerPlaybackDiagnostics? {
+        val exo = player ?: return null
+        val format = exo.videoFormat
+        val counters = exo.videoDecoderCounters
+        val size = exo.videoSize
+        val meterKbps = tryMediaOperation("PlaybackDiagnostics", "Unable to read bandwidth estimate") {
+            linkSpeedEstimator.meter.bitrateEstimate / 1_000L
+        }?.toInt() ?: 0
+        return PlayerPlaybackDiagnostics(
+            width = size.width,
+            height = size.height,
+            frameRate = format?.frameRate ?: 0f,
+            mimeType = format?.sampleMimeType,
+            codecs = format?.codecs,
+            droppedFrames = counters?.droppedBufferCount ?: 0,
+            bandwidthKbps = meterKbps.takeIf { it > 0 } ?: linkSpeedEstimator.estimateKbps(),
+            bufferedMs = (exo.bufferedPosition - exo.currentPosition).coerceAtLeast(0L),
+        )
+    }
+
     /** Configures Android native `LoudnessEnhancer` volume boost (`100..200`, `100` releases). */
     fun setVolumeBoostPercent(percent: Int) {
         val sessionId = player?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET
@@ -150,6 +178,7 @@ internal class VideoPlaybackEngine(
 
     fun release(closeMediaSources: () -> Unit) {
         loop.clearLoop()
+        repeatOne = false
         volumeBoost.release()
         backgroundPlayback.release()
         closeMediaSources()
@@ -190,6 +219,7 @@ internal class VideoPlaybackEngine(
             .build()
             .apply {
                 setPlaybackSpeed(speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED))
+                repeatMode = if (repeatOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 addListener(playerListener)
             }
         player = created

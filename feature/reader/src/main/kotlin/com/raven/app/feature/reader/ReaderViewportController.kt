@@ -8,6 +8,7 @@ internal class ReaderViewportController(
     private val progressStore: ReaderProgressStore,
     private val queue: ReaderQueueController,
     private val chapters: ReaderSerialChapterController,
+    private val onPageRead: () -> Unit = {},
 ) {
     fun onViewportSizeChanged(widthPx: Int, heightPx: Int) {
         val pixels = widthPx.toLong() * heightPx.toLong()
@@ -37,6 +38,7 @@ internal class ReaderViewportController(
         val pageChanged = safeAnchor != state.currentPage
         val offsetChanged = state.preferences.mode == ReaderMode.STRIP && safeOffset != state.stripScrollOffsetPx
         if (pageChanged || offsetChanged) {
+            if (pageChanged) onPageRead()
             session.update {
                 it.copy(
                     currentPage = safeAnchor,

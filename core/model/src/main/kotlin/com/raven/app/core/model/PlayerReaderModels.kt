@@ -77,6 +77,12 @@ data class ReaderPreferences(
     val stripPageGapDp: Int = 0,
     val smartEdgeBackground: Boolean = false,
     val autoWebtoonDetect: Boolean = true,
+    /** Reader background palette id (`OBSIDIAN` / `PAPER` / ...); a plain string so skins are data, not schema. */
+    val backgroundPalette: String = "OBSIDIAN",
+    /** Comic page-turn animation id (`SLIDE` / `FADE` / `NONE`); independent of the global novel animation. */
+    val pageAnimation: String = "SLIDE",
+    /** JSON tap-zone action map; `null` keeps [tapZonePreset] behavior. */
+    val tapZoneActions: String? = null,
 )
 
 /**

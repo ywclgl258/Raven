@@ -10,6 +10,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,13 +32,18 @@ internal class AudioPlayerEngine(
 ) {
     var player: ExoPlayer? = null
         private set
+    /** Set by the controller after construction to attach audio effects to the live session. */
+    var onAudioSessionIdChanged: ((Int) -> Unit)? = null
     private var tickerJob: Job? = null
     private var lastErrorMessage: String? = null
+    private var seekStepMs: Long = AudioPlaybackController.DEFAULT_SEEK_STEP_MS
 
     private val _state = MutableStateFlow<AudioPlaybackState?>(null)
     val state = _state.asStateFlow()
     private val _repeatMode = MutableStateFlow(AudioRepeatMode.SEQUENTIAL)
     val repeatMode = _repeatMode.asStateFlow()
+    private val _shuffleMode = MutableStateFlow(false)
+    val shuffleMode = _shuffleMode.asStateFlow()
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -75,12 +81,26 @@ internal class AudioPlayerEngine(
             sync()
         }
 
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            _shuffleMode.value = shuffleModeEnabled
+            sync()
+        }
+
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
 
         override fun onPlayerError(error: PlaybackException) {
             RavenLog.w("AudioPlayback", "Playback error ${error.errorCodeName}", error)
             lastErrorMessage = "播放失败（${error.errorCodeName}），请换轨或重试"
             _state.update { it?.copy(errorMessage = lastErrorMessage) }
+        }
+    }
+
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onAudioSessionIdChanged(
+            eventTime: AnalyticsListener.EventTime,
+            audioSessionId: Int,
+        ) {
+            if (audioSessionId != C.AUDIO_SESSION_ID_UNSET) onAudioSessionIdChanged?.invoke(audioSessionId)
         }
     }
 
@@ -92,11 +112,12 @@ internal class AudioPlayerEngine(
         return ExoPlayer.Builder(context)
             .setAudioAttributes(attributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
-            .setSeekBackIncrementMs(AudioPlaybackController.SEEK_BACK_MS)
-            .setSeekForwardIncrementMs(AudioPlaybackController.SEEK_FORWARD_MS)
+            .setSeekBackIncrementMs(seekStepMs)
+            .setSeekForwardIncrementMs(seekStepMs)
             .build()
             .also {
                 it.addListener(listener)
+                it.addAnalyticsListener(analyticsListener)
                 player = it
             }
     }
@@ -122,6 +143,12 @@ internal class AudioPlayerEngine(
         sync()
     }
 
+    fun setShuffleMode(enabled: Boolean) {
+        _shuffleMode.value = enabled
+        player?.shuffleModeEnabled = enabled
+        sync()
+    }
+
     fun sync(forceSave: Boolean = false) {
         val exo = player ?: return
         val work = currentWork() ?: return
@@ -142,6 +169,7 @@ internal class AudioPlayerEngine(
             repeatMode = _repeatMode.value,
             isEnded = exo.playbackState == Player.STATE_ENDED,
             queueToken = work.queueToken,
+            shuffleMode = exo.shuffleModeEnabled,
         )
         _state.value = snapshot
         recordProgress(snapshot, forceSave)
@@ -176,6 +204,7 @@ internal class AudioPlayerEngine(
 
     fun release() {
         player?.removeListener(listener)
+        player?.removeAnalyticsListener(analyticsListener)
         player?.release()
         player = null
     }

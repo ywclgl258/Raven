@@ -34,8 +34,26 @@ internal fun RowScope.PlayerHeaderActions(
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
+    onCycleOrientationLock: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    RavenIconButton(
+        onClick = onCycleOrientationLock,
+        modifier = Modifier.testTag(PlayerTestTags.PLAYER_ORIENTATION_BUTTON),
+        contentDescription = "屏幕方向：${uiState.orientationLock.label}（点击切换）",
+    ) {
+        Icon(
+            imageVector = PlayerOrientationGlyphs.getValue(uiState.orientationLock),
+            contentDescription = null,
+            tint = if (uiState.orientationLock == PlayerOrientationLock.AUTO) {
+                colors.inkPrimary
+            } else {
+                colors.crimson
+            },
+            modifier = Modifier.size(22.dp),
+        )
+    }
+
     RavenIconButton(
         onClick = onToggleLock,
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_LOCK_BUTTON),
@@ -87,6 +105,7 @@ internal fun PlayerTopBar(
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
+    onCycleOrientationLock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -139,7 +158,13 @@ internal fun PlayerTopBar(
 
         PlayerHeaderActions(
             uiState, supportsPip, onToggleLock,
-            onRequestPip, onOpenSettingsSheet,
+            onRequestPip, onOpenSettingsSheet, onCycleOrientationLock,
         )
     }
 }
+
+private val PlayerOrientationGlyphs = mapOf(
+    PlayerOrientationLock.AUTO to RavenIcons.Outlined.AutoMode,
+    PlayerOrientationLock.PORTRAIT to RavenIcons.Outlined.ScreenLockPortrait,
+    PlayerOrientationLock.LANDSCAPE to RavenIcons.Outlined.AspectRatio,
+)

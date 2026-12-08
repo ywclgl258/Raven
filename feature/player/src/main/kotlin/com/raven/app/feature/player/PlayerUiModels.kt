@@ -29,11 +29,15 @@ data class PlayerQueueUiState(
     val nextItem: MediaItem?,
     val remainingCount: Int,
     val offlineOnly: Boolean,
+    val repeatMode: QueueRepeatMode = QueueRepeatMode.OFF,
+    val shuffle: Boolean = false,
     val autoContinueEnabled: Boolean = false,
     val autoContinueCountdownActive: Boolean = false,
     val autoContinueRemainingMs: Long = 0L,
 ) {
-    val hasNext: Boolean get() = nextItem != null
+    val hasNext: Boolean
+        get() = repeatMode != QueueRepeatMode.ONE &&
+            (nextItem != null || (shuffle && totalCount > 1))
 
     val autoContinueRemainingSeconds: Int
         get() = if (autoContinueCountdownActive) {
@@ -41,6 +45,22 @@ data class PlayerQueueUiState(
         } else {
             0
         }
+}
+
+/** Queue-level repeat policy: [ONE] replays the current video, [ALL] wraps at the queue end. */
+enum class QueueRepeatMode(val label: String) {
+    OFF("关闭"),
+    ONE("单集循环"),
+    ALL("队列循环"),
+}
+
+/** Session-level player screen orientation lock; [AUTO] follows the system/fullscreen policy. */
+enum class PlayerOrientationLock(val label: String) {
+    AUTO("自动"),
+    PORTRAIT("竖屏"),
+    LANDSCAPE("横屏");
+
+    fun next(): PlayerOrientationLock = entries[(ordinal + 1) % entries.size]
 }
 
 /**

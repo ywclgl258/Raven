@@ -86,8 +86,18 @@ internal fun ReaderSpreadPreferences(
     onSpreadSoloWidePagesChange: (Boolean) -> Unit,
     onToggleSpreadShift: () -> Unit,
     prefs: ReaderPreferences,
+    spreadRtl: Boolean = false,
+    onSpreadRtlChange: (Boolean) -> Unit = {},
 ) {
     if (prefs.mode == ReaderMode.SPREAD) {
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedSwitchRow(
+            title = "双页从右向左",
+            subtitle = "日文原版漫画对页右→左排列；关闭后改为左→右（低页号在左）",
+            icon = RavenIcons.AutoMirrored.MenuBook,
+            checked = spreadRtl,
+            onCheckedChange = onSpreadRtlChange,
+        )
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "双页偏移 +1 校正",

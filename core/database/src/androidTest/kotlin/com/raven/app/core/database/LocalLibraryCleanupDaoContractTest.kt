@@ -140,7 +140,7 @@ class LocalLibraryCleanupDaoContractTest {
         val favorites = room.favoriteDao().observeAll().first()
         assertEquals(
             "only the media-work favorite of the deleted book is removed",
-            listOf(FavoriteKind.TAG to target, FavoriteKind.COMIC to other),
+            listOf(FavoriteKind.TAG to target, FavoriteKind.COMIC to other).sortedBy { it.first.name },
             favorites.map { it.kind to it.targetId }.sortedBy { it.first.name },
         )
         assertEquals(listOf("img-2"), room.imageFavoriteDao().observeAll().first().map { it.id })

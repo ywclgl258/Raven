@@ -25,6 +25,7 @@ internal fun StripReaderViewport(
     keyboardZoomSteps: SharedFlow<Float>,
 ) {
     val colors = LocalRavenColors.current
+    val surface = rememberReaderSurfacePalette(uiState)
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
     val pageNumbers = uiState.pageNumbers
     val stripEntries = rememberStripEntries(uiState, pageNumbers)
@@ -63,6 +64,6 @@ internal fun StripReaderViewport(
     StripReaderFrame(
         uiState, onSingleTap, onRetryPage, onRetryAppendChapter, transform, isZoomed,
         stripEntries, appendedChapterMap, listState, stripAutoScrollEnabled, nextChapter,
-        colorFilter, chapterPull, colors,
+        colorFilter, chapterPull, colors, surface.canvas,
     )
 }

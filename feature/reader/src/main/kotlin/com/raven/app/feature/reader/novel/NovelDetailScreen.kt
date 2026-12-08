@@ -75,7 +75,9 @@ fun NovelDetailScreen(
                     uiState = uiState,
                     onOpenChapter = { chapter -> onOpenChapter(detail, chapter) },
                     onCoverClick = { showCoverLightbox = true },
-                    onOpenBrowser = { runCatching { uriHandler.openUri(detail.item.url) } },
+                    onOpenBrowser = {
+                        if (!detail.item.siteId.isLocal) runCatching { uriHandler.openUri(detail.item.url) }
+                    },
                     onAuthorClick = onAuthorClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
                     onTagClick = onTagClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
                     onToggleFavorite = viewModel::toggleFavorite,

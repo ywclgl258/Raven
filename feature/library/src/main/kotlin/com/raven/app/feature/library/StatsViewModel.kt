@@ -12,10 +12,10 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.sitespi.SiteRegistry
@@ -43,6 +43,7 @@ class StatsViewModel(
     downloadGateway: LibraryDownloadGateway,
     mediaTagCacheRepository: MediaTagCacheRepository,
     private val siteRegistry: SiteRegistry,
+    private val readingSessionRepository: ReadingSessionRepository? = null,
     private val tagDictionary: TagDictionary = TagDictionary.default,
     private val clock: () -> Long = System::currentTimeMillis,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -77,7 +78,8 @@ class StatsViewModel(
                 visibility = visibility,
             )
         },
-    ) { (watches, readingPair, favorites), library ->
+        readingTimeFlow(readingSessionRepository),
+    ) { (watches, readingPair, favorites), library, readingTime ->
         val (rawReadings, workReadings) = readingPair
         val policy = library.visibility
         val visibleWatches = if (policy == null) watches else {
@@ -100,6 +102,10 @@ class StatsViewModel(
         val visibleShelves = if (policy == null) library.shelves else {
             library.shelves.filter { policy.allowsShelf(it.shelf.id) }
         }
+        val (totalReadingDurationMs, topReadBooks) = readingTime.totalDurationMs to readingTime.topBooks
+        val visibleTopReadBooks = if (policy == null) topReadBooks else {
+            topReadBooks.filter { policy.allowsMedia(it.stat.siteId, it.stat.mediaId) }
+        }
 
         val nowMs = clock()
         val cutoff = library.range.startEpochMs(nowMs)
@@ -115,7 +121,8 @@ class StatsViewModel(
         val hasAnyData = visibleWatches.isNotEmpty() ||
             visibleRawReadings.isNotEmpty() ||
             visibleFavorites.isNotEmpty() ||
-            allCompletedDownloads.isNotEmpty()
+            allCompletedDownloads.isNotEmpty() ||
+            totalReadingDurationMs > 0L
 
         val involvedKeys = buildSet {
             rangedWatches.forEach { add("${it.siteId.value}:${it.mediaId}") }
@@ -169,47 +176,7 @@ class StatsViewModel(
             .sortedWith(compareByDescending<TagFrequencyStat> { it.count }.thenBy { it.label })
             .take(16)
 
-        val kindByWork = LinkedHashMap<String, MediaKind>()
-        rangedWatches.forEach { watch ->
-            kindByWork["${watch.siteId.value}:${watch.mediaId}"] =
-                siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
-        }
-        rangedWorkReadings.forEach { reading ->
-            kindByWork["${reading.siteId.value}:${reading.seriesId ?: reading.mediaId}"] = reading.kind
-        }
-        rangedFavorites.forEach { fav ->
-            val kind = fav.kind.toStatsMediaKind() ?: return@forEach
-            kindByWork.putIfAbsent("${fav.siteId.value}:${fav.targetId}", kind)
-        }
-        completedDownloads.forEach { dl ->
-            kindByWork.putIfAbsent("${dl.siteId.value}:${dl.mediaId}", dl.kind.toStatsMediaKind())
-        }
-        val kindCounts = linkedMapOf(
-            MediaKind.VIDEO to 0,
-            MediaKind.COMIC to 0,
-            MediaKind.PHOTO to 0,
-            MediaKind.AUDIO to 0,
-            MediaKind.NOVEL to 0,
-        )
-        kindByWork.values.forEach { kind ->
-            val bucket = kind.takeIf { it in kindCounts } ?: MediaKind.COMIC
-            kindCounts[bucket] = (kindCounts[bucket] ?: 0) + 1
-        }
-        val totalKindWorks = kindCounts.values.sum()
-        val mediaKindShares = if (totalKindWorks == 0) {
-            emptyList()
-        } else {
-            kindCounts.entries
-                .filter { it.value > 0 }
-                .map { (kind, count) ->
-                    StatsMediaKindShare(
-                        kind = kind,
-                        label = kind.statsLabel(),
-                        count = count,
-                        fraction = count.toFloat() / totalKindWorks.toFloat(),
-                    )
-                }
-        }
+        val mediaKindShares = buildMediaKindShares(rangedWatches, rangedWorkReadings, rangedFavorites, completedDownloads, siteRegistry)
 
         val activityTimestamps = buildList {
             rangedWatches.forEach { add(it.updatedAt) }
@@ -229,6 +196,8 @@ class StatsViewModel(
             totalReadPages = rangedRawReadings.sumOf { it.currentPage.coerceAtLeast(0) },
             totalReadCount = rangedWorkReadings.size,
             completedReadCount = rangedWorkReadings.count { it.isWorkCompleted() },
+            totalReadingDurationMs = totalReadingDurationMs,
+            topReadBooks = visibleTopReadBooks,
             favoriteCount = rangedFavorites.size,
             shelfCount = visibleShelves.count {
                 cutoff == null || it.shelf.modifiedAt >= cutoff

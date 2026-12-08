@@ -105,10 +105,18 @@ data class ReaderPreferencesEntity(
     @ColumnInfo(name = "strip_page_gap_dp", defaultValue = "0") val stripPageGapDp: Int = 0,
     @ColumnInfo(name = "smart_edge_background", defaultValue = "0") val smartEdgeBackground: Boolean = false,
     @ColumnInfo(name = "auto_webtoon_detect", defaultValue = "1") val autoWebtoonDetect: Boolean = true,
+    @ColumnInfo(name = "background_palette", defaultValue = "'OBSIDIAN'") val backgroundPalette: String = "OBSIDIAN",
+    @ColumnInfo(name = "page_animation", defaultValue = "'SLIDE'") val pageAnimation: String = "SLIDE",
+    @ColumnInfo(name = "tap_zone_actions") val tapZoneActions: String? = null,
 ) {
     companion object {
         const val GLOBAL_SITE_ID: String = "*"
         const val SITE_DEFAULT_MEDIA_ID: String = ""
+        const val DEFAULT_BACKGROUND_PALETTE: String = "OBSIDIAN"
+        const val DEFAULT_PAGE_ANIMATION: String = "SLIDE"
+        const val MAX_PALETTE_LENGTH: Int = 32
+        const val MAX_ANIMATION_LENGTH: Int = 16
+        const val MAX_TAP_ZONE_ACTIONS_LENGTH: Int = 2_048
     }
 }
 

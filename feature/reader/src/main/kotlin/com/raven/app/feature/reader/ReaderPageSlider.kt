@@ -1,30 +1,46 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenSlider
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import kotlin.math.roundToInt
 
@@ -42,6 +58,7 @@ internal fun ReaderPageSlider(
     isScrubbingState: MutableState<Boolean>,
     scrubIndexState: MutableIntState,
     isRtl: Boolean,
+    onJumpToPage: (Int) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     var scrubIndex by scrubIndexState
@@ -55,13 +72,11 @@ internal fun ReaderPageSlider(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = displayPage.toString(),
-                style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.inkPrimary,
-                modifier = Modifier.widthIn(min = 40.dp),
-                textAlign = TextAlign.End,
-                maxLines = 1,
+            ReaderPageJumpField(
+                currentPage = displayPage,
+                pages = pages,
+                totalPages = totalPages,
+                onJumpToPage = onJumpToPage,
             )
             RavenSlider(
                 value = (if (isScrubbing) scrubIndex else currentIdx).toFloat(),
@@ -99,5 +114,79 @@ internal fun ReaderPageSlider(
                 maxLines = 1,
             )
         }
+    }
+}
+
+/**
+ * Editable page-number box: the left label doubles as the current page and accepts a typed
+ * 1..pageCount jump. Commits on IME Done / focus loss and snaps through [resolvePageJump], so
+ * RTL, sparse offline pages and wide-page virtual halves behave exactly like the slider.
+ */
+@Composable
+private fun ReaderPageJumpField(
+    currentPage: Int,
+    pages: List<Int>,
+    totalPages: Int,
+    onJumpToPage: (Int) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    var editing by remember { mutableStateOf(false) }
+    var text by remember(currentPage) { mutableStateOf(currentPage.toString()) }
+    val valid = resolvePageJump(text, pages, totalPages) != null
+    val commit = {
+        val target = resolvePageJump(text, pages, totalPages)
+        editing = false
+        if (target != null && target != currentPage) {
+            onJumpToPage(target)
+        } else {
+            text = currentPage.toString()
+        }
+    }
+    if (!editing) {
+        Text(
+            text = currentPage.toString(),
+            style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.inkPrimary,
+            modifier = Modifier
+                .widthIn(min = 40.dp)
+                .clickable { editing = true }
+                .semantics { contentDescription = "当前第 $currentPage 页，点击输入页码跳转" }
+                .testTag("reader_page_jump_field"),
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+        return
+    }
+    BasicTextField(
+        value = text,
+        onValueChange = { raw -> text = raw.filter(Char::isDigit).take(6) },
+        singleLine = true,
+        textStyle = RavenTabularTextStyle.copy(color = colors.inkPrimary),
+        cursorBrush = SolidColor(colors.crimson),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
+        modifier = Modifier
+            .width(56.dp)
+            .background(colors.surface2, RavenShapes.ControlShape)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .onFocusChanged { if (!it.isFocused) commit() }
+            .testTag("reader_page_jump_input"),
+        decorationBox = { inner ->
+            Box(contentAlignment = Alignment.Center) {
+                if (text.isEmpty()) {
+                    Text("/$totalPages", style = RavenTabularTextStyle, color = colors.inkTertiary)
+                }
+                inner()
+            }
+        },
+    )
+    if (!valid && text.isNotEmpty()) {
+        Text(
+            text = "1–$totalPages",
+            style = RavenTabularTextStyle,
+            color = colors.error,
+            modifier = Modifier.widthIn(min = 40.dp),
+            maxLines = 1,
+        )
     }
 }

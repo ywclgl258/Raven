@@ -33,12 +33,14 @@ internal fun AudioUtilityPill(
     )
 }
 
-/** 音声底部次要操作条：片单 / 停止 / 下载。 */
+/** 音声底部次要操作条：片单 / 均衡器 / 歌词 / 停止 / 下载。 */
 @Composable
 internal fun AudioWorkSecondaryActions(
     onOpenShelfPicker: () -> Unit,
     onStopPlayback: (() -> Unit)?,
     onOpenDownloads: (() -> Unit)? = null,
+    onOpenEqualizer: (() -> Unit)? = null,
+    onOpenLyrics: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -55,6 +57,16 @@ internal fun AudioWorkSecondaryActions(
                 contentDescription = null,
                 tint = colors.inkPrimary,
             )
+        }
+        if (onOpenEqualizer != null) {
+            RavenIconButton(onClick = onOpenEqualizer, contentDescription = "均衡器") {
+                Icon(RavenIcons.Outlined.GraphicEq, contentDescription = null, tint = colors.inkSecondary)
+            }
+        }
+        if (onOpenLyrics != null) {
+            RavenIconButton(onClick = onOpenLyrics, contentDescription = "全屏歌词") {
+                Icon(RavenIcons.Outlined.Subtitles, contentDescription = null, tint = colors.inkSecondary)
+            }
         }
         if (onStopPlayback != null) {
             RavenIconButton(

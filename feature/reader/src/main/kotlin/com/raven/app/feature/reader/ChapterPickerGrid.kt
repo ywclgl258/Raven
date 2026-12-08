@@ -59,6 +59,7 @@ internal fun ColumnScope.ChapterPickerGrid(
                 title = chapter.title,
                 selected = selected,
                 progress = readState.progressByMediaId[chapter.id],
+                downloaded = readState.isDownloaded(chapter.id),
                 onClick = { onSelect(chapter) },
                 onLongClick = onLongSelect?.let { open -> { open(chapter) } },
             )
@@ -81,6 +82,7 @@ internal fun ColumnScope.ChapterPickerContent(
     onLongSelect: ((MediaItem) -> Unit)?,
     ordered: List<MediaItem>,
     gridState: LazyGridState,
+    filter: ChapterFilter,
 ) {
     val colors = LocalRavenColors.current
     when {
@@ -100,6 +102,16 @@ internal fun ColumnScope.ChapterPickerContent(
         chapters.isEmpty() -> RavenEmptyState(
             title = "暂无章节",
             message = "该作品暂未提供可阅读章节，可刷新目录后重试。",
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ordered.isEmpty() -> RavenEmptyState(
+            title = "无匹配章节",
+            message = when (filter) {
+                ChapterFilter.UNREAD -> "全部章节都已读完，可切换到「已读」或「全部」查看。"
+                ChapterFilter.READ -> "还没有已读完的章节，继续阅读后这里会自动标记。"
+                ChapterFilter.DOWNLOADED -> "还没有缓存的章节，可在作品页长按章节加入离线下载。"
+                ChapterFilter.ALL -> "暂无可显示章节。"
+            },
             modifier = Modifier.fillMaxWidth(),
         )
         else -> ChapterPickerGrid(

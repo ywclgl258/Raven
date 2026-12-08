@@ -58,6 +58,8 @@ val coreMediaModule: Module = module {
         )
     }
 
+    single { get<LocalLibraryImporter>().novelStore() }
+
     single {
         LocalLibraryCleanup(
             localLibraryImporter = get(),

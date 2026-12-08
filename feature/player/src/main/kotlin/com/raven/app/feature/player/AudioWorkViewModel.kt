@@ -14,6 +14,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.media.playback.AudioPlaybackController
+import com.raven.app.core.media.playback.decodeAudioEqualizerBands
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WatchProgress
@@ -27,10 +28,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * 音声（ASMR）作品详情与播放控制。
@@ -125,11 +128,13 @@ class AudioWorkViewModel internal constructor(
     private val runtimeSliceFlow: Flow<AudioRuntimeSlice> = combine(
         playbackPort.state,
         playbackPort.repeatMode,
+        playbackPort.shuffleMode,
         playbackPort.sleepTimer,
-    ) { playback, repeatMode, sleepTimer ->
+    ) { playback, repeatMode, shuffleMode, sleepTimer ->
         AudioRuntimeSlice(
             playback = playback,
             repeatMode = repeatMode,
+            shuffleMode = shuffleMode,
             sleepTimer = sleepTimer,
         )
     }
@@ -142,8 +147,8 @@ class AudioWorkViewModel internal constructor(
             preferencesRepository?.settings ?: flowOf(AppSettings()),
         ) { content, runtime, personal, appSettings ->
             latestAppSettings.value = appSettings
-            val streams = content.detail?.streams.orEmpty()
-            val labels = if (streams.isEmpty() && content.matchesPlayback(runtime.playback)) {
+            val streams = content.editedStreams ?: content.detail?.streams.orEmpty()
+            val labels = content.editedTrackLabels ?: if (streams.isEmpty() && content.matchesPlayback(runtime.playback)) {
                 runtime.playback?.trackLabels.orEmpty()
             } else {
                 emptyList()
@@ -155,17 +160,39 @@ class AudioWorkViewModel internal constructor(
                 playback = runtime.playback,
                 autoContinueQueue = appSettings.autoContinueQueue,
                 repeatMode = runtime.repeatMode,
+                shuffleMode = runtime.shuffleMode,
                 sleepTimer = runtime.sleepTimer,
+                audioSeekStepSeconds = appSettings.audioSeekStepSeconds,
                 isFavorite = personal.isFavorite,
                 shelves = personal.shelves,
                 containingShelfIds = personal.containingShelfIds,
                 tracks = playlist.tracks,
                 trackFolders = playlist.folders,
+                playbackStreams = streams,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 
     init {
         loadContent()
+        loadStoredPlaybackSpeed()
+    }
+
+    /** Seeds pre-play speed and equalizer controls from persisted AppSettings values. */
+    private fun loadStoredPlaybackSpeed() {
+        val repository = preferencesRepository ?: return
+        viewModelScope.launch(dispatchers.io) {
+            val stored = repository.settings.first()
+            contentState.update {
+                it.copy(
+                    preferredSpeed = stored.audioPlaybackSpeed.coerceIn(
+                        AudioPlaybackController.MIN_SPEED,
+                        AudioPlaybackController.MAX_SPEED,
+                    ),
+                    audioEqualizerEnabled = stored.audioEqualizerEnabled,
+                    audioEqualizerBands = decodeAudioEqualizerBands(stored.audioEqualizerBands),
+                )
+            }
+        }
     }
 
     fun reload() {
@@ -177,6 +204,7 @@ class AudioWorkViewModel internal constructor(
         internal const val TRACK_QUALITY_PREFIX: String = "track:"
         val AUDIO_SPEED_PRESETS: List<Float> = listOf(0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 2.0f)
         val AUDIO_SLEEP_TIMER_PRESETS_MINUTES: List<Int> = listOf(15, 30, 45, 60, 90)
+        val AUDIO_SEEK_STEP_PRESETS_SECONDS: List<Int> = listOf(10, 15, 30)
 
         internal fun resolveAudioResumeTarget(
             saved: WatchProgress?,

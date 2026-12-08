@@ -7,6 +7,7 @@ import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
 
 /** 音声作品详情页的静态内容 + 个人库状态 + 实时播放状态合并快照。 */
 data class AudioWorkUiState(
@@ -17,14 +18,22 @@ data class AudioWorkUiState(
     val playback: AudioPlaybackState? = null,
     val savedResume: AudioResumeTarget? = null,
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
+    val shuffleMode: Boolean = false,
     val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
     val preferredSpeed: Float = 1.0f,
+    val audioSeekStepSeconds: Int = 15,
+    val audioEqualizerEnabled: Boolean = false,
+    val audioEqualizerBands: List<Int> = List(5) { 0 },
     val autoContinueQueue: Boolean = false,
     val isFavorite: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
     val tracks: List<AudioTrackEntry> = emptyList(),
     val trackFolders: List<String> = emptyList(),
+    val playbackStreams: List<VideoStream> = emptyList(),
+    val lyricsOpen: Boolean = false,
+    val editedStreams: List<VideoStream>? = null,
+    val editedTrackLabels: List<String>? = null,
 ) {
     val siteId: SiteId get() = SiteId.of(route.siteId)
     val compositeKey: String get() = "${route.siteId}:${route.mediaId}"

@@ -43,7 +43,7 @@ internal fun PagedHorizontalViewport(
         PagedReaderPages(
             reverseLayout, uiState, onSingleTap, onRetryPage, onZoomedChanged, onPreviousPage,
             onNextPage, keyboardZoomSteps, colorFilter, pagerState, logicalPages,
-            isZoomedState,
+            isZoomedState, ReaderPageAnimation.fromId(uiState.preferences.pageAnimation),
         )
     }
 }

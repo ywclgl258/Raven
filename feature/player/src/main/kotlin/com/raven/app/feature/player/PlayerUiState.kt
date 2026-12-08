@@ -91,6 +91,8 @@ data class PlayerUiState(
     val sleepTimer: PlayerSleepTimerState = PlayerSleepTimerState(),
     val isLocked: Boolean = false,
     val isFullscreen: Boolean = false,
+    val orientationLock: PlayerOrientationLock = PlayerOrientationLock.AUTO,
+    val showDiagnosticsHud: Boolean = false,
     val resumedFromMs: Long? = null,
     val noticeMessage: String? = null,
     // Personal library & social metadata

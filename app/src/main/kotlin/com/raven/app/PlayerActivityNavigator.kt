@@ -13,9 +13,13 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.player.PlayerNavigator
+import com.raven.app.feature.player.PlayerOrientationLock
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 
 internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : PlayerNavigator {
+    private var orientationLock = PlayerOrientationLock.AUTO
+    private var fullscreenLandscape = true
+
     override fun openTagFeed(siteId: SiteId, tag: TagRef) {
         openVideoLookup(MainActivityIntentContract.resolveTagRoute(siteRegistry, siteId, tag))
     }
@@ -129,18 +133,32 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
 
     override fun requestFullscreen(landscape: Boolean) {
         isFullscreen = true
-        requestedOrientation = if (landscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        }
+        fullscreenLandscape = landscape
+        applyOrientation()
         window.showSystemBars(false)
     }
 
     override fun exitFullscreen() {
         isFullscreen = false
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        applyOrientation()
         window.showSystemBars(true)
+    }
+
+    override fun applyOrientationLock(lock: PlayerOrientationLock) {
+        orientationLock = lock
+        applyOrientation()
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = when (orientationLock) {
+            PlayerOrientationLock.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            PlayerOrientationLock.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            PlayerOrientationLock.AUTO -> when {
+                !isFullscreen -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                fullscreenLandscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            }
+        }
     }
 
     override fun setWindowBrightness(value: Float) = window.applyMediaBrightness(value)

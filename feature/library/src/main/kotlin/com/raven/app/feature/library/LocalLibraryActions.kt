@@ -28,6 +28,7 @@ internal class LocalLibraryActions(
     val importArchive: (Uri) -> Unit,
     val importDirectory: (Uri) -> Unit,
     val importVideo: (Uri) -> Unit,
+    val importNovel: (Uri) -> Unit,
     val cancelImport: () -> Unit,
     val retryImport: () -> Unit,
 )
@@ -53,6 +54,7 @@ internal fun localLibraryActions(viewModel: LocalLibraryViewModel): LocalLibrary
         importArchive = viewModel::importArchive,
         importDirectory = viewModel::importDirectory,
         importVideo = viewModel::importVideo,
+        importNovel = viewModel::importNovel,
         cancelImport = viewModel::cancelImport,
         retryImport = viewModel::retryImport,
     )

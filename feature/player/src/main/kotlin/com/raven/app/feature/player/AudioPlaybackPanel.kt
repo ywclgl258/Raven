@@ -88,6 +88,7 @@ internal fun AudioPlaybackPanel(
     onPrevTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onCycleRepeatMode: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onOpenSpeedSheet: () -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
     onOpenPlaylist: () -> Unit,
@@ -104,23 +105,7 @@ internal fun AudioPlaybackPanel(
             .navigationBarsPadding()
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        if (panel.errorText != null) {
-            AudioInlineErrorBanner(
-                message = panel.errorText,
-                onRetry = onRetryPlayback,
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-        if (panel.statusLine != null) {
-            Text(
-                text = panel.statusLine,
-                style = MaterialTheme.typography.labelMedium.tabular(),
-                color = if (panel.active) colors.inkPrimary else colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        AudioPanelStatus(panel, onRetryPlayback)
         AudioTrackSubtitles(ui)
         AudioProgressBar(
             active = panel.active,
@@ -140,6 +125,7 @@ internal fun AudioPlaybackPanel(
             multiTrack = panel.trackCount > 1,
             canPrev = panel.canPrev,
             canNext = panel.canNext,
+            seekStepMs = ui.audioSeekStepSeconds * 1_000L,
             onPrimaryPlayPause = onPrimaryPlayPause,
             onSeekBy = onSeekBy,
             onPrev = onPrevTrack,
@@ -148,13 +134,37 @@ internal fun AudioPlaybackPanel(
         Spacer(modifier = Modifier.height(6.dp))
         AudioPanelFooterRow(
             repeatMode = ui.repeatMode,
+            shuffleMode = ui.shuffleMode,
             speed = ui.effectiveSpeed,
             sleepTimer = ui.sleepTimer,
             trackCount = panel.trackCount,
             onCycleRepeatMode = onCycleRepeatMode,
+            onToggleShuffle = onToggleShuffle,
             onOpenSpeedSheet = onOpenSpeedSheet,
             onOpenSleepTimerSheet = onOpenSleepTimerSheet,
             onOpenPlaylist = onOpenPlaylist,
+        )
+    }
+}
+
+@Composable
+private fun AudioPanelStatus(panel: AudioPanelDerivedState, onRetryPlayback: () -> Unit) {
+    val colors = LocalRavenColors.current
+    if (panel.errorText != null) {
+        AudioInlineErrorBanner(
+            message = panel.errorText,
+            onRetry = onRetryPlayback,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+    if (panel.statusLine != null) {
+        Text(
+            text = panel.statusLine,
+            style = MaterialTheme.typography.labelMedium.tabular(),
+            color = if (panel.active) colors.inkPrimary else colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

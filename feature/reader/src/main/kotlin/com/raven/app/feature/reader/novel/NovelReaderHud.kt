@@ -55,6 +55,11 @@ internal fun NovelReaderHudOverlay(
                     }
                 }
                 RavenIconButton(
+                    icon = RavenIcons.Outlined.BookmarkBorder,
+                    contentDescription = "书签与笔记",
+                    onClick = { actions.setAnnotationsSheetVisible(true) },
+                )
+                RavenIconButton(
                     icon = RavenIcons.Outlined.Search,
                     contentDescription = "书内搜索",
                     onClick = actions.openSearch,

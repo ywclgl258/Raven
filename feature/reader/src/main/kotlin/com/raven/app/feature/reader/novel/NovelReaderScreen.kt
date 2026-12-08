@@ -24,7 +24,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.model.NovelReadingDirection
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
@@ -34,7 +33,7 @@ import com.raven.app.feature.reader.ReaderWindowSession
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableSharedFlow
 
-private class NovelReaderEvents {
+internal class NovelReaderEvents {
     val seekPercent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val scrollDelta = MutableSharedFlow<Int>(extraBufferCapacity = 4)
     val pageStep = MutableSharedFlow<Int>(extraBufferCapacity = 4)
@@ -61,6 +60,7 @@ fun NovelReaderScreen(
     var lightboxUrl by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(ttsController) { onDispose { ttsController.release() } }
+    NovelReadingSessionEffect(actions)
     LaunchedEffect(uiState.typography.ttsSpeechRate) { ttsController.updateSpeechRate(uiState.typography.ttsSpeechRate) }
     LaunchedEffect(uiState.typography.ttsVoiceName) { ttsController.updateVoice(uiState.typography.ttsVoiceName) }
     LaunchedEffect(uiState.showSettingsSheet) { if (!uiState.showSettingsSheet) ttsController.refreshApiSource() }
@@ -100,6 +100,15 @@ fun NovelReaderScreen(
         pagedInfo, { p, t -> pagedInfo = p to t }, { lightboxUrl = it }, onBack, toggleTts, exportTxt,
     )
     NovelReaderDialogs(uiState, actions, lightboxUrl) { lightboxUrl = null }
+    NovelAnnotationSheets(uiState, actions)
+}
+
+/** Runs the foreground reading-time recorder only while the reader is resumed. */
+@Composable
+private fun NovelReadingSessionEffect(actions: NovelReaderActions) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.startReadingSession() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { actions.stopReadingSession() }
+    DisposableEffect(actions) { onDispose { actions.stopReadingSession() } }
 }
 
 @Composable
@@ -127,32 +136,7 @@ private fun NovelReaderStage(
             }),
     ) {
         val content = uiState.content
-        when {
-            uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
-            uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, actions.reloadCurrent)
-            content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
-                content = content,
-                typography = uiState.typography,
-                palette = palette,
-                initialBlockIndex = uiState.initialBlockIndex,
-                ttsBlockIndex = ttsState.currentBlockIndex,
-                highlightBlockIndex = uiState.highlightBlockIndex,
-                autoScrollEnabled = uiState.autoScrollEnabled,
-                autoScrollSpeedDp = uiState.typography.autoScrollSpeedDp,
-                seekPercentEvents = events.seekPercent,
-                scrollDeltaEvents = events.scrollDelta,
-                onProgressChanged = actions.reportReadingPosition,
-                onOpenImage = onOpenImage,
-                onPrevChapter = actions.openPreviousChapter,
-                onNextChapter = actions.openNextChapter,
-            )
-            content != null -> NovelPagedContentView(
-                content, uiState.typography, palette, uiState.initialBlockIndex, events.pageStep, events.pageJump,
-                actions.toggleChrome,
-                { blockIdx, pct, page, total -> onPagedMetrics(page, total); actions.reportReadingPosition(blockIdx, pct) },
-                onOpenImage, actions.openPreviousChapter, actions.openNextChapter,
-            )
-        }
+        NovelReaderBody(uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage)
         if (content != null && uiState.typography.showStatusBar && !uiState.showChrome) {
             val pagedLabel = if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) null else "${pagedInfo.first + 1}/${pagedInfo.second}"
             NovelBottomStatusBar(content.title, uiState.readingPercent, pagedLabel, palette, Modifier.align(Alignment.BottomCenter))
@@ -202,8 +186,9 @@ private fun NovelReaderDialogs(
     }
     if (uiState.showSettingsSheet) {
         NovelSettingsBottomSheet(
-            uiState.typography, uiState.activeSettingsTab, actions.selectSettingsTab,
-            actions.updateTypography, { actions.setSettingsSheetVisible(false) },
+            uiState.typography, uiState.display, uiState.activeSettingsTab, actions.selectSettingsTab,
+            actions.updateTypography, actions.updateFontFamily, actions.updatePageAnimation,
+            { actions.setSettingsSheetVisible(false) },
         )
     }
     val current = uiState.content

@@ -4,10 +4,12 @@ import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
+import com.raven.app.core.database.dao.NovelAnnotationDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.dao.ShelfDao
@@ -46,6 +48,8 @@ internal class BackupSnapshotReader(
     private val playbackPreferencesDao: PlaybackPreferencesDao,
     private val readerPreferencesDao: ReaderPreferencesDao,
     private val tagTranslationDao: TagTranslationDao?,
+    private val novelAnnotationDao: NovelAnnotationDao? = null,
+    private val readingSessionDao: ReadingSessionDao? = null,
 ) {
     suspend fun readLocalSnapshot(
         appVersion: String,
@@ -99,6 +103,8 @@ internal class BackupSnapshotReader(
                 ?.getBySource(TagTranslationSource.USER_CUSTOM)
                 ?.map { it.toDomain() }
                 .orEmpty(),
+            novelAnnotations = novelAnnotationDao?.getAll()?.map { it.toDomain() }.orEmpty(),
+            readingSessions = readingSessionDao?.getAll()?.map { it.toDomain() }.orEmpty(),
         )
     }
 }

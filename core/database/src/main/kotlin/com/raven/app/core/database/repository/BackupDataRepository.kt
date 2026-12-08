@@ -6,10 +6,12 @@ import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
+import com.raven.app.core.database.dao.NovelAnnotationDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.dao.ShelfDao
@@ -76,6 +78,8 @@ class BackupDataRepository(
     private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val backupRestoreJournalDao: BackupRestoreJournalDao? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
+    private val novelAnnotationDao: NovelAnnotationDao? = null,
+    private val readingSessionDao: ReadingSessionDao? = null,
 ) {
     private val backupMutex = Mutex()
 
@@ -83,14 +87,14 @@ class BackupDataRepository(
         watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
         pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
         savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
-        readerPreferencesDao, tagTranslationDao,
+        readerPreferencesDao, tagTranslationDao, novelAnnotationDao, readingSessionDao,
     )
 
     private val payloadWriter = BackupPayloadWriter(
         watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
         pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
         savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
-        readerPreferencesDao, tagTranslationDao,
+        readerPreferencesDao, tagTranslationDao, novelAnnotationDao, readingSessionDao,
     )
 
     private val journalStore = BackupRestoreJournalStore(backupRestoreJournalDao)

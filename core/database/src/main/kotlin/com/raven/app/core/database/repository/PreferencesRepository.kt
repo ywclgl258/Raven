@@ -185,6 +185,14 @@ class PreferencesRepository(
 
     suspend fun clearWebDavSyncState() = settingsDataStore.clearWebDavSyncState()
 
+    // Novel/audio global settings (v18)
+    suspend fun setNovelFontFamily(family: String) = settingsDataStore.setNovelFontFamily(family)
+    suspend fun setNovelPageAnimation(animation: String) = settingsDataStore.setNovelPageAnimation(animation)
+    suspend fun setAudioPlaybackSpeed(speed: Float) = settingsDataStore.setAudioPlaybackSpeed(speed)
+    suspend fun setAudioSeekStepSeconds(seconds: Int) = settingsDataStore.setAudioSeekStepSeconds(seconds)
+    suspend fun setAudioEqualizerEnabled(enabled: Boolean) = settingsDataStore.setAudioEqualizerEnabled(enabled)
+    suspend fun setAudioEqualizerBands(bandsJson: String) = settingsDataStore.setAudioEqualizerBands(bandsJson)
+
     // ---- Room PlaybackPreferences (global "*" + per-site override) ----
 
     fun observeGlobalPlaybackPreferences(): Flow<PlaybackPreferences> = playbackAccess.observeGlobalPlaybackPreferences()

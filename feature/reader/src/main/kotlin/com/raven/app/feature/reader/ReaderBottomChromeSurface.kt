@@ -43,6 +43,7 @@ internal fun ReaderBottomChromeSurface(
     displayPage: Int,
     isScrubbingState: MutableState<Boolean>,
     scrubIndexState: MutableIntState,
+    onJumpToPage: (Int) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -72,6 +73,7 @@ internal fun ReaderBottomChromeSurface(
                 onScrubPreview, onScrubCommit, pages, currentPage, totalPages, maxIdx, currentIdx,
                 scrubInteractions, displayPage, isScrubbingState, scrubIndexState,
                 isRtl = uiState.preferences.mode == ReaderMode.RTL,
+                onJumpToPage = onJumpToPage,
             )
 
             // 5 Quick Action Buttons: 缩略图 / 书签 / 模式 / 亮度与自动翻页 / 更多设置

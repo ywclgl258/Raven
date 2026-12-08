@@ -41,16 +41,15 @@ internal fun resolveSeekButtonIcon(incrementMs: Long, forward: Boolean): Int {
 }
 
 internal fun buildAudioMediaButtonSpecs(
-    seekBackMs: Long = AudioPlaybackController.SEEK_BACK_MS,
-    seekForwardMs: Long = AudioPlaybackController.SEEK_FORWARD_MS,
+    seekStepMs: Long = AudioPlaybackController.DEFAULT_SEEK_STEP_MS,
 ): List<MediaSessionButtonSpec> = listOf(
     MediaSessionButtonSpec(
-        icon = resolveSeekButtonIcon(seekBackMs, forward = false),
+        icon = resolveSeekButtonIcon(seekStepMs, forward = false),
         playerCommand = Player.COMMAND_SEEK_BACK,
         labelResId = R.string.raven_playback_seek_back,
     ),
     MediaSessionButtonSpec(
-        icon = resolveSeekButtonIcon(seekForwardMs, forward = true),
+        icon = resolveSeekButtonIcon(seekStepMs, forward = true),
         playerCommand = Player.COMMAND_SEEK_FORWARD,
         labelResId = R.string.raven_playback_seek_forward,
     ),

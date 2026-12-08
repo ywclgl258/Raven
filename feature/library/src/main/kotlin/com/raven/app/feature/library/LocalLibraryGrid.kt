@@ -92,6 +92,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
             onImportArchive = pickers.archive,
             onImportFolder = pickers.folder,
             onImportVideo = pickers.video,
+            onImportNovel = pickers.novel,
             onDismissStatus = actions.clearImportStatus,
             onCancelImport = actions.cancelImport,
             onRetryImport = actions.retryImport,
@@ -132,7 +133,7 @@ private fun LazyStaggeredGridScope.localGridBooks(
             RavenEmptyState(
                 title = if (uiState.totalCount == 0) "本地库为空" else "没有匹配的本地内容",
                 message = if (uiState.totalCount == 0) {
-                    "导入 CBZ/ZIP、图片目录或视频文件，即可离线浏览并统一管理。"
+                    "导入 CBZ/ZIP、图片目录、视频或 EPUB/TXT 小说，即可离线浏览并统一管理。"
                 } else {
                     "尝试更换关键词或切换类型筛选。"
                 },

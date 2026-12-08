@@ -48,6 +48,8 @@ internal fun PlayerModalHost(
             onRemoveItem = { index -> actions.removeQueueItem(index) },
             onUpdateAutoContinue = actions.updateAutoContinuePreference,
             onCancelAutoContinue = actions.cancelAutoContinueCountdown,
+            onSelectRepeatMode = actions.setQueueRepeatMode,
+            onToggleShuffle = actions.setQueueShuffle,
         )
         is PlayerSheet.BookmarkEditor -> PlayerBookmarkEditorDestination(actions, uiState, overlay, activeSheet)
         is PlayerSheet.TagActions -> PlayerTagActionsDestination(actions, navigator, uiState, overlay, activeSheet)

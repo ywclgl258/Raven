@@ -118,6 +118,7 @@ internal fun AudioWorkBody(
                 onPrevTrack = actions.skipToPreviousTrack,
                 onNextTrack = actions.skipToNextTrack,
                 onCycleRepeatMode = actions.cycleRepeatMode,
+                onToggleShuffle = actions.toggleShuffle,
                 onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
@@ -127,6 +128,8 @@ internal fun AudioWorkBody(
                 onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
                 onStopPlayback = if (ui.isLoadedWorkActive) actions.stopPlayback else null,
                 onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
+                onOpenEqualizer = { activeSheet = AudioWorkSheet.Equalizer },
+                onOpenLyrics = actions.openLyrics,
             )
         }
     }

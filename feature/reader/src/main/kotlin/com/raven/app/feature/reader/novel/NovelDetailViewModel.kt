@@ -47,13 +47,18 @@ class NovelDetailViewModel(
     private val favoriteRepository: FavoriteRepository,
     private val historyRepository: HistoryRepository,
     private val novelChapterCache: NovelChapterCache,
-    private val dispatchers: AppDispatchers,
+    internal val dispatchers: AppDispatchers,
     private val downloadCoordinator: com.raven.app.core.media.download.DownloadCoordinator? = null,
+    private val localLibraryImporter: com.raven.app.core.media.storage.LocalLibraryImporter? = null,
+    private val localNovelStore: com.raven.app.core.media.storage.LocalNovelStore? = null,
 ) : ViewModel() {
+    private fun localNovelSource(): com.raven.app.core.sitespi.NovelSource? =
+        localNovelStore?.asSource(route.mediaId) ?: localLibraryImporter?.localNovelSource(route.mediaId)
+
     private val siteId = SiteId.of(route.siteId)
-    private val _uiState = MutableStateFlow(NovelDetailUiState())
+    internal val _uiState = MutableStateFlow(NovelDetailUiState())
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
-    private var cacheJob: Job? = null
+    internal var cacheJob: Job? = null
     private val volumeLoadJobs = mutableMapOf<String, Job>()
     private var latestHistoryChapterId: String? = null
     private var latestHistoryUrl: String? = null
@@ -68,9 +73,14 @@ class NovelDetailViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, volumeErrors = emptyMap()) }
             try {
-                val plugin = siteRegistry.require(siteId)
-                val source = plugin.novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
-                val canBrowse = plugin.searchSource != null || plugin.descriptor.hasCapability(SiteCapability.SEARCH)
+                val plugin = if (siteId.isLocal) null else siteRegistry.require(siteId)
+                val source = if (siteId.isLocal) {
+                    localNovelSource() ?: error("本地小说不存在，请重新导入")
+                } else {
+                    plugin?.novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                }
+                val canBrowse = plugin != null &&
+                    (plugin.searchSource != null || plugin.descriptor.hasCapability(SiteCapability.SEARCH))
                 val detail = withContext(dispatchers.io) { source.loadNovelDetail(route.url) }
                 _uiState.update { state ->
                     state.copy(
@@ -140,14 +150,18 @@ class NovelDetailViewModel(
     private fun cacheIndices(volumeIndices: List<Int>) {
         cacheJob?.cancel()
         cacheJob = viewModelScope.launch {
-            val source = runCatching { siteRegistry.require(siteId).novelSource }.getOrNull() ?: return@launch
+            val source = runCatching {
+                if (siteId.isLocal) localNovelSource()
+                else siteRegistry.require(siteId).novelSource
+            }.getOrNull() ?: return@launch
             try {
                 val pending = resolveChaptersForCache(source, volumeIndices).filter { it.id !in _uiState.value.cachedChapterIds }
                 if (pending.isEmpty()) {
                     _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
                     return@launch
                 }
-                val coordinator = downloadCoordinator
+                // Local EPUB/TXT books are already fully on disk; nothing to download.
+                val coordinator = downloadCoordinator?.takeIf { !siteId.isLocal }
                 if (coordinator != null) {
                     val item = _uiState.value.detail?.item
                     if (item != null) {
@@ -181,25 +195,6 @@ class NovelDetailViewModel(
                 _uiState.update { it.copy(cachingLabel = null) }
             }
         }
-    }
-
-    private suspend fun resolveChaptersForCache(source: NovelSource, volumeIndices: List<Int>): List<NovelChapterRef> {
-        val result = mutableListOf<NovelChapterRef>()
-        for (idx in volumeIndices) {
-            val vol = _uiState.value.detail?.volumes?.getOrNull(idx) ?: continue
-            if (vol.lazyChapters && vol.chapters.isEmpty() && vol.detailUrl.isNotBlank()) {
-                _uiState.update { it.copy(cachingLabel = "正在读取「${vol.title}」目录…") }
-                val loaded = withContext(dispatchers.io) { source.loadVolumeChapters(vol.detailUrl) }
-                _uiState.update { state ->
-                    val cur = state.detail ?: return@update state
-                    state.copy(detail = cur.copy(volumes = cur.volumes.withLoadedVolumeChapters(idx, loaded)))
-                }
-                result += loaded
-            } else {
-                result += vol.chapters
-            }
-        }
-        return result
     }
 
     fun cancelCaching() {

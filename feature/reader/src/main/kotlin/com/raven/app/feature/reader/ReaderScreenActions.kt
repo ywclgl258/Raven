@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.runtime.Stable
+import com.raven.app.core.designsystem.theme.ReaderBackgroundPalette
 import com.raven.app.core.media.reader.ExportMode
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.model.ImageUpscaleMode
@@ -72,6 +73,8 @@ internal class ReaderScreenActions(
     val flushProgress: () -> Unit,
     val setAutoPagePausedByLifecycle: (Boolean) -> Unit,
     val onScreenStarted: () -> Unit,
+    val startReadingSession: () -> Unit,
+    val stopReadingSession: () -> Unit,
     val setSmoothStripScroll: (Boolean) -> Unit,
     val setReadingMode: (ReaderMode) -> Unit,
     val setReaderFit: (ReaderFit) -> Unit,
@@ -79,6 +82,7 @@ internal class ReaderScreenActions(
     val setAutoTrimMargins: (Boolean) -> Unit,
     val setCombineCover: (Boolean) -> Unit,
     val setSpreadSoloWidePages: (Boolean) -> Unit,
+    val setSpreadRtl: (Boolean) -> Unit,
     val toggleSpreadPageShift: () -> Unit,
     val setStripPageGapDp: (Int) -> Unit,
     val setSmartEdgeBackground: (Boolean) -> Unit,
@@ -93,6 +97,9 @@ internal class ReaderScreenActions(
     val setTapZonesReversed: (Boolean) -> Unit,
     val setMemoryBudgetMb: (Int) -> Unit,
     val setTapZonesEnabled: (Boolean) -> Unit,
+    val setTapZoneActions: (TapZoneActionsMap?) -> Unit,
+    val setBackgroundPalette: (ReaderBackgroundPalette) -> Unit,
+    val setPageAnimation: (ReaderPageAnimation) -> Unit,
     val setColorFilter: (ReaderColorFilter) -> Unit,
     val setColorFilterIntensity: (Int) -> Unit,
     val setBrightnessPercent: (Int) -> Unit,
@@ -173,6 +180,8 @@ internal fun readerScreenActions(viewModel: ReaderViewModel): ReaderScreenAction
     flushProgress = viewModel::flushProgress,
     setAutoPagePausedByLifecycle = viewModel::setAutoPagePausedByLifecycle,
     onScreenStarted = viewModel::onScreenStarted,
+    startReadingSession = viewModel::startReadingSession,
+    stopReadingSession = viewModel::stopReadingSession,
     setSmoothStripScroll = viewModel::setSmoothStripScroll,
     setReadingMode = viewModel::setReadingMode,
     setReaderFit = viewModel::setReaderFit,
@@ -180,6 +189,7 @@ internal fun readerScreenActions(viewModel: ReaderViewModel): ReaderScreenAction
     setAutoTrimMargins = viewModel::setAutoTrimMargins,
     setCombineCover = viewModel::setCombineCover,
     setSpreadSoloWidePages = viewModel::setSpreadSoloWidePages,
+    setSpreadRtl = viewModel::setSpreadRtl,
     toggleSpreadPageShift = viewModel::toggleSpreadPageShift,
     setStripPageGapDp = viewModel::setStripPageGapDp,
     setSmartEdgeBackground = viewModel::setSmartEdgeBackground,
@@ -194,6 +204,9 @@ internal fun readerScreenActions(viewModel: ReaderViewModel): ReaderScreenAction
     setTapZonesReversed = viewModel::setTapZonesReversed,
     setMemoryBudgetMb = viewModel::setMemoryBudgetMb,
     setTapZonesEnabled = viewModel::setTapZonesEnabled,
+    setTapZoneActions = viewModel::setTapZoneActions,
+    setBackgroundPalette = viewModel::setBackgroundPalette,
+    setPageAnimation = viewModel::setPageAnimation,
     setColorFilter = viewModel::setColorFilter,
     setColorFilterIntensity = viewModel::setColorFilterIntensity,
     setBrightnessPercent = viewModel::setBrightnessPercent,

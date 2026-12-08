@@ -33,8 +33,6 @@ import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
 import kotlin.math.abs
 
-internal const val AUDIO_SEEK_STEP_MS: Long = 10_000L
-
 @Composable
 internal fun AudioTrackListPane(
     tracks: List<AudioTrackEntry>,
@@ -118,10 +116,12 @@ internal fun AudioTrackListPane(
 @Composable
 internal fun AudioPanelFooterRow(
     repeatMode: AudioRepeatMode,
+    shuffleMode: Boolean,
     speed: Float,
     sleepTimer: AudioSleepTimerState,
     trackCount: Int,
     onCycleRepeatMode: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onOpenSpeedSheet: () -> Unit,
     onOpenSleepTimerSheet: () -> Unit,
     onOpenPlaylist: () -> Unit,
@@ -147,6 +147,13 @@ internal fun AudioPanelFooterRow(
             highlighted = repeatMode != AudioRepeatMode.SEQUENTIAL,
             onClickLabel = "切换播放模式，当前${repeatMode.label}",
             onClick = onCycleRepeatMode,
+        )
+        AudioUtilityPill(
+            icon = RavenIcons.Outlined.Shuffle,
+            label = "随机",
+            highlighted = shuffleMode,
+            onClickLabel = if (shuffleMode) "关闭随机播放，恢复原序" else "开启随机播放",
+            onClick = onToggleShuffle,
         )
         AudioUtilityPill(
             icon = RavenIcons.Outlined.Speed,

@@ -1,0 +1,137 @@
+package com.raven.app.core.media.novel
+
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NovelImportParsersTest {
+
+    @Test
+    fun `txt decoder strips BOM and handles UTF-16LE`() {
+        val utf8 = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + "第一章 开端".toByteArray()
+        assertEquals("第一章 开端", NovelTextDecoding.decode(utf8))
+
+        val utf16 = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "正文内容".toByteArray(Charsets.UTF_16LE)
+        assertEquals("正文内容", NovelTextDecoding.decode(utf16))
+    }
+
+    @Test
+    fun `txt decoder falls back to GB18030 for invalid UTF-8`() {
+        val gb = "第一章".toByteArray(charset("GB18030"))
+        assertEquals("第一章", NovelTextDecoding.decode(gb))
+    }
+
+    @Test
+    fun `txt parser splits on chapter headings`() {
+        val raw = """
+            测试小说
+            第一章 开端
+            这是第一段。
+
+            这是第二段。
+
+            第二章 发展
+            新的内容。
+        """.trimIndent()
+        val book = TxtNovelParser.parse(raw)
+        assertEquals(2, book.chapters.size)
+        assertEquals("第一章 开端", book.chapters[0].title)
+        assertEquals(listOf("这是第一段。", "这是第二段。"), book.chapters[0].paragraphs)
+        assertEquals("第二章 发展", book.chapters[1].title)
+    }
+
+    @Test
+    fun `txt parser falls back to fixed chunks when no headings exist`() {
+        val raw = "没有章节标题的连续正文。".repeat(NovelImportLimits.TXT_FALLBACK_CHUNK_CHARS / 4)
+        val book = TxtNovelParser.parse(raw, fallbackTitle = "fallback")
+        assertTrue(book.chapters.size >= 2)
+        assertTrue(book.chapters.all { it.paragraphs.isNotEmpty() })
+        assertEquals("fallback", book.title)
+    }
+
+    @Test
+    fun `epub parser reads container opf spine and xhtml paragraphs`() {
+        val epub = buildEpub(
+            opfPath = "OEBPS/content.opf",
+            title = "测试书",
+            author = "作者甲",
+            chapters = listOf(
+                "OEBPS/text/ch1.xhtml" to "<html><body><h1>第一章</h1><p>正文&amp;一。</p><p>正文二。</p></body></html>",
+                "OEBPS/text/ch2.xhtml" to "<html><body><p>第二章正文。</p><script>bad()</script></body></html>",
+            ),
+        )
+        val book = EpubNovelParser().parse(epub.inputStream())
+        assertEquals("测试书", book.title)
+        assertEquals("作者甲", book.author)
+        assertEquals(2, book.chapters.size)
+        assertEquals(listOf("第一章", "正文&一。", "正文二。"), book.chapters[0].paragraphs)
+        assertEquals(listOf("第二章正文。"), book.chapters[1].paragraphs)
+    }
+
+    @Test
+    fun `epub parser ignores traversal entries outside the archive`() {
+        val epub = buildEpub(
+            opfPath = "content.opf",
+            title = "边界书",
+            author = "",
+            chapters = listOf("text/ch1.xhtml" to "<html><body><p>安全正文。</p></body></html>"),
+            extraEntries = listOf("../escape.txt" to "evil", "text/../../evil.xhtml" to "<p>evil</p>"),
+        )
+        val book = EpubNovelParser().parse(epub.inputStream())
+        assertEquals(1, book.chapters.size)
+        assertEquals(listOf("安全正文。"), book.chapters[0].paragraphs)
+    }
+
+    @Test
+    fun `epub parser rejects an archive without container`() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("random.txt"))
+            zip.write("noise".toByteArray())
+            zip.closeEntry()
+        }
+        val error = runCatching { EpubNovelParser().parse(out.toByteArray().inputStream()) }.exceptionOrNull()
+        assertNotNull(error)
+        assertTrue(error?.message?.contains("container") == true)
+    }
+
+    private fun buildEpub(
+        opfPath: String,
+        title: String,
+        author: String,
+        chapters: List<Pair<String, String>>,
+        extraEntries: List<Pair<String, String>> = emptyList(),
+    ): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            fun write(name: String, body: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(body.toByteArray())
+                zip.closeEntry()
+            }
+            write(
+                "META-INF/container.xml",
+                """<?xml version="1.0"?><container version="1.0"><rootfiles>
+                   <rootfile full-path="$opfPath" media-type="application/oebps-package+xml"/>
+                   </rootfiles></container>""".trimIndent(),
+            )
+            val items = chapters.mapIndexed { index, (href, _) ->
+                """<item id="c$index" href="${href.removePrefix(opfPath.substringBeforeLast('/') + "/")}" media-type="application/xhtml+xml"/>"""
+            }.joinToString("")
+            val itemrefs = chapters.indices.joinToString("") { """<itemref idref="c$it"/>""" }
+            write(
+                opfPath,
+                """<?xml version="1.0"?><package><metadata>
+                   <dc:title>$title</dc:title><dc:creator>$author</dc:creator>
+                   </metadata><manifest>$items</manifest><spine>$itemrefs</spine></package>""".trimIndent(),
+            )
+            chapters.forEach { (href, body) -> write(href, body) }
+            extraEntries.forEach { (href, body) -> write(href, body) }
+        }
+        return out.toByteArray()
+    }
+}

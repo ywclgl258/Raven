@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.PlaybackQueueStore
@@ -34,6 +35,8 @@ internal class ReaderSessionControllers(
     subscriptionRepository: SubscriptionRepository?,
     handoff: ReaderChapterHandoff,
     recommendedOffscreenBudgetBytes: Long,
+    downloadGateway: GalleryDownloadGateway?,
+    readingSessionRepository: ReadingSessionRepository?,
 ) {
     val exporter = ReaderExportCoordinator(
         scope = scope, dispatchers = dispatchers, gateway = exportGateway, state = session.uiState,
@@ -78,6 +81,10 @@ internal class ReaderSessionControllers(
         scope = scope, siteId = session.siteId, isInvalidSiteId = session.isInvalidSiteId,
         historyRepository = historyRepository, update = session::update,
     )
+    private val chapterDownloads = ReaderChapterDownloads(
+        scope = scope, dispatchers = dispatchers, siteId = session.siteId,
+        isInvalidSiteId = session.isInvalidSiteId, gateway = downloadGateway, update = session::update,
+    )
     val chapters = ReaderSerialChapterController(
         scope = scope, dispatchers = dispatchers, route = route, siteId = session.siteId, mediaId = session.mediaId,
         offlineOnly = session.offlineOnly, isInvalidSiteId = session.isInvalidSiteId,
@@ -106,7 +113,14 @@ internal class ReaderSessionControllers(
         state = session.uiState, update = session::update, flushProgress = progress::flush,
         emitEvent = session::tryEmitEvent, notice = session::notice,
     )
-    val viewport = ReaderViewportController(session, pageBuffer, progress, queue, chapters)
+    val sessionRecorder = ComicReadingSessionRecorder(
+        scope = scope, repository = readingSessionRepository, siteId = session.siteId,
+        mediaId = { session.state.displayMediaId },
+        mediaTitle = { session.state.displayTitle },
+    )
+    val viewport = ReaderViewportController(
+        session, pageBuffer, progress, queue, chapters, onPageRead = sessionRecorder::onPageRead,
+    )
     val navigation = ReaderPageNavigation(session, viewport, chapters)
     val thumbnails = ReaderThumbnails(session, pageLoader)
     private val autoPageLoop = ReaderAutoPageLoop(
@@ -122,6 +136,7 @@ internal class ReaderSessionControllers(
     fun start() {
         preferences.observe()
         chapterReadState.observe()
+        chapterDownloads.observe()
         autoTrim.observe(scope)
         bookmarks.observe()
         queue.observe()
@@ -171,6 +186,7 @@ internal class ReaderSessionControllers(
 
     fun close() {
         autoPageLoop.cancel()
+        sessionRecorder.stop()
         chapters.cancel()
         exporter.cancel()
         val abandoned = session.commands.close().mapNotNull(ReaderEvent::preparedExport)

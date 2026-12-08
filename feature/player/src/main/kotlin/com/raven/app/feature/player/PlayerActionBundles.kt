@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.media.playback.PlayerPlaybackDiagnostics
 import com.raven.app.core.model.TimeBookmark
 import kotlinx.coroutines.flow.StateFlow
 
@@ -25,6 +26,8 @@ internal class PlayerViewportActions(
     val executeSkipPrompt: () -> Unit,
     val dismissSkipPrompt: () -> Unit,
     val stopCast: () -> Unit,
+    val cycleOrientationLock: () -> Unit,
+    val playbackDiagnostics: () -> PlayerPlaybackDiagnostics?,
 )
 
 internal class PlayerGestureActions(
@@ -68,6 +71,8 @@ internal fun playerViewportActions(viewModel: PlayerViewModel) = PlayerViewportA
     executeSkipPrompt = viewModel::executeSkipPrompt,
     dismissSkipPrompt = viewModel::dismissSkipPrompt,
     stopCast = { viewModel.cast.stop() },
+    cycleOrientationLock = viewModel.playbackExtras::cycleOrientationLock,
+    playbackDiagnostics = viewModel.playbackExtras::playbackDiagnostics,
 )
 
 internal fun playerGestureActions(viewModel: PlayerViewModel) = PlayerGestureActions(

@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 
 /** Reactive app settings and suspend writes backed by `raven_settings.preferences_pb`. */
-class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
+class SettingsDataStore(private val dataStore: DataStore<Preferences>) :
+    AudioNovelSettings by AudioNovelSettingsStore(dataStore) {
     private val writes = SettingsWrites(dataStore)
     private val incognito = IncognitoSettings(dataStore)
     val discovery = DiscoverySettings(dataStore)

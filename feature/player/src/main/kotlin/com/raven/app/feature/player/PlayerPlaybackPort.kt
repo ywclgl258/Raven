@@ -6,6 +6,7 @@ import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.media.playback.ExternalSubtitleLoadResult
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerExternalSubtitle
+import com.raven.app.core.media.playback.PlayerPlaybackDiagnostics
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.VideoLoopRange
@@ -85,6 +86,12 @@ interface PlayerPlaybackPort : PlayerTrackPlayback {
     fun setPlaybackSpeed(speed: Float)
 
     fun setVolumeBoostPercent(percent: Int) {}
+
+    /** Session-level single-item loop; engine repeats the current video instead of ending. */
+    fun setRepeatMode(repeatOne: Boolean) {}
+
+    /** Live decode statistics for the diagnostics HUD, or null when no player is attached. */
+    fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = null
 
     fun setLoopStart(positionMs: Long = currentPositionMs()): VideoLoopRange
 

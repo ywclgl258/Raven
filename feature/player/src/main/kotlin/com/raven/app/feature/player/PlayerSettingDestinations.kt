@@ -50,6 +50,7 @@ internal fun PlayerSettingsDestination(
         onUpdateAutoDownload = actions.updateAutoDownloadPreference,
         onUpdateVolumeBoostPercent = actions.setVolumeBoostPercent,
         onResetSitePreferences = actions.resetSitePlaybackPreferences,
+        onUpdateDiagnosticsHud = actions.setDiagnosticsHudVisible,
     )
 }
 

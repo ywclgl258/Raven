@@ -75,7 +75,12 @@ fun LocalLibraryScreen(
 
 }
 
-internal data class LocalImportPickers(val archive: () -> Unit, val folder: () -> Unit, val video: () -> Unit)
+internal data class LocalImportPickers(
+    val archive: () -> Unit,
+    val folder: () -> Unit,
+    val video: () -> Unit,
+    val novel: () -> Unit,
+)
 
 @Composable
 internal fun rememberImportPickers(actions: LocalLibraryActions): LocalImportPickers {
@@ -94,6 +99,11 @@ internal fun rememberImportPickers(actions: LocalLibraryActions): LocalImportPic
     ) { uri: Uri? ->
         if (uri != null) actions.importVideo(uri)
     }
+    val novelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        if (uri != null) actions.importNovel(uri)
+    }
     val launchArchivePicker = {
         archiveLauncher.launch(
             arrayOf(
@@ -104,5 +114,10 @@ internal fun rememberImportPickers(actions: LocalLibraryActions): LocalImportPic
             ),
         )
     }
-    return LocalImportPickers(launchArchivePicker, { folderLauncher.launch(null) }, { videoLauncher.launch(arrayOf("video/*")) })
+    return LocalImportPickers(
+        archive = launchArchivePicker,
+        folder = { folderLauncher.launch(null) },
+        video = { videoLauncher.launch(arrayOf("video/*")) },
+        novel = { novelLauncher.launch(arrayOf("application/epub+zip", "text/plain", "application/octet-stream")) },
+    )
 }

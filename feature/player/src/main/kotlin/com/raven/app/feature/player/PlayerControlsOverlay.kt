@@ -54,14 +54,10 @@ internal fun PlayerControlsOverlay(
     onDismissSkipPrompt: () -> Unit = {},
     onStopCast: () -> Unit = {},
     onOpenSiteChallenge: () -> Unit = {},
+    onCycleOrientationLock: () -> Unit = {},
 ) {
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-    val errorMessage = if (uiState.isLocalVideoMissing) {
-        stringResource(R.string.player_local_video_missing)
-    } else {
-        uiState.loadError ?: uiState.playbackError
-    }
-    val activeError = errorMessage.takeUnless { uiState.isRefreshingExpiredStream }
+    val activeError = playerOverlayErrorMessage(uiState)
     Box(modifier = modifier.fillMaxSize()) {
         if (uiState.isLocked) {
             PlayerLockedControls(uiState, unlockPillVisible, onToggleLock, activeError)
@@ -75,7 +71,7 @@ internal fun PlayerControlsOverlay(
 
         PlayerHeaderOverlay(
             uiState, onBackClick, onToggleLock, onRequestPip,
-            onOpenSettingsSheet, showChrome, supportsPip,
+            onOpenSettingsSheet, onCycleOrientationLock, showChrome, supportsPip,
         )
         PlayerPlayButtonOverlay(uiState, onTogglePlayPause, activeError, waitingLabel, showChrome)
         PlayerTimelineOverlay(
@@ -98,4 +94,15 @@ internal fun PlayerControlsOverlay(
         )
         PlayerQueueOverlay(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue, onCancelAutoContinue)
     }
+}
+
+/** Resolves the blocking error banner text; a refresh in flight suppresses the previous error. */
+@Composable
+private fun playerOverlayErrorMessage(uiState: PlayerUiState): String? {
+    val message = if (uiState.isLocalVideoMissing) {
+        stringResource(R.string.player_local_video_missing)
+    } else {
+        uiState.loadError ?: uiState.playbackError
+    }
+    return message.takeUnless { uiState.isRefreshingExpiredStream }
 }

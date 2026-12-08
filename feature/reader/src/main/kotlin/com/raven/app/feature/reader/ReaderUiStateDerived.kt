@@ -36,6 +36,17 @@ internal val ReaderUiState.spreadNavigator: ReaderSpreadLayout?
 val ReaderUiState.currentSheetPages: List<Int>
     get() = spreadNavigator?.sheetFor(currentPage) ?: listOf(currentPage)
 
+/**
+ * Facing-page direction for `SPREAD`. [ReaderMode.SPREAD] itself has no direction, so RTL is
+ * resolved from the book language (Japanese originals read right-to-left).
+ */
+val ReaderUiState.spreadRtl: Boolean
+    get() = resolveSpreadRtl(explicitRtl = spreadRtlOverride, language = activeDetail?.item?.language)
+
+/** Facing-page sheet in display order: RTL mirrors the two columns, low page on the right. */
+val ReaderUiState.currentSheetDisplayPages: List<Int>
+    get() = spreadRenderPages(currentSheetPages, spreadRtl)
+
 val ReaderUiState.activeStripChapter: SerialStripChapter?
     get() = if (preferences.mode == ReaderMode.STRIP && activeStripChapterId != null) {
         appendedChapters.firstOrNull { it.mediaId == activeStripChapterId }
@@ -79,6 +90,10 @@ val ReaderUiState.effectiveNextChapter: com.raven.app.core.model.MediaItem?
 
 val ReaderUiState.tapZoneConfig: TapZoneConfig
     get() = TapZoneConfig.parse(preferences.tapZonePreset, tapZonesEnabled)
+
+/** Custom region→action map decoded from `tap_zone_actions`; `null` keeps the preset behavior. */
+val ReaderUiState.tapZoneActions: TapZoneActionsMap?
+    get() = preferences.tapZoneActions?.let(TapZoneActionsMap::decode)?.takeUnless { it.isEmpty }
 
 val ReaderUiState.logicalPages: List<LogicalReaderPage>
     get() = buildLogicalPages(

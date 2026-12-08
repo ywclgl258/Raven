@@ -89,6 +89,7 @@ internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenAc
         onPreviousChapter = actions.openPreviousChapter,
         onNextChapter = actions.openNextChapter,
         onOpenChapters = { actions.openSheet(ReaderSheet.CHAPTERS) },
+        onJumpToPage = { page -> actions.jumpToPage(page, 0, false, uiState.displayMediaId) },
     )
 }
 

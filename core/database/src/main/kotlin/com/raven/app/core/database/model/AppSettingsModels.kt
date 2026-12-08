@@ -95,6 +95,18 @@ data class AppSettings(
     val dynamicColorEnabled: Boolean = false,
     /** True when the device-local lock preference contains an explicit false. */
     val appLockExplicitlyDisabled: Boolean = false,
+    /** Default font family for novel reader (global). `SANS` / `SERIF` / `MONO` / `SYSTEM`. */
+    val novelFontFamily: String = DEFAULT_NOVEL_FONT_FAMILY,
+    /** Default page animation for novel reader (global). `SLIDE` / `FADE` / `NONE`. */
+    val novelPageAnimation: String = DEFAULT_NOVEL_PAGE_ANIMATION,
+    /** Audio equalizer enabled. */
+    val audioEqualizerEnabled: Boolean = false,
+    /** Audio equalizer bands in millibels as JSON array. Default empty = flat. */
+    val audioEqualizerBands: String = "[]",
+    /** Audio playback speed. */
+    val audioPlaybackSpeed: Float = 1.0f,
+    /** Audio seek step seconds. */
+    val audioSeekStepSeconds: Int = 15,
 ) {
     fun isIncognitoForSite(siteId: String?): Boolean =
         incognitoMode || (siteId != null && siteId in incognitoSiteIds)
@@ -176,5 +188,11 @@ data class AppSettings(
         const val DEFAULT_VOLUME_BOOST_PERCENT: Int = 100
         const val MIN_VOLUME_BOOST_PERCENT: Int = 100
         const val MAX_VOLUME_BOOST_PERCENT: Int = 200
+        const val DEFAULT_NOVEL_FONT_FAMILY: String = "SANS"
+        const val DEFAULT_NOVEL_PAGE_ANIMATION: String = "SLIDE"
+        const val MIN_AUDIO_PLAYBACK_SPEED: Float = 0.25f
+        const val MAX_AUDIO_PLAYBACK_SPEED: Float = 3.0f
+        const val MIN_AUDIO_SEEK_STEP_SECONDS: Int = 1
+        const val MAX_AUDIO_SEEK_STEP_SECONDS: Int = 120
     }
 }

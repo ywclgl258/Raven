@@ -84,6 +84,8 @@ data class GalleryDetailUiState(
     val tagDictionaryRevision: Long = 0L,
     val relatedItems: List<MediaItem> = emptyList(),
     val chapters: List<MediaItem> = emptyList(),
+    /** Media ids with a completed offline download row for this site; drives chapter badges. */
+    val downloadedChapterIds: Set<String> = emptySet(),
     val chaptersLoading: Boolean = false,
     val chaptersError: String? = null,
     val favoritedTagSlugs: Set<String> = emptySet(),
@@ -232,6 +234,7 @@ data class GalleryDetailUiState(
             progressByMediaId = readingProgressByMediaId,
             nextUnreadChapter = nextUnreadChapter,
             nextUnreadBoundaryLabel = nextUnreadBoundaryLabel,
+            downloadedMediaIds = downloadedChapterIds,
         )
 }
 

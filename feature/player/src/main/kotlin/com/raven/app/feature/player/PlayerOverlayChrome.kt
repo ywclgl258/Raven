@@ -27,6 +27,7 @@ internal fun BoxScope.PlayerHeaderOverlay(
     onToggleLock: () -> Unit,
     onRequestPip: () -> Unit,
     onOpenSettingsSheet: () -> Unit,
+    onCycleOrientationLock: () -> Unit,
     showChrome: Boolean,
     supportsPip: Boolean,
 ) {
@@ -44,6 +45,7 @@ internal fun BoxScope.PlayerHeaderOverlay(
             onToggleLock = onToggleLock,
             onRequestPip = onRequestPip,
             onOpenSettingsSheet = onOpenSettingsSheet,
+            onCycleOrientationLock = onCycleOrientationLock,
         )
     }
 }

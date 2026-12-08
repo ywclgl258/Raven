@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.media.playback.AudioEqualizerPreset
 import com.raven.app.core.model.MediaItem
 
 /**
@@ -17,16 +18,26 @@ internal class AudioWorkActions(
     val skipToPreviousTrack: () -> Unit,
     val skipToNextTrack: () -> Unit,
     val cycleRepeatMode: () -> Unit,
+    val toggleShuffle: () -> Unit,
     val retryPlayback: () -> Unit,
     val stopPlayback: () -> Unit,
     val setSleepTimerMinutes: (Int) -> Unit,
     val setSleepAfterCurrentTrack: () -> Unit,
     val cancelSleepTimer: () -> Unit,
     val setSpeed: (Float) -> Unit,
+    val setSeekStepSeconds: (Int) -> Unit,
     val setShelfMembership: (String, Boolean) -> Unit,
     val createShelfAndAdd: (String) -> Unit,
     val toggleFavorite: () -> Unit,
     val downloadToLibrary: () -> Unit,
+    val movePlaybackTrack: (Int, Int) -> Unit,
+    val removePlaybackTrack: (Int) -> Unit,
+    val moveQueueItem: (Int, Int) -> Unit,
+    val removeQueueItem: (Int) -> Unit,
+    val setEqualizerEnabled: (Boolean) -> Unit,
+    val setEqualizerBand: (Int, Int) -> Unit,
+    val applyEqualizerPreset: (AudioEqualizerPreset) -> Unit,
+    val openLyrics: () -> Unit,
 )
 
 internal fun audioWorkActions(viewModel: AudioWorkViewModel) = AudioWorkActions(
@@ -40,14 +51,24 @@ internal fun audioWorkActions(viewModel: AudioWorkViewModel) = AudioWorkActions(
     skipToPreviousTrack = viewModel::skipToPreviousTrack,
     skipToNextTrack = viewModel::skipToNextTrack,
     cycleRepeatMode = viewModel::cycleRepeatMode,
+    toggleShuffle = viewModel::toggleShuffle,
     retryPlayback = viewModel::retryPlayback,
     stopPlayback = viewModel::stopPlayback,
     setSleepTimerMinutes = viewModel::setSleepTimerMinutes,
     setSleepAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
     cancelSleepTimer = viewModel::cancelSleepTimer,
     setSpeed = viewModel::setSpeed,
+    setSeekStepSeconds = viewModel::setSeekStepSeconds,
     setShelfMembership = viewModel::setShelfMembership,
     createShelfAndAdd = viewModel::createShelfAndAdd,
     toggleFavorite = viewModel::toggleFavorite,
     downloadToLibrary = viewModel::downloadToLibrary,
+    movePlaybackTrack = viewModel::movePlaybackTrack,
+    removePlaybackTrack = viewModel::removePlaybackTrack,
+    moveQueueItem = viewModel::moveQueueItem,
+    removeQueueItem = viewModel::removeQueueItem,
+    setEqualizerEnabled = viewModel::setEqualizerEnabled,
+    setEqualizerBand = viewModel::setEqualizerBand,
+    applyEqualizerPreset = viewModel::applyEqualizerPreset,
+    openLyrics = viewModel::openLyrics,
 )

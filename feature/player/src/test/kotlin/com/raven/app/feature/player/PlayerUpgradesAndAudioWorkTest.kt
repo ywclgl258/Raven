@@ -595,12 +595,19 @@ internal class FakeAudioWorkPlaybackPort(
     private val _repeatMode = MutableStateFlow(AudioRepeatMode.SEQUENTIAL)
     override val repeatMode: StateFlow<AudioRepeatMode> = _repeatMode.asStateFlow()
 
+    private val _shuffleMode = MutableStateFlow(false)
+    override val shuffleMode: StateFlow<Boolean> = _shuffleMode.asStateFlow()
+
     private val _sleepTimer = MutableStateFlow(AudioSleepTimerState())
     override val sleepTimer: StateFlow<AudioSleepTimerState> = _sleepTimer.asStateFlow()
 
     val playCalls = mutableListOf<AudioWorkPlayback>()
     val speedCalls = mutableListOf<Float>()
     val seekTrackCalls = mutableListOf<Int>()
+    val seekNextCalls = mutableListOf<Boolean>()
+    val seekStepCalls = mutableListOf<Int>()
+    var equalizerEnabled: Boolean = false
+    var equalizerBands: List<Int> = List(5) { 0 }
     var resumeCalls: Int = 0
     var pauseCalls: Int = 0
     var toggleCalls: Int = 0
@@ -662,6 +669,22 @@ internal class FakeAudioWorkPlaybackPort(
         _state.update { it?.copy(currentTrackIndex = index, positionMs = 0L) }
     }
 
+    override fun seekToNextTrack() {
+        seekNextCalls += true
+        _state.update { state ->
+            val next = ((state?.currentTrackIndex ?: 0) + 1).coerceAtMost(state?.trackLabels?.lastIndex ?: 0)
+            state?.copy(currentTrackIndex = next, positionMs = 0L)
+        }
+    }
+
+    override fun seekToPreviousTrack() {
+        seekNextCalls += false
+        _state.update { state ->
+            val previous = ((state?.currentTrackIndex ?: 0) - 1).coerceAtLeast(0)
+            state?.copy(currentTrackIndex = previous, positionMs = 0L)
+        }
+    }
+
     override fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(AudioPlaybackController.MIN_SPEED, AudioPlaybackController.MAX_SPEED)
         speedCalls += clamped
@@ -671,6 +694,23 @@ internal class FakeAudioWorkPlaybackPort(
     override fun setRepeatMode(mode: AudioRepeatMode) {
         _repeatMode.value = mode
         _state.update { it?.copy(repeatMode = mode) }
+    }
+
+    override fun setShuffleMode(enabled: Boolean) {
+        _shuffleMode.value = enabled
+        _state.update { it?.copy(shuffleMode = enabled) }
+    }
+
+    override fun setSeekStepSeconds(seconds: Int) {
+        seekStepCalls += seconds
+    }
+
+    override fun setAudioEqualizerEnabled(enabled: Boolean) {
+        equalizerEnabled = enabled
+    }
+
+    override fun setAudioEqualizerBands(bands: List<Int>) {
+        equalizerBands = bands
     }
 
     override fun setSleepTimerMinutes(minutes: Int): Boolean {

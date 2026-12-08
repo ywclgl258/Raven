@@ -41,26 +41,29 @@ class AudioPlaybackController(
         }
     }
     private var currentWork: AudioWorkPlayback? = null
-    private var preferredSpeed = 1.0f
-    private val timer = AudioSleepTimer(scope, ::pause)
-    private val engine = AudioPlayerEngine(
+    private val timer: AudioSleepTimer = AudioSleepTimer(scope, ::pause, ::fadeOutAudio, ::restoreAudioVolume)
+    private val engine: AudioPlayerEngine = AudioPlayerEngine(
         appContext, scope, timer, { currentWork }, { updateSessionPresentation() }, ::recordProgress,
     )
-    private val session = AudioMediaSession(
+    private val tuning: AudioPlaybackTuning = AudioPlaybackTuning(scope, settingsDataStore) { engine.player }
+    private val session: AudioMediaSession = AudioMediaSession(
         appContext, scope, settingsDataStore, privateLibrary, artworkBitmapLoader,
     )
 
+    init {
+        engine.onAudioSessionIdChanged = tuning::onAudioSessionChanged
+    }
+
     val state: StateFlow<AudioPlaybackState?> = engine.state
     val repeatMode: StateFlow<AudioRepeatMode> = engine.repeatMode
+    val shuffleMode: StateFlow<Boolean> = engine.shuffleMode
     val sleepTimer: StateFlow<AudioSleepTimerState> = timer.state
 
     /** Syncs Boss Key / decoy mode with the lockscreen and notification. */
     fun setSafeCoverMode(enabled: Boolean) {
         if (session.setSafeCoverMode(enabled)) updateSessionPresentation()
     }
-
     fun currentSession(): MediaSession? = session.currentSession
-
     fun hasSession(): Boolean = state.value != null
 
     /** Starts or switches works by queuing all tracks together. Call on the main thread. */
@@ -68,7 +71,7 @@ class AudioPlaybackController(
         if (request.streams.isEmpty() || !allowsPlayback(request)) return
         onStartingPlayback()
         val exo = engine.player ?: engine.createPlayer().also {
-            session.attach(it, { currentWork }, ::allowsPlayback, ::stop) { updateSessionPresentation() }
+            session.attach(it, { currentWork }, ::allowsPlayback, ::stop, { updateSessionPresentation() }, tuning.seekStepMs)
         }
         if (currentWork != null) engine.sync(forceSave = true)
         currentWork = request
@@ -79,8 +82,9 @@ class AudioPlaybackController(
         }
         val startIndex = request.startTrackIndex.coerceIn(0, request.streams.lastIndex)
         exo.setMediaSources(mediaSources, startIndex, request.startPositionMs.coerceAtLeast(0L))
+        exo.shuffleModeEnabled = shuffleMode.value
+        tuning.applyTo(exo)
         exo.repeatMode = repeatMode.value.toExoRepeatMode()
-        exo.setPlaybackSpeed(preferredSpeed)
         exo.setWakeMode(C.WAKE_MODE_NETWORK)
         exo.playWhenReady = true
         exo.prepare()
@@ -142,14 +146,34 @@ class AudioPlaybackController(
     }
 
     fun setSpeed(speed: Float) {
-        preferredSpeed = speed.coerceIn(MIN_SPEED, MAX_SPEED)
-        engine.player?.setPlaybackSpeed(preferredSpeed)
+        tuning.setSpeed(speed)
         engine.sync()
+    }
+
+    fun setSeekStepSeconds(seconds: Int) {
+        tuning.setSeekStepSeconds(seconds)
+        session.updateSeekStep(tuning.seekStepMs)
     }
 
     fun setRepeatMode(mode: AudioRepeatMode) = engine.setRepeatMode(mode)
 
     fun cycleRepeatMode(): AudioRepeatMode = repeatMode.value.next().also(::setRepeatMode)
+
+    fun setShuffleMode(enabled: Boolean) = engine.setShuffleMode(enabled)
+
+    fun toggleShuffleMode(): Boolean = !shuffleMode.value.also(::setShuffleMode)
+
+    fun seekToNextTrack() {
+        engine.player?.takeIf { it.mediaItemCount > 1 }?.seekToNextMediaItem()
+    }
+
+    fun seekToPreviousTrack() {
+        engine.player?.takeIf { it.mediaItemCount > 1 }?.seekToPreviousMediaItem()
+    }
+
+    fun setAudioEqualizerEnabled(enabled: Boolean) = tuning.setEqualizerEnabled(enabled)
+
+    fun setAudioEqualizerBands(bands: List<Int>) = tuning.setEqualizerBands(bands)
 
     fun setSleepTimerMinutes(minutes: Int): Boolean = timer.start(minutes)
 
@@ -177,11 +201,11 @@ class AudioPlaybackController(
     fun stop() {
         engine.sync(forceSave = true)
         timer.cancel()
-        preferredSpeed = 1.0f
         currentWork = null
         engine.stop()
         session.release()
         engine.release()
+        tuning.release()
         session.stopService()
     }
 
@@ -207,13 +231,16 @@ class AudioPlaybackController(
         progressRecorder.record(snapshot, force)
     }
 
+    private suspend fun fadeOutAudio(fadeMs: Long): Unit = tuning.fadeOut(fadeMs)
+
+    private fun restoreAudioVolume(): Unit = tuning.restoreVolume()
+
     companion object {
         const val MIN_SPEED: Float = 0.5f
         const val MAX_SPEED: Float = 3.0f
         const val MIN_SLEEP_MINUTES: Int = 1
         const val MAX_SLEEP_MINUTES: Int = 180
-        const val SEEK_BACK_MS: Long = 10_000L
-        const val SEEK_FORWARD_MS: Long = 30_000L
+        const val DEFAULT_SEEK_STEP_MS: Long = 15_000L
         /** Privacy-safe request to open the active work after app-lock and library checks. */
         const val EXTRA_OPEN_ACTIVE_AUDIO_WORK: String = "com.raven.app.extra.OPEN_ACTIVE_AUDIO_WORK"
         internal const val AUDIO_SESSION_ACTIVITY_REQUEST_CODE: Int = 1001

@@ -10,6 +10,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.ActiveReaderSessions
@@ -52,6 +53,8 @@ class ReaderViewModel internal constructor(
     subscriptionRepository: SubscriptionRepository? = null,
     handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
     recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+    downloadGateway: GalleryDownloadGateway? = null,
+    readingSessionRepository: ReadingSessionRepository? = null,
     private val activeReaderSessions: ActiveReaderSessions? = null,
 ) : ViewModel() {
     internal constructor(
@@ -69,6 +72,8 @@ class ReaderViewModel internal constructor(
         subscriptionRepository: SubscriptionRepository,
         handoff: ReaderChapterHandoff,
         recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+        downloadGateway: GalleryDownloadGateway? = null,
+        readingSessionRepository: ReadingSessionRepository? = null,
         activeReaderSessions: ActiveReaderSessions,
     ) : this(
         route = route,
@@ -85,6 +90,8 @@ class ReaderViewModel internal constructor(
         subscriptionRepository = subscriptionRepository,
         handoff = handoff,
         recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
+        downloadGateway = downloadGateway,
+        readingSessionRepository = readingSessionRepository,
         activeReaderSessions = activeReaderSessions,
         resolveConcurrency = { requested ->
             val targetSiteId = try {
@@ -101,10 +108,11 @@ class ReaderViewModel internal constructor(
         session, viewModelScope, route, pageLoader, serialChapterLoader, exportGateway, historyRepository,
         bookmarkRepository, preferencesRepository, shelfRepository, playbackQueueStore, dispatchers,
         persistenceScope, random, clock, resolveConcurrency, subscriptionRepository, handoff, recommendedOffscreenBudgetBytes,
+        downloadGateway, readingSessionRepository,
     )
-    private val preferences = controllers.preferences
+    internal val preferences = controllers.preferences
     private val chapters = controllers.chapters
-    private val viewport = controllers.viewport
+    internal val viewport = controllers.viewport
     private val presentation = controllers.presentation
     private val exporter = controllers.exporter
     private val queue = controllers.queue
@@ -172,18 +180,6 @@ class ReaderViewModel internal constructor(
 
     fun completeReaderTutorial() = preferences.completeReaderTutorial()
     fun skipAllTutorials() = preferences.skipAllTutorials()
-    fun setShowStatusBar(show: Boolean) = preferences.setShowStatusBar(show)
-    fun setTapZonesEnabled(enabled: Boolean) = preferences.setTapZonesEnabled(enabled)
-    fun setAutoSplitWidePages(enabled: Boolean) = preferences.setAutoSplitWidePages(enabled)
-    fun setImageUpscaleMode(mode: ImageUpscaleMode) = preferences.setImageUpscaleMode(mode)
-    fun setPerBookOverride(enabled: Boolean) = preferences.setPerBookOverride(enabled)
-    fun resetToSiteDefault() = preferences.resetToSiteDefault()
-    fun setReadingMode(mode: ReaderMode) = preferences.setReadingMode(mode)
-    fun setReaderFit(fit: ReaderFit) = preferences.setReaderFit(fit)
-    fun setCropPercent(cropPercent: Int) = preferences.setCropPercent(cropPercent)
-    fun setColorFilter(filter: ReaderColorFilter) = preferences.setColorFilter(filter)
-    fun setColorFilterIntensity(percent: Int) = preferences.setColorFilterIntensity(percent)
-    fun setAutoTrimMargins(enabled: Boolean) = preferences.setAutoTrimMargins(enabled)
     fun toggleSpreadPageOffset() {
         preferences.updatePreferences {
             val next = if (it.isSpreadShiftedByOne()) 0 else 1
@@ -191,28 +187,10 @@ class ReaderViewModel internal constructor(
         }
         viewport.refreshSpreadWindow()
     }
-    fun toggleSpreadPageShift() = toggleSpreadPageOffset()
-    fun setTapZonePreset(preset: TapZonePreset) = preferences.setTapZonePreset(preset)
-    fun setTapZonesReversed(reversed: Boolean) = preferences.setTapZonesReversed(reversed)
-    fun setStripPageGapDp(gapDp: Int) = preferences.setStripPageGapDp(gapDp)
-    fun setSmartEdgeBackground(enabled: Boolean) = preferences.setSmartEdgeBackground(enabled)
-    fun setAutoWebtoonDetect(enabled: Boolean) = preferences.setAutoWebtoonDetect(enabled)
-    fun undoAutoWebtoonSwitch() = preferences.undoAutoWebtoonSwitch()
-    fun dismissAutoWebtoonBanner() = preferences.dismissAutoWebtoonBanner()
-    fun setMemoryBudgetMb(budgetMb: Int) = preferences.setMemoryBudgetMb(budgetMb)
     fun setSpreadSoloWidePages(enabled: Boolean) {
         preferences.updatePreferences { it.copy(spreadSoloWidePages = enabled) }
         viewport.refreshSpreadWindow()
     }
-    fun setAutoScrollSpeedDp(speed: Int) = preferences.updatePreferences { it.copy(autoScrollSpeedDp = speed.coerceIn(STRIP_SCROLL_SPEED_RANGE)) }
-    fun setCombineCover(combineCover: Boolean) = preferences.setCombineCover(combineCover)
-    fun setPreferOriginalImages(preferOriginal: Boolean) = preferences.setPreferOriginalImages(preferOriginal)
-    fun setVolumeKeyPaging(enabled: Boolean) = preferences.setVolumeKeyPaging(enabled)
-    fun setReverseVolumeKeys(reversed: Boolean) = preferences.setReverseVolumeKeys(reversed)
-    fun setKeepScreenOn(enabled: Boolean) = preferences.setKeepScreenOn(enabled)
-    /** `-1` follows system brightness, `0..100` sets an explicit percentage. */
-    fun setBrightnessPercent(percent: Int) = preferences.setBrightnessPercent(percent)
-    fun setStartPosition(position: ReaderStartPosition) = preferences.setStartPosition(position)
 
     fun setAutoPageInterval(seconds: Int) = controllers.setAutoPageInterval(seconds)
     fun setSmoothStripScroll(enabled: Boolean) = controllers.setSmoothStripScroll(enabled)
@@ -240,6 +218,10 @@ class ReaderViewModel internal constructor(
     fun advanceQueue(): Boolean = queue.advanceQueue()
     fun flushProgress() = controllers.progress.flush()
     suspend fun flushProgressNow() = controllers.progress.flushNow()
+
+    /** Foreground reading-time tracking; the repository drops incognito sites. */
+    fun startReadingSession() = controllers.sessionRecorder.start()
+    fun stopReadingSession() = controllers.sessionRecorder.stop()
 
     override fun onCleared() = controllers.close()
 

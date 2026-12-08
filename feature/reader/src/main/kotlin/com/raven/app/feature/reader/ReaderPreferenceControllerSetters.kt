@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import com.raven.app.core.designsystem.theme.ReaderBackgroundPalette
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.ReaderColorFilter
 import com.raven.app.core.model.ReaderFit
@@ -162,6 +163,18 @@ internal fun ReaderPreferenceController.setStripPageGapDp(gapDp: Int) {
 internal fun ReaderPreferenceController.setSmartEdgeBackground(enabled: Boolean) =
     updatePreferences { it.copy(smartEdgeBackground = enabled) }
 
+/** Persists the background palette id; OBSIDIAN follows the live app theme. */
+internal fun ReaderPreferenceController.setBackgroundPalette(palette: ReaderBackgroundPalette) =
+    updatePreferences { it.copy(backgroundPalette = palette.id) }
+
+/** Persists the comic page-turn animation; `NONE` swaps pages instantly. */
+internal fun ReaderPreferenceController.setPageAnimation(animation: ReaderPageAnimation) =
+    updatePreferences { it.copy(pageAnimation = animation.id) }
+
+/** Persists the custom tap map (`null` clears it and restores preset-only behavior). */
+internal fun ReaderPreferenceController.setTapZoneActions(actions: TapZoneActionsMap?) =
+    updatePreferences { it.copy(tapZoneActions = actions?.takeUnless { map -> map.isEmpty }?.encode()) }
+
 internal fun ReaderPreferenceController.setAutoWebtoonDetect(enabled: Boolean) =
     updatePreferences { it.copy(autoWebtoonDetect = enabled) }
 
@@ -193,6 +206,15 @@ internal fun ReaderPreferenceController.setCombineCover(combineCover: Boolean) {
     if (updated.pageNumbers.isNotEmpty()) {
         pageBuffer.current()?.updateWindow(page = updated.currentPage, visible = updated.currentSheetPages.toSet())
     }
+}
+
+/**
+ * Session-only facing-page direction toggle. Passing the language-derived value clears the
+ * override; otherwise the explicit choice only mirrors the two columns of each sheet.
+ */
+internal fun ReaderPreferenceController.setSpreadRtl(rtl: Boolean) {
+    val languageDefault = resolveSpreadRtl(explicitRtl = null, language = state().activeDetail?.item?.language)
+    update { it.copy(spreadRtlOverride = rtl.takeIf { it != languageDefault }) }
 }
 
 internal fun ReaderPreferenceController.setPreferOriginalImages(preferOriginal: Boolean) {

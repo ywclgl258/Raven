@@ -13,20 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal data class PlayerQueueNavigation(
-    val id: Long,
-    val effect: PlayerSideEffect.QueueNavigation,
-    val selection: PlayerQueueSelection,
-)
-
-internal data class PlayerQueueSelection(
-    val item: MediaItem,
-    val target: PlayerLaunchArgs,
-    val previous: PlaybackQueueSession,
-    val index: Int,
-    val removeCurrent: Boolean,
-)
-
 /** Keeps a requested selection pending until its destination is ready. */
 internal class PlayerQueueController(
     private val store: PlaybackQueueStore,
@@ -40,6 +26,7 @@ internal class PlayerQueueController(
     private val persistProgress: suspend (PlayerLaunchArgs, Boolean) -> Unit,
     private val notice: (String) -> Unit,
     private val canOpenItem: (MediaItem) -> Boolean = { true },
+    private val randomIndex: (Int) -> Int = { kotlin.random.Random.nextInt(it) },
 ) {
     private var inPlace: PlayerQueueSelection? = null
     private val pending = MutableStateFlow<PlayerQueueNavigation?>(null)
@@ -89,8 +76,15 @@ internal class PlayerQueueController(
         val target = activeTarget() ?: return false
         val token = target.queueToken ?: return false
         val current = store.sessionFor(token, target.siteId, target.mediaId) ?: return false
-        if (!current.hasNext) return false
-        return select(current.currentIndex + 1)
+        val local = localState.value
+        val next = resolveQueueAdvanceIndex(
+            currentIndex = current.currentIndex,
+            itemCount = current.items.size,
+            repeatMode = local.queueRepeatMode,
+            shuffle = local.queueShuffle,
+            randomIndex = randomIndex,
+        ) ?: return false
+        return select(next)
     }
 
     private fun canOpen(item: MediaItem, offlineOnly: Boolean): Boolean {
@@ -178,13 +172,15 @@ internal class PlayerQueueController(
     }
 
     fun maybeStartCountdown() {
-        if (!settings().autoContinueQueue || inPlace != null || pending.value != null) return
-        if (localState.value.autoContinueDeadlineElapsedMs != null) return
+        if (inPlace != null || pending.value != null) return
+        if (localState.value.queueRepeatMode == QueueRepeatMode.ONE) return
+        if (!settings().autoContinueQueue || localState.value.autoContinueDeadlineElapsedMs != null) return
         val target = activeTarget() ?: return
         val engine = engine()
         if (!engine.isEnded || engine.siteId != target.siteId || engine.mediaId != target.mediaId) return
         val session = store.sessionFor(target.queueToken, target.siteId, target.mediaId) ?: return
-        if (!session.hasNext) return
+        val local = localState.value
+        if (!canAdvanceQueue(session.currentIndex, session.items.size, local.queueRepeatMode, local.queueShuffle)) return
         localState.update {
             it.copy(
                 autoContinueDeadlineElapsedMs = elapsedRealtime() + PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS,
@@ -201,12 +197,11 @@ internal class PlayerQueueController(
         val session = target?.let {
             store.sessionFor(it.queueToken, it.siteId, it.mediaId)
         }
-        if (!settings().autoContinueQueue ||
-            target == null ||
-            !engine.isEnded ||
-            engine.siteId != target.siteId ||
-            engine.mediaId != target.mediaId ||
-            session?.hasNext != true
+        val local = localState.value
+        if (!settings().autoContinueQueue || target == null || !engine.isEnded ||
+            engine.siteId != target.siteId || engine.mediaId != target.mediaId ||
+            session == null ||
+            !canAdvanceQueue(session.currentIndex, session.items.size, local.queueRepeatMode, local.queueShuffle)
         ) {
             clearCountdown()
             return false
@@ -224,7 +219,6 @@ internal class PlayerQueueController(
         clearCountdown()
         return advance()
     }
-
     fun end() {
         cancelPendingNavigation()
         clearInPlace()
@@ -234,5 +228,9 @@ internal class PlayerQueueController(
         store.endIfCurrent(token, target.siteId, target.mediaId)
     }
 
-
+    /** Re-evaluates the auto-continue countdown after repeat/shuffle settings change. */
+    fun onQueueOptionsChanged() {
+        clearCountdown()
+        if (localState.value.queueRepeatMode != QueueRepeatMode.ONE) maybeStartCountdown()
+    }
 }

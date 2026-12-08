@@ -38,9 +38,12 @@ import kotlin.math.roundToInt
 @Composable
 internal fun NovelSettingsBottomSheet(
     typography: NovelTypographySettings,
+    display: NovelReaderDisplay,
     activeTab: Int,
     onSelectTab: (Int) -> Unit,
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
+    onSelectFontFamily: (NovelFontFamily) -> Unit,
+    onSelectPageAnimation: (NovelPageAnimation) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val tabs = remember { listOf(0 to "排版", 1 to "主题", 2 to "阅读", 3 to "音源") }
@@ -57,11 +60,11 @@ internal fun NovelSettingsBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             when (activeTab.coerceIn(0, 3)) {
-                0 -> NovelTypographyTab(typography, onUpdateTypography)
+                0 -> NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
                 1 -> NovelThemeTab(typography.themeId) { nextThemeId ->
                     onUpdateTypography { it.copy(themeId = nextThemeId) }
                 }
-                2 -> NovelReadingTab(typography, onUpdateTypography)
+                2 -> NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
                 else -> NovelTtsSourceTab()
             }
         }
@@ -70,6 +73,27 @@ internal fun NovelSettingsBottomSheet(
 
 @Composable
 private fun NovelTypographyTab(
+    typography: NovelTypographySettings,
+    fontFamily: NovelFontFamily,
+    onSelectFontFamily: (NovelFontFamily) -> Unit,
+    onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        RavenGroupedSection(title = "字体") {
+            RavenSegmentedTabs(
+                items = NovelFontFamily.entries,
+                selectedItem = fontFamily,
+                labelProvider = { it.label },
+                onItemSelected = onSelectFontFamily,
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+            )
+        }
+        NovelTypographyMetrics(typography, onUpdateTypography)
+    }
+}
+
+@Composable
+private fun NovelTypographyMetrics(
     typography: NovelTypographySettings,
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
 ) {
@@ -155,75 +179,5 @@ private fun NovelThemeTab(currentThemeId: String, onSelectTheme: (String) -> Uni
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun NovelReadingTab(
-    typography: NovelTypographySettings,
-    onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RavenGroupedSection(title = "翻页方式") {
-            RavenSegmentedTabs(
-                items = NovelReadingDirection.entries,
-                selectedItem = typography.readingDirection,
-                labelProvider = { it.label },
-                onItemSelected = { dir -> onUpdateTypography { it.copy(readingDirection = dir) } },
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-            )
-        }
-        RavenGroupedSection(title = "阅读辅助") {
-            RavenGroupedSwitchRow(
-                title = "保持屏幕常亮",
-                checked = typography.keepScreenOn,
-                onCheckedChange = { v -> onUpdateTypography { it.copy(keepScreenOn = v) } },
-            )
-            RavenGroupedDivider()
-            RavenGroupedSwitchRow(
-                title = "底部状态栏",
-                subtitle = "隐藏菜单时显示时间、电量与进度",
-                checked = typography.showStatusBar,
-                onCheckedChange = { v -> onUpdateTypography { it.copy(showStatusBar = v) } },
-            )
-            RavenGroupedDivider()
-            RavenGroupedSwitchRow(
-                title = "音量键翻页",
-                checked = typography.volumeKeyPageTurn,
-                onCheckedChange = { v -> onUpdateTypography { it.copy(volumeKeyPageTurn = v) } },
-            )
-            RavenGroupedDivider()
-            RavenGroupedSliderRow(
-                title = "阅读亮度",
-                subtitle = "0 为跟随系统亮度",
-                value = typography.brightnessPercent.toFloat(),
-                onValueChange = { v -> onUpdateTypography { it.copy(brightnessPercent = v.roundToInt()) } },
-                valueLabel = if (typography.brightnessPercent <= 0) "跟随系统" else "${typography.brightnessPercent}%",
-                valueRange = NovelTypographySettings.MIN_BRIGHTNESS_PERCENT.toFloat()..NovelTypographySettings.MAX_BRIGHTNESS_PERCENT.toFloat(),
-                steps = 20,
-            )
-            RavenGroupedDivider()
-            RavenGroupedSliderRow(
-                title = "自动滚屏速度",
-                subtitle = "0 为关闭；轻触正文即可暂停",
-                value = typography.autoScrollSpeedDp.toFloat(),
-                onValueChange = { v -> onUpdateTypography { it.copy(autoScrollSpeedDp = (v / 10f).roundToInt() * 10) } },
-                valueLabel = if (typography.autoScrollSpeedDp <= 0) "关闭" else "${typography.autoScrollSpeedDp} dp/s",
-                valueRange = 0f..NovelTypographySettings.MAX_AUTO_SCROLL_SPEED_DP.toFloat(),
-                steps = 10,
-            )
-            RavenGroupedDivider()
-            RavenGroupedSliderRow(
-                title = "听书语速",
-                value = typography.ttsSpeechRate,
-                onValueChange = { v -> onUpdateTypography { it.copy(ttsSpeechRate = (v * 10f).roundToInt() / 10f) } },
-                valueLabel = String.format("%.1fx", typography.ttsSpeechRate),
-                valueRange = NovelTypographySettings.MIN_TTS_SPEECH_RATE..NovelTypographySettings.MAX_TTS_SPEECH_RATE,
-                steps = 13,
-            )
-        }
-        NovelTtsVoiceSection(selectedVoiceName = typography.ttsVoiceName, onVoiceSelected = { name ->
-            onUpdateTypography { it.copy(ttsVoiceName = name) }
-        })
     }
 }

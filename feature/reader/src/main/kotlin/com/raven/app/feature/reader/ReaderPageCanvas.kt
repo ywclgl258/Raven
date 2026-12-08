@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.ReaderFit
@@ -43,16 +45,25 @@ internal fun PagedReaderCanvas(
     onZoomedChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     tapZoneConfig: TapZoneConfig = TapZoneConfig(),
+    tapZoneActions: TapZoneActionsMap? = null,
     isRtl: Boolean = false,
     widePageHalf: WidePageHalf = WidePageHalf.FULL,
     smartEdgeBackground: Boolean = false,
+    canvasBackground: Color = LocalRavenColors.current.canvas,
+    supportsSmartEdge: Boolean = true,
     onPreviousPage: () -> Unit = {},
     onNextPage: () -> Unit = {},
     keyboardZoomSteps: SharedFlow<Float>? = null,
 ) {
     val transform = rememberReaderZoomState(pageKey)
 
-    val canvasBgColor = rememberCanvasBackground(pageKey, loadedPage?.bitmap, smartEdgeBackground, "pagedCanvasEdgeBg")
+    val canvasBgColor = rememberCanvasBackground(
+        key = pageKey,
+        bitmap = loadedPage?.bitmap,
+        sample = smartEdgeBackground && supportsSmartEdge,
+        label = "pagedCanvasEdgeBg",
+        fallback = canvasBackground,
+    )
 
     val source = rememberPageSourceBounds(loadedPage, autoTrim, isRtl, widePageHalf)
 
@@ -66,7 +77,10 @@ internal fun PagedReaderCanvas(
             .readerCanvasGestures(
                 pageKey, transform, ReaderCanvasGestureGeometry(fit, cropPercent, source, singlePage = true),
                 onTap = { tap ->
-                    handleReaderCanvasTap(tap, transform.viewportSize, tapZoneConfig, isRtl, onSingleTap, onPreviousPage, onNextPage)
+                    handleReaderCanvasTap(
+                        tap, transform.viewportSize, tapZoneConfig, isRtl, onSingleTap, onPreviousPage, onNextPage,
+                        customActions = tapZoneActions,
+                    )
                 },
             ),
         contentAlignment = Alignment.Center,

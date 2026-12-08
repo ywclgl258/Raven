@@ -46,17 +46,19 @@ enum class AudioRepeatMode(val label: String) {
     }
 }
 
-/** 音声后台睡眠定时状态快照（支持倒计时与“播完本轨暂停”）。 */
+/** 音声后台睡眠定时状态快照（支持倒计时、末段淡出与“播完本轨暂停”）。 */
 data class AudioSleepTimerState(
     val remainingMs: Long = 0L,
     val durationMinutes: Int? = null,
     val stopAfterCurrentTrack: Boolean = false,
+    val fadingOut: Boolean = false,
 ) {
     val isActive: Boolean get() = stopAfterCurrentTrack || remainingMs > 0L
 
     val formattedRemaining: String
         get() {
             if (stopAfterCurrentTrack) return "本轨后停"
+            if (fadingOut) return "淡出中"
             if (remainingMs <= 0L) return ""
             val totalSeconds = ((remainingMs + 999L) / 1_000L).coerceAtLeast(0L)
             val hours = totalSeconds / 3600L
@@ -88,6 +90,8 @@ data class AudioPlaybackState(
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
     val isEnded: Boolean = false,
     val queueToken: String? = null,
+    /** 与循环模式正交的随机播放开关（保留原始索引，关闭后按原序播放）。 */
+    val shuffleMode: Boolean = false,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
     val currentTrackLabel: String

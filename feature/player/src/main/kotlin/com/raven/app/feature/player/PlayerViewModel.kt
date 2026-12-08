@@ -71,6 +71,7 @@ class PlayerViewModel internal constructor(
         persistProgress = progressPolicy::persist,
         notice = session::postNotice,
     )
+    internal val playbackExtras = PlayerPlaybackExtras(session, playback, queueController)
     private val opening: PlayerMediaOpening = PlayerMediaOpening(
         session, playback, mediaLoader, progressPolicy, queueController, cast, subtitles, privateLibrary,
     )
@@ -105,9 +106,7 @@ class PlayerViewModel internal constructor(
         if (initialArgs != null) open(initialArgs)
     }
     fun currentPlayer() = playback.currentPlayer()
-
     fun pipAspectRatioPair(): Pair<Int, Int>? = playback.pipAspectRatioPair()
-
     private fun canOpenQueueItem(item: MediaItem): Boolean = opening.canOpenMedia(item.siteId, item.id)
 
     /** Opens in-place and flushes watch progress before switching media. */

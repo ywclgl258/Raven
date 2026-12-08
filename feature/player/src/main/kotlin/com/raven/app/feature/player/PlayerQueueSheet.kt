@@ -29,6 +29,8 @@ internal fun PlayerQueueSheet(
     onRemoveItem: (Int) -> Unit,
     onUpdateAutoContinue: (Boolean) -> Unit,
     onCancelAutoContinue: () -> Unit,
+    onSelectRepeatMode: (QueueRepeatMode) -> Unit,
+    onToggleShuffle: (Boolean) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val queue = uiState.queue
@@ -50,6 +52,8 @@ internal fun PlayerQueueSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            PlayerQueueModeControls(queue.repeatMode, queue.shuffle, onSelectRepeatMode, onToggleShuffle)
+
             RavenGroupedSection(
                 title = "连续播放",
                 footer = "仅在播放器前台显示倒计时时生效，不会在后台轮询或自动切源。",

@@ -36,6 +36,9 @@ interface PlayerNavigator {
 
     fun exitFullscreen()
 
+    /** Applies the session-level orientation lock; [PlayerOrientationLock.AUTO] restores the host policy. */
+    fun applyOrientationLock(lock: PlayerOrientationLock) {}
+
     /** Prevent automatic PiP from covering the document picker. */
     fun setDocumentPickerOpen(open: Boolean) {}
 

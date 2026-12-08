@@ -49,6 +49,7 @@ internal fun parseAudioTrackEntry(
 internal interface AudioWorkPlaybackPort {
     val state: StateFlow<AudioPlaybackState?>
     val repeatMode: StateFlow<AudioRepeatMode>
+    val shuffleMode: StateFlow<Boolean>
     val sleepTimer: StateFlow<AudioSleepTimerState>
     fun play(request: AudioWorkPlayback)
     fun resume()
@@ -57,8 +58,14 @@ internal interface AudioWorkPlaybackPort {
     fun seekTo(positionMs: Long)
     fun seekBy(deltaMs: Long)
     fun seekToTrack(index: Int)
+    fun seekToNextTrack()
+    fun seekToPreviousTrack()
     fun setSpeed(speed: Float)
     fun setRepeatMode(mode: AudioRepeatMode)
+    fun setShuffleMode(enabled: Boolean)
+    fun setSeekStepSeconds(seconds: Int)
+    fun setAudioEqualizerEnabled(enabled: Boolean)
+    fun setAudioEqualizerBands(bands: List<Int>)
     fun setSleepTimerMinutes(minutes: Int): Boolean
     fun setSleepAfterCurrentTrack()
     fun cancelSleepTimer()
@@ -71,6 +78,7 @@ internal class ControllerAudioWorkPlaybackPort(
 ) : AudioWorkPlaybackPort {
     override val state: StateFlow<AudioPlaybackState?> get() = controller.state
     override val repeatMode: StateFlow<AudioRepeatMode> get() = controller.repeatMode
+    override val shuffleMode: StateFlow<Boolean> get() = controller.shuffleMode
     override val sleepTimer: StateFlow<AudioSleepTimerState> get() = controller.sleepTimer
     override fun play(request: AudioWorkPlayback) = controller.play(request)
     override fun resume() = controller.resume()
@@ -79,8 +87,14 @@ internal class ControllerAudioWorkPlaybackPort(
     override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
     override fun seekBy(deltaMs: Long) = controller.seekBy(deltaMs)
     override fun seekToTrack(index: Int) = controller.seekToTrack(index)
+    override fun seekToNextTrack() = controller.seekToNextTrack()
+    override fun seekToPreviousTrack() = controller.seekToPreviousTrack()
     override fun setSpeed(speed: Float) = controller.setSpeed(speed)
     override fun setRepeatMode(mode: AudioRepeatMode) = controller.setRepeatMode(mode)
+    override fun setShuffleMode(enabled: Boolean) = controller.setShuffleMode(enabled)
+    override fun setSeekStepSeconds(seconds: Int) = controller.setSeekStepSeconds(seconds)
+    override fun setAudioEqualizerEnabled(enabled: Boolean) = controller.setAudioEqualizerEnabled(enabled)
+    override fun setAudioEqualizerBands(bands: List<Int>) = controller.setAudioEqualizerBands(bands)
     override fun setSleepTimerMinutes(minutes: Int): Boolean = controller.setSleepTimerMinutes(minutes)
     override fun setSleepAfterCurrentTrack() = controller.setSleepAfterCurrentTrack()
     override fun cancelSleepTimer() = controller.cancelSleepTimer()
@@ -91,6 +105,7 @@ internal class ControllerAudioWorkPlaybackPort(
 internal data class AudioRuntimeSlice(
     val playback: AudioPlaybackState? = null,
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
+    val shuffleMode: Boolean = false,
     val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
 )
 

@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader.novel
 
 import com.raven.app.core.database.model.NovelTypographySettings
+import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelVolume
 
@@ -14,6 +15,7 @@ data class NovelReaderUiState(
     val showSettingsSheet: Boolean = false,
     val activeSettingsTab: Int = 0,
     val typography: NovelTypographySettings = NovelTypographySettings(),
+    val display: NovelReaderDisplay = NovelReaderDisplay(),
     val novelTitle: String = "",
     val coverUrl: String = "",
     val cachedChapterIds: Set<String> = emptySet(),
@@ -26,9 +28,36 @@ data class NovelReaderUiState(
     val search: NovelSearchState = NovelSearchState(),
     val highlightBlockIndex: Int? = null,
     val autoScrollEnabled: Boolean = false,
+    /** Every bookmark/highlight/note for this book, ordered chapter → block → offset. */
+    val annotations: List<NovelAnnotation> = emptyList(),
+    /** Long-press action sheet target; non-null opens [NovelAnnotationSheet]. */
+    val annotationTarget: NovelSelection? = null,
+    /** Existing annotation being edited (note/colour), or `null` when creating a new one. */
+    val annotationEditing: NovelAnnotation? = null,
+    /** Note editor target; `null` closes the editor. */
+    val noteEditor: NovelNoteDraft? = null,
+    val showAnnotationsSheet: Boolean = false,
+    val jumpTarget: NovelJumpTarget? = null,
+    val actionMessage: String? = null,
     /** Effective window brightness: `-1` follows the system; `0.01..1` pins the window. */
     val brightnessFraction: Float = -1f,
 )
 
 internal fun resolveNovelChapterIdFromUrl(url: String): String? =
     url.substringAfterLast('/').substringBefore('.').substringBefore('_').takeIf(String::isNotBlank)
+
+/** Pending note editor state: either a new note on [target], or an edit of [existing]. */
+data class NovelNoteDraft(
+    val target: NovelSelection?,
+    val existing: NovelAnnotation?,
+    val text: String,
+    val color: String,
+)
+
+/** A one-shot "scroll to this annotation" request consumed by the reader views. */
+data class NovelJumpTarget(
+    val chapterId: String,
+    val blockIndex: Int,
+    val startOffset: Int,
+    val token: Long,
+)

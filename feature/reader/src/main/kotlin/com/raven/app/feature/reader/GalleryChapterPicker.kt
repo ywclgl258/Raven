@@ -37,8 +37,13 @@ internal fun GalleryChapterPickerSection(
 ) {
     val ascendingState = rememberSaveable { mutableStateOf(true) }
     var ascending by ascendingState
-    val ordered = remember(chapters, ascending) {
-        if (ascending) chapters else chapters.asReversed()
+    val filterState = rememberSaveable { mutableStateOf(ChapterFilter.ALL) }
+    var filter by filterState
+    val filtered = remember(chapters, filter, readState) {
+        filterChapters(chapters, filter, readState)
+    }
+    val ordered = remember(filtered, ascending) {
+        if (ascending) filtered else filtered.asReversed()
     }
     val currentIndex = remember(ordered, currentChapterId, currentChapterUrl, currentChapterHints) {
         ordered.indexOfFirst { chapter ->
@@ -46,6 +51,7 @@ internal fun GalleryChapterPickerSection(
         }.coerceAtLeast(0)
     }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
+    // Keep the active chapter in view when switching filters or sort order, not only at first open.
     LaunchedEffect(currentIndex, ordered.size) {
         if (ordered.isNotEmpty()) gridState.scrollToItem(currentIndex)
     }
@@ -57,13 +63,13 @@ internal fun GalleryChapterPickerSection(
     ) {
         ChapterPickerHeader(
             chapters, loading, title, readState, onOpenNextUnread, selectHint, completedCount,
-            ascendingState,
+            ascendingState, filterState, ordered.size,
         )
 
         ChapterPickerContent(
             chapters, loading, error, currentChapterId, currentChapterUrl, currentChapterHints,
             onSelect, onRefresh, fillAvailableHeight, readState, onLongSelect, ordered,
-            gridState,
+            gridState, filter,
         )
     }
 }

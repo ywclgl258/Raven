@@ -45,6 +45,10 @@ data class StatsUiState(
     val totalReadPages: Int = 0,
     val totalReadCount: Int = 0,
     val completedReadCount: Int = 0,
+    /** Total recorded foreground reading time (comic + novel), from `reading_sessions`. */
+    val totalReadingDurationMs: Long = 0L,
+    /** Top works by accumulated reading time across comic and novel sessions. */
+    val topReadBooks: List<ReadingBookEntry> = emptyList(),
     val favoriteCount: Int = 0,
     val shelfCount: Int = 0,
     val downloadCompletedCount: Int = 0,

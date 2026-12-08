@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 internal class AudioSleepTimer(
     private val scope: CoroutineScope,
     private val pause: () -> Unit,
+    private val fadeOut: suspend (fadeMs: Long) -> Unit = {},
+    private val restoreVolume: () -> Unit = {},
 ) {
     private var job: Job? = null
     private val _state = MutableStateFlow(AudioSleepTimerState())
@@ -29,6 +31,23 @@ internal class AudioSleepTimer(
             while (isActive) {
                 val remaining = computeAudioSleepRemainingMs(deadline, SystemClock.elapsedRealtime())
                 if (remaining <= 0L) {
+                    _state.value = AudioSleepTimerState()
+                    pause()
+                    break
+                }
+                if (remaining <= FADE_OUT_WINDOW_MS) {
+                    _state.value = AudioSleepTimerState(
+                        remainingMs = remaining,
+                        durationMinutes = validMinutes,
+                        fadingOut = true,
+                    )
+                    // Cancelling mid-fade must still restore the user's volume baseline.
+                    try {
+                        fadeOut(remaining)
+                    } finally {
+                        restoreVolume()
+                    }
+                    if (!isActive) break
                     _state.value = AudioSleepTimerState()
                     pause()
                     break
@@ -69,6 +88,7 @@ internal class AudioSleepTimer(
 
     private companion object {
         const val SLEEP_TIMER_POLL_MS = 1_000L
+        const val FADE_OUT_WINDOW_MS = 10_000L
     }
 }
 

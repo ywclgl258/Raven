@@ -94,6 +94,7 @@ internal fun PlayerViewportControls(
         onExecuteSkipPrompt = { actions.executeSkipPrompt() },
         onDismissSkipPrompt = { actions.dismissSkipPrompt() },
         onStopCast = { actions.stopCast() },
+        onCycleOrientationLock = { actions.cycleOrientationLock() },
     )
 }
 

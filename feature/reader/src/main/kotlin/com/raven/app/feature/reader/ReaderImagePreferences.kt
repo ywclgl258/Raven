@@ -89,6 +89,8 @@ internal fun ReaderPageLayoutSettings(
     onImageUpscaleModeChange: (ImageUpscaleMode) -> Unit,
     onPreferOriginalChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
+    spreadRtl: Boolean = false,
+    onSpreadRtlChange: (Boolean) -> Unit = {},
 ) {
     RavenGroupedSection(title = "排版与画面") {
         ReaderModePreferences(uiState, onSelectMode, onSelectFit, onStripPageGapChange, prefs)
@@ -111,7 +113,10 @@ internal fun ReaderPageLayoutSettings(
             checked = prefs.autoTrimMargins,
             onCheckedChange = onAutoTrimMarginsChange,
         )
-        ReaderSpreadPreferences(onCombineCoverChange, onSpreadSoloWidePagesChange, onToggleSpreadShift, prefs)
+        ReaderSpreadPreferences(
+            onCombineCoverChange, onSpreadSoloWidePagesChange, onToggleSpreadShift, prefs,
+            spreadRtl = spreadRtl, onSpreadRtlChange = onSpreadRtlChange,
+        )
         ReaderImagePreferences(uiState, onSmartEdgeBackgroundChange, onAutoWebtoonDetectChange, onShowStatusBarChange, onAutoSplitWidePagesChange, onImageUpscaleModeChange, onPreferOriginalChange, prefs)
     }
 }

@@ -32,13 +32,48 @@ internal fun ChapterPickerHeader(
     selectHint: String,
     completedCount: Int,
     ascendingState: MutableState<Boolean>,
+    filterState: MutableState<ChapterFilter>,
+    visibleCount: Int,
 ) {
     val colors = LocalRavenColors.current
     var ascending by ascendingState
-    Row(
+    var filter by filterState
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ChapterPickerTitleRow(
+            title, loading, chapters, readState, completedCount, selectHint,
+            onOpenNextUnread, ascending, onToggleAscending = { ascending = !ascending },
+        )
+        ChapterFilterChips(
+            filter = filter,
+            readState = readState,
+            visibleCount = visibleCount,
+            totalCount = chapters.size,
+            onSelect = { filter = it },
+        )
+    }
+}
+
+/** Title/subtitle plus the next-unread and sort chips; extracted to keep the header composable small. */
+@Composable
+private fun ChapterPickerTitleRow(
+    title: String,
+    loading: Boolean,
+    chapters: List<MediaItem>,
+    readState: ChapterPickerReadState,
+    completedCount: Int,
+    selectHint: String,
+    onOpenNextUnread: ((MediaItem) -> Unit)?,
+    ascending: Boolean,
+    onToggleAscending: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -86,9 +121,43 @@ internal fun ChapterPickerHeader(
                 label = if (ascending) "正序" else "倒序",
                 selected = false,
                 leadingIcon = RavenIcons.AutoMirrored.Sort,
-                onClick = { ascending = !ascending },
+                onClick = onToggleAscending,
                 modifier = Modifier.testTag("chapter_sort_chip"),
             )
         }
     }
 }
+
+/** 全部 / 未读 / 已读 / 已下载 chips with per-filter counts; empty categories stay tappable. */
+@Composable
+private fun ChapterFilterChips(
+    filter: ChapterFilter,
+    readState: ChapterPickerReadState,
+    visibleCount: Int,
+    totalCount: Int,
+    onSelect: (ChapterFilter) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChapterFilter.entries.forEach { option ->
+            RavenFilterChip(
+                label = option.label,
+                selected = option == filter,
+                onClick = { onSelect(option) },
+                modifier = Modifier.testTag("chapter_filter_${option.name.lowercase()}"),
+            )
+        }
+        if (filter != ChapterFilter.ALL) {
+            Text(
+                text = "$visibleCount / $totalCount",
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = colors.inkTertiary,
+            )
+        }
+    }
+}
+

@@ -82,6 +82,14 @@ private fun ReaderDisplayPreferenceSections(
         onImageUpscaleModeChange = actions.setImageUpscaleMode,
         onPreferOriginalChange = actions.setPreferOriginalImages,
         prefs = prefs,
+        spreadRtl = uiState.spreadRtl,
+        onSpreadRtlChange = actions.setSpreadRtl,
+    )
+
+    ReaderAppearanceSettings(
+        prefs = prefs,
+        onSelectPalette = actions.setBackgroundPalette,
+        onSelectAnimation = actions.setPageAnimation,
     )
 
     ReaderInteractionSettings(
@@ -90,6 +98,7 @@ private fun ReaderDisplayPreferenceSections(
         onTapZonesReversedChange = actions.setTapZonesReversed,
         onMemoryBudgetMbChange = actions.setMemoryBudgetMb,
         onTapZonesEnabledChange = actions.setTapZonesEnabled,
+        onTapZoneActionsChange = actions.setTapZoneActions,
     )
 
     ReaderColorSettings(

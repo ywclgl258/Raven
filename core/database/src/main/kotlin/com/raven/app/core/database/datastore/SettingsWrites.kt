@@ -133,6 +133,27 @@ internal class SettingsWrites(private val store: DataStore<Preferences>) {
     suspend fun setNovelTypography(settings: NovelTypographySettings) =
         set(Keys.NOVEL_TYPOGRAPHY, encodeNovelTypography(settings.sanitized()))
 
+    suspend fun setNovelFontFamily(family: String) =
+        set(Keys.NOVEL_FONT_FAMILY, family.trim().uppercase(Locale.ROOT).ifBlank { AppSettings.DEFAULT_NOVEL_FONT_FAMILY })
+
+    suspend fun setNovelPageAnimation(animation: String) =
+        set(Keys.NOVEL_PAGE_ANIMATION, animation.trim().uppercase(Locale.ROOT).ifBlank { AppSettings.DEFAULT_NOVEL_PAGE_ANIMATION })
+
+    suspend fun setAudioPlaybackSpeed(speed: Float) = set(
+        Keys.AUDIO_PLAYBACK_SPEED,
+        speed.coerceIn(AppSettings.MIN_AUDIO_PLAYBACK_SPEED, AppSettings.MAX_AUDIO_PLAYBACK_SPEED),
+    )
+
+    suspend fun setAudioSeekStepSeconds(seconds: Int) = set(
+        Keys.AUDIO_SEEK_STEP_SECONDS,
+        seconds.coerceIn(AppSettings.MIN_AUDIO_SEEK_STEP_SECONDS, AppSettings.MAX_AUDIO_SEEK_STEP_SECONDS),
+    )
+
+    suspend fun setAudioEqualizerEnabled(enabled: Boolean) = set(Keys.AUDIO_EQUALIZER_ENABLED, enabled)
+
+    suspend fun setAudioEqualizerBands(bandsJson: String) =
+        set(Keys.AUDIO_EQUALIZER_BANDS, bandsJson.trim().takeIf(String::isNotEmpty) ?: "[]")
+
     suspend fun setSiteHidden(siteId: SiteId, hidden: Boolean) {
         val value = SiteId.of(siteId.value).value
         store.edit { prefs ->

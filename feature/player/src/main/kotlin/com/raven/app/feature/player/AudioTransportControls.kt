@@ -95,22 +95,24 @@ internal fun AudioTransportRow(
     multiTrack: Boolean,
     canPrev: Boolean,
     canNext: Boolean,
+    seekStepMs: Long,
     onPrimaryPlayPause: () -> Unit,
     onSeekBy: (Long) -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val seekStepLabel = (seekStepMs / 1_000L).toString()
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         AudioControlIcon(
-            imageVector = RavenIcons.Filled.Replay10,
-            label = "后退10秒",
+            imageVector = RavenIcons.Filled.FastRewind,
+            label = "后退${seekStepLabel}秒",
             enabled = canSeekBack,
-            onClick = { onSeekBy(-AUDIO_SEEK_STEP_MS) },
+            onClick = { onSeekBy(-seekStepMs) },
         )
         if (multiTrack) {
             AudioControlIcon(
@@ -130,10 +132,10 @@ internal fun AudioTransportRow(
             )
         }
         AudioControlIcon(
-            imageVector = RavenIcons.Filled.Forward10,
-            label = "前进10秒",
+            imageVector = RavenIcons.Filled.FastForward,
+            label = "前进${seekStepLabel}秒",
             enabled = canSeekForward,
-            onClick = { onSeekBy(AUDIO_SEEK_STEP_MS) },
+            onClick = { onSeekBy(seekStepMs) },
         )
     }
 }
