@@ -34,7 +34,15 @@ $sourceFiles = @(Get-ChildItem -LiteralPath 'native/raven-upscaler' -Recurse -Fi
 if ($sourceFiles.Count -eq 0) { throw 'No Raven upscaler sources found under native/raven-upscaler.' }
 
 $sourceHashInput = foreach ($file in $sourceFiles) {
-    '{0}  {1}' -f (Get-RelativeUnixPath $file.FullName), (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    # Normalize line endings so the manifest produced on a Windows (CRLF) checkout
+    # matches the LF checkout used by CI.
+    $content = [System.IO.File]::ReadAllText($file.FullName) -replace "`r`n", "`n"
+    $hash = [System.BitConverter]::ToString(
+        [System.Security.Cryptography.SHA256]::Create().ComputeHash(
+            [System.Text.Encoding]::UTF8.GetBytes($content)
+        )
+    ).Replace('-', '')
+    '{0}  {1}' -f (Get-RelativeUnixPath $file.FullName), $hash
 }
 $sourceHash = [System.BitConverter]::ToString(
     [System.Security.Cryptography.SHA256]::Create().ComputeHash(
