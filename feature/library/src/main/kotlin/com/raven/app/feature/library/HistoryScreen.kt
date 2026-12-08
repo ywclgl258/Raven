@@ -36,6 +36,7 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val actions = remember(viewModel) { historyScreenActions(viewModel) }
     val colors = LocalRavenColors.current
 
     var shelfPickerTargets by remember { mutableStateOf<List<HistoryEntryUi>?>(null) }
@@ -58,7 +59,7 @@ fun HistoryScreen(
     val onExpand: (Boolean) -> Unit = { searchExpanded = it }
     val onMeasure: (Int) -> Unit = { topBarHeightPx = it }
     val onClear = { showClearConfirm = true }
-    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
+    BackHandler(enabled = uiState.selectionMode, onBack = actions.clearSelection)
     var confirmBulkRemove by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     Box(
@@ -67,7 +68,7 @@ fun HistoryScreen(
             .background(colors.canvas)
             .testTag("history_screen"),
     ) {
-        HistoryList(navigator, viewModel, uiState, listState, listTopPadding, onPickShelf)
+        HistoryList(navigator, actions, uiState, listState, listTopPadding, onPickShelf)
         RavenSnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -80,11 +81,11 @@ fun HistoryScreen(
                     .padding(end = 18.dp, bottom = 22.dp),
             )
         }
-        HistorySelectionToolbar(viewModel, uiState, onPickShelf, { confirmBulkRemove = true })
+        HistorySelectionToolbar(actions, uiState, onPickShelf, { confirmBulkRemove = true })
         HistoryToolbar(
             colors,
             navigator,
-            viewModel,
+            actions,
             uiState,
             effectiveSearchExpanded,
             topBarFrostedFraction, scrollFraction,
@@ -95,17 +96,17 @@ fun HistoryScreen(
     }
 
     // 单条删除给出可恢复路径；剧集/连载的整条历史按作品删除，撤销会恢复所有章节。
-    HistoryUndoEffect(viewModel, uiState, snackbarHost)
+    HistoryUndoEffect(actions, uiState, snackbarHost)
 
     if (confirmBulkRemove) {
-        ConfirmHistoryRemoval(viewModel, uiState, { confirmBulkRemove = false })
+        ConfirmHistoryRemoval(actions, uiState, { confirmBulkRemove = false })
     }
 
     shelfPickerTargets?.let { targets ->
-        HistoryShelfPicker(viewModel, uiState, { shelfPickerTargets = null }, targets)
+        HistoryShelfPicker(actions, uiState, { shelfPickerTargets = null }, targets)
     }
 
     if (showClearConfirm) {
-        ConfirmClearHistory(viewModel, uiState, { showClearConfirm = false })
+        ConfirmClearHistory(actions, uiState, { showClearConfirm = false })
     }
 }

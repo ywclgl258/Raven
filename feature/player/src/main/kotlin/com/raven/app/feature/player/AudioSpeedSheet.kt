@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.common.formatSpeedValue
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -92,8 +93,5 @@ internal fun AudioSpeedSheet(
     }
 }
 
-internal fun formatAudioSpeedLabel(speed: Float): String {
-    val rounded = kotlin.math.round(speed * 100f) / 100f
-    val num = if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
-    return "${num}×"
-}
+internal fun formatAudioSpeedLabel(speed: Float): String =
+    formatSpeedValue(speed, minFractionDigits = 0, maxFractionDigits = 2)

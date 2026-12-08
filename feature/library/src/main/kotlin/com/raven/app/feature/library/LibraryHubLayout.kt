@@ -7,6 +7,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -20,12 +21,29 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
 
+/** Top-bar state slice for the embedded downloads tab; owned by [LibraryHubScreen]. */
+@Stable
+class HubDownloadsTopBarState(
+    val isSyncingDisk: Boolean,
+    val selectionMode: Boolean,
+    val hasItems: Boolean,
+    val onToggleSelection: () -> Unit,
+    val onSync: () -> Unit,
+)
+
+/** Top-bar state slice for the embedded favorites tab; owned by [LibraryHubScreen]. */
+@Stable
+class HubFavoritesTopBarState(
+    val selectionMode: Boolean,
+    val onToggleSelection: () -> Unit,
+)
+
 @Composable
 internal fun LibraryHubTopBar(
     selectedTab: LibraryHubTab,
     topBarSearchAction: (@Composable () -> Unit)?,
-    downloadsViewModel: DownloadsViewModel?,
-    favoritesViewModel: FavoritesViewModel?,
+    downloadsTopBar: HubDownloadsTopBarState?,
+    favoritesTopBar: HubFavoritesTopBarState?,
     activeScrollFraction: Float,
     collectionLayout: MutableState<LibraryCollectionLayout>,
     topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
@@ -66,8 +84,8 @@ internal fun LibraryHubTopBar(
             LibraryHubTopBarActions(
                 selectedTab = selectedTab,
                 topBarSearchAction = topBarSearchAction,
-                downloadsViewModel = downloadsViewModel,
-                favoritesViewModel = favoritesViewModel,
+                downloadsTopBar = downloadsTopBar,
+                favoritesTopBar = favoritesTopBar,
                 collectionLayout = collectionLayout,
             )
         },
@@ -78,8 +96,8 @@ internal fun LibraryHubTopBar(
 private fun LibraryHubTopBarActions(
     selectedTab: LibraryHubTab,
     topBarSearchAction: (@Composable () -> Unit)?,
-    downloadsViewModel: DownloadsViewModel?,
-    favoritesViewModel: FavoritesViewModel?,
+    downloadsTopBar: HubDownloadsTopBarState?,
+    favoritesTopBar: HubFavoritesTopBarState?,
     collectionLayout: MutableState<LibraryCollectionLayout>,
 ) {
     val colors = LocalRavenColors.current
@@ -90,46 +108,38 @@ private fun LibraryHubTopBarActions(
             onToggle = { collectionLayout.value = collectionLayout.value.toggled() },
         )
     }
-    if (selectedTab == LibraryHubTab.FAVORITES && favoritesViewModel != null) {
-        val favoritesState = visibleFavoritesState(favoritesViewModel)
+    if (selectedTab == LibraryHubTab.FAVORITES && favoritesTopBar != null) {
         RavenIconButton(
-            onClick = { favoritesViewModel.toggleSelectionMode() },
+            onClick = favoritesTopBar.onToggleSelection,
             modifier = Modifier.testTag("favorites_multiselect_button"),
             contentDescription = "批量管理",
         ) {
             Icon(
-                imageVector = if (favoritesState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                imageVector = if (favoritesTopBar.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                 contentDescription = null,
-                tint = if (favoritesState.selectionMode) colors.crimson else colors.inkPrimary,
+                tint = if (favoritesTopBar.selectionMode) colors.crimson else colors.inkPrimary,
             )
         }
     }
-    if (selectedTab == LibraryHubTab.DOWNLOADS && downloadsViewModel != null) {
-        DownloadsMultiSelectButton(viewModel = downloadsViewModel)
-        DownloadsSyncButton(viewModel = downloadsViewModel)
+    if (selectedTab == LibraryHubTab.DOWNLOADS && downloadsTopBar != null) {
+        DownloadsMultiSelectButton(downloadsTopBar = downloadsTopBar)
+        DownloadsSyncButton(downloadsTopBar.isSyncingDisk, downloadsTopBar.onSync)
     }
 }
 
 @Composable
-private fun DownloadsMultiSelectButton(viewModel: DownloadsViewModel) {
+private fun DownloadsMultiSelectButton(downloadsTopBar: HubDownloadsTopBarState) {
     val colors = LocalRavenColors.current
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    if (state.items.isNotEmpty() || state.selectionMode) {
+    if (downloadsTopBar.hasItems || downloadsTopBar.selectionMode) {
         RavenIconButton(
-            onClick = {
-                if (state.selectionMode) {
-                    viewModel.clearSelection()
-                } else {
-                    viewModel.selectAllVisible()
-                }
-            },
+            onClick = downloadsTopBar.onToggleSelection,
             modifier = Modifier.testTag("downloads_multi_select_button"),
-            contentDescription = if (state.selectionMode) "退出多选" else "批量整理",
+            contentDescription = if (downloadsTopBar.selectionMode) "退出多选" else "批量整理",
         ) {
             Icon(
                 imageVector = RavenIcons.Outlined.Checklist,
                 contentDescription = null,
-                tint = if (state.selectionMode) colors.crimson else colors.inkPrimary,
+                tint = if (downloadsTopBar.selectionMode) colors.crimson else colors.inkPrimary,
             )
         }
     }
@@ -141,8 +151,8 @@ internal fun ColumnScope.ShelfHubTabContent(
     navigator: LibraryNavigator,
     siteId: SiteId?,
     localLibrary: @Composable () -> Unit,
-    downloadsViewModel: DownloadsViewModel?,
-    favoritesViewModel: FavoritesViewModel?,
+    favoritesContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
+    downloadsContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
     shelvesContent: @Composable () -> Unit,
     scrollSink: (Float) -> Unit,
     collectionLayout: MutableState<LibraryCollectionLayout>,
@@ -150,27 +160,9 @@ internal fun ColumnScope.ShelfHubTabContent(
     CompositionLocalProvider(LocalLibraryHubScrollSink provides scrollSink) {
         Box(Modifier.weight(1f)) {
             when (selectedTab) {
-                LibraryHubTab.FAVORITES -> favoritesViewModel?.let {
-                    FavoritesScreen(
-                        navigator = navigator,
-                        siteId = siteId,
-                        embedded = true,
-                        collectionLayout = collectionLayout.value,
-                        viewModel = it,
-                        onScrollFractionChange = scrollSink,
-                    )
-                }
+                LibraryHubTab.FAVORITES -> favoritesContent?.invoke(collectionLayout.value, scrollSink)
                 LibraryHubTab.SHELVES -> shelvesContent()
-                LibraryHubTab.DOWNLOADS -> downloadsViewModel?.let {
-                    DownloadsScreen(
-                        navigator = navigator,
-                        siteId = siteId,
-                        embedded = true,
-                        collectionLayout = collectionLayout.value,
-                        viewModel = it,
-                        onScrollFractionChange = scrollSink,
-                    )
-                }
+                LibraryHubTab.DOWNLOADS -> downloadsContent?.invoke(collectionLayout.value, scrollSink)
                 LibraryHubTab.LOCAL -> localLibrary()
                 LibraryHubTab.IMAGE_FAVORITES -> ImageFavoritesScreen(
                     navigator = navigator,
@@ -182,13 +174,7 @@ internal fun ColumnScope.ShelfHubTabContent(
     }
 }
 
-/** 离线下载分栏顶栏的「同步磁盘」按钮；状态收集独立成子组合，避免无 VM 场景提前求值。 */
-@Composable
-internal fun DownloadsSyncButton(viewModel: DownloadsViewModel) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    DownloadsSyncButton(state.isSyncingDisk, viewModel::syncFromDisk)
-}
-
+/** 离线下载分栏顶栏的「同步磁盘」按钮。 */
 @Composable
 internal fun DownloadsSyncButton(syncing: Boolean, onSync: () -> Unit) {
     val colors = LocalRavenColors.current

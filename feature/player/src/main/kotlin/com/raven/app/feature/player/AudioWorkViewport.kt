@@ -21,7 +21,7 @@ import com.raven.app.core.model.MediaItem
 
 @Composable
 internal fun AudioWorkViewport(
-    viewModel: AudioWorkViewModel,
+    actions: AudioWorkActions,
     onBack: () -> Unit,
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
@@ -69,12 +69,12 @@ internal fun AudioWorkViewport(
         }
 
         AudioWorkBody(
-            viewModel, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
+            actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
             topBarClearance, effectiveAmbientTint, isWide, activeSheetState, canDownloadAudio,
         )
 
         AudioWorkTopBar(
-            viewModel, onBack, onOpenQueueItem, ui, queue, effectiveAmbientTint,
+            actions, onBack, onOpenQueueItem, ui, queue, effectiveAmbientTint,
             topBarFrostedFraction, density, measuredTopBarHeightDpState,
         )
 

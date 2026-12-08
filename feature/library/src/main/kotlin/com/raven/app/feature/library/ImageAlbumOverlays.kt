@@ -68,7 +68,7 @@ internal fun rememberImageAlbumControls(): ImageAlbumControls {
 @Composable
 internal fun ImageAlbumOverlays(
     navigator: LibraryNavigator,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     uiState: ImageFavoritesUiState,
     media: ImageFavoritesAlbumMedia,
     startSlideshow: (ImageFavorite?) -> Unit,
@@ -84,7 +84,7 @@ internal fun ImageAlbumOverlays(
             destructive = true,
             onConfirm = {
                 controls.showBatchDeleteConfirm = false
-                viewModel.deleteSelected()
+                actions.deleteSelected()
             },
         )
     }
@@ -100,7 +100,7 @@ internal fun ImageAlbumOverlays(
             },
             onDelete = {
                 controls.previewTarget = null
-                viewModel.deleteImageFavorite(favorite.id)
+                actions.deleteImageFavorite(favorite.id)
             },
             onOpenReader = {
                 controls.previewTarget = null
@@ -120,7 +120,7 @@ internal fun ImageAlbumOverlays(
             tags = uiState.tagOptions,
             selectedTag = uiState.selectedTag,
             onSelect = {
-                viewModel.selectTag(it)
+                actions.selectTag(it)
                 controls.showTagFilter = false
             },
             onDismiss = { controls.showTagFilter = false },
@@ -130,7 +130,7 @@ internal fun ImageAlbumOverlays(
 
 @Composable
 internal fun ImageAlbumClearDialog(
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     uiState: ImageFavoritesUiState,
     hasActiveFilter: Boolean,
     controls: ImageAlbumControls,
@@ -153,7 +153,7 @@ internal fun ImageAlbumClearDialog(
             confirmEnabled = targetCount > 0,
             onConfirm = {
                 controls.showClearConfirm = false
-                if (clearingAll) viewModel.clearAll() else viewModel.clearVisibleScope()
+                if (clearingAll) actions.clearAll() else actions.clearVisibleScope()
             },
             extraContent = if (hasActiveFilter) {
                 {

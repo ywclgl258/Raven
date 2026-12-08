@@ -21,7 +21,7 @@ import com.raven.app.core.model.FavoriteItem
 @Composable
 internal fun FavoritesListContent(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     onFavoriteClick: (FavoriteItem) -> Unit,
     listState: LazyListState,
     contentTopPadding: Dp,
@@ -37,24 +37,24 @@ internal fun FavoritesListContent(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = viewModel::selectRange),
+                .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = actions.selectRange),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "fav_grouping_bar") {
-                FavoritesGroupingBar(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
+                FavoritesGroupingBar(uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
             }
             if (uiState.items.isEmpty()) {
                 item(key = "fav_empty") { FavoritesEmptyState(uiState) }
             } else {
                 uiState.sections.forEach { section ->
                     item(key = "hdr_${section.key}") {
-                        FavoritesSectionHeader(section, uiState, viewModel, Modifier.padding(horizontal = 16.dp))
+                        FavoritesSectionHeader(section, uiState, actions, Modifier.padding(horizontal = 16.dp))
                     }
                     if (!section.isCollapsed) {
                         section.items.forEach { fav ->
                             item(key = favoriteItemKey(section, fav, uiState.groupMode)) {
-                                FavoriteListItem(fav, section, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite, onOrganize)
+                                FavoriteListItem(fav, section, uiState, onFavoriteClick, actions.toggleSelectItem, onAddToShelf, actions.removeFavorite, onOrganize)
                             }
                         }
                     }

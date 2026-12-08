@@ -76,7 +76,11 @@ internal fun BoxScope.ReaderStatusOverlays(uiState: ReaderUiState, motionReduced
 }
 
 @Composable
-internal fun BoxScope.ReaderAutoWebtoonNotice(uiState: ReaderUiState, viewModel: ReaderViewModel, motionReduced: Boolean) {
+internal fun BoxScope.ReaderAutoWebtoonNotice(
+    uiState: ReaderUiState,
+    onUndoAutoWebtoonSwitch: () -> Unit,
+    motionReduced: Boolean,
+) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
     AnimatedVisibility(
@@ -106,7 +110,7 @@ internal fun BoxScope.ReaderAutoWebtoonNotice(uiState: ReaderUiState, viewModel:
             )
             RavenTextButton(
                 text = "切回翻页",
-                onClick = viewModel::undoAutoWebtoonSwitch,
+                onClick = onUndoAutoWebtoonSwitch,
                 size = RavenButtonSize.Small,
                 tone = RavenTextButtonTone.Neutral,
             )

@@ -24,7 +24,7 @@ import com.raven.app.core.model.DownloadItem
 
 internal fun LazyStaggeredGridScope.downloadGridSections(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     navigator: LibraryNavigator,
     onMenuTarget: (DownloadItem) -> Unit,
 ) {
@@ -33,7 +33,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
             DownloadsEmptyState(
                 uiState = uiState,
                 onSearch = navigator::openSearch,
-                onResetFilters = viewModel::resetExtraFilters,
+                onResetFilters = actions.resetExtraFilters,
             )
         }
     } else {
@@ -42,7 +42,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
                 item(key = "dl_section_header_${section.key}", span = StaggeredGridItemSpan.FullLine) {
                     DownloadSectionHeader(
                         section = section,
-                        onToggle = { viewModel.toggleSection(section.key) },
+                        onToggle = { actions.toggleSection(section.key) },
                         horizontalPadding = 0.dp,
                     )
                 }
@@ -58,8 +58,10 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
                         siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
                         selectionMode = uiState.selectionMode,
                         selected = item.id in uiState.selectedIds,
-                        onPrimaryClick = { openOrSelectDownload(item, uiState, viewModel, navigator) },
-                        onLongClick = { viewModel.enterSelection(item.id) },
+                        onPrimaryClick = {
+                            if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                        },
+                        onLongClick = { actions.enterSelection(item.id) },
                         onMenuClick = { onMenuTarget(item) },
                     )
                 }
@@ -71,7 +73,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
 @Composable
 internal fun DownloadsWaterfallContent(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     navigator: LibraryNavigator,
     gridState: LazyStaggeredGridState,
     contentTopPadding: Dp,
@@ -102,7 +104,7 @@ internal fun DownloadsWaterfallContent(
                     staggeredGridState = gridState,
                     orderedKeys = orderedItemIds,
                     keyResolver = ::downloadIdForCardKey,
-                    onSelectKeys = viewModel::selectRange,
+                    onSelectKeys = actions.selectRange,
                 )
                 .testTag("downloads_waterfall_grid"),
             contentPadding = PaddingValues(
@@ -115,11 +117,11 @@ internal fun DownloadsWaterfallContent(
             verticalItemSpacing = 10.dp,
         ) {
             downloadHeaders(
-                uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange,
+                uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange,
                 onOpenLayoutSheet, onOpenGroupManager, onCleanCompleted, 0.dp, { key, content -> item(key = key, span = StaggeredGridItemSpan.FullLine) { content() } },
             )
 
-            downloadGridSections(uiState, viewModel, navigator, onMenuTarget)
+            downloadGridSections(uiState, actions, navigator, onMenuTarget)
         }
         if (!uiState.selectionMode) {
             RavenScrollToTopButton(

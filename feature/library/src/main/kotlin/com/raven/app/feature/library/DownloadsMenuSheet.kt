@@ -10,7 +10,7 @@ import com.raven.app.core.model.DownloadStatus
 @Composable
 internal fun DownloadMenuSheet(
     navigator: LibraryNavigator,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -30,46 +30,46 @@ internal fun DownloadMenuSheet(
                 null
             },
             onPause = if (item.status.isActiveTransfer()) {
-                { viewModel.pause(item.id) }
+                { actions.pause(item.id) }
             } else {
                 null
             },
             onResume = if (item.status == DownloadStatus.PAUSED) {
-                { viewModel.resume(item.id) }
+                { actions.resume(item.id) }
             } else {
                 null
             },
             onRetry = if (item.status.needsAttention()) {
-                { viewModel.retry(item.id) }
+                { actions.retry(item.id) }
             } else {
                 null
             },
             onPrioritize = if (canReorder) {
-                { viewModel.prioritize(item.id) }
+                { actions.prioritize(item.id) }
             } else {
                 null
             },
             onMoveUp = if (canReorder) {
-                { viewModel.movePriority(item.id, +1) }
+                { actions.movePriority(item.id, +1) }
             } else {
                 null
             },
             onMoveDown = if (canReorder) {
-                { viewModel.movePriority(item.id, -1) }
+                { actions.movePriority(item.id, -1) }
             } else {
                 null
             },
             onEditGroup = { controls.groupEditTarget = item },
-            onEditMetadata = { viewModel.openMetadataEditor(item) },
+            onEditMetadata = { actions.openMetadataEditor(item) },
             onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
-                { viewModel.inspectIntegrity(item) }
+                { actions.inspectIntegrity(item) }
             } else {
                 null
             },
             onDelete = { controls.deleteConfirmTarget = item },
-            onTogglePinnedKeep = { viewModel.togglePinnedKeep(item) },
+            onTogglePinnedKeep = { actions.togglePinnedKeep(item) },
             onCancelQueued = if (item.status.isInProgressBucket()) {
-                { viewModel.cancelQueued(item) }
+                { actions.cancelQueued(item) }
             } else {
                 null
             },
@@ -81,7 +81,7 @@ internal fun DownloadMenuSheet(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadItemDialogs(
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -89,7 +89,7 @@ internal fun DownloadItemDialogs(
         DownloadGroupEditorSheet(
             item = item,
             existingGroups = uiState.availableGroups,
-            onSave = { group -> viewModel.setGroup(item.id, group) },
+            onSave = { group -> actions.setGroup(item.id, group) },
             onDismiss = { controls.groupEditTarget = null },
         )
     }
@@ -98,8 +98,8 @@ internal fun DownloadItemDialogs(
     uiState.integrityState?.let { state ->
         GalleryIntegrityAuditSheet(
             state = state,
-            onRepair = { viewModel.repairGallery(state.item) },
-            onDismiss = viewModel::dismissIntegritySheet,
+            onRepair = { actions.repairGallery(state.item) },
+            onDismiss = actions.dismissIntegritySheet,
         )
     }
 
@@ -117,7 +117,7 @@ internal fun DownloadItemDialogs(
             destructive = true,
             onConfirm = {
                 controls.deleteConfirmTarget = null
-                viewModel.delete(item)
+                actions.delete(item)
             },
         )
     }

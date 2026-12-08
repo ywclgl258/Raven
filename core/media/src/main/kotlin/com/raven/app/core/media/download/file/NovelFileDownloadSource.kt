@@ -6,6 +6,7 @@ import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
 /**
@@ -25,6 +26,8 @@ class NovelFileDownloadSource(
             target.parentFile?.mkdirs()
             target.writeText(json.encodeToString(NovelChapterContent.serializer(), content))
             true
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             RavenLog.w("FileDownload", "Novel chapter download failed", error)
             false

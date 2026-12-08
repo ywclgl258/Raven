@@ -3,9 +3,6 @@ package com.raven.app.feature.player
 import android.content.Context
 import android.media.AudioManager
 import android.view.KeyEvent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
@@ -17,10 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.designsystem.theme.LocalRavenColors
-import kotlin.math.roundToInt
 
 /**
  * Full-featured Dark Obsidian × Apple HIG × Netflix Cinema video player screen.
@@ -44,18 +38,10 @@ fun VideoPlayerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
     val uiState by viewModel.structuralUiState.collectAsStateWithLifecycle()
     val overlay = remember { PlayerOverlayState() }
     val mirror = rememberSaveable { mutableStateOf(false) }
     val zoom = remember { PlayerViewportState(mirror) }
-    val externalSubtitle by viewModel.externalSubtitle.collectAsStateWithLifecycle()
-    val subtitleOffsetMs by viewModel.subtitleOffsetMs.collectAsStateWithLifecycle()
-    val subtitleAppearance = PlayerSubtitleAppearance(
-        sizePercent = (uiState.subtitleFontScale * 100f).roundToInt().coerceIn(50, 200),
-        bottomPercent = (uiState.subtitleBottomMarginFraction * 100f).roundToInt().coerceIn(0, 30),
-        strokeAlpha = uiState.subtitleStrokeAlpha.coerceIn(0f, 1f),
-    )
     val snackbarHostState = remember { SnackbarHostState() }
     val isTabletopPosture = currentWindowAdaptiveInfoV2().windowPosture.isTabletop
     val audioManager = remember(context) {
@@ -66,47 +52,52 @@ fun VideoPlayerScreen(
     }
     val effectiveFullscreen = isFullscreen ?: uiState.isFullscreen
     val resizeMode = VideoResizeMode.fromName(uiState.defaultResizeMode)
-    PlayerHostEffects(viewModel, navigator, isInPipMode, snackbarHostState)
-    PlayerOverlayEffects(viewModel, uiState, overlay, zoom, isFullscreen, isInPipMode, onInteractiveOverlayChanged, isTabletopPosture)
-    val navigation = playerNavigationActions(viewModel, navigator, uiState, isInPipMode, effectiveFullscreen, scope, overlay)
-    PlayerKeyboardControls(
-        viewModel, uiState, overlay, isInPipMode,
-        registerKeyboardHandler, audioManager, navigation.toggleFullscreen,
+    val viewportActions = remember(viewModel) { playerViewportActions(viewModel) }
+    val gestureActions = remember(viewModel) { playerGestureActions(viewModel) }
+    val tabletopActions = remember(viewModel) { playerTabletopActions(viewModel) }
+    val modalActions = remember(viewModel) { playerModalActions(viewModel) }
+    val detailActions = remember(viewModel, navigator, uiState) {
+        playerDetailActions(viewModel, navigator, uiState, overlay)
+    }
+    val navigation = PlayerEffectsHost(
+        sideEffects = viewModel.sideEffects,
+        pendingQueueNavigation = viewModel.pendingQueueNavigation,
+        deliverQueueNavigation = viewModel::deliverQueueNavigation,
+        activeLaunchArgs = viewModel.activeLaunchArgs,
+        runForegroundTicker = viewModel::runForegroundTicker,
+        setFullscreenState = viewModel::setFullscreenState,
+        setActiveSheetOpen = viewModel::setActiveSheetOpen,
+        stopTemporarySpeed = viewModel::stopTemporarySpeed,
+        clearSeekPreviewFrame = viewModel::clearSeekPreviewFrame,
+        retryLoad = viewModel::retryLoad,
+        clearNotice = viewModel::clearNotice,
+        togglePlayPause = viewModel::togglePlayPause,
+        seekByConfiguredStep = viewModel::seekByConfiguredStep,
+        setSessionSpeed = viewModel::setSessionSpeed,
+        currentEffectiveSpeed = { viewModel.uiState.value.effectivePlaybackSpeed },
+        currentPlayer = viewModel::currentPlayer,
+        flushWatchProgress = viewModel::flushWatchProgress,
+        navigator = navigator, uiState = uiState, overlay = overlay, zoom = zoom,
+        isInPipMode = isInPipMode, isFullscreen = isFullscreen,
+        effectiveFullscreen = effectiveFullscreen, scope = scope,
+        onInteractiveOverlayChanged = onInteractiveOverlayChanged,
+        isTabletopPosture = isTabletopPosture,
+        registerKeyboardHandler = registerKeyboardHandler,
+        audioManager = audioManager, snackbarHostState = snackbarHostState,
     )
-    val pickSubtitle = rememberSubtitlePicker(viewModel, navigator, uiState, snackbarHostState, scope)
-    val movableMediaSurface = rememberPlayerMediaSurface(
-        viewModel, uiState, zoom, isInPipMode, resizeMode,
-        onVideoBoundsChanged, subtitleAppearance, subtitleOffsetMs, externalSubtitle,
+    PlayerFrame(
+        externalSubtitleFlow = viewModel.externalSubtitle,
+        subtitleOffsetMsFlow = viewModel.subtitleOffsetMs,
+        currentPlayer = viewModel::currentPlayer,
+        seekPreviewFrameFlow = viewModel.seekPreviewFrame,
+        onPickedSubtitle = viewModel::loadPickedSubtitle,
+        navigator = navigator, modifier = modifier, uiState = uiState,
+        overlay = overlay, zoom = zoom, snackbarHostState = snackbarHostState,
+        isInPipMode = isInPipMode, onVideoBoundsChanged = onVideoBoundsChanged,
+        effectiveFullscreen = effectiveFullscreen, isTabletopPosture = isTabletopPosture,
+        resizeMode = resizeMode, audioManager = audioManager, brightness = brightness,
+        scope = scope, navigation = navigation, viewportActions = viewportActions,
+        gestureActions = gestureActions, tabletopActions = tabletopActions,
+        modalActions = modalActions, detailActions = detailActions,
     )
-    if (isInPipMode) {
-        PlayerPipViewport(modifier, movableMediaSurface)
-        return
-    }
-    val playerViewportContent: @Composable (Modifier) -> Unit = { viewportModifier ->
-        PlayerViewportLayout(
-            viewModel, navigator, uiState, overlay, zoom,
-            effectiveFullscreen, audioManager, brightness, scope,
-            navigation, movableMediaSurface, viewportModifier,
-        )
-    }
-    val detailPaneContent: @Composable (Boolean, Modifier) -> Unit = { compactRelated, paneModifier ->
-        PlayerDetailBindings(viewModel, navigator, uiState, overlay, compactRelated, paneModifier)
-    }
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(LocalRavenColors.current.canvas)
-            .testTag(PlayerTestTags.PLAYER_SCREEN),
-    ) {
-        PlayerAdaptiveLayout(
-            viewModel, uiState, overlay, effectiveFullscreen,
-            isTabletopPosture, playerViewportContent, detailPaneContent,
-        )
-
-        PlayerSnackbar(snackbarHostState)
-        PlayerModalHost(
-            viewModel, navigator, uiState, overlay, zoom,
-            resizeMode, subtitleAppearance, subtitleOffsetMs, pickSubtitle,
-        )
-    }
 }

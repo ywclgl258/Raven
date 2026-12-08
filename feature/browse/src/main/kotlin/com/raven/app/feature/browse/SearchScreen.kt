@@ -34,7 +34,7 @@ fun SearchScreen(
     onToggleSafeCoverMode: (() -> Unit)? = null,
     onNavigateBack: (() -> Unit)? = null,
 ) {
-    val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val historySiteId = uiState.mode.historySiteId(uiState.activeSite?.id)
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
     val inspectedShelfIds by viewModel.inspectedShelfIds.collectAsStateWithLifecycle()

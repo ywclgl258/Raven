@@ -1,5 +1,6 @@
 package com.raven.app.core.designsystem.component
 
+import com.raven.app.core.common.TimestampParser
 import kotlin.math.floor
 
 /**
@@ -14,18 +15,12 @@ object RavenFormatters {
 
     /**
      * Formats duration in seconds into `MM:SS` (`< 1h`) or `H:MM:SS` (`>= 1h`).
-     * Returns empty string for `null` or negative inputs.
+     * Returns empty string for `null` or negative inputs. Delegates to the canonical
+     * [TimestampParser.formatDurationSeconds] primitive in `:core:common`.
      */
     fun formatDuration(seconds: Int?): String {
         if (seconds == null || seconds < 0) return ""
-        val hours = seconds / 3600
-        val minutes = (seconds % 3600) / 60
-        val secs = seconds % 60
-        return if (hours > 0) {
-            "$hours:${padTwo(minutes)}:${padTwo(secs)}"
-        } else {
-            "${padTwo(minutes)}:${padTwo(secs)}"
-        }
+        return TimestampParser.formatDurationSeconds(seconds)
     }
 
     /** Formats duration in milliseconds into `MM:SS` / `H:MM:SS`. */
@@ -133,6 +128,4 @@ object RavenFormatters {
             }
         }
     }
-
-    private fun padTwo(value: Int): String = if (value < 10) "0$value" else value.toString()
 }

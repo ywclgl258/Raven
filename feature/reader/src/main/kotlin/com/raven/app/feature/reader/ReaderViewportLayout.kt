@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -26,7 +25,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 @Composable
 internal fun ReaderViewportLayout(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
     navigator: ReaderNavigator,
     modifier: Modifier,
     scrollTouch: StripScrollTouch?,
@@ -40,8 +39,8 @@ internal fun ReaderViewportLayout(
     val colors = LocalRavenColors.current
     BoxWithConstraints(
         modifier = (scrollTouch?.run {
-            modifier.observeTouches({ viewModel.uiState.value.resumeStripScrollAfterTouch }) {
-                viewModel.setSmoothStripScroll(false)
+            modifier.observeTouches({ actions.resumeStripScrollAfterTouch() }) {
+                actions.setSmoothStripScroll(false)
             }
         } ?: modifier)
             .fillMaxSize()
@@ -57,7 +56,7 @@ internal fun ReaderViewportLayout(
                         val isLongPress = native.isLongPress || native.repeatCount >= 4
                         // Avoid firing multiple rapid single-page steps while holding key until long-press fires.
                         if (native.repeatCount == 0 || native.repeatCount == 4 || native.isLongPress) {
-                            viewModel.handleVolumeKey(up = isVolUp, isLongPress = isLongPress)
+                            actions.handleVolumeKey(isVolUp, isLongPress)
                         } else {
                             true
                         }
@@ -74,19 +73,19 @@ internal fun ReaderViewportLayout(
         val viewportWidthPx = (maxWidth.value * density.density).roundToInt()
         val viewportHeightPx = (maxHeight.value * density.density).roundToInt()
         LaunchedEffect(viewportWidthPx, viewportHeightPx) {
-            viewModel.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
+            actions.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
         }
         val isLandscape = maxWidth > maxHeight
         LaunchedEffect(isLandscape) {
-            viewModel.onViewportOrientationChanged(isLandscape)
+            actions.onViewportOrientationChanged(isLandscape)
         }
 
-        ReaderContentStage(uiState, viewModel, navigator, scrollTouch, keyboardZoomSteps)
+        ReaderContentStage(uiState, navigator, actions, scrollTouch, keyboardZoomSteps)
         ReaderStatusOverlays(uiState, motionReduced)
-        ReaderAutoWebtoonNotice(uiState, viewModel, motionReduced)
-        ReaderTopChrome(uiState, viewModel, navigator, openWorkDetail, motionReduced)
-        ReaderFloatingQueueConfirmation(uiState, viewModel, motionReduced)
-        ReaderBottomChrome(uiState, viewModel, motionReduced)
+        ReaderAutoWebtoonNotice(uiState, actions.undoAutoWebtoonSwitch, motionReduced)
+        ReaderTopChrome(uiState, navigator, actions, openWorkDetail, motionReduced)
+        ReaderFloatingQueueConfirmation(uiState, actions, motionReduced)
+        ReaderBottomChrome(uiState, actions, motionReduced)
         ReaderExportProgress(uiState, motionReduced)
         ReaderSnackbar(uiState, snackbarHostState)
     }

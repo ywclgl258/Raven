@@ -18,8 +18,10 @@ internal enum class AudioWorkSheet {
 internal fun AudioWorkSheetHost(
     activeSheet: AudioWorkSheet?,
     ui: AudioWorkUiState,
-    viewModel: AudioWorkViewModel,
+    actions: AudioWorkActions,
     downloadTracks: List<AudioDownloadTrack>,
+    downloads: AudioWorkDownloads,
+    canDownloadToLibrary: Boolean,
     onChooseDownloadTrack: (AudioDownloadTrack) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -34,7 +36,7 @@ internal fun AudioWorkSheetHost(
                 resumeTrackIndex = ui.savedResume?.trackIndex,
                 isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
                 onSelect = { index ->
-                    viewModel.selectTrack(index)
+                    actions.selectTrack(index)
                     onDismiss()
                 },
                 onDismiss = onDismiss,
@@ -44,15 +46,15 @@ internal fun AudioWorkSheetHost(
         AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
             sleepTimer = ui.sleepTimer,
             onDismiss = onDismiss,
-            onSetMinutes = viewModel::setSleepTimerMinutes,
-            onSetAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
-            onCancelTimer = viewModel::cancelSleepTimer,
+            onSetMinutes = actions.setSleepTimerMinutes,
+            onSetAfterCurrentTrack = actions.setSleepAfterCurrentTrack,
+            onCancelTimer = actions.cancelSleepTimer,
         )
 
         AudioWorkSheet.Speed -> AudioSpeedSheet(
             currentSpeed = ui.effectiveSpeed,
             onDismiss = onDismiss,
-            onSelectSpeed = viewModel::setSpeed,
+            onSelectSpeed = actions.setSpeed,
         )
 
         AudioWorkSheet.ShelfPicker -> RavenShelfPickerSheet(
@@ -66,17 +68,17 @@ internal fun AudioWorkSheetHost(
                     isSystem = summary.shelf.isSystem,
                 )
             },
-            onToggleShelf = viewModel::setShelfMembership,
-            onCreateShelf = viewModel::createShelfAndAdd,
+            onToggleShelf = actions.setShelfMembership,
+            onCreateShelf = actions.createShelfAndAdd,
             onDismiss = onDismiss,
         )
 
         AudioWorkSheet.Downloads -> AudioWorkDownloadSheet(
             tracks = downloadTracks,
-            downloads = viewModel.downloads,
+            downloads = downloads,
             onChooseTrack = onChooseDownloadTrack,
-            onDownloadToLibrary = viewModel::downloadToLibrary,
-            canDownloadToLibrary = viewModel.canDownloadAudio,
+            onDownloadToLibrary = actions.downloadToLibrary,
+            canDownloadToLibrary = canDownloadToLibrary,
             onDismiss = onDismiss,
         )
     }

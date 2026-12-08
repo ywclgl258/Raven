@@ -19,7 +19,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
 internal fun HistoryUndoEffect(
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     snackbarHost: SnackbarHostState,
 ) {
@@ -32,15 +32,15 @@ internal fun HistoryUndoEffect(
             duration = SnackbarDuration.Long,
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> viewModel.undoLastRemoval(expectedToken = token)
-            SnackbarResult.Dismissed -> viewModel.dismissUndo(expectedToken = token)
+            SnackbarResult.ActionPerformed -> actions.undoLastRemoval(token)
+            SnackbarResult.Dismissed -> actions.dismissUndo(token)
         }
     }
 }
 
 @Composable
 internal fun ConfirmHistoryRemoval(
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     onDismiss: () -> Unit,
 ) {
@@ -52,14 +52,14 @@ internal fun ConfirmHistoryRemoval(
         destructive = true,
         onConfirm = {
             onDismiss()
-            viewModel.removeSelected()
+            actions.removeSelected()
         },
     )
 }
 
 @Composable
 internal fun BoxScope.HistorySelectionToolbar(
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     onPickShelf: (List<HistoryEntryUi>) -> Unit,
     onConfirmRemove: () -> Unit,
@@ -70,14 +70,14 @@ internal fun BoxScope.HistorySelectionToolbar(
         }
         RavenFloatingToolbar(
             selectedCount = selectedItems.size,
-            onClearSelection = viewModel::clearSelection,
+            onClearSelection = actions.clearSelection,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = uiState.entries.isNotEmpty(),
-                    onClick = viewModel::selectAllVisible,
+                    onClick = actions.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "add_to_shelf",
@@ -108,7 +108,7 @@ internal fun BoxScope.HistorySelectionToolbar(
 
 @Composable
 internal fun HistoryShelfPicker(
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     onDismiss: () -> Unit,
     targets: List<HistoryEntryUi>,
@@ -116,15 +116,15 @@ internal fun HistoryShelfPicker(
     ShelfPickerBottomSheet(
         shelves = uiState.shelves,
         itemCount = targets.size,
-        onSelectShelf = { shelfId -> viewModel.addEntriesToShelf(shelfId, targets) },
-        onCreateAndAdd = { name -> viewModel.createShelfAndAddEntries(name, targets) },
+        onSelectShelf = { shelfId -> actions.addEntriesToShelf(shelfId, targets) },
+        onCreateAndAdd = { name -> actions.createShelfAndAddEntries(name, targets) },
         onDismiss = { onDismiss() },
     )
 }
 
 @Composable
 internal fun ConfirmClearHistory(
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     onDismiss: () -> Unit,
 ) {
@@ -140,7 +140,7 @@ internal fun ConfirmClearHistory(
         destructive = true,
         onConfirm = {
             onDismiss()
-            viewModel.clearHistory(targetSite)
+            actions.clearHistory(targetSite)
         },
     )
 }

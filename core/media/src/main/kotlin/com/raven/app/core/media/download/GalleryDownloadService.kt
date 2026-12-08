@@ -186,7 +186,7 @@ class GalleryDownloadService : Service() {
         val statusText = when {
             privacySensitive -> "正在处理离线下载"
             task == null -> "正在准备图集下载任务"
-            else -> DownloadNotifications.formatGalleryProgressText(
+            else -> DownloadProgressPresentation.galleryText(
                 title = if (privacySensitive) "" else task.title,
                 completedUnits = task.completedUnits,
                 totalUnits = task.totalUnits,

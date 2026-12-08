@@ -76,20 +76,26 @@ object TimestampParser {
         return trimmed.toLongOrNull()?.takeIf { it >= 0L }?.let { it * 1000L }
     }
 
+    /**
+     * Formats a non-negative whole-second duration as `MM:SS` (`< 1h`) or `H:MM:SS` (`>= 1h`).
+     * Negative values clamp to `00:00`. Digits are ASCII and locale-independent.
+     */
     fun formatDurationSeconds(totalSeconds: Int): String {
         val clamped = totalSeconds.coerceAtLeast(0)
         val hours = clamped / 3600
         val minutes = (clamped % 3600) / 60
         val seconds = clamped % 60
         return if (hours > 0) {
-            "%d:%02d:%02d".format(hours, minutes, seconds)
+            "$hours:${padTwo(minutes)}:${padTwo(seconds)}"
         } else {
-            "%02d:%02d".format(minutes, seconds)
+            "${padTwo(minutes)}:${padTwo(seconds)}"
         }
     }
 
     fun formatPositionMs(positionMs: Long): String =
         formatDurationSeconds((positionMs.coerceAtLeast(0L) / 1000L).toInt())
+
+    private fun padTwo(value: Int): String = if (value < 10) "0$value" else value.toString()
 }
 
 /**

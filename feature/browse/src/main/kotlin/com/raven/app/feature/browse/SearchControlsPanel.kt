@@ -94,15 +94,14 @@ internal fun rememberSearchScrollConnection(
 
 @Composable
 internal fun SearchControlsAtListTop(
-    controlsVisible: MutableState<Boolean>,
-    resultsAtTop: MutableState<Boolean>,
+    resultsAtTop: Boolean,
+    onVisibilityChange: (Boolean) -> Unit,
 ) {
-    LaunchedEffect(resultsAtTop.value) {
-        val atTop = resultsAtTop.value
-        if (SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = atTop)) {
-            controlsVisible.value = true
-        } else if (controlsVisible.value) {
-            controlsVisible.value = false
+    LaunchedEffect(resultsAtTop) {
+        if (SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = resultsAtTop)) {
+            onVisibilityChange(true)
+        } else {
+            onVisibilityChange(false)
         }
     }
 }

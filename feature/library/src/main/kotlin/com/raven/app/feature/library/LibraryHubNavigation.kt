@@ -56,8 +56,8 @@ internal fun ColumnScope.LibraryHubPanes(
     navigator: LibraryNavigator,
     siteId: SiteId?,
     localLibrary: @Composable () -> Unit,
-    downloadsViewModel: DownloadsViewModel?,
-    favoritesViewModel: FavoritesViewModel?,
+    downloadsContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
+    favoritesContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
     shelvesContent: @Composable () -> Unit,
     scrollSink: (Float) -> Unit,
     collectionLayout: MutableState<LibraryCollectionLayout>,
@@ -83,8 +83,8 @@ internal fun ColumnScope.LibraryHubPanes(
         Column(Modifier.fillMaxSize()) {
             ShelfHubNavigation(selectedTab, onSelectTab, expanded)
             ShelfHubTabContent(
-                selectedTab, navigator, siteId, localLibrary, downloadsViewModel,
-                favoritesViewModel, shelvesContent, scrollSink, collectionLayout,
+                selectedTab, navigator, siteId, localLibrary, favoritesContent,
+                downloadsContent, shelvesContent, scrollSink, collectionLayout,
             )
         }
     }
@@ -100,8 +100,10 @@ internal fun LibraryHubLayout(
     librarySearch: (@Composable () -> Unit)?,
     topBarSearchAction: (@Composable () -> Unit)?,
     localLibrary: @Composable () -> Unit,
-    downloadsViewModel: DownloadsViewModel?,
-    favoritesViewModel: FavoritesViewModel?,
+    downloadsContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
+    favoritesContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
+    downloadsTopBar: HubDownloadsTopBarState?,
+    favoritesTopBar: HubFavoritesTopBarState?,
     topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
     shelvesContent: @Composable () -> Unit,
 ) {
@@ -120,14 +122,14 @@ internal fun LibraryHubLayout(
             .testTag("library_hub_screen"),
     ) {
         LibraryHubTopBar(
-            selectedTab, topBarSearchAction, downloadsViewModel,
-            favoritesViewModel, activeScrollFraction, collectionLayout, topBarConfig,
+            selectedTab, topBarSearchAction, downloadsTopBar,
+            favoritesTopBar, activeScrollFraction, collectionLayout, topBarConfig,
         )
 
         librarySearch?.invoke()
         LibraryHubPanes(
             selectedTab, onSelectTab, navigator, siteId,
-            localLibrary, downloadsViewModel, favoritesViewModel, shelvesContent, scrollSink,
+            localLibrary, downloadsContent, favoritesContent, shelvesContent, scrollSink,
             collectionLayout,
         )
     }

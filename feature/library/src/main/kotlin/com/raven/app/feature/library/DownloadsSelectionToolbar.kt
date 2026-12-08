@@ -18,7 +18,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoxScope.DownloadsSelectionToolbar(
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -29,14 +29,14 @@ internal fun BoxScope.DownloadsSelectionToolbar(
         val allSelectedPinned = selectedItems.isNotEmpty() && selectedItems.all { it.pinnedKeep }
         RavenFloatingToolbar(
             selectedCount = uiState.selectedIds.size,
-            onClearSelection = viewModel::clearSelection,
+            onClearSelection = actions.clearSelection,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = uiState.items.isNotEmpty(),
-                    onClick = viewModel::selectAllVisible,
+                    onClick = actions.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "group",
@@ -50,7 +50,7 @@ internal fun BoxScope.DownloadsSelectionToolbar(
                     label = if (allSelectedPinned) "取消保留" else "保留",
                     icon = if (allSelectedPinned) RavenIcons.Filled.Lock else RavenIcons.Outlined.Lock,
                     enabled = uiState.selectedIds.isNotEmpty(),
-                    onClick = { viewModel.batchSetPinnedKeep(!allSelectedPinned) },
+                    onClick = { actions.batchSetPinnedKeep(!allSelectedPinned) },
                 ),
                 RavenToolbarAction(
                     id = "delete",

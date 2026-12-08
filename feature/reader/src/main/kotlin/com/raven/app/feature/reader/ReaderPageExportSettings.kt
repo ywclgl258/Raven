@@ -135,15 +135,3 @@ internal fun ReaderPageExportSettings(
         }
     }
 }
-
-@Composable
-internal fun ReaderPageExportSettingsBound(uiState: ReaderUiState, viewModel: ReaderViewModel) {
-    ReaderPageExportSettings(
-        onDismiss = viewModel::dismissSheet,
-        uiState = uiState,
-        onToggleBookmark = { viewModel.toggleCurrentPageBookmark() },
-        onToggleImageFavorite = viewModel::toggleCurrentPageImageFavorite,
-        onExportCurrentPage = viewModel::exportCurrentPage,
-        onExportCbz = viewModel::exportCbz,
-    )
-}

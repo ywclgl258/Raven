@@ -157,7 +157,7 @@ internal class NovelTtsController(
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
                 tts?.setSpeechRate(speechRate)
-                if (voiceName.isNotBlank()) applyVoice(tts!!, voiceName)
+                if (voiceName.isNotBlank()) tts?.let { applyVoice(it, voiceName) }
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
                     override fun onDone(utteranceId: String?) {

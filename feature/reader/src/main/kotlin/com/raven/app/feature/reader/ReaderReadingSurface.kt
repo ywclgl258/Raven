@@ -16,28 +16,28 @@ import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ReaderMode
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 
 @Composable
 internal fun ReaderReadingSurface(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
     scrollTouch: StripScrollTouch?,
-    keyboardZoomSteps: MutableSharedFlow<Float>,
+    keyboardZoomSteps: SharedFlow<Float>,
 ) {
     when (uiState.preferences.mode) {
         ReaderMode.STRIP -> {
             StripReaderViewport(
                 uiState = uiState,
-                requests = viewModel.stripScrollRequests,
+                requests = actions.stripScrollRequests,
                 scrollTouch = scrollTouch,
-                onStripProgressChanged = viewModel::onStripViewportProgress,
-                onSingleTap = viewModel::toggleChrome,
-                onRetryPage = viewModel::retryAppendedChapterPage,
-                onRetryAppendChapter = viewModel::retryAppendNextChapter,
-                onInteractionChanged = viewModel::onInteractionStateChanged,
-                onEndReached = viewModel::onStripEndReached,
-                onChapterPullReleased = viewModel::onStripChapterPullReleased,
+                onStripProgressChanged = actions.onStripViewportProgress,
+                onSingleTap = actions.toggleChrome,
+                onRetryPage = actions.retryAppendedChapterPage,
+                onRetryAppendChapter = actions.retryAppendNextChapter,
+                onInteractionChanged = actions.onInteractionStateChanged,
+                onEndReached = actions.onStripEndReached,
+                onChapterPullReleased = actions.onStripChapterPullReleased,
                 keyboardZoomSteps = keyboardZoomSteps,
             )
         }
@@ -45,13 +45,13 @@ internal fun ReaderReadingSurface(
             PagedHorizontalViewport(
                 reverseLayout = uiState.preferences.mode == ReaderMode.RTL,
                 uiState = uiState,
-                events = viewModel.events,
-                onLogicalPageChanged = viewModel::onLogicalPageChanged,
-                onSingleTap = viewModel::toggleChrome,
-                onRetryPage = viewModel::retryPage,
-                onZoomedChanged = viewModel::onInteractionStateChanged,
-                onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
-                onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                events = actions.events,
+                onLogicalPageChanged = actions.onLogicalPageChanged,
+                onSingleTap = actions.toggleChrome,
+                onRetryPage = actions.retryPage,
+                onZoomedChanged = actions.onInteractionStateChanged,
+                onPreviousPage = { actions.navigateAdjacentPage(false) },
+                onNextPage = { actions.navigateAdjacentPage(true) },
                 keyboardZoomSteps = keyboardZoomSteps,
             )
         }
@@ -65,13 +65,13 @@ internal fun ReaderReadingSurface(
                 SpreadReaderViewport(
                     navigator = nav,
                     uiState = uiState,
-                    events = viewModel.events,
-                    onSheetChanged = viewModel::onSpreadSheetChanged,
-                    onSingleTap = viewModel::toggleChrome,
-                    onRetryPage = viewModel::retryPage,
-                    onZoomedChanged = viewModel::onInteractionStateChanged,
-                    onPreviousPage = { viewModel.navigateAdjacentPage(forward = false) },
-                    onNextPage = { viewModel.navigateAdjacentPage(forward = true) },
+                    events = actions.events,
+                    onSheetChanged = actions.onSpreadSheetChanged,
+                    onSingleTap = actions.toggleChrome,
+                    onRetryPage = actions.retryPage,
+                    onZoomedChanged = actions.onInteractionStateChanged,
+                    onPreviousPage = { actions.navigateAdjacentPage(false) },
+                    onNextPage = { actions.navigateAdjacentPage(true) },
                     keyboardZoomSteps = keyboardZoomSteps,
                 )
             }
@@ -82,10 +82,10 @@ internal fun ReaderReadingSurface(
 @Composable
 internal fun ReaderContentStage(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
     navigator: ReaderNavigator,
+    actions: ReaderScreenActions,
     scrollTouch: StripScrollTouch?,
-    keyboardZoomSteps: MutableSharedFlow<Float>,
+    keyboardZoomSteps: SharedFlow<Float>,
 ) {
     val colors = LocalRavenColors.current
     val readerStageKey = when {
@@ -124,7 +124,7 @@ internal fun ReaderContentStage(
                         siteName = uiState.siteDisplayName,
                         message = uiState.authMessage ?: "阅读该站点图集需要先完成账号登录或导入 Cookie。",
                         onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
-                        onRetry = { viewModel.loadGallery(forceRefresh = true) },
+                        onRetry = actions.reloadGallery,
                     )
                 }
             }
@@ -137,7 +137,7 @@ internal fun ReaderContentStage(
                     RavenErrorState(
                         title = "无法打开阅读器",
                         message = uiState.errorMessage ?: "图集暂无可阅读页面，请检查网络或下载完整性。",
-                        onRetry = { viewModel.loadGallery(forceRefresh = true) },
+                        onRetry = actions.reloadGallery,
                         secondaryActionLabel = when {
                             uiState.supportsChallengeVerification -> "打开安全验证"
                             uiState.challengeRequired -> "用浏览器打开"
@@ -152,7 +152,7 @@ internal fun ReaderContentStage(
                 }
             }
             else -> {
-                ReaderReadingSurface(uiState, viewModel, scrollTouch, keyboardZoomSteps)
+                ReaderReadingSurface(uiState, actions, scrollTouch, keyboardZoomSteps)
             }
         }
     }

@@ -12,17 +12,19 @@ internal fun DownloadsUiState.hasBatchControls(): Boolean =
 
 internal fun handleDownloadPrimaryAction(
     navigator: LibraryNavigator,
-    viewModel: DownloadsViewModel,
     item: DownloadItem,
+    pause: (String) -> Unit,
+    resume: (String) -> Unit,
+    retry: (String) -> Unit,
 ) {
     when (item.status) {
         DownloadStatus.COMPLETED -> openDownloadedItem(navigator, item)
         DownloadStatus.DOWNLOADING,
         DownloadStatus.QUEUED,
-        DownloadStatus.RETRY_WAIT -> viewModel.pause(item.id)
-        DownloadStatus.PAUSED -> viewModel.resume(item.id)
+        DownloadStatus.RETRY_WAIT -> pause(item.id)
+        DownloadStatus.PAUSED -> resume(item.id)
         DownloadStatus.FAILED,
-        DownloadStatus.CANCELLED -> viewModel.retry(item.id)
+        DownloadStatus.CANCELLED -> retry(item.id)
     }
 }
 

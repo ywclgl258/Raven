@@ -21,14 +21,14 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 internal fun FavoritesSectionHeader(
     section: FavoriteSection,
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { viewModel.toggleSection(section.key) }
+            .clickable { actions.toggleSection(section.key) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -53,7 +53,6 @@ internal fun BoxScope.GalleryExportStatus(uiState: GalleryDetailUiState, snackba
 
 @Composable
 internal fun BoxScope.GalleryDetailTopBar(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     uiState: GalleryDetailUiState,
     density: Density,
@@ -63,6 +62,7 @@ internal fun BoxScope.GalleryDetailTopBar(
     colors: RavenExtendedColors,
     measuredTopBarHeightDpState: MutableState<Dp>,
     resolvedAmbientTintState: MutableState<Color?>,
+    actions: GalleryDetailActions,
 ) {
     var resolvedAmbientTint by resolvedAmbientTintState
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
@@ -84,7 +84,7 @@ internal fun BoxScope.GalleryDetailTopBar(
         actions = {
             if (!uiState.isLocal) {
                 RavenIconButton(
-                    onClick = { viewModel.loadDetail(forceRefresh = true) },
+                    onClick = actions.loadDetail,
                     contentDescription = "刷新",
                 ) {
                     Icon(

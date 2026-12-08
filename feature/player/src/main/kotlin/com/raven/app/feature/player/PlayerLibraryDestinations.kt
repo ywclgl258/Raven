@@ -6,7 +6,7 @@ import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 
 @Composable
 internal fun PlayerTagActionsDestination(
-    viewModel: PlayerViewModel,
+    actions: PlayerModalActions,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
@@ -27,16 +27,16 @@ internal fun PlayerTagActionsDestination(
             overlay.dismiss()
             uiState.siteId?.let { navigator.openTagFeed(it, targetTag) }
         },
-        onToggleFavorite = { viewModel.toggleTagFavorite(targetTag) },
+        onToggleFavorite = { actions.toggleTagFavorite(targetTag) },
         onSaveCustomTranslation = { chineseName ->
-            viewModel.saveCustomTagTranslation(targetTag, chineseName)
+            actions.saveCustomTagTranslation(targetTag, chineseName)
         },
     )
 }
 
 @Composable
 internal fun PlayerShelfPickerDestination(
-    viewModel: PlayerViewModel,
+    actions: PlayerModalActions,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
 ) {
@@ -51,8 +51,8 @@ internal fun PlayerShelfPickerDestination(
                 isSystem = summary.shelf.isSystem,
             )
         },
-        onToggleShelf = viewModel::setShelfMembership,
-        onCreateShelf = viewModel::createShelfAndAdd,
+        onToggleShelf = actions.setShelfMembership,
+        onCreateShelf = actions.createShelfAndAdd,
         onDismiss = overlay::dismiss,
     )
 }

@@ -8,13 +8,13 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import androidx.compose.foundation.lazy.LazyListScope
 
-internal fun LazyListScope.historyFilters(viewModel: HistoryViewModel, uiState: HistoryUiState) {
+internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState: HistoryUiState) {
     if (!uiState.message.isNullOrBlank()) {
         item(key = "hist_msg") {
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = viewModel::clearMessage,
+                onDismiss = actions.clearMessage,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -23,7 +23,7 @@ internal fun LazyListScope.historyFilters(viewModel: HistoryViewModel, uiState: 
     item(key = "hist_media_chips") {
         LibraryMediaFilterChips(
             selected = uiState.mediaFilter,
-            onSelect = viewModel::selectMediaFilter,
+            onSelect = actions.selectMediaFilter,
         )
     }
 
@@ -32,7 +32,7 @@ internal fun LazyListScope.historyFilters(viewModel: HistoryViewModel, uiState: 
             items = ShelfCompletionFilter.entries,
             selectedItem = uiState.completionFilter,
             labelProvider = { it.label },
-            onItemSelected = viewModel::selectCompletionFilter,
+            onItemSelected = actions.selectCompletionFilter,
             keyProvider = { it.name },
         )
     }
@@ -42,7 +42,7 @@ internal fun LazyListScope.historyFilters(viewModel: HistoryViewModel, uiState: 
             LibrarySiteFilterChips(
                 options = uiState.siteOptions,
                 selectedSiteId = uiState.siteFilter,
-                onSelectSite = viewModel::selectSiteFilter,
+                onSelectSite = actions.selectSiteFilter,
             )
         }
     }

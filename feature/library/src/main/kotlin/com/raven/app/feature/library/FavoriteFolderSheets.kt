@@ -111,7 +111,7 @@ private fun FolderManagerRow(
 @Composable
 internal fun FavoritesOverlays(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     shelfPickerTargets: List<FavoriteItem>?,
     showBulkRemoveConfirm: Boolean,
     showClearConfirm: Boolean,
@@ -126,7 +126,7 @@ internal fun FavoritesOverlays(
 ) {
     val visibleTargets = shelfPickerTargets?.filter { favorite -> uiState.items.any { it.compositeKey == favorite.compositeKey } }
     FavoriteConfirmationDialogs(
-        uiState, viewModel, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
+        uiState, actions, showBulkRemoveConfirm, visibleTargets?.takeIf { it.isNotEmpty() }, showClearConfirm,
         onDismissBulkRemove, onDismissShelfPicker, onDismissClear,
     )
     organizeTargets?.takeIf { it.isNotEmpty() }?.let { targets ->
@@ -136,9 +136,9 @@ internal fun FavoritesOverlays(
             foldersByKey = uiState.foldersByKey,
             currentAuthor = uiState.effectiveAuthors[favoriteKey(targets.first())].orEmpty().joinToString(" / "),
             currentTags = uiState.tagsByKey[favoriteKey(targets.first())].orEmpty(),
-            onApplyFolders = { viewModel.setFoldersForItems(targets, it) },
-            onApplyAuthor = { viewModel.setAuthorOverride(targets.first(), it) },
-            onApplyTags = { viewModel.setTagOverride(targets.first(), it) },
+            onApplyFolders = { actions.setFoldersForItems(targets, it) },
+            onApplyAuthor = { actions.setAuthorOverride(targets.first(), it) },
+            onApplyTags = { actions.setTagOverride(targets.first(), it) },
             onManageFolders = onOpenFolderManager,
             onDismiss = onDismissOrganize,
         )
@@ -146,10 +146,10 @@ internal fun FavoritesOverlays(
     if (showFolderManager) {
         FavoriteFolderManagerSheet(
             folders = uiState.folders,
-            onCreate = viewModel::createFolder,
-            onRename = viewModel::renameFolder,
-            onDelete = viewModel::deleteFolder,
-            onReorder = viewModel::reorderFolders,
+            onCreate = actions.createFolder,
+            onRename = actions.renameFolder,
+            onDelete = actions.deleteFolder,
+            onReorder = actions.reorderFolders,
             onDismiss = onDismissFolderManager,
         )
     }

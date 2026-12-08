@@ -71,7 +71,7 @@ internal object DownloadNotificationBuilder {
 
     fun ongoing(context: Context, request: OngoingDownloadNotificationRequest): Notification {
         val sensitive = request.privacySensitive || DownloadNotifications.isLauncherDisguised(context)
-        val spec = DownloadNotifications.resolveProgressNotificationSpec(
+        val spec = DownloadProgressPresentation.resolve(
             sdkInt = Build.VERSION.SDK_INT,
             progress = request.progress,
             max = request.max,

@@ -64,7 +64,7 @@ internal fun LazyListScope.groupRefreshProgress(uiState: SubscriptionsUiState) {
 
 internal fun LazyListScope.subscriptionManagementItems(
     uiState: SubscriptionsUiState,
-    viewModel: SubscriptionsViewModel,
+    actions: SubscriptionsScreenActions,
     onAdd: () -> Unit,
     onEdit: (SubscriptionGroup) -> Unit,
     onDelete: (SubscriptionGroup) -> Unit,
@@ -75,7 +75,7 @@ internal fun LazyListScope.subscriptionManagementItems(
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = viewModel::clearMessage,
+                onDismiss = actions.clearMessage,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -86,7 +86,7 @@ internal fun LazyListScope.subscriptionManagementItems(
             LibrarySiteFilterChips(
                 options = uiState.subscriptionSiteOptions,
                 selectedSiteId = uiState.selectedSiteId,
-                onSelectSite = viewModel::selectSubscriptionSite,
+                onSelectSite = actions.selectSubscriptionSite,
             )
         }
     }
@@ -123,7 +123,7 @@ internal fun LazyListScope.subscriptionManagementItems(
                     group = group,
                     siteLabels = uiState.siteLabels,
                     isChecking = isChecking,
-                    onCheck = { viewModel.checkSubscriptionGroup(group) },
+                    onCheck = { actions.checkSubscriptionGroup(group) },
                     onEdit = { onEdit(group) },
                     onDelete = { onDelete(group) },
                     modifier = libraryItemMotion().padding(horizontal = 16.dp),
@@ -133,7 +133,11 @@ internal fun LazyListScope.subscriptionManagementItems(
 }
 
 @Composable
-internal fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: SubscriptionsViewModel, onAdd: () -> Unit) {
+internal fun SubscriptionsToolbar(
+    uiState: SubscriptionsUiState,
+    actions: SubscriptionsScreenActions,
+    onAdd: () -> Unit,
+) {
     val colors = LocalRavenColors.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
@@ -153,7 +157,7 @@ internal fun SubscriptionsToolbar(uiState: SubscriptionsUiState, viewModel: Subs
             Icon(RavenIcons.Outlined.Add, contentDescription = null, tint = colors.inkPrimary)
         }
         RavenIconButton(
-            onClick = { viewModel.refreshAllUpdates() },
+            onClick = actions.refreshAllUpdates,
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("subscriptions_refresh_button"),
             contentDescription = "检查更新",

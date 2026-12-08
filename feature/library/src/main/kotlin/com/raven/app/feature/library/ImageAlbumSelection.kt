@@ -33,7 +33,7 @@ import com.raven.app.core.model.ImageFavorite
 
 @Composable
 internal fun BoxScope.ImageAlbumSelection(
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     uiState: ImageFavoritesUiState,
     onExport: () -> Unit,
     controls: ImageAlbumControls,
@@ -42,14 +42,14 @@ internal fun BoxScope.ImageAlbumSelection(
         val exporting = uiState.selection.exportProgress != null
         RavenFloatingToolbar(
             selectedCount = uiState.selection.ids.size,
-            onClearSelection = if (!exporting) viewModel::exitSelection else null,
+            onClearSelection = if (!exporting) actions.exitSelection else null,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = !exporting && uiState.items.isNotEmpty(),
-                    onClick = viewModel::selectAllVisible,
+                    onClick = actions.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "export",
@@ -80,7 +80,7 @@ internal fun ImageAlbumContent(
     navigator: LibraryNavigator,
     modifier: Modifier,
     embedded: Boolean,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     onScrollFractionChange: ((Float) -> Unit)?,
     uiState: ImageFavoritesUiState,
     sections: Map<String, List<ImageFavorite>>,
@@ -110,7 +110,7 @@ internal fun ImageAlbumContent(
             ImageFavoritesGrid(
                 uiState = uiState,
                 sections = sections,
-                viewModel = viewModel,
+                actions = actions,
                 onPreview = { controls.previewTarget = it },
                 onPlay = { startSlideshow(null) },
                 onFilterTags = { controls.showTagFilter = true },
@@ -119,7 +119,7 @@ internal fun ImageAlbumContent(
                 modifier = Modifier.weight(1f),
             )
         }
-        ImageAlbumSelection(viewModel, uiState, onExport, controls)
+        ImageAlbumSelection(actions, uiState, onExport, controls)
     }
 }
 

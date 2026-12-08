@@ -115,26 +115,3 @@ internal fun ReaderPageLayoutSettings(
         ReaderImagePreferences(uiState, onSmartEdgeBackgroundChange, onAutoWebtoonDetectChange, onShowStatusBarChange, onAutoSplitWidePagesChange, onImageUpscaleModeChange, onPreferOriginalChange, prefs)
     }
 }
-
-@Composable
-internal fun ReaderPageLayoutSettingsBound(uiState: ReaderUiState, viewModel: ReaderViewModel) {
-    val prefs = uiState.preferences
-    ReaderPageLayoutSettings(
-        uiState = uiState,
-        onSelectMode = viewModel::setReadingMode,
-        onSelectFit = viewModel::setReaderFit,
-        onCropChange = viewModel::setCropPercent,
-        onAutoTrimMarginsChange = viewModel::setAutoTrimMargins,
-        onCombineCoverChange = viewModel::setCombineCover,
-        onSpreadSoloWidePagesChange = viewModel::setSpreadSoloWidePages,
-        onToggleSpreadShift = viewModel::toggleSpreadPageShift,
-        onStripPageGapChange = viewModel::setStripPageGapDp,
-        onSmartEdgeBackgroundChange = viewModel::setSmartEdgeBackground,
-        onAutoWebtoonDetectChange = viewModel::setAutoWebtoonDetect,
-        onShowStatusBarChange = viewModel::setShowStatusBar,
-        onAutoSplitWidePagesChange = viewModel::setAutoSplitWidePages,
-        onImageUpscaleModeChange = viewModel::setImageUpscaleMode,
-        onPreferOriginalChange = viewModel::setPreferOriginalImages,
-        prefs = prefs,
-    )
-}

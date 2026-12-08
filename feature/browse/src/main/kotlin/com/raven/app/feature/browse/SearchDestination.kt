@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,10 +75,10 @@ internal fun SearchDestination(
         SearchMode.SINGLE_SITE -> uiState.hasSearchedSingleSite
         SearchMode.CROSS_SITE -> uiState.hasSearchedCrossSite
     }
-    val resultsAtTop = remember(controlsVisible) { mutableStateOf(controlsVisible.value) }
+    val resultsAtTop = remember { mutableStateOf(true) }
 
     val autoHideScrollConnection = rememberSearchScrollConnection(hasActiveResults, controlsVisible)
-    SearchControlsAtListTop(controlsVisible, resultsAtTop)
+    SearchControlsAtListTop(resultsAtTop.value, { controlsVisible.value = it })
 
     val (headerEnter, headerExit) = browseSectionTransitions(motionReduced)
 

@@ -43,6 +43,13 @@
 4. **越界破坏检查**：是否意外删除了原有功能、修改了无关模块或破坏了既有接口契约？
 5. **编译与静态验证**：修改完成后，优先运行最小范围的 Gradle 编译/检查命令（如 `:app:compileDebugKotlin` 或对应受影响模块的 `:sites:xxx:compileDebugKotlin`）确认零编译错误，**切勿直接执行未授权的 Git 推送或发版命令**。
 
+### 2.4 Kotlin & 原生 Android 核心编码约束
+- **拒绝 Java 式预测性抽象**：严禁单实现接口（`IXxx` / `XxxImpl`）与仅单行透传的空壳 UseCase；优先使用顶层函数、扩展函数、`data class`、`sealed interface`；仅当真实存在 **≥ 3 处复用**或明确多实现时才抽离抽象。
+- **信任 Kotlin 类型系统与结构化并发**：内部调用信任非空类型，禁止冗余 `?.` 判空；异常捕获仅限网络 / IO / 外部边界；严禁 `catch (e: Exception)` 静默吞异常，严禁拦截 `CancellationException`（捕获后必须先原样 rethrow）。
+- **Compose 严守单向数据流与派生状态**：能直接计算或经 `derivedStateOf` 得出的状态，禁止另建 `mutableStateOf` + `LaunchedEffect` 同步；子组件只接收不可变 State 与 Lambda 回调，**严禁向非 Screen Composable 传递 ViewModel**。
+- **优先 Kotlin 标准库声明式表达**：集合转换一律使用 `map` / `filter` / `associateBy` / `groupBy` 等标准库算子；禁止 `tempList` + 标志位循环；删除复述代码字面意思的废话注释。
+- **先全局检索后编写 & 根因修复**：新增扩展函数 / UI 组件前先全局搜索已有实现，严禁重复造轮子；修复 UI / 状态 Bug 必须溯源单向数据流（UDF），严禁新增 `isFixing` / `ignoreNext` 等布尔补丁掩盖问题。
+
 ---
 
 ## 3. 统一打包与签名一致性红线（覆盖安装保障）

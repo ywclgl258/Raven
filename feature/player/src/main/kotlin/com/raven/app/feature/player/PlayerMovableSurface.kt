@@ -15,7 +15,7 @@ import com.raven.app.core.media.playback.PlayerExternalSubtitle
 
 @Composable
 internal fun rememberPlayerMediaSurface(
-    viewModel: PlayerViewModel,
+    currentPlayer: () -> ExoPlayer?,
     uiState: PlayerUiState,
     zoom: PlayerViewportState,
     isInPipMode: Boolean,
@@ -33,7 +33,7 @@ internal fun rememberPlayerMediaSurface(
         uiState.siteId,
         uiState.mediaId,
     ) {
-        viewModel.currentPlayer()
+        currentPlayer()
     }
 
     val currentExoPlayer by rememberUpdatedState(exoPlayer)

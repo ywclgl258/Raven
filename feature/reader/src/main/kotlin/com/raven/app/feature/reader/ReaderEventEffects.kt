@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,25 +17,26 @@ import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ReaderEventEffects(
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
     navigator: ReaderNavigator,
     parent: RavenRoute.ReaderParent?,
 ) {
     val context = LocalContext.current
     val exportPicker = rememberExportDocumentPicker { prepared, uri, tree ->
-        viewModel.completeSafExport(prepared, uri, tree, context.contentResolver)
+        actions.completeSafExport(context, prepared, uri, tree)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentPicker by rememberUpdatedState(exportPicker)
     val currentParent by rememberUpdatedState(parent)
-    LaunchedEffect(viewModel, navigator, lifecycle) {
+    val currentActions by rememberUpdatedState(actions)
+    LaunchedEffect(actions.pendingCommands, navigator, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.pendingCommands.collect { commands ->
+            actions.pendingCommands.collect { commands ->
                 val head = commands.firstOrNull() ?: return@collect
                 snapshotFlow { !currentPicker.isBusy() }.first { it }
-                viewModel.handleCommand(head.id) { event ->
+                actions.handleCommand(head.id) { event ->
                     when (event) {
-                        is ReaderEvent.OpenNextQueueItem -> viewModel.openQueuedItem(event) {
+                        is ReaderEvent.OpenNextQueueItem -> currentActions.openQueuedItem(event) {
                             navigator.deliverQueueItem(event.nextItem, event.replacement.token, event.replacement.offlineOnly)
                         }
                         is ReaderEvent.OpenChapter -> readerResult {
@@ -44,8 +46,8 @@ internal fun ReaderEventEffects(
                                 url = event.nextItem.url,
                                 parent = event.parent ?: currentParent,
                             )
-                        }.onFailure { viewModel.onChapterNavigationFailed() }
-                        else -> deliverReaderExport(event, viewModel, navigator, context, currentPicker)
+                        }.onFailure { currentActions.onChapterNavigationFailed() }
+                        else -> deliverReaderExport(event, navigator, context, currentPicker, currentActions)
                     }
                 }
             }
@@ -55,36 +57,36 @@ internal fun ReaderEventEffects(
 
 private fun deliverReaderExport(
     event: ReaderEvent,
-    viewModel: ReaderViewModel,
     navigator: ReaderNavigator,
-    context: android.content.Context,
+    context: Context,
     picker: ExportDocumentPicker,
+    actions: ReaderScreenActions,
 ) {
     val prepared = event.preparedExport() ?: return
     readerResult {
         when (event) {
             is ReaderEvent.RequestShareExport -> {
                 val authority = navigator.fileProviderAuthority ?: "${context.packageName}.fileprovider"
-                val uris = viewModel.prepareShareUris(context, authority, prepared)
+                val uris = actions.prepareShareUris(context, authority, prepared)
                 val mime = prepared.files.firstOrNull()?.mimeType ?: "image/*"
                 navigator.shareFiles(uris, mime, event.subject)
             }
             else -> picker.launch(prepared, event is ReaderEvent.RequestOpenDocumentTree)
         }
-    }.onFailure { viewModel.completeSafExport(prepared, null, false, context.contentResolver) }
+    }.onFailure { actions.completeSafExport(context, prepared, null, false) }
 }
 
 @Composable
 internal fun ReaderNotices(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
     snackbarHostState: SnackbarHostState,
 ) {
     // Auto-dismiss the 3-second Auto-Webtoon undo banner once its window expires.
     LaunchedEffect(uiState.autoWebtoonUndoFromMode) {
         if (uiState.autoWebtoonUndoFromMode != null) {
             delay(3_000L)
-            viewModel.dismissAutoWebtoonBanner()
+            actions.dismissAutoWebtoonBanner()
         }
     }
     // Snackbar messages
@@ -92,7 +94,7 @@ internal fun ReaderNotices(
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearSnackbar()
+            actions.clearSnackbar()
         }
     }
 }

@@ -91,7 +91,7 @@ fun SiteFeedScreenContent(
     onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
 ) {
     val colors = LocalRavenColors.current
-    val actionTargetItem = remember { mutableStateOf<MediaItem?>(null) }
+    val actionTargetItem = remember(uiState.site?.id) { mutableStateOf<MediaItem?>(null) }
 
     Column(
         modifier = modifier

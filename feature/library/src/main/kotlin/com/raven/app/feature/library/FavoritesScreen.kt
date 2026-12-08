@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.PrivateLibraryVisibility
@@ -47,7 +49,11 @@ fun FavoritesScreen(
     ),
     onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
-    val uiState = visibleFavoritesState(viewModel)
+    val cachedState by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
+    val currentVisibility = viewModel.currentVisibility()
+    val uiState = resolveVisibleFavoritesState(cachedState, visibility, currentVisibility)
+    val actions = remember(viewModel) { favoritesScreenActions(viewModel) }
     val colors = LocalRavenColors.current
     var shelfPickerTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
     var organizeTargets by remember { mutableStateOf<List<FavoriteItem>?>(null) }
@@ -68,16 +74,9 @@ fun FavoritesScreen(
     }
     LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
     LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
-    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
+    BackHandler(enabled = uiState.selectionMode, onBack = actions.clearSelection)
 
-    val density = LocalDensity.current
-    var topBarHeightPx by remember { mutableIntStateOf(0) }
-    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
-    val contentTopPadding = when {
-        embedded -> 4.dp
-        topBarHeightPx > 0 -> with(density) { topBarHeightPx.toDp() } + 8.dp
-        else -> fallbackTopPadding
-    }
+    val (contentTopPadding, topBarHeightPx) = rememberFavoritesTopMetrics(embedded)
     val onFavoriteClick: (FavoriteItem) -> Unit = { favorite ->
         if (uiState.selectionMode) viewModel.toggleSelectItem(favorite) else navigator.openFavorite(favorite, viewModel.pluginFor(favorite.siteId))
     }
@@ -91,35 +90,48 @@ fun FavoritesScreen(
         val onAddToShelf: (FavoriteItem) -> Unit = { shelfPickerTargets = listOf(it) }
         val onOrganize: (FavoriteItem) -> Unit = { organizeTargets = listOf(it) }
         if (activeLayout == LibraryCollectionLayout.WATERFALL) {
-            FavoritesWaterfallContent(uiState, viewModel, onFavoriteClick, gridState, contentTopPadding,
+            FavoritesWaterfallContent(uiState, actions, onFavoriteClick, gridState, contentTopPadding,
                 embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
         } else {
-            FavoritesListContent(uiState, viewModel, onFavoriteClick, listState, contentTopPadding,
+            FavoritesListContent(uiState, actions, onFavoriteClick, listState, contentTopPadding,
                 embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
         }
         if (!embedded) {
-            FavoritesTopBar(uiState, viewModel, effectiveSearchExpanded, scrollFraction, activeLayout,
+            FavoritesTopBar(uiState, actions, effectiveSearchExpanded, scrollFraction, activeLayout,
                 onSearchExpandedChange, navigator::navigateBack, { standaloneLayout = activeLayout.toggled() },
-                { showClearConfirm = true }, { topBarHeightPx = it.height })
+                { showClearConfirm = true }, { topBarHeightPx.intValue = it.height })
         }
         if (uiState.selectionMode) {
-            FavoritesSelectionToolbar(uiState, viewModel, onOrganize = { organizeTargets = it },
+            FavoritesSelectionToolbar(uiState, actions, onOrganize = { organizeTargets = it },
                 onAddToShelf = { shelfPickerTargets = it }, onRemove = { showBulkRemoveConfirm = true })
         }
         key(uiState.visibility) {
             LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
         }
     }
-    FavoritesOverlays(uiState, viewModel, shelfPickerTargets, showBulkRemoveConfirm, showClearConfirm, organizeTargets, showFolderManager,
+    FavoritesOverlays(uiState, actions, shelfPickerTargets, showBulkRemoveConfirm, showClearConfirm, organizeTargets, showFolderManager,
         onDismissBulkRemove = { showBulkRemoveConfirm = false }, onDismissShelfPicker = { shelfPickerTargets = null },
         onDismissClear = { showClearConfirm = false }, onDismissOrganize = { organizeTargets = null },
         onDismissFolderManager = { showFolderManager = false }, onOpenFolderManager = { showFolderManager = true })
 }
 
 @Composable
+private fun rememberFavoritesTopMetrics(embedded: Boolean): Pair<Dp, MutableIntState> {
+    val density = LocalDensity.current
+    val topBarHeightPx = remember { mutableIntStateOf(0) }
+    val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val contentTopPadding = when {
+        embedded -> 4.dp
+        topBarHeightPx.intValue > 0 -> with(density) { topBarHeightPx.intValue.toDp() } + 8.dp
+        else -> fallbackTopPadding
+    }
+    return contentTopPadding to topBarHeightPx
+}
+
+@Composable
 internal fun FavoriteConfirmationDialogs(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     showBulkRemoveConfirm: Boolean,
     shelfPickerTargets: List<FavoriteItem>?,
     showClearConfirm: Boolean,
@@ -137,7 +149,7 @@ internal fun FavoriteConfirmationDialogs(
             destructive = true,
             onConfirm = {
                 onDismissRemove()
-                viewModel.removeSelected()
+                actions.removeSelected()
             },
         )
     }
@@ -147,8 +159,8 @@ internal fun FavoriteConfirmationDialogs(
         ShelfPickerBottomSheet(
             shelves = uiState.shelves,
             itemCount = mediaTargets.size,
-            onSelectShelf = { shelfId -> viewModel.addFavoritesToShelf(shelfId, mediaTargets) },
-            onCreateAndAdd = { name -> viewModel.createShelfAndAddFavorites(name, mediaTargets) },
+            onSelectShelf = { shelfId -> actions.addFavoritesToShelf(shelfId, mediaTargets) },
+            onCreateAndAdd = { name -> actions.createShelfAndAddFavorites(name, mediaTargets) },
             onDismiss = { onDismissShelves() },
         )
     }
@@ -164,15 +176,19 @@ internal fun FavoriteConfirmationDialogs(
             destructive = true,
             onConfirm = {
                 onDismissClear()
-                viewModel.clearSiteFavorites(siteId)
+                actions.clearSiteFavorites(siteId)
             },
         )
     }
 }
 
-@Composable
-internal fun visibleFavoritesState(viewModel: FavoritesViewModel): FavoritesUiState {
-    val cached by viewModel.uiState.collectAsStateWithLifecycle()
-    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
-    return if (cached.visibility == visibility && visibility == viewModel.currentVisibility()) cached else FavoritesUiState()
-}
+/**
+ * Guards against briefly rendering favorites of a prior private-library visibility state while the
+ * new visibility policy is still settling.
+ */
+internal fun resolveVisibleFavoritesState(
+    cached: FavoritesUiState,
+    visibility: PrivateLibraryVisibility?,
+    currentVisibility: PrivateLibraryVisibility?,
+): FavoritesUiState =
+    if (cached.visibility == visibility && visibility == currentVisibility) cached else FavoritesUiState()

@@ -24,19 +24,22 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.download.PlaybackQueueSession
 
 @Composable
-internal fun ReaderQueueConfirmation(viewModel: ReaderViewModel, activeQueueSession: PlaybackQueueSession) {
+internal fun ReaderQueueConfirmation(
+    activeQueueSession: PlaybackQueueSession,
+    actions: ReaderScreenActions,
+) {
     QueueNextConfirmationCard(
         session = activeQueueSession,
-        onContinueNext = { viewModel.advanceQueue() },
-        onDismiss = viewModel::dismissQueueNextCard,
-        onEndQueue = viewModel::endQueueSession,
+        onContinueNext = actions.advanceQueue,
+        onDismiss = actions.dismissQueueNextCard,
+        onEndQueue = actions.endQueueSession,
     )
 }
 
 @Composable
 internal fun BoxScope.ReaderFloatingQueueConfirmation(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
     motionReduced: Boolean,
 ) {
     val activeQueueSession = uiState.queueSession
@@ -60,37 +63,41 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
             .padding(bottom = 36.dp),
     ) {
         if (activeQueueSession != null) {
-            ReaderQueueConfirmation(viewModel, activeQueueSession)
+            ReaderQueueConfirmation(activeQueueSession, actions)
         }
     }
 }
 
 @Composable
-internal fun ReaderBoundControls(uiState: ReaderUiState, viewModel: ReaderViewModel) {
-    val scrubPreview by viewModel.scrubPreviewState.collectAsStateWithLifecycle()
+internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenActions) {
+    val scrubPreview by actions.scrubPreviewState.collectAsStateWithLifecycle()
     ReaderBottomControlBar(
         uiState = uiState,
         scrubPreview = scrubPreview,
-        onScrubPreview = viewModel::previewScrubPage,
-        onScrubCancel = viewModel::endScrubPreview,
+        onScrubPreview = actions.previewScrubPage,
+        onScrubCancel = actions.endScrubPreview,
         onScrubCommit = { targetPage ->
-            viewModel.endScrubPreview()
-            viewModel.jumpToPage(targetPage, chapterId = uiState.displayMediaId)
+            actions.endScrubPreview()
+            actions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
         },
-        onOpenThumbnails = { viewModel.openSheet(ReaderSheet.THUMBNAILS) },
-        onOpenBookmarks = { viewModel.openSheet(ReaderSheet.BOOKMARKS) },
-        onToggleSpreadOffset = viewModel::toggleSpreadPageOffset,
-        onToggleModePanel = { viewModel.toggleQuickPanel(ReaderQuickPanel.MODE) },
-        onToggleBrightnessPanel = { viewModel.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
-        onOpenSettings = { viewModel.openSheet(ReaderSheet.SETTINGS) },
-        onPreviousChapter = viewModel::openPreviousChapter,
-        onNextChapter = viewModel::openNextChapter,
-        onOpenChapters = { viewModel.openSheet(ReaderSheet.CHAPTERS) },
+        onOpenThumbnails = { actions.openSheet(ReaderSheet.THUMBNAILS) },
+        onOpenBookmarks = { actions.openSheet(ReaderSheet.BOOKMARKS) },
+        onToggleSpreadOffset = actions.toggleSpreadPageOffset,
+        onToggleModePanel = { actions.toggleQuickPanel(ReaderQuickPanel.MODE) },
+        onToggleBrightnessPanel = { actions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
+        onOpenSettings = { actions.openSheet(ReaderSheet.SETTINGS) },
+        onPreviousChapter = actions.openPreviousChapter,
+        onNextChapter = actions.openNextChapter,
+        onOpenChapters = { actions.openSheet(ReaderSheet.CHAPTERS) },
     )
 }
 
 @Composable
-internal fun BoxScope.ReaderBottomChrome(uiState: ReaderUiState, viewModel: ReaderViewModel, motionReduced: Boolean) {
+internal fun BoxScope.ReaderBottomChrome(
+    uiState: ReaderUiState,
+    actions: ReaderScreenActions,
+    motionReduced: Boolean,
+) {
     val activeQueueSession = uiState.queueSession
     AnimatedVisibility(
         visible = uiState.chromeVisible && uiState.detail != null && uiState.pageNumbers.isNotEmpty(),
@@ -103,13 +110,13 @@ internal fun BoxScope.ReaderBottomChrome(uiState: ReaderUiState, viewModel: Read
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (uiState.showQueueNextCard && activeQueueSession?.hasNext == true) {
-                ReaderQueueConfirmation(viewModel, activeQueueSession)
+                ReaderQueueConfirmation(activeQueueSession, actions)
                 Spacer(Modifier.height(8.dp))
             }
 
-            ReaderInlineQuickPanels(uiState, viewModel, motionReduced)
+            ReaderInlineQuickPanels(uiState, actions, motionReduced)
 
-            ReaderBoundControls(uiState, viewModel)
+            ReaderBoundControls(uiState, actions)
         }
     }
 }

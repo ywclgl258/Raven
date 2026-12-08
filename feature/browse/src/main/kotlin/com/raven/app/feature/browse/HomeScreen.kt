@@ -27,7 +27,7 @@ fun HomeScreen(
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
-    val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val shelves by viewModel.shelfPickerShelves.collectAsStateWithLifecycle()
     val inspectedShelfIds by viewModel.inspectedShelfIds.collectAsStateWithLifecycle()
     val favoriteKeys by viewModel.favoriteKeys.collectAsStateWithLifecycle()

@@ -6,20 +6,20 @@ import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
-internal fun ReaderScreenSheets(uiState: ReaderUiState, viewModel: ReaderViewModel, openWorkDetail: () -> Unit) {
+internal fun ReaderScreenSheets(
+    uiState: ReaderUiState,
+    actions: ReaderScreenActions,
+    openWorkDetail: () -> Unit,
+) {
     when (uiState.activeSheet) {
         ReaderSheet.THUMBNAILS -> {
             ReaderThumbnailsSheet(
                 uiState = uiState,
-                onLoadThumbnailBitmap = viewModel::loadThumbnailBitmap,
+                onLoadThumbnailBitmap = actions.loadThumbnailBitmap,
                 onSelectPage = { page ->
-                    viewModel.jumpToPage(
-                        page = page,
-                        closeOverlays = true,
-                        chapterId = uiState.displayMediaId,
-                    )
+                    actions.jumpToPage(page, 0, true, uiState.displayMediaId)
                 },
-                onDismiss = viewModel::dismissSheet,
+                onDismiss = actions.dismissSheet,
             )
         }
         ReaderSheet.BOOKMARKS -> {
@@ -27,37 +27,30 @@ internal fun ReaderScreenSheets(uiState: ReaderUiState, viewModel: ReaderViewMod
                 currentPage = uiState.displayCurrentPage,
                 isCurrentPageBookmarked = uiState.isCurrentPageBookmarked,
                 bookmarks = uiState.pageBookmarks,
-                onToggleCurrentPageBookmark = { viewModel.toggleCurrentPageBookmark() },
-                onJumpToBookmark = { bookmark ->
-                    viewModel.jumpToPage(
-                        page = bookmark.page,
-                        chapterId = bookmark.mediaId,
-                        scrollOffsetPx = bookmark.scrollOffsetPx,
-                        closeOverlays = true,
-                    )
-                },
-                onDeleteBookmark = viewModel::deletePageBookmark,
-                onDismiss = viewModel::dismissSheet,
+                onToggleCurrentPageBookmark = actions.toggleCurrentPageBookmark,
+                onJumpToBookmark = actions.jumpToBookmark,
+                onDeleteBookmark = actions.deletePageBookmark,
+                onDismiss = actions.dismissSheet,
             )
         }
         ReaderSheet.CHAPTERS -> {
             ReaderChaptersSheet(
                 uiState = uiState,
-                onSelectChapter = viewModel::openChapter,
-                onRefresh = viewModel::refreshChapters,
+                onSelectChapter = actions.openChapter,
+                onRefresh = actions.refreshChapters,
                 onOpenDetail = openWorkDetail,
-                onDismiss = viewModel::dismissSheet,
+                onDismiss = actions.dismissSheet,
             )
         }
         ReaderSheet.SETTINGS -> {
-            ReaderPreferencesSheet(uiState, viewModel)
+            ReaderPreferencesSheet(uiState, actions)
         }
         ReaderSheet.NONE -> Unit
     }
 }
 
 @Composable
-internal fun ReaderTutorial(uiState: ReaderUiState, viewModel: ReaderViewModel) {
+internal fun ReaderTutorial(uiState: ReaderUiState, actions: ReaderScreenActions) {
     if (uiState.showReaderTutorial && uiState.detail != null) {
         RavenFeatureTutorialDialog(
             featureTitle = "阅读器使用引导",
@@ -81,8 +74,8 @@ internal fun ReaderTutorial(uiState: ReaderUiState, viewModel: ReaderViewModel) 
                     icon = RavenIcons.Outlined.GridView,
                 ),
             ),
-            onComplete = viewModel::completeReaderTutorial,
-            onSkipAll = viewModel::skipAllTutorials,
+            onComplete = actions.completeReaderTutorial,
+            onSkipAll = actions.skipAllTutorials,
         )
     }
 }

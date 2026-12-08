@@ -10,7 +10,7 @@ import com.raven.app.core.model.SavedSearch
 @Composable
 internal fun SubscriptionGroupEditor(
     uiState: SubscriptionsUiState,
-    viewModel: SubscriptionsViewModel,
+    actions: SubscriptionsScreenActions,
     onClose: () -> Unit,
     editingGroup: SubscriptionGroup?,
 ) {
@@ -23,25 +23,15 @@ internal fun SubscriptionGroupEditor(
         onDismiss = {
             if (!uiState.isSavingGroup) {
                 onClose()
-                viewModel.clearGroupEditorError()
+                actions.clearGroupEditorError()
             }
         },
         onSave = { slug, label, coverage, siteIds ->
             val group = editingGroup
             if (group == null) {
-                viewModel.createSubscriptionGroup(
-                    slug = slug,
-                    label = label,
-                    coverage = coverage,
-                    selectedSiteIds = siteIds,
-                )
+                actions.createSubscriptionGroup(slug, label, coverage, siteIds)
             } else {
-                viewModel.updateSubscriptionGroup(
-                    group = group,
-                    label = label,
-                    coverage = coverage,
-                    selectedSiteIds = siteIds,
-                )
+                actions.updateSubscriptionGroup(group, label, coverage, siteIds)
             }
         },
     )
@@ -49,7 +39,7 @@ internal fun SubscriptionGroupEditor(
 
 @Composable
 internal fun ConfirmGroupDelete(
-    viewModel: SubscriptionsViewModel,
+    actions: SubscriptionsScreenActions,
     group: SubscriptionGroup,
     onCloseGroup: () -> Unit,
 ) {
@@ -61,14 +51,14 @@ internal fun ConfirmGroupDelete(
         destructive = true,
         onConfirm = {
             onCloseGroup()
-            viewModel.deleteSubscriptionGroup(group)
+            actions.deleteSubscriptionGroup(group)
         },
     )
 }
 
 @Composable
 internal fun ConfirmSavedSearchDelete(
-    viewModel: SubscriptionsViewModel,
+    actions: SubscriptionsScreenActions,
     saved: SavedSearch,
     onCloseSearch: () -> Unit,
 ) {
@@ -80,13 +70,13 @@ internal fun ConfirmSavedSearchDelete(
         destructive = true,
         onConfirm = {
             onCloseSearch()
-            viewModel.deleteSavedSearch(saved)
+            actions.deleteSavedSearch(saved)
         },
     )
 }
 
 @Composable
-internal fun SubscriptionsTutorial(uiState: SubscriptionsUiState, viewModel: SubscriptionsViewModel) {
+internal fun SubscriptionsTutorial(uiState: SubscriptionsUiState, actions: SubscriptionsScreenActions) {
     if (uiState.showSubscriptionsTutorial) {
         RavenFeatureTutorialDialog(
             featureTitle = "标签订阅指南",
@@ -104,8 +94,8 @@ internal fun SubscriptionsTutorial(uiState: SubscriptionsUiState, viewModel: Sub
                     icon = RavenIcons.Outlined.NotificationsActive,
                 ),
             ),
-            onComplete = viewModel::completeSubscriptionsTutorial,
-            onSkipAll = viewModel::skipAllTutorials,
+            onComplete = actions.completeSubscriptionsTutorial,
+            onSkipAll = actions.skipAllTutorials,
         )
     }
 }

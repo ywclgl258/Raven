@@ -13,7 +13,8 @@ internal data class PlayerNavigationActions(
 
 @Composable
 internal fun playerNavigationActions(
-    viewModel: PlayerViewModel,
+    setFullscreenState: (Boolean) -> Unit,
+    flushWatchProgress: suspend () -> Unit,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     isInPipMode: Boolean,
@@ -27,12 +28,12 @@ internal fun playerNavigationActions(
         } else {
             true
         }
-        viewModel.setFullscreenState(true)
+        setFullscreenState(true)
         navigator.requestFullscreen(landscape = landscape)
     }
 
     val exitFullscreenAction = {
-        viewModel.setFullscreenState(false)
+        setFullscreenState(false)
         navigator.exitFullscreen()
     }
 
@@ -45,7 +46,7 @@ internal fun playerNavigationActions(
             effectiveFullscreen -> exitFullscreenAction()
             else -> {
                 scope.launch {
-                    runCatching { viewModel.flushWatchProgress() }
+                    runCatching { flushWatchProgress() }
                         .onFailure { if (it is CancellationException) throw it }
                     navigator.onClose()
                 }

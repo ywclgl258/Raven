@@ -91,7 +91,7 @@ internal fun PlayerWindowLayout(
 
 @Composable
 internal fun PlayerTabletopLayout(
-    viewModel: PlayerViewModel,
+    actions: PlayerTabletopActions,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     playerViewportContent: @Composable (Modifier) -> Unit,
@@ -115,19 +115,19 @@ internal fun PlayerTabletopLayout(
         )
         PlayerTabletopControlDeck(
             uiState = uiState,
-            progressStateFlow = viewModel.progressState,
-            onTogglePlayPause = { viewModel.togglePlayPause() },
-            onSeekByStep = { forward -> viewModel.seekByConfiguredStep(forward) },
+            progressStateFlow = actions.progressStateFlow,
+            onTogglePlayPause = { actions.togglePlayPause() },
+            onSeekByStep = { forward -> actions.seekByConfiguredStep(forward) },
             onScrubStart = { overlay.isScrubbing = true },
-            onScrubPositionChange = { posMs -> viewModel.requestSeekPreviewFrame(posMs) },
+            onScrubPositionChange = { posMs -> actions.requestSeekPreviewFrame(posMs) },
             onScrubCommit = { posMs ->
                 overlay.isScrubbing = false
-                viewModel.clearSeekPreviewFrame()
-                viewModel.seekTo(posMs)
+                actions.clearSeekPreviewFrame()
+                actions.seekTo(posMs)
             },
             onScrubCancel = {
                 overlay.isScrubbing = false
-                viewModel.clearSeekPreviewFrame()
+                actions.clearSeekPreviewFrame()
             },
             onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
             onOpenQualitySheet = { if (uiState.canChooseQuality) overlay.activeSheet = PlayerSheet.Quality },
@@ -135,11 +135,11 @@ internal fun PlayerTabletopLayout(
             onOpenQueueSheet = { overlay.activeSheet = PlayerSheet.Queue },
             onOpenAddBookmark = {
                 overlay.activeSheet = PlayerSheet.BookmarkEditor(
-                    initialPositionMs = viewModel.currentPlaybackPositionMs(),
+                    initialPositionMs = actions.currentPlaybackPositionMs(),
                 )
             },
-            onJumpBookmark = { bm -> viewModel.jumpToTimeBookmark(bm) },
-            onExecuteSkipPrompt = { viewModel.executeSkipPrompt() },
+            onJumpBookmark = { bm -> actions.jumpToTimeBookmark(bm) },
+            onExecuteSkipPrompt = { actions.executeSkipPrompt() },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
@@ -149,7 +149,7 @@ internal fun PlayerTabletopLayout(
 
 @Composable
 internal fun PlayerAdaptiveLayout(
-    viewModel: PlayerViewModel,
+    tabletopActions: PlayerTabletopActions,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     effectiveFullscreen: Boolean,
@@ -159,7 +159,7 @@ internal fun PlayerAdaptiveLayout(
 ) {
     if (isTabletopPosture) {
         // Phase 4: Foldable Tabletop Posture — upper half video, lower half interactive deck.
-        PlayerTabletopLayout(viewModel, uiState, overlay, playerViewportContent)
+        PlayerTabletopLayout(tabletopActions, uiState, overlay, playerViewportContent)
     } else if (effectiveFullscreen) {
         playerViewportContent(Modifier.fillMaxSize())
     } else {

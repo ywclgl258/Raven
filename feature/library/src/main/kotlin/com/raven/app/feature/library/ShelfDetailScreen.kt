@@ -9,10 +9,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaKind
@@ -39,13 +41,16 @@ fun ShelfDetailScreen(
         parameters = { parametersOf(ShelfDetailTarget.Custom(shelfId)) },
     ),
 ) {
-    val uiState = visibleShelfDetailState(viewModel)
+    val cachedState by viewModel.uiState.collectAsStateWithLifecycle()
+    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
+    val currentVisibility = viewModel.currentVisibility()
+    val uiState = resolveVisibleShelfDetailState(cachedState, visibility, currentVisibility)
 
     LaunchedEffect(uiState.deleted) {
         if (uiState.deleted) navigator.navigateBack()
     }
 
-    ShelfQueueLaunchEffect(uiState.pendingLaunch, viewModel, navigator)
+    ShelfQueueLaunchEffect(uiState.pendingLaunch) { event -> viewModel.deliverLaunch(event, navigator) }
 
     ShelfDetailScreenBody(
         uiState = uiState,
@@ -142,20 +147,28 @@ internal fun ShelfDetailScreenBody(
     )
 }
 
-@Composable
-internal fun visibleShelfDetailState(viewModel: ShelfDetailViewModel): ShelfDetailUiState {
-    val cached by viewModel.uiState.collectAsStateWithLifecycle()
-    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
-    return if (cached.visibility == visibility && visibility == viewModel.currentVisibility()) cached
+/**
+ * Guards against rendering detail content for a stale private-library visibility policy while the
+ * lifecycle-gated content collector is still settling.
+ */
+internal fun resolveVisibleShelfDetailState(
+    cached: ShelfDetailUiState,
+    visibility: PrivateLibraryVisibility?,
+    currentVisibility: PrivateLibraryVisibility?,
+): ShelfDetailUiState =
+    if (cached.visibility == visibility && visibility == currentVisibility) cached
     else ShelfDetailUiState(isSmartShelf = cached.isSmartShelf, filterState = cached.filterState)
-}
 
 @Composable
-internal fun ShelfQueueLaunchEffect(event: ShelfQueueLaunchEvent?, viewModel: ShelfDetailViewModel, navigator: LibraryNavigator) {
+internal fun ShelfQueueLaunchEffect(
+    event: ShelfQueueLaunchEvent?,
+    onLaunch: suspend (ShelfQueueLaunchEvent) -> Unit,
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle, viewModel, navigator, event) {
+    val currentOnLaunch by rememberUpdatedState(onLaunch)
+    LaunchedEffect(lifecycle, event) {
         if (event != null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.deliverLaunch(event, navigator)
+            currentOnLaunch(event)
         }
     }
 }

@@ -18,12 +18,13 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -33,8 +34,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SitePlugin
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -49,7 +48,7 @@ internal fun SiteDirectoryHeader(
     activeSectionTitle: String,
     topBarScrollFraction: Float,
     effectiveSearchExpanded: Boolean,
-    searchExpanded: MutableState<Boolean>,
+    userExpanded: MutableState<Boolean>,
 ) {
     val colors = LocalRavenColors.current
     RavenExpandableSearchTopBar(
@@ -58,7 +57,7 @@ internal fun SiteDirectoryHeader(
         searchQuery = uiState.filterQuery,
         onSearchQueryChange = onFilterQueryChange,
         searchExpanded = effectiveSearchExpanded,
-        onSearchExpandedChange = { searchExpanded.value = it },
+        onSearchExpandedChange = { userExpanded.value = it },
         searchPlaceholder = "在已加载的目录中筛选（支持中文标签）…",
         frostedFraction = topBarScrollFraction,
         showBottomHairline = false,
@@ -132,13 +131,8 @@ fun SiteDirectoryScreenContent(
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
     val topBarScrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 56.dp)
-    val searchExpanded = rememberSaveable { mutableStateOf(uiState.filterQuery.isNotBlank()) }
-    LaunchedEffect(uiState.filterQuery) {
-        if (uiState.filterQuery.isNotBlank()) {
-            searchExpanded.value = true
-        }
-    }
-    val effectiveSearchExpanded = searchExpanded.value || uiState.filterQuery.isNotBlank()
+    val userExpanded = rememberSaveable { mutableStateOf(false) }
+    val effectiveSearchExpanded = userExpanded.value || uiState.filterQuery.isNotBlank()
 
     LaunchedEffect(listState, uiState.hasMore, uiState.isLoadingMore, uiState.paginationErrorMessage, uiState.entries.size) {
         snapshotFlow {
@@ -168,7 +162,7 @@ fun SiteDirectoryScreenContent(
     ) {
         SiteDirectoryHeader(
             uiState, navigator, onSelectSection, onFilterQueryChange, onSubmitRemoteFilter,
-            activeSectionTitle, topBarScrollFraction, effectiveSearchExpanded, searchExpanded,
+            activeSectionTitle, topBarScrollFraction, effectiveSearchExpanded, userExpanded,
         )
 
         HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)

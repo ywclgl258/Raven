@@ -44,7 +44,13 @@ fun AudioWorkScreen(
     val density = LocalDensity.current
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
-    AudioQueuePlaybackEffects(viewModel, ui, queue, onOpenQueueItem)
+    val actions = remember(viewModel) { audioWorkActions(viewModel) }
+    AudioQueuePlaybackEffects(
+        onPlayPrimaryAction = viewModel::playPrimaryAction,
+        onAdvanceQueue = { viewModel.advanceQueue(onOpenQueueItem) },
+        ui = ui,
+        queue = queue,
+    )
     val activeSheetState = rememberSaveable(ui.compositeKey) { mutableStateOf<AudioWorkSheet?>(null) }
     var activeSheet by activeSheetState
     val downloads = viewModel.downloads
@@ -80,7 +86,7 @@ fun AudioWorkScreen(
     }
 
     AudioWorkViewport(
-        viewModel, onBack, onOpenSearch, onOpenMedia, onOpenQueueItem, ui, queue,
+        actions, onBack, onOpenSearch, onOpenMedia, onOpenQueueItem, ui, queue,
         snackbarHostState, compactListState, wideLeftScrollState, compactScrollFraction,
         scrollThresholdPx, topBarClearance, effectiveAmbientTint, density,
         activeSheetState, measuredTopBarHeightDpState,
@@ -90,8 +96,10 @@ fun AudioWorkScreen(
     AudioWorkSheetHost(
         activeSheet = activeSheet,
         ui = ui,
-        viewModel = viewModel,
+        actions = actions,
         downloadTracks = downloadTracks,
+        downloads = downloads,
+        canDownloadToLibrary = viewModel.canDownloadAudio,
         onChooseDownloadTrack = chooseDownloadTrack,
         onDismiss = { activeSheet = null },
     )

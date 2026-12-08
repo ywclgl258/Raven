@@ -32,7 +32,7 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 @Composable
 internal fun DownloadsTagAndGroupFilters(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     horizontalPadding: Dp,
 ) {
     val colors = LocalRavenColors.current
@@ -44,7 +44,7 @@ internal fun DownloadsTagAndGroupFilters(
             items = groupOptions,
             selectedItem = uiState.groupFilter,
             labelProvider = { it ?: "全部分组" },
-            onItemSelected = viewModel::selectGroupFilter,
+            onItemSelected = actions.selectGroupFilter,
             keyProvider = { it ?: "_all_groups" },
             contentPadding = PaddingValues(horizontal = horizontalPadding),
         )
@@ -64,10 +64,10 @@ internal fun DownloadsTagAndGroupFilters(
         selectedTagKeys = uiState.selectedTagKeys,
         selectedTags = uiState.availableTags.filter { it.key in uiState.selectedTagKeys },
         matchAll = uiState.tagMatchAll,
-        onToggleTag = viewModel::toggleTag,
-        onSelectNamespace = viewModel::selectTagNamespace,
-        onToggleMatchAll = viewModel::toggleTagMatchAll,
-        onClearTags = viewModel::clearTagFilters,
+        onToggleTag = actions.toggleTag,
+        onSelectNamespace = actions.selectTagNamespace,
+        onToggleMatchAll = actions.toggleTagMatchAll,
+        onClearTags = actions.clearTagFilters,
         horizontalPadding = horizontalPadding,
     )
 }
@@ -75,7 +75,7 @@ internal fun DownloadsTagAndGroupFilters(
 @Composable
 internal fun DownloadsResetFilters(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     horizontalPadding: Dp,
 ) {
     if (uiState.activeExtraFilterCount > 0 || uiState.searchQuery.isNotBlank()) {
@@ -87,7 +87,7 @@ internal fun DownloadsResetFilters(
         ) {
             RavenTextButton(
                 text = "清除筛选",
-                onClick = viewModel::resetExtraFilters,
+                onClick = actions.resetExtraFilters,
                 size = RavenButtonSize.Small,
             )
         }
@@ -97,7 +97,7 @@ internal fun DownloadsResetFilters(
 @Composable
 internal fun DownloadsExtraFiltersPanel(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     onOpenGroupManager: () -> Unit,
     horizontalPadding: Dp = 16.dp,
 ) {
@@ -116,14 +116,14 @@ internal fun DownloadsExtraFiltersPanel(
                 items = DownloadKindFilter.entries,
                 selectedItem = uiState.kindFilter,
                 labelProvider = { it.label },
-                onItemSelected = viewModel::selectKindFilter,
+                onItemSelected = actions.selectKindFilter,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = horizontalPadding),
             )
             LibrarySiteFilterChips(
                 options = uiState.siteOptions,
                 selectedSiteId = uiState.siteFilter,
-                onSelectSite = viewModel::selectSiteFilter,
+                onSelectSite = actions.selectSiteFilter,
                 contentPadding = PaddingValues(horizontal = horizontalPadding),
             )
             Row(
@@ -146,8 +146,8 @@ internal fun DownloadsExtraFiltersPanel(
                     maxLines = 2,
                 )
             }
-            DownloadsTagAndGroupFilters(uiState, viewModel, horizontalPadding)
-            DownloadsResetFilters(uiState, viewModel, horizontalPadding)
+            DownloadsTagAndGroupFilters(uiState, actions, horizontalPadding)
+            DownloadsResetFilters(uiState, actions, horizontalPadding)
         }
     }
 }

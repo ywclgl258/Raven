@@ -21,12 +21,4 @@ object SearchControlsVisibility {
      */
     fun shouldShow(forcedVisible: Boolean, atAbsoluteTop: Boolean): Boolean =
         forcedVisible || atAbsoluteTop
-
-    /**
-     * Whether a scroll report from the body should revoke a pending [forcedVisible] reveal.
-     * Only a confirmed departure from the top revokes it; staying at the top or a transient
-     * index tick does not.
-     */
-    fun revokesForcedReveal(previousAtTop: Boolean, currentAtTop: Boolean, forcedVisible: Boolean): Boolean =
-        forcedVisible && previousAtTop && !currentAtTop
 }

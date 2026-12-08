@@ -37,7 +37,7 @@ import com.raven.app.core.designsystem.theme.tabular
 @Composable
 internal fun LocalLibraryLayout(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     navigator: LibraryNavigator,
     embedded: Boolean,
     scrollFraction: Float,
@@ -69,7 +69,7 @@ internal fun LocalLibraryLayout(
             LocalLibraryStandaloneTopBar(
                 capacitySummary = capacitySummary,
                 uiState = uiState,
-                viewModel = viewModel,
+                actions = actions,
                 navigator = navigator,
                 searchExpanded = effectiveSearchExpanded,
                 onSearchExpandedChange = { searchExpanded = it },
@@ -87,8 +87,8 @@ internal fun LocalLibraryLayout(
                 uiState = uiState,
                 searchExpanded = effectiveSearchExpanded,
                 onSearchExpandedChange = { searchExpanded = it },
-                onSearchQueryChange = viewModel::updateSearchQuery,
-                onToggleSelectionMode = viewModel::toggleSelectionMode,
+                onSearchQueryChange = actions.updateSearchQuery,
+                onToggleSelectionMode = actions.toggleSelectionMode,
             )
             content(4.dp, Modifier.weight(1f).fillMaxWidth())
         }
@@ -99,7 +99,7 @@ internal fun LocalLibraryLayout(
 private fun LocalLibraryStandaloneTopBar(
     capacitySummary: String,
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     navigator: LibraryNavigator,
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
@@ -112,7 +112,7 @@ private fun LocalLibraryStandaloneTopBar(
         title = "本地库管理",
         subtitle = capacitySummary,
         searchQuery = uiState.searchQuery,
-        onSearchQueryChange = viewModel::updateSearchQuery,
+        onSearchQueryChange = actions.updateSearchQuery,
         searchExpanded = searchExpanded,
         onSearchExpandedChange = onSearchExpandedChange,
         searchPlaceholder = "搜索本地漫画或视频…",
@@ -132,7 +132,7 @@ private fun LocalLibraryStandaloneTopBar(
         },
         actions = {
             RavenIconButton(
-                onClick = viewModel::toggleSelectionMode,
+                onClick = actions.toggleSelectionMode,
                 modifier = Modifier.testTag("local_library_multiselect_button"),
                 contentDescription = "批量管理",
             ) {

@@ -4,17 +4,20 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +64,7 @@ fun GalleryDetailScreen(
     parent: RavenRoute.ReaderParent? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val colors = LocalRavenColors.current
+    val actions = remember(viewModel) { galleryDetailActions(viewModel) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberGalleryClipboard(snackbarHostState)
@@ -69,8 +72,33 @@ fun GalleryDetailScreen(
         mutableStateOf(false)
     }
 
-    GalleryDetailEffects(viewModel, navigator, uiState, snackbarHostState, context)
+    GalleryDetailEffects(navigator, uiState, actions, snackbarHostState, context)
 
+    GalleryDetailScaffold(
+        modifier = modifier,
+        navigator = navigator,
+        parent = parent,
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        showAllPreviewPagesState = showAllPreviewPagesState,
+        actions = actions,
+    )
+
+    GalleryDetailModals(navigator, uiState, copyToClipboard, actions)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun GalleryDetailScaffold(
+    modifier: Modifier,
+    navigator: ReaderNavigator,
+    parent: RavenRoute.ReaderParent?,
+    uiState: GalleryDetailUiState,
+    snackbarHostState: SnackbarHostState,
+    showAllPreviewPagesState: MutableState<Boolean>,
+    actions: GalleryDetailActions,
+) {
+    val colors = LocalRavenColors.current
     val detail = uiState.detail
     val motionReduced = LocalMotionReduced.current
     val density = LocalDensity.current
@@ -84,27 +112,12 @@ fun GalleryDetailScreen(
     }
     val listState = rememberLazyListState()
     val leftPaneScrollState = rememberScrollState()
-    val listFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
-    val scrollThresholdPx = with(density) { 72.dp.toPx() }
-    val scrollFrostedFraction by remember(listState, leftPaneScrollState, scrollThresholdPx) {
-        derivedStateOf {
-            val leftFraction = if (scrollThresholdPx > 0f) {
-                (leftPaneScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-            maxOf(listFrostedFraction, leftFraction)
-        }
-    }
+    val scrollFrostedFraction = rememberGalleryScrollFrostedFraction(listState, leftPaneScrollState)
     val resolvedAmbientTintState = remember(uiState.siteId.value, uiState.mediaId) {
         mutableStateOf<Color?>(null)
     }
     var resolvedAmbientTint by resolvedAmbientTintState
-    val topBarAmbientTint by animateColorAsState(
-        targetValue = resolvedAmbientTint ?: colors.crimson,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
-        label = "galleryDetailTopBarAmbientTint",
-    )
+    val topBarAmbientTint = rememberGalleryTopBarAmbientTint(resolvedAmbientTint, motionReduced, colors.crimson)
     val stageKey = when {
         uiState.isLoading && detail == null -> 0
         uiState.authRequired -> 1
@@ -119,17 +132,68 @@ fun GalleryDetailScreen(
             .testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
     ) {
         GalleryDetailStage(
-            viewModel, navigator, parent, uiState, detail, listState, leftPaneScrollState,
-            topBarClearance, stageKey, showAllPreviewPagesState, resolvedAmbientTintState,
+            navigator = navigator,
+            parent = parent,
+            uiState = uiState,
+            detail = detail,
+            listState = listState,
+            leftPaneScrollState = leftPaneScrollState,
+            topBarClearance = topBarClearance,
+            stageKey = stageKey,
+            showAllPreviewPagesState = showAllPreviewPagesState,
+            resolvedAmbientTintState = resolvedAmbientTintState,
+            actions = actions,
         )
 
-            GalleryExportStatus(uiState, snackbarHostState)
+        GalleryExportStatus(uiState, snackbarHostState)
 
         GalleryDetailTopBar(
-            viewModel, navigator, uiState, density, topBarAmbientTint, scrollFrostedFraction,
-            stageKey, colors, measuredTopBarHeightDpState, resolvedAmbientTintState,
+            navigator = navigator,
+            uiState = uiState,
+            density = density,
+            topBarAmbientTint = topBarAmbientTint,
+            scrollFrostedFraction = scrollFrostedFraction,
+            stageKey = stageKey,
+            colors = colors,
+            measuredTopBarHeightDpState = measuredTopBarHeightDpState,
+            resolvedAmbientTintState = resolvedAmbientTintState,
+            actions = actions,
         )
     }
+}
 
-    GalleryDetailModals(viewModel, navigator, uiState, copyToClipboard)
+/** Blends the header list scroll with the wide-pane left column scroll into one frosted fraction. */
+@Composable
+private fun rememberGalleryScrollFrostedFraction(
+    listState: LazyListState,
+    leftPaneScrollState: ScrollState,
+): Float {
+    val listFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
+    val scrollThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val combined by remember(listState, leftPaneScrollState, scrollThresholdPx) {
+        derivedStateOf {
+            val leftFraction = if (scrollThresholdPx > 0f) {
+                (leftPaneScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            maxOf(listFrostedFraction, leftFraction)
+        }
+    }
+    return combined
+}
+
+/** Animates the top-bar ambient tint toward the resolved cover tint, falling back to the brand accent. */
+@Composable
+private fun rememberGalleryTopBarAmbientTint(
+    resolvedTint: Color?,
+    motionReduced: Boolean,
+    fallbackTint: Color,
+): Color {
+    val tint by animateColorAsState(
+        targetValue = resolvedTint ?: fallbackTint,
+        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
+        label = "galleryDetailTopBarAmbientTint",
+    )
+    return tint
 }

@@ -141,6 +141,24 @@ class CommonUtilitiesTest {
     }
 
     @Test
+    fun `formatSpeedValue reproduces each UI contract exactly`() {
+        // Player HUD: minimum one decimal digit.
+        assertEquals("1.0×", formatSpeedValue(1.0f, minFractionDigits = 1, maxFractionDigits = 2))
+        assertEquals("1.5×", formatSpeedValue(1.5f, minFractionDigits = 1, maxFractionDigits = 2))
+        assertEquals("1.25×", formatSpeedValue(1.25f, minFractionDigits = 1, maxFractionDigits = 2))
+
+        // Audio sheet: trailing zeros fully trimmed.
+        assertEquals("1×", formatSpeedValue(1.0f, minFractionDigits = 0, maxFractionDigits = 2))
+        assertEquals("1.5×", formatSpeedValue(1.5f, minFractionDigits = 0, maxFractionDigits = 2))
+        assertEquals("1.05×", formatSpeedValue(1.05f, minFractionDigits = 0, maxFractionDigits = 2))
+
+        // Settings: fixed two decimals.
+        assertEquals("1.00×", formatSpeedValue(1.0f, minFractionDigits = 2, maxFractionDigits = 2))
+        assertEquals("1.50×", formatSpeedValue(1.5f, minFractionDigits = 2, maxFractionDigits = 2))
+        assertEquals("0.25×", formatSpeedValue(0.25f, minFractionDigits = 2, maxFractionDigits = 2))
+    }
+
+    @Test
     fun `page selection parser expands ranges and rejects invalid bounds`() {
         assertEquals(listOf(1, 3, 5, 6, 7, 8), PageSelectionParser.parse("1, 3，5-8", totalPages = 10))
         assertEquals(listOf(2, 3, 4), PageSelectionParser.parse("4 2–4", totalPages = 5))

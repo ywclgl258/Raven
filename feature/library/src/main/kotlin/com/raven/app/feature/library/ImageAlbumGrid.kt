@@ -30,7 +30,7 @@ import com.raven.app.core.model.ImageFavorite
 internal fun LazyGridScope.imageAlbumHeaders(
     uiState: ImageFavoritesUiState,
     sections: Map<String, List<ImageFavorite>>,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
     onClear: (() -> Unit)?,
@@ -38,14 +38,14 @@ internal fun LazyGridScope.imageAlbumHeaders(
 ) {
     uiState.message?.let { message ->
         item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
-            LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = viewModel::clearMessage)
+            LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = actions.clearMessage)
         }
     }
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             RavenSearchField(
                 query = uiState.searchQuery,
-                onQueryChange = viewModel::updateSearchQuery,
+                onQueryChange = actions.updateSearchQuery,
                 placeholder = "按作品标题或站点筛选单图…",
                 modifier = Modifier.weight(1f),
             )
@@ -57,14 +57,14 @@ internal fun LazyGridScope.imageAlbumHeaders(
             LibrarySiteFilterChips(
                 uiState.siteOptions,
                 uiState.siteFilter,
-                viewModel::selectSiteFilter,
+                actions.selectSiteFilter,
                 contentPadding = PaddingValues(0.dp),
             )
         }
     }
     if (uiState.totalCount > 0) {
         item(key = "album_controls", span = { GridItemSpan(maxLineSpan) }) {
-            ImageFavoritesAlbumControls(uiState, viewModel, onPlay, onFilterTags)
+            ImageFavoritesAlbumControls(uiState, actions, onPlay, onFilterTags)
         }
     }
     if (sections.isEmpty()) {
@@ -82,7 +82,7 @@ internal fun LazyGridScope.imageAlbumHeaders(
 internal fun LazyGridScope.imageAlbumEntries(
     uiState: ImageFavoritesUiState,
     sections: Map<String, List<ImageFavorite>>,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     onPreview: (ImageFavorite) -> Unit,
     selection: ImageFavoritesSelection,
 ) {
@@ -98,7 +98,7 @@ internal fun LazyGridScope.imageAlbumEntries(
                 siteLabel = uiState.siteLabels[favorite.siteId] ?: favorite.siteId.value,
                 selection = selection,
                 onOpen = { onPreview(favorite) },
-                onSelect = { viewModel.toggleSelection(favorite.id) },
+                onSelect = { actions.toggleSelection(favorite.id) },
             )
         }
     }
@@ -108,7 +108,7 @@ internal fun LazyGridScope.imageAlbumEntries(
 internal fun ImageFavoritesGrid(
     uiState: ImageFavoritesUiState,
     sections: Map<String, List<ImageFavorite>>,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     onPreview: (ImageFavorite) -> Unit,
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
@@ -145,7 +145,7 @@ internal fun ImageFavoritesGrid(
                         if (str.startsWith("favorite:")) str.removePrefix("favorite:") else null
                     },
                     enabled = selection.exportProgress == null,
-                    onSelectKeys = viewModel::selectRange,
+                    onSelectKeys = actions.selectRange,
                 ),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -157,9 +157,9 @@ internal fun ImageFavoritesGrid(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             imageAlbumHeaders(
-                uiState, sections, viewModel, onPlay, onFilterTags, onClear, selection,
+                uiState, sections, actions, onPlay, onFilterTags, onClear, selection,
             )
-            imageAlbumEntries(uiState, sections, viewModel, onPreview, selection)
+            imageAlbumEntries(uiState, sections, actions, onPreview, selection)
         }
     }
 }

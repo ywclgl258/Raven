@@ -40,7 +40,7 @@ internal fun BoxScope.AudioSnackbar(snackbarHostState: SnackbarHostState) {
 
 @Composable
 internal fun BoxScope.AudioWorkTopBar(
-    viewModel: AudioWorkViewModel,
+    actions: AudioWorkActions,
     onBack: () -> Unit,
     onOpenQueueItem: (MediaItem, String) -> Unit,
     ui: AudioWorkUiState,
@@ -68,13 +68,13 @@ internal fun BoxScope.AudioWorkTopBar(
         },
         actions = {
             if (queue?.hasNext == true) {
-                RavenIconButton(onClick = { viewModel.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
+                RavenIconButton(onClick = { actions.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
                     Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
             AudioWorkTopBarActions(
                 ui = ui,
-                onToggleFavorite = viewModel::toggleFavorite,
+                onToggleFavorite = actions.toggleFavorite,
             )
         },
         modifier = Modifier

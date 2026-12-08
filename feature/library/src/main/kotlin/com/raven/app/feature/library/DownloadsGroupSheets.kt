@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadOrganizationSheets(
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -17,8 +17,8 @@ internal fun DownloadOrganizationSheets(
             selectedSort = uiState.sort,
             selectedGroupMode = uiState.groupMode,
             customGroupCount = uiState.groupSummaries.size,
-            onSelectSort = viewModel::selectSort,
-            onSelectGroupMode = viewModel::selectGroupMode,
+            onSelectSort = actions.selectSort,
+            onSelectGroupMode = actions.selectGroupMode,
             onManageGroups = {
                 controls.showLayoutSheet = false
                 controls.showGroupManager = true
@@ -50,7 +50,7 @@ internal fun DownloadOrganizationSheets(
         DownloadGroupCreateSheet(
             items = uiState.allItems,
             siteLabels = uiState.siteLabels,
-            onSave = viewModel::createGroup,
+            onSave = actions.createGroup,
             onDismiss = { controls.showGroupCreator = false },
         )
     }
@@ -58,7 +58,7 @@ internal fun DownloadOrganizationSheets(
     controls.renameGroupTarget?.let { group ->
         DownloadGroupRenameSheet(
             group = group,
-            onSave = { viewModel.renameGroup(group.name, it) },
+            onSave = { actions.renameGroup(group.name, it) },
             onDismiss = { controls.renameGroupTarget = null },
         )
     }
@@ -69,7 +69,7 @@ internal fun DownloadOrganizationSheets(
             message = "${group.itemCount} 个下载项将变为未分组，已有下载记录和缓存文件都会保留。",
             confirmLabel = "移除分组",
             destructive = false,
-            onConfirm = { viewModel.clearGroup(group.name) },
+            onConfirm = { actions.clearGroup(group.name) },
             onDismiss = { controls.clearGroupTarget = null },
         )
     }

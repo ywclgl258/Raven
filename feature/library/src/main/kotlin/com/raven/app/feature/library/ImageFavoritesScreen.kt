@@ -34,6 +34,7 @@ fun ImageFavoritesScreen(
     onScrollFractionChange: ((Float) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val actions = remember(viewModel) { imageFavoritesScreenActions(viewModel) }
     val colors = LocalRavenColors.current
     val context = LocalContext.current
     val galleryPages = koinInject<GalleryPageRepository>()
@@ -70,12 +71,12 @@ fun ImageFavoritesScreen(
             permissionRequest.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
-    BackHandler(enabled = uiState.selection.active && !isExporting, onBack = viewModel::exitSelection)
+    BackHandler(enabled = uiState.selection.active && !isExporting, onBack = actions.exitSelection)
     ImageAlbumContent(
-        navigator, modifier, embedded, viewModel, onScrollFractionChange, uiState, sections,
+        navigator, modifier, embedded, actions, onScrollFractionChange, uiState, sections,
         isExporting, confirmClear, startSlideshow, onExport, controls,
     )
 
-    ImageAlbumOverlays(navigator, viewModel, uiState, media, startSlideshow, controls)
-    ImageAlbumClearDialog(viewModel, uiState, hasActiveFilter, controls)
+    ImageAlbumOverlays(navigator, actions, uiState, media, startSlideshow, controls)
+    ImageAlbumClearDialog(actions, uiState, hasActiveFilter, controls)
 }

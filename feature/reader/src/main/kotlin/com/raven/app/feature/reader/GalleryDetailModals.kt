@@ -11,28 +11,28 @@ import com.raven.app.core.model.SiteCapability
 
 @Composable
 internal fun GalleryTagAndAuthorSheets(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     uiState: GalleryDetailUiState,
     copyToClipboard: (String, String) -> Unit,
+    actions: GalleryDetailActions,
 ) {
     // Tag Long-Press Action Sheet
     val activeTagAction = uiState.tagAction
     if (activeTagAction != null) {
         TagActionBottomSheet(
             state = activeTagAction,
-            onDismiss = viewModel::dismissTagActions,
+            onDismiss = actions.dismissTagActions,
             onSearchTag = { crossSite ->
-                viewModel.dismissTagActions()
+                actions.dismissTagActions()
                 navigator.openTagSearch(activeTagAction.tag, crossSite, sourceSiteId = uiState.siteId)
             },
             onCopyTag = { text ->
-                viewModel.dismissTagActions()
+                actions.dismissTagActions()
                 copyToClipboard(text, "已复制标签名「$text」")
             },
-            onToggleSubscription = { viewModel.toggleTagSubscription(activeTagAction.tag) },
+            onToggleSubscription = { actions.toggleTagSubscription(activeTagAction.tag) },
             onSaveCustomTranslation = { chineseName ->
-                viewModel.saveCustomTagTranslation(activeTagAction.tag, chineseName)
+                actions.saveCustomTagTranslation(activeTagAction.tag, chineseName)
             },
         )
     }
@@ -42,14 +42,14 @@ internal fun GalleryTagAndAuthorSheets(
     if (activeAuthorAction != null) {
         AuthorActionBottomSheet(
             author = activeAuthorAction,
-            onDismiss = viewModel::dismissAuthorActions,
+            onDismiss = actions.dismissAuthorActions,
             onCopyAuthorName = {
                 val text = authorClipboardText(activeAuthorAction)
-                viewModel.dismissAuthorActions()
+                actions.dismissAuthorActions()
                 copyToClipboard(text, "已复制作者名「$text」")
             },
             onSearchAuthor = { crossSite ->
-                viewModel.dismissAuthorActions()
+                actions.dismissAuthorActions()
                 navigator.openAuthorSearch(activeAuthorAction, crossSite, sourceSiteId = uiState.siteId)
             },
         )
@@ -58,10 +58,10 @@ internal fun GalleryTagAndAuthorSheets(
 
 @Composable
 internal fun GalleryDetailModals(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     uiState: GalleryDetailUiState,
     copyToClipboard: (String, String) -> Unit,
+    actions: GalleryDetailActions,
 ) {
     // Selective Page Download Bottom Sheet
     val activeDetail = uiState.detail
@@ -74,15 +74,15 @@ internal fun GalleryDetailModals(
             archiveDetail = activeDetail.takeIf {
                 uiState.siteDescriptor?.hasCapability(SiteCapability.NATIVE_GALLERY_ARCHIVES) == true
             },
-            onDismiss = viewModel::dismissDownloadSheet,
-            onSelectAll = viewModel::setDownloadAll,
-            onPreferOriginal = viewModel::setDownloadPreferOriginal,
-            onRangeChange = viewModel::updateDownloadRangeInput,
-            onConfirm = viewModel::confirmDownload,
+            onDismiss = actions.dismissDownloadSheet,
+            onSelectAll = actions.setDownloadAll,
+            onPreferOriginal = actions.setDownloadPreferOriginal,
+            onRangeChange = actions.updateDownloadRangeInput,
+            onConfirm = actions.confirmDownload,
         )
     }
 
-    GalleryTagAndAuthorSheets(viewModel, navigator, uiState, copyToClipboard)
+    GalleryTagAndAuthorSheets(navigator, uiState, copyToClipboard, actions)
 
     if (uiState.showShelfPicker && uiState.detail != null) {
         val options = remember(uiState.shelves, uiState.containingShelfIds) {
@@ -98,9 +98,9 @@ internal fun GalleryDetailModals(
         RavenShelfPickerSheet(
             title = "加入片单 / 书架",
             shelves = options,
-            onToggleShelf = viewModel::setShelfMembership,
-            onCreateShelf = viewModel::createShelfAndAdd,
-            onDismiss = viewModel::dismissShelfPicker,
+            onToggleShelf = actions.setShelfMembership,
+            onCreateShelf = actions.createShelfAndAdd,
+            onDismiss = actions.dismissShelfPicker,
         )
     }
 
@@ -121,8 +121,8 @@ internal fun GalleryDetailModals(
                     icon = RavenIcons.Outlined.Search,
                 ),
             ),
-            onComplete = viewModel::completeDetailTutorial,
-            onSkipAll = viewModel::skipAllTutorials,
+            onComplete = actions.completeDetailTutorial,
+            onSkipAll = actions.skipAllTutorials,
         )
     }
 }

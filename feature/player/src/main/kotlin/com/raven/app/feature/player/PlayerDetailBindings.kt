@@ -27,10 +27,8 @@ private fun shareVideoText(context: Context, title: String, url: String) {
 
 @Composable
 internal fun PlayerDetailBindings(
-    viewModel: PlayerViewModel,
-    navigator: PlayerNavigator,
+    actions: PlayerDetailActions,
     uiState: PlayerUiState,
-    overlay: PlayerOverlayState,
     compactRelated: Boolean,
     modifier: Modifier,
 ) {
@@ -38,52 +36,29 @@ internal fun PlayerDetailBindings(
     PlayerDetailPane(
         uiState = uiState,
         compactRelatedList = compactRelated,
-        onToggleWatchLater = { viewModel.toggleWatchLater() },
-        onToggleFavorite = { viewModel.toggleFavorite() },
-        onOpenDownloadSheet = { overlay.activeSheet = PlayerSheet.Download },
-        onOpenAddBookmark = {
-            overlay.activeSheet = PlayerSheet.BookmarkEditor(
-                initialPositionMs = viewModel.currentPlaybackPositionMs(),
-            )
-        },
+        onToggleWatchLater = actions.onToggleWatchLater,
+        onToggleFavorite = actions.onToggleFavorite,
+        onOpenDownloadSheet = actions.onOpenDownloadSheet,
+        onOpenAddBookmark = actions.onOpenAddBookmark,
         onShareClick = {
             shareVideoText(context, uiState.title, uiState.url)
         },
-        onOpenExternalPlayers = { overlay.activeSheet = PlayerSheet.ExternalPlayers },
-        onConfirmQueueNext = { viewModel.confirmAdvanceQueue() },
-        onEndQueue = { viewModel.endQueue() },
-        onOpenQueue = { overlay.activeSheet = PlayerSheet.Queue },
-        onSeekTo = { positionMs -> viewModel.seekTo(positionMs) },
-        onAuthorClick = { author ->
-            uiState.siteId?.let { siteId -> navigator.openAuthorFeed(siteId, author) }
-        },
-        onCrossSiteWorkSearch = { query ->
-            uiState.siteId?.let { siteId -> navigator.openCrossSiteWorkSearch(siteId, query) }
-        },
-        onTagClick = { tag ->
-            uiState.siteId?.let { siteId -> navigator.openTagFeed(siteId, tag) }
-        },
-        onTagLongClick = { tagDisplay ->
-            overlay.activeSheet = PlayerSheet.TagActions(tagDisplay)
-        },
-        onJumpBookmark = { bookmark -> viewModel.jumpToTimeBookmark(bookmark) },
-        onEditBookmark = { bookmark ->
-            overlay.activeSheet = PlayerSheet.BookmarkEditor(editingBookmark = bookmark)
-        },
-        onDeleteBookmark = { bookmark -> viewModel.deleteTimeBookmark(bookmark.id) },
-        onRelatedClick = { item ->
-            if (item.kind.isVideo) {
-                viewModel.selectRelatedVideo(item)
-            } else {
-                navigator.openGallery(item.siteId, item.id, item.url)
-            }
-        },
-        onToggleLike = viewModel::toggleLike,
-        onOpenCast = {
-            viewModel.cast.discover()
-            overlay.activeSheet = PlayerSheet.Cast
-        },
-        onOpenShelfPicker = { overlay.activeSheet = PlayerSheet.ShelfPicker },
+        onOpenExternalPlayers = actions.onOpenExternalPlayers,
+        onConfirmQueueNext = actions.onConfirmQueueNext,
+        onEndQueue = actions.onEndQueue,
+        onOpenQueue = actions.onOpenQueue,
+        onSeekTo = actions.onSeekTo,
+        onAuthorClick = actions.onAuthorClick,
+        onCrossSiteWorkSearch = actions.onCrossSiteWorkSearch,
+        onTagClick = actions.onTagClick,
+        onTagLongClick = actions.onTagLongClick,
+        onJumpBookmark = actions.onJumpBookmark,
+        onEditBookmark = actions.onEditBookmark,
+        onDeleteBookmark = actions.onDeleteBookmark,
+        onRelatedClick = actions.onRelatedClick,
+        onToggleLike = actions.onToggleLike,
+        onOpenCast = actions.onOpenCast,
+        onOpenShelfPicker = actions.onOpenShelfPicker,
         modifier = modifier,
     )
 }

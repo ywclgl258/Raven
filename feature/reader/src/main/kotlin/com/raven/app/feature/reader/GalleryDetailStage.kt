@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,11 +17,9 @@ import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteCapability
-import com.raven.app.feature.reader.resolveReaderParent
 
 @Composable
 internal fun GalleryDetailStage(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     parent: RavenRoute.ReaderParent?,
     uiState: GalleryDetailUiState,
@@ -34,9 +30,8 @@ internal fun GalleryDetailStage(
     stageKey: Int,
     showAllPreviewPagesState: MutableState<Boolean>,
     resolvedAmbientTintState: MutableState<Color?>,
+    actions: GalleryDetailActions,
 ) {
-    var resolvedAmbientTint by resolvedAmbientTintState
-    var showAllPreviewPages by showAllPreviewPagesState
     RavenContentCrossfade(targetState = stageKey) { stage ->
         when (stage) {
             0 -> Box(
@@ -56,11 +51,11 @@ internal fun GalleryDetailStage(
                     message = uiState.authMessage
                         ?: "该站点需要有效登录会话后才能浏览图集，请前往账号管理完成登录或导入 Cookie。",
                     onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
-                    onRetry = { viewModel.loadDetail(forceRefresh = true) },
+                    onRetry = actions.loadDetail,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
-            2 -> GalleryDetailErrorState(viewModel, navigator, uiState, topBarClearance)
+            2 -> GalleryDetailErrorState(navigator, uiState, topBarClearance, actions.loadDetail)
             else -> {
                 val activeDetail = detail ?: return@RavenContentCrossfade
                 GalleryDetailContent(
@@ -69,31 +64,33 @@ internal fun GalleryDetailStage(
                     listState = listState,
                     leftPaneScrollState = leftPaneScrollState,
                     topContentInset = topBarClearance,
-                    onAmbientTintResolved = { tint -> resolvedAmbientTint = tint },
-                    showAllPreviewPages = showAllPreviewPages,
-                    onExpandAllPages = { showAllPreviewPages = true },
-                    viewModel = viewModel,
-                    navigation = GalleryDetailNavigation(navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent)),
-                    )
-                }
+                    onAmbientTintResolved = { tint -> resolvedAmbientTintState.value = tint },
+                    showAllPreviewPages = showAllPreviewPagesState.value,
+                    onExpandAllPages = { showAllPreviewPagesState.value = true },
+                    navigation = GalleryDetailNavigation(
+                        navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent),
+                    ),
+                    actions = actions,
+                )
             }
         }
+    }
 }
 
 /** Error state for a failed or challenge-gated gallery, offering full-gallery unlock or browser fallback. */
 @Composable
 private fun GalleryDetailErrorState(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     uiState: GalleryDetailUiState,
     topBarClearance: Dp,
+    onRetry: () -> Unit,
 ) {
     val supportsVerification = uiState.siteDescriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
     Box(modifier = Modifier.fillMaxSize().padding(top = topBarClearance)) {
         RavenErrorState(
             title = "图集加载失败",
             message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
-            onRetry = { viewModel.loadDetail(forceRefresh = true) },
+            onRetry = onRetry,
             secondaryActionLabel = when {
                 supportsVerification -> "解锁完整图集"
                 uiState.challengeRequired -> "用浏览器打开"

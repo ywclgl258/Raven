@@ -11,7 +11,7 @@ class DownloadNotificationsStyleTest {
 
     @Test
     fun `api 36 determinate non-private download activates ProgressStyle with crimson and track segments`() {
-        val spec = DownloadNotifications.resolveProgressNotificationSpec(
+        val spec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 45,
             max = 100,
@@ -40,7 +40,7 @@ class DownloadNotificationsStyleTest {
     @Test
     fun `api below 36 gracefully falls back to standard NotificationCompat progress`() {
         for (sdkInt in listOf(24, 31, 34, 35)) {
-            val spec = DownloadNotifications.resolveProgressNotificationSpec(
+            val spec = DownloadProgressPresentation.resolve(
                 sdkInt = sdkInt,
                 progress = 12,
                 max = 40,
@@ -61,7 +61,7 @@ class DownloadNotificationsStyleTest {
 
     @Test
     fun `privacy-sensitive mode disables ProgressStyle, forces indeterminate, and removes brand accent color`() {
-        val spec = DownloadNotifications.resolveProgressNotificationSpec(
+        val spec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 70,
             max = 100,
@@ -81,7 +81,7 @@ class DownloadNotificationsStyleTest {
 
     @Test
     fun `indeterminate or non-positive max falls back cleanly on api 36`() {
-        val indeterminateSpec = DownloadNotifications.resolveProgressNotificationSpec(
+        val indeterminateSpec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 20,
             max = 100,
@@ -95,7 +95,7 @@ class DownloadNotificationsStyleTest {
         assertTrue(indeterminateSpec.segments.isEmpty())
         assertEquals(DownloadNotifications.BRAND_ACCENT_COLOR, indeterminateSpec.accentColor)
 
-        val zeroMaxSpec = DownloadNotifications.resolveProgressNotificationSpec(
+        val zeroMaxSpec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 5,
             max = 0,
@@ -111,34 +111,34 @@ class DownloadNotificationsStyleTest {
 
     @Test
     fun `segment builder clamps out-of-range progress and never emits zero-length segments`() {
-        val atZero = DownloadNotifications.buildProgressSegments(progress = 0, max = 100)
+        val atZero = DownloadProgressPresentation.segments(progress = 0, max = 100)
         assertEquals(
             listOf(ProgressSegmentSpec(length = 100, color = DownloadNotifications.PROGRESS_REMAINING_SEGMENT_COLOR)),
             atZero,
         )
 
-        val atFull = DownloadNotifications.buildProgressSegments(progress = 100, max = 100)
+        val atFull = DownloadProgressPresentation.segments(progress = 100, max = 100)
         assertEquals(
             listOf(ProgressSegmentSpec(length = 100, color = DownloadNotifications.BRAND_ACCENT_COLOR)),
             atFull,
         )
 
-        val underflow = DownloadNotifications.buildProgressSegments(progress = -25, max = 50)
+        val underflow = DownloadProgressPresentation.segments(progress = -25, max = 50)
         assertEquals(
             listOf(ProgressSegmentSpec(length = 50, color = DownloadNotifications.PROGRESS_REMAINING_SEGMENT_COLOR)),
             underflow,
         )
 
-        val overflow = DownloadNotifications.buildProgressSegments(progress = 999, max = 50)
+        val overflow = DownloadProgressPresentation.segments(progress = 999, max = 50)
         assertEquals(
             listOf(ProgressSegmentSpec(length = 50, color = DownloadNotifications.BRAND_ACCENT_COLOR)),
             overflow,
         )
 
-        assertTrue(DownloadNotifications.buildProgressSegments(progress = 10, max = 0).isEmpty())
-        assertTrue(DownloadNotifications.buildProgressSegments(progress = 10, max = -5).isEmpty())
+        assertTrue(DownloadProgressPresentation.segments(progress = 10, max = 0).isEmpty())
+        assertTrue(DownloadProgressPresentation.segments(progress = 10, max = -5).isEmpty())
 
-        val clampedSpec = DownloadNotifications.resolveProgressNotificationSpec(
+        val clampedSpec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 150,
             max = 100,
@@ -170,7 +170,7 @@ class DownloadNotificationsStyleTest {
         val secretTitle = "Confidential Title 42"
         val secretDetail = "1080p · 512.0 MB"
 
-        val publicDone = DownloadNotifications.formatEventNotificationContent(
+        val publicDone = DownloadEventNotifications.formatContent(
             isCompleted = true,
             isVideo = true,
             title = secretTitle,
@@ -182,7 +182,7 @@ class DownloadNotificationsStyleTest {
         assertEquals(DownloadNotifications.BRAND_ACCENT_COLOR, publicDone.accentColor)
         assertFalse(publicDone.visibilitySecret)
 
-        val privateDone = DownloadNotifications.formatEventNotificationContent(
+        val privateDone = DownloadEventNotifications.formatContent(
             isCompleted = true,
             isVideo = true,
             title = secretTitle,
@@ -195,7 +195,7 @@ class DownloadNotificationsStyleTest {
         assertNull(privateDone.accentColor)
         assertTrue(privateDone.visibilitySecret)
 
-        val publicFail = DownloadNotifications.formatEventNotificationContent(
+        val publicFail = DownloadEventNotifications.formatContent(
             isCompleted = false,
             isVideo = false,
             title = "",
@@ -207,7 +207,7 @@ class DownloadNotificationsStyleTest {
         assertEquals(DownloadNotifications.ERROR_ACCENT_COLOR, publicFail.accentColor)
         assertFalse(publicFail.visibilitySecret)
 
-        val privateFail = DownloadNotifications.formatEventNotificationContent(
+        val privateFail = DownloadEventNotifications.formatContent(
             isCompleted = false,
             isVideo = false,
             title = secretTitle,
@@ -229,7 +229,7 @@ class DownloadNotificationsStyleTest {
         assertFalse(DownloadNotifications.shouldAttachPauseAction(activeCount = -1, hasBlockingError = false))
         assertFalse(DownloadNotifications.shouldAttachPauseAction(activeCount = 2, hasBlockingError = true))
 
-        val disabledActionSpec = DownloadNotifications.resolveProgressNotificationSpec(
+        val disabledActionSpec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 50,
             max = 100,
@@ -275,7 +275,7 @@ class DownloadNotificationsStyleTest {
             privacySensitive = false,
             launcherDisguised = true,
         )
-        val progressSpec = DownloadNotifications.resolveProgressNotificationSpec(
+        val progressSpec = DownloadProgressPresentation.resolve(
             sdkInt = DownloadNotifications.ANDROID_16_API_LEVEL,
             progress = 60,
             max = 100,
@@ -287,7 +287,7 @@ class DownloadNotificationsStyleTest {
         assertNull(progressSpec.accentColor)
         assertTrue(progressSpec.segments.isEmpty())
 
-        val eventContent = DownloadNotifications.formatEventNotificationContent(
+        val eventContent = DownloadEventNotifications.formatContent(
             isCompleted = true,
             isVideo = true,
             title = "Sensitive Episode",

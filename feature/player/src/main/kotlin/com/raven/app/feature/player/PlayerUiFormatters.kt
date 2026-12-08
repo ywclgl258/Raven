@@ -1,19 +1,12 @@
 package com.raven.app.feature.player
 
-import java.util.Locale
+import com.raven.app.core.common.formatSpeedValue
 import kotlin.math.abs
 
 /** Formats playback speeds deterministically without locale decimal commas (`1.0×`, `1.25×`, `2.0×`). */
 fun formatSpeedLabel(speed: Float): String {
     val safe = if (speed.isFinite() && speed > 0f) speed else 1.0f
-    val hundredths = (safe * 100f + 0.5f).toInt()
-    val whole = hundredths / 100
-    val rem = hundredths % 100
-    return when {
-        rem == 0 -> "$whole.0×"
-        rem % 10 == 0 -> "$whole.${rem / 10}×"
-        else -> String.format(Locale.US, "%d.%02d×", whole, rem)
-    }
+    return formatSpeedValue(safe, minFractionDigits = 1, maxFractionDigits = 2)
 }
 
 /** Rounds slider floats cleanly to [step] increments (e.g., `0.25f` for playback speed). */

@@ -23,7 +23,7 @@ import com.raven.app.core.model.TagRef
 
 @Composable
 internal fun ColumnScope.AudioAdaptiveBody(
-    viewModel: AudioWorkViewModel,
+    actions: AudioWorkActions,
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     ui: AudioWorkUiState,
@@ -47,9 +47,9 @@ internal fun ColumnScope.AudioAdaptiveBody(
                 leftScrollState = wideLeftScrollState,
                 topContentInset = topBarClearance,
                 ambientTint = effectiveAmbientTint,
-                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                onRestartFromBeginning = viewModel::restartFromBeginning,
-                onSelectTrack = viewModel::selectTrack,
+                onPrimaryPlayPause = actions.playPrimaryAction,
+                onRestartFromBeginning = actions.restartFromBeginning,
+                onSelectTrack = actions.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
                 onOpenMedia = onOpenMedia,
@@ -60,9 +60,9 @@ internal fun ColumnScope.AudioAdaptiveBody(
                 listState = compactListState,
                 topContentInset = topBarClearance,
                 ambientTint = effectiveAmbientTint,
-                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                onRestartFromBeginning = viewModel::restartFromBeginning,
-                onSelectTrack = viewModel::selectTrack,
+                onPrimaryPlayPause = actions.playPrimaryAction,
+                onRestartFromBeginning = actions.restartFromBeginning,
+                onSelectTrack = actions.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
                 onOpenMedia = onOpenMedia,
@@ -73,7 +73,7 @@ internal fun ColumnScope.AudioAdaptiveBody(
 
 @Composable
 internal fun AudioWorkBody(
-    viewModel: AudioWorkViewModel,
+    actions: AudioWorkActions,
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     ui: AudioWorkUiState,
@@ -102,30 +102,30 @@ internal fun AudioWorkBody(
         ) {
             AudioWorkErrorPane(
                 message = ui.loadError.orEmpty(),
-                onRetry = viewModel::reload,
+                onRetry = actions.reload,
             )
         }
         else -> Column(modifier = Modifier.fillMaxSize()) {
             AudioAdaptiveBody(
-                viewModel, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
+                actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
                 topBarClearance, effectiveAmbientTint, isWide,
             )
             AudioPlaybackPanel(
                 ui = ui,
-                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                onSeekTo = viewModel::seekTo,
-                onSeekBy = viewModel::seekBy,
-                onPrevTrack = viewModel::skipToPreviousTrack,
-                onNextTrack = viewModel::skipToNextTrack,
-                onCycleRepeatMode = viewModel::cycleRepeatMode,
+                onPrimaryPlayPause = actions.playPrimaryAction,
+                onSeekTo = actions.seekTo,
+                onSeekBy = actions.seekBy,
+                onPrevTrack = actions.skipToPreviousTrack,
+                onNextTrack = actions.skipToNextTrack,
+                onCycleRepeatMode = actions.cycleRepeatMode,
                 onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
-                onRetryPlayback = viewModel::retryPlayback,
+                onRetryPlayback = actions.retryPlayback,
             )
             AudioWorkSecondaryActions(
                 onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
-                onStopPlayback = if (ui.isLoadedWorkActive) viewModel::stopPlayback else null,
+                onStopPlayback = if (ui.isLoadedWorkActive) actions.stopPlayback else null,
                 onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
             )
         }

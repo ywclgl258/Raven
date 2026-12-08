@@ -30,7 +30,7 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadBatchDialogs(
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -38,7 +38,7 @@ internal fun DownloadBatchDialogs(
         DownloadBatchGroupEditorSheet(
             selectedCount = uiState.selectedIds.size,
             existingGroups = uiState.availableGroups,
-            onSave = viewModel::batchSetGroup,
+            onSave = actions.batchSetGroup,
             onDismiss = { controls.showBatchGroupSheet = false },
         )
     }
@@ -62,7 +62,7 @@ internal fun DownloadBatchDialogs(
             confirmEnabled = deletableCount > 0,
             onConfirm = {
                 controls.showBatchDeleteConfirm = false
-                viewModel.batchDeleteSelected(includePinned = controls.includePinnedInBatchDelete)
+                actions.batchDeleteSelected(controls.includePinnedInBatchDelete)
             },
             extraContent = if (pinnedCount > 0) {
                 {
@@ -82,7 +82,7 @@ internal fun DownloadBatchDialogs(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DownloadCleanDialog(
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     controls: DownloadsScreenControls,
 ) {
@@ -111,7 +111,7 @@ internal fun DownloadCleanDialog(
             confirmEnabled = targetCount > 0,
             onConfirm = {
                 controls.showCleanCompletedConfirm = false
-                viewModel.deleteCompletedDownloads(includePinned = controls.includePinnedInClean)
+                actions.deleteCompletedDownloads(controls.includePinnedInClean)
             },
             extraContent = if (uiState.pinnedCompletedCount > 0) {
                 {

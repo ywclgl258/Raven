@@ -78,7 +78,13 @@ fun NovelDetailScreen(
                     onOpenBrowser = { runCatching { uriHandler.openUri(detail.item.url) } },
                     onAuthorClick = onAuthorClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
                     onTagClick = onTagClick?.takeIf { uiState.supportsTagAndAuthorBrowse },
-                    viewModel = viewModel,
+                    onToggleFavorite = viewModel::toggleFavorite,
+                    onToggleOrder = viewModel::toggleOrder,
+                    onCacheAll = viewModel::cacheAll,
+                    onCancelCaching = viewModel::cancelCaching,
+                    onClearCache = viewModel::clearCache,
+                    onEnsureVolumeLoaded = viewModel::ensureVolumeLoaded,
+                    onCacheVolume = viewModel::cacheVolume,
                 )
             }
         }
@@ -124,7 +130,13 @@ private fun NovelDetailBody(
     onOpenBrowser: () -> Unit,
     onAuthorClick: ((AuthorRef) -> Unit)?,
     onTagClick: ((TagRef) -> Unit)?,
-    viewModel: NovelDetailViewModel,
+    onToggleFavorite: () -> Unit,
+    onToggleOrder: () -> Unit,
+    onCacheAll: () -> Unit,
+    onCancelCaching: () -> Unit,
+    onClearCache: () -> Unit,
+    onEnsureVolumeLoaded: (Int) -> Unit,
+    onCacheVolume: (Int) -> Unit,
 ) {
     val orderedVolumes = remember(detail.volumes, uiState.isOrderReversed) {
         val indexed = detail.volumes.mapIndexed { idx, vol -> idx to vol }
@@ -148,7 +160,7 @@ private fun NovelDetailBody(
                 isFavorite = uiState.isFavorite,
                 resumeChapter = uiState.resumeChapter,
                 onReadClick = onOpenChapter,
-                onToggleFavorite = viewModel::toggleFavorite,
+                onToggleFavorite = onToggleFavorite,
                 onCoverClick = onCoverClick,
                 onOpenBrowser = onOpenBrowser,
                 onAuthorClick = onAuthorClick,
@@ -160,10 +172,10 @@ private fun NovelDetailBody(
                 isReversed = uiState.isOrderReversed,
                 cachingLabel = uiState.cachingLabel,
                 hasCache = uiState.cachedChapterIds.isNotEmpty(),
-                onToggleOrder = viewModel::toggleOrder,
-                onCacheAll = viewModel::cacheAll,
-                onCancelCache = viewModel::cancelCaching,
-                onClearCache = viewModel::clearCache,
+                onToggleOrder = onToggleOrder,
+                onCacheAll = onCacheAll,
+                onCancelCache = onCancelCaching,
+                onClearCache = onClearCache,
             )
         }
         novelVolumeCatalogItems(
@@ -179,10 +191,10 @@ private fun NovelDetailBody(
             onToggleExpand = { volIdx ->
                 val expanding = volIdx !in expandedVolumes
                 expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
-                if (expanding) viewModel.ensureVolumeLoaded(volIdx)
+                if (expanding) onEnsureVolumeLoaded(volIdx)
             },
-            onRetryVolume = viewModel::ensureVolumeLoaded,
-            onCacheVolume = viewModel::cacheVolume,
+            onRetryVolume = onEnsureVolumeLoaded,
+            onCacheVolume = onCacheVolume,
             onOpenChapter = onOpenChapter,
         )
     }

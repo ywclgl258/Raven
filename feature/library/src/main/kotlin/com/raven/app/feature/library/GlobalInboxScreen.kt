@@ -35,7 +35,7 @@ import org.koin.core.parameter.parametersOf
 internal fun InboxToolbar(
     colors: RavenExtendedColors,
     uiState: SubscriptionsUiState,
-    viewModel: SubscriptionsViewModel,
+    actions: SubscriptionsScreenActions,
     layout: LibraryCollectionLayout,
     onToggle: () -> Unit,
 ) {
@@ -57,7 +57,7 @@ internal fun InboxToolbar(
             modifier = Modifier.weight(1f),
         )
         RavenIconButton(
-            onClick = { viewModel.refreshAllUpdates() },
+            onClick = actions.refreshAllUpdates,
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("inbox_refresh_all_button"),
             contentDescription = if (uiState.refreshProgress.isRefreshing) null else "检查订阅更新",
@@ -78,7 +78,7 @@ internal fun InboxToolbar(
         }
         if (uiState.inboxItems.any { !it.isRead }) {
             RavenIconButton(
-                onClick = viewModel::markAllRead,
+                onClick = actions.markAllRead,
                 modifier = Modifier.testTag("inbox_mark_all_read_button"),
                 contentDescription = "全部标为已读",
             ) {
@@ -102,6 +102,7 @@ fun GlobalInboxScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val screenActions = subscriptionsScreenActions(viewModel)
     val colors = LocalRavenColors.current
     var layout by rememberSaveable(saver = LibraryCollectionLayoutSaver) {
         mutableStateOf(LibraryCollectionLayout.WATERFALL)
@@ -111,8 +112,7 @@ fun GlobalInboxScreen(
         onClearMessage = viewModel::clearMessage,
         onRefresh = { viewModel.refreshAllUpdates() },
         onSearchQueryChange = viewModel::updateInboxSearchQuery,
-        onToggleUnreadOnly = { viewModel.setInboxUnreadOnly(!uiState.inboxUnreadOnly) },
-        onSelectSourceFilter = viewModel::selectInboxSourceFilter,
+        onToggleUnreadOnly = { viewModel.setInboxUnreadOnly(!uiState.inboxUnreadOnly) },        onSelectSourceFilter = viewModel::selectInboxSourceFilter,
         onSelectSiteFilter = viewModel::selectInboxSiteFilter,
         onItemClick = { entry ->
             if (!entry.isRead) viewModel.markRead(entry.id)
@@ -127,7 +127,7 @@ fun GlobalInboxScreen(
             .testTag("global_inbox_screen"),
     ) {
         // 合并进「订阅与更新」双分栏时的紧凑工具行（无独立顶栏）。
-        InboxToolbar(colors, uiState, viewModel, layout, onToggle = {
+        InboxToolbar(colors, uiState, screenActions, layout, onToggle = {
             layout = if (layout == LibraryCollectionLayout.WATERFALL) LibraryCollectionLayout.LIST else LibraryCollectionLayout.WATERFALL
         })
         if (layout == LibraryCollectionLayout.WATERFALL) {
@@ -137,6 +137,6 @@ fun GlobalInboxScreen(
         }
     }
     actionTarget?.let { target ->
-        InboxItemMenu(navigator, uiState, viewModel, { actionTarget = null }, target)
+        InboxItemMenu(navigator, uiState, screenActions, { actionTarget = null }, target)
     }
 }

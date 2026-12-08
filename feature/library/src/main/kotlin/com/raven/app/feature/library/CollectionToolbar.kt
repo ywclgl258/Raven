@@ -12,19 +12,19 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 @Composable
 internal fun CollectionActions(
-    downloadsViewModel: DownloadsViewModel,
-    favoritesViewModel: FavoritesViewModel,
+    onSyncDownloads: () -> Unit,
+    onToggleFavoritesSelection: () -> Unit,
     favoritesState: FavoritesUiState,
     downloadsState: DownloadsUiState,
     controls: CollectionControls,
 ) {
     val colors = LocalRavenColors.current
     when (controls.selectedTab) {
-        CollectionTab.DOWNLOADS -> DownloadsSyncButton(downloadsState.isSyncingDisk, downloadsViewModel::syncFromDisk)
+        CollectionTab.DOWNLOADS -> DownloadsSyncButton(downloadsState.isSyncingDisk, onSyncDownloads)
 
         CollectionTab.FAVORITES -> {
             RavenIconButton(
-                onClick = { favoritesViewModel.toggleSelectionMode() },
+                onClick = onToggleFavoritesSelection,
                 modifier = Modifier.testTag("favorites_multiselect_button"),
                 contentDescription = "批量管理",
             ) {
@@ -54,8 +54,8 @@ internal fun CollectionActions(
 @Composable
 internal fun CollectionToolbar(
     navigator: LibraryNavigator,
-    downloadsViewModel: DownloadsViewModel,
-    favoritesViewModel: FavoritesViewModel,
+    onSyncDownloads: () -> Unit,
+    onToggleFavoritesSelection: () -> Unit,
     favoritesState: FavoritesUiState,
     downloadsState: DownloadsUiState,
     controls: CollectionControls,
@@ -89,7 +89,7 @@ internal fun CollectionToolbar(
                 onToggle = { controls.collectionLayout = controls.collectionLayout.toggled() },
             )
             CollectionActions(
-                downloadsViewModel, favoritesViewModel, favoritesState, downloadsState, controls,
+                onSyncDownloads, onToggleFavoritesSelection, favoritesState, downloadsState, controls,
             )
         },
     )

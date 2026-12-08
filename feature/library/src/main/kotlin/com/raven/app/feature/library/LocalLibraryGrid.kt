@@ -27,7 +27,7 @@ import com.raven.app.core.media.storage.LocalBook
 @Composable
 internal fun LocalLibraryContents(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     navigator: LibraryNavigator,
     gridState: LazyStaggeredGridState,
     contentTopPadding: Dp,
@@ -50,7 +50,7 @@ internal fun LocalLibraryContents(
                         staggeredGridState = gridState,
                         orderedKeys = orderedBookIds,
                         keyResolver = { key -> (key as? String)?.removePrefix("book:")?.takeIf { key.startsWith("book:") } },
-                        onSelectKeys = viewModel::selectRange,
+                        onSelectKeys = actions.selectRange,
                     ),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -61,19 +61,19 @@ internal fun LocalLibraryContents(
                 verticalItemSpacing = 10.dp,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                localGridHeader(uiState, viewModel, pickers)
-                localGridBooks(uiState, viewModel, navigator, pickers.archive, onBookActions)
+                localGridHeader(uiState, actions, pickers)
+                localGridBooks(uiState, actions, navigator, pickers.archive, onBookActions)
             }
         }
         if (uiState.selectionMode) {
-            LocalSelectionToolbar(uiState, viewModel, onAddToShelf, onDeleteBatch, Modifier.align(Alignment.BottomCenter))
+            LocalSelectionToolbar(uiState, actions, onAddToShelf, onDeleteBatch, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
 private fun LazyStaggeredGridScope.localGridHeader(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     pickers: LocalImportPickers,
 ) {
     if (!uiState.message.isNullOrBlank()) {
@@ -81,7 +81,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = viewModel::clearMessage,
+                onDismiss = actions.clearMessage,
             )
         }
     }
@@ -92,9 +92,9 @@ private fun LazyStaggeredGridScope.localGridHeader(
             onImportArchive = pickers.archive,
             onImportFolder = pickers.folder,
             onImportVideo = pickers.video,
-            onDismissStatus = viewModel::clearImportStatus,
-            onCancelImport = viewModel::cancelImport,
-            onRetryImport = viewModel::retryImport,
+            onDismissStatus = actions.clearImportStatus,
+            onCancelImport = actions.cancelImport,
+            onRetryImport = actions.retryImport,
         )
     }
 
@@ -104,7 +104,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
                 items = LocalLibraryKindFilter.entries,
                 selectedItem = uiState.kindFilter,
                 labelProvider = { it.label },
-                onItemSelected = viewModel::selectKindFilter,
+                onItemSelected = actions.selectKindFilter,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = 0.dp),
             )
@@ -112,7 +112,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
                 items = LocalLibrarySort.entries,
                 selectedItem = uiState.sort,
                 labelProvider = { it.label },
-                onItemSelected = viewModel::selectSort,
+                onItemSelected = actions.selectSort,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = 0.dp),
             )
@@ -122,7 +122,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
 
 private fun LazyStaggeredGridScope.localGridBooks(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     navigator: LibraryNavigator,
     launchArchivePicker: () -> Unit,
     onBookActions: (LocalBook) -> Unit,
@@ -158,12 +158,12 @@ private fun LazyStaggeredGridScope.localGridBooks(
                 selected = isSelected,
                 onClick = {
                     if (uiState.selectionMode) {
-                        viewModel.toggleSelectBook(book.id)
+                        actions.toggleSelectBook(book.id)
                     } else if (mediaItem != null) {
                         navigator.openMedia(mediaItem, offlineOnly = true)
                     }
                 },
-                onLongClick = { viewModel.toggleSelectBook(book.id) },
+                onLongClick = { actions.toggleSelectBook(book.id) },
                 onRemoveClick = { onBookActions(book) },
             )
         }

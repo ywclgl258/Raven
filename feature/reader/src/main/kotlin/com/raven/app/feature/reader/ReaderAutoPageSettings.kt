@@ -133,17 +133,3 @@ internal fun ReaderAutoPageSettings(
         ReaderSlideshowOrder(uiState, onSlideshowOrderChange)
     }
 }
-
-@Composable
-internal fun ReaderAutoPageSettingsBound(uiState: ReaderUiState, viewModel: ReaderViewModel) {
-    val prefs = uiState.preferences
-    ReaderAutoPageSettings(
-        uiState = uiState,
-        onAutoScrollSpeedChange = viewModel::setAutoScrollSpeedDp,
-        onSmoothStripScrollChange = viewModel::setSmoothStripScroll,
-        onResumeStripScrollAfterTouchChange = viewModel::setResumeStripScrollAfterTouch,
-        onAutoPageIntervalChange = viewModel::setAutoPageInterval,
-        onSlideshowOrderChange = viewModel::setSlideshowOrder,
-        prefs = prefs,
-    )
-}

@@ -45,6 +45,7 @@ fun DownloadsScreen(
     val colors = LocalRavenColors.current
 
     val controls = rememberDownloadScreenControls(collectionLayout)
+    val actions = remember(viewModel, navigator) { downloadsScreenActions(viewModel, navigator) }
     val effectiveSearchExpanded = controls.searchExpanded || uiState.searchQuery.isNotEmpty()
     val activeLayout = if (embedded) collectionLayout else controls.standaloneLayout
 
@@ -79,7 +80,7 @@ fun DownloadsScreen(
     val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     DownloadsContent(
-        navigator, modifier, embedded, viewModel, uiState, activeLayout, listState, gridState,
+        navigator, modifier, embedded, actions, viewModel.actionFeedback, uiState, activeLayout, listState, gridState,
         contentTopPadding, effectiveSearchExpanded, scrollFraction, topBarFrostedFraction, topBarHeightPx,
         controls,
     )
@@ -94,14 +95,14 @@ fun DownloadsScreen(
         showClean = controls.showCleanCompletedConfirm,
     )
     when (overlayLayer) {
-        DownloadsOverlayLayer.ORGANIZATION -> DownloadOrganizationSheets(viewModel, uiState, controls)
-        DownloadsOverlayLayer.ITEM_MENU -> DownloadMenuSheet(navigator, viewModel, uiState, controls)
+        DownloadsOverlayLayer.ORGANIZATION -> DownloadOrganizationSheets(actions, uiState, controls)
+        DownloadsOverlayLayer.ITEM_MENU -> DownloadMenuSheet(navigator, actions, uiState, controls)
         DownloadsOverlayLayer.METADATA -> metadataEditor?.let { state ->
-            DownloadMetadataEditorSheet(state, viewModel::saveMetadata, viewModel::dismissMetadataEditor)
+            DownloadMetadataEditorSheet(state, actions.saveMetadata, actions.dismissMetadataEditor)
         }
-        DownloadsOverlayLayer.BATCH -> DownloadBatchDialogs(viewModel, uiState, controls)
-        DownloadsOverlayLayer.ITEM_DIALOGS -> DownloadItemDialogs(viewModel, uiState, controls)
-        DownloadsOverlayLayer.CLEAN -> DownloadCleanDialog(viewModel, uiState, controls)
+        DownloadsOverlayLayer.BATCH -> DownloadBatchDialogs(actions, uiState, controls)
+        DownloadsOverlayLayer.ITEM_DIALOGS -> DownloadItemDialogs(actions, uiState, controls)
+        DownloadsOverlayLayer.CLEAN -> DownloadCleanDialog(actions, uiState, controls)
         null -> Unit
     }
 }

@@ -26,7 +26,11 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 
 @Composable
-internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewModel, openWorkDetail: () -> Unit) {
+internal fun ReaderTopBarActions(
+    uiState: ReaderUiState,
+    actions: ReaderScreenActions,
+    openWorkDetail: () -> Unit,
+) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     if (uiState.detail != null) {
@@ -46,7 +50,7 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
                 feedback.perform(
                     if (uiState.isCurrentPageBookmarked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
                 )
-                viewModel.toggleCurrentPageBookmark()
+                actions.toggleCurrentPageBookmark()
             },
             contentDescription = if (uiState.isCurrentPageBookmarked) "取消书签" else "添加书签",
         ) {
@@ -65,7 +69,7 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
         val favoriteBurst = rememberRavenLikeBurst()
         RavenIconButton(
             onClick = {
-                viewModel.toggleCurrentPageImageFavorite { added ->
+                actions.toggleCurrentPageImageFavorite { added ->
                     if (added) favoriteBurst?.play()
                     feedback.perform(if (added) RavenFeedbackEffect.FAVORITE else RavenFeedbackEffect.TOGGLE_OFF)
                 }
@@ -90,8 +94,8 @@ internal fun ReaderTopBarActions(uiState: ReaderUiState, viewModel: ReaderViewMo
 @Composable
 internal fun BoxScope.ReaderTopChrome(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
     navigator: ReaderNavigator,
+    actions: ReaderScreenActions,
     openWorkDetail: () -> Unit,
     motionReduced: Boolean,
 ) {
@@ -129,7 +133,7 @@ internal fun BoxScope.ReaderTopChrome(
                 }
             },
             actions = {
-                ReaderTopBarActions(uiState, viewModel, openWorkDetail)
+                ReaderTopBarActions(uiState, actions, openWorkDetail)
             },
         )
     }

@@ -19,7 +19,11 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.ReaderMode
 
 @Composable
-internal fun ReaderInlineQuickPanels(uiState: ReaderUiState, viewModel: ReaderViewModel, motionReduced: Boolean) {
+internal fun ReaderInlineQuickPanels(
+    uiState: ReaderUiState,
+    actions: ReaderScreenActions,
+    motionReduced: Boolean,
+) {
     AnimatedContent(
         targetState = uiState.activeQuickPanel,
         contentAlignment = Alignment.BottomStart,
@@ -38,7 +42,7 @@ internal fun ReaderInlineQuickPanels(uiState: ReaderUiState, viewModel: ReaderVi
         Box(Modifier.fillMaxWidth()) {
             if (panel != ReaderQuickPanel.NONE) {
                 Box(Modifier.padding(bottom = 8.dp)) {
-                    ReaderQuickPanelContent(panel, uiState, viewModel)
+                    ReaderQuickPanelContent(panel, uiState, actions)
                 }
             }
         }
@@ -46,7 +50,11 @@ internal fun ReaderInlineQuickPanels(uiState: ReaderUiState, viewModel: ReaderVi
 }
 
 @Composable
-private fun ReaderQuickPanelContent(panel: ReaderQuickPanel, uiState: ReaderUiState, viewModel: ReaderViewModel) {
+private fun ReaderQuickPanelContent(
+    panel: ReaderQuickPanel,
+    uiState: ReaderUiState,
+    actions: ReaderScreenActions,
+) {
     when (panel) {
         ReaderQuickPanel.MODE -> ReaderQuickModePanel(
             currentMode = uiState.preferences.mode,
@@ -54,20 +62,20 @@ private fun ReaderQuickPanelContent(panel: ReaderQuickPanel, uiState: ReaderUiSt
             isLandscapeViewport = uiState.isLandscapeViewport,
             stripPageGapDp = uiState.preferences.stripPageGapDp,
             upscaleMode = uiState.imageUpscaleMode,
-            onSelectMode = viewModel::setReadingMode,
-            onSelectFit = viewModel::setReaderFit,
-            onSelectStripGap = viewModel::setStripPageGapDp,
-            onSelectUpscaleMode = viewModel::setImageUpscaleMode,
+            onSelectMode = actions.setReadingMode,
+            onSelectFit = actions.setReaderFit,
+            onSelectStripGap = actions.setStripPageGapDp,
+            onSelectUpscaleMode = actions.setImageUpscaleMode,
         )
         ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> ReaderQuickBrightnessAutoPagePanel(
             brightnessPercent = uiState.preferences.brightnessPercent,
             smoothStripScroll = uiState.smoothStripScroll,
-            onSmoothStripScrollChange = viewModel::setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
+            onSmoothStripScrollChange = actions.setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
             autoPageIntervalSeconds = uiState.autoPageIntervalSeconds,
             slideshowOrder = uiState.slideshowOrder,
-            onBrightnessPercentChange = viewModel::setBrightnessPercent,
-            onAutoPageIntervalChange = viewModel::setAutoPageInterval,
-            onSlideshowOrderChange = viewModel::setSlideshowOrder,
+            onBrightnessPercentChange = actions.setBrightnessPercent,
+            onAutoPageIntervalChange = actions.setAutoPageInterval,
+            onSlideshowOrderChange = actions.setSlideshowOrder,
         )
         ReaderQuickPanel.NONE -> Unit
     }

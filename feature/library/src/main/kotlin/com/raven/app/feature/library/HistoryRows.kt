@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.Dp
 
 internal fun LazyListScope.historyEntries(
     navigator: LibraryNavigator,
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     onPickShelf: (List<HistoryEntryUi>) -> Unit,
 ) {
@@ -52,12 +52,12 @@ internal fun LazyListScope.historyEntries(
                 item = entry.mediaItem,
                 onClick = {
                     if (uiState.selectionMode) {
-                        viewModel.toggleSelectEntry(entry)
+                        actions.toggleSelectEntry(entry)
                     } else {
                         navigator.openHistoryEntry(entry)
                     }
                 },
-                onLongClick = { viewModel.toggleSelectEntry(entry) },
+                onLongClick = { actions.toggleSelectEntry(entry) },
                 subtitle = "${entry.siteLabel} · ${entry.statusCaption} · ${formatRelativeTime(entry.updatedAt)}",
                 progressFraction = entry.progressFraction.takeIf { it > 0f },
                 statusContent = {
@@ -70,7 +70,7 @@ internal fun LazyListScope.historyEntries(
                         selectionMode = uiState.selectionMode,
                         selected = selected,
                         onAddToShelf = { onPickShelf(listOf(entry)) },
-                        onRemove = { viewModel.removeEntry(entry) },
+                        onRemove = { actions.removeEntry(entry) },
                     )
                 },
                 modifier = libraryItemMotion().padding(horizontal = 16.dp),
@@ -82,7 +82,7 @@ internal fun LazyListScope.historyEntries(
 @Composable
 internal fun HistoryList(
     navigator: LibraryNavigator,
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     listState: LazyListState,
     listTopPadding: Dp,
@@ -94,9 +94,9 @@ internal fun HistoryList(
         contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-    historyFilters(viewModel, uiState)
+    historyFilters(actions, uiState)
 
-    historyEntries(navigator, viewModel, uiState, onPickShelf)
+    historyEntries(navigator, actions, uiState, onPickShelf)
     }
 }
 

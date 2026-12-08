@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import android.graphics.Bitmap
 import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -12,10 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun PlayerViewportLayout(
-    viewModel: PlayerViewModel,
+    seekPreviewFrameFlow: StateFlow<Bitmap?>,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
@@ -25,13 +27,15 @@ internal fun PlayerViewportLayout(
     brightness: MutableFloatState,
     scope: CoroutineScope,
     navigation: PlayerNavigationActions,
+    gestureActions: PlayerGestureActions,
+    viewportActions: PlayerViewportActions,
     movableMediaSurface: @Composable () -> Unit,
     modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val resetZoomAction = { resetPlayerZoom(zoom, motionReduced, scope) }
-    val seekPreviewFrame by viewModel.seekPreviewFrame.collectAsStateWithLifecycle()
+    val seekPreviewFrame by seekPreviewFrameFlow.collectAsStateWithLifecycle()
     Box(
         modifier = modifier
             .clipToBounds()
@@ -41,12 +45,12 @@ internal fun PlayerViewportLayout(
         movableMediaSurface()
 
         PlayerGestureBindings(
-            viewModel, navigator, uiState, overlay,
+            gestureActions, navigator, uiState, overlay,
             audioManager, brightness, scope, navigation.toggleFullscreen,
         )
 
         PlayerViewportControls(
-            viewModel, navigator, uiState, overlay, effectiveFullscreen,
+            viewportActions, navigator, uiState, overlay, effectiveFullscreen,
             seekPreviewFrame, navigation.toggleFullscreen, navigation.back,
         )
 

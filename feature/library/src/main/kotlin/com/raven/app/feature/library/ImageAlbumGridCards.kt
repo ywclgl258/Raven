@@ -41,7 +41,7 @@ import kotlinx.coroutines.flow.first
 @Composable
 internal fun ImageFavoritesAlbumControls(
     uiState: ImageFavoritesUiState,
-    viewModel: ImageFavoritesViewModel,
+    actions: ImageFavoritesScreenActions,
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
 ) {
@@ -55,10 +55,10 @@ internal fun ImageFavoritesAlbumControls(
                     leadingIcon = RavenIcons.Outlined.PlayArrow,
                 )
             }
-            item { RavenTextButton("多选", viewModel::enterSelection, enabled = uiState.items.isNotEmpty()) }
+            item { RavenTextButton("多选", actions.enterSelection, enabled = uiState.items.isNotEmpty()) }
         }
         items(ImageFavoritesGrouping.entries, key = { it.name }) { grouping ->
-            RavenFilterChip(grouping.label, uiState.grouping == grouping, { viewModel.selectGrouping(grouping) })
+            RavenFilterChip(grouping.label, uiState.grouping == grouping, { actions.selectGrouping(grouping) })
         }
         if (uiState.tagOptions.isNotEmpty()) {
             item {

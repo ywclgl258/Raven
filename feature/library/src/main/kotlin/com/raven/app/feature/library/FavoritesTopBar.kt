@@ -21,7 +21,7 @@ import com.raven.app.core.model.FavoriteItem
 @Composable
 internal fun BoxScope.FavoritesTopBar(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     effectiveSearchExpanded: Boolean,
     scrollFraction: Float,
     activeLayout: LibraryCollectionLayout,
@@ -37,7 +37,7 @@ internal fun BoxScope.FavoritesTopBar(
         title = "我的收藏",
         subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
         searchQuery = uiState.searchQuery,
-        onSearchQueryChange = viewModel::updateSearchQuery,
+        onSearchQueryChange = actions.updateSearchQuery,
         searchExpanded = effectiveSearchExpanded,
         onSearchExpandedChange = onSearchExpandedChange,
         searchPlaceholder = "搜索收藏的作品或站点…",
@@ -61,7 +61,7 @@ internal fun BoxScope.FavoritesTopBar(
                 onToggle = onToggleLayout,
             )
             RavenIconButton(
-                onClick = { viewModel.toggleSelectionMode() },
+                onClick = actions.toggleSelectionMode,
                 modifier = Modifier.testTag("favorites_multiselect_button"),
                 contentDescription = "批量管理",
             ) {
@@ -95,7 +95,7 @@ internal fun BoxScope.FavoritesTopBar(
 @Composable
 internal fun BoxScope.FavoritesSelectionToolbar(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     onOrganize: (List<FavoriteItem>) -> Unit,
     onAddToShelf: (List<FavoriteItem>) -> Unit,
     onRemove: () -> Unit,
@@ -103,14 +103,14 @@ internal fun BoxScope.FavoritesSelectionToolbar(
     val selectedItems = uiState.items.filter { it.compositeKey in uiState.selectedKeys }
     RavenFloatingToolbar(
         selectedCount = selectedItems.size,
-        onClearSelection = viewModel::clearSelection,
+        onClearSelection = actions.clearSelection,
         actions = listOf(
             RavenToolbarAction(
                 id = "select_all",
                 label = "全选",
                 icon = RavenIcons.Outlined.SelectAll,
                 enabled = uiState.items.isNotEmpty(),
-                onClick = viewModel::selectAllVisible,
+                onClick = actions.selectAllVisible,
             ),
             RavenToolbarAction(
                 id = "organize",

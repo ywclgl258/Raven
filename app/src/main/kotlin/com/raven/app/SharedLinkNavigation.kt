@@ -56,17 +56,21 @@ private fun navigateResolvedSharedLink(
         is ResolvedLink.Directory -> navController.navigate(
             RavenRoute.SiteDirectory(siteId = link.siteId.value, section = link.section),
         )
-        is ResolvedLink.Novel -> if (link.chapterId != null && link.chapterUrl != null) {
-            navController.navigate(
-                RavenRoute.NovelReader(
-                    siteId = link.siteId.value, mediaId = link.id, novelUrl = link.canonicalUrl,
-                    chapterId = link.chapterId!!, chapterUrl = link.chapterUrl!!,
-                ),
-            ) { launchSingleTop = true }
-        } else {
-            navController.navigate(
-                RavenRoute.NovelDetail(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl),
-            ) { launchSingleTop = true }
+        is ResolvedLink.Novel -> {
+            val chapterId = link.chapterId
+            val chapterUrl = link.chapterUrl
+            if (chapterId != null && chapterUrl != null) {
+                navController.navigate(
+                    RavenRoute.NovelReader(
+                        siteId = link.siteId.value, mediaId = link.id, novelUrl = link.canonicalUrl,
+                        chapterId = chapterId, chapterUrl = chapterUrl,
+                    ),
+                ) { launchSingleTop = true }
+            } else {
+                navController.navigate(
+                    RavenRoute.NovelDetail(siteId = link.siteId.value, mediaId = link.id, url = link.canonicalUrl),
+                ) { launchSingleTop = true }
+            }
         }
     }
 }

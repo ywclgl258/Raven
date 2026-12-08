@@ -8,7 +8,7 @@ import com.raven.app.core.model.DownloadItem
 
 internal fun downloadHeaders(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     showInlineSearch: Boolean,
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
@@ -32,8 +32,8 @@ internal fun downloadHeaders(
         header("dl_batch_banner") {
             DownloadsBatchProgressBanner(
                 progress = uiState.batchProgress,
-                onCancel = viewModel::cancelBatchEnqueue,
-                onDismiss = viewModel::dismissBatchErrors,
+                onCancel = actions.cancelBatchEnqueue,
+                onDismiss = actions.dismissBatchErrors,
                 horizontalPadding = horizontalPadding,
             )
         }
@@ -42,8 +42,8 @@ internal fun downloadHeaders(
     header("dl_search_and_view") {
         DownloadsSearchAndPresentationRow(
             uiState = uiState,
-            onQueryChange = viewModel::updateSearchQuery,
-            onToggleFilters = viewModel::toggleFiltersExpanded,
+            onQueryChange = actions.updateSearchQuery,
+            onToggleFilters = actions.toggleFiltersExpanded,
             onOpenLayoutSheet = onOpenLayoutSheet,
             horizontalPadding = horizontalPadding,
             showInlineSearch = showInlineSearch,
@@ -55,7 +55,7 @@ internal fun downloadHeaders(
     header("dl_status_tabs") {
         DownloadsStatusFilterTabs(
             uiState = uiState,
-            onSelectTab = viewModel::selectTab,
+            onSelectTab = actions.selectTab,
             modifier = Modifier.testTag("downloads_status_tabs"),
             horizontalPadding = horizontalPadding,
         )
@@ -65,9 +65,9 @@ internal fun downloadHeaders(
         header("dl_batch_controls") {
             DownloadsBatchControls(
                 uiState = uiState,
-                onPauseAll = viewModel::pauseAll,
-                onResumeAll = viewModel::resumeAll,
-                onRetryAll = viewModel::retryAllFailed,
+                onPauseAll = actions.pauseAll,
+                onResumeAll = actions.resumeAll,
+                onRetryAll = actions.retryAllFailed,
                 onCleanCompleted = onCleanCompleted,
                 horizontalPadding = horizontalPadding,
             )
@@ -77,13 +77,9 @@ internal fun downloadHeaders(
     header("dl_collapsible_filters") {
         DownloadsExtraFiltersPanel(
             uiState = uiState,
-            viewModel = viewModel,
+            actions = actions,
             onOpenGroupManager = onOpenGroupManager,
             horizontalPadding = horizontalPadding,
         )
     }
-}
-
-internal fun openOrSelectDownload(item: DownloadItem, uiState: DownloadsUiState, viewModel: DownloadsViewModel, navigator: LibraryNavigator) {
-    if (uiState.selectionMode) viewModel.toggleSelection(item.id) else handleDownloadPrimaryAction(navigator, viewModel, item)
 }

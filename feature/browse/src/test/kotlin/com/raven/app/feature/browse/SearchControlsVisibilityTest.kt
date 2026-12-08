@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,45 +27,6 @@ class SearchControlsVisibilityTest {
     fun `shouldShow returns false away from top unless forced`() {
         assertFalse(SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = false))
         assertTrue(SearchControlsVisibility.shouldShow(forcedVisible = true, atAbsoluteTop = false))
-    }
-
-    @Test
-    fun `scrolling down from top revokes a forced reveal`() {
-        assertTrue(
-            SearchControlsVisibility.revokesForcedReveal(
-                previousAtTop = true,
-                currentAtTop = false,
-                forcedVisible = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `staying at top never revokes a forced reveal`() {
-        assertFalse(
-            SearchControlsVisibility.revokesForcedReveal(
-                previousAtTop = true,
-                currentAtTop = true,
-                forcedVisible = true,
-            ),
-        )
-    }
-
-    @Test
-    fun `returning to top across a scroll does not count as a revoke trigger`() {
-        // previousAtTop=false -> currentAtTop=true means the user scrolled back up; the header
-        // becomes visible through shouldShow(atTop=true) and no revoke happens.
-        assertFalse(
-            SearchControlsVisibility.revokesForcedReveal(
-                previousAtTop = false,
-                currentAtTop = true,
-                forcedVisible = false,
-            ),
-        )
-        assertEquals(
-            true,
-            SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = true),
-        )
     }
 
     @Test

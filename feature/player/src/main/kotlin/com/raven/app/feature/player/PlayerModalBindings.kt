@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun rememberSubtitlePicker(
-    viewModel: PlayerViewModel,
+    onPickedSubtitle: (String, android.net.Uri) -> Unit,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     snackbarHostState: SnackbarHostState,
@@ -25,7 +25,7 @@ internal fun rememberSubtitlePicker(
         val targetKey = subtitlePickerMediaKey
         subtitlePickerMediaKey = null
         navigator.setDocumentPickerOpen(false)
-        if (uri != null && targetKey != null) viewModel.loadPickedSubtitle(targetKey, uri)
+        if (uri != null && targetKey != null) onPickedSubtitle(targetKey, uri)
     }
     return {
         uiState.launchArgs?.let { args ->

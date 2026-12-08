@@ -12,21 +12,21 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 @Composable
 internal fun LocalSelectionToolbar(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     onAddToShelf: () -> Unit,
     onDeleteBatch: () -> Unit,
     modifier: Modifier,
 ) {
     RavenFloatingToolbar(
         selectedCount = uiState.selectedIds.size,
-        onClearSelection = viewModel::clearSelection,
+        onClearSelection = actions.clearSelection,
         actions = listOf(
             RavenToolbarAction(
                 id = "select_all",
                 label = "全选",
                 icon = RavenIcons.Outlined.SelectAll,
                 enabled = uiState.books.isNotEmpty(),
-                onClick = viewModel::selectAllVisible,
+                onClick = actions.selectAllVisible,
             ),
             RavenToolbarAction(
                 id = "add_to_shelf",

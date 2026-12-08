@@ -19,12 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.database.domain.LibrarySearchHit
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -44,8 +46,7 @@ internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
         )
     }
     if (isOpen) {
-        val viewModel: LibrarySearchViewModel = koinViewModel()
-        LibrarySearchSheet(navigator, viewModel) { isOpen = false }
+        LibrarySearchHost(navigator) { isOpen = false }
     }
 }
 
@@ -58,23 +59,37 @@ internal fun LibrarySearchEntry(navigator: LibraryNavigator) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     )
     if (isOpen) {
-        val viewModel: LibrarySearchViewModel = koinViewModel()
-        LibrarySearchSheet(navigator, viewModel) { isOpen = false }
+        LibrarySearchHost(navigator) { isOpen = false }
     }
+}
+
+/** Owns the search ViewModel; [LibrarySearchSheet] receives only state + callbacks. */
+@Composable
+private fun LibrarySearchHost(navigator: LibraryNavigator, onDismiss: () -> Unit) {
+    val viewModel: LibrarySearchViewModel = koinViewModel()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LibrarySearchSheet(
+        state = state,
+        onQueryChange = viewModel::search,
+        onOpenImported = { viewModel.openImportedResult(navigator, it) },
+        onOpenIndexed = { viewModel.openResult(navigator, it) },
+        onDismiss = onDismiss,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibrarySearchSheet(
-    navigator: LibraryNavigator,
-    viewModel: LibrarySearchViewModel,
+    state: LibrarySearchState,
+    onQueryChange: (String) -> Unit,
+    onOpenImported: suspend (MediaItem) -> Unit,
+    onOpenIndexed: suspend (LibrarySearchHit) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
     var query by rememberSaveable { mutableStateOf("") }
-    val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { viewModel.search(query) }
+    LaunchedEffect(Unit) { onQueryChange(query) }
     RavenBottomSheet(title = "搜索资料库", onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -84,7 +99,7 @@ private fun LibrarySearchSheet(
                 query = query,
                 onQueryChange = {
                     query = it.take(200)
-                    viewModel.search(query)
+                    onQueryChange(query)
                 },
                 placeholder = "作品、作者、片单、书签、标签",
                 modifier = Modifier.fillMaxWidth(),
@@ -107,8 +122,8 @@ private fun LibrarySearchSheet(
             if (state.imported.isNotEmpty() || state.indexed.isNotEmpty()) {
                 LibrarySearchResults(
                     state,
-                    onImported = { scope.launch { viewModel.openImportedResult(navigator, it); onDismiss() } },
-                    onIndexed = { scope.launch { viewModel.openResult(navigator, it); onDismiss() } },
+                    onImported = { scope.launch { onOpenImported(it); onDismiss() } },
+                    onIndexed = { scope.launch { onOpenIndexed(it); onDismiss() } },
                 )
             }
         }

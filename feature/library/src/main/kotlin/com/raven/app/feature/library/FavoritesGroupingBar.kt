@@ -12,7 +12,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 @Composable
 internal fun FavoritesGroupingBar(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     showInlineSearch: Boolean,
     searchExpanded: Boolean,
     onSearchExpandedChange: (Boolean) -> Unit,
@@ -23,7 +23,7 @@ internal fun FavoritesGroupingBar(
             items = FavoriteGroupMode.entries,
             selectedItem = uiState.groupMode,
             labelProvider = { it.label },
-            onItemSelected = viewModel::selectGroupMode,
+            onItemSelected = actions.selectGroupMode,
             keyProvider = { it.name },
             iconProvider = { mode -> mode.icon() },
             contentPadding = padding,
@@ -33,7 +33,7 @@ internal fun FavoritesGroupingBar(
     if (showInlineSearch) {
         LibraryExpandableInlineSearchRow(
             query = uiState.searchQuery,
-            onQueryChange = viewModel::updateSearchQuery,
+            onQueryChange = actions.updateSearchQuery,
             expanded = searchExpanded,
             onExpandedChange = onSearchExpandedChange,
             placeholder = "搜索收藏的作品、标签或作者…",

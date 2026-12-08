@@ -57,7 +57,7 @@ class VideoDownloadService : DownloadService(
         val title = if (privacySensitive) "" else primary?.let { engine.decodeMeta(it)?.title }.orEmpty()
         val waitingForNetwork = notMetRequirements != 0
         val fraction = primary?.let {
-            DownloadNotifications.computeVideoProgressFraction(
+            DownloadProgressPresentation.videoFraction(
                 percentDownloaded = it.percentDownloaded,
                 bytesDownloaded = it.bytesDownloaded,
                 contentLength = it.contentLength,
@@ -65,7 +65,7 @@ class VideoDownloadService : DownloadService(
             )
         } ?: 0f
         val statusText = if (privacySensitive) "正在处理离线下载" else primary?.let {
-            DownloadNotifications.formatVideoProgressText(
+            DownloadProgressPresentation.videoText(
                 title = title,
                 percentDownloaded = it.percentDownloaded,
                 bytesDownloaded = it.bytesDownloaded,

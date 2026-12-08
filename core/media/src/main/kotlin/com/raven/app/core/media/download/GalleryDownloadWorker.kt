@@ -167,7 +167,7 @@ internal class GalleryDownloadWorker(
         if (!changed) return
         val summary = "$completed 页"
         val notificationDetail = if (audit.totalBytes > 0L) {
-            "$summary · ${DownloadNotifications.formatBytes(audit.totalBytes)}"
+            "$summary · ${DownloadProgressPresentation.formatBytes(audit.totalBytes)}"
         } else {
             summary
         }

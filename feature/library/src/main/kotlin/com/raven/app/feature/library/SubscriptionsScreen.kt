@@ -34,6 +34,8 @@ internal fun SubscriptionsScreen(
     ),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val actions = remember(viewModel) { subscriptionsScreenActions(viewModel) }
+    val followActions = remember(workbench) { seriesFollowActions(workbench) }
     val followRows = remember(viewModel, workbench) { workbench.observeRows(viewModel.inbox) }
     val follows by followRows.collectAsStateWithLifecycle(initialValue = emptyList())
     val followMessage by workbench.message.collectAsStateWithLifecycle()
@@ -60,7 +62,7 @@ internal fun SubscriptionsScreen(
             .background(colors.canvas)
             .testTag("subscriptions_screen"),
     ) {
-        SubscriptionsToolbar(uiState, viewModel, onAdd = { editingGroup = null; editorOpen = true })
+        SubscriptionsToolbar(uiState, actions, onAdd = { editingGroup = null; editorOpen = true })
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -69,7 +71,7 @@ internal fun SubscriptionsScreen(
         ) {
             subscriptionManagementItems(
                 uiState = uiState,
-                viewModel = viewModel,
+                actions = actions,
                 onAdd = { editingGroup = null; editorOpen = true },
                 onEdit = { editingGroup = it; editorOpen = true },
                 onDelete = { deleteTarget = it },
@@ -77,7 +79,7 @@ internal fun SubscriptionsScreen(
             val filteredFollows = uiState.selectedSiteId?.let { siteId ->
                 follows.filter { it.follow.siteId == siteId }
             } ?: follows
-            seriesFollowWorkbench(filteredFollows, followMessage, navigator, workbench)
+            seriesFollowWorkbench(filteredFollows, followMessage, navigator, followActions)
 
             savedSearchesManagementSection(
                 savedSearches = uiState.savedSearchesForSelectedSite(),
@@ -88,19 +90,31 @@ internal fun SubscriptionsScreen(
         }
     }
 
+    SubscriptionEditorsHost(
+        uiState, actions, editorOpen, editingGroup, deleteTarget, deleteSavedSearchTarget,
+        onCloseEditor = closeEditor, onDismissDelete = { deleteTarget = null },
+        onDismissDeleteSearch = { deleteSavedSearchTarget = null },
+    )
+}
+
+@Composable
+private fun SubscriptionEditorsHost(
+    uiState: SubscriptionsUiState,
+    actions: SubscriptionsScreenActions,
+    editorOpen: Boolean,
+    editingGroup: SubscriptionGroup?,
+    deleteTarget: SubscriptionGroup?,
+    deleteSavedSearchTarget: SavedSearch?,
+    onCloseEditor: () -> Unit,
+    onDismissDelete: () -> Unit,
+    onDismissDeleteSearch: () -> Unit,
+) {
     if (editorOpen) {
-        SubscriptionGroupEditor(uiState, viewModel, closeEditor, editingGroup)
+        SubscriptionGroupEditor(uiState, actions, onCloseEditor, editingGroup)
     }
-
-    deleteTarget?.let { group ->
-        ConfirmGroupDelete(viewModel, group, { deleteTarget = null })
-    }
-
-    deleteSavedSearchTarget?.let { saved ->
-        ConfirmSavedSearchDelete(viewModel, saved, { deleteSavedSearchTarget = null })
-    }
-
-    SubscriptionsTutorial(uiState, viewModel)
+    deleteTarget?.let { group -> ConfirmGroupDelete(actions, group, onDismissDelete) }
+    deleteSavedSearchTarget?.let { saved -> ConfirmSavedSearchDelete(actions, saved, onDismissDeleteSearch) }
+    SubscriptionsTutorial(uiState, actions)
 }
 
 private fun SubscriptionsUiState.savedSearchesForSelectedSite(): List<SavedSearch> =

@@ -44,7 +44,7 @@ class ChallengeFallbackHttpClient(
 
         val url = request.url.toHttpUrlOrNull()
         if (eligible(request, siteId, url)) {
-            val targetSite = siteId!!
+            val targetSite = siteId ?: return response
             val transport = transportProvider()
             val fetched = transport?.fetchPage(targetSite, request.url)
             if (fetched != null) {

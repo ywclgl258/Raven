@@ -21,7 +21,7 @@ import com.raven.app.core.model.DownloadItem
 
 internal fun LazyListScope.downloadListSections(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     navigator: LibraryNavigator,
     onMenuTarget: (DownloadItem) -> Unit,
 ) {
@@ -30,7 +30,7 @@ internal fun LazyListScope.downloadListSections(
             DownloadsEmptyState(
                 uiState = uiState,
                 onSearch = navigator::openSearch,
-                onResetFilters = viewModel::resetExtraFilters,
+                onResetFilters = actions.resetExtraFilters,
             )
         }
     } else {
@@ -39,7 +39,7 @@ internal fun LazyListScope.downloadListSections(
                 item(key = "dl_section_header_${section.key}") {
                     DownloadSectionHeader(
                         section = section,
-                        onToggle = { viewModel.toggleSection(section.key) },
+                        onToggle = { actions.toggleSection(section.key) },
                     )
                 }
             }
@@ -54,8 +54,10 @@ internal fun LazyListScope.downloadListSections(
                         siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
                         selectionMode = uiState.selectionMode,
                         selected = item.id in uiState.selectedIds,
-                        onPrimaryClick = { openOrSelectDownload(item, uiState, viewModel, navigator) },
-                        onLongClick = { viewModel.enterSelection(item.id) },
+                        onPrimaryClick = {
+                            if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                        },
+                        onLongClick = { actions.enterSelection(item.id) },
                         onMenuClick = { onMenuTarget(item) },
                         modifier = libraryItemMotion().padding(horizontal = 16.dp),
                     )
@@ -68,7 +70,7 @@ internal fun LazyListScope.downloadListSections(
 @Composable
 internal fun DownloadsListContent(
     uiState: DownloadsUiState,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     navigator: LibraryNavigator,
     listState: LazyListState,
     contentTopPadding: Dp,
@@ -96,18 +98,18 @@ internal fun DownloadsListContent(
                     listState = listState,
                     orderedKeys = orderedItemIds,
                     keyResolver = ::downloadIdForCardKey,
-                    onSelectKeys = viewModel::selectRange,
+                    onSelectKeys = actions.selectRange,
                 )
                 .testTag("downloads_list"),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
         downloadHeaders(
-            uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange,
+            uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange,
             onOpenLayoutSheet, onOpenGroupManager, onCleanCompleted, 16.dp, { key, content -> item(key = key) { content() } },
         )
 
-        downloadListSections(uiState, viewModel, navigator, onMenuTarget)
+        downloadListSections(uiState, actions, navigator, onMenuTarget)
         }
         if (!uiState.selectionMode) {
             RavenScrollToTopButton(

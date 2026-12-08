@@ -17,9 +17,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 
 internal fun handleReaderKeyboardEvent(
     event: AndroidKeyEvent,
-    viewModel: ReaderViewModel,
+    state: ReaderUiState,
     lifecycle: Lifecycle,
     zoomSteps: MutableSharedFlow<Float>,
+    navigateAdjacentPage: (forward: Boolean) -> Boolean,
 ): Boolean {
     if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
         event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
@@ -27,7 +28,6 @@ internal fun handleReaderKeyboardEvent(
     ) {
         return false
     }
-    val state = viewModel.uiState.value
     if (state.activeSheet != ReaderSheet.NONE || state.showReaderTutorial || state.authRequired ||
         state.detail == null || state.pageNumbers.isEmpty()
     ) return false
@@ -42,7 +42,7 @@ internal fun handleReaderKeyboardEvent(
         else -> null
     }
     if (forward != null) {
-        if (pressed) viewModel.navigateAdjacentPage(forward)
+        if (pressed) navigateAdjacentPage(forward)
         return true
     }
 
@@ -59,8 +59,10 @@ internal fun handleReaderKeyboardEvent(
 @Composable
 internal fun ReaderWindowEffects(
     uiState: ReaderUiState,
-    viewModel: ReaderViewModel,
+    actions: ReaderScreenActions,
+    currentUiState: () -> ReaderUiState,
     navigator: ReaderNavigator,
+    sessionKey: Any,
     keyboardHandler: (AndroidKeyEvent) -> Boolean,
     registerVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit,
     registerKeyboardHandler: ((AndroidKeyEvent) -> Boolean) -> (() -> Unit),
@@ -68,32 +70,33 @@ internal fun ReaderWindowEffects(
     val currentRegisterVolume by rememberUpdatedState(registerVolumeKeyHandler)
     val currentKeyboardHandler by rememberUpdatedState(keyboardHandler)
     val currentRegisterKeyboardHandler by rememberUpdatedState(registerKeyboardHandler)
-    val sessionToken = remember(viewModel) {
-        "reader_${System.identityHashCode(viewModel)}_${UUID.randomUUID()}"
+    val currentActions by rememberUpdatedState(actions)
+    val sessionToken = remember(sessionKey) {
+        "reader_${System.identityHashCode(sessionKey)}_${UUID.randomUUID()}"
     }
-    var windowSession by remember(viewModel, navigator) { mutableStateOf<ReaderWindowSession?>(null) }
+    var windowSession by remember(sessionKey, navigator) { mutableStateOf<ReaderWindowSession?>(null) }
 
     // Acquire an ownership-scoped window session and register hardware listeners; releasing on exit
     // only resets window attributes when this screen is still the active owner (prevents A->B race).
-    DisposableEffect(viewModel, navigator) {
+    DisposableEffect(sessionKey, navigator) {
         val session = navigator.acquireWindowSession(
             sessionToken = sessionToken,
             fallbackRegisterVolumeKeyHandler = currentRegisterVolume,
         )
         windowSession = session
         session.registerVolumeKeyHandler { up, isLongPress ->
-            viewModel.handleVolumeKey(up = up, isLongPress = isLongPress)
+            currentActions.handleVolumeKey(up, isLongPress)
         }
-        val snapshot = viewModel.uiState.value
+        val snapshot = currentUiState()
         session.setSystemBarsVisible(snapshot.chromeVisible)
         session.setReaderBrightness(snapshot.effectiveBrightnessFloat)
         session.setKeepScreenOn(snapshot.preferences.keepScreenOn)
         val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
-        val releaseDownloads = viewModel.protectOpenDownloads()
+        val releaseDownloads = currentActions.protectOpenDownloads()
         onDispose {
             releaseDownloads()
             unregisterKeyboard()
-            viewModel.flushProgress()
+            currentActions.flushProgress()
             session.release()
             if (windowSession === session) {
                 windowSession = null
@@ -113,11 +116,11 @@ internal fun ReaderWindowEffects(
     }
     // Also pause active auto-page loop and flush reading progress when the screen stops; resume on start.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        viewModel.setAutoPagePausedByLifecycle(true)
-        viewModel.flushProgress()
+        actions.setAutoPagePausedByLifecycle(true)
+        actions.flushProgress()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        viewModel.setAutoPagePausedByLifecycle(false)
-        viewModel.onScreenStarted()
+        actions.setAutoPagePausedByLifecycle(false)
+        actions.onScreenStarted()
     }
 }

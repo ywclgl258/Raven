@@ -49,6 +49,7 @@ fun NovelReaderScreen(
     registerVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val actions = remember(viewModel) { novelReaderActions(viewModel) }
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val palette = NovelReaderTheme.fromId(uiState.typography.themeId).resolvePalette(LocalRavenColors.current)
@@ -64,7 +65,8 @@ fun NovelReaderScreen(
     LaunchedEffect(uiState.typography.ttsVoiceName) { ttsController.updateVoice(uiState.typography.ttsVoiceName) }
     LaunchedEffect(uiState.showSettingsSheet) { if (!uiState.showSettingsSheet) ttsController.refreshApiSource() }
     LaunchedEffect(uiState.content?.chapterId) { if (ttsState.isActive) ttsController.stop() }
-    NovelReaderWindowEffects(uiState, viewModel, navigator, registerVolumeKeyHandler) { up ->
+    val windowSessionKey = remember(viewModel) { Any() }
+    NovelReaderWindowEffects(uiState, actions, { viewModel.uiState.value }, navigator, windowSessionKey, registerVolumeKeyHandler) { up ->
         if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) events.scrollDelta.tryEmit(if (up) -1 else 1)
         else events.pageStep.tryEmit(if (up) -1 else 1)
     }
@@ -74,7 +76,7 @@ fun NovelReaderScreen(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val text = viewModel.buildTxtExport() ?: return@launch
+                val text = actions.buildTxtExport() ?: return@launch
                 runCatching {
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
@@ -89,21 +91,21 @@ fun NovelReaderScreen(
         val current = uiState.content
         if (ttsState.isActive) ttsController.stop() else if (current != null) {
             val paras = current.blocks.mapIndexedNotNull { i, b -> (b as? NovelContentBlock.Paragraph)?.text?.let { i to it } }
-            ttsController.start(paras, uiState.initialBlockIndex, uiState.typography.ttsSpeechRate) { viewModel.openNextChapter() }
+            ttsController.start(paras, uiState.initialBlockIndex, uiState.typography.ttsSpeechRate) { actions.openNextChapter() }
         }
     }
 
     NovelReaderStage(
-        uiState, viewModel, palette, ttsController, ttsState, events,
+        uiState, actions, palette, ttsController, ttsState, events,
         pagedInfo, { p, t -> pagedInfo = p to t }, { lightboxUrl = it }, onBack, toggleTts, exportTxt,
     )
-    NovelReaderDialogs(uiState, viewModel, lightboxUrl) { lightboxUrl = null }
+    NovelReaderDialogs(uiState, actions, lightboxUrl) { lightboxUrl = null }
 }
 
 @Composable
 private fun NovelReaderStage(
     uiState: NovelReaderUiState,
-    viewModel: NovelReaderViewModel,
+    actions: NovelReaderActions,
     palette: NovelReaderPalette,
     ttsController: NovelTtsController,
     ttsState: NovelTtsState,
@@ -120,14 +122,14 @@ private fun NovelReaderStage(
             .fillMaxSize()
             .background(palette.canvas)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {
-                viewModel.onTouchPausesAutoScroll()
-                viewModel.toggleChrome()
+                actions.onTouchPausesAutoScroll()
+                actions.toggleChrome()
             }),
     ) {
         val content = uiState.content
         when {
             uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
-            uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, viewModel::reloadCurrent)
+            uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, actions.reloadCurrent)
             content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
                 content = content,
                 typography = uiState.typography,
@@ -139,16 +141,16 @@ private fun NovelReaderStage(
                 autoScrollSpeedDp = uiState.typography.autoScrollSpeedDp,
                 seekPercentEvents = events.seekPercent,
                 scrollDeltaEvents = events.scrollDelta,
-                onProgressChanged = viewModel::reportReadingPosition,
+                onProgressChanged = actions.reportReadingPosition,
                 onOpenImage = onOpenImage,
-                onPrevChapter = { viewModel.openPreviousChapter() },
-                onNextChapter = { viewModel.openNextChapter() },
+                onPrevChapter = actions.openPreviousChapter,
+                onNextChapter = actions.openNextChapter,
             )
             content != null -> NovelPagedContentView(
                 content, uiState.typography, palette, uiState.initialBlockIndex, events.pageStep, events.pageJump,
-                viewModel::toggleChrome,
-                { blockIdx, pct, page, total -> onPagedMetrics(page, total); viewModel.reportReadingPosition(blockIdx, pct) },
-                onOpenImage, { viewModel.openPreviousChapter() }, { viewModel.openNextChapter() },
+                actions.toggleChrome,
+                { blockIdx, pct, page, total -> onPagedMetrics(page, total); actions.reportReadingPosition(blockIdx, pct) },
+                onOpenImage, actions.openPreviousChapter, actions.openNextChapter,
             )
         }
         if (content != null && uiState.typography.showStatusBar && !uiState.showChrome) {
@@ -163,7 +165,7 @@ private fun NovelReaderStage(
         }
         NovelReaderHudOverlay(
             uiState, ttsState.isActive, pagedInfo.first, pagedInfo.second, onBack, onToggleTts, onExportTxt,
-            { events.seekPercent.tryEmit(it) }, { events.pageJump.tryEmit(it) }, viewModel,
+            { events.seekPercent.tryEmit(it) }, { events.pageJump.tryEmit(it) }, actions,
         )
     }
 }
@@ -171,7 +173,7 @@ private fun NovelReaderStage(
 @Composable
 private fun NovelReaderDialogs(
     uiState: NovelReaderUiState,
-    viewModel: NovelReaderViewModel,
+    actions: NovelReaderActions,
     lightboxImageUrl: String?,
     onCloseLightbox: () -> Unit,
 ) {
@@ -184,24 +186,24 @@ private fun NovelReaderDialogs(
             loadingVolumeIds = uiState.loadingVolumeIds,
             volumeErrors = uiState.volumeErrors,
             isReversed = uiState.isTocReversed,
-            onToggleOrder = viewModel::toggleTocOrder,
-            onExpandVolume = viewModel::ensureVolumeLoaded,
-            onSelectChapter = viewModel::openChapter,
-            onDismiss = { viewModel.setTocSheetVisible(false) },
+            onToggleOrder = actions.toggleTocOrder,
+            onExpandVolume = actions.ensureVolumeLoaded,
+            onSelectChapter = actions.openChapter,
+            onDismiss = { actions.setTocSheetVisible(false) },
         )
     }
     if (uiState.search.isOpen) {
         NovelSearchSheet(
             search = uiState.search,
-            onQueryChange = viewModel::setSearchQuery,
-            onSelectHit = viewModel::jumpToHit,
-            onDismiss = viewModel::closeSearch,
+            onQueryChange = actions.setSearchQuery,
+            onSelectHit = actions.jumpToHit,
+            onDismiss = actions.closeSearch,
         )
     }
     if (uiState.showSettingsSheet) {
         NovelSettingsBottomSheet(
-            uiState.typography, uiState.activeSettingsTab, viewModel::selectSettingsTab,
-            viewModel::updateTypography, { viewModel.setSettingsSheetVisible(false) },
+            uiState.typography, uiState.activeSettingsTab, actions.selectSettingsTab,
+            actions.updateTypography, { actions.setSettingsSheetVisible(false) },
         )
     }
     val current = uiState.content
@@ -214,21 +216,23 @@ private fun NovelReaderDialogs(
 @Composable
 private fun NovelReaderWindowEffects(
     uiState: NovelReaderUiState,
-    viewModel: NovelReaderViewModel,
+    actions: NovelReaderActions,
+    currentUiState: () -> NovelReaderUiState,
     navigator: ReaderNavigator?,
+    sessionKey: Any,
     registerVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit,
     onVolumeTurn: (up: Boolean) -> Unit,
 ) {
-    val token = remember(viewModel) { "novel_reader_${UUID.randomUUID()}" }
-    var session by remember(viewModel, navigator) { mutableStateOf<ReaderWindowSession?>(null) }
+    val token = remember(sessionKey) { "novel_reader_${UUID.randomUUID()}" }
+    var session by remember(sessionKey, navigator) { mutableStateOf<ReaderWindowSession?>(null) }
 
-    DisposableEffect(viewModel, navigator) {
+    DisposableEffect(sessionKey, navigator) {
         val acquired = navigator?.acquireWindowSession(token, registerVolumeKeyHandler)
         session = acquired
-        acquired?.setSystemBarsVisible(viewModel.uiState.value.showChrome)
-        acquired?.setKeepScreenOn(viewModel.uiState.value.typography.keepScreenOn)
+        acquired?.setSystemBarsVisible(currentUiState().showChrome)
+        acquired?.setKeepScreenOn(currentUiState().typography.keepScreenOn)
         onDispose {
-            viewModel.flushProgress()
+            actions.flushProgress()
             acquired?.release()
             if (session === acquired) session = null
         }
@@ -239,5 +243,5 @@ private fun NovelReaderWindowEffects(
     LaunchedEffect(uiState.typography.volumeKeyPageTurn, session) {
         session?.registerVolumeKeyHandler(if (uiState.typography.volumeKeyPageTurn) { up, _ -> onVolumeTurn(up); true } else null)
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.flushProgress() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.flushProgress() }
 }

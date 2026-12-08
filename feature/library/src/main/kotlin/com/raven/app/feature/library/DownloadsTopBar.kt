@@ -22,7 +22,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 internal fun BoxScope.DownloadsTopBar(
     navigator: LibraryNavigator,
     embedded: Boolean,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     activeLayout: LibraryCollectionLayout,
     effectiveSearchExpanded: Boolean,
@@ -37,7 +37,7 @@ internal fun BoxScope.DownloadsTopBar(
             title = "离线下载",
             subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
             searchQuery = uiState.searchQuery,
-            onSearchQueryChange = viewModel::updateSearchQuery,
+            onSearchQueryChange = actions.updateSearchQuery,
             searchExpanded = effectiveSearchExpanded,
             onSearchExpandedChange = { controls.searchExpanded = it },
             searchPlaceholder = "搜索标题、标签、站点或分组…",
@@ -64,9 +64,9 @@ internal fun BoxScope.DownloadsTopBar(
                     RavenIconButton(
                         onClick = {
                             if (uiState.selectionMode) {
-                                viewModel.clearSelection()
+                                actions.clearSelection()
                             } else {
-                                viewModel.selectAllVisible()
+                                actions.selectAllVisible()
                             }
                         },
                         modifier = Modifier.testTag("downloads_multi_select_button"),
@@ -79,7 +79,7 @@ internal fun BoxScope.DownloadsTopBar(
                         )
                     }
                 }
-                DownloadsSyncButton(uiState.isSyncingDisk, viewModel::syncFromDisk)
+                DownloadsSyncButton(uiState.isSyncingDisk, actions.syncFromDisk)
             },
             searchButtonTestTag = "downloads_search_button",
             modifier = Modifier

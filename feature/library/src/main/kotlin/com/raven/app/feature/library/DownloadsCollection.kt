@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import kotlinx.coroutines.flow.Flow
 import java.io.Serializable
 
 internal data class DownloadCardKey(val sectionKey: String, val itemId: String) : Serializable
@@ -23,7 +24,7 @@ internal fun downloadIdForCardKey(key: Any): String? = (key as? DownloadCardKey)
 internal fun DownloadsCollection(
     navigator: LibraryNavigator,
     embedded: Boolean,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
     uiState: DownloadsUiState,
     activeLayout: LibraryCollectionLayout,
     listState: LazyListState,
@@ -35,7 +36,7 @@ internal fun DownloadsCollection(
     if (activeLayout == LibraryCollectionLayout.WATERFALL) {
         DownloadsWaterfallContent(
             uiState = uiState,
-            viewModel = viewModel,
+            actions = actions,
             navigator = navigator,
             gridState = gridState,
             contentTopPadding = contentTopPadding,
@@ -53,7 +54,7 @@ internal fun DownloadsCollection(
     } else {
         DownloadsListContent(
             uiState = uiState,
-            viewModel = viewModel,
+            actions = actions,
             navigator = navigator,
             listState = listState,
             contentTopPadding = contentTopPadding,
@@ -77,7 +78,8 @@ internal fun DownloadsContent(
     navigator: LibraryNavigator,
     modifier: Modifier,
     embedded: Boolean,
-    viewModel: DownloadsViewModel,
+    actions: DownloadsScreenActions,
+    actionFeedback: Flow<String>,
     uiState: DownloadsUiState,
     activeLayout: LibraryCollectionLayout,
     listState: LazyListState,
@@ -97,16 +99,16 @@ internal fun DownloadsContent(
             .testTag("downloads_screen"),
     ) {
         DownloadsCollection(
-            navigator, embedded, viewModel, uiState, activeLayout, listState, gridState,
+            navigator, embedded, actions, uiState, activeLayout, listState, gridState,
             contentTopPadding, effectiveSearchExpanded, controls,
         )
 
         DownloadsTopBar(
-            navigator, embedded, viewModel, uiState, activeLayout, effectiveSearchExpanded,
+            navigator, embedded, actions, uiState, activeLayout, effectiveSearchExpanded,
             scrollFraction, topBarFrostedFraction, topBarHeightPx, controls,
         )
 
-        DownloadsSelectionToolbar(viewModel, uiState, controls)
-        LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
+        DownloadsSelectionToolbar(actions, uiState, controls)
+        LibraryActionFeedbackHost(actionFeedback, uiState.selectionMode, scrollFraction > 0f)
     }
 }

@@ -5,7 +5,7 @@ import androidx.compose.ui.geometry.Offset
 
 @Composable
 internal fun PlayerSettingsDestination(
-    viewModel: PlayerViewModel,
+    actions: PlayerModalActions,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
@@ -19,7 +19,7 @@ internal fun PlayerSettingsDestination(
         onOpenTracks = { overlay.show(PlayerSheet.Tracks) },
         onOpenShelfPicker = { overlay.show(PlayerSheet.ShelfPicker) },
         onOpenCast = {
-            viewModel.cast.discover()
+            actions.discoverCast()
             overlay.show(PlayerSheet.Cast)
         },
         onOpenAbLoop = { overlay.show(PlayerSheet.AbLoop) },
@@ -28,34 +28,34 @@ internal fun PlayerSettingsDestination(
         onOpenSkipRule = { overlay.show(PlayerSheet.SkipRule) },
         onLockScreen = {
             overlay.dismiss()
-            viewModel.setLocked(true)
+            actions.setLocked(true)
             overlay.controlsVisible = false
             overlay.unlockPillTick += 1
         },
         onRequestPip = {
             overlay.dismiss()
-            navigator.requestPip(viewModel.pipAspectRatioPair())
+            navigator.requestPip(actions.pipAspectRatioPair())
         },
         onOpenAddBookmark = {
-            overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = viewModel.currentPlaybackPositionMs()))
+            overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = actions.currentPlaybackPositionMs()))
         },
         onOpenDownload = { overlay.show(PlayerSheet.Download) },
         onOpenExternalPlayers = { overlay.show(PlayerSheet.ExternalPlayers) },
         onOpenQuality = { overlay.show(PlayerSheet.Quality) },
-        onUpdateDefaultSpeed = viewModel::updateDefaultSpeedPreference,
-        onUpdateLongPressSpeed = viewModel::updateLongPressSpeedPreference,
-        onUpdateSeekStepSeconds = viewModel::updateSeekStepSecondsPreference,
-        onUpdateGestureSensitivitySeconds = viewModel::updateGestureSensitivitySecondsPreference,
-        onUpdateAutoFullscreen = viewModel::updateAutoFullscreenPreference,
-        onUpdateAutoDownload = viewModel::updateAutoDownloadPreference,
-        onUpdateVolumeBoostPercent = viewModel::setVolumeBoostPercent,
-        onResetSitePreferences = viewModel::resetSitePlaybackPreferences,
+        onUpdateDefaultSpeed = actions.updateDefaultSpeedPreference,
+        onUpdateLongPressSpeed = actions.updateLongPressSpeedPreference,
+        onUpdateSeekStepSeconds = actions.updateSeekStepSecondsPreference,
+        onUpdateGestureSensitivitySeconds = actions.updateGestureSensitivitySecondsPreference,
+        onUpdateAutoFullscreen = actions.updateAutoFullscreenPreference,
+        onUpdateAutoDownload = actions.updateAutoDownloadPreference,
+        onUpdateVolumeBoostPercent = actions.setVolumeBoostPercent,
+        onResetSitePreferences = actions.resetSitePlaybackPreferences,
     )
 }
 
 @Composable
 internal fun PlayerPictureDestination(
-    viewModel: PlayerViewModel,
+    actions: PlayerModalActions,
     overlay: PlayerOverlayState,
     zoom: PlayerViewportState,
     resizeMode: VideoResizeMode,
@@ -66,7 +66,7 @@ internal fun PlayerPictureDestination(
         onSelectResizeMode = { mode ->
             if (resizeMode != mode) {
                 zoom.zoomSnapJob?.cancel()
-                viewModel.updateDefaultResizeMode(mode)
+                actions.updateDefaultResizeMode(mode)
                 zoom.zoomScale = 1f
                 zoom.panOffset = Offset.Zero
             }
@@ -78,7 +78,7 @@ internal fun PlayerPictureDestination(
 
 @Composable
 internal fun PlayerTracksDestination(
-    viewModel: PlayerViewModel,
+    actions: PlayerModalActions,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     subtitleAppearance: PlayerSubtitleAppearance,
@@ -88,22 +88,22 @@ internal fun PlayerTracksDestination(
     PlayerTracksSheet(
         uiState = uiState,
         onDismiss = overlay::dismiss,
-        onSelectAudioTrack = viewModel::selectAudioTrack,
-        onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
-        onDisableSubtitles = viewModel::disableSubtitles,
+        onSelectAudioTrack = actions.selectAudioTrack,
+        onSelectSubtitleTrack = actions.selectSubtitleTrack,
+        onDisableSubtitles = actions.disableSubtitles,
         onPickSubtitle = pickSubtitle,
-        onSelectExternalSubtitle = viewModel::selectExternalSubtitle,
-        onRemoveExternalSubtitle = viewModel::removeExternalSubtitle,
+        onSelectExternalSubtitle = actions.selectExternalSubtitle,
+        onRemoveExternalSubtitle = actions.removeExternalSubtitle,
         subtitleAppearance = subtitleAppearance,
         onSubtitleAppearanceChanged = { appearance ->
-            viewModel.updateSubtitleAppearance(
-                sizePercent = appearance.sizePercent,
-                bottomPercent = appearance.bottomPercent,
-                strokeAlpha = appearance.strokeAlpha,
+            actions.updateSubtitleAppearance(
+                appearance.sizePercent,
+                appearance.bottomPercent,
+                appearance.strokeAlpha,
             )
         },
         subtitleOffsetMs = subtitleOffsetMs,
-        onSubtitleOffsetChanged = viewModel::setSubtitleOffsetSeconds,
-        onAdjustSubtitleOffsetMs = viewModel::adjustSubtitleOffsetMs,
+        onSubtitleOffsetChanged = actions.setSubtitleOffsetSeconds,
+        onAdjustSubtitleOffsetMs = actions.adjustSubtitleOffsetMs,
     )
 }

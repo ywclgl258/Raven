@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.common.formatSpeedValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,10 +25,8 @@ internal object SettingsFormatters {
         else -> raw
     }
 
-    fun formatSpeed(speed: Float): String {
-        val snapped = snapPlaybackSpeed(speed)
-        return String.format(Locale.US, "%.2f×", snapped)
-    }
+    fun formatSpeed(speed: Float): String =
+        formatSpeedValue(snapPlaybackSpeed(speed), minFractionDigits = 2, maxFractionDigits = 2)
 
     /** Snaps playback speed onto clean 0.25× steps within `[0.25, 3.0]`. */
     fun snapPlaybackSpeed(speed: Float): Float {

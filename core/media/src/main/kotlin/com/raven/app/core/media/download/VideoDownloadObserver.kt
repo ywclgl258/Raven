@@ -96,7 +96,7 @@ internal class VideoDownloadObserver(
 
     private fun notifyCompletion(download: Download) {
         val meta = metadata.decode(download) ?: return
-        val bytes = download.bytesDownloaded.takeIf { it > 0L }?.let(DownloadNotifications::formatBytes)
+        val bytes = download.bytesDownloaded.takeIf { it > 0L }?.let(DownloadProgressPresentation::formatBytes)
         val detail = listOfNotNull(meta.quality.takeIf { it.isNotBlank() }, bytes).joinToString(" · ")
         DownloadNotifications.notifyDownloadCompleted(
             context, download.request.id, meta.title, isVideo = true,

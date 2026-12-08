@@ -36,7 +36,7 @@ private fun applyMediaVolumeRatio(audioManager: AudioManager?, fraction: Float):
 }
 
 private fun handlePlayerDoubleTap(
-    viewModel: PlayerViewModel,
+    seekByConfiguredStep: (Boolean) -> Unit,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
     scope: CoroutineScope,
@@ -48,7 +48,7 @@ private fun handlePlayerDoubleTap(
         PlayerTapZone.RIGHT_FORWARD,
         -> {
             val forward = zone == PlayerTapZone.RIGHT_FORWARD
-            viewModel.seekByConfiguredStep(forward = forward)
+            seekByConfiguredStep(forward)
             val skip = overlay.doubleTapAccumulator.recordSkip(
                 zone = zone,
                 stepSeconds = uiState.playbackPreferences.seekStepSeconds,
@@ -76,7 +76,7 @@ private fun handlePlayerDoubleTap(
 
 @Composable
 internal fun PlayerGestureBindings(
-    viewModel: PlayerViewModel,
+    actions: PlayerGestureActions,
     navigator: PlayerNavigator,
     uiState: PlayerUiState,
     overlay: PlayerOverlayState,
@@ -93,7 +93,7 @@ internal fun PlayerGestureBindings(
         // WhileSubscribed flow that freezes once the controls leave composition (4.5s auto
         // hide). A swipe that starts from a frozen/zero value would jump wildly, so the
         // gesture start must read the live player position instead.
-        currentPositionMsProvider = { viewModel.currentPlaybackPositionMs() },
+        currentPositionMsProvider = actions.currentPositionMs,
         sensitivitySeconds = uiState.playbackPreferences.gestureSensitivitySeconds,
         longPressBaseSpeed = uiState.playbackPreferences.longPressSpeed,
         currentBrightnessProvider = { brightness.floatValue },
@@ -104,12 +104,12 @@ internal fun PlayerGestureBindings(
             overlay.unlockPillTick += 1
         },
         onDoubleTapZone = { zone ->
-            handlePlayerDoubleTap(viewModel, uiState, overlay, scope, toggleFullscreenAction, zone)
+            handlePlayerDoubleTap(actions.seekByConfiguredStep, uiState, overlay, scope, toggleFullscreenAction, zone)
         },
-        onLongPressStart = { viewModel.startTemporarySpeed() },
-        onLongPressSpeedChange = { speed -> viewModel.updateTemporarySpeed(speed) },
-        onLongPressLock = { viewModel.lockTemporarySpeed() },
-        onLongPressEnd = { viewModel.stopTemporarySpeed() },
+        onLongPressStart = { actions.startTemporarySpeed() },
+        onLongPressSpeedChange = { speed -> actions.updateTemporarySpeed(speed) },
+        onLongPressLock = { actions.lockTemporarySpeed() },
+        onLongPressEnd = { actions.stopTemporarySpeed() },
         onSeekDragPreview = { targetMs, deltaMs ->
             overlay.doubleTapHudJob?.cancel()
             overlay.gestureHudState = PlayerGestureHudState.Seek(
@@ -117,16 +117,16 @@ internal fun PlayerGestureBindings(
                 durationMs = uiState.effectiveDurationMs,
                 deltaMs = deltaMs,
             )
-            viewModel.requestSeekPreviewFrame(targetMs)
+            actions.requestSeekPreviewFrame(targetMs)
         },
         onSeekDragCommit = { targetMs ->
             overlay.gestureHudState = PlayerGestureHudState.Hidden
-            viewModel.clearSeekPreviewFrame()
-            viewModel.seekTo(targetMs)
+            actions.clearSeekPreviewFrame()
+            actions.seekTo(targetMs)
         },
         onSeekDragCancel = {
             overlay.gestureHudState = PlayerGestureHudState.Hidden
-            viewModel.clearSeekPreviewFrame()
+            actions.clearSeekPreviewFrame()
         },
         onBrightnessChange = { fraction ->
             overlay.doubleTapHudJob?.cancel()

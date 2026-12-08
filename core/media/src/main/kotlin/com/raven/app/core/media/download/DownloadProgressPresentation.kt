@@ -18,7 +18,12 @@ data class DownloadProgressNotificationSpec(
 )
 
 internal object DownloadProgressPresentation {
-    fun segments(progress: Int, max: Int, completedColor: Int, remainingColor: Int): List<ProgressSegmentSpec> {
+    fun segments(
+        progress: Int,
+        max: Int,
+        completedColor: Int = DownloadNotifications.BRAND_ACCENT_COLOR,
+        remainingColor: Int = DownloadNotifications.PROGRESS_REMAINING_SEGMENT_COLOR,
+    ): List<ProgressSegmentSpec> {
         if (max <= 0) return emptyList()
         val clamped = progress.coerceIn(0, max)
         val remaining = max - clamped
@@ -34,7 +39,7 @@ internal object DownloadProgressPresentation {
         max: Int,
         indeterminate: Boolean,
         privacySensitive: Boolean,
-        allowPauseAction: Boolean,
+        allowPauseAction: Boolean = true,
     ): DownloadProgressNotificationSpec {
         val effectiveIndeterminate = privacySensitive || indeterminate || max <= 0
         val normalizedMax = if (effectiveIndeterminate) 0 else max.coerceAtLeast(1)
@@ -47,7 +52,7 @@ internal object DownloadProgressPresentation {
             indeterminate = effectiveIndeterminate,
             accentColor = DownloadNotifications.resolveNotificationAccentColor(privacySensitive),
             segments = if (useProgressStyle) {
-                DownloadNotifications.buildProgressSegments(progress = normalizedProgress, max = normalizedMax)
+                segments(progress = normalizedProgress, max = normalizedMax)
             } else {
                 emptyList()
             },
@@ -70,7 +75,7 @@ internal object DownloadProgressPresentation {
         bytesDownloaded: Long,
         contentLength: Long,
         isCompleted: Boolean,
-        fallback: Float,
+        fallback: Float = 0f,
     ): Float {
         if (isCompleted) return 1f
         if (percentDownloaded >= 0f && percentDownloaded.isFinite()) {

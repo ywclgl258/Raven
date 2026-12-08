@@ -106,13 +106,13 @@ internal fun LazyListScope.seriesFollowWorkbench(
     rows: List<SeriesFollowRow>,
     message: String?,
     navigator: LibraryNavigator,
-    viewModel: SeriesFollowWorkbenchViewModel,
+    actions: SeriesFollowActions,
 ) {
     if (message != null) item(key = "series_follow_feedback") {
         LibraryFeedbackBanner(
             message = message,
             tone = RavenStatusTone.ACCENT,
-            onDismiss = { viewModel.message.value = null },
+            onDismiss = actions.clearMessage,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
@@ -122,7 +122,7 @@ internal fun LazyListScope.seriesFollowWorkbench(
         }
     }
     items(rows, key = { "series_follow_${it.key}" }) { row ->
-        SeriesFollowCard(row, navigator, viewModel)
+        SeriesFollowCard(row, navigator, actions)
     }
 }
 
@@ -130,7 +130,7 @@ internal fun LazyListScope.seriesFollowWorkbench(
 private fun SeriesFollowCard(
     row: SeriesFollowRow,
     navigator: LibraryNavigator,
-    viewModel: SeriesFollowWorkbenchViewModel,
+    actions: SeriesFollowActions,
 ) {
     val next = row.unread.firstOrNull()
     var confirmUnfollow by remember(row.key) { mutableStateOf(false) }
@@ -144,12 +144,12 @@ private fun SeriesFollowCard(
                     value = "${row.unread.size} 话未读",
                     showChevron = true,
                     onClick = {
-                        viewModel.markRead(next.id)
+                        actions.markRead(next.id)
                         navigator.openInboxItem(next)
                     },
                 )
                 RavenGroupedDivider()
-                RavenGroupedRow(title = "缓存全部未读新话", onClick = { viewModel.cacheUnread(row) })
+                RavenGroupedRow(title = "缓存全部未读新话", onClick = { actions.cacheUnread(row) })
                 RavenGroupedDivider()
             } else {
                 RavenGroupedRow(title = "暂无未读新话")
@@ -176,7 +176,7 @@ private fun SeriesFollowCard(
             RavenGroupedSwitchRow(
                 title = "自动预缓存新话",
                 checked = row.follow.autoDownload,
-                onCheckedChange = { viewModel.setAutoDownload(row.follow, it) },
+                onCheckedChange = { actions.setAutoDownload(row.follow, it) },
             )
             RavenGroupedDivider()
             RavenGroupedRow(
@@ -197,7 +197,7 @@ private fun SeriesFollowCard(
             destructive = true,
             onConfirm = {
                 confirmUnfollow = false
-                viewModel.unfollow(row.follow)
+                actions.unfollow(row.follow)
             },
         )
     }

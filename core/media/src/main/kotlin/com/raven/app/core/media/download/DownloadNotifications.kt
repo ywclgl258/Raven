@@ -5,7 +5,12 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 
-/** Shared notification entry points for video and gallery downloads. */
+/**
+ * Shared notification entry points for video and gallery downloads.
+ *
+ * Pure presentation helpers live in [DownloadProgressPresentation] and [DownloadEventNotifications];
+ * this object owns only channel/action contracts, privacy policy, builders, and posting entry points.
+ */
 object DownloadNotifications {
     const val CHANNEL_VIDEO_PROGRESS: String = VideoDownloadService.NOTIFICATION_CHANNEL_ID
     const val CHANNEL_GALLERY_PROGRESS: String = GalleryDownloadService.NOTIFICATION_CHANNEL_ID
@@ -32,62 +37,8 @@ object DownloadNotifications {
         else -> BRAND_ACCENT_COLOR
     }
 
-    fun buildProgressSegments(
-        progress: Int,
-        max: Int,
-        completedColor: Int = BRAND_ACCENT_COLOR,
-        remainingColor: Int = PROGRESS_REMAINING_SEGMENT_COLOR,
-    ): List<ProgressSegmentSpec> = DownloadProgressPresentation.segments(progress, max, completedColor, remainingColor)
-
-    fun resolveProgressNotificationSpec(
-        sdkInt: Int,
-        progress: Int,
-        max: Int,
-        indeterminate: Boolean,
-        privacySensitive: Boolean,
-        allowPauseAction: Boolean = true,
-    ): DownloadProgressNotificationSpec =
-        DownloadProgressPresentation.resolve(sdkInt, progress, max, indeterminate, privacySensitive, allowPauseAction)
-
     fun shouldAttachPauseAction(activeCount: Int, hasBlockingError: Boolean = false): Boolean =
         activeCount > 0 && !hasBlockingError
-
-    fun formatEventNotificationContent(
-        isCompleted: Boolean,
-        isVideo: Boolean,
-        title: String,
-        detail: String?,
-        privacySensitive: Boolean,
-    ): DownloadEventNotificationContent =
-        DownloadEventNotifications.formatContent(isCompleted, isVideo, title, detail, privacySensitive)
-
-    fun formatBytes(bytes: Long): String = DownloadProgressPresentation.formatBytes(bytes)
-
-    fun computeVideoProgressFraction(
-        percentDownloaded: Float,
-        bytesDownloaded: Long,
-        contentLength: Long,
-        isCompleted: Boolean,
-        fallback: Float = 0f,
-    ): Float = DownloadProgressPresentation.videoFraction(percentDownloaded, bytesDownloaded, contentLength, isCompleted, fallback)
-
-    fun formatVideoProgressText(
-        title: String,
-        percentDownloaded: Float,
-        bytesDownloaded: Long,
-        contentLength: Long,
-        waitingForNetwork: Boolean,
-    ): String = DownloadProgressPresentation.videoText(title, percentDownloaded, bytesDownloaded, contentLength, waitingForNetwork)
-
-    fun formatGalleryProgressText(
-        title: String,
-        completedUnits: Int,
-        totalUnits: Int,
-        downloadedBytes: Long,
-        storageError: String?,
-    ): String = DownloadProgressPresentation.galleryText(title, completedUnits, totalUnits, downloadedBytes, storageError)
-
-    fun stableEventNotificationId(downloadId: String): Int = DownloadEventNotifications.stableId(downloadId)
 
     fun ensureChannels(context: Context) = DownloadNotificationBuilder.ensureChannels(context)
 

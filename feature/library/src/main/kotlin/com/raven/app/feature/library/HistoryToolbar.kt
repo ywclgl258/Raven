@@ -17,7 +17,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 internal fun BoxScope.HistoryToolbar(
     colors: RavenExtendedColors,
     navigator: LibraryNavigator,
-    viewModel: HistoryViewModel,
+    actions: HistoryScreenActions,
     uiState: HistoryUiState,
     effectiveSearchExpanded: Boolean,
     topBarFrostedFraction: Float,
@@ -30,7 +30,7 @@ internal fun BoxScope.HistoryToolbar(
         title = "观看与阅读历史",
         subtitle = "共 ${uiState.entries.size} / ${uiState.totalCount} 条",
         searchQuery = uiState.searchQuery,
-        onSearchQueryChange = viewModel::updateSearchQuery,
+        onSearchQueryChange = actions.updateSearchQuery,
         searchExpanded = effectiveSearchExpanded,
         onSearchExpandedChange = onExpand,
         searchPlaceholder = "搜索历史记录标题或站点…",
@@ -50,7 +50,7 @@ internal fun BoxScope.HistoryToolbar(
         },
         actions = {
             RavenIconButton(
-                onClick = { viewModel.toggleSelectionMode() },
+                onClick = actions.toggleSelectionMode,
                 modifier = Modifier.testTag("history_multiselect_button"),
                 contentDescription = "批量管理",
             ) {

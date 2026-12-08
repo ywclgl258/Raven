@@ -27,8 +27,8 @@ internal fun GalleryDetailContent(
     onAmbientTintResolved: (Color) -> Unit,
     showAllPreviewPages: Boolean,
     onExpandAllPages: () -> Unit,
-    viewModel: GalleryDetailViewModel,
     navigation: GalleryDetailNavigation,
+    actions: GalleryDetailActions,
 ) {
     val colors = LocalRavenColors.current
     val pagesByIndex = remember(detail.pages) { detail.pages.associateBy { it.index } }
@@ -55,21 +55,28 @@ internal fun GalleryDetailContent(
         }
 
         val heroBlock: @Composable () -> Unit = {
-            GalleryHeader(uiState, detail, topContentInset, onAmbientTintResolved, navigation, viewModel)
+            GalleryHeader(
+                uiState = uiState,
+                detail = detail,
+                topContentInset = topContentInset,
+                onAmbientTintResolved = onAmbientTintResolved,
+                navigation = navigation,
+                actions = actions,
+            )
         }
 
         val tagsBlock: @Composable (compact: Boolean) -> Unit = { compact ->
-            GalleryTagBlock(uiState, viewModel::formatTagLabel, navigation::openTag, viewModel::openTagActions, allTags, compact)
+            GalleryTagBlock(uiState, actions.formatTagLabel, navigation::openTag, actions.openTagActions, allTags, compact)
         }
 
         val detailBodyItems: LazyListScope.(includeTags: Boolean) -> Unit = { includeTags ->
             galleryWorkItems(detail, navigation::openVideo, allTags, includeTags, tagsBlock, colors)
 
             galleryChaptersItems(
-                uiState, detail, viewModel::refreshChapters, navigation::openChapter, navigation::openChapterDetail,
-                navigation::openReader, viewModel::deleteBookmark, isSerialComic,
-                onDownloadChapter = viewModel::downloadChapter,
-                onDownloadNextChapters = viewModel::downloadNextUnreadChapters,
+                uiState, detail, actions.refreshChapters, navigation::openChapter, navigation::openChapterDetail,
+                navigation::openReader, actions.deleteBookmark, isSerialComic,
+                onDownloadChapter = actions.downloadChapter,
+                onDownloadNextChapters = actions.downloadNextUnreadChapters,
             )
 
             galleryPreviewItems(
@@ -103,7 +110,7 @@ private fun GalleryHeader(
     topContentInset: Dp,
     onAmbientTintResolved: (Color) -> Unit,
     navigation: GalleryDetailNavigation,
-    viewModel: GalleryDetailViewModel,
+    actions: GalleryDetailActions,
 ) {
     GalleryHeroBlock(
         uiState = uiState,
@@ -114,13 +121,13 @@ private fun GalleryHeader(
         onOpenResumeTarget = navigation::openResume,
         onOpenAuthor = navigation::openAuthor,
         onFindSameWork = navigation::findSameWork,
-        onLongPressAuthor = viewModel::openAuthorActions,
-        onToggleWatchLater = viewModel::toggleWatchLater,
-        onToggleFavorite = viewModel::toggleFavorite,
-        onToggleLike = viewModel::toggleLike,
-        onToggleSeriesFollow = viewModel::toggleSeriesFollow,
-        onOpenShelfPicker = viewModel::openShelfPicker,
-        onOpenDownloadSheet = viewModel::openDownloadSheet,
-        onExportCbz = { viewModel.exportCbz() },
+        onLongPressAuthor = actions.openAuthorActions,
+        onToggleWatchLater = actions.toggleWatchLater,
+        onToggleFavorite = actions.toggleFavorite,
+        onToggleLike = actions.toggleLike,
+        onToggleSeriesFollow = actions.toggleSeriesFollow,
+        onOpenShelfPicker = actions.openShelfPicker,
+        onOpenDownloadSheet = actions.openDownloadSheet,
+        onExportCbz = actions.exportCbz,
     )
 }

@@ -23,7 +23,7 @@ import com.raven.app.core.model.FavoriteItem
 @Composable
 internal fun FavoritesWaterfallContent(
     uiState: FavoritesUiState,
-    viewModel: FavoritesViewModel,
+    actions: FavoritesScreenActions,
     onFavoriteClick: (FavoriteItem) -> Unit,
     gridState: LazyStaggeredGridState,
     contentTopPadding: Dp,
@@ -41,7 +41,7 @@ internal fun FavoritesWaterfallContent(
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
-                .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = viewModel::selectRange)
+                .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = actions.selectRange)
                 .testTag("favorites_waterfall_grid"),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -53,7 +53,7 @@ internal fun FavoritesWaterfallContent(
             verticalItemSpacing = 10.dp,
         ) {
             item(key = "fav_grouping_bar", span = StaggeredGridItemSpan.FullLine) {
-                FavoritesGroupingBar(uiState, viewModel, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
+                FavoritesGroupingBar(uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
             }
 
             if (uiState.items.isEmpty()) {
@@ -63,14 +63,14 @@ internal fun FavoritesWaterfallContent(
             } else {
                 uiState.sections.forEach { section ->
                     item(key = "hdr_${section.key}", span = StaggeredGridItemSpan.FullLine) {
-                        FavoritesSectionHeader(section, uiState, viewModel)
+                        FavoritesSectionHeader(section, uiState, actions)
                     }
                     if (!section.isCollapsed) {
                         staggeredItems(
                             items = section.items,
                             key = { favoriteItemKey(section, it, uiState.groupMode) },
                         ) { fav ->
-                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, viewModel::toggleSelectItem, onAddToShelf, viewModel::removeFavorite)
+                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, actions.toggleSelectItem, onAddToShelf, actions.removeFavorite)
                         }
                     }
                 }

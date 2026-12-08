@@ -109,7 +109,7 @@ internal class VideoDownloadProjection(
         } else {
             null
         }
-        val fraction = DownloadNotifications.computeVideoProgressFraction(
+        val fraction = DownloadProgressPresentation.videoFraction(
             percentDownloaded = download.percentDownloaded,
             bytesDownloaded = download.bytesDownloaded,
             contentLength = download.contentLength,

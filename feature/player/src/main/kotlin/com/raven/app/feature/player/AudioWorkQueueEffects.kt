@@ -11,15 +11,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.media.download.PlaybackQueueSession
-import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun AudioQueuePlaybackEffects(
-    viewModel: AudioWorkViewModel,
+    onPlayPrimaryAction: () -> Unit,
+    onAdvanceQueue: () -> Unit,
     ui: AudioWorkUiState,
     queue: PlaybackQueueSession?,
-    onOpenQueueItem: (MediaItem, String) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var startedQueueWork by rememberSaveable(ui.route.queueToken, ui.route.mediaId) { mutableStateOf(false) }
@@ -28,7 +27,7 @@ internal fun AudioQueuePlaybackEffects(
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             if (!startedQueueWork) {
                 startedQueueWork = true
-                if (!ui.isLoadedWorkActive) viewModel.playPrimaryAction()
+                if (!ui.isLoadedWorkActive) onPlayPrimaryAction()
             }
         }
     }
@@ -36,7 +35,7 @@ internal fun AudioQueuePlaybackEffects(
         if (queue?.hasNext == true && ui.isLoadedWorkActive && ui.playback?.isEnded == true && ui.autoContinueQueue) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 delay(PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS)
-                viewModel.advanceQueue(onOpenQueueItem)
+                onAdvanceQueue()
             }
         }
     }

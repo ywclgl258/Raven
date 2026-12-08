@@ -18,7 +18,7 @@ internal fun LocalLibraryBookDialogs(
     onBookActionsChange: (LocalBook?) -> Unit,
     onEditingBookChange: (LocalBook?) -> Unit,
     onRemovingBookChange: (LocalBook?) -> Unit,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
 ) {
     bookActions?.let { book ->
         RavenBottomSheet(onDismissRequest = { onBookActionsChange(null) }, title = book.title) {
@@ -38,7 +38,7 @@ internal fun LocalLibraryBookDialogs(
     editingBook?.let { book ->
         LocalMetadataEditor(
             book = book,
-            onSave = { value -> viewModel.saveMetadata(value) { onEditingBookChange(null) } },
+            onSave = { value -> actions.saveMetadata(value) { onEditingBookChange(null) } },
             onDismiss = { onEditingBookChange(null) },
         )
     }
@@ -51,7 +51,7 @@ internal fun LocalLibraryBookDialogs(
             destructive = true,
             onConfirm = {
                 onRemovingBookChange(null)
-                viewModel.removeBook(book.id)
+                actions.removeBook(book.id)
             },
             onDismissRequest = { onRemovingBookChange(null) },
         )
@@ -61,7 +61,7 @@ internal fun LocalLibraryBookDialogs(
 @Composable
 internal fun LocalLibraryBatchDialogs(
     uiState: LocalLibraryUiState,
-    viewModel: LocalLibraryViewModel,
+    actions: LocalLibraryActions,
     showBatchDeleteConfirm: Boolean,
     onDismissBatchDelete: () -> Unit,
     showShelfPicker: Boolean,
@@ -78,7 +78,7 @@ internal fun LocalLibraryBatchDialogs(
             destructive = true,
             onConfirm = {
                 onDismissBatchDelete()
-                viewModel.removeSelectedBooks()
+                actions.removeSelectedBooks()
             },
             onDismissRequest = onDismissBatchDelete,
         )
@@ -87,8 +87,8 @@ internal fun LocalLibraryBatchDialogs(
         ShelfPickerBottomSheet(
             shelves = uiState.shelves,
             itemCount = uiState.selectedIds.size,
-            onSelectShelf = { shelfId -> viewModel.addSelectedToShelf(shelfId) },
-            onCreateAndAdd = { name -> viewModel.createShelfAndAddSelected(name) },
+            onSelectShelf = { shelfId -> actions.addSelectedToShelf(shelfId) },
+            onCreateAndAdd = { name -> actions.createShelfAndAddSelected(name) },
             onDismiss = onDismissShelfPicker,
         )
     }

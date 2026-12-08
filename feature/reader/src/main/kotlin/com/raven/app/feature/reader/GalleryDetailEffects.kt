@@ -19,39 +19,40 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun GalleryDetailEffects(
-    viewModel: GalleryDetailViewModel,
     navigator: ReaderNavigator,
     uiState: GalleryDetailUiState,
+    actions: GalleryDetailActions,
     snackbarHostState: SnackbarHostState,
     context: Context,
 ) {
     ChallengeAutoRetry(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,
-        onRetry = { viewModel.loadDetail(forceRefresh = true) },
+        onRetry = actions.loadDetail,
     )
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            viewModel.clearSnackbar()
+            actions.clearSnackbar()
         }
     }
 
+    val currentActions by rememberUpdatedState(actions)
     val exportPicker = rememberExportDocumentPicker { prepared, uri, _ ->
-        viewModel.completeSafExport(prepared, uri, context.contentResolver)
+        currentActions.completeSafExport(prepared, uri, context)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentPicker by rememberUpdatedState(exportPicker)
-    LaunchedEffect(viewModel, navigator, lifecycle) {
+    LaunchedEffect(actions.pendingCommands, navigator, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            viewModel.pendingCommands.collect { commands ->
+            actions.pendingCommands.collect { commands ->
                 val head = commands.firstOrNull() ?: return@collect
                 snapshotFlow { !currentPicker.isBusy() }.first { it }
-                viewModel.handleCommand(head.id) { event ->
+                actions.handleCommand(head.id) { event ->
                     readerResult { currentPicker.launch(event.prepared, false) }.onFailure {
-                        viewModel.completeSafExport(event.prepared, null, context.contentResolver)
+                        currentActions.completeSafExport(event.prepared, null, context)
                     }
                 }
             }
