@@ -126,6 +126,8 @@ internal fun SettingsReadingGroup(
             selectedFactor = uiState.settings.readerImageUpscaleScale,
             onSelectFactor = onChangeReaderImageUpscaleScale,
         )
+        RavenGroupedDivider(insetWithIcon = true)
+        AiUpscaleModelRow()
     }
 }
 
@@ -204,8 +206,13 @@ private fun ImageUpscaleChipRow(
                 modifier = Modifier.size(20.dp),
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("图片阅读超分放大（Rust 原生）", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
-                Text("对漫画与写真图页执行 Lanczos3 + 边缘锐化，按设备预算限制防 OOM", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                Text("图片阅读超分放大", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
+                Text(
+                    "2x 可启用 AI 模型（按需下载）；4x/8x 使用 Rust 原生重采样与边缘锐化。AI 超分会持续占用 GPU 与电量，" +
+                        "阅读时可能卡顿；已下载作品可在「下载中心 → 超分处理」离线预处理。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -38,6 +38,9 @@ deploy/feedback-server/.venv/
 # Exported feedback contains user-submitted text/PII; keep it out of the repo
 docs/agent/FEEDBACK_INBOX.md
 
+# AI upscale model packages are hosted on the update channel, not committed
+deploy/models/*.zip
+
 # Agent runtime scratch (coordination state, local logs)
 .pi/
 .tmp/

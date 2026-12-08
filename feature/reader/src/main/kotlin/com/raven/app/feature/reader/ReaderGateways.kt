@@ -29,6 +29,7 @@ data class LoadedReaderPage(
     val pixelHeight: Int,
     val byteSize: Long,
     val fromCache: Boolean,
+    val aiEnhanced: Boolean = false,
 ) {
     val aspectRatio: Float?
         get() = if (pixelWidth > 0 && pixelHeight > 0) {
@@ -57,7 +58,12 @@ interface ReaderPageLoader {
         offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage? = null,
         upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
         maxDecodePixels: Long? = null,
+        allowAi: Boolean = true,
     ): LoadedReaderPage
+
+    fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean = false
+
+    fun cancelAiEnhancement() = Unit
 
     suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage?
 

@@ -8,7 +8,12 @@ import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.media.download.DownloadNetworkPolicy
+import com.raven.app.core.media.reader.OfflineUpscaleProgress
+import com.raven.app.core.media.reader.OfflineUpscaleService
+import com.raven.app.core.media.reader.UpscaleTarget
 import com.raven.app.core.model.DownloadItem
+import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +35,7 @@ class DownloadsViewModel(
     private val tagOverrideRepository: MediaTagOverrideRepository,
     private val authorOverrideRepository: MediaAuthorOverrideRepository,
     private val preferencesRepository: PreferencesRepository,
+    private val offlineUpscale: OfflineUpscaleService? = null,
     tagDictionary: TagDictionary = TagDictionary.default,
     initialSiteId: SiteId? = null,
 ) : ViewModel() {
@@ -80,8 +86,12 @@ class DownloadsViewModel(
     )
 
     /** Structural list state plus a cheap per-item progress overlay; see [withLiveProgress]. */
-    val uiState: StateFlow<DownloadsUiState> = combine(baseState, liveProgress) { base, progress ->
-        base.withLiveProgress(progress)
+    val uiState: StateFlow<DownloadsUiState> = combine(
+        baseState,
+        liveProgress,
+        offlineUpscale?.progress ?: MutableStateFlow(OfflineUpscaleProgress()),
+    ) { base, progress, upscale ->
+        base.withLiveProgress(progress).copy(upscaleProgress = upscale)
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -170,4 +180,16 @@ class DownloadsViewModel(
     fun repairGallery(item: DownloadItem) = integrityActions.repair(item)
 
     fun dismissIntegritySheet() = integrityActions.dismiss()
+
+    fun startUpscale(items: List<DownloadItem>) {
+        val targets = items
+            .filter { it.isUpscalableGallery() && it.status == DownloadStatus.COMPLETED }
+            .map { UpscaleTarget(it.siteId, it.mediaId, it.url, it.title) }
+        val service = offlineUpscale ?: return
+        if (!service.start(targets)) {
+            feedback.show(service.progress.value.message ?: "无法开始超分")
+        }
+    }
+
+    fun cancelUpscale() = offlineUpscale?.cancel()
 }

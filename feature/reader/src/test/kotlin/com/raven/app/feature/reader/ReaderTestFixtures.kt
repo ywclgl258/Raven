@@ -374,6 +374,7 @@ internal class FakeReaderPageLoader(
         preparedPage: GalleryPage?,
         upscaleMode: com.raven.app.core.model.ImageUpscaleMode,
         maxDecodePixels: Long?,
+        allowAi: Boolean,
     ): LoadedReaderPage {
         loadedRequests += pageIndex to preferOriginal
         preparedPage?.let(preparedRenderRequests::add)

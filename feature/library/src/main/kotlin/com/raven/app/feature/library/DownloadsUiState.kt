@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.media.download.DownloadNetworkPolicy
 import com.raven.app.core.media.reader.GalleryAudit
+import com.raven.app.core.media.reader.OfflineUpscaleProgress
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -120,6 +121,7 @@ data class DownloadsUiState(
     val selectedIds: Set<String> = emptySet(),
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
+    val upscaleProgress: OfflineUpscaleProgress = OfflineUpscaleProgress(),
 ) {
     val activeExtraFilterCount: Int
         get() {

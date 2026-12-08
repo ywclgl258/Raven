@@ -38,6 +38,7 @@ internal fun DownloadQueueActions(
     onEditMetadata: () -> Unit,
     onInspectIntegrity: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onUpscale: (() -> Unit)? = null,
 ) {
     RavenGroupedSection {
         val video = item.kind == DownloadKind.VIDEO
@@ -92,6 +93,20 @@ internal fun DownloadQueueActions(
                     onInspectIntegrity()
                 },
                 modifier = Modifier.testTag("download_inspect_integrity_row"),
+            )
+        }
+        if (onUpscale != null) {
+            RavenGroupedDivider(insetWithIcon = true)
+            RavenGroupedRow(
+                title = "超分处理",
+                subtitle = "离线逐页 AI 超分并缓存，之后阅读即时高清、无滑动卡顿",
+                icon = RavenIcons.Outlined.HighQuality,
+                showChevron = true,
+                onClick = {
+                    onDismiss()
+                    onUpscale()
+                },
+                modifier = Modifier.testTag("download_upscale_row"),
             )
         }
     }
@@ -161,6 +176,7 @@ internal fun DownloadItemActionSheet(
     onDismiss: () -> Unit,
     onTogglePinnedKeep: () -> Unit,
     onCancelQueued: (() -> Unit)? = null,
+    onUpscale: (() -> Unit)? = null,
 ) {
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -174,7 +190,7 @@ internal fun DownloadItemActionSheet(
         ) {
             DownloadQueueActions(
                 item, onOpenOffline, onPause, onResume, onRetry, onPrioritize, onMoveUp, onMoveDown,
-                onEditGroup, onEditMetadata, onInspectIntegrity, onDismiss,
+                onEditGroup, onEditMetadata, onInspectIntegrity, onDismiss, onUpscale,
             )
 
             DownloadFileActions(item, onDelete, onDismiss, onTogglePinnedKeep, onCancelQueued)

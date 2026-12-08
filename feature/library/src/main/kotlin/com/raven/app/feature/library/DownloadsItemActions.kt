@@ -6,9 +6,13 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 
-/** 下载条目动作语义：批量控制可见性、主操作分发与主操作文案。 */
+/** Download item actions: batch-control visibility, primary-action dispatch, and gallery detection. */
 internal fun DownloadsUiState.hasBatchControls(): Boolean =
     activeTransferCount > 0 || pausedCount > 0 || attentionCount > 0 || completedCount > 0
+
+/** Comic/photo downloads whose pages can be pre-rendered through the AI upscaler. */
+internal fun DownloadItem.isUpscalableGallery(): Boolean =
+    kind == DownloadKind.COMIC || kind == DownloadKind.PHOTO
 
 internal fun handleDownloadPrimaryAction(
     navigator: LibraryNavigator,

@@ -29,12 +29,13 @@ class RepositoryReaderPageLoader(
     override suspend fun loadRenderedPage(
         detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
         offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage?, upscaleMode: ImageUpscaleMode,
-        maxDecodePixels: Long?,
+        maxDecodePixels: Long?, allowAi: Boolean,
     ): LoadedReaderPage {
         val rendered = repository.loadRenderedPage(
             detail = detail, pageIndex = pageIndex, preferOriginal = preferOriginal,
             forceReload = forceReload, offlineOnly = offlineOnly, sourceRoot = sourceRoot,
             preparedPage = preparedPage, upscaleMode = upscaleMode, maxDecodePixels = maxDecodePixels,
+            allowAi = allowAi,
         )
         val bmp = rendered.bitmap
         val bytes = maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
@@ -45,7 +46,14 @@ class RepositoryReaderPageLoader(
             pixelHeight = bmp.height,
             byteSize = bytes,
             fromCache = rendered.fromCache,
+            aiEnhanced = rendered.aiEnhanced,
         )
+    }
+
+    override fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean = repository.aiUpscaleReady(mode)
+
+    override fun cancelAiEnhancement() {
+        repository.cancelAiEnhancement()
     }
 
     override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =

@@ -176,6 +176,7 @@ val libraryFeatureModule: Module = module {
             tagOverrideRepository = get(),
             authorOverrideRepository = get(),
             preferencesRepository = get(),
+            offlineUpscale = getOrNull(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             initialSiteId = routeParams?.initialSiteId,
         )

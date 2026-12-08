@@ -25,6 +25,20 @@ class ImageUpscalerTest {
     }
 
     @Test
+    fun `computeUpscaleTargetSize preserves aspect and edge cap for tall webtoon strips`() {
+        val (w, h) = computeUpscaleTargetSize(600, 4500, 2, 16_000_000L)
+        assertTrue(w > 600 && h > 4500)
+        assertTrue(h <= DEFAULT_UPSCALE_MAX_EDGE_PX)
+        assertEquals(600.0 / 4500.0, w.toDouble() / h, 0.005)
+    }
+
+    @Test
+    fun `computeUpscaleTargetSize rejects a target that would squash one axis`() {
+        val (w, h) = computeUpscaleTargetSize(100, 100_000, 2, 16_000_000L, maxEdgePx = 8192)
+        assertEquals(100 to 100_000, w to h)
+    }
+
+    @Test
     fun `upscaleOutputPixelBudget respects low ram ceiling and mode factor`() {
         assertEquals(4_000_000L, upscaleOutputPixelBudget(4_000_000L, ImageUpscaleMode.OFF, false))
         assertEquals(16_000_000L, upscaleOutputPixelBudget(8_000_000L, ImageUpscaleMode.X4, false))

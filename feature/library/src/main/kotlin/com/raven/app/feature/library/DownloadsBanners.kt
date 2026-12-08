@@ -22,6 +22,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.media.download.BatchEnqueueProgress
+import com.raven.app.core.media.reader.OfflineUpscaleProgress
 
 /** 下载页横幅层：网络策略提示、批量进度与消息横幅。从 `DownloadsScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 @Composable
@@ -106,5 +107,61 @@ internal fun DownloadsBatchProgressBanner(
                 color = colors.error,
             )
         }
+    }
+}
+
+@Composable
+internal fun DownloadsUpscaleProgressBanner(
+    progress: OfflineUpscaleProgress,
+    onCancel: () -> Unit,
+    horizontalPadding: Dp = 16.dp,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding)
+            .ravenCardSurface()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = buildString {
+                    append("离线超分 ")
+                    append("${progress.processedPages}/${progress.totalPages} 页")
+                    if (progress.currentTitle.isNotBlank()) append(" · ${progress.currentTitle}")
+                    if (progress.failedPages > 0) append(" · 失败 ${progress.failedPages}")
+                },
+                style = RavenTabularLargeTextStyle,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            if (progress.isRunning) {
+                RavenTextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    size = RavenButtonSize.Small,
+                    tone = RavenTextButtonTone.Error,
+                )
+            }
+        }
+        RavenLinearProgress(
+            progress = {
+                if (progress.totalPages > 0) {
+                    progress.processedPages.toFloat() / progress.totalPages.toFloat()
+                } else {
+                    0f
+                }
+            },
+            color = colors.crimson,
+            trackColor = colors.surface3,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

@@ -41,6 +41,8 @@ class GalleryPageRepository(
     errorReporter: SiteErrorReporter? = null,
     isIncognito: (SiteId?) -> Boolean = { false },
     private val imageUpscaler: ImageUpscaler = NativeImageUpscalerBridge,
+    private val upscaleModelManager: UpscaleModelManager? = null,
+    private val srCache: SrBitmapCache? = null,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -67,6 +69,9 @@ class GalleryPageRepository(
         offline::resolveReadingRoot, offline::readDiskBook, ::writeBytesAtomic, downloads::mergeLinks,
     )
     private val isLowRamDevice by lazy { context?.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false }
+    private val aiUpscaler: NcnnImageUpscalerBridge? by lazy {
+        upscaleModelManager?.let(::NcnnImageUpscalerBridge)
+    }
     private val decodePixelBudget: Long
         get() {
             val config = context?.resources?.configuration
@@ -111,19 +116,63 @@ class GalleryPageRepository(
         sourceRoot: String = "", preparedPage: GalleryPage? = null,
         upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
         maxDecodePixels: Long? = null,
+        allowAi: Boolean = true,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
+        val cacheKey = if (upscaleMode == ImageUpscaleMode.X2) srCacheKey(detail, pageIndex, preferOriginal) else null
+        if (cacheKey != null) {
+            srCache?.get(cacheKey)?.let { cached ->
+                val page = detail.pages.firstOrNull { it.index == pageIndex } ?: preparedPage
+                if (page != null) {
+                    return@withContext RenderedGalleryPage(
+                        page = page,
+                        bitmap = cached,
+                        fromCache = true,
+                        aiEnhanced = true,
+                    )
+                }
+            }
+        }
         val original = pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
         val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
         val decoded = decodeSampledBitmap(original.bytes, budget)
+        var aiEnhanced = false
         val finalBitmap = if (upscaleMode.isEnabled) {
             withContext(dispatchers.default) {
                 val maxOut = upscaleOutputPixelBudget(budget, upscaleMode, isLowRamDevice)
-                imageUpscaler.upscale(decoded, upscaleMode, maxOut).also { upscaled ->
-                    if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
-                }
+                val ai = if (allowAi) aiUpscaler?.upscale(decoded, upscaleMode, maxOut) else null
+                aiEnhanced = ai != null
+                if (ai != null && cacheKey != null) srCache?.put(cacheKey, ai)
+                val upscaled = ai ?: imageUpscaler.upscale(decoded, upscaleMode, maxOut)
+                if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
+                upscaled
             }
         } else decoded
-        RenderedGalleryPage(original.page, finalBitmap, original.fromCache)
+        RenderedGalleryPage(original.page, finalBitmap, original.fromCache, aiEnhanced = aiEnhanced)
+    }
+
+    private fun srCacheKey(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        preferOriginal: Boolean,
+    ): String? {
+        val entry = upscaleModelManager?.model ?: return null
+        if (!aiUpscaleReady(ImageUpscaleMode.X2)) return null
+        return srCache?.key(
+            siteId = detail.item.siteId.value,
+            mediaId = detail.item.id,
+            pageIndex = pageIndex,
+            preferOriginal = preferOriginal,
+            modelId = entry.id,
+            scale = entry.scale,
+        )
+    }
+
+    fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean =
+        mode == ImageUpscaleMode.X2 && aiUpscaler?.isAvailable == true &&
+            upscaleModelManager?.readyModel() != null
+
+    fun cancelAiEnhancement() {
+        aiUpscaler?.cancelActive()
     }
 
     suspend fun loadOriginalPage(

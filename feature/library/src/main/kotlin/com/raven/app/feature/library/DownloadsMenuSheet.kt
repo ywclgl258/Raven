@@ -66,6 +66,14 @@ internal fun DownloadMenuSheet(
             } else {
                 null
             },
+            onUpscale = if (item.isUpscalableGallery() && item.status == DownloadStatus.COMPLETED) {
+                {
+                    controls.activeMenuTarget = null
+                    controls.upscaleConfirmTargets = listOf(item)
+                }
+            } else {
+                null
+            },
             onDelete = { controls.deleteConfirmTarget = item },
             onTogglePinnedKeep = { actions.togglePinnedKeep(item) },
             onCancelQueued = if (item.status.isInProgressBucket()) {
@@ -118,6 +126,26 @@ internal fun DownloadItemDialogs(
             onConfirm = {
                 controls.deleteConfirmTarget = null
                 actions.delete(item)
+            },
+        )
+    }
+
+    // Offline upscale confirmation (also serves as the performance warning).
+    controls.upscaleConfirmTargets?.let { targets ->
+        RavenConfirmDialog(
+            onDismissRequest = { controls.upscaleConfirmTargets = null },
+            title = "离线超分处理",
+            message = buildString {
+                append("将对 ${targets.size} 个作品的已下载页逐页 AI 超分并写入本地缓存。\n\n")
+                append("每页约占 GPU 2–5 秒并持续耗电，长作品耗时较长；建议在充电或空闲时进行。")
+                append("完成后阅读这些作品会即时显示高清图，不再边读边算，滑动更流畅。")
+            },
+            confirmLabel = "开始超分",
+            onConfirm = {
+                val batch = targets
+                controls.upscaleConfirmTargets = null
+                actions.clearSelection()
+                actions.startUpscale(batch)
             },
         )
     }

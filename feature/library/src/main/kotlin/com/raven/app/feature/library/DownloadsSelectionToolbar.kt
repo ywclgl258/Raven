@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.model.DownloadStatus
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -27,6 +28,9 @@ internal fun BoxScope.DownloadsSelectionToolbar(
             uiState.items.filter { it.id in uiState.selectedIds }
         }
         val allSelectedPinned = selectedItems.isNotEmpty() && selectedItems.all { it.pinnedKeep }
+        val upscalable = remember(selectedItems) {
+            selectedItems.filter { it.isUpscalableGallery() && it.status == DownloadStatus.COMPLETED }
+        }
         RavenFloatingToolbar(
             selectedCount = uiState.selectedIds.size,
             onClearSelection = actions.clearSelection,
@@ -37,6 +41,13 @@ internal fun BoxScope.DownloadsSelectionToolbar(
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = uiState.items.isNotEmpty(),
                     onClick = actions.selectAllVisible,
+                ),
+                RavenToolbarAction(
+                    id = "upscale",
+                    label = "超分",
+                    icon = RavenIcons.Outlined.HighQuality,
+                    enabled = upscalable.isNotEmpty(),
+                    onClick = { controls.upscaleConfirmTargets = upscalable },
                 ),
                 RavenToolbarAction(
                     id = "group",

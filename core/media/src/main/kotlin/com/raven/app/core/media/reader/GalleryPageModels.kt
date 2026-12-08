@@ -14,6 +14,7 @@ data class RenderedGalleryPage(
     val page: GalleryPage,
     val bitmap: Bitmap,
     val fromCache: Boolean,
+    val aiEnhanced: Boolean = false,
 )
 
 data class OriginalGalleryPage(

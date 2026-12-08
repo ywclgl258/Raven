@@ -56,6 +56,10 @@ internal val settingsViewModelsModule: Module = module {
         )
     }
 
+    viewModel {
+        UpscaleModelViewModel(manager = get())
+    }
+
     viewModel { params ->
         SiteAccountViewModel(
             route = params.get<RavenRoute.SiteAccount>(),

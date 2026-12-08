@@ -92,6 +92,7 @@ internal class ReaderAppendedChapterCache(
                     preparedPage = chapter.preparedPageLinks[pageNumber].takeIf { preferOriginal == chapter.preparedPreferOriginal },
                     upscaleMode = upscaleMode,
                     maxDecodePixels = viewportDecodeBudget(),
+                    allowAi = false,
                 )
                     .also { autoTrim.onDecoded(chapterId, pageNumber, it) }
             },

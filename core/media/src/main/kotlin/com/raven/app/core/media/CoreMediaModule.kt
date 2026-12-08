@@ -20,6 +20,9 @@ import com.raven.app.core.media.playback.registerPlaybackBindings
 import com.raven.app.core.media.reader.GalleryExporter
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
+import com.raven.app.core.media.reader.OfflineUpscaleService
+import com.raven.app.core.media.reader.SrBitmapCache
+import com.raven.app.core.media.reader.UpscaleModelManager
 import com.raven.app.core.media.storage.DuplicateScanner
 import com.raven.app.core.media.storage.LocalLibraryCleanup
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -86,6 +89,15 @@ val coreMediaModule: Module = module {
     single { JmcomicBitmapUnscrambler() }
 
     single {
+        UpscaleModelManager(
+            context = androidContext(),
+            httpClient = get(NetworkQualifiers.IMAGE),
+        )
+    }
+
+    single { SrBitmapCache(androidContext()) }
+
+    single {
         GalleryPageRepository(
             context = androidContext(),
             imageClient = get(NetworkQualifiers.IMAGE),
@@ -97,12 +109,24 @@ val coreMediaModule: Module = module {
             hostPacer = get<HostPacer>(),
             errorReporter = getOrNull(),
             isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
+            upscaleModelManager = get(),
+            srCache = get(),
         )
     }
 
     single {
         GalleryExporter(
             context = androidContext(),
+            dispatchers = get(),
+        )
+    }
+
+    single {
+        OfflineUpscaleService(
+            repository = get(),
+            preferencesRepository = get(),
+            siteRegistryProvider = { get<SiteRegistry>() },
+            scope = get(NetworkQualifiers.APPLICATION_SCOPE),
             dispatchers = get(),
         )
     }

@@ -74,6 +74,27 @@ class ReaderBuffer<T : Any>(
         jobToStart?.start()
     }
 
+    /** Swaps an already-loaded page (for example a classic preview) without a loading gap. */
+    fun replacePage(pageNumber: Int, value: T): Boolean = synchronized(stateLock) {
+        if (disposed || pageNumbers.binarySearch(pageNumber) < 0) return false
+        loadedPages[pageNumber] = value
+        pageErrors.remove(pageNumber)
+        val anchorIndex = pageNumbers.binarySearch(anchorPage)
+        if (anchorIndex >= 0) {
+            lastOffscreenBytes = evictOffscreenPages(
+                loadedPages = loadedPages,
+                pageNumbers = pageNumbers,
+                anchorIndex = anchorIndex,
+                visiblePages = visiblePages,
+                offscreenBudgetBytes = offscreenBudgetBytes,
+                evictedPages = evictedInCurrentAnchor,
+                byteSizeOf = byteSizeOf,
+            )
+        }
+        emitSnapshotLocked()
+        true
+    }
+
     fun close() {
         val toCancel = synchronized(stateLock) {
             if (disposed) return

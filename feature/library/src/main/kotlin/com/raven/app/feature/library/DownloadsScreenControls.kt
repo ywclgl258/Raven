@@ -15,6 +15,7 @@ internal class DownloadsScreenControls(
     activeMenuTarget: MutableState<DownloadItem?>,
     groupEditTarget: MutableState<DownloadItem?>,
     deleteConfirmTarget: MutableState<DownloadItem?>,
+    upscaleConfirmTargets: MutableState<List<DownloadItem>?>,
     showCleanCompletedConfirm: MutableState<Boolean>,
     includePinnedInClean: MutableState<Boolean>,
     showBatchGroupSheet: MutableState<Boolean>,
@@ -31,6 +32,7 @@ internal class DownloadsScreenControls(
     var activeMenuTarget by activeMenuTarget
     var groupEditTarget by groupEditTarget
     var deleteConfirmTarget by deleteConfirmTarget
+    var upscaleConfirmTargets by upscaleConfirmTargets
     var showCleanCompletedConfirm by showCleanCompletedConfirm
     var includePinnedInClean by includePinnedInClean
     var showBatchGroupSheet by showBatchGroupSheet
@@ -49,9 +51,9 @@ internal class DownloadsScreenControls(
         get() = showLayoutSheet || showGroupManager || showGroupCreator ||
             renameGroupTarget != null || clearGroupTarget != null
 
-    /** True when a single-item dialog layer (group editor / delete confirm) is open. */
+    /** True when a single-item dialog layer (group editor / delete confirm / upscale confirm) is open. */
     val hasItemDialog: Boolean
-        get() = groupEditTarget != null || deleteConfirmTarget != null
+        get() = groupEditTarget != null || deleteConfirmTarget != null || upscaleConfirmTargets != null
 
     /** True when a batch dialog (group editor / delete confirm) is open. */
     val hasBatchDialog: Boolean
@@ -91,6 +93,7 @@ internal fun rememberDownloadScreenControls(
     val activeMenuTargetState = remember { mutableStateOf<DownloadItem?>(null) }
     val groupEditTargetState = remember { mutableStateOf<DownloadItem?>(null) }
     val deleteConfirmTargetState = remember { mutableStateOf<DownloadItem?>(null) }
+    val upscaleConfirmTargetsState = remember { mutableStateOf<List<DownloadItem>?>(null) }
     val showCleanCompletedConfirmState = rememberSaveable { mutableStateOf(false) }
     val includePinnedInCleanState = rememberSaveable { mutableStateOf(false) }
     val showBatchGroupSheetState = rememberSaveable { mutableStateOf(false) }
@@ -106,7 +109,7 @@ internal fun rememberDownloadScreenControls(
     }
     val searchExpandedState = rememberSaveable { mutableStateOf(false) }
     val controls = DownloadsScreenControls(
-        activeMenuTargetState, groupEditTargetState, deleteConfirmTargetState,
+        activeMenuTargetState, groupEditTargetState, deleteConfirmTargetState, upscaleConfirmTargetsState,
         showCleanCompletedConfirmState, includePinnedInCleanState, showBatchGroupSheetState,
         showBatchDeleteConfirmState, includePinnedInBatchDeleteState, showLayoutSheetState,
         showGroupManagerState, showGroupCreatorState, renameGroupTargetState,

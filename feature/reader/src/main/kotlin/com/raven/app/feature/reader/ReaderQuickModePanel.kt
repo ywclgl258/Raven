@@ -11,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenInlineBanner
+import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -81,5 +83,12 @@ internal fun ReaderQuickModePanel(
         }
         Text(text = "图片超分", style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
         ReaderPreferenceChoices(ImageUpscaleMode.entries, upscaleMode, ImageUpscaleMode::label, onSelectUpscaleMode)
+        if (upscaleMode.isEnabled) {
+            RavenInlineBanner(
+                message = UPSCALE_PERFORMANCE_WARNING,
+                tone = RavenStatusTone.WARNING,
+                modifier = Modifier.testTag("reader_quick_upscale_warning"),
+            )
+        }
     }
 }

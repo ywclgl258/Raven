@@ -39,6 +39,16 @@ internal fun downloadHeaders(
         }
     }
 
+    if (uiState.upscaleProgress.isRunning) {
+        header("dl_upscale_banner") {
+            DownloadsUpscaleProgressBanner(
+                progress = uiState.upscaleProgress,
+                onCancel = actions.cancelUpscale,
+                horizontalPadding = horizontalPadding,
+            )
+        }
+    }
+
     header("dl_search_and_view") {
         DownloadsSearchAndPresentationRow(
             uiState = uiState,

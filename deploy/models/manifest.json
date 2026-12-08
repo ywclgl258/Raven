@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "defaultModelId": "waifu2x-upconv7-anime-2x",
+  "models": [
+    {
+      "id": "realcugan-se-2x-conservative",
+      "displayName": "Real-CUGAN 2x 保守（推荐）",
+      "description": "二次元/漫画线条质量最好，约 2.3 MB",
+      "scale": 2,
+      "sizeBytes": 2389093,
+      "sha256": "1A9C4B4274AA62FA7E8EEBC81E10FBEFB5A3FB6CA8FB1C62EB70F3494A59769C",
+      "url": "https://ywclgl258.us.ci:8443/raven/releases/assets/models/realcugan-se-2x-conservative.zip",
+      "fallbackUrl": "",
+      "paramName": "up2x-conservative.param",
+      "binName": "up2x-conservative.bin",
+      "inputName": "in0",
+      "outputName": "out0",
+      "prePad": 18,
+      "internalCrop": true,
+      "license": "MIT · bilibili Real-CUGAN"
+    },
+    {
+      "id": "waifu2x-upconv7-anime-2x",
+      "displayName": "waifu2x 2x（速度优先）",
+      "description": "体积更小、速度更快，线条比 Real-CUGAN 稍软，约 1.0 MB",
+      "scale": 2,
+      "sizeBytes": 1031605,
+      "sha256": "4016108D3A4836BE0038A31ECB5850979C49B634FB773D402F7A2D5907E12FB2",
+      "url": "https://ywclgl258.us.ci:8443/raven/releases/assets/models/waifu2x-upconv7-anime-2x.zip",
+      "fallbackUrl": "",
+      "paramName": "scale2.0x_model.param",
+      "binName": "scale2.0x_model.bin",
+      "inputName": "Input1",
+      "outputName": "Eltwise4",
+      "prePad": 7,
+      "internalCrop": true,
+      "license": "MIT · waifu2x"
+    }
+  ]
+}
