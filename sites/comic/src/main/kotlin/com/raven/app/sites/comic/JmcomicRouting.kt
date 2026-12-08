@@ -1,0 +1,168 @@
+package com.raven.app.sites.comic
+
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteRequestKind
+import kotlinx.coroutines.CancellationException
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+
+internal suspend fun <T> JmcomicSitePlugin.withMirror(block: suspend (host: String) -> T): T {
+    val routeKey = httpClient.currentRouteKey(mirrorProbeUrls)
+    synchronized(routeLock) {
+        if (lastObservedRouteKey != null && lastObservedRouteKey != routeKey) {
+            mirrorRouter.invalidate()
+        }
+        lastObservedRouteKey = routeKey
+    }
+    val attempted = LinkedHashSet<String>()
+    var lastError: Throwable? = null
+    val orderedCandidates = ArrayDeque<String>(JmcomicSitePlugin.ALL_HOSTS.size)
+    orderedCandidates += mirrorRouter.activeHost(routeKey)
+    mirrorRouter.candidateHosts().forEach { candidate ->
+        if (candidate !in orderedCandidates) orderedCandidates += candidate
+    }
+
+    while (orderedCandidates.isNotEmpty()) {
+        val host = orderedCandidates.removeFirst()
+        if (!attempted.add(host)) continue
+        try {
+            val result = block(host)
+            mirrorRouter.reportHostSuccess(host, routeKey)
+            return result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SiteException.NotFound) {
+            throw e
+        } catch (e: SiteException) {
+            if (isRetryableMirrorFailure(e)) {
+                lastError = e
+                mirrorRouter.reportHostFailure(host, routeKey, e)
+            } else {
+                throw e
+            }
+        } catch (e: Exception) {
+            lastError = e
+            mirrorRouter.reportHostFailure(host, routeKey, e)
+        }
+    }
+
+    throw (lastError as? SiteException) ?: SiteException.Network(
+        message = "当前系统网络未找到可用的禁漫天堂公开镜像",
+        siteId = SiteId.JMCOMIC,
+        cause = lastError,
+    )
+}
+
+internal fun JmcomicSitePlugin.isRetryableMirrorFailure(error: SiteException): Boolean = when (error) {
+    is SiteException.Network,
+    is SiteException.TlsError,
+    is SiteException.RateLimited,
+    -> true
+    is SiteException.Forbidden -> true
+    else -> false
+}
+
+internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
+    return try {
+        val doc = fetchDocument(
+            canonicalUrl = "${descriptor.baseUrl}/albums?o=mr",
+            host = host,
+            kind = SiteRequestKind.PROBE,
+        )
+        val finalParsed = parseSiteUrl(doc.location())
+        finalParsed != null && htmlParser.hasCards(doc)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+}
+
+internal suspend fun JmcomicSitePlugin.fetchDocument(
+    canonicalUrl: String,
+    host: String,
+    kind: SiteRequestKind = SiteRequestKind.PAGE,
+): Document {
+    val initial = ComicUrl.requireParse(canonicalUrl, SiteId.JMCOMIC).withHost(host)
+    var current = initial
+
+    repeat(JmcomicSitePlugin.MAX_REDIRECTS) {
+        val response = try {
+            httpClient.execute(
+                SiteHttpRequest(
+                    url = current.toString(),
+                    siteId = SiteId.JMCOMIC,
+                    method = SiteHttpMethod.GET,
+                    kind = kind,
+                    headers = mapOf("Referer" to "https://${current.host}/"),
+                    followRedirects = false,
+                    allowCookies = false,
+                    allowCache = false,
+                    allowRetry = false,
+                    timeoutMs = JmcomicSitePlugin.MIRROR_TIMEOUT_MS,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SiteException) {
+            throw e
+        } catch (e: Exception) {
+            throw SiteException.Network(
+                message = "禁漫天堂页面请求失败：${e.message ?: "网络异常"}",
+                siteId = SiteId.JMCOMIC,
+                cause = e,
+            )
+        }
+
+        if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
+            throw SiteException.Forbidden(
+                isChallenge = true,
+                message = "禁漫天堂要求完成浏览器验证",
+                siteId = SiteId.JMCOMIC,
+            )
+        }
+
+        if (response.code in JmcomicSitePlugin.REDIRECT_CODES) {
+            val location = response.header("Location")
+                ?: throw SiteException.Network("禁漫天堂跳转缺少目标地址", siteId = SiteId.JMCOMIC)
+            val target = current.resolve(location)
+                ?.takeIf { isRedirectAllowed(initial, it) }
+                ?: throw SiteException.Network("禁漫天堂页面发生非预期跳转：$location", siteId = SiteId.JMCOMIC)
+            current = target
+            return@repeat
+        }
+
+        if (!response.isSuccessful) {
+            when (response.code) {
+                404 -> throw SiteException.NotFound("禁漫天堂资源不存在（HTTP 404）", siteId = SiteId.JMCOMIC)
+                429 -> throw SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "禁漫天堂请求频率受限",
+                    siteId = SiteId.JMCOMIC,
+                )
+                401, 403 -> throw SiteException.Forbidden(
+                    message = "禁漫天堂拒绝访问（HTTP ${response.code}）",
+                    siteId = SiteId.JMCOMIC,
+                )
+                else -> throw SiteException.Network(
+                    message = "禁漫天堂请求失败：HTTP ${response.code}",
+                    siteId = SiteId.JMCOMIC,
+                )
+            }
+        }
+
+        if (response.body.size > JmcomicSitePlugin.MAX_DOCUMENT_BYTES) {
+            throw SiteException.Network("禁漫天堂页面过大", siteId = SiteId.JMCOMIC)
+        }
+        if (response.body.isEmpty()) {
+            throw SiteException.Network("禁漫天堂返回空响应", siteId = SiteId.JMCOMIC)
+        }
+        val finalLocation = response.finalUrl.takeIf { it.isNotBlank() } ?: current.toString()
+        return Jsoup.parse(response.bodyText(), finalLocation)
+    }
+
+    throw SiteException.Network("禁漫天堂页面跳转次数过多", siteId = SiteId.JMCOMIC)
+}

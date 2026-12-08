@@ -17,8 +17,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 
 @Composable
@@ -68,6 +70,12 @@ internal fun ReaderViewportLayout(
             .focusable()
             .testTag(ReaderTestTags.READER_SCREEN),
     ) {
+        val density = LocalDensity.current
+        val viewportWidthPx = (maxWidth.value * density.density).roundToInt()
+        val viewportHeightPx = (maxHeight.value * density.density).roundToInt()
+        LaunchedEffect(viewportWidthPx, viewportHeightPx) {
+            viewModel.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
+        }
         val isLandscape = maxWidth > maxHeight
         LaunchedEffect(isLandscape) {
             viewModel.onViewportOrientationChanged(isLandscape)

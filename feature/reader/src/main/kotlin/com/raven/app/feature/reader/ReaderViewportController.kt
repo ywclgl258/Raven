@@ -9,6 +9,15 @@ internal class ReaderViewportController(
     private val queue: ReaderQueueController,
     private val chapters: ReaderSerialChapterController,
 ) {
+    fun onViewportSizeChanged(widthPx: Int, heightPx: Int) {
+        val pixels = widthPx.toLong() * heightPx.toLong()
+        session.viewportDecodeBudget = if (pixels <= 0L) {
+            0L
+        } else {
+            (pixels * VIEWPORT_ZOOM_FACTOR).coerceAtMost(MAX_VIEWPORT_DECODE_PIXELS)
+        }
+    }
+
     fun onViewportOrientationChanged(isLandscape: Boolean) {
         if (session.state.isLandscapeViewport == isLandscape) return
         session.update { it.copy(isLandscapeViewport = isLandscape) }
@@ -99,5 +108,11 @@ internal class ReaderViewportController(
         if (sheet.isEmpty()) return
         val current = session.state.currentPage
         onVisiblePagesChanged(if (current in sheet) current else sheet.first(), sheet.toSet(), scrollOffsetPx = 0)
+    }
+
+    private companion object {
+        /** Decode headroom for pinch zoom; full-page decode beyond 2x would only add memory. */
+        const val VIEWPORT_ZOOM_FACTOR = 2L
+        const val MAX_VIEWPORT_DECODE_PIXELS = 16_000_000L
     }
 }

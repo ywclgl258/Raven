@@ -27,27 +27,24 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import org.koin.core.component.KoinComponent
-import org.koin.core.component.inject
 
 /** Checks for library updates, backs up opted-in libraries, and prunes stale data every 12 hours. */
 class RavenBackgroundMaintenanceWorker(
     appContext: Context,
     params: WorkerParameters,
-) : CoroutineWorker(appContext, params), KoinComponent {
-
-    private val preferencesRepository: PreferencesRepository by inject()
-    private val subscriptionSyncRunner: SubscriptionSyncRunner by inject()
-    private val updateInboxDao: UpdateInboxDao by inject()
-    private val seriesFollowSyncRunner: SeriesFollowSyncRunner by inject()
-    private val subscriptions: SubscriptionRepository by inject()
-    private val downloads: DownloadCoordinator by inject()
-    private val offlineCleanup: OfflineAutoCleanup by inject()
-    private val storage: StorageRootManager by inject()
-    private val privateLibrary: PrivateLibraryAccess by inject()
-    private val webDavSyncClient: WebDavSyncClient by inject()
-    private val webDavCredentialStore: WebDavCredentialStore by inject()
-    private val dispatchers: AppDispatchers by inject()
+    private val preferencesRepository: PreferencesRepository,
+    private val subscriptionSyncRunner: SubscriptionSyncRunner,
+    private val updateInboxDao: UpdateInboxDao,
+    private val seriesFollowSyncRunner: SeriesFollowSyncRunner,
+    private val subscriptions: SubscriptionRepository,
+    private val downloads: DownloadCoordinator,
+    private val offlineCleanup: OfflineAutoCleanup,
+    private val storage: StorageRootManager,
+    private val privateLibrary: PrivateLibraryAccess,
+    private val webDavSyncClient: WebDavSyncClient,
+    private val webDavCredentialStore: WebDavCredentialStore,
+    private val dispatchers: AppDispatchers,
+) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(dispatchers.io) {
         val settings = runStep("Settings read") { preferencesRepository.currentSettings() }

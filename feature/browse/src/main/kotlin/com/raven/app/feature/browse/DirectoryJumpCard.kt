@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SiteId
 
@@ -43,9 +43,7 @@ internal fun DirectoryJumpCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)

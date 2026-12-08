@@ -19,9 +19,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -36,39 +38,28 @@ class ImageFavoritesViewModel(
     private val controls = MutableStateFlow(ImageFavoritesControls())
     private val cachedTags = mediaTagCacheRepository?.observeAllTags() ?: flowOf(emptyMap())
 
-    val uiState: StateFlow<ImageFavoritesUiState> = combine(
+    private val filterQuery = controls
+        .map { ImageFavoritesFilter(it.searchQuery, it.siteFilter, it.tagFilter) }
+        .distinctUntilChanged()
+
+    private val baseState: StateFlow<ImageFavoritesBase> = combine(
         bookmarkRepository.observeImageFavorites(),
         cachedTags,
-        controls,
-    ) { allImages, workTags, ctrl ->
-        val query = ctrl.searchQuery.trim().lowercase(Locale.ROOT)
-        val siteLabels = allImages.map { it.siteId }.distinct().associateWith(siteRegistry::displayNameFor)
-        val tagsByWork = allImages.map(ImageFavorite::workKey).distinct().associateWith { key ->
-            workTags[key].orEmpty().mapNotNull(TagRef::toImageFavoriteTag)
-        }
-        val tagOptions = tagsByWork.values.flatten().distinctBy(ImageFavoriteTag::key)
-            .sortedWith(compareBy<ImageFavoriteTag> { it.label }.thenBy { it.namespace })
-        val selectedTag = tagOptions.firstOrNull { it.key == ctrl.tagFilter }
-        val filtered = allImages.filter { favorite ->
-            val matchesQuery = query.isEmpty() || favorite.mediaTitle.lowercase(Locale.ROOT).contains(query) ||
-                siteLabels.getValue(favorite.siteId).lowercase(Locale.ROOT).contains(query) ||
-                favorite.siteId.value.lowercase(Locale.ROOT).contains(query)
-            val matchesSite = ctrl.siteFilter == null || favorite.siteId == ctrl.siteFilter
-            val matchesTag = selectedTag == null || tagsByWork.getValue(favorite.workKey).any { it.key == selectedTag.key }
-            matchesQuery && matchesSite && matchesTag
-        }
-        val existingIds = allImages.mapTo(HashSet(), ImageFavorite::id)
-        ImageFavoritesUiState(
-            searchQuery = ctrl.searchQuery,
-            siteFilter = ctrl.siteFilter,
-            totalCount = allImages.size,
-            items = filtered,
-            siteOptions = siteRegistry.buildSiteFilterOptions(allImages.map(ImageFavorite::siteId)),
-            siteLabels = siteLabels,
+        filterQuery,
+    ) { allImages, workTags, filter -> buildImageFavoritesBase(allImages, workTags, filter, siteRegistry) }
+        .flowOn(dispatchers.default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = ImageFavoritesBase(ImageFavoritesUiState(), emptySet()),
+        )
+
+    /** Base projection plus cheap selection/message/grouping overlay, so toggling a checkbox
+     * never re-runs tag mapping or list filtering. */
+    val uiState: StateFlow<ImageFavoritesUiState> = combine(baseState, controls) { base, ctrl ->
+        base.state.copy(
             grouping = ctrl.grouping,
-            tagOptions = tagOptions,
-            selectedTag = selectedTag,
-            selection = ctrl.selection.copy(ids = ctrl.selection.ids.intersect(existingIds)),
+            selection = ctrl.selection.copy(ids = ctrl.selection.ids.intersect(base.existingIds)),
             message = ctrl.message,
         )
     }.flowOn(dispatchers.default).stateIn(

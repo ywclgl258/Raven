@@ -63,6 +63,7 @@ class FileDownloadEngine(
     suspend fun enqueue(spec: FileDownloadSpec, priority: Int = 0): DownloadItem = withContext(dispatchers.io) {
         require(spec.units.isNotEmpty()) { "没有可下载的内容" }
         require(source(spec.kind) != null) { "暂不支持该类型的离线下载" }
+        storage.requireDownloadSpace()
         val now = clockMs()
         val item = DownloadItem(
             id = downloadId(spec),

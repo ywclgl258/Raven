@@ -26,6 +26,7 @@ class StorageRootManager(
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     clockMs: () -> Long = System::currentTimeMillis,
     privateLibrary: PrivateLibraryAccess? = null,
+    private val downloadSpaceProvider: (File) -> Long = ::downloadAvailableBytes,
 ) {
     constructor(
         context: Context,
@@ -175,8 +176,26 @@ class StorageRootManager(
         renameFile: (from: File, to: File) -> Boolean = File::renameTo,
     ) = sidecars.atomicWriteText(target, text, renameFile)
 
+    /** Bytes currently writable on the active download root. */
+    fun availableDownloadSpace(): Long = downloadSpaceProvider(layout().root)
+
+    /**
+     * Fails fast before enqueuing a download when the active root has less than
+     * [DOWNLOAD_SPACE_RESERVE_BYTES] free. The reserve keeps room for manifests, sidecars and
+     * partial files so a nearly full volume does not fill up mid-transfer.
+     */
+    fun requireDownloadSpace(minBytes: Long = DOWNLOAD_SPACE_RESERVE_BYTES) {
+        checkDownloadsAllowed()
+        val available = availableDownloadSpace()
+        check(available >= minBytes) {
+            "可用存储空间不足：剩余 ${available / MIB} MiB，至少需要 ${minBytes / MIB} MiB 才能开始下载"
+        }
+    }
+
     companion object {
         const val SHARED_FOLDER_NAME: String = "Raven"
+        const val DOWNLOAD_SPACE_RESERVE_BYTES: Long = 64L * 1024L * 1024L
+        private const val MIB: Long = 1024L * 1024L
 
         fun directChild(parent: File, child: File): Boolean = try {
             child.canonicalFile == File(parent.canonicalFile, child.name) && child.absoluteFile.parentFile == parent.absoluteFile

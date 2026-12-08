@@ -1,7 +1,5 @@
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,7 +9,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -20,10 +17,10 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.StorageLocation
 import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.media.storage.StorageStatus
 
 internal fun LazyListScope.storageLocationSummary(
@@ -37,9 +34,7 @@ internal fun LazyListScope.storageLocationSummary(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                .ravenCardSurface()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

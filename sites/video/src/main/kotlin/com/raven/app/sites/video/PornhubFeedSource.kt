@@ -1,0 +1,169 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.jsoup.Jsoup
+
+internal fun buildPornhubFeedSource(
+    http: HttpClientAdapter,
+    rateLimitBackoffMs: Long,
+    descriptor: SiteDescriptor,
+): FeedSource = object : FeedSource {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+        val newestRequest = FeedRequest(
+            siteId = SiteId.PORNHUB,
+            section = "newest",
+            sort = FeedSort.NEWEST,
+        )
+        val viewedRequest = FeedRequest(
+            siteId = SiteId.PORNHUB,
+            section = "mostviewed",
+            sort = FeedSort.VIEWS,
+        )
+        val newestDeferred = async { loadFeed(newestRequest) }
+        val viewedDeferred = async { suspendRunCatching { loadFeed(viewedRequest) }.getOrNull() }
+        val newestPage = newestDeferred.await()
+        val viewedPage = viewedDeferred.await()
+        VideoSiteSupport.buildHomeFeed(
+            siteId = SiteId.PORNHUB,
+            primaryTitle = "最新",
+            primaryPage = newestPage,
+            primarySeeAll = newestRequest,
+            rankedTitle = "最多播放",
+            rankedPage = viewedPage,
+            rankedSeeAll = viewedRequest,
+        )
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.PORNHUB)
+        val current = request.page.coerceAtLeast(1)
+        if (request.scope == SearchScope.AUTHOR && !request.query.isNullOrBlank()) {
+            return loadAuthorFeed(request, current)
+        }
+        val url = PornhubSitePlugin.resolveFeedUrl(request)
+        val (response, html) = VideoSiteSupport.fetchHtml(
+            http = http,
+            siteId = SiteId.PORNHUB,
+            url = url,
+            rateLimitBackoffMs = rateLimitBackoffMs,
+        )
+        val doc = Jsoup.parse(html, url)
+        val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
+        if (items.isEmpty() && !PornhubSitePlugin.looksEmpty(doc)) {
+            throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
+        }
+        val filtered = VideoSiteSupport.applyLocalFilters(
+            items = items,
+            filters = request.advancedFilters,
+            filterDuration = true,
+            filterRating = true,
+            filterDateRange = true,
+        )
+        val total = PornhubSitePlugin.totalPages(doc, current)
+        return numberedFeedPage(
+            items = filtered,
+            page = current,
+            lastPage = total,
+            title = PornhubSitePlugin.feedTitle(request),
+            fromCache = response.fromCache,
+        )
+    }
+
+    private suspend fun loadAuthorFeed(request: FeedRequest, current: Int): FeedPage {
+        val candidates = PornhubSitePlugin.resolveAuthorCandidateUrls(request, PornhubSitePlugin.BASE_URL)
+        var fallbackEmptyPage: FeedPage? = null
+        for (candidateUrl in candidates) {
+            val (response, html) = try {
+                VideoSiteSupport.fetchHtml(
+                    http = http,
+                    siteId = SiteId.PORNHUB,
+                    url = candidateUrl,
+                    rateLimitBackoffMs = rateLimitBackoffMs,
+                )
+            } catch (_: SiteException.NotFound) {
+                continue
+            } catch (net: SiteException.Network) {
+                if (net.message.contains("HTTP 410")) {
+                    continue
+                }
+                throw net
+            }
+            val doc = Jsoup.parse(html, candidateUrl)
+            val items = PornhubSitePlugin.parseCards(doc, PornhubSitePlugin.BASE_URL)
+            val total = PornhubSitePlugin.totalPages(doc, current)
+            if (items.isNotEmpty()) {
+                val filtered = VideoSiteSupport.applyLocalFilters(
+                    items = items,
+                    filters = request.advancedFilters,
+                    filterDuration = true,
+                    filterRating = true,
+                    filterDateRange = true,
+                )
+                return numberedFeedPage(
+                    items = filtered,
+                    page = current,
+                    lastPage = total,
+                    title = PornhubSitePlugin.feedTitle(request),
+                    fromCache = response.fromCache,
+                )
+            }
+            if (PornhubSitePlugin.looksEmpty(doc) && fallbackEmptyPage == null) {
+                fallbackEmptyPage = FeedPage(
+                    items = emptyList(),
+                    nextPage = null,
+                    hasMore = false,
+                    totalPages = total,
+                    title = PornhubSitePlugin.feedTitle(request),
+                    fromCache = response.fromCache,
+                )
+            }
+        }
+        return fallbackEmptyPage
+            ?: throw SiteException.ParseError("Pornhub 未返回可识别的列表，站点可能已改版或要求登录", siteId = SiteId.PORNHUB)
+    }
+
+    override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        !request.query.isNullOrBlank() -> if (request.scope == SearchScope.AUTHOR) {
+            listOf(FeedSort.NEWEST)
+        } else {
+            PornhubSitePlugin.SEARCH_SORTS
+        }
+        !request.category.isNullOrBlank() -> descriptor.feedSorts
+        request.section == "featured" -> listOf(FeedSort.TRENDING)
+        request.section == "mostviewed" -> listOf(FeedSort.VIEWS)
+        request.section == "toprated" -> listOf(FeedSort.RATING)
+        request.section == "longest" -> listOf(FeedSort.DURATION)
+        else -> descriptor.feedSorts
+    }
+}
+
+internal fun buildPornhubSearchSource(
+    descriptor: SiteDescriptor,
+    feedSource: FeedSource,
+): SearchSource = object : SearchSource {
+    override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
+    override val supportedScopes: Set<SearchScope> = setOf(
+        SearchScope.ALL,
+        SearchScope.TAG,
+        SearchScope.AUTHOR,
+    )
+    override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
+    override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
+        if (scope == SearchScope.AUTHOR) listOf(FeedSort.NEWEST) else PornhubSitePlugin.SEARCH_SORTS
+}

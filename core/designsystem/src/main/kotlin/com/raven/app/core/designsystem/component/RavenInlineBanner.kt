@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -81,37 +83,56 @@ fun RavenInlineBanner(
                     .padding(top = 1.dp)
                     .size(18.dp),
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(
-                        if (announceChanges) {
-                            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                        } else {
-                            Modifier
-                        },
-                    ),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                if (!title.isNullOrBlank()) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colors.inkPrimary,
-                    )
-                }
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary,
-                    maxLines = messageMaxLines,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            BannerTextContent(
+                title = title,
+                message = message,
+                messageMaxLines = messageMaxLines,
+                announceChanges = announceChanges,
+                titleColor = colors.inkPrimary,
+                bodyColor = colors.inkSecondary,
+            )
         }
         if (action != null) {
             action()
         }
+    }
+}
+
+@Composable
+private fun RowScope.BannerTextContent(
+    title: String?,
+    message: String,
+    messageMaxLines: Int,
+    announceChanges: Boolean,
+    titleColor: Color,
+    bodyColor: Color,
+) {
+    Column(
+        modifier = Modifier
+            .weight(1f)
+            .then(
+                if (announceChanges) {
+                    Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                } else {
+                    Modifier
+                },
+            ),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+            )
+        }
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = bodyColor,
+            maxLines = messageMaxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

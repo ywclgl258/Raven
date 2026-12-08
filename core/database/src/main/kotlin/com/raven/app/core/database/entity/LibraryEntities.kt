@@ -15,6 +15,7 @@ import com.raven.app.core.model.SmartShelfRule
     indices = [
         Index(value = ["added_at"], orders = [Index.Order.DESC]),
         Index(value = ["kind", "added_at"], orders = [Index.Order.ASC, Index.Order.DESC]),
+        Index(value = ["site_id", "kind", "added_at"], orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.DESC]),
     ],
 )
 data class FavoriteEntity(

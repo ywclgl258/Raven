@@ -33,7 +33,7 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
@@ -98,9 +98,7 @@ internal fun BrowseAuthGateCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 24.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(horizontal = 20.dp, vertical = 28.dp)
             .testTag("browse_auth_gate_card"),
         horizontalAlignment = Alignment.CenterHorizontally,

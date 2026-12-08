@@ -1,0 +1,143 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.jsoup.Jsoup
+
+private val pageParamRegex = Regex("[?&]page=(\\d+)")
+
+internal fun buildHanimeFeedSource(
+    http: HttpClientAdapter,
+    sessionStore: SiteSessionStore,
+    rateLimitBackoffMs: Long,
+    descriptor: SiteDescriptor,
+): FeedSource = object : FeedSource {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+        val recentRequest = FeedRequest(
+            siteId = SiteId.HANIME1,
+            section = "recent",
+            sort = FeedSort.DEFAULT,
+        )
+        val todayRequest = FeedRequest(
+            siteId = SiteId.HANIME1,
+            section = "today",
+            sort = FeedSort.POPULAR,
+        )
+        val recentDeferred = async { loadFeed(recentRequest) }
+        val todayDeferred = async { suspendRunCatching { loadFeed(todayRequest) }.getOrNull() }
+        val recentPage = recentDeferred.await()
+        val todayPage = todayDeferred.await()
+        VideoSiteSupport.buildHomeFeed(
+            siteId = SiteId.HANIME1,
+            primaryTitle = "最新上市",
+            primaryPage = recentPage,
+            primarySeeAll = recentRequest,
+            rankedTitle = "本日排行",
+            rankedPage = todayPage,
+            rankedSeeAll = todayRequest,
+        )
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.HANIME1)
+        // Account sections address /user/<uid>/..., and the uid only exists after sign-in.
+        val url = HanimeSitePlugin.resolveFeedUrl(
+            request,
+            accountUserId = sessionStore.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY),
+        )
+        val (response, html) = VideoSiteSupport.fetchHtml(
+            http = http,
+            siteId = SiteId.HANIME1,
+            url = url,
+            rateLimitBackoffMs = rateLimitBackoffMs,
+        )
+        val doc = Jsoup.parse(html, url)
+        val rawCards = HanimeSitePlugin.parseCards(doc, HanimeSitePlugin.BASE_URL)
+        val filtered = VideoSiteSupport.applyLocalFilters(
+            items = rawCards,
+            filters = request.advancedFilters,
+            filterDuration = true,
+            filterRating = true,
+        )
+        val current = request.page.coerceAtLeast(1)
+        val lastPage = doc.select("ul.pagination a[href*=page]").mapNotNull { anchor ->
+            pageParamRegex.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }.maxOrNull()
+        val heading = HtmlUrlCleaner.cleanText(
+            doc.selectFirst("h1, .horizontal-row-title h3")?.text().orEmpty(),
+        ).ifBlank { null }
+        return numberedFeedPage(
+            items = filtered,
+            page = current,
+            lastPage = lastPage,
+            title = heading,
+            fromCache = response.fromCache,
+        )
+    }
+
+    override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        !request.query.isNullOrBlank() -> HanimeSitePlugin.SEARCH_SORTS
+        request.section in setOf("my_likes", "my_saves", "my_subscriptions") -> listOf(FeedSort.NEWEST)
+        request.section in setOf("today", "week", "month", "watching") -> listOf(FeedSort.POPULAR)
+        request.section == "liked" -> listOf(FeedSort.LIKES)
+        request.section.isNullOrBlank() || request.section == "recent" -> descriptor.feedSorts
+        else -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION)
+    }
+}
+
+internal fun buildHanimeSearchSource(
+    descriptor: SiteDescriptor,
+    feedSource: FeedSource,
+): SearchSource = object : SearchSource {
+    override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
+    override val supportedScopes: Set<SearchScope> = setOf(
+        SearchScope.ALL,
+        SearchScope.TAG,
+        SearchScope.AUTHOR,
+    )
+    override val supportedFilters: Set<AdvancedFilterField> = descriptor.supportedFilters
+    override val supportsExcludeTags: Boolean = false
+    override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = HanimeSitePlugin.SEARCH_SORTS
+}
+
+internal fun buildHanimeVideoSource(
+    http: HttpClientAdapter,
+    rateLimitBackoffMs: Long,
+    descriptor: SiteDescriptor,
+): VideoSource = object : VideoSource {
+    override suspend fun loadVideoDetail(url: String): VideoDetail {
+        val target = VideoSiteSupport.resolveAbsolute(HanimeSitePlugin.BASE_URL, url)
+            .takeIf { resolved ->
+                val parsed = UrlSanitizer.parseUriOrNull(resolved)
+                parsed != null && UrlSanitizer.isHttpsUrl(resolved) && descriptor.matchesHost(parsed.host.orEmpty())
+            }
+            ?: throw SiteException.ParseError("无法识别 Hanime1 视频地址", siteId = SiteId.HANIME1)
+        val (_, html) = VideoSiteSupport.fetchHtml(
+            http = http,
+            siteId = SiteId.HANIME1,
+            url = target,
+            rateLimitBackoffMs = rateLimitBackoffMs,
+        )
+        return HanimeSitePlugin.parseDetail(Jsoup.parse(html, target), target, HanimeSitePlugin.BASE_URL)
+    }
+}

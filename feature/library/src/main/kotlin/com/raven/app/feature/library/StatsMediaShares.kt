@@ -3,7 +3,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.MediaKind
 import kotlin.math.roundToInt
 
@@ -84,9 +84,7 @@ internal fun StatsMediaKindDistributionCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

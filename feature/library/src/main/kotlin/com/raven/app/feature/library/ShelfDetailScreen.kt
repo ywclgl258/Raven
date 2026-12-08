@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -146,7 +145,7 @@ internal fun ShelfDetailScreenBody(
 @Composable
 internal fun visibleShelfDetailState(viewModel: ShelfDetailViewModel): ShelfDetailUiState {
     val cached by viewModel.uiState.collectAsStateWithLifecycle()
-    val visibility by viewModel.visibility.collectAsState(initial = viewModel.currentVisibility())
+    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
     return if (cached.visibility == visibility && visibility == viewModel.currentVisibility()) cached
     else ShelfDetailUiState(isSmartShelf = cached.isSmartShelf, filterState = cached.filterState)
 }

@@ -1,20 +1,11 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FeedPage
-import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.GalleryPage
-import com.raven.app.core.model.HomeFeed
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
@@ -25,16 +16,10 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.MirrorLeaseRouter
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.SiteRequestKind
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import org.jsoup.Jsoup
 
 /**
  * 包子漫畫 (`SiteId.BAOZIMH`) 连载漫画插件。
@@ -48,23 +33,23 @@ import org.jsoup.Jsoup
  * - 图床失败支持 `reloadUrlOnError` 在 `baozimh.com` / `baozicdn.com` / `bzcdn.net` 节点间切换自愈
  */
 class BaozimhSitePlugin(
-    private val httpClient: HttpClientAdapter,
+    internal val httpClient: HttpClientAdapter,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val mirrorRouter = MirrorLeaseRouter(
+    internal val mirrorRouter = MirrorLeaseRouter(
         hosts = ALL_SITE_HOSTS,
         clockMs = clockMs,
     )
 
-    private val detailCache = LruCache<String, BaozimhParser.ParsedComicDetail>(
+    internal val detailCache = LruCache<String, BaozimhParser.ParsedComicDetail>(
         maxEntries = 64,
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    private val chapterImageCache = LruCache<String, List<String>>(
+    internal val chapterImageCache = LruCache<String, List<String>>(
         maxEntries = 128,
         ttlMs = CHAPTER_CACHE_TTL_MS,
         clockMs = clockMs,
@@ -72,627 +57,24 @@ class BaozimhSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
-    private val parser = BaozimhParser(
+    internal val parser = BaozimhParser(
         descriptor = descriptor,
         json = json,
-        extractComicId = ::extractComicId,
-        parseChapterIdentity = ::parseChapterIdentity,
+        extractComicId = { url -> this.extractComicId(url) },
+        parseChapterIdentity = { url -> this.parseChapterIdentity(url) },
     )
 
     override val hostRouter: HostRouter = mirrorRouter
 
-    override val seriesSource: SeriesSource = object : SeriesSource {
-        override suspend fun loadChapters(seriesId: String): List<MediaItem> =
-            loadChapterFeed(seriesId.trim(), forceRefresh = true).items
-    }
+    override val seriesSource: SeriesSource = baozimhSeriesSource(this)
 
-    override val feedSource: FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val newRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "new")
-            val newest = runCatching { loadFeed(newRequest) }
-                .onFailure { if (it is CancellationException) throw it }.getOrNull()
-            val popularRequest = FeedRequest(siteId = SiteId.BAOZIMH, section = "popular", sort = FeedSort.POPULAR)
-            val popular = loadFeed(popularRequest)
-            val newSection = newest?.takeIf { it.items.isNotEmpty() }?.let { page ->
-                FeedSection(
-                    id = "new",
-                    title = "最新上架",
-                    items = page.items,
-                    seeAllRequest = newRequest,
-                )
-            }
-            return HomeFeed(
-                siteId = SiteId.BAOZIMH,
-                heroItems = popular.items.take(6),
-                sections = listOfNotNull(newSection),
-                primaryFeedPage = popular,
-                primaryFeedRequest = popularRequest,
-            )
-        }
+    override val feedSource: FeedSource = baozimhFeedSource(this)
 
-        override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            val page = request.page.coerceAtLeast(1)
-            val query = request.query?.trim().orEmpty()
-            if (query.isNotEmpty()) {
-                return searchComics(query)
-            }
-            val section = request.section?.trim()?.lowercase().orEmpty()
-            if (section == "chapters") {
-                val comicId = request.category?.trim()?.takeIf { it.isNotBlank() }
-                    ?: throw SiteException.ParseError("章节请求缺少作品编号", siteId = SiteId.BAOZIMH)
-                return loadChapterFeed(comicId)
-            }
-            if (section == "new") {
-                return loadNewReleasesFeed()
-            }
+    override val searchSource: SearchSource = baozimhSearchSource(this)
 
-            var type = "all"
-            var region = "all"
-            var state = "all"
-            val effectiveFilter = section.takeIf {
-                it == "ongoing" || it == "completed" || it.startsWith("region_") || it.startsWith("type_")
-            } ?: request.category?.trim()?.lowercase().orEmpty().ifBlank {
-                request.advancedFilters.category?.trim()?.lowercase().orEmpty()
-            }
-            when {
-                effectiveFilter == "ongoing" -> state = "serial"
-                effectiveFilter == "completed" -> state = "pub"
-                effectiveFilter.startsWith("region_") -> region = effectiveFilter.removePrefix("region_")
-                effectiveFilter.startsWith("type_") -> type = effectiveFilter.removePrefix("type_")
-                effectiveFilter.isNotEmpty() -> {
-                    val matchedType = TYPE_NAME_TO_SLUG[effectiveFilter]
-                    if (matchedType != null) type = matchedType
-                }
-            }
-            return withMirror { host ->
-                val url = ComicUrl.parse("https://$host/api/bzmhq/amp_comic_list")!!
-                    .addQueryParameter("type", type)
-                    .addQueryParameter("region", region)
-                    .addQueryParameter("state", state)
-                    .addQueryParameter("filter", "*")
-                    .addQueryParameter("page", page.toString())
-                    .addQueryParameter("limit", PAGE_SIZE.toString())
-                    .addQueryParameter("language", "tw")
-                    .addQueryParameter("__amp_source_origin", "https://$host")
-                    .toString()
-                val resp = executeTextChecked(url, host, SiteRequestKind.API)
-                val root = runCatching { json.parseToJsonElement(resp).jsonObject }.getOrNull()
-                    ?: throw SiteException.ParseError("包子漫畫列表 JSON 格式异常", siteId = SiteId.BAOZIMH)
-                val entries = root.safeArray("items")
-                    ?: throw SiteException.ParseError("包子漫畫列表缺少条目字段", siteId = SiteId.BAOZIMH)
-                val items = entries.mapNotNull { (it as? JsonObject)?.let(parser::parseAmpComic) }
-                if (entries.isNotEmpty() && items.isEmpty()) {
-                    throw SiteException.ParseError("包子漫畫列表结构变更", siteId = SiteId.BAOZIMH)
-                }
-                val hasNext = items.isNotEmpty() &&
-                    (root.safeString("next").isNotBlank() || ("next" !in root && items.size >= PAGE_SIZE))
-                FeedPage(
-                    items = items,
-                    hasMore = hasNext,
-                    nextPage = if (hasNext) page + 1 else null,
-                    title = sectionTitle(section),
-                )
-            }
-        }
+    override val gallerySource: GallerySource = baozimhGallerySource(this)
 
-        /**
-         * `amp_comic_list` accepts type/region/state/page only — no sort parameter exists, `/search`
-         * ignores ordering, and `/list/new` is a fixed newest view. Each entry therefore advertises
-         * exactly the ordering its URL implicitly produces, so the UI never offers a no-op choice.
-         */
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
-            request.section.equals("chapters", ignoreCase = true) -> emptyList()
-            !request.query.isNullOrBlank() -> listOf(FeedSort.RELEVANCE)
-            request.section?.trim()?.lowercase() == "new" -> listOf(FeedSort.NEWEST)
-            else -> listOf(FeedSort.POPULAR)
-        }
-    }
-
-    override val searchSource: SearchSource = object : SearchSource {
-        override suspend fun search(request: FeedRequest): FeedPage {
-            val query = request.query?.trim().orEmpty()
-            if (query.isEmpty()) {
-                throw SiteException.ParseError("包子漫畫搜索关键词不能为空", siteId = SiteId.BAOZIMH)
-            }
-            return searchComics(query)
-        }
-
-        override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)
-
-        override val supportedFilters: Set<AdvancedFilterField> = setOf(AdvancedFilterField.CATEGORY)
-
-        override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.RELEVANCE)
-    }
-
-    override val gallerySource: GallerySource = object : GallerySource {
-        override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-            parseChapterIdentity(url)?.let { (comicId, slot) ->
-                return loadChapterDetail(comicId, slot, url)
-            }
-            val comicId = extractComicId(url)
-                ?: throw SiteException.ParseError("无法识别包子漫畫作品地址：$url", siteId = SiteId.BAOZIMH)
-            val parsedDetail = fetchComicDetail(comicId)
-            val first = parsedDetail.chapters.firstOrNull()
-            val cdnIdx = parseCdnIndex(url)
-            val pages = if (first != null) {
-                loadChapterImages(comicId, first.slot, forceReload = false).mapIndexed { index, rawImg ->
-                    GalleryPage(
-                        index = index + 1,
-                        pageUrl = pageAddress(comicId, first.slot, index + 1, cdnIdx),
-                        imageUrl = applyImageCdn(rawImg, cdnIdx),
-                    )
-                }
-            } else {
-                emptyList()
-            }
-            return GalleryDetail(
-                item = MediaItem(
-                    siteId = SiteId.BAOZIMH,
-                    id = comicId,
-                    url = "${descriptor.baseUrl}/comic/$comicId",
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = parsedDetail.title,
-                    coverUrl = parsedDetail.coverUrl,
-                    pageCount = pages.size,
-                    dateLabel = parsedDetail.dateLabel,
-                    author = parsedDetail.authors.firstOrNull(),
-                    tags = parsedDetail.tags,
-                    extra = buildMap {
-                        put("comicId", comicId)
-                        put("chapterSlot", first?.slot.orEmpty())
-                        put("chapterName", first?.name.orEmpty())
-                        parsedDetail.statusLabel?.let { put("status", it) }
-                    },
-                ),
-                description = parsedDetail.description,
-                pageCount = pages.size.coerceAtLeast(1),
-                pages = pages,
-                tags = parsedDetail.tags,
-                authors = parsedDetail.authors,
-                categories = parsedDetail.categories,
-                related = parsedDetail.related,
-                chaptersUrl = if (parsedDetail.chapters.size > 1) "${descriptor.baseUrl}/comic/$comicId#chapters" else null,
-            )
-        }
-
-        override suspend fun loadGalleryPage(
-            detail: GalleryDetail,
-            pageIndex: Int,
-            forceReload: Boolean,
-        ): GalleryPage {
-            if (pageIndex !in 1..detail.pageCount) {
-                throw SiteException.NotFound("页码超出范围：$pageIndex / ${detail.pageCount}", siteId = SiteId.BAOZIMH)
-            }
-            if (!forceReload) {
-                detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
-            }
-            val comicId = detail.item.extra["comicId"].orEmpty()
-                .ifBlank { extractComicId(detail.item.url).orEmpty() }
-                .ifBlank { detail.item.id.substringBefore(':') }
-            val slot = detail.item.extra["chapterSlot"].orEmpty().ifBlank {
-                detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-                    ?.let { parseChapterIdentity(it)?.second }
-                    .orEmpty()
-            }
-            if (comicId.isBlank() || slot.isBlank()) {
-                throw SiteException.ParseError("包子漫畫章节信息缺失", siteId = SiteId.BAOZIMH)
-            }
-            val images = loadChapterImages(comicId, slot, forceReload = forceReload)
-            val rawImg = images.getOrNull(pageIndex - 1)
-                ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.BAOZIMH)
-            return GalleryPage(
-                index = pageIndex,
-                pageUrl = pageAddress(comicId, slot, pageIndex, cdnIdx = 0),
-                imageUrl = applyImageCdn(rawImg, 0),
-            )
-        }
-
-        override suspend fun resolvePageImage(
-            pageUrl: String,
-            preferOriginal: Boolean,
-            forceReload: Boolean,
-        ): GalleryPage {
-            val parsed = ComicUrl.parse(pageUrl)
-                ?: throw SiteException.ParseError("无法识别包子漫畫图页地址", siteId = SiteId.BAOZIMH)
-            val (comicId, slot) = parseChapterIdentity(pageUrl)
-                ?: throw SiteException.ParseError("无法识别包子漫畫章节编号", siteId = SiteId.BAOZIMH)
-            val pageIndex = parsed.fragment?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-            val cdnIdx = parseCdnIndex(pageUrl)
-            val images = loadChapterImages(comicId, slot, forceReload = forceReload)
-            val rawImg = images.getOrNull(pageIndex - 1)
-                ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.BAOZIMH)
-            return GalleryPage(
-                index = pageIndex,
-                pageUrl = pageAddress(comicId, slot, pageIndex, cdnIdx),
-                imageUrl = applyImageCdn(rawImg, cdnIdx),
-            )
-        }
-
-        override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
-            if (cause is SiteException.AuthRequired) return null
-            val parsed = ComicUrl.parse(page.pageUrl) ?: return null
-            val currentCdn = parsed.queryParameter("cdn")?.toIntOrNull() ?: 0
-            val nextCdn = currentCdn + 1
-            if (nextCdn >= IMAGE_CDN_MODES.size) return null
-            return parsed.setQueryParameter("cdn", nextCdn.toString()).toString()
-        }
-    }
-
-    private fun matchesContentHost(host: String) = descriptor.matchesHost(host) || host in mirrorRouter.candidateHosts()
-
-    override val linkResolver: LinkResolver = object : LinkResolver {
-        override fun canHandle(url: String): Boolean {
-            val parsed = ComicUrl.parse(url) ?: return false
-            return matchesContentHost(parsed.host)
-        }
-
-        override fun canonicalize(url: String): String? {
-            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
-            parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
-                return "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
-            }
-            if (parsed.encodedPath == "/search") {
-                val query = parsed.queryParameter("q")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-                return ComicUrl.parse("${descriptor.baseUrl}/search")?.addQueryParameter("q", query)?.toString()
-            }
-            val comicId = extractComicId(parsed.toString()) ?: return null
-            val base = "${descriptor.baseUrl}/comic/$comicId"
-            return if (parsed.fragment.equals("chapters", ignoreCase = true)) "$base#chapters" else base
-        }
-
-        override fun resolve(url: String): ResolvedLink? {
-            val parsed = ComicUrl.parse(url)?.takeIf { matchesContentHost(it.host) } ?: return null
-            parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
-                return ResolvedLink.Gallery(
-                    siteId = SiteId.BAOZIMH,
-                    id = "$comicId:$slot",
-                    canonicalUrl = "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html",
-                )
-            }
-            if (parsed.encodedPath == "/search") {
-                val query = parsed.queryParameter("q")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-                return ResolvedLink.Feed(FeedRequest(siteId = SiteId.BAOZIMH, query = query, scope = SearchScope.ALL))
-            }
-            val comicId = extractComicId(parsed.toString()) ?: return null
-            if (parsed.fragment.equals("chapters", ignoreCase = true)) {
-                return ResolvedLink.Feed(
-                    FeedRequest(
-                        siteId = SiteId.BAOZIMH,
-                        section = "chapters",
-                        category = comicId,
-                    ),
-                )
-            }
-            return ResolvedLink.Gallery(
-                siteId = SiteId.BAOZIMH,
-                id = comicId,
-                canonicalUrl = "${descriptor.baseUrl}/comic/$comicId",
-            )
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Internal Scraping & Mirror Routing
-    // -------------------------------------------------------------------------
-
-    private suspend fun loadNewReleasesFeed(): FeedPage = withMirror { host ->
-        val html = executeTextChecked("https://$host/list/new", host, SiteRequestKind.PAGE)
-        val doc = Jsoup.parse(html, "https://$host")
-        val items = parser.parseCardElements(doc, host)
-        if (items.isEmpty()) {
-            throw SiteException.ParseError("包子漫畫最新上架列表为空", siteId = SiteId.BAOZIMH)
-        }
-        FeedPage(items = items, hasMore = false, nextPage = null, title = "最新上架")
-    }
-
-    private suspend fun searchComics(query: String): FeedPage = withMirror { host ->
-        val url = ComicUrl.parse("https://$host/search")!!
-            .addQueryParameter("q", query)
-            .toString()
-        val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-        val doc = Jsoup.parse(html, "https://$host")
-        val items = parser.parseCardElements(doc, host)
-        FeedPage(items = items, hasMore = false, nextPage = null, title = query)
-    }
-
-    private suspend fun fetchComicDetail(
-        comicId: String,
-        forceRefresh: Boolean = false,
-    ): BaozimhParser.ParsedComicDetail {
-        if (!forceRefresh) {
-            detailCache.get(comicId)?.let { return it }
-        }
-        val parsed = withMirror { host ->
-            val url = "https://$host/comic/$comicId"
-            val html = executeTextChecked(url, host, SiteRequestKind.PAGE)
-            val doc = Jsoup.parse(html, url)
-            parser.parseComicDetail(doc, comicId, host)
-        }
-        detailCache.put(comicId, parsed)
-        return parsed
-    }
-
-    private suspend fun loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
-        val detail = fetchComicDetail(comicId, forceRefresh = forceRefresh)
-        val items = detail.chapters.map { ch ->
-            MediaItem(
-                siteId = SiteId.BAOZIMH,
-                id = "$comicId:${ch.slot}",
-                url = "${descriptor.baseUrl}/comic/chapter/$comicId/${ch.slot}.html",
-                kind = MediaKind.SERIAL_COMIC,
-                title = ch.name,
-                extra = mapOf("comicId" to comicId, "chapterSlot" to ch.slot),
-            )
-        }
-        return FeedPage(items = items, title = "全部章节")
-    }
-
-    private suspend fun loadChapterDetail(comicId: String, slot: String, rawUrl: String): GalleryDetail {
-        val comicMeta = runCatching { fetchComicDetail(comicId) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
-        val ch = comicMeta?.chapters?.firstOrNull { it.slot == slot }
-        val cdnIdx = parseCdnIndex(rawUrl)
-        val images = loadChapterImages(comicId, slot, forceReload = false)
-        val pages = images.mapIndexed { index, rawImg ->
-            GalleryPage(
-                index = index + 1,
-                pageUrl = pageAddress(comicId, slot, index + 1, cdnIdx),
-                imageUrl = applyImageCdn(rawImg, cdnIdx),
-            )
-        }
-        val title = listOfNotNull(comicMeta?.title, ch?.name ?: slot)
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
-        return GalleryDetail(
-            item = MediaItem(
-                siteId = SiteId.BAOZIMH,
-                id = "$comicId:$slot",
-                url = "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html",
-                kind = MediaKind.SERIAL_COMIC,
-                title = title,
-                coverUrl = comicMeta?.coverUrl.orEmpty(),
-                pageCount = pages.size,
-                author = comicMeta?.authors?.firstOrNull(),
-                tags = comicMeta?.tags.orEmpty(),
-                extra = mapOf(
-                    "comicId" to comicId,
-                    "chapterSlot" to slot,
-                    "chapterName" to (ch?.name ?: slot),
-                ),
-            ),
-            description = comicMeta?.description.orEmpty(),
-            pageCount = pages.size.coerceAtLeast(1),
-            pages = pages,
-            tags = comicMeta?.tags.orEmpty(),
-            authors = comicMeta?.authors.orEmpty(),
-            chaptersUrl = "${descriptor.baseUrl}/comic/$comicId#chapters",
-        )
-    }
-
-    private suspend fun loadChapterImages(
-        comicId: String,
-        slot: String,
-        forceReload: Boolean,
-    ): List<String> {
-        if (comicId.isBlank() || slot.isBlank()) return emptyList()
-        val cacheKey = "$comicId:$slot"
-        if (!forceReload) {
-            chapterImageCache.get(cacheKey)?.let { return it }
-        }
-
-        val mirrors = mirrorRouter.candidateHosts()
-        val activeHost = mirrorRouter.activeHost(httpClient.currentRouteKey(mirrors.map { "https://$it" }))
-        val candidateHosts = buildList {
-            if (activeHost.isNotBlank()) add(activeHost)
-            CHAPTER_FALLBACK_HOSTS.forEach { if (it !in this) add(it) }
-            mirrors.forEach { if (it !in this) add(it) }
-        }
-
-        var lastError: Throwable? = null
-        for (host in candidateHosts) {
-            val isAppMirror = host.startsWith("app")
-            val prefix = if (isAppMirror) "/baozimhapp" else ""
-            val firstUrl = "https://$host$prefix/comic/chapter/$comicId/$slot.html"
-            try {
-                val pages = fetchAllChapterSubPages(firstUrl, host, comicId, slot)
-                if (pages.isNotEmpty()) {
-                    chapterImageCache.put(cacheKey, pages)
-                    return pages
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                lastError = error
-            }
-        }
-        throw (lastError as? SiteException)
-            ?: SiteException.ParseError("包子漫畫章节暂无可用图片", siteId = SiteId.BAOZIMH)
-    }
-
-    private suspend fun fetchAllChapterSubPages(
-        firstUrl: String,
-        host: String,
-        comicId: String,
-        slot: String,
-    ): List<String> {
-        val collected = LinkedHashSet<String>()
-        val visited = HashSet<String>()
-        var currentUrl: String? = firstUrl
-        var guard = 0
-        var abortedByLoop = false
-        while (currentUrl != null && guard < MAX_SUB_PAGES) {
-            if (!visited.add(currentUrl)) {
-                // A repeated URL means the "next page" chain cycles — protective exit, not an end.
-                abortedByLoop = true
-                break
-            }
-            guard++
-            val html = executeTextChecked(currentUrl, host, SiteRequestKind.PAGE)
-            val doc = Jsoup.parse(html, currentUrl)
-            collected.addAll(parser.extractImagesFromChapterDoc(doc))
-
-            val nextHref = doc.select("div.next_chapter a[href]")
-                .firstOrNull { anchor ->
-                    val text = anchor.text()
-                    text.contains("下一頁") || text.contains("下一页")
-                }
-                ?.attr("href")
-                ?.takeIf { it.isNotBlank() }
-            val nextParsed = nextHref
-                ?.let { ComicUrl.parse(currentUrl)?.resolve(it) }
-                ?.takeIf { it.isHttps && matchesContentHost(it.host) }
-            val resolvedNext = nextParsed?.toString()
-            currentUrl = if (resolvedNext != null &&
-                (resolvedNext.contains("/comic/chapter/$comicId/${slot}.html") ||
-                    resolvedNext.contains("/comic/chapter/$comicId/${slot}_"))
-            ) {
-                resolvedNext
-            } else {
-                null
-            }
-        }
-        // Reaching the traversal ceiling while still holding a next link is also protective.
-        val exhaustedGuard = guard >= MAX_SUB_PAGES && currentUrl != null
-        if (collected.isEmpty()) return emptyList()
-        if (abortedByLoop || exhaustedGuard) {
-            // Never hand a truncated prefix to the caller: it caches non-empty results and stops
-            // trying other mirrors. Failing lets the next mirror attempt fetch the full set.
-            throw SiteException.ParseError(
-                message = "包子漫畫章节 $comicId/$slot 分页" +
-                    (if (abortedByLoop) "出现循环" else "达到遍历上限 $MAX_SUB_PAGES") +
-                    "，仅取得 ${collected.size} 张，拒绝作为完整章节返回",
-                siteId = SiteId.BAOZIMH,
-            )
-        }
-        return collected.toList()
-    }
-
-    private suspend fun <T> withMirror(block: suspend (host: String) -> T): T {
-        val mirrors = mirrorRouter.candidateHosts()
-        val routeKey = httpClient.currentRouteKey(mirrors.map { "https://$it" })
-        val preferred = mirrorRouter.activeHost(routeKey)
-        val ordered = buildList {
-            if (preferred.isNotBlank()) add(preferred)
-            mirrors.forEach { if (it !in this) add(it) }
-        }.take(MAX_MIRROR_ATTEMPTS)
-
-        var lastError: Throwable? = null
-        for (host in ordered) {
-            try {
-                val result = block(host)
-                mirrorRouter.reportHostSuccess(host, routeKey)
-                return result
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                mirrorRouter.reportHostFailure(host, routeKey, error)
-                lastError = error
-            }
-        }
-        throw lastError ?: SiteException.Network("包子漫畫所有镜像节点均不可用", siteId = SiteId.BAOZIMH)
-    }
-
-    private suspend fun executeTextChecked(
-        url: String,
-        host: String,
-        kind: SiteRequestKind,
-    ): String {
-        val response = try {
-            httpClient.getText(
-                url = url,
-                siteId = SiteId.BAOZIMH,
-                kind = kind,
-                headers = mapOf("Referer" to "https://$host/"),
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (se: SiteException) {
-            throw se
-        } catch (e: Exception) {
-            throw SiteException.Network(
-                message = "包子漫畫网络请求失败：${e.message ?: "未知错误"}",
-                siteId = SiteId.BAOZIMH,
-                cause = e,
-            )
-        }
-        val body = response.bodyText()
-        if (response.code == 403) {
-            val isGatekeeper = response.header("x-gatekeeper-challenge").equals("required", ignoreCase = true) ||
-                body.contains("challenge_required", ignoreCase = true) ||
-                body.contains("cf-challenge", ignoreCase = true) ||
-                body.contains("Just a moment", ignoreCase = true)
-            throw SiteException.Forbidden(
-                isChallenge = isGatekeeper,
-                message = if (isGatekeeper) "包子漫畫当前节点触发浏览器验证挑战，请切换网络或镜像" else "包子漫畫拒绝访问（HTTP 403）",
-                siteId = SiteId.BAOZIMH,
-            )
-        }
-        response.throwIfNotSuccessful(SiteId.BAOZIMH, descriptor.displayName)
-        return body
-    }
-
-    private fun applyImageCdn(rawUrl: String, cdnIdx: Int): String {
-        val mode = IMAGE_CDN_MODES[cdnIdx.coerceIn(0, IMAGE_CDN_MODES.lastIndex)]
-        val parsed = ComicUrl.parse(rawUrl) ?: return rawUrl
-        val host = parsed.host
-        return when (mode) {
-            "direct" -> rawUrl
-            "baozicdn" -> if (host.endsWith(".baozimh.com")) {
-                parsed.withHost(host.removeSuffix(".baozimh.com") + ".baozicdn.com").toString()
-            } else {
-                parsed.withHost("s1.baozicdn.com").toString()
-            }
-            "baozimh" -> if (host.endsWith(".baozicdn.com")) {
-                parsed.withHost(host.removeSuffix(".baozicdn.com") + ".baozimh.com").toString()
-            } else {
-                parsed.withHost("s1.baozimh.com").toString()
-            }
-            else -> parsed.withHost(mode).toString()
-        }
-    }
-
-    private fun pageAddress(comicId: String, slot: String, pageIndex: Int, cdnIdx: Int): String {
-        val base = "${descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
-        return if (cdnIdx > 0) "$base?cdn=$cdnIdx#$pageIndex" else "$base#$pageIndex"
-    }
-
-    private fun parseCdnIndex(url: String): Int =
-        ComicUrl.parse(url)?.queryParameter("cdn")?.toIntOrNull()?.coerceIn(0, IMAGE_CDN_MODES.lastIndex) ?: 0
-
-    private fun extractComicId(url: String): String? {
-        val parsed = ComicUrl.parse(url) ?: return null
-        val segments = parsed.pathSegments
-        val idx = segments.indexOf("comic")
-        if (idx >= 0) {
-            val candidate = segments.getOrNull(idx + 1)?.takeIf { it.isNotBlank() }
-            if (candidate != null && candidate != "chapter") return candidate
-        }
-        return parsed.queryParameter("comic_id")?.takeIf { it.isNotBlank() }
-    }
-
-    private fun parseChapterIdentity(url: String): Pair<String, String>? {
-        val parsed = ComicUrl.parse(url) ?: return null
-        val qComic = parsed.queryParameter("comic_id")?.takeIf { it.isNotBlank() }
-        if (qComic != null) {
-            val sec = parsed.queryParameter("section_slot")?.takeIf { it.isNotBlank() } ?: return null
-            val ch = parsed.queryParameter("chapter_slot")?.takeIf { it.isNotBlank() } ?: return null
-            return qComic to "${sec}_${ch}"
-        }
-        val segments = parsed.pathSegments
-        val idx = segments.indexOf("chapter")
-        if (idx >= 0 && idx + 2 < segments.size) {
-            val comicId = segments[idx + 1].takeIf { it.isNotBlank() } ?: return null
-            val file = segments[idx + 2].substringBefore('.').takeIf { it.isNotBlank() } ?: return null
-            val parts = file.split('_')
-            val slot = if (parts.size >= 2) "${parts[0]}_${parts[1]}" else file
-            return comicId to slot
-        }
-        return null
-    }
-
-    private fun sectionTitle(section: String): String =
-        SECTIONS.firstOrNull { it.id == section }?.title ?: "热门漫画"
+    override val linkResolver: LinkResolver = baozimhLinkResolver(this)
 
     companion object {
         val SITE_ID: SiteId = SiteId.BAOZIMH
@@ -711,13 +93,13 @@ class BaozimhSitePlugin(
             "tw.baozimh.com",
         )
 
-        private val CHAPTER_FALLBACK_HOSTS: List<String> = listOf(
+        internal val CHAPTER_FALLBACK_HOSTS: List<String> = listOf(
             "www.twbzmg.com",
             "app3.baozimh.com",
             "app4.baozimh.com",
         )
 
-        private val IMAGE_CDN_MODES: List<String> = listOf(
+        internal val IMAGE_CDN_MODES: List<String> = listOf(
             "direct",
             "baozicdn",
             "baozimh",
@@ -725,13 +107,13 @@ class BaozimhSitePlugin(
             "s1.bzcdn.net",
         )
 
-        private const val PAGE_SIZE = 36
-        private const val MAX_MIRROR_ATTEMPTS = 4
-        private const val MAX_SUB_PAGES = 20
+        internal const val PAGE_SIZE = 36
+        internal const val MAX_MIRROR_ATTEMPTS = 4
+        internal const val MAX_SUB_PAGES = 20
         private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
         private const val CHAPTER_CACHE_TTL_MS = 30 * 60 * 1_000L
 
-        private val TYPE_NAME_TO_SLUG: Map<String, String> = mapOf(
+        internal val TYPE_NAME_TO_SLUG: Map<String, String> = mapOf(
             "恋爱" to "lianai",
             "戀愛" to "lianai",
             "热血" to "rexue",

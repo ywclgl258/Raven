@@ -28,7 +28,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun GalleryAuthGateCard(
@@ -44,9 +44,7 @@ internal fun GalleryAuthGateCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 24.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(horizontal = 20.dp, vertical = 28.dp)
             .testTag(ReaderTestTags.GALLERY_DETAIL_AUTH_GATE),
         horizontalAlignment = Alignment.CenterHorizontally,

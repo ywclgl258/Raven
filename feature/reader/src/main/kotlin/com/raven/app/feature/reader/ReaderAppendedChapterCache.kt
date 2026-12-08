@@ -24,6 +24,7 @@ internal class ReaderAppendedChapterCache(
     private val maxConcurrency: () -> Int,
     private val prefetchAhead: () -> Int,
     private val autoTrim: ReaderAutoTrim,
+    private val viewportDecodeBudget: () -> Long = { 0L },
 ) {
     private val buffers = ConcurrentHashMap<String, ReaderBuffer<LoadedReaderPage>>()
     private val collectJobs = ConcurrentHashMap<String, Job>()
@@ -90,6 +91,7 @@ internal class ReaderAppendedChapterCache(
                     sourceRoot = chapter.sourceRoot,
                     preparedPage = chapter.preparedPageLinks[pageNumber].takeIf { preferOriginal == chapter.preparedPreferOriginal },
                     upscaleMode = upscaleMode,
+                    maxDecodePixels = viewportDecodeBudget(),
                 )
                     .also { autoTrim.onDecoded(chapterId, pageNumber, it) }
             },

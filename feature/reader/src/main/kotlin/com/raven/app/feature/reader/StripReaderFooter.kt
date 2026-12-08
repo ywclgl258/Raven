@@ -11,7 +11,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -93,7 +93,7 @@ internal fun BoxScope.StripPullHint(
     chapterPull: StripChapterPullConnection,
     colors: RavenExtendedColors,
 ) {
-    val pullHint by chapterPull.hint.collectAsState()
+    val pullHint by chapterPull.hint.collectAsStateWithLifecycle()
     if (nextChapter != null && pullHint != null) {
         RavenFrostedBox(
             modifier = Modifier

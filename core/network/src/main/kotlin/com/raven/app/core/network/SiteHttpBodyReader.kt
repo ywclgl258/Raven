@@ -6,10 +6,23 @@ import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import okhttp3.ResponseBody
 
+/** Reads a response body with a hard byte cap (no cancellation polling). */
+internal fun readBoundedBytes(
+    body: ResponseBody,
+    maxBytes: Long,
+): ByteArray = readBodyBounded(body, maxBytes) { false }
+
+/** Reads a response body with a hard byte cap and cooperative coroutine cancellation. */
 internal fun readBoundedBytes(
     body: ResponseBody,
     maxBytes: Long,
     continuation: CancellableContinuation<*>,
+): ByteArray = readBodyBounded(body, maxBytes) { !continuation.isActive }
+
+private fun readBodyBounded(
+    body: ResponseBody,
+    maxBytes: Long,
+    isCancelled: () -> Boolean,
 ): ByteArray {
     val contentLength = body.contentLength()
     if (contentLength > maxBytes) {
@@ -21,7 +34,7 @@ internal fun readBoundedBytes(
     var total = 0L
     body.byteStream().use { stream ->
         while (true) {
-            if (!continuation.isActive) {
+            if (isCancelled()) {
                 throw CancellationException("Request cancelled during body read")
             }
             val n = stream.read(buf)

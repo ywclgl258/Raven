@@ -43,6 +43,45 @@ internal class DownloadsScreenControls(
     var clearGroupTarget by clearGroupTarget
     var standaloneLayout by standaloneLayout
     var searchExpanded by searchExpanded
+
+    /** True when any of the organization bottom sheets (layout / group manager / creator / rename / clear) is open. */
+    val hasOrganizationSheet: Boolean
+        get() = showLayoutSheet || showGroupManager || showGroupCreator ||
+            renameGroupTarget != null || clearGroupTarget != null
+
+    /** True when a single-item dialog layer (group editor / delete confirm) is open. */
+    val hasItemDialog: Boolean
+        get() = groupEditTarget != null || deleteConfirmTarget != null
+
+    /** True when a batch dialog (group editor / delete confirm) is open. */
+    val hasBatchDialog: Boolean
+        get() = showBatchGroupSheet || showBatchDeleteConfirm
+}
+
+/** Top-level overlay layers owned by the downloads screen. At most one may be composed. */
+internal enum class DownloadsOverlayLayer { ORGANIZATION, ITEM_MENU, METADATA, BATCH, ITEM_DIALOGS, CLEAN }
+
+/**
+ * Pure overlay arbitration for `DownloadsScreen`.
+ *
+ * Sub-sheets/dialogs opened from the item action sheet outrank the parent menu so a stale
+ * menu flag can never stack a second bottom sheet or dialog over a newly opened overlay.
+ */
+internal fun resolveDownloadsOverlayLayer(
+    showOrganization: Boolean,
+    showItemMenu: Boolean,
+    showMetadata: Boolean,
+    showBatch: Boolean,
+    showItemDialogs: Boolean,
+    showClean: Boolean,
+): DownloadsOverlayLayer? = when {
+    showMetadata -> DownloadsOverlayLayer.METADATA
+    showItemDialogs -> DownloadsOverlayLayer.ITEM_DIALOGS
+    showItemMenu -> DownloadsOverlayLayer.ITEM_MENU
+    showOrganization -> DownloadsOverlayLayer.ORGANIZATION
+    showBatch -> DownloadsOverlayLayer.BATCH
+    showClean -> DownloadsOverlayLayer.CLEAN
+    else -> null
 }
 
 @Composable

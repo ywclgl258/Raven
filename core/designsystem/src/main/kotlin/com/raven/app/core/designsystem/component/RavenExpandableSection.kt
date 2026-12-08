@@ -71,44 +71,7 @@ fun RavenExpandableSection(
         label = "ravenExpandableChevron",
     ) { open -> if (open) 180f else 0f }
 
-    val enterTransition = remember(motionReduced) {
-        if (motionReduced) {
-            EnterTransition.None
-        } else {
-            expandVertically(
-                animationSpec = spring(
-                    dampingRatio = SpatialSpringDamping,
-                    stiffness = SpatialSpringStiffness,
-                    visibilityThreshold = IntSize.VisibilityThreshold,
-                ),
-                expandFrom = Alignment.Top,
-            ) + fadeIn(
-                animationSpec = tween(
-                    durationMillis = ExpandFadeInMillis,
-                    easing = RavenMotion.HarmonyStandardEasing,
-                ),
-            )
-        }
-    }
-    val exitTransition = remember(motionReduced) {
-        if (motionReduced) {
-            ExitTransition.None
-        } else {
-            shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = SpatialSpringDamping,
-                    stiffness = SpatialSpringStiffness,
-                    visibilityThreshold = IntSize.VisibilityThreshold,
-                ),
-                shrinkTowards = Alignment.Top,
-            ) + fadeOut(
-                animationSpec = tween(
-                    durationMillis = ExpandFadeOutMillis,
-                    easing = RavenMotion.HarmonyStandardEasing,
-                ),
-            )
-        }
-    }
+    val (enterTransition, exitTransition) = rememberExpandableSectionTransitions(motionReduced)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         RavenGroupedRow(
@@ -148,4 +111,49 @@ fun RavenExpandableSection(
             )
         }
     }
+}
+
+@Composable
+private fun rememberExpandableSectionTransitions(
+    motionReduced: Boolean,
+): Pair<EnterTransition, ExitTransition> {
+    val enterTransition = remember(motionReduced) {
+        if (motionReduced) {
+            EnterTransition.None
+        } else {
+            expandVertically(
+                animationSpec = spring(
+                    dampingRatio = SpatialSpringDamping,
+                    stiffness = SpatialSpringStiffness,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(
+                animationSpec = tween(
+                    durationMillis = ExpandFadeInMillis,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            )
+        }
+    }
+    val exitTransition = remember(motionReduced) {
+        if (motionReduced) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(
+                animationSpec = spring(
+                    dampingRatio = SpatialSpringDamping,
+                    stiffness = SpatialSpringStiffness,
+                    visibilityThreshold = IntSize.VisibilityThreshold,
+                ),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(
+                animationSpec = tween(
+                    durationMillis = ExpandFadeOutMillis,
+                    easing = RavenMotion.HarmonyStandardEasing,
+                ),
+            )
+        }
+    }
+    return enterTransition to exitTransition
 }

@@ -7,31 +7,17 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.download.PlaybackQueueStore
-import com.raven.app.core.media.playback.AudioPlaybackState
-import com.raven.app.core.media.playback.AudioRepeatMode
-import com.raven.app.core.media.playback.AudioSleepTimerState
-import com.raven.app.core.media.playback.AudioWorkPlayback
-import com.raven.app.core.model.FavoriteItem
-import com.raven.app.core.model.FavoriteKind
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
+import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WatchProgress
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.SiteRegistry
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,114 +31,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-
-/** 播放列表中的单条音轨展示模型。 */
-data class AudioTrackEntry(
-    val index: Int,
-    val title: String,
-    val folder: String?,
-    val quality: String,
-)
-
-/** 上次听音续播目标（进入详情页仅作展示，用户显式点按播放时才从此位置起播）。 */
-data class AudioResumeTarget(
-    val trackIndex: Int,
-    val positionMs: Long,
-)
-
-internal fun parseAudioTrackEntry(
-    index: Int,
-    rawLabel: String,
-    quality: String,
-): AudioTrackEntry {
-    val trimmed = rawLabel.trim()
-    val separator = " · "
-    val splitIndex = trimmed.lastIndexOf(separator)
-    val folder = if (splitIndex > 0) trimmed.substring(0, splitIndex).trim().ifBlank { null } else null
-    val title = if (splitIndex > 0) {
-        trimmed.substring(splitIndex + separator.length).trim()
-    } else {
-        trimmed
-    }.ifBlank { "音轨 ${index + 1}" }
-    return AudioTrackEntry(
-        index = index,
-        title = title,
-        folder = folder,
-        quality = quality.trim().uppercase(),
-    )
-}
-
-/** Narrow playback port enabling pure-JVM unit tests of [AudioWorkViewModel]. */
-internal interface AudioWorkPlaybackPort {
-    val state: StateFlow<AudioPlaybackState?>
-    val repeatMode: StateFlow<AudioRepeatMode>
-    val sleepTimer: StateFlow<AudioSleepTimerState>
-    fun play(request: AudioWorkPlayback)
-    fun resume()
-    fun pause()
-    fun togglePlayPause()
-    fun seekTo(positionMs: Long)
-    fun seekBy(deltaMs: Long)
-    fun seekToTrack(index: Int)
-    fun setSpeed(speed: Float)
-    fun setRepeatMode(mode: AudioRepeatMode)
-    fun setSleepTimerMinutes(minutes: Int): Boolean
-    fun setSleepAfterCurrentTrack()
-    fun cancelSleepTimer()
-    fun clearError()
-    fun stop()
-}
-
-private class ControllerAudioWorkPlaybackPort(
-    private val controller: AudioPlaybackController,
-) : AudioWorkPlaybackPort {
-    override val state: StateFlow<AudioPlaybackState?> get() = controller.state
-    override val repeatMode: StateFlow<AudioRepeatMode> get() = controller.repeatMode
-    override val sleepTimer: StateFlow<AudioSleepTimerState> get() = controller.sleepTimer
-    override fun play(request: AudioWorkPlayback) = controller.play(request)
-    override fun resume() = controller.resume()
-    override fun pause() = controller.pause()
-    override fun togglePlayPause() = controller.togglePlayPause()
-    override fun seekTo(positionMs: Long) = controller.seekTo(positionMs)
-    override fun seekBy(deltaMs: Long) = controller.seekBy(deltaMs)
-    override fun seekToTrack(index: Int) = controller.seekToTrack(index)
-    override fun setSpeed(speed: Float) = controller.setSpeed(speed)
-    override fun setRepeatMode(mode: AudioRepeatMode) = controller.setRepeatMode(mode)
-    override fun setSleepTimerMinutes(minutes: Int): Boolean = controller.setSleepTimerMinutes(minutes)
-    override fun setSleepAfterCurrentTrack() = controller.setSleepAfterCurrentTrack()
-    override fun cancelSleepTimer() = controller.cancelSleepTimer()
-    override fun clearError() = controller.clearError()
-    override fun stop() = controller.stop()
-}
-
-private data class AudioRuntimeSlice(
-    val playback: AudioPlaybackState? = null,
-    val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,
-    val sleepTimer: AudioSleepTimerState = AudioSleepTimerState(),
-)
-
-private class AudioWorkPlaylist(
-    val streams: List<VideoStream> = emptyList(),
-    val labels: List<String> = emptyList(),
-) {
-    val tracks: List<AudioTrackEntry> = if (streams.isNotEmpty()) {
-        streams.mapIndexed { index, stream -> parseAudioTrackEntry(index, stream.label, stream.quality) }
-    } else if (labels.isNotEmpty()) {
-        labels.mapIndexed { index, label -> parseAudioTrackEntry(index, label, quality = "") }
-    } else {
-        emptyList()
-    }
-    val folders: List<String> = if (tracks.isEmpty()) emptyList() else tracks.mapNotNullTo(linkedSetOf()) { it.folder }.toList()
-}
-
-private data class AudioPersonalSlice(
-    val isFavorite: Boolean,
-    val shelves: List<ShelfWithSummary>,
-    val containingShelfIds: Set<String>,
-)
 
 /**
  * 音声（ASMR）作品详情与播放控制。
@@ -162,19 +40,19 @@ private data class AudioPersonalSlice(
  * 完整接入收藏、自定义片单、听音进度持久化、标签缓存（遵守无痕）与私密空间门控。
  */
 class AudioWorkViewModel internal constructor(
-    private val route: RavenRoute.AudioWork,
-    private val siteRegistry: SiteRegistry,
-    private val playbackPort: AudioWorkPlaybackPort,
-    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
-    private val favoriteRepository: FavoriteRepository? = null,
-    private val shelfRepository: ShelfRepository? = null,
-    private val historyRepository: HistoryRepository? = null,
-    private val privateLibrary: PrivateLibraryAccess? = null,
-    private val mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    private val preferencesRepository: PreferencesRepository? = null,
-    private val clockMs: () -> Long = System::currentTimeMillis,
-    private val queueStore: PlaybackQueueStore? = null,
-    private val downloadCoordinatorProvider: (() -> com.raven.app.core.media.download.DownloadCoordinator)? = null,
+    internal val route: RavenRoute.AudioWork,
+    internal val siteRegistry: SiteRegistry,
+    internal val playbackPort: AudioWorkPlaybackPort,
+    internal val dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    internal val favoriteRepository: FavoriteRepository? = null,
+    internal val shelfRepository: ShelfRepository? = null,
+    internal val historyRepository: HistoryRepository? = null,
+    internal val privateLibrary: PrivateLibraryAccess? = null,
+    internal val mediaTagCacheRepository: MediaTagCacheRepository? = null,
+    internal val preferencesRepository: PreferencesRepository? = null,
+    internal val clockMs: () -> Long = System::currentTimeMillis,
+    internal val queueStore: PlaybackQueueStore? = null,
+    internal val downloadCoordinatorProvider: (() -> com.raven.app.core.media.download.DownloadCoordinator)? = null,
 ) : ViewModel() {
 
     constructor(
@@ -205,43 +83,24 @@ class AudioWorkViewModel internal constructor(
         downloadCoordinatorProvider = downloadCoordinator?.let { { it } },
     )
 
-    private val siteId: SiteId = SiteId.of(route.siteId)
+    internal val siteId: SiteId = SiteId.of(route.siteId)
 
     val queue = queueStore?.currentSession?.map { session ->
         session?.takeIf { it.token == route.queueToken && it.currentItem?.id == route.mediaId && it.currentItem?.siteId == siteId }
     } ?: flowOf(null)
 
-    fun advanceQueue(open: (MediaItem, String) -> Unit) {
-        val store = queueStore ?: return
-        val previous = store.sessionFor(route.queueToken, siteId, route.mediaId) ?: return
-        val next = previous.nextItem ?: return
-        if (previous.offlineOnly || (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(next.siteId, next.id) != true)) {
-            _messages.tryEmit("当前无法打开下一项")
-            return
-        }
-        val advanced = store.advance(previous.token, siteId, route.mediaId) ?: return
-        try {
-            open(next, advanced.token)
-        } catch (_: Exception) {
-            store.restore(previous, advanced)
-            _messages.tryEmit("无法打开队列下一项")
-            return
-        }
-        if (uiState.value.isLoadedWorkActive) playbackPort.stop()
-    }
-
-    private val contentState = MutableStateFlow(AudioWorkUiState(route = route))
+    internal val contentState = MutableStateFlow(AudioWorkUiState(route = route))
     internal val downloads = AudioWorkDownloads(siteId, siteRegistry, viewModelScope, dispatchers.io) {
         contentState.value.detail?.takeIf {
             privateLibrary == null || privateLibrary.snapshot()?.allowsMedia(siteId, route.mediaId) == true
         }
     }
 
-    private val latestAppSettings = MutableStateFlow(AppSettings())
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    internal val latestAppSettings = MutableStateFlow(AppSettings())
+    internal val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    private val libraryDownload = AudioWorkLibraryDownload(
+    internal val libraryDownload = AudioWorkLibraryDownload(
         coordinatorProvider = downloadCoordinatorProvider,
         downloads = downloads,
         detail = { contentState.value.detail },
@@ -251,11 +110,11 @@ class AudioWorkViewModel internal constructor(
     val canDownloadAudio: Boolean get() = libraryDownload.available
     fun downloadToLibrary() = libraryDownload.enqueue()
 
-    private var loadJob: Job? = null
-    private var playlist = AudioWorkPlaylist()
+    internal var loadJob: Job? = null
+    internal var playlist = AudioWorkPlaylist()
 
     private val personalSliceFlow: Flow<AudioPersonalSlice> = run {
-        val favFlow = favoriteRepository?.observeIsFavorite(siteId, FavoriteKind.AUDIO, route.mediaId)
+        val favFlow = favoriteRepository?.observeIsFavorite(siteId, com.raven.app.core.model.FavoriteKind.AUDIO, route.mediaId)
             ?: flowOf(false)
         val shelvesFlow = shelfRepository?.observeShelvesWithSummary() ?: flowOf(emptyList())
         val containingFlow = shelfRepository?.observeContainingShelfIds(siteId, route.mediaId)
@@ -306,337 +165,12 @@ class AudioWorkViewModel internal constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
 
     init {
-        load()
+        loadContent()
     }
 
     fun reload() {
         contentState.update { it.copy(isLoading = true, loadError = null) }
-        load()
-    }
-
-    private fun load() {
-        loadJob?.cancel()
-        loadJob = viewModelScope.launch {
-            try {
-                if (privateLibrary?.snapshot()?.allowsMedia(siteId, route.mediaId) == false) {
-                    contentState.update {
-                        it.copy(isLoading = false, loadError = "请先解锁私密空间后查看该音声作品")
-                    }
-                    return@launch
-                }
-                val remoteDetail = withContext(dispatchers.io) {
-                    loadAudioWorkDetail(siteRegistry, siteId, route)
-                }
-                val detail = withContext(dispatchers.io) { libraryDownload.offlineDetail(remoteDetail, siteId) }
-                val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
-                val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
-                // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
-                val saved = if (detail.streams.isNotEmpty()) {
-                    loadSavedAudioProgress(historyRepository, dispatchers, siteId, resolvedMediaId, route.mediaId)
-                } else {
-                    null
-                }
-                val (resumeTrack, resumePosMs) = resolveAudioResumeTarget(saved, detail.streams.size)
-                val resumeTarget = if (detail.streams.isNotEmpty() && (resumeTrack > 0 || resumePosMs > 0L)) {
-                    AudioResumeTarget(
-                        trackIndex = resumeTrack,
-                        positionMs = resumePosMs,
-                    )
-                } else {
-                    null
-                }
-                contentState.update {
-                    it.copy(
-                        isLoading = false,
-                        detail = detail,
-                        loadError = emptyStreamError,
-                        savedResume = resumeTarget,
-                    )
-                }
-                cacheDetailTagsIfAllowed(resolvedMediaId, detail)
-                historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
-                    val (track, position) = resolveAudioResumeTarget(progress, detail.streams.size)
-                    val resume = AudioResumeTarget(track, position).takeIf { track > 0 || position > 0L }
-                    contentState.update { it.copy(savedResume = resume) }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: SiteException) {
-                contentState.update {
-                    it.copy(isLoading = false, loadError = error.message.ifBlank { "加载失败" })
-                }
-            } catch (error: Throwable) {
-                contentState.update {
-                    it.copy(isLoading = false, loadError = error.message ?: "加载失败")
-                }
-            }
-        }
-    }
-
-    private suspend fun isIncognitoNow(): Boolean {
-        if (latestAppSettings.value.isIncognitoForSite(siteId)) return true
-        val repo = preferencesRepository ?: return false
-        return runCatching { repo.currentSettings().isIncognitoForSite(siteId) }.getOrDefault(false)
-    }
-
-    private fun cacheDetailTagsIfAllowed(resolvedMediaId: String, detail: VideoDetail) {
-        val repo = mediaTagCacheRepository ?: return
-        if (siteId.isLocal || resolvedMediaId.isBlank()) return
-        val allTags = detail.tags + detail.characters + detail.categories + detail.item.tags
-        if (allTags.isEmpty()) return
-        viewModelScope.launch(dispatchers.io) {
-            if (!isIncognitoNow()) {
-                runCatching { repo.upsertTags(siteId, resolvedMediaId, allTags) }
-            }
-        }
-    }
-
-    // ---- Personal Library Actions (Favorite & Custom Shelves) ----
-
-    fun toggleFavorite() {
-        val repo = favoriteRepository ?: return
-        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
-        viewModelScope.launch {
-            val added = repo.toggle(
-                FavoriteItem(
-                    siteId = siteId,
-                    targetId = route.mediaId,
-                    kind = FavoriteKind.AUDIO,
-                    title = item.title,
-                    url = item.url.ifBlank { route.url },
-                    coverUrl = item.coverUrl.ifBlank { route.coverUrl },
-                    addedAt = clockMs(),
-                ),
-            )
-            _messages.tryEmit(if (added) "已收藏音声作品" else "已取消收藏")
-        }
-    }
-
-    fun setShelfMembership(shelfId: String, add: Boolean) {
-        val repo = shelfRepository ?: return
-        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
-        viewModelScope.launch(dispatchers.io) {
-            if (add) {
-                repo.addItem(
-                    shelfId = shelfId,
-                    item = ShelfItem(
-                        shelfId = shelfId,
-                        siteId = siteId,
-                        mediaId = route.mediaId,
-                        url = item.url.ifBlank { route.url },
-                        kind = MediaKind.AUDIO,
-                        title = item.title,
-                        coverUrl = item.coverUrl.ifBlank { route.coverUrl },
-                        addedAt = clockMs(),
-                    ),
-                )
-            } else {
-                repo.removeItem(shelfId, siteId, route.mediaId)
-            }
-        }
-    }
-
-    fun createShelfAndAdd(name: String) {
-        val repo = shelfRepository ?: return
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        val item = resolveAudioMediaItem(contentState.value.detail?.item, siteId, route)
-        viewModelScope.launch(dispatchers.io) {
-            val created = repo.createShelf(name = trimmed)
-            repo.addItem(
-                shelfId = created.id,
-                item = ShelfItem(
-                    shelfId = created.id,
-                    siteId = siteId,
-                    mediaId = route.mediaId,
-                    url = item.url.ifBlank { route.url },
-                    kind = MediaKind.AUDIO,
-                    title = item.title,
-                    coverUrl = item.coverUrl.ifBlank { route.coverUrl },
-                    addedAt = clockMs(),
-                ),
-            )
-            _messages.tryEmit("已加入片单「${created.name}」")
-        }
-    }
-
-    // ---- Transport Controls ----
-
-    /** 主播放/暂停入口：已激活则切换播放/暂停（出错时重试）；未激活则优先从上次听音进度续播。 */
-    fun playPrimaryAction() {
-        val state = uiState.value
-        if (state.isLoadedWorkActive) {
-            if (state.playback?.errorMessage != null) {
-                retryPlayback()
-            } else {
-                playbackPort.togglePlayPause()
-            }
-            return
-        }
-        val resume = state.savedResume
-        startPlayback(
-            detail = state.detail,
-            startTrackIndex = resume?.trackIndex ?: 0,
-            startPositionMs = resume?.positionMs ?: 0L,
-        )
-    }
-
-    /** 忽略历史进度，从第 1 轨开头重新开始播放。 */
-    fun restartFromBeginning() {
-        startPlayback(
-            detail = uiState.value.detail,
-            startTrackIndex = 0,
-            startPositionMs = 0L,
-        )
-    }
-
-    /** 播放失败时清除错误并重新拉起当前音轨。 */
-    fun retryPlayback() {
-        val state = uiState.value
-        playbackPort.clearError()
-        val detail = state.detail
-        if (detail == null) {
-            reload()
-            return
-        }
-        val playback = state.playback
-        if (state.isLoadedWorkActive && playback != null) {
-            startPlayback(
-                detail = detail,
-                startTrackIndex = playback.currentTrackIndex,
-                startPositionMs = playback.positionMs,
-            )
-        } else {
-            playPrimaryAction()
-        }
-    }
-
-    /** 开始/接管播放：整部作品全部音轨装入播放列表，播完按当前循环模式衔接。 */
-    fun startPlayback(
-        detail: VideoDetail? = uiState.value.detail,
-        startTrackIndex: Int = 0,
-        startPositionMs: Long = 0L,
-    ) {
-        val d = detail ?: return
-        if (d.streams.isEmpty()) return
-        val speed = contentState.value.preferredSpeed
-        playbackPort.play(
-            AudioWorkPlayback(
-                siteId = d.item.siteId,
-                mediaId = d.item.id,
-                workUrl = d.item.url.ifBlank { route.url },
-                title = d.item.title,
-                coverUrl = d.item.coverUrl,
-                streams = d.streams,
-                trackLabels = d.streams.map { it.label },
-                startTrackIndex = startTrackIndex.coerceIn(0, d.streams.lastIndex),
-                startPositionMs = startPositionMs.coerceAtLeast(0L),
-                queueToken = queueStore?.sessionFor(route.queueToken, siteId, route.mediaId)?.token,
-            ),
-        )
-        if (abs(speed - 1.0f) >= 0.01f) {
-            playbackPort.setSpeed(speed)
-        }
-    }
-
-    /** 点选播放列表中的任意音轨：未起播则直接从该轨起播，已在播则切轨并继续播放。 */
-    fun selectTrack(index: Int) {
-        val state = uiState.value
-        val trackCount = state.tracks.size
-        if (trackCount <= 0) return
-        val target = index.coerceIn(0, trackCount - 1)
-        if (!state.isLoadedWorkActive) {
-            startPlayback(state.detail, startTrackIndex = target, startPositionMs = 0L)
-            return
-        }
-        playbackPort.seekToTrack(target)
-        if (state.playback?.isPlaying != true) {
-            playbackPort.resume()
-        }
-    }
-
-    fun skipToPreviousTrack() {
-        val state = uiState.value
-        val trackCount = state.tracks.size
-        if (trackCount <= 1 || !state.isLoadedWorkActive) return
-        val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
-        val target = when {
-            currentIndex > 0 -> currentIndex - 1
-            state.repeatMode == AudioRepeatMode.REPEAT_ALL -> trackCount - 1
-            else -> return
-        }
-        selectTrack(target)
-    }
-
-    fun skipToNextTrack() {
-        val state = uiState.value
-        val trackCount = state.tracks.size
-        if (trackCount <= 1) return
-        if (!state.isLoadedWorkActive) {
-            playPrimaryAction()
-            return
-        }
-        val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
-        val target = when {
-            currentIndex < trackCount - 1 -> currentIndex + 1
-            state.repeatMode == AudioRepeatMode.REPEAT_ALL -> 0
-            else -> return
-        }
-        selectTrack(target)
-    }
-
-    fun togglePlayPause() = playbackPort.togglePlayPause()
-
-    fun seekTo(positionMs: Long) = playbackPort.seekTo(positionMs)
-
-    fun seekBy(deltaMs: Long) = playbackPort.seekBy(deltaMs)
-
-    fun seekToTrack(index: Int) = playbackPort.seekToTrack(index)
-
-    fun setSpeed(speed: Float) {
-        val clamped = speed.coerceIn(AudioPlaybackController.MIN_SPEED, AudioPlaybackController.MAX_SPEED)
-        contentState.update { it.copy(preferredSpeed = clamped) }
-        playbackPort.setSpeed(clamped)
-    }
-
-    fun cycleRepeatMode() {
-        val next = playbackPort.repeatMode.value.next()
-        setRepeatMode(next)
-    }
-
-    fun setRepeatMode(mode: AudioRepeatMode) {
-        playbackPort.setRepeatMode(mode)
-        _messages.tryEmit("播放模式：${mode.label}")
-    }
-
-    fun setSleepTimerMinutes(minutes: Int) {
-        if (playbackPort.setSleepTimerMinutes(minutes)) {
-            _messages.tryEmit("已设置 ${minutes} 分钟后暂停播放")
-        } else {
-            _messages.tryEmit(
-                "睡眠定时支持 ${AudioPlaybackController.MIN_SLEEP_MINUTES} 至 ${AudioPlaybackController.MAX_SLEEP_MINUTES} 分钟",
-            )
-        }
-    }
-
-    fun setSleepAfterCurrentTrack() {
-        playbackPort.setSleepAfterCurrentTrack()
-        _messages.tryEmit("将在本轨播完后自动暂停")
-    }
-
-    fun cancelSleepTimer() {
-        if (!playbackPort.sleepTimer.value.isActive) return
-        playbackPort.cancelSleepTimer()
-        _messages.tryEmit("已取消睡眠定时")
-    }
-
-    fun clearPlaybackError() = playbackPort.clearError()
-
-    /** 关闭播放并清掉迷你栏/通知。 */
-    fun stopPlayback() {
-        playbackPort.stop()
-        contentState.update { it.copy(preferredSpeed = 1.0f) }
-        _messages.tryEmit("已停止音声播放")
+        loadContent()
     }
 
     companion object {
@@ -665,47 +199,3 @@ class AudioWorkViewModel internal constructor(
             "audio_work_${route.siteId}_${route.mediaId}"
     }
 }
-
-private suspend fun loadAudioWorkDetail(
-    siteRegistry: SiteRegistry,
-    siteId: SiteId,
-    route: RavenRoute.AudioWork,
-): VideoDetail {
-    val plugin = siteRegistry.get(siteId)
-        ?: throw SiteException.Unsupported("站点不可用：${route.siteId}")
-    val source = plugin.videoSource
-        ?: throw SiteException.Unsupported("站点不提供音声详情解析：${route.siteId}")
-    val url = route.url.ifBlank {
-        throw SiteException.Unsupported("缺少音声作品地址")
-    }
-    return source.loadVideoDetail(url)
-}
-
-private suspend fun loadSavedAudioProgress(
-    historyRepository: HistoryRepository?,
-    dispatchers: AppDispatchers,
-    siteId: SiteId,
-    resolvedMediaId: String,
-    routeMediaId: String,
-): WatchProgress? {
-    val repo = historyRepository ?: return null
-    return runCatching {
-        withContext(dispatchers.io) {
-            repo.getWatchProgress(siteId, resolvedMediaId)
-                ?: if (resolvedMediaId != routeMediaId) repo.getWatchProgress(siteId, routeMediaId) else null
-        }
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-}
-
-private fun resolveAudioMediaItem(
-    detailItem: MediaItem?,
-    siteId: SiteId,
-    route: RavenRoute.AudioWork,
-): MediaItem = detailItem ?: MediaItem(
-    siteId = siteId,
-    id = route.mediaId,
-    url = route.url,
-    kind = MediaKind.AUDIO,
-    title = route.title.ifBlank { route.mediaId },
-    coverUrl = route.coverUrl,
-)

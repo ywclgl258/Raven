@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,6 +31,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -108,46 +111,63 @@ fun RavenRadioButton(
                 .size(RadioOuterSize)
                 .ravenMotionFrameRate(active = isAnimating),
         ) {
-            val dotScale = dotScaleState.value.coerceIn(0f, 1.15f)
-            val outerRadius = size.minDimension * 0.5f
-
-            if (showStateHalo) {
-                drawCircle(
-                    color = colors.crimson.copy(alpha = 0.16f),
-                    radius = outerRadius + 3.dp.toPx(),
-                    center = center,
-                )
-            }
-
-            drawCircle(
-                color = if (enabled) colors.surface2 else colors.surface1,
-                radius = outerRadius - 0.75.dp.toPx(),
-                center = center,
+            drawRavenRadio(
+                colors = colors,
+                enabled = enabled,
+                showStateHalo = showStateHalo,
+                dotScale = dotScaleState.value.coerceIn(0f, 1.15f),
+                ringColor = ringColor,
+                reduceTransparency = reduceTransparency,
             )
+        }
+    }
+}
 
-            val strokePx = RadioRingStrokeWidth.toPx()
+private fun DrawScope.drawRavenRadio(
+    colors: RavenExtendedColors,
+    enabled: Boolean,
+    showStateHalo: Boolean,
+    dotScale: Float,
+    ringColor: Color,
+    reduceTransparency: Boolean,
+) {
+    val outerRadius = size.minDimension * 0.5f
+
+    if (showStateHalo) {
+        drawCircle(
+            color = colors.crimson.copy(alpha = 0.16f),
+            radius = outerRadius + 3.dp.toPx(),
+            center = center,
+        )
+    }
+
+    drawCircle(
+        color = if (enabled) colors.surface2 else colors.surface1,
+        radius = outerRadius - 0.75.dp.toPx(),
+        center = center,
+    )
+
+    val strokePx = RadioRingStrokeWidth.toPx()
+    drawCircle(
+        color = ringColor,
+        radius = outerRadius - strokePx * 0.5f,
+        center = center,
+        style = Stroke(width = strokePx),
+    )
+
+    if (dotScale > 0.01f) {
+        val coreRadius = (size.minDimension * 0.25f) * dotScale
+        drawCircle(
+            color = if (enabled) colors.crimson else colors.crimson.copy(alpha = 0.45f),
+            radius = coreRadius,
+            center = center,
+        )
+        if (enabled && !reduceTransparency) {
             drawCircle(
-                color = ringColor,
-                radius = outerRadius - strokePx * 0.5f,
-                center = center,
-                style = Stroke(width = strokePx),
+                color = colors.inkPrimary.copy(alpha = 0.32f * dotScale.coerceIn(0f, 1f)),
+                radius = coreRadius * 0.38f,
+                center = Offset(center.x - coreRadius * 0.22f, center.y - coreRadius * 0.22f),
             )
-
-            if (dotScale > 0.01f) {
-                val coreRadius = (size.minDimension * 0.25f) * dotScale
-                drawCircle(
-                    color = if (enabled) colors.crimson else colors.crimson.copy(alpha = 0.45f),
-                    radius = coreRadius,
-                    center = center,
-                )
-                if (enabled && !reduceTransparency) {
-                    drawCircle(
-                        color = colors.inkPrimary.copy(alpha = 0.32f * dotScale.coerceIn(0f, 1f)),
-                        radius = coreRadius * 0.38f,
-                        center = Offset(center.x - coreRadius * 0.22f, center.y - coreRadius * 0.22f),
-                    )
-                }
-            }
         }
     }
 }

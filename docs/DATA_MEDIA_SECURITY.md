@@ -29,7 +29,7 @@ flowchart LR
 ### 1.1 `RavenDatabase` 与全部 32 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v16**，`build()` 注册从 v1 到 v16 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_15_16`）。
+- `raven.db` 使用 Room **Schema v17**，`build()` 注册从 v1 到 v17 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_16_17`）。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -162,9 +162,9 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v16 与迁移链
+### 1.4 当前 Schema v17 与迁移链
 
-`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `13.json`）。
+`RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `17.json`）。
 
 | 迁移 | 数据变化 |
 |---|---|
@@ -180,6 +180,10 @@ flowchart LR
 | 10 → 11 | 为 `tag_subscriptions`（`last_checked_at`, `avg_update_interval_ms`, `next_check_after_ms`）与 `series_follows`（`avg_update_interval_ms`, `next_check_after_ms`）增加智能周期预测列；为 `reader_preferences` 增加 `spread_page_shift`、`tap_zone_preset`、`strip_page_gap_dp`、`smart_edge_background`、`auto_webtoon_detect`；创建 `series_skip_rules`；重建 `library_search_fts`（增加 `notindexed=sync_key` 并修正 `image_favorites` 1-based 页码索引）。 |
 | 11 → 12 | 保存搜索改为逐站记录首次成功。旧版多站搜索从收件箱及已忽略记录识别曾成功的站点，其余站点首次返回时静默建立基线。重建观看进度的搜索索引和触发器以识别音声音轨。 |
 | 12 → 13 | 为 `download_items` 增加可空的 `is_site_download`。视频下载写入原站文件或播放流的选择。旧条目保留原有数据，来源仍可空。 |
+| 13 → 14 | 增加收藏夹 `favorite_folders`/`favorite_folder_items` 多对多关系、逐作品作者覆盖 `media_author_overrides`，并为标签缓存补充作者列。 |
+| 14 → 15 | 增加逐作品标签覆盖表 `media_tag_overrides`，本地覆盖该作品的站点标签缓存。 |
+| 15 → 16 | 为 `playback_preferences` 增加持久化字幕偏移；创建逐书阅读排版表 `novel_preferences`。 |
+| 16 → 17 | 为 `download_items` 增加 `(status, priority, created_at)` 索引、为 `favorites` 增加 `(site_id, kind, added_at)` 索引，使查询排序与 DAO `ORDER BY` 对齐，避免临时 B-tree 排序。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 

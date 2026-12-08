@@ -204,6 +204,30 @@ tasks.matching {
     dependsOn(validateReleaseSigningTask)
 }
 
+// Guards the checked-in Baseline Profile so a refactor cannot silently drop it from release builds.
+tasks.register("verifyBaselineProfile") {
+    group = "verification"
+    description = "Asserts the Baseline Profile exists, is non-trivial, and covers startup/player/reader."
+    val profileFile = layout.projectDirectory.file("src/main/baseline-prof.txt")
+    inputs.file(profileFile)
+    doLast {
+        val file = profileFile.asFile
+        check(file.isFile) { "Missing Baseline Profile at ${file.path}" }
+        val rules = file.readLines().map(String::trim)
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
+        check(rules.size >= 20) { "Baseline Profile has only ${rules.size} rules; expected >= 20." }
+        listOf(
+            "com/raven/app/RavenApplication;",
+            "com/raven/app/MainActivity;",
+            "com/raven/app/PlayerActivity;",
+            "com/raven/app/feature/reader/ReaderViewModel;",
+        ).forEach { symbol ->
+            check(rules.any { it.contains(symbol) }) { "Baseline Profile missing $symbol" }
+        }
+        logger.lifecycle("verifyBaselineProfile PASSED (${rules.size} rules)")
+    }
+}
+
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:common"))
@@ -238,6 +262,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.koin.bom))

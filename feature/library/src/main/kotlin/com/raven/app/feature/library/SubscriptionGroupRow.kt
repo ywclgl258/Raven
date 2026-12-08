@@ -3,7 +3,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +41,7 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun GroupActions(
@@ -134,9 +134,7 @@ internal fun SubscriptionGroupRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onEdit)
             .padding(12.dp)

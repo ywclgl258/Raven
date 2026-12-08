@@ -105,6 +105,7 @@ class RavenLogTest {
         val sink = LogFileSink(File(dir, "raven.log"), maxBytes = 400)
         RavenLog.addSink(sink)
         repeat(30) { index -> RavenLog.i("Tag", "line $index " + "x".repeat(40)) }
+        sink.flush()
         assertTrue(File(dir, "raven.log.1").isFile)
         assertTrue(sink.tail(4_000).contains("line 29"))
         dir.deleteRecursively()

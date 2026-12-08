@@ -1,7 +1,5 @@
 package com.raven.app.sites.video
 
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
@@ -13,22 +11,17 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
+internal fun Element?.r34vCleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
+
 /**
- * Pure HTML/DOM/flashvars parsers for Rule34Video (`rule34video.com`) feeds and detail pages.
+ * Pure HTML/DOM/flashvars parsers for Rule34Video (`rule34video.com`) feeds.
  */
 internal object R34vParser {
-    private val videoIdRegex = Regex("/video/(\\d+)/?")
     private val pageOfRegex = Regex("Page\\s+([\\d,]+)\\s+of\\s+([\\d,]+)")
     private val pathPageRegex = Regex("/(\\d+)/?(?:\\?.*)?$")
-    private val groupLinkRegex = Regex("/(characters|categories|models|tags|channels)/([^/?#]+)/?")
-    private val durationClockRegex = Regex("\\d+:\\d{2}(:\\d{2})?")
     private val flashvarFieldRegex = Regex("""([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(['"])((?:\\.|(?!\2).)*)\2""")
-    private val viewsTextRegex = Regex("([\\d,]+(?:\\.\\d+)?\\s*[kKmMbB]?)\\s*(?:views|次)", RegexOption.IGNORE_CASE)
-
-    private fun Element?.cleanText(): String = HtmlUrlCleaner.cleanText(this?.text().orEmpty())
 
     fun extractThumb(img: Element?, baseUrl: String): String {
         if (img == null) return ""
@@ -50,20 +43,20 @@ internal object R34vParser {
         return elements.mapNotNull { item ->
             val anchor = item.selectFirst("a.th, a[href*=/video/]") ?: return@mapNotNull null
             val url = VideoSiteSupport.resolveAbsolute(baseUrl, anchor.attr("href"))
-            val id = videoIdRegex.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
+            val id = R34vModels.videoIdRegex.find(url)?.groupValues?.get(1) ?: return@mapNotNull null
             val img = item.selectFirst("img.thumb, img")
             val title = listOf(
-                item.selectFirst(".thumb_title").cleanText(),
+                item.selectFirst(".thumb_title").r34vCleanText(),
                 HtmlUrlCleaner.cleanText(img?.attr("alt").orEmpty()),
                 HtmlUrlCleaner.cleanText(anchor.attr("title")),
             ).firstOrNull { it.isNotBlank() }.orEmpty()
-            val durationLabel = item.selectFirst(".time").cleanText()
-            val viewsLabel = item.selectFirst(".video-views-count").cleanText()
-            val ratingLabel = item.selectFirst(".video-card-meta__rating, .rating").cleanText()
+            val durationLabel = item.selectFirst(".time").r34vCleanText()
+            val viewsLabel = item.selectFirst(".video-views-count").r34vCleanText()
+            val ratingLabel = item.selectFirst(".video-card-meta__rating, .rating").r34vCleanText()
             val dateLabel = VideoSiteSupport.extractDateLabel(
                 item.selectFirst(".added, .date, .video-card-meta__date, time")?.text(),
             )
-            val badge = item.selectFirst(".futa").cleanText()
+            val badge = item.selectFirst(".futa").r34vCleanText()
             val preview = VideoSiteSupport.resolveAbsolute(
                 baseUrl,
                 item.selectFirst("[data-preview]")?.attr("data-preview"),
@@ -124,7 +117,7 @@ internal object R34vParser {
             nextPage = if (hasMore) current + 1 else null,
             hasMore = hasMore,
             totalPages = safeTotal,
-            title = doc.selectFirst("h1").cleanText().ifBlank { null },
+            title = doc.selectFirst("h1").r34vCleanText().ifBlank { null },
             fromCache = fromCache,
         )
     }
@@ -141,257 +134,9 @@ internal object R34vParser {
         return emptyMap()
     }
 
-    private data class R34vTaxonomy(
-        val tags: List<TagRef>,
-        val characters: List<TagRef>,
-        val categories: List<TagRef>,
-        val authors: List<AuthorRef>,
-    )
-
     fun parseDetail(
         html: String,
         fallbackUrl: String,
         baseUrl: String = R34vSitePlugin.BASE_URL,
-    ): VideoDetail {
-        val doc = Jsoup.parse(html, baseUrl)
-        val fv = extractFlashvars(doc.select("script").map { it.data() })
-        val id = fv["video_id"].orEmpty().ifBlank {
-            videoIdRegex.find(fallbackUrl)?.groupValues?.get(1).orEmpty()
-        }
-        if (id.isBlank()) {
-            throw SiteException.ParseError("详情页无法识别：缺少视频 ID", siteId = SiteId.R34V)
-        }
-        val streams = parseR34vPlaybackStreams(fv, baseUrl)
-        if (streams.isEmpty()) {
-            throw SiteException.ParseError("详情页没有播放地址，可能触发站点限流、需要登录或站点已改版，建议切换代理路线/节点后重试", siteId = SiteId.R34V)
-        }
-
-        val taxonomy = parseDetailTaxonomy(doc, baseUrl)
-        val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
-        val canonical = doc.selectFirst("link[rel=canonical]")?.attr("href").orEmpty()
-            .ifBlank { doc.selectFirst("meta[property=og:url]")?.attr("content").orEmpty() }
-            .ifBlank { fallbackUrl }
-            .let { VideoSiteSupport.resolveAbsolute(baseUrl, it).ifBlank { fallbackUrl } }
-
-        val infoSpans = doc.select("span.item_info").map { it.cleanText() }.filter { it.isNotBlank() }
-        val durationLabel = infoSpans.firstOrNull { durationClockRegex.matches(it) }
-            ?: fv["video_duration"].orEmpty()
-            .ifBlank { doc.selectFirst("meta[itemprop=duration]")?.attr("content").orEmpty() }
-        val durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel) ?: jsonLd?.durationSeconds
-
-        val views = VideoSiteSupport.parseCount(
-            doc.selectFirst(".video-views-count, .views-count, meta[itemprop=interactionCount]")
-                ?.let { it.attr("content").ifBlank { it.text() } },
-        ) ?: infoSpans.firstNotNullOfOrNull { span ->
-            viewsTextRegex.find(span)?.groupValues?.get(1)?.let(VideoSiteSupport::parseCount)
-        } ?: jsonLd?.views
-
-        val rating = VideoSiteSupport.parseRatingStars(
-            doc.selectFirst(".voters, .rating, .video-card-meta__rating")?.text(),
-        )
-        val likes = VideoSiteSupport.parseCount(
-            doc.selectFirst(".btn_like .count, .likes-count, .fav-count")?.text(),
-        )
-        val dateLabel = VideoSiteSupport.extractDateLabel(
-            doc.selectFirst("meta[itemprop=uploadDate]")?.attr("content")
-                ?.takeIf { it.isNotBlank() }
-                ?: doc.selectFirst(".vp-date, time")?.text()?.takeIf { it.isNotBlank() }
-                ?: infoSpans.firstOrNull { !durationClockRegex.matches(it) && VideoSiteSupport.extractDateLabel(it) != null },
-        ) ?: jsonLd?.uploadDate
-
-        val seekPreviewVttUrl = listOf("vtt_url", "thumbnails_vtt", "timeline_vtt", "preview_vtt")
-            .firstNotNullOfOrNull { key ->
-                fv[key]?.takeIf { it.substringBefore('?').endsWith(".vtt", ignoreCase = true) }
-            }
-            ?.let { VideoSiteSupport.resolveAbsolute(baseUrl, it) }
-            ?.ifBlank { null }
-
-        val description = doc.selectFirst(".vp-desc, .js-vp-desc")?.wholeText()?.trim().orEmpty()
-            .ifBlank { jsonLd?.description.orEmpty() }
-        val relatedContainer = doc.selectFirst("#custom_list_videos_related_videos_items")
-        val related = if (relatedContainer != null) {
-            parseCards(Jsoup.parse("<div class='thumbs'>${relatedContainer.html()}</div>", baseUrl), baseUrl)
-                .filter { it.id != id }
-        } else {
-            emptyList()
-        }
-
-        val comments = parseDetailComments(doc, baseUrl)
-        val downloadStreams = parseR34vDownloadStreams(doc, baseUrl)
-        val title = doc.selectFirst("h1").cleanText()
-            .ifBlank { HtmlUrlCleaner.cleanText(fv["video_title"].orEmpty()) }
-            .ifBlank { jsonLd?.title.orEmpty() }
-            .ifBlank { "Video $id" }
-        val coverUrl = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            fv["preview_url"]?.takeIf { it.isNotBlank() } ?: jsonLd?.thumbnailUrl,
-        )
-
-        val item = MediaItem(
-            siteId = SiteId.R34V,
-            id = id,
-            url = canonical,
-            kind = MediaKind.VIDEO,
-            title = title,
-            coverUrl = coverUrl,
-            durationSeconds = durationSeconds,
-            views = views,
-            likes = likes,
-            rating = rating,
-            dateLabel = dateLabel,
-            author = taxonomy.authors.firstOrNull(),
-            tags = taxonomy.tags,
-        )
-
-        return VideoDetail(
-            item = item,
-            description = description,
-            streams = streams,
-            downloadStreams = downloadStreams,
-            tags = taxonomy.tags,
-            authors = taxonomy.authors,
-            characters = taxonomy.characters,
-            categories = taxonomy.categories,
-            comments = comments,
-            related = related,
-            seekPreviewVttUrl = seekPreviewVttUrl,
-        )
-    }
-
-    private fun parseDetailTaxonomy(doc: Document, baseUrl: String): R34vTaxonomy {
-        val tags = mutableListOf<TagRef>()
-        val characters = mutableListOf<TagRef>()
-        val categories = mutableListOf<TagRef>()
-        val authors = mutableListOf<AuthorRef>()
-
-        val headingNames = mapOf(
-            "characters" to "characters",
-            "categories" to "categories",
-            "channel" to "channels",
-            "channels" to "channels",
-            "artists" to "artists",
-            "artist" to "artists",
-            "tags" to "tags",
-        )
-        for (heading in doc.select(".vp-group__title")) {
-            val bucket = headingNames[heading.text().lowercase().trim()] ?: continue
-            var next = heading.nextElementSibling()
-            while (next != null && !next.hasClass("vp-group__title")) {
-                val links = next.select("a[href]").toMutableList()
-                if (next.tagName() == "a") links.add(next)
-                for (a in links) {
-                    val m = groupLinkRegex.find(a.attr("href")) ?: continue
-                    addTaxonomyLink(bucket, m.groupValues[2], a, baseUrl, tags, characters, categories, authors)
-                }
-                next = next.nextElementSibling()
-            }
-        }
-
-        if (tags.isEmpty() && categories.isEmpty() && authors.isEmpty() && characters.isEmpty()) {
-            populateFallbackTaxonomy(doc, baseUrl, tags, categories, authors)
-        }
-        return R34vTaxonomy(tags = tags, characters = characters, categories = categories, authors = authors)
-    }
-
-    private fun addTaxonomyLink(
-        bucket: String,
-        slug: String,
-        anchor: Element,
-        baseUrl: String,
-        tags: MutableList<TagRef>,
-        characters: MutableList<TagRef>,
-        categories: MutableList<TagRef>,
-        authors: MutableList<AuthorRef>,
-    ) {
-        val label = anchor.cleanText().ifBlank { slug.replace('-', ' ') }
-        val resolved = VideoSiteSupport.resolveAbsolute(
-            baseUrl,
-            anchor.attr("href").replace("/characters/", "/tags/"),
-        )
-        when (bucket) {
-            "characters" -> if (characters.none { it.slug == slug }) {
-                characters.add(TagRef(slug = slug, label = label, namespace = "character", url = resolved))
-            }
-            "categories" -> if (categories.none { it.slug == slug }) {
-                categories.add(TagRef(slug = slug, label = label, namespace = "category", url = resolved))
-            }
-            "channels" -> if (categories.none { it.slug == slug && it.namespace == "channel" }) {
-                categories.add(TagRef(slug = slug, label = label, namespace = "channel", url = resolved))
-            }
-            "artists" -> if (authors.none { it.id == slug }) {
-                authors.add(AuthorRef(id = slug, name = label, role = "artist", url = resolved))
-            }
-            "tags" -> if (tags.none { it.slug == slug }) {
-                tags.add(TagRef(slug = slug, label = label, url = resolved))
-            }
-        }
-    }
-
-    private fun populateFallbackTaxonomy(
-        doc: Document,
-        baseUrl: String,
-        tags: MutableList<TagRef>,
-        categories: MutableList<TagRef>,
-        authors: MutableList<AuthorRef>,
-    ) {
-        for (a in doc.select("[data-suggest-type=tag] a[href*=/tags/]")) {
-            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-            if (slug.isNotBlank() && tags.none { it.slug == slug }) {
-                tags.add(
-                    TagRef(
-                        slug = slug,
-                        label = a.cleanText().ifBlank { slug },
-                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
-                    ),
-                )
-            }
-        }
-        for (a in doc.select("[data-suggest-type=category] a[href*=/categories/]")) {
-            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-            if (slug.isNotBlank() && categories.none { it.slug == slug }) {
-                categories.add(
-                    TagRef(
-                        slug = slug,
-                        label = a.cleanText().ifBlank { slug },
-                        namespace = "category",
-                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
-                    ),
-                )
-            }
-        }
-        for (a in doc.select("[data-suggest-type=model] a[href*=/models/]")) {
-            val slug = a.attr("href").substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-            if (slug.isNotBlank() && authors.none { it.id == slug }) {
-                authors.add(
-                    AuthorRef(
-                        id = slug,
-                        name = a.cleanText().ifBlank { slug },
-                        role = "artist",
-                        url = VideoSiteSupport.resolveAbsolute(baseUrl, a.attr("href")),
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun parseDetailComments(doc: Document, baseUrl: String): List<CommentItem> =
-        doc.select("#tab_comments .comment_item, #tab_comments .comment-item, #tab_comments .comment")
-            .mapIndexedNotNull { idx, item ->
-                val author = item.selectFirst("a[href*=/members/], .comment_author, .author").cleanText()
-                val body = item.selectFirst(".comment_text, .comment-text, .text, .message").cleanText()
-                if (author.isBlank() || body.isBlank()) return@mapIndexedNotNull null
-                val timestamp = item.selectFirst(".comment_date, .date, time").cleanText()
-                val avatar = extractThumb(item.selectFirst("img.avatar, .comment_avatar img, img"), baseUrl)
-                val commentLikes = VideoSiteSupport.parseCount(
-                    item.selectFirst(".comment_likes, .rating, .likes")?.text(),
-                )?.toInt()
-                CommentItem(
-                    id = item.attr("data-comment-id").ifBlank { "c-$idx" },
-                    author = author,
-                    body = body,
-                    timestampLabel = timestamp,
-                    avatarUrl = avatar,
-                    likes = commentLikes,
-                )
-            }.take(100)
+    ): VideoDetail = R34vDetailParser.parseDetail(html, fallbackUrl, baseUrl)
 }

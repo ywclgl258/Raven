@@ -12,4 +12,6 @@ dependencies {
 
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.core.ktx)
+
+    testImplementation(libs.junit)
 }

@@ -35,6 +35,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
@@ -93,9 +94,7 @@ internal fun CompactResumeReadingCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onResumeClick)
             .testTag("home_resume_reading_card"),

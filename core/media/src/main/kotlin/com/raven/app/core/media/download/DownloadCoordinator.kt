@@ -64,6 +64,8 @@ class DownloadCoordinator(
         if (item.kind.isGallery) enqueueGallery(item, groupName = groupName) else enqueueVideoWithPreferredQuality(item, groupName = groupName)
     }
     val batchProgress: StateFlow<BatchEnqueueProgress> = batchEnqueue.progress
+    private val storageMigration =
+        DownloadStorageMigration(storageRootManager, videoDownloadEngine, galleryDownloadEngine, downloadCaches, galleryPageRepository)
 
     fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> = downloadStateRepository.observeBySite(siteId)
 
@@ -193,7 +195,6 @@ class DownloadCoordinator(
 
     suspend fun delete(id: String, sourceRoot: String = "") = downloadRemoval.delete(id, sourceRoot)
 
-
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
         if (downloadStateRepository.getById(id)?.kind == DownloadKind.VIDEO) {
             videoDownloadEngine.movePriority(id, delta)
@@ -245,25 +246,5 @@ class DownloadCoordinator(
 
     suspend fun migrateToSharedStorage(
         onProgress: (doneBytes: Long, totalBytes: Long, currentFileName: String) -> Unit = { _, _, _ -> },
-    ): StorageMigrationResult {
-        storageRootManager.beginMigration()
-        return try {
-            storageRootManager.checkSharedStoragePrivacy()
-            videoDownloadEngine.pauseAllAndWait()
-            videoDownloadEngine.awaitWriteQuiescence()
-            galleryDownloadEngine.withWritersStopped {
-                storageRootManager.migratePrivateToShared(
-                    copyVideos = {
-                        downloadCaches.copyPrivateDownloadsToShared { copied, total ->
-                            onProgress(copied, total, "正在迁移缓存视频")
-                        }
-                    },
-                    isCompleteComicBook = { folder -> galleryPageRepository.isCompleteBookDirectory(folder) },
-                    onProgress = onProgress,
-                )
-            }
-        } finally {
-            storageRootManager.endMigration()
-        }
-    }
+    ): StorageMigrationResult = storageMigration.migrate(onProgress)
 }

@@ -8,13 +8,10 @@ import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
-import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
@@ -30,16 +27,7 @@ internal class CopyAppApiStrategy(
     private val cooldown = Copy210CooldownState(httpClient, clockMs)
     val hostRouter = cooldown.router
 
-    private val configMutex = Mutex()
-
-    @Volatile
-    private var dynamicCopyHosts: List<String> = emptyList()
-
-    @Volatile
-    private var appVersion: String = CopyHotApiSupport.DEFAULT_COPY_APP_VERSION
-
-    @Volatile
-    private var lastConfigRefreshAtMs: Long = 0L
+    private val config = CopyAppConfigRefresher(httpClient, json, clockMs)
 
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
@@ -59,7 +47,7 @@ internal class CopyAppApiStrategy(
         // Hosts discovered at runtime via `/system/network2` are transport-only: they are never
         // trusted with the account password or the issued token.
         val headers = CopyHotApiSupport.buildCopyAppHeaders(
-            version = appVersion,
+            version = config.version,
             device = device,
             pseudoId = pseudo,
             epochMillis = clockMs(),
@@ -154,7 +142,7 @@ internal class CopyAppApiStrategy(
         allowDynamicRefresh: Boolean,
     ): JsonObject {
         val (routeKey, ordered) = cooldown.attempts(
-            dynamicCopyHosts,
+            config.hosts,
             includeRemoteCandidates = sessionStore?.getBearerToken(SiteId.MANGACOPY).isNullOrBlank(),
         )
         val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)?.takeIf { it.isNotBlank() }
@@ -178,7 +166,7 @@ internal class CopyAppApiStrategy(
                 )
                 hostRouter.reportHostSuccess(host, routeKey)
                 if (allowDynamicRefresh) {
-                    maybeRefreshDynamicConfig(host, headers, requestEpoch)
+                    config.maybeRefresh(host, headers, requestEpoch)
                 }
                 return results
             } catch (ce: CancellationException) {
@@ -191,85 +179,10 @@ internal class CopyAppApiStrategy(
         throw lastError ?: SiteException.Network("拷贝漫画接口节点均不可用", siteId = SiteId.MANGACOPY)
     }
 
-    private suspend fun maybeRefreshDynamicConfig(
-        activeHost: String,
-        headers: Map<String, String>,
-        authEpoch: Long? = null,
-    ) {
-        val now = clockMs()
-        if (now - lastConfigRefreshAtMs < CONFIG_REFRESH_COOLDOWN_MS) return
-        if (!configMutex.tryLock()) return
-        try {
-            if (clockMs() - lastConfigRefreshAtMs < CONFIG_REFRESH_COOLDOWN_MS) return
-            lastConfigRefreshAtMs = clockMs()
-
-            runCatching {
-                val netResp = httpClient.execute(
-                    SiteHttpRequest(
-                        url = "https://$activeHost/api/v3/system/network2?platform=3",
-                        siteId = SiteId.MANGACOPY,
-                        kind = SiteRequestKind.API,
-                        headers = headers,
-                        allowCache = authEpoch == null,
-                        authEpoch = authEpoch,
-                        timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
-                    ),
-                )
-                if (netResp.isSuccessful) {
-                    val root = json.parseToJsonElement(netResp.bodyText()).jsonObject
-                    if ((root.safeInt("code") ?: 200) == 200) {
-                        val apiRoutes = root.safeObject("results")?.safeArray("api").orEmpty()
-                        val discovered = buildList {
-                            apiRoutes.forEach { routeGroup ->
-                                (routeGroup as? JsonArray).orEmpty().forEach { entry ->
-                                    val host = entry.safePrimitiveContent()?.trim()?.lowercase().orEmpty()
-                                    if (isValidDiscoveredHost(host) && host !in this) {
-                                        add(host)
-                                    }
-                                }
-                            }
-                        }
-                        if (discovered.isNotEmpty()) {
-                            dynamicCopyHosts = discovered
-                        }
-                    }
-                }
-            }.onFailure { if (it is CancellationException) throw it }
-
-            runCatching {
-                val verResp = httpClient.execute(
-                    SiteHttpRequest(
-                        url = "https://$activeHost/api/v3/system/appVersion/last?platform=3",
-                        siteId = SiteId.MANGACOPY,
-                        kind = SiteRequestKind.API,
-                        headers = headers,
-                        allowCache = authEpoch == null,
-                        authEpoch = authEpoch,
-                        timeoutMs = CONFIG_PROBE_TIMEOUT_MS,
-                    ),
-                )
-                if (verResp.isSuccessful) {
-                    val root = json.parseToJsonElement(verResp.bodyText()).jsonObject
-                    if ((root.safeInt("code") ?: 200) == 200) {
-                        val results = root.safeObject("results")
-                        val candidate = results?.safeObject("android")?.safeString("version")
-                            ?.takeIf { it.isNotBlank() }
-                            ?: results?.safeString("version")?.takeIf { it.isNotBlank() }
-                        if (candidate != null) {
-                            appVersion = candidate
-                        }
-                    }
-                }
-            }.onFailure { if (it is CancellationException) throw it }
-        } finally {
-            configMutex.unlock()
-        }
-    }
-
     private fun buildCopyHeaders(token: String?): Map<String, String> {
         val (device, pseudo) = CopyHotApiSupport.stableDeviceIdentity(sessionStore, SiteId.MANGACOPY)
         return CopyHotApiSupport.buildCopyAppHeaders(
-            version = appVersion,
+            version = config.version,
             device = device,
             pseudoId = pseudo,
             token = token,
@@ -277,21 +190,6 @@ internal class CopyAppApiStrategy(
         )
     }
 
-    private fun isValidDiscoveredHost(host: String): Boolean {
-        if (host.isEmpty() || host.length > 253) return false
-        if (!DISCOVERED_HOSTNAME_REGEX.matches(host)) return false
-        if (IPV4_HOST_REGEX.matches(host)) return false
-        return true
-    }
-
     private fun isCredentialHost(host: String): Boolean =
         CopyHotApiSupport.isPinnedApiHost(host, CopyHotApiSupport.COPY_API_HOSTS)
-
-    private companion object {
-        private val DISCOVERED_HOSTNAME_REGEX =
-            Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
-        private val IPV4_HOST_REGEX = Regex("^\\d+\\.\\d+\\.\\d+\\.\\d+$")
-        private const val CONFIG_REFRESH_COOLDOWN_MS = 10 * 60 * 1_000L
-        private const val CONFIG_PROBE_TIMEOUT_MS = 4_000L
-    }
 }

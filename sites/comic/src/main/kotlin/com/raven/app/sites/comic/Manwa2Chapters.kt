@@ -1,0 +1,136 @@
+package com.raven.app.sites.comic
+
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonObject
+
+internal suspend fun Manwa2SitePlugin.loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
+    val chapters = fetchChapters(comicId, forceRefresh = forceRefresh)
+    val items = chapters.map { ch ->
+        MediaItem(
+            siteId = SiteId.MANWA2,
+            id = "$comicId:${ch.id}",
+            url = "${descriptor.baseUrl}/comic/$comicId/${ch.id}",
+            kind = MediaKind.SERIAL_COMIC,
+            title = ch.title,
+            dateLabel = ch.dateLabel,
+            extra = mapOf("comicId" to comicId, "chapterId" to ch.id),
+        )
+    }
+    return FeedPage(items = items, title = "全部章节")
+}
+
+internal suspend fun Manwa2SitePlugin.loadChapterDetail(comicId: String, chapterId: String, rawUrl: String): GalleryDetail {
+    val meta = runCatching { parser.parseComicMeta(fetchComicDetail(comicId), comicId) }
+        .onFailure { if (it is CancellationException) throw it }
+        .getOrNull()
+    val chapters = runCatching { fetchChapters(comicId) }
+        .onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(emptyList())
+    val ch = chapters.firstOrNull { it.id == chapterId }
+    val cdnIdx = parseCdnIndex(rawUrl)
+    val images = loadChapterImages(chapterId, forceReload = false)
+    val pages = images.mapIndexed { index, rawImg ->
+        GalleryPage(
+            index = index + 1,
+            pageUrl = pageAddress(comicId, chapterId, index + 1, cdnIdx),
+            imageUrl = rewriteImageHost(rawImg, cdnIdx),
+        )
+    }
+    val title = listOfNotNull(meta?.title, ch?.title ?: "章节 $chapterId")
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    return GalleryDetail(
+        item = MediaItem(
+            siteId = SiteId.MANWA2,
+            id = "$comicId:$chapterId",
+            url = "${descriptor.baseUrl}/comic/$comicId/$chapterId",
+            kind = MediaKind.SERIAL_COMIC,
+            title = title,
+            coverUrl = meta?.coverUrl.orEmpty(),
+            pageCount = pages.size,
+            author = meta?.authors?.firstOrNull(),
+            tags = meta?.tags.orEmpty(),
+            extra = mapOf(
+                "comicId" to comicId,
+                "chapterId" to chapterId,
+                "chapterName" to (ch?.title ?: chapterId),
+            ),
+        ),
+        description = meta?.description.orEmpty(),
+        pageCount = pages.size.coerceAtLeast(1),
+        pages = pages,
+        tags = meta?.tags.orEmpty(),
+        authors = meta?.authors.orEmpty(),
+        chaptersUrl = "${descriptor.baseUrl}/comic/$comicId#chapters",
+    )
+}
+
+internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, forceReload: Boolean): List<String> {
+    if (chapterId.isBlank()) return emptyList()
+    if (!forceReload) {
+        chapterImageCache.get(chapterId)?.let { return it }
+    }
+    val host = resolveActualHost()
+    val collected = mutableListOf<String>()
+    var page = 1
+    var totalPages = 1
+    var emptyRetries = 0
+    while (page <= totalPages && page <= Manwa2SitePlugin.MAX_IMAGE_PAGES) {
+        val url = "https://$host/api/comic/image/$chapterId?page=$page&page_size=${Manwa2SitePlugin.IMAGE_PAGE_SIZE}"
+        val data = fetchApiData(url, host, allowCache = false) as? JsonObject
+            ?: throw SiteException.ParseError("漫蛙2章节图页格式异常", siteId = SiteId.MANWA2)
+        val imageEntries = data.safeArray("images").orEmpty()
+        val imgs = imageEntries.mapNotNull { el ->
+            (el as? JsonObject)?.safeString("url")?.takeIf { it.isNotBlank() }
+        }
+        val declaredPages = data.safeObject("pagination")?.safeInt("totalPages")
+        totalPages = maxOf(totalPages, declaredPages ?: 1)
+        if (imgs.isEmpty() || imgs.size != imageEntries.size) {
+            if (emptyRetries < Manwa2SitePlugin.MAX_EMPTY_PAGE_RETRIES) {
+                emptyRetries++
+                continue
+            }
+            throw SiteException.ParseError("漫蛙2章节第 $page 页图片缺失，章节不完整", siteId = SiteId.MANWA2)
+        }
+        emptyRetries = 0
+        collected += imgs
+        page++
+    }
+    // Hitting the hard page ceiling with additional upstream pages is a protective exit, never
+    // a complete chapter — refuse to cache it so the next attempt can fetch the full set.
+    if (page <= totalPages && page > Manwa2SitePlugin.MAX_IMAGE_PAGES) {
+        throw SiteException.ParseError(
+            "漫蛙2章节页数超过上限 ${Manwa2SitePlugin.MAX_IMAGE_PAGES}（声明 $totalPages 页），未缓存部分结果",
+            siteId = SiteId.MANWA2,
+        )
+    }
+    chapterImageCache.put(chapterId, collected)
+    return collected
+}
+
+internal fun Manwa2SitePlugin.pageAddress(comicId: String, chapterId: String, pageIndex: Int, cdnIdx: Int): String {
+    val base = "${descriptor.baseUrl}/comic/$comicId/$chapterId"
+    return if (cdnIdx > 0) "$base?cdn=$cdnIdx#$pageIndex" else "$base#$pageIndex"
+}
+
+internal fun Manwa2SitePlugin.parseCdnIndex(url: String): Int =
+    ComicUrl.parse(url)?.queryParameter("cdn")?.toIntOrNull()?.coerceIn(0, Manwa2SitePlugin.CDN_HOSTS.lastIndex) ?: 0
+
+internal fun Manwa2SitePlugin.parseChapterIds(url: String): Pair<String, String>? {
+    val parsed = ComicUrl.parse(url) ?: return null
+    val segments = parsed.pathSegments
+    val idx = segments.indexOf("comic")
+    if (idx >= 0 && idx + 2 < segments.size) {
+        val comicId = segments[idx + 1].takeIf { it.isNotBlank() && it != "image" } ?: return null
+        val chapterId = segments[idx + 2].takeIf { it.isNotBlank() && it != "chapters" } ?: return null
+        return comicId to chapterId
+    }
+    return null
+}

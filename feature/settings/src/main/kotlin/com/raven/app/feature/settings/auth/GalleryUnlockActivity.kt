@@ -49,6 +49,7 @@ class GalleryUnlockActivity : ComponentActivity() {
     private var siteId: SiteId = SiteId.LOCAL
     private var albumUrl: String = ""
     private var albumId: String = ""
+    private var unlockHosts: Set<String> = emptySet()
     private var totalPages: Int = 1
     private var currentPage: Int = 1
     private val collected = LinkedHashMap<Int, Pair<String, String?>>()
@@ -86,7 +87,7 @@ class GalleryUnlockActivity : ComponentActivity() {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
                     factory = { ctx ->
-                        buildUnlockWebView(ctx) { _, url -> onLoaded(url) }.also {
+                        buildUnlockWebView(ctx, unlockHosts) { _, url -> onLoaded(url) }.also {
                             webView = it
                             it.loadUrl(albumUrl)
                         }
@@ -110,6 +111,11 @@ class GalleryUnlockActivity : ComponentActivity() {
         val registry = runCatching { getKoin().get<SiteRegistry>() }.getOrNull() ?: return false
         val descriptor = registry.get(siteId)?.descriptor ?: return false
         if (!descriptor.matchesHost(albumUrl.hostLowercase())) return false
+        // Main-frame navigation stays on the site's own hosts; Turnstile renders in a sub-frame.
+        unlockHosts = buildSet {
+            addAll(descriptor.allHosts)
+            add(CHALLENGE_HOST)
+        }
         albumId = albumUrl.albumIdLowercase()
         return albumId.isNotBlank()
     }

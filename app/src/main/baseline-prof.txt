@@ -1,3 +1,5 @@
+# Raven Baseline Profile (checked in; consumed by AGP for release builds).
+# Keep the startup chain AOT-compiled, then the hottest player/reader/decode paths.
 Lcom/raven/app/RavenApplication;
 Lcom/raven/app/MainActivity;
 SLcom/raven/app/RavenApplication;->onCreate()V
@@ -8,9 +10,23 @@ SLcom/raven/app/RavenShellScaffoldKt;->RavenShellScaffold(**)V
 SLcom/raven/app/feature/browse/HomeScreenKt;->HomeScreen(**)V
 HPLcom/raven/app/feature/browse/HomeMasonryKt;->GalleryMasonryHome(**)V
 HPLcom/raven/app/core/designsystem/component/RavenMediaCardKt;->RavenGalleryCard(**)V
+# Video player entry and controls.
 PLcom/raven/app/PlayerActivity;->onCreate(Landroid/os/Bundle;)V
 HPLcom/raven/app/feature/player/VideoPlayerScreenKt;->VideoPlayerScreen(**)V
+Lcom/raven/app/feature/player/PlayerViewModel;
+Lcom/raven/app/feature/player/PlayerControlsOverlayKt;
+# Reader entry, paging, strip and image decode.
 PLcom/raven/app/feature/reader/ReaderScreenKt;->ReaderScreen(**)V
 HPLcom/raven/app/feature/reader/ReaderPageCanvasKt;->PagedReaderCanvas(**)V
 HPLcom/raven/app/feature/reader/SpreadSheetCanvasKt;->SpreadSheetCanvas(**)V
 HPLcom/raven/app/feature/reader/StripReaderPageItemKt;->StripReaderPageItem(**)V
+Lcom/raven/app/feature/reader/ReaderViewModel;
+Lcom/raven/app/feature/reader/ReaderPageCellsKt;
+Lcom/raven/app/feature/reader/ReaderPageImageKt;
+Lcom/raven/app/feature/reader/ReaderZoomState;
+Lcom/raven/app/core/media/reader/ReaderBuffer;
+Lcom/raven/app/core/media/reader/GalleryPageRepository;
+Lcom/raven/app/core/media/reader/GalleryImageSupportKt;
+# Diagnostics runs on every process start and every failure.
+Lcom/raven/app/core/common/log/RavenLog;
+Lcom/raven/app/RavenDiagnostics;

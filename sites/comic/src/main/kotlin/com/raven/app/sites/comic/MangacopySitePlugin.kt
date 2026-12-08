@@ -1,11 +1,7 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.GalleryPage
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -19,8 +15,6 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
-import com.raven.app.core.sitespi.LruCache
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
@@ -54,12 +48,11 @@ class MangacopySitePlugin(
     private val apiTransport = CopyApiTransport(httpClient, sessionStore, json, descriptor.displayName)
     private val copyApp = CopyAppApiStrategy(httpClient, sessionStore, json, clockMs, descriptor.displayName, apiTransport)
     private val hotFallback = CopyHotFallbackStrategy(httpClient, apiTransport, clockMs)
-    private val desktopHtml = CopyDesktopHtmlStrategy(httpClient, json)
     private val catalog = CopyCatalogSource(descriptor, clockMs, ::apiCopyOrHot)
-
-    private val chapterImageCache = LruCache<String, List<String>>(
-        maxEntries = 128,
-        ttlMs = CHAPTER_CACHE_TTL_MS,
+    private val chapterImages = MangacopyChapterImageLoader(
+        copyApp = copyApp,
+        hotFallback = hotFallback,
+        desktopHtml = CopyDesktopHtmlStrategy(httpClient, json),
         clockMs = clockMs,
     )
 
@@ -69,246 +62,21 @@ class MangacopySitePlugin(
     override val seriesSource: SeriesSource = catalog
     override val searchSource: SearchSource = catalog
 
-    override val gallerySource: GallerySource = object : GallerySource {
-        override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-            val pathWord = extractPathWord(url)
-                ?: throw SiteException.ParseError("无法识别拷贝漫画地址：$url", siteId = SiteId.MANGACOPY)
-            val results = catalog.fetchComicDetailResults(pathWord)
-            val comic = results.safeObject("comic")
-                ?: throw SiteException.ParseError("拷贝漫画详情数据为空", siteId = SiteId.MANGACOPY)
-            val name = comic.safeString("name").ifBlank { "Comic $pathWord" }
-            val cover = CopyHotApiSupport.stripCoverSize(comic.safeString("cover"))
-            val metadata = CopyHotApiSupport.parseComicMetadata(comic)
-            val groupsObj = results.safeObject("groups")
-            val directChapterUuid = parseChapterUuid(url)
+    override val gallerySource: GallerySource = MangacopyGallerySource(
+        descriptor = descriptor,
+        catalog = catalog,
+        loadChapterImages = { pathWord, uuid, forceReload ->
+            chapterImages.load(pathWord, uuid, forceReload)
+        },
+        extractPathWord = ::extractPathWord,
+        parseChapterUuid = ::parseChapterUuid,
+    )
 
-            val chaptersResult = try {
-                Result.success(catalog.loadChapters(pathWord, groupsObj))
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                if (directChapterUuid == null) throw error
-                Result.failure(error)
-            }
-            val chapters = chaptersResult.getOrDefault(emptyList())
-            val target = if (directChapterUuid != null) {
-                chapters.firstOrNull { it.uuid == directChapterUuid }
-                    ?: CopyHotApiSupport.ChapterEntry(directChapterUuid, "章节 $directChapterUuid")
-            } else {
-                chapters.firstOrNull()
-            }
-            val chapterWebUrl = target?.let { "${descriptor.baseUrl}/comic/$pathWord/chapter/${it.uuid}" }
-            val pages = if (target != null) {
-                loadChapterImages(pathWord, target.uuid, forceReload = false).mapIndexed { index, imageUrl ->
-                    GalleryPage(index = index + 1, pageUrl = "$chapterWebUrl#${index + 1}", imageUrl = imageUrl)
-                }
-            } else {
-                emptyList()
-            }
-            val itemId = if (directChapterUuid != null) "$pathWord:$directChapterUuid" else pathWord
-            val itemUrl = if (directChapterUuid != null) {
-                chapterWebUrl ?: "${descriptor.baseUrl}/comic/$pathWord"
-            } else {
-                "${descriptor.baseUrl}/comic/$pathWord"
-            }
-            val hasMultipleChapters = chapters.size > 1 || (directChapterUuid != null && chaptersResult.isFailure)
-            val comments = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
-                catalog.fetchComments(metadata.comicUuid)
-            } else {
-                emptyList()
-            }
-            return GalleryDetail(
-                item = MediaItem(
-                    siteId = SiteId.MANGACOPY,
-                    id = itemId,
-                    url = itemUrl,
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = if (directChapterUuid != null) "$name · ${target?.displayTitle.orEmpty()}" else name,
-                    coverUrl = cover,
-                    pageCount = pages.size,
-                    views = metadata.popular,
-                    dateLabel = metadata.updatedAt,
-                    author = metadata.authors.firstOrNull(),
-                    tags = metadata.tags,
-                    extra = buildMap {
-                        put("comicId", pathWord)
-                        put("chapterUuid", target?.uuid.orEmpty())
-                        put("chapterName", target?.displayTitle.orEmpty())
-                        metadata.statusLabel?.let { put("status", it) }
-                        metadata.regionLabel?.let { put("region", it) }
-                        metadata.lastChapterName?.let { put("lastChapter", it) }
-                    },
-                ),
-                description = metadata.description,
-                pageCount = pages.size.coerceAtLeast(1),
-                pages = pages,
-                tags = metadata.tags,
-                authors = metadata.authors,
-                categories = metadata.categories,
-                comments = comments,
-                chaptersUrl = if (hasMultipleChapters) "${descriptor.baseUrl}/comic/$pathWord#chapters" else null,
-            )
-        }
-
-        override suspend fun loadGalleryPage(
-            detail: GalleryDetail,
-            pageIndex: Int,
-            forceReload: Boolean,
-        ): GalleryPage {
-            if (pageIndex !in 1..detail.pageCount) {
-                throw SiteException.NotFound("页码超出范围：$pageIndex / ${detail.pageCount}", siteId = SiteId.MANGACOPY)
-            }
-            if (!forceReload) {
-                detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
-            }
-            val uuid = detail.item.extra["chapterUuid"].orEmpty().ifBlank {
-                // 阅读器可能从数据库/路由重建详情而丢失 extra，此时从 pageUrl 反推章节 uuid。
-                detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-                    ?.let { ComicUrl.parse(it)?.pathSegments?.lastOrNull() }
-                    .orEmpty()
-            }
-            if (uuid.isBlank()) {
-                throw SiteException.ParseError("拷贝漫画章节信息缺失", siteId = SiteId.MANGACOPY)
-            }
-            val pathWord = detail.item.extra["comicId"].orEmpty()
-                .ifBlank { extractPathWord(detail.item.url).orEmpty() }
-                .ifBlank { detail.item.id.substringBefore(':') }
-            val images = loadChapterImages(pathWord, uuid, forceReload = forceReload)
-            val canonicalChapterUrl = "${descriptor.baseUrl}/comic/$pathWord/chapter/$uuid"
-            return images.getOrNull(pageIndex - 1)?.let { imageUrl ->
-                GalleryPage(index = pageIndex, pageUrl = "$canonicalChapterUrl#$pageIndex", imageUrl = imageUrl)
-            } ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.MANGACOPY)
-        }
-
-        override suspend fun resolvePageImage(
-            pageUrl: String,
-            preferOriginal: Boolean,
-            forceReload: Boolean,
-        ): GalleryPage {
-            val parsed = ComicUrl.parse(pageUrl)
-                ?: throw SiteException.ParseError("无法识别拷贝漫画图页地址", siteId = SiteId.MANGACOPY)
-            val pathWord = extractPathWord(pageUrl)
-                ?: throw SiteException.ParseError("无法识别拷贝漫画作品编号", siteId = SiteId.MANGACOPY)
-            val uuid = parseChapterUuid(pageUrl)
-                ?: throw SiteException.ParseError("无法识别拷贝漫画章节编号", siteId = SiteId.MANGACOPY)
-            val pageIndex = parsed.fragment?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-            val images = loadChapterImages(pathWord, uuid, forceReload = forceReload)
-            val canonicalChapterUrl = "${descriptor.baseUrl}/comic/$pathWord/chapter/$uuid"
-            return images.getOrNull(pageIndex - 1)?.let { imageUrl ->
-                GalleryPage(index = pageIndex, pageUrl = "$canonicalChapterUrl#$pageIndex", imageUrl = imageUrl)
-            } ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.MANGACOPY)
-        }
-    }
-
-    override val linkResolver: LinkResolver = object : LinkResolver {
-        override fun canHandle(url: String): Boolean {
-            val parsed = ComicUrl.parse(url) ?: return false
-            return descriptor.matchesHost(parsed.host)
-        }
-
-        override fun canonicalize(url: String): String? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
-            val id = extractPathWord(parsed.toString()) ?: return null
-            val uuid = parseChapterUuid(parsed.toString())
-            val base = "${descriptor.baseUrl}/comic/$id"
-            return when {
-                parsed.fragment.equals("chapters", ignoreCase = true) -> "$base#chapters"
-                uuid != null -> "$base/chapter/$uuid"
-                else -> base
-            }
-        }
-
-        override fun resolve(url: String): ResolvedLink? {
-            val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
-            val id = extractPathWord(parsed.toString()) ?: return null
-            if (parsed.fragment.equals("chapters", ignoreCase = true)) {
-                return ResolvedLink.Feed(
-                    FeedRequest(
-                        siteId = SiteId.MANGACOPY,
-                        section = "chapters",
-                        category = id,
-                    ),
-                )
-            }
-            val uuid = parseChapterUuid(parsed.toString())
-            val canonical = if (uuid != null) "${descriptor.baseUrl}/comic/$id/chapter/$uuid" else "${descriptor.baseUrl}/comic/$id"
-            val itemId = if (uuid != null) "$id:$uuid" else id
-            return ResolvedLink.Gallery(SiteId.MANGACOPY, itemId, canonical)
-        }
-    }
-
-    /**
-     * 三级图页加载链：
-     * 1) 拷贝签名 API `/chapter2/{uuid}`（按 `words` 重排）-> `/chapter/{uuid}`
-     * 2) 热辣同源集群 `/chapter/{uuid}`（抗 210 限制）
-     * 3) 桌面网页 `/comic/{pathWord}/chapter/{uuid}` AES-CBC 解密兜底
-     */
-    private suspend fun loadChapterImages(
-        pathWord: String,
-        uuid: String,
-        forceReload: Boolean,
-    ): List<String> {
-        if (uuid.isBlank()) return emptyList()
-        val cacheKey = "$pathWord:$uuid"
-        if (!forceReload) {
-            chapterImageCache.get(cacheKey)?.let { return it }
-        }
-
-        // Tier 1: CopyManga App signed API (/chapter2/ then /chapter/)
-        var lastError: Throwable? = null
-        for (suffix in listOf("chapter2", "chapter")) {
-            val apiResult = try {
-                val results = copyApp.request(
-                    path = "comic/$pathWord/$suffix/$uuid",
-                    query = listOf("platform" to "3"),
-                    allowDynamicRefresh = false,
-                )
-                val chapterObj = results.safeObject("chapter") ?: results
-                CopyHotApiSupport.orderChapterImages(chapterObj)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (error: Throwable) {
-                lastError = error
-                emptyList()
-            }
-            if (apiResult.isNotEmpty()) {
-                chapterImageCache.put(cacheKey, apiResult)
-                return apiResult
-            }
-        }
-
-        // Tier 2: HotManga cluster fallback
-        val hotResult = try {
-            val results = hotFallback.request(
-                path = "comic/$pathWord/chapter/$uuid",
-                query = listOf("platform" to "3"),
-            )
-            val chapterObj = results.safeObject("chapter") ?: results
-            CopyHotApiSupport.orderChapterImages(chapterObj)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            if (lastError == null) lastError = error
-            emptyList()
-        }
-        if (hotResult.isNotEmpty()) {
-            chapterImageCache.put(cacheKey, hotResult)
-            return hotResult
-        }
-
-        // Tier 3: Desktop HTML AES-CBC fallback
-        val htmlImages = try {
-            desktopHtml.loadChapterImages(pathWord, uuid)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (error: Throwable) {
-            throw (error as? SiteException ?: (lastError ?: error))
-        }
-        if (htmlImages.isNotEmpty()) {
-            chapterImageCache.put(cacheKey, htmlImages)
-        }
-        return htmlImages
-    }
+    override val linkResolver: LinkResolver = MangacopyLinkResolver(
+        descriptor = descriptor,
+        extractPathWord = ::extractPathWord,
+        parseChapterUuid = ::parseChapterUuid,
+    )
 
     private suspend fun apiCopyOrHot(
         path: String,
@@ -359,8 +127,6 @@ class MangacopySitePlugin(
         val SITE_ID: SiteId = SiteId.MANGACOPY
         const val BASE_URL: String = "https://www.mangacopy.com"
         const val API_BASE: String = "https://api.copy202601.com/api/v3"
-
-        private const val CHAPTER_CACHE_TTL_MS = 30 * 60 * 1_000L
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SITE_ID,

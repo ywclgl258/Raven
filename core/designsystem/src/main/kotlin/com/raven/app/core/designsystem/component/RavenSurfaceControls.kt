@@ -1,32 +1,19 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -36,24 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.ravenInteractiveLight
 
 // -----------------------------------------------------------------------------
 // RavenPullToRefreshBox
@@ -120,191 +96,91 @@ fun RavenPullToRefreshBox(
         indicator = {
             val isVisible = isRefreshing || state.distanceFraction > 0.01f
             if (isVisible) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
-                        .padding(top = indicatorTopPadding)
-                        .graphicsLayer {
-                            val travel = computePullRefreshOrbTravel(state.distanceFraction, isRefreshing)
-                            val reveal = travel.coerceIn(0f, 1f)
-                            val orbSizePx = PullOrbSize.toPx()
-                            val maxTravelPx = PullOrbTravelDistance.toPx()
-                            translationY = -orbSizePx + (maxTravelPx * travel)
-                            alpha = reveal
-                            val s = 0.68f + 0.32f * reveal
-                            scaleX = s
-                            scaleY = s
-                            shadowElevation = 10.dp.toPx() * reveal
-                            shape = CircleShape
-                            clip = true
-                        }
-                        .size(PullOrbSize)
-                        .clip(CircleShape)
-                        .background(
-                            if (reduceTransparency) {
-                                colors.frostedFallbackScrim
-                            } else {
-                                colors.surface2.copy(alpha = 0.94f)
-                            },
-                        )
-                        .border(
-                            width = 0.75.dp,
-                            brush = orbBorderBrush,
-                            shape = CircleShape,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = isRefreshing,
-                        transitionSpec = {
-                            val dur = if (motionReduced) 0 else RavenMotion.CHIP_TRANSITION_DURATION_MS
-                            fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
-                        },
-                        label = "ravenPullToRefreshOrb",
-                    ) { refreshing ->
-                        if (refreshing) {
-                            RavenCircularProgress(
-                                color = colors.crimson,
-                                trackColor = colors.surface3,
-                                strokeWidth = 2.2.dp,
-                                modifier = Modifier.size(PullIndicatorSpinnerSize),
-                            )
-                        } else {
-                            RavenCircularProgress(
-                                progress = { computePullRefreshArcFraction(state.distanceFraction) },
-                                color = colors.crimson,
-                                trackColor = colors.surface3,
-                                strokeWidth = 2.2.dp,
-                                modifier = Modifier.size(PullIndicatorSpinnerSize),
-                            )
-                        }
-                    }
-                }
+                RavenPullToRefreshIndicator(
+                    isRefreshing = isRefreshing,
+                    state = state,
+                    motionReduced = motionReduced,
+                    reduceTransparency = reduceTransparency,
+                    orbBorderBrush = orbBorderBrush,
+                    applyStatusBarsPadding = applyStatusBarsPadding,
+                    indicatorTopPadding = indicatorTopPadding,
+                )
             }
         },
         content = content,
     )
 }
 
-// -----------------------------------------------------------------------------
-// RavenDropdownMenu & RavenDropdownMenuItem
-// -----------------------------------------------------------------------------
-
-/**
- * Raven Dark Obsidian floating popup menu (`Surface2`, `16dp` corners, `0.75dp` optical rim,
- * zero M3 tonal tint) replacing raw Material 3 `DropdownMenu`.
- */
 @Composable
-fun RavenDropdownMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    modifier: Modifier = Modifier,
-    offset: DpOffset = DpOffset(0.dp, 4.dp),
-    properties: PopupProperties = PopupProperties(focusable = true),
-    content: @Composable ColumnScope.() -> Unit,
+private fun BoxScope.RavenPullToRefreshIndicator(
+    isRefreshing: Boolean,
+    state: PullToRefreshState,
+    motionReduced: Boolean,
+    reduceTransparency: Boolean,
+    orbBorderBrush: Brush,
+    applyStatusBarsPadding: Boolean,
+    indicatorTopPadding: Dp,
 ) {
     val colors = LocalRavenColors.current
-    val reduceTransparency = LocalReduceTransparency.current
-    val containerColor = if (reduceTransparency) colors.frostedFallbackScrim else colors.surface2
-    val borderStroke = BorderStroke(
-        width = 0.75.dp,
-        brush = Brush.verticalGradient(
-            colors = listOf(colors.lightRimTop, colors.lightRimBottom),
-        ),
-    )
-
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        offset = offset,
-        properties = properties,
-        shape = RavenShapes.CardShape,
-        containerColor = containerColor,
-        tonalElevation = 0.dp,
-        shadowElevation = 12.dp,
-        border = borderStroke,
-        content = content,
-    )
-}
-
-/**
- * Tactile, `>= 48dp` menu action row for [RavenDropdownMenu] with pointer-origin interactive
- * light, destructive styling, and [LocalRavenFeedback] haptic dispatch.
- */
-@Composable
-fun RavenDropdownMenuItem(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null,
-    iconTint: Color = Color.Unspecified,
-    destructive: Boolean = false,
-    enabled: Boolean = true,
-    trailingContent: (@Composable () -> Unit)? = null,
-) {
-    val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-
-    val resolvedTextColor = when {
-        !enabled -> colors.inkQuaternary
-        destructive -> colors.error
-        else -> colors.inkPrimary
-    }
-    val resolvedIconTint = when {
-        !enabled -> colors.inkQuaternary
-        iconTint != Color.Unspecified -> iconTint
-        destructive -> colors.error
-        else -> colors.inkSecondary
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minWidth = 176.dp, minHeight = 48.dp)
-            .ravenInteractiveLight(
-                interactionSource = interactionSource,
-                shape = RavenShapes.SmallShape,
-                enabled = enabled,
-                glowColor = colors.interactiveGlow,
-                highlightAlpha = 0.05f,
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    onClick()
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+            .padding(top = indicatorTopPadding)
+            .graphicsLayer {
+                val travel = computePullRefreshOrbTravel(state.distanceFraction, isRefreshing)
+                val reveal = travel.coerceIn(0f, 1f)
+                val orbSizePx = PullOrbSize.toPx()
+                val maxTravelPx = PullOrbTravelDistance.toPx()
+                translationY = -orbSizePx + (maxTravelPx * travel)
+                alpha = reveal
+                val s = 0.68f + 0.32f * reveal
+                scaleX = s
+                scaleY = s
+                shadowElevation = 10.dp.toPx() * reveal
+                shape = CircleShape
+                clip = true
+            }
+            .size(PullOrbSize)
+            .clip(CircleShape)
+            .background(
+                if (reduceTransparency) {
+                    colors.frostedFallbackScrim
+                } else {
+                    colors.surface2.copy(alpha = 0.94f)
                 },
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (leadingIcon != null) {
-            Icon(
-                imageVector = leadingIcon,
-                contentDescription = null,
-                tint = resolvedIconTint,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (destructive) FontWeight.Medium else FontWeight.Normal,
+            .border(
+                width = 0.75.dp,
+                brush = orbBorderBrush,
+                shape = CircleShape,
             ),
-            color = resolvedTextColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailingContent != null) {
-            trailingContent()
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = isRefreshing,
+            transitionSpec = {
+                val dur = if (motionReduced) 0 else RavenMotion.CHIP_TRANSITION_DURATION_MS
+                fadeIn(tween(dur)) togetherWith fadeOut(tween(dur))
+            },
+            label = "ravenPullToRefreshOrb",
+        ) { refreshing ->
+            if (refreshing) {
+                RavenCircularProgress(
+                    color = colors.crimson,
+                    trackColor = colors.surface3,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(PullIndicatorSpinnerSize),
+                )
+            } else {
+                RavenCircularProgress(
+                    progress = { computePullRefreshArcFraction(state.distanceFraction) },
+                    color = colors.crimson,
+                    trackColor = colors.surface3,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(PullIndicatorSpinnerSize),
+                )
+            }
         }
     }
 }

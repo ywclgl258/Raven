@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,7 +33,7 @@ class DownloadsViewModel(
     tagDictionary: TagDictionary = TagDictionary.default,
     initialSiteId: SiteId? = null,
 ) : ViewModel() {
-    private val controls = MutableStateFlow(DownloadsControls(siteFilter = initialSiteId))
+    internal val controls = MutableStateFlow(DownloadsControls(siteFilter = initialSiteId))
     private val feedback = LibraryActionFeedback(viewModelScope)
     internal val actionFeedback = feedback.messages
 
@@ -45,8 +47,18 @@ class DownloadsViewModel(
     fun saveMetadata(tags: String, author: String) = metadataActions.save(tags, author)
     fun dismissMetadataEditor() = metadataActions.dismiss()
 
+    private val stableDownloads = downloadGateway.downloads
+        .map { items -> items.map { it.withoutLiveProgress() } }
+        .distinctUntilChanged()
+
+    private val liveProgress = downloadGateway.downloads
+        .map { items -> items.associate { it.id to it.toProgressSnapshot() } }
+        .distinctUntilChanged()
+        .flowOn(dispatchers.default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyMap())
+
     private val sources = combine(
-        downloadGateway.downloads,
+        stableDownloads,
         downloadGateway.networkPolicy,
         downloadGateway.batchProgress,
         controls,
@@ -54,13 +66,22 @@ class DownloadsViewModel(
         DownloadsSources(downloads, policy, batchProgress, ctrl)
     }
 
-    val uiState: StateFlow<DownloadsUiState> = combine(
+    private val baseState: StateFlow<DownloadsUiState> = combine(
         sources,
         mediaTagCacheRepository.observeAllTags(),
         tagOverrideRepository.observeAll(),
         preferencesRepository.settings,
     ) { source, cachedTags, tagOverrides, settings ->
         source.toUiState(cachedTags + tagOverrides, settings, tagDictionary, siteRegistry)
+    }.flowOn(dispatchers.default).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = DownloadsUiState(),
+    )
+
+    /** Structural list state plus a cheap per-item progress overlay; see [withLiveProgress]. */
+    val uiState: StateFlow<DownloadsUiState> = combine(baseState, liveProgress) { base, progress ->
+        base.withLiveProgress(progress)
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -76,45 +97,10 @@ class DownloadsViewModel(
         controls.update { it.copy(selectedTab = tab) }
     }
 
-    fun updateSearchQuery(query: String) {
-        controls.update { it.copy(searchQuery = query) }
-    }
-
-    fun toggleFiltersExpanded() {
-        controls.update { it.copy(filtersExpanded = !it.filtersExpanded) }
-    }
-
-    fun selectKindFilter(filter: DownloadKindFilter) {
-        controls.update { it.copy(kindFilter = filter) }
-    }
-
-    fun selectSiteFilter(siteId: SiteId?) {
-        controls.update { it.copy(siteFilter = siteId) }
-    }
-
-    fun selectGroupFilter(group: String?) {
-        controls.update { it.copy(groupFilter = group?.trim()?.takeIf(String::isNotEmpty)) }
-    }
-
-    fun toggleTag(tagKey: String) {
-        controls.update {
-            val selected = if (tagKey in it.selectedTagKeys) it.selectedTagKeys - tagKey else it.selectedTagKeys + tagKey
-            it.copy(selectedTagKeys = selected)
-        }
-    }
-
-    fun selectTagNamespace(namespace: String?) {
-        controls.update { it.copy(selectedTagNamespace = namespace) }
-    }
-
     fun toggleTagMatchAll() {
         val next = !(controls.value.tagMatchAll ?: uiState.value.tagMatchAll)
         controls.update { it.copy(tagMatchAll = next) }
         persistLayout { preferencesRepository.setDownloadTagMatchAll(next) }
-    }
-
-    fun clearTagFilters() {
-        controls.update { it.copy(selectedTagKeys = emptySet(), selectedTagNamespace = null) }
     }
 
     fun selectSort(sort: DownloadSort) {
@@ -135,56 +121,6 @@ class DownloadsViewModel(
         }
     }
 
-    fun toggleSection(sectionKey: String) {
-        controls.update {
-            val collapsed = if (sectionKey in it.collapsedSectionKeys) {
-                it.collapsedSectionKeys - sectionKey
-            } else {
-                it.collapsedSectionKeys + sectionKey
-            }
-            it.copy(collapsedSectionKeys = collapsed)
-        }
-    }
-
-    fun resetExtraFilters() {
-        controls.update {
-            it.copy(
-                kindFilter = DownloadKindFilter.ALL,
-                siteFilter = null,
-                groupFilter = null,
-                selectedTagKeys = emptySet(),
-                selectedTagNamespace = null,
-                searchQuery = "",
-            )
-        }
-    }
-
-    fun enterSelection(id: String) {
-        controls.update { it.copy(selectionMode = true, selectedIds = it.selectedIds + id) }
-    }
-
-    fun toggleSelection(id: String) {
-        controls.update { current ->
-            val next = if (id in current.selectedIds) current.selectedIds - id else current.selectedIds + id
-            current.copy(selectionMode = next.isNotEmpty() || current.selectionMode, selectedIds = next)
-        }
-    }
-
-    fun selectRange(ids: Collection<String>) {
-        if (ids.isEmpty()) return
-        controls.update { it.copy(selectionMode = true, selectedIds = it.selectedIds + ids) }
-    }
-
-    fun selectAllVisible() {
-        val allVisible = uiState.value.items.map { it.id }.toSet()
-        if (allVisible.isEmpty()) return
-        controls.update { it.copy(selectionMode = true, selectedIds = allVisible) }
-    }
-
-    fun clearSelection() {
-        controls.update { it.copy(selectionMode = false, selectedIds = emptySet()) }
-    }
-
     fun pauseAll() = batchActions.pauseAll()
 
     fun resumeAll() = batchActions.resumeAll()
@@ -199,11 +135,6 @@ class DownloadsViewModel(
 
     fun cancelBatchEnqueue() {
         downloadGateway.cancelBatch()
-    }
-
-    fun dismissBatchErrors() {
-        val signature = batchErrorSignature(uiState.value.batchProgress)
-        controls.update { it.copy(dismissedBatchSignature = signature) }
     }
 
     fun batchSetGroup(groupName: String) = groupActions.batchSetGroup(groupName)

@@ -9,20 +9,15 @@ import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedSource
-import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
-import com.raven.app.core.sitespi.offsetFeedPage
-import com.raven.app.core.sitespi.pageOffset
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /** CopyManga work metadata, chapter lists and browse surfaces shared by both API transports. */
@@ -31,16 +26,9 @@ internal class CopyCatalogSource(
     clockMs: () -> Long,
     private val apiCopyOrHot: suspend (String, List<Pair<String, String>>) -> JsonObject,
 ) : FeedSource, SearchSource, SeriesSource {
-    private val detailCache = LruCache<String, JsonObject>(
-        maxEntries = 64,
-        ttlMs = DETAIL_CACHE_TTL_MS,
-        clockMs = clockMs,
-    )
-    private val chapterListCache = LruCache<String, List<CopyHotApiSupport.ChapterEntry>>(
-        maxEntries = 64,
-        ttlMs = DETAIL_CACHE_TTL_MS,
-        clockMs = clockMs,
-    )
+    private val feeds = CopyCatalogFeedRequests(descriptor, apiCopyOrHot)
+    private val detailApi = CopyCatalogDetailApi(descriptor, clockMs, apiCopyOrHot)
+
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val latestRequest = FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", sort = FeedSort.NEWEST)
         val homeData = runCatching {
@@ -53,10 +41,10 @@ internal class CopyCatalogSource(
                 val comic = obj.safeObject("comic") ?: return@mapNotNull null
                 CopyHotApiSupport.parseComicSummary(comic, SiteId.MANGACOPY, descriptor.baseUrl)
             }
-            val recs = parseSummaryList(homeData.safeObject("recComics")?.safeArray("list"))
-            val rankDay = parseSummaryList(homeData.safeObject("rankDayComics")?.safeArray("list"))
-            val newest = parseSummaryList(homeData.safeObject("newComics")?.safeArray("list"))
-            val finished = parseSummaryList(homeData.safeObject("finishComics")?.safeArray("list"))
+            val recs = parseCopySummaryList(homeData.safeObject("recComics")?.safeArray("list"), descriptor)
+            val rankDay = parseCopySummaryList(homeData.safeObject("rankDayComics")?.safeArray("list"), descriptor)
+            val newest = parseCopySummaryList(homeData.safeObject("newComics")?.safeArray("list"), descriptor)
+            val finished = parseCopySummaryList(homeData.safeObject("finishComics")?.safeArray("list"), descriptor)
 
             val sections = buildList {
                 fun addShelf(
@@ -99,19 +87,19 @@ internal class CopyCatalogSource(
         val page = request.page.coerceAtLeast(1)
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) {
-            return searchComics(query, page, request.scope, request.sort)
+            return feeds.searchComics(query, page, request.scope, request.sort)
         }
         val section = request.section?.trim()?.lowercase().orEmpty()
         if (section == "chapters") {
             val pathWord = request.category?.trim()?.takeIf { it.isNotBlank() }
                 ?: throw SiteException.ParseError("章节请求缺少作品编号", siteId = SiteId.MANGACOPY)
-            return loadChapterFeed(pathWord)
+            return detailApi.loadChapterFeed(pathWord)
         }
 
         return when (section) {
-            "recs" -> loadRecsFeed(page)
-            "rank_day", "rank_week", "rank_month", "rank_total" -> loadRankFeed(section, page)
-            "finish" -> loadComicsFeed(
+            "recs" -> feeds.loadRecsFeed(page)
+            "rank_day", "rank_week", "rank_month", "rank_total" -> feeds.loadRankFeed(section, page)
+            "finish" -> feeds.loadComicsFeed(
                 page = page,
                 ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated",
                 theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category),
@@ -131,7 +119,7 @@ internal class CopyCatalogSource(
                     ordering == "-popular" -> "人气"
                     else -> "最近更新"
                 }
-                loadComicsFeed(
+                feeds.loadComicsFeed(
                     page = page,
                     ordering = ordering,
                     theme = theme,
@@ -150,7 +138,7 @@ internal class CopyCatalogSource(
     }
 
     override suspend fun loadChapters(seriesId: String): List<MediaItem> {
-        return loadChapterFeed(seriesId.trim(), forceRefresh = true).items
+        return detailApi.loadChapterFeed(seriesId.trim(), forceRefresh = true).items
     }
 
     override suspend fun search(request: FeedRequest): FeedPage {
@@ -158,7 +146,7 @@ internal class CopyCatalogSource(
         if (query.isEmpty()) {
             throw SiteException.ParseError("拷贝漫画搜索关键词不能为空", siteId = SiteId.MANGACOPY)
         }
-        return searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
+        return feeds.searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
     }
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)
@@ -170,197 +158,15 @@ internal class CopyCatalogSource(
         else -> listOf(FeedSort.RELEVANCE)
     }
 
-    private suspend fun loadComicsFeed(
-        page: Int,
-        ordering: String,
-        theme: String?,
-        top: String?,
-        title: String,
-    ): FeedPage {
-        val requestedOffset = pageOffset(page, PAGE_SIZE)
-        val params = buildList {
-            add("free_type" to "1")
-            add("ordering" to ordering)
-            add("limit" to PAGE_SIZE.toString())
-            add("offset" to requestedOffset.toString())
-            add("platform" to "3")
-            if (!theme.isNullOrBlank()) add("theme" to theme)
-            if (!top.isNullOrBlank()) add("top" to top)
-        }
-        val results = apiCopyOrHot("comics", params)
-        val items = parseSummaryList(results.safeArray("list"))
-        if (items.isEmpty()) {
-            throw SiteException.ParseError("拷贝漫画列表结构不可识别", siteId = SiteId.MANGACOPY)
-        }
-        val total = results.safeInt("total") ?: 0
-        val offset = results.safeInt("offset")?.toLong() ?: requestedOffset
-        return offsetFeedPage(items, page, offset, total, title)
-    }
+    suspend fun fetchComments(comicUuid: String): List<CommentItem> = detailApi.fetchComments(comicUuid)
 
-    private suspend fun loadRecsFeed(page: Int): FeedPage {
-        val offset = pageOffset(page, PAGE_SIZE)
-        val results = apiCopyOrHot(
-            "recs",
-            listOf(
-                "pos" to "3200102",
-                "limit" to PAGE_SIZE.toString(),
-                "offset" to offset.toString(),
-                "platform" to "3",
-            ),
-        )
-        val items = parseSummaryList(results.safeArray("list"))
-        val total = results.safeInt("total") ?: items.size
-        return offsetFeedPage(items, page, offset, total, "推荐漫画", stopOnEmpty = true)
-    }
-
-    private suspend fun loadRankFeed(section: String, page: Int): FeedPage {
-        val dateType = when (section) {
-            "rank_week" -> "week"
-            "rank_month" -> "month"
-            "rank_total" -> "total"
-            else -> "day"
-        }
-        val title = when (dateType) {
-            "week" -> "周榜"
-            "month" -> "月榜"
-            "total" -> "总榜"
-            else -> "日榜"
-        }
-        val offset = pageOffset(page, PAGE_SIZE)
-        val results = apiCopyOrHot(
-            "ranks",
-            listOf(
-                "type" to "1",
-                "date_type" to dateType,
-                "audience_type" to "male",
-                "limit" to PAGE_SIZE.toString(),
-                "offset" to offset.toString(),
-                "platform" to "3",
-            ),
-        )
-        val items = parseSummaryList(results.safeArray("list"))
-        val total = results.safeInt("total") ?: items.size
-        return offsetFeedPage(items, page, offset, total, title, stopOnEmpty = true)
-    }
-
-    private suspend fun searchComics(
-        query: String,
-        page: Int,
-        scope: SearchScope,
-        sort: FeedSort = FeedSort.DEFAULT,
-    ): FeedPage {
-        val offset = pageOffset(page, PAGE_SIZE)
-        val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
-        val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
-        val results = when {
-            scope == SearchScope.AUTHOR -> apiCopyOrHot(
-                "comics",
-                listOf(
-                    "free_type" to "1",
-                    "ordering" to ordering,
-                    "author" to query,
-                    "limit" to PAGE_SIZE.toString(),
-                    "offset" to offset.toString(),
-                    "platform" to "3",
-                ),
-            )
-            resolvedTheme != null -> apiCopyOrHot(
-                "comics",
-                listOf(
-                    "free_type" to "1",
-                    "ordering" to ordering,
-                    "theme" to resolvedTheme,
-                    "limit" to PAGE_SIZE.toString(),
-                    "offset" to offset.toString(),
-                    "platform" to "3",
-                ),
-            )
-            else -> apiCopyOrHot(
-                "search/comic",
-                listOf(
-                    "platform" to "3",
-                    "q" to query,
-                    "q_type" to "",
-                    "free_type" to "1",
-                    "limit" to PAGE_SIZE.toString(),
-                    "offset" to offset.toString(),
-                ),
-            )
-        }
-        val items = parseSummaryList(results.safeArray("list"))
-        val total = results.safeInt("total") ?: 0
-        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-        return offsetFeedPage(items, page, resolvedOffset, total, query)
-    }
-
-    suspend fun fetchComments(comicUuid: String): List<CommentItem> =
-        runCatching {
-            val results = apiCopyOrHot(
-                "comments",
-                listOf(
-                    "comic_id" to comicUuid,
-                    "limit" to "20",
-                    "offset" to "0",
-                    "platform" to "3",
-                ),
-            )
-            CopyHotApiSupport.parseComments(results)
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-
-    suspend fun fetchComicDetailResults(pathWord: String): JsonObject =
-        detailCache.getOrPutSuspend(pathWord) {
-            apiCopyOrHot("comic2/$pathWord", listOf("platform" to "3"))
-        }
+    suspend fun fetchComicDetailResults(pathWord: String): JsonObject = detailApi.fetchComicDetailResults(pathWord)
 
     suspend fun loadChapters(
         pathWord: String,
         groups: JsonObject?,
         forceRefresh: Boolean = false,
-    ): List<CopyHotApiSupport.ChapterEntry> {
-        if (!forceRefresh) {
-            chapterListCache.get(pathWord)?.let { return it }
-        }
-        val chapters = loadCopyHotChapters(descriptor, groups) { groupPath, offset, limit ->
-            apiCopyOrHot(
-                "comic/$pathWord/group/$groupPath/chapters",
-                listOf(
-                    "limit" to limit.toString(),
-                    "offset" to offset.toString(),
-                    "platform" to "3",
-                ),
-            )
-        }
-        if (chapters.isNotEmpty()) {
-            chapterListCache.put(pathWord, chapters)
-        }
-        return chapters
-    }
-
-    private suspend fun loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
-        val results = fetchComicDetailResults(pathWord)
-        val chapters = loadChapters(pathWord, results.safeObject("groups"), forceRefresh = forceRefresh)
-        val items = chapters.map { chapter ->
-            MediaItem(
-                siteId = SiteId.MANGACOPY,
-                id = "$pathWord:${chapter.uuid}",
-                url = "${descriptor.baseUrl}/comic/$pathWord/chapter/${chapter.uuid}",
-                kind = MediaKind.SERIAL_COMIC,
-                title = chapter.displayTitle,
-                dateLabel = chapter.datetimeCreated,
-                extra = mapOf("comicId" to pathWord, "chapterUuid" to chapter.uuid),
-            )
-        }
-        return FeedPage(items = items, title = "全部章节")
-    }
-
-    private fun parseSummaryList(array: JsonArray?): List<MediaItem> = array.orEmpty().mapNotNull { entry ->
-        (entry as? JsonObject)?.let { CopyHotApiSupport.parseComicSummary(it, SiteId.MANGACOPY, descriptor.baseUrl) }
-    }
-
-    private companion object {
-        private const val PAGE_SIZE = 30
-        private const val DETAIL_CACHE_TTL_MS = 5 * 60 * 1_000L
-    }
+    ): List<CopyHotApiSupport.ChapterEntry> = detailApi.loadChapters(pathWord, groups, forceRefresh)
 }
 
 internal fun buildCopyHotCatalogSections(themes: List<Pair<String, String>>): List<SiteSectionSpec> = buildList {

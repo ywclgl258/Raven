@@ -1,8 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +31,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SavedSearch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -55,9 +53,7 @@ internal fun SavedSearchChips(
             Row(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .clip(RavenShapes.PillShape)
-                    .background(colors.surface1)
-                    .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+                    .ravenCardSurface(shape = RavenShapes.PillShape)
                     .testTag("saved_search_chip_${saved.id}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

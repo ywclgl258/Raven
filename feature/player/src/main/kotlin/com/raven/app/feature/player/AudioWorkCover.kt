@@ -1,7 +1,6 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,8 +32,8 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 
@@ -53,9 +52,7 @@ internal fun AudioWorkCover(
     val colors = LocalRavenColors.current
     Box(
         modifier = modifier
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSpringPress(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource,
                 indication = LocalIndication.current,

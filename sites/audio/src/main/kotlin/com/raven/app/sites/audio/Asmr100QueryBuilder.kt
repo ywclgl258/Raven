@@ -1,236 +1,73 @@
 package com.raven.app.sites.audio
 
-import com.raven.app.core.model.AdvancedFilterField
-import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.sitespi.HtmlUrlCleaner
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-
-internal sealed interface Asmr100FeedPlan {
-    /** Cacheable `GET /api/works?...` for plain catalog listings without DSL tokens. */
-    data class WorksGet(val url: String) : Asmr100FeedPlan
-
-    /** Official `POST /api/recommender/popular` (热门作品) endpoint supporting Kikoeru DSL keyword & subtitle filters. */
-    data class PopularPost(val body: JsonObject) : Asmr100FeedPlan
-
-    /** Official `POST /api/recommender/recommend-for-user` (推荐作品) endpoint supporting `recommenderUuid`, DSL keyword & subtitle filters. */
-    data class RecommendForUserPost(val body: JsonObject) : Asmr100FeedPlan
-
-    /** Full-featured `POST /api/search/` supporting Kikoeru `$tag:`/`$-tag:`/`$va:`/`$circle:`/`$lang:`/`$age:`/`$rate:`/`$duration:` DSL. */
-    data class SearchPost(
-        val body: JsonObject,
-        /** When `scope == SearchScope.AUTHOR` with an untyped name, fallback to `$circle:...$` if `$va:...$` yields zero hits. */
-        val authorCircleFallbackBody: JsonObject? = null,
-    ) : Asmr100FeedPlan
-}
 
 /**
- * Pure query/DSL/routing definitions for ASMR Online (`asmr-100.com` / `api.asmr-200.com`).
- * Kept free of I/O so every section, sort, scope, filter, and link route is deterministically unit-testable.
+ * Backward-compatible facade for the pure query/DSL/routing definitions of ASMR Online.
+ * Implementations live in [Asmr100Constants], [Asmr100FeedPlanBuilder], [Asmr100SearchBody]
+ * and [Asmr100FilterTokens].
  */
 internal object Asmr100QueryBuilder {
-    val SITE_ID: SiteId = SiteId.ASMR100
-    const val BASE_URL: String = "https://www.asmr-100.com"
-    const val API_BASE: String = "https://api.asmr-200.com"
+    val SITE_ID: SiteId = Asmr100Constants.SITE_ID
+    const val BASE_URL: String = Asmr100Constants.BASE_URL
+    const val API_BASE: String = Asmr100Constants.API_BASE
 
     /** API 节点顺序即故障切换顺序（与官网前端内置节点列表一致）。 */
-    val API_BASE_CANDIDATES: List<String> = listOf(
-        "https://api.asmr-200.com",
-        "https://api.asmr-300.com",
-        "https://api.asmr.one",
-    )
+    val API_BASE_CANDIDATES: List<String> = Asmr100Constants.API_BASE_CANDIDATES
 
-    val MIRROR_WEB_HOSTS: List<String> = listOf(
-        "asmr-100.com",
-        "www.asmr-200.com",
-        "asmr-200.com",
-        "www.asmr-300.com",
-        "asmr-300.com",
-        "www.asmr.one",
-        "asmr.one",
-    )
+    val MIRROR_WEB_HOSTS: List<String> = Asmr100Constants.MIRROR_WEB_HOSTS
 
     /** 列表每页数量；与官网默认 24 一致。 */
-    const val PAGE_SIZE: Int = 24
-    const val DIRECTORY_PAGE_SIZE: Int = 50
-    const val RELATED_PAGE_SIZE: Int = 10
+    const val PAGE_SIZE: Int = Asmr100Constants.PAGE_SIZE
+    const val DIRECTORY_PAGE_SIZE: Int = Asmr100Constants.DIRECTORY_PAGE_SIZE
+    const val RELATED_PAGE_SIZE: Int = Asmr100Constants.RELATED_PAGE_SIZE
 
-    const val SECTION_LATEST: String = "latest"
-    const val SECTION_RECENT: String = "recent"
-    const val SECTION_POPULAR: String = "popular"
-    const val SECTION_RECOMMENDER: String = "recommender"
-    const val SECTION_RECOMMEND: String = "recommend"
-    const val SECTION_SUBTITLED: String = "subtitled"
-    const val SECTION_CHINESE: String = "chinese"
-    const val SECTION_TOP_RATED: String = "top-rated"
-    const val SECTION_ALL_AGES: String = "all-ages"
-    const val SECTION_R15: String = "r15"
-    const val SECTION_R18: String = "r18"
-    const val SECTION_BINAURAL: String = "binaural"
-    const val SECTION_EAR_CLEANING: String = "ear-cleaning"
-    const val SECTION_WHISPER: String = "whisper"
-    const val SECTION_RANDOM: String = "random"
+    const val SECTION_LATEST: String = Asmr100Constants.SECTION_LATEST
+    const val SECTION_RECENT: String = Asmr100Constants.SECTION_RECENT
+    const val SECTION_POPULAR: String = Asmr100Constants.SECTION_POPULAR
+    const val SECTION_RECOMMENDER: String = Asmr100Constants.SECTION_RECOMMENDER
+    const val SECTION_RECOMMEND: String = Asmr100Constants.SECTION_RECOMMEND
+    const val SECTION_SUBTITLED: String = Asmr100Constants.SECTION_SUBTITLED
+    const val SECTION_CHINESE: String = Asmr100Constants.SECTION_CHINESE
+    const val SECTION_TOP_RATED: String = Asmr100Constants.SECTION_TOP_RATED
+    const val SECTION_ALL_AGES: String = Asmr100Constants.SECTION_ALL_AGES
+    const val SECTION_R15: String = Asmr100Constants.SECTION_R15
+    const val SECTION_R18: String = Asmr100Constants.SECTION_R18
+    const val SECTION_BINAURAL: String = Asmr100Constants.SECTION_BINAURAL
+    const val SECTION_EAR_CLEANING: String = Asmr100Constants.SECTION_EAR_CLEANING
+    const val SECTION_WHISPER: String = Asmr100Constants.SECTION_WHISPER
+    const val SECTION_RANDOM: String = Asmr100Constants.SECTION_RANDOM
 
-    const val DIR_TAGS: String = "tags"
-    const val DIR_VAS: String = "vas"
-    const val DIR_CIRCLES: String = "circles"
+    const val DIR_TAGS: String = Asmr100Constants.DIR_TAGS
+    const val DIR_VAS: String = Asmr100Constants.DIR_VAS
+    const val DIR_CIRCLES: String = Asmr100Constants.DIR_CIRCLES
 
-    const val VA_PREFIX: String = "va:"
-    const val CIRCLE_PREFIX: String = "circle:"
+    const val VA_PREFIX: String = Asmr100Constants.VA_PREFIX
+    const val CIRCLE_PREFIX: String = Asmr100Constants.CIRCLE_PREFIX
 
-    val SUPPORTED_FEED_SORTS: List<FeedSort> = listOf(
-        FeedSort.NEWEST,
-        FeedSort.POPULAR,
-        FeedSort.RATING,
-        FeedSort.TRENDING,
-        FeedSort.LIKES,
-        FeedSort.DURATION,
-        FeedSort.OLDEST,
-        FeedSort.RANDOM,
-    )
+    val SUPPORTED_FEED_SORTS: List<FeedSort> = Asmr100Constants.SUPPORTED_FEED_SORTS
+    val SUPPORTED_SEARCH_SORTS: List<FeedSort> = Asmr100Constants.SUPPORTED_SEARCH_SORTS
+    val SUPPORTED_FILTERS: Set<com.raven.app.core.model.AdvancedFilterField> =
+        Asmr100Constants.SUPPORTED_FILTERS
 
-    val SUPPORTED_SEARCH_SORTS: List<FeedSort> = listOf(
-        FeedSort.NEWEST,
-        FeedSort.POPULAR,
-        FeedSort.RATING,
-        FeedSort.TRENDING,
-        FeedSort.LIKES,
-        FeedSort.DURATION,
-        FeedSort.OLDEST,
-    )
+    val DESCRIPTOR: SiteDescriptor = Asmr100Constants.DESCRIPTOR
 
-    val SUPPORTED_FILTERS: Set<AdvancedFilterField> = setOf(
-        AdvancedFilterField.INCLUDE_TAGS,
-        AdvancedFilterField.EXCLUDE_TAGS,
-        AdvancedFilterField.CATEGORY,
-        AdvancedFilterField.BRAND,
-        AdvancedFilterField.DURATION,
-        AdvancedFilterField.RATING,
-        AdvancedFilterField.LANGUAGE,
-    )
+    fun orderSortFor(sort: FeedSort, section: String? = null): Pair<String, String> =
+        Asmr100FeedPlanBuilder.orderSortFor(sort, section)
 
-    val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
-        id = SITE_ID,
-        displayName = "ASMR Online",
-        shortName = "ASMR100",
-        primaryKind = MediaKind.AUDIO,
-        supportedKinds = setOf(MediaKind.AUDIO),
-        defaultHost = "www.asmr-100.com",
-        mirrorHosts = MIRROR_WEB_HOSTS,
-        capabilities = setOf(
-            SiteCapability.FEED,
-            SiteCapability.EXPLORE,
-            SiteCapability.SEARCH,
-            SiteCapability.ADVANCED_SEARCH,
-            SiteCapability.DIRECTORY,
-            SiteCapability.TAGS,
-            SiteCapability.AUTHORS,
-            SiteCapability.RELATED,
-            SiteCapability.AUTH,
-            SiteCapability.MIRRORS,
-            SiteCapability.LANGUAGE_FILTER,
-            SiteCapability.LISTING_TAGS,
-            SiteCapability.SERVER_EXCLUDE_TAGS,
-            SiteCapability.NATIVE_AUDIO_DOWNLOADS,
-        ),
-        accessNote = "数据来自 ASMR Online 公开 API，支持热门作品、推荐作品、带字幕/语言/声优/社团/标签检索与直连播放；可选登录同步个性化推荐",
-        feedSorts = SUPPORTED_FEED_SORTS,
-        sections = asmr100Sections,
-        searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
-        supportedFilters = SUPPORTED_FILTERS,
-        networkProfile = SiteNetworkProfile(
-            userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
-            referer = "$BASE_URL/",
-            apiBase = API_BASE,
-            apiHosts = setOf(
-                "api.asmr-200.com",
-                "api.asmr-300.com",
-                "api.asmr-100.com",
-                "api.asmr.one",
-            ),
-            mediaDomains = setOf("kiko-play-niptan.one"),
-        ),
-        featuredSectionIds = listOf(SECTION_SUBTITLED, DIR_VAS, DIR_CIRCLES, SECTION_POPULAR),
-    )
-
-    /**
-     * API 排序参数映射 `(order, sort)`（均已针对 `api.asmr-200.com` 实测校验）。
-     */
-    fun orderSortFor(sort: FeedSort, section: String? = null): Pair<String, String> = when (sort) {
-        FeedSort.POPULAR, FeedSort.VIEWS,
-        FeedSort.VIEWS_TODAY, FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH -> "dl_count" to "desc"
-        FeedSort.RATING -> "rate_average_2dp" to "desc"
-        FeedSort.TRENDING -> "rate_count" to "desc"
-        FeedSort.LIKES -> "review_count" to "desc"
-        FeedSort.DURATION -> "duration" to "desc"
-        FeedSort.OLDEST -> "release" to "asc"
-        FeedSort.RANDOM -> "betterRandom" to "desc"
-        FeedSort.DEFAULT -> when (section) {
-            SECTION_RECENT -> "create_date" to "desc"
-            SECTION_POPULAR -> "dl_count" to "desc"
-            SECTION_TOP_RATED -> "rate_average_2dp" to "desc"
-            SECTION_RANDOM -> "betterRandom" to "desc"
-            else -> "release" to "desc"
-        }
-        FeedSort.NEWEST, FeedSort.RELEVANCE -> if (section == SECTION_RECENT) {
-            "create_date" to "desc"
-        } else {
-            "release" to "desc"
-        }
-    }
-
-    fun resolveEffectiveSort(request: FeedRequest): FeedSort {
-        if (request.sort != FeedSort.DEFAULT) return request.sort
-        return when (request.section) {
-            SECTION_POPULAR -> FeedSort.POPULAR
-            SECTION_TOP_RATED -> FeedSort.RATING
-            SECTION_RANDOM -> FeedSort.RANDOM
-            SECTION_RECOMMENDER, SECTION_RECOMMEND -> FeedSort.TRENDING
-            SECTION_ALL_AGES, SECTION_R15, SECTION_BINAURAL, SECTION_EAR_CLEANING, SECTION_WHISPER -> FeedSort.POPULAR
-            else -> FeedSort.DEFAULT
-        }
-    }
+    fun resolveEffectiveSort(request: FeedRequest): FeedSort =
+        Asmr100FeedPlanBuilder.resolveEffectiveSort(request)
 
     fun resolveFeedUrl(
         request: FeedRequest,
         apiBase: String = API_BASE,
         randomSeed: Int = 42,
-    ): String {
-        val page = request.page.coerceAtLeast(1)
-        val effectiveSort = resolveEffectiveSort(request)
-        val (order, sort) = orderSortFor(effectiveSort, request.section)
-        val subtitleOnly = isSubtitleRequested(request)
-        return buildString {
-            append(apiBase)
-            append("/api/works?order=")
-            append(order)
-            append("&sort=")
-            append(sort)
-            append("&page=")
-            append(page)
-            append("&pageSize=")
-            append(PAGE_SIZE)
-            if (subtitleOnly) {
-                append("&subtitle=1")
-            }
-            if (order == "betterRandom") {
-                append("&seed=")
-                append(randomSeed.coerceIn(1, 999_999))
-            }
-        }
-    }
+    ): String = Asmr100FeedPlanBuilder.resolveFeedUrl(request, apiBase, randomSeed)
 
     fun searchRequestBody(
         keyword: String,
@@ -240,38 +77,27 @@ internal object Asmr100QueryBuilder {
         subtitleOnly: Boolean = false,
         pageSize: Int = PAGE_SIZE,
         randomSeed: Int? = null,
-    ): JsonObject = buildJsonObject {
-        put("keyword", keyword)
-        put("order", order)
-        put("sort", sort)
-        put("page", page.coerceAtLeast(1))
-        put("pageSize", pageSize.coerceIn(1, 100))
-        if (subtitleOnly) {
-            put("subtitle", 1)
-        } else {
-            put("subtitle", JsonNull)
-        }
-        put("localSubtitledWorks", JsonArray(emptyList()))
-        put("includeTranslationWorks", true)
-        put("withPlaylistStatus", false)
-        if (order == "betterRandom" && randomSeed != null) {
-            put("seed", randomSeed.coerceIn(1, 999_999))
-        }
-    }
+    ): JsonObject = Asmr100SearchBody.searchRequestBody(
+        keyword = keyword,
+        page = page,
+        order = order,
+        sort = sort,
+        subtitleOnly = subtitleOnly,
+        pageSize = pageSize,
+        randomSeed = randomSeed,
+    )
 
     fun popularRequestBody(
         page: Int,
         keyword: String = " ",
         subtitleOnly: Boolean = false,
         pageSize: Int = PAGE_SIZE,
-    ): JsonObject = buildJsonObject {
-        put("keyword", keyword.ifBlank { " " })
-        put("page", page.coerceAtLeast(1))
-        put("pageSize", pageSize.coerceIn(1, 100))
-        put("subtitle", if (subtitleOnly) 1 else 0)
-        put("localSubtitledWorks", JsonArray(emptyList()))
-        put("withPlaylistStatus", JsonArray(emptyList()))
-    }
+    ): JsonObject = Asmr100SearchBody.popularRequestBody(
+        page = page,
+        keyword = keyword,
+        subtitleOnly = subtitleOnly,
+        pageSize = pageSize,
+    )
 
     fun recommendForUserRequestBody(
         recommenderUuid: String,
@@ -279,251 +105,41 @@ internal object Asmr100QueryBuilder {
         keyword: String = " ",
         subtitleOnly: Boolean = false,
         pageSize: Int = PAGE_SIZE,
-    ): JsonObject = buildJsonObject {
-        put("keyword", keyword.ifBlank { " " })
-        put("recommenderUuid", recommenderUuid)
-        put("page", page.coerceAtLeast(1))
-        put("pageSize", pageSize.coerceIn(1, 100))
-        put("subtitle", if (subtitleOnly) 1 else 0)
-        put("localSubtitledWorks", JsonArray(emptyList()))
-        put("withPlaylistStatus", JsonArray(emptyList()))
-    }
+    ): JsonObject = Asmr100SearchBody.recommendForUserRequestBody(
+        recommenderUuid = recommenderUuid,
+        page = page,
+        keyword = keyword,
+        subtitleOnly = subtitleOnly,
+        pageSize = pageSize,
+    )
 
     fun buildFeedPlan(
         request: FeedRequest,
         apiBase: String = API_BASE,
         randomSeed: Int = 42,
         recommenderUuidProvider: () -> String = { "" },
-    ): Asmr100FeedPlan {
-        val page = request.page.coerceAtLeast(1)
-        val subtitleOnly = isSubtitleRequested(request)
-        val rawQuery = request.query?.trim().orEmpty()
-        val isRecommendation = request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND
-        val extraTokens = buildFilterTokens(request, allowTagExclusions = !isRecommendation)
+    ): Asmr100FeedPlan = Asmr100FeedPlanBuilder.buildFeedPlan(
+        request = request,
+        apiBase = apiBase,
+        randomSeed = randomSeed,
+        recommenderUuidProvider = recommenderUuidProvider,
+    )
 
-        // Official `/api/recommender/popular` (热门作品) and `/api/recommender/recommend-for-user` (推荐作品)
-        // both natively accept Kikoeru DSL tokens in `keyword` and `subtitle=1`.
-        if (isRecommendation) {
-            val (primaryQueryToken, _) = buildScopeTokens(rawQuery, request.scope)
-            val combinedTokens = buildList {
-                if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
-                addAll(extraTokens)
-            }
-            val combinedKeyword = combinedTokens.joinToString(" ").ifBlank { " " }
-            return if (request.section == SECTION_RECOMMENDER) {
-                Asmr100FeedPlan.PopularPost(
-                    body = popularRequestBody(
-                        page = page,
-                        keyword = combinedKeyword,
-                        subtitleOnly = subtitleOnly,
-                    ),
-                )
-            } else {
-                Asmr100FeedPlan.RecommendForUserPost(
-                    body = recommendForUserRequestBody(
-                        recommenderUuid = recommenderUuidProvider(),
-                        page = page,
-                        keyword = combinedKeyword,
-                        subtitleOnly = subtitleOnly,
-                    ),
-                )
-            }
-        }
-
-        // Plain catalog listing with no search query and no DSL filter tokens uses cacheable GET /api/works.
-        if (rawQuery.isEmpty() && extraTokens.isEmpty()) {
-            return Asmr100FeedPlan.WorksGet(
-                url = resolveFeedUrl(request = request, apiBase = apiBase, randomSeed = randomSeed),
-            )
-        }
-
-        val effectiveSort = resolveEffectiveSort(request)
-        val (order, sort) = orderSortFor(effectiveSort, request.section)
-        val (primaryQueryToken, fallbackCircleToken) = buildScopeTokens(rawQuery, request.scope)
-        val primaryTokens = buildList {
-            if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
-            addAll(extraTokens)
-        }
-        val primaryKeyword = primaryTokens.joinToString(" ").ifBlank { " " }
-        val primaryBody = searchRequestBody(
-            keyword = primaryKeyword,
-            page = page,
-            order = order,
-            sort = sort,
-            subtitleOnly = subtitleOnly,
-            randomSeed = if (order == "betterRandom") randomSeed else null,
-        )
-
-        val fallbackBody = fallbackCircleToken?.let { circleToken ->
-            val fallbackTokens = buildList {
-                add(circleToken)
-                addAll(extraTokens)
-            }
-            searchRequestBody(
-                keyword = fallbackTokens.joinToString(" "),
-                page = page,
-                order = order,
-                sort = sort,
-                subtitleOnly = subtitleOnly,
-                randomSeed = if (order == "betterRandom") randomSeed else null,
-            )
-        }
-
-        return Asmr100FeedPlan.SearchPost(
-            body = primaryBody,
-            authorCircleFallbackBody = fallbackBody,
-        )
-    }
-
-    fun isSubtitleRequested(request: FeedRequest): Boolean {
-        val category = effectiveCategory(request)
-        return category == SECTION_SUBTITLED || request.section == SECTION_SUBTITLED
-    }
+    fun isSubtitleRequested(request: FeedRequest): Boolean =
+        Asmr100FeedPlanBuilder.isSubtitleRequested(request)
 
     fun effectiveCategory(request: FeedRequest): String? =
-        request.advancedFilters.category?.trim()?.takeIf { it.isNotEmpty() }
-            ?: request.category?.trim()?.takeIf { it.isNotEmpty() }
-            ?: request.section?.trim()?.takeIf { it in CATEGORY_SECTIONS }
+        Asmr100FeedPlanBuilder.effectiveCategory(request)
 
-    private fun buildFilterTokens(request: FeedRequest, allowTagExclusions: Boolean): List<String> {
-        val filters: AdvancedSearchFilters = request.advancedFilters
-        val tokens = ArrayList<String>()
+    fun buildScopeTokens(rawQuery: String, scope: SearchScope): Pair<String?, String?> =
+        Asmr100FilterTokens.buildScopeTokens(rawQuery, scope)
 
-        when (effectiveCategory(request)) {
-            SECTION_CHINESE -> tokens.add("\$lang:CHI\$")
-            SECTION_ALL_AGES -> tokens.add("\$age:general\$")
-            SECTION_R15 -> tokens.add("\$age:r15\$")
-            SECTION_R18 -> tokens.add("\$age:adult\$")
-            SECTION_BINAURAL -> tokens.add("\$tag:バイノーラル/ダミヘ\$")
-            SECTION_EAR_CLEANING -> tokens.add("\$tag:耳かき\$")
-            SECTION_WHISPER -> tokens.add("\$tag:ささやき\$")
-        }
+    fun sanitizeDslValue(raw: String): String? =
+        Asmr100FilterTokens.sanitizeDslValue(raw)
 
-        val effectiveLang = filters.siteLanguages[SITE_ID]?.takeIf { it != ComicLanguage.ALL }
-            ?: request.language
-        when (effectiveLang) {
-            ComicLanguage.CHINESE -> if ("\$lang:CHI\$" !in tokens) tokens.add("\$lang:CHI\$")
-            ComicLanguage.JAPANESE -> tokens.add("\$lang:JPN\$")
-            ComicLanguage.CHINESE_AND_JAPANESE -> tokens.add("\$-lang:ENG\$")
-            ComicLanguage.ALL -> Unit
-        }
-
-        filters.includeTags.forEach { rawTag ->
-            sanitizeDslValue(rawTag)?.let { clean ->
-                tokens.add("\$tag:$clean\$")
-            }
-        }
-        if (allowTagExclusions) {
-            filters.excludeTags.forEach { rawTag ->
-                sanitizeDslValue(rawTag.trim().removePrefix("-"))?.let { clean ->
-                    tokens.add("\$-tag:$clean\$")
-                }
-            }
-        }
-        filters.brand?.let(::sanitizeDslValue)?.let { circle ->
-            tokens.add("\$circle:$circle\$")
-        }
-        filters.minDurationMinutes?.takeIf { it > 0 }?.let { mins ->
-            tokens.add("\$duration:${mins}m\$")
-        }
-        filters.maxDurationMinutes?.takeIf { it > 0 }?.let { mins ->
-            tokens.add("\$-duration:${mins}m\$")
-        }
-        filters.minRating?.takeIf { it in 1..5 }?.let { rating ->
-            tokens.add("\$rate:$rating\$")
-        }
-
-        return tokens.distinct()
-    }
-
-    /**
-     * Converts a user query + [SearchScope] into `(primaryToken, optionalCircleFallbackToken)`.
-     */
-    fun buildScopeTokens(rawQuery: String, scope: SearchScope): Pair<String?, String?> {
-        val trimmed = rawQuery.trim()
-        if (trimmed.isEmpty()) return null to null
-        return when (scope) {
-            SearchScope.ALL -> trimmed to null
-            SearchScope.TAG -> {
-                if (trimmed.startsWith("\$tag:") && trimmed.endsWith("\$")) {
-                    trimmed to null
-                } else {
-                    sanitizeDslValue(trimmed)?.let { "\$tag:$it\$" } to null
-                }
-            }
-            SearchScope.AUTHOR -> when {
-                trimmed.startsWith("\$va:", ignoreCase = true) && trimmed.endsWith("\$") ->
-                    trimmed to null
-                trimmed.startsWith("\$circle:", ignoreCase = true) && trimmed.endsWith("\$") ->
-                    trimmed to null
-                trimmed.startsWith(VA_PREFIX, ignoreCase = true) ->
-                    sanitizeDslValue(trimmed.substring(VA_PREFIX.length))?.let { "\$va:$it\$" } to null
-                trimmed.startsWith(CIRCLE_PREFIX, ignoreCase = true) ->
-                    sanitizeDslValue(trimmed.substring(CIRCLE_PREFIX.length))?.let { "\$circle:$it\$" } to null
-                else -> {
-                    val clean = sanitizeDslValue(trimmed)
-                    if (clean == null) null to null else "\$va:$clean\$" to "\$circle:$clean\$"
-                }
-            }
-            SearchScope.CHARACTER -> trimmed to null
-        }
-    }
-
-    fun sanitizeDslValue(raw: String): String? {
-        val cleaned = HtmlUrlCleaner.cleanText(raw)
-            .replace("$", "")
-            .trim()
-        return cleaned.takeIf { it.isNotEmpty() }
-    }
-
-    fun feedTitle(request: FeedRequest): String {
-        val rawQuery = request.query?.trim().orEmpty()
-        if (rawQuery.isNotEmpty()) {
-            return when {
-                rawQuery.startsWith(VA_PREFIX, ignoreCase = true) ->
-                    "CV：${rawQuery.substring(VA_PREFIX.length)}"
-                rawQuery.startsWith(CIRCLE_PREFIX, ignoreCase = true) ->
-                    "社团：${rawQuery.substring(CIRCLE_PREFIX.length)}"
-                rawQuery.startsWith("\$va:", ignoreCase = true) && rawQuery.endsWith("\$") ->
-                    "CV：${rawQuery.substring(4, rawQuery.length - 1)}"
-                rawQuery.startsWith("\$circle:", ignoreCase = true) && rawQuery.endsWith("\$") ->
-                    "社团：${rawQuery.substring(8, rawQuery.length - 1)}"
-                rawQuery.startsWith("\$tag:", ignoreCase = true) && rawQuery.endsWith("\$") ->
-                    rawQuery.substring(5, rawQuery.length - 1)
-                else -> rawQuery
-            }
-        }
-        val sectionId = if (request.section == SECTION_RECOMMENDER || request.section == SECTION_RECOMMEND) {
-            request.section
-        } else {
-            effectiveCategory(request) ?: request.section
-        }
-        asmr100Sections.firstOrNull { !it.isDirectory && (it.id == sectionId || it.category == sectionId) }?.let {
-            return it.title
-        }
-        return when (request.sort) {
-            FeedSort.POPULAR, FeedSort.VIEWS -> "人气音声"
-            FeedSort.RATING -> "高分精选"
-            FeedSort.TRENDING -> "热门评价"
-            FeedSort.LIKES -> "热议音声"
-            FeedSort.DURATION -> "超长音声"
-            FeedSort.RANDOM -> "手气不错"
-            FeedSort.OLDEST -> "早期音声"
-            else -> "最新音声"
-        }
-    }
+    fun feedTitle(request: FeedRequest): String =
+        Asmr100FilterTokens.feedTitle(request)
 
     fun directoryWorkUrl(token: String): String =
-        "$BASE_URL/works?keyword=${HtmlUrlCleaner.encodeQueryParam(token)}"
-
-    private val CATEGORY_SECTIONS: Set<String> = setOf(
-        SECTION_SUBTITLED,
-        SECTION_CHINESE,
-        SECTION_ALL_AGES,
-        SECTION_R15,
-        SECTION_R18,
-        SECTION_BINAURAL,
-        SECTION_EAR_CLEANING,
-        SECTION_WHISPER,
-    )
+        Asmr100FilterTokens.directoryWorkUrl(token)
 }

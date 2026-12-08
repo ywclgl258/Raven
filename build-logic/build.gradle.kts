@@ -6,6 +6,7 @@ dependencies {
     implementation(libs.android.gradle.plugin)
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.kotlin.compose.compiler.gradle.plugin)
+    implementation(libs.kover.gradle.plugin)
     implementation(libs.roborazzi.gradle.plugin)
 }
 
@@ -26,6 +27,10 @@ gradlePlugin {
         register("ravenScreenshots") {
             id = "raven.screenshots"
             implementationClass = "RavenScreenshotsPlugin"
+        }
+        register("ravenCoverage") {
+            id = "raven.coverage"
+            implementationClass = "RavenCoveragePlugin"
         }
     }
 }

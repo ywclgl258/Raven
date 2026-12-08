@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +29,7 @@ import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun LibraryMetricBadge(
@@ -73,9 +73,7 @@ internal fun LibraryMetricTile(
 
     Column(
         modifier = modifier
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSquashPress(interactionSource = interactionSource)
             .clickable(
                 interactionSource = interactionSource,

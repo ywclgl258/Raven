@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.model.TagDictionaryStats
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.TagTranslationEntry
@@ -17,37 +16,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal val TagTranslationEntry.qualifiedSlug: String
-    get() = if (namespace.isNotBlank()) "$namespace:$rawSlug" else rawSlug
-
-data class TagDictionaryUiState(
-    val stats: TagDictionaryStats = TagDictionaryStats(
-        builtInCount = TagDictionary.default.builtInSize,
-        communityCount = 0,
-        customCount = 0,
-    ),
-    val autoSyncEnabled: Boolean = true,
-    val releaseTag: String = "",
-    val lastUpdatedAt: Long = 0L,
-    val isSyncing: Boolean = false,
-    val syncStatusMessage: String? = null,
-    val syncStatusIsError: Boolean = false,
-    val searchQuery: String = "",
-    val customEntries: List<TagTranslationEntry> = emptyList(),
-    val totalCustomCount: Int = 0,
-    val feedbackMessage: String? = null,
-    val feedbackIsError: Boolean = false,
-)
-
-private data class TagDictionaryControlState(
-    val isSyncing: Boolean = false,
-    val syncStatusMessage: String? = null,
-    val syncStatusIsError: Boolean = false,
-    val searchQuery: String = "",
-    val feedbackMessage: String? = null,
-    val feedbackIsError: Boolean = false,
-)
 
 /**
  * ViewModel backing [TagDictionaryScreen]:

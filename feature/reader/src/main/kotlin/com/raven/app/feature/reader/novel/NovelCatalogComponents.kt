@@ -27,6 +27,7 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelVolume
 
@@ -167,8 +168,7 @@ internal fun NovelChapterRow(
 internal fun NovelVolumeStatusRow(isLoading: Boolean, errorMessage: String?, onRetry: () -> Unit) {
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier.fillMaxWidth().clip(RavenShapes.CardShape).background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape).padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().ravenCardSurface().padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

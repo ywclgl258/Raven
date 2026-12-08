@@ -84,7 +84,7 @@ internal fun ravenBuildInfo(): RavenAppInfo = RavenAppInfo(
 )
 
 /**
- * Canonical 13-module Koin graph loaded by [RavenApplication] and verified in `AppDiGraphTest`.
+ * Canonical 15-module Koin graph loaded by [RavenApplication] and verified in `AppDiGraphTest`.
  */
 val allRavenKoinModules: List<Module> = listOf(
     coreSecurityModule,

@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SiteDescriptor
 
 internal fun LazyListScope.accountStatus(
@@ -42,9 +43,7 @@ internal fun LazyListScope.accountStatus(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                .ravenCardSurface()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

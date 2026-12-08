@@ -67,26 +67,30 @@ internal class GalleryPageDownloader(
         return detail
     }
 
+    fun openLinkSession(folder: File): DownloadLinkSession = DownloadLinkSession(folder, json)
+
     suspend fun download(
         detail: GalleryDetail,
         pageIndex: Int,
         layout: StorageLayout,
         preferOriginal: Boolean,
         quality: GalleryDownloadQuality?,
+        session: DownloadLinkSession? = null,
     ): Pair<GalleryPage, Long> {
         val item = detail.item
         val siteId = item.siteId
         val folder = offline.bookFolder(siteId, item.id, layout)
         val plugin = registry().require(siteId)
         val source = gallerySource(item, plugin.gallerySource)
-        val pageLinks = readPageIndex(folder, json)
-        check(quality == GalleryDownloadQuality.fromValue(pageLinks.downloadQuality)) { DOWNLOAD_QUALITY_CONFLICT }
+        val savedQuality = session?.quality ?: readPageIndex(folder, json).downloadQuality
+        check(quality == GalleryDownloadQuality.fromValue(savedQuality)) { DOWNLOAD_QUALITY_CONFLICT }
         val inline = detail.pages.firstOrNull { it.index == pageIndex }
-        val existingLink = pageLinks.links[pageIndex] ?: inline?.pageUrl
+        val indexedLink = if (session != null) session.link(pageIndex) else readPageIndex(folder, json).links[pageIndex]
+        val existingLink = indexedLink ?: inline?.pageUrl
         if (!existingLink.isNullOrBlank()) {
             val saved = readDownloadedPage(folder, existingLink, pageIndex, json, quality)
             if (saved != null && saved.isValid(requireAndroidImageDecoder)) {
-                rememberLink(folder, saved.page)
+                if (session != null) session.remember(saved.page) else rememberLink(folder, saved.page)
                 return saved.page to saved.file.length()
             }
         }
@@ -111,7 +115,7 @@ internal class GalleryPageDownloader(
             else finalPage.copy(pageUrl = existingLink)
         val key = downloadPageFileKey(normalized.pageUrl, normalized.index, quality)
         writeSavedPage(folder, key, normalized, bytes, json)
-        rememberLink(folder, normalized)
+        if (session != null) session.remember(normalized) else rememberLink(folder, normalized)
         return normalized to bytes.size.toLong()
     }
 

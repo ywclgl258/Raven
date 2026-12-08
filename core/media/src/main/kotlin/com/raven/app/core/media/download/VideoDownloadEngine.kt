@@ -44,8 +44,13 @@ class VideoDownloadEngine(
     private val notificationPrivacyProvider: () -> Boolean = { false },
 ) {
     private val appContext = context.applicationContext
-    val generationGuard = DeletionGenerationGuard()
+
+    /** Named daemon pool owned by this engine; [shutdown] releases it for tests and process teardown. */
+    private val downloaderExecutor = Executors.newFixedThreadPool(DOWNLOADER_THREAD_COUNT) { work ->
+        Thread(work, "raven-video-download").apply { isDaemon = true }
+    }
     private val projectionLock = Mutex()
+    val generationGuard = DeletionGenerationGuard()
     private val mutationLock = Mutex()
     private val metadata = VideoDownloadMetadata(transportFactory)
     private val projection = VideoDownloadProjection(
@@ -89,7 +94,7 @@ class VideoDownloadEngine(
                 parseVideoDownloadSiteId(request.id)?.let { siteRegistryProvider().get(it)?.mediaTransportHook }
                     ?: MediaTransportHook.None
             },
-            executor = Executors.newFixedThreadPool(3),
+            executor = downloaderExecutor,
         )
         DownloadManager(appContext, DefaultDownloadIndex(downloadCaches.databaseProvider), downloaderFactory).apply {
             maxParallelDownloads = MAX_PARALLEL_DOWNLOADS
@@ -155,9 +160,14 @@ class VideoDownloadEngine(
 
     suspend fun projectAllToRepository() = withContext(dispatchers.io) { projection.projectAll() }
 
+    fun shutdown() {
+        downloaderExecutor.shutdown()
+    }
+
     companion object {
         const val MAX_PARALLEL_DOWNLOADS: Int = 2
         const val MIN_RETRY_COUNT: Int = 3
+        private const val DOWNLOADER_THREAD_COUNT: Int = 3
         const val STOP_REASON_MANUAL_PAUSE: Int = 1
         internal const val STOP_REASON_WAITING_TURN: Int = 2
         const val PROGRESS_POLL_INTERVAL_MS: Long = 500L

@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import com.raven.app.core.common.log.Diagnostics
 import com.raven.app.core.common.log.LogClock
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.download.DownloadFailureLedger
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.SiteErrorType
@@ -35,6 +36,9 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
     @Volatile
     private var installedAtElapsedMs: Long = 0L
 
+    @Volatile
+    private var exitReasonsSummary: String? = null
+
     fun install(context: Context, info: RavenAppInfo, debuggable: Boolean) {
         if (diagnostics != null) return
         installedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
@@ -50,7 +54,6 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
                 putBoolean("redacted_logs", true)
             }
         }
-        snapshotDirectory(appContext).deleteRecursively()
         val engine = Diagnostics(
             timelineFile = File(dir, "raven.log"),
             crashFile = File(dir, "crash.log"),
@@ -74,7 +77,10 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         val context = appContext ?: return@synchronized null
         var target: File? = null
         try {
-            val file = File.createTempFile("raven-diagnostics-", ".txt", snapshotDirectory(context).apply { mkdirs() })
+            val directory = snapshotDirectory(context).apply { mkdirs() }
+            // Old snapshots are only pruned when a new report is requested, not on the startup path.
+            directory.listFiles()?.forEach { it.delete() }
+            val file = File.createTempFile("raven-diagnostics-", ".txt", directory)
             target = file
             engine.writeSnapshot(file)
         } catch (error: java.io.IOException) {
@@ -100,10 +106,47 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         return File(context.filesDir, "diagnostics/crash.log").let { it.isFile && it.length() > 0L }
     }
 
+    /**
+     * Reads the OS exit history (API 30+) and keeps only reason categories and counts.
+     * No descriptions, stack traces, URLs, or request data are stored.
+     */
+    fun collectProcessExitReasons(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val manager = context.applicationContext.getSystemService(android.app.ActivityManager::class.java)
+            ?: return
+        val reasons = runCatching {
+            manager.getHistoricalProcessExitReasons(context.applicationContext.packageName, 0, EXIT_HISTORY_LIMIT)
+        }.onFailure { RavenLog.w(TAG, "Unable to read process exit reasons", it) }
+            .getOrNull()
+            .orEmpty()
+        if (reasons.isEmpty()) return
+        exitReasonsSummary = reasons
+            .groupingBy { exitReasonLabel(it.reason) }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .joinToString(" · ") { (label, count) -> "$label $count" }
+    }
+
+    private fun exitReasonLabel(reason: Int): String = when (reason) {
+        android.app.ApplicationExitInfo.REASON_ANR -> "ANR"
+        android.app.ApplicationExitInfo.REASON_CRASH,
+        android.app.ApplicationExitInfo.REASON_CRASH_NATIVE,
+        -> "崩溃"
+        android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "低内存"
+        android.app.ApplicationExitInfo.REASON_USER_REQUESTED -> "用户结束"
+        android.app.ApplicationExitInfo.REASON_SIGNALED -> "信号终止"
+        android.app.ApplicationExitInfo.REASON_EXIT_SELF -> "正常退出"
+        android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "初始化失败"
+        android.app.ApplicationExitInfo.REASON_OTHER -> "其他"
+        else -> "未知"
+    }
+
     /** Clears app-managed diagnostic data, including any unused upload snapshots. */
     fun clear() = synchronized(snapshotLock) {
         diagnostics?.clear()
         siteErrors.clear()
+        DownloadFailureLedger.clear()
         appContext?.let { snapshotDirectory(it).deleteRecursively() }
         Unit
     }
@@ -121,6 +164,9 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
         put("进程ID", Process.myPid().toString())
         put("运行时长", runtimeSinceStart())
         put("内存", memorySnapshot(context))
+        put("崩溃记录", if (hasCrashRecord()) "有（详见诊断报告）" else "无")
+        exitReasonsSummary?.let { put("上次进程退出分类", it) }
+        DownloadFailureLedger.summary()?.let { put("下载失败分类（本次运行）", "\n$it") }
         siteErrors.summary()?.let { put("匿名站点错误统计（本次运行）", "\n$it") }
     }
 
@@ -145,6 +191,7 @@ object RavenDiagnostics : FeedbackDiagnosticSource, SiteErrorReporter {
     private fun snapshotDirectory(context: Context): File = File(context.cacheDir, "feedback")
 
     private const val TAG = "RavenDiagnostics"
+    private const val EXIT_HISTORY_LIMIT = 8
 
     /** Exposed for tests/diagnostics UI: local ISO timestamp of the last entry. */
     fun lastEntryTimestamp(): String? = RavenLog.snapshot(1).lastOrNull()?.let { LogClock.iso(it.timestampMs) }

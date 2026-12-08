@@ -1,7 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -23,7 +20,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 /** Lets users continue when the selected date range filters out every loaded result. */
 @Composable
@@ -38,9 +35,7 @@ internal fun FilteredEmptyWithMoreState(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 28.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(horizontal = 20.dp, vertical = 24.dp)
             .testTag("filtered_empty_load_next_state"),
         horizontalAlignment = Alignment.CenterHorizontally,

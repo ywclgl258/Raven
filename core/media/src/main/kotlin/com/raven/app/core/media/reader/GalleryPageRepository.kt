@@ -52,14 +52,14 @@ class GalleryPageRepository(
     private val legacyCacheBase = if (cacheRootOverride == null) {
         context?.applicationContext?.filesDir?.let { File(it, "gallery-cache") }
     } else null
-    private val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, requireAndroidImageDecoder)
+    internal val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, requireAndroidImageDecoder)
     private val cache = GalleryPageCache(cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito)
     private val imageFetcher = GalleryImageFetcher(
         imageClient, siteRegistryProvider, unscrambler, requireAndroidImageDecoder, hostPacer, errorReporter,
     )
     private val details = GalleryDetailLoader(siteRegistryProvider, offline, cache)
     private val pages = GalleryPageLoader(siteRegistryProvider, offline, cache, imageFetcher)
-    private val downloads = GalleryPageDownloader(
+    internal val downloads = GalleryPageDownloader(
         imageFetcher, cache, storageRootManager, offline, siteRegistryProvider, requireAndroidImageDecoder, json,
     )
     private val downloadAudit = GalleryDownloadAudit(
@@ -110,12 +110,14 @@ class GalleryPageRepository(
         forceReload: Boolean = false, offlineOnly: Boolean = false,
         sourceRoot: String = "", preparedPage: GalleryPage? = null,
         upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
+        maxDecodePixels: Long? = null,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
         val original = pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
-        val decoded = decodeSampledBitmap(original.bytes, decodePixelBudget)
+        val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
+        val decoded = decodeSampledBitmap(original.bytes, budget)
         val finalBitmap = if (upscaleMode.isEnabled) {
             withContext(dispatchers.default) {
-                val maxOut = upscaleOutputPixelBudget(decodePixelBudget, upscaleMode, isLowRamDevice)
+                val maxOut = upscaleOutputPixelBudget(budget, upscaleMode, isLowRamDevice)
                 imageUpscaler.upscale(decoded, upscaleMode, maxOut).also { upscaled ->
                     if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
                 }

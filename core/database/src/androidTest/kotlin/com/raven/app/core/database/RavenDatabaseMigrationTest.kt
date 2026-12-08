@@ -203,6 +203,43 @@ class RavenDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrateFrom16AddsQueryAlignedIndexes() {
+        val context = instrumentation.targetContext
+        val name = "query-indexes-v16.db"
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 16).use { db ->
+                db.execSQL(
+                    "INSERT INTO favorites (site_id, kind, target_id, title, url, cover_url, added_at, extra) " +
+                        "VALUES ('r34v', 'VIDEO', 'v1', 'Saved', 'https://example/v1', '', 1, '{}')",
+                )
+            }
+            helper.runMigrationsAndValidate(name, 17, true, MIGRATION_16_17).use { db ->
+                db.query("SELECT COUNT(*) FROM favorites").use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(1, cursor.getInt(0))
+                }
+                db.query(
+                    "SELECT name FROM sqlite_master WHERE type='index' " +
+                        "AND name IN (?, ?) ORDER BY name",
+                    arrayOf(
+                        "index_download_items_status_priority_created_at",
+                        "index_favorites_site_id_kind_added_at",
+                    ),
+                ).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals("index_download_items_status_priority_created_at", cursor.getString(0))
+                    assertTrue(cursor.moveToNext())
+                    assertEquals("index_favorites_site_id_kind_added_at", cursor.getString(1))
+                    assertFalse(cursor.moveToNext())
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     private fun verifyUpgrade(oldVersion: Int) {
         val name = "raven-upgrade-from-$oldVersion.db"
         val context = instrumentation.targetContext
@@ -211,7 +248,7 @@ class RavenDatabaseMigrationTest {
             val oldDb = if (oldVersion == 9) {
                 // The exported schema omits custom FTS triggers. Run the real v9 index setup.
                 helper.createDatabase(name, 8).close()
-                helper.runMigrationsAndValidate(name, 9, true, RavenDatabase.MIGRATION_8_9)
+                helper.runMigrationsAndValidate(name, 9, true, MIGRATION_8_9)
             } else {
                 helper.createDatabase(name, oldVersion)
             }

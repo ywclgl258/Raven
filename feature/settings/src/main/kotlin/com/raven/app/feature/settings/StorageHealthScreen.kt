@@ -99,17 +99,27 @@ fun StorageHealthScreen(
 
     if (showOfflineCleanup) OfflineCleanupPreview { showOfflineCleanup = false }
 
-    confirmation?.let { request ->
-        RavenConfirmDialog(
-            onDismissRequest = { confirmation = null },
-            title = request.title,
-            message = request.message,
-            confirmLabel = "清理",
-            onConfirm = {
-                confirmation = null
-                request.onConfirm()
-            },
-            destructive = true,
-        )
-    }
+    StorageClearConfirmDialog(
+        request = confirmation,
+        onDismiss = { confirmation = null },
+    )
+}
+
+@Composable
+private fun StorageClearConfirmDialog(
+    request: StorageClearConfirmation?,
+    onDismiss: () -> Unit,
+) {
+    if (request == null) return
+    RavenConfirmDialog(
+        onDismissRequest = onDismiss,
+        title = request.title,
+        message = request.message,
+        confirmLabel = "清理",
+        onConfirm = {
+            request.onConfirm()
+            onDismiss()
+        },
+        destructive = true,
+    )
 }

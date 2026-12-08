@@ -147,6 +147,7 @@ class ReaderViewModel internal constructor(
     }
 
     fun onViewportOrientationChanged(isLandscape: Boolean) = viewport.onViewportOrientationChanged(isLandscape)
+    fun onViewportSizeChanged(widthPx: Int, heightPx: Int) = viewport.onViewportSizeChanged(widthPx, heightPx)
     fun onVisiblePagesChanged(anchorPage: Int, visiblePages: Set<Int> = setOf(anchorPage), scrollOffsetPx: Int = 0) =
         viewport.onVisiblePagesChanged(anchorPage, visiblePages, scrollOffsetPx)
     internal fun onLogicalPageChanged(page: Int, half: WidePageHalf) = viewport.onLogicalPageChanged(page, half)

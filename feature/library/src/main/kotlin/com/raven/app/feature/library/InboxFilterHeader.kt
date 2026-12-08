@@ -1,7 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,7 +11,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -28,6 +25,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun InboxRefreshProgress(colors: RavenExtendedColors, uiState: SubscriptionsUiState) {
@@ -36,9 +34,7 @@ internal fun InboxRefreshProgress(colors: RavenExtendedColors, uiState: Subscrip
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RavenShapes.ControlShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                .ravenCardSurface(shape = RavenShapes.ControlShape)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {

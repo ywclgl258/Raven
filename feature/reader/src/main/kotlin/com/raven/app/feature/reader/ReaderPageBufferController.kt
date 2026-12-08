@@ -26,6 +26,7 @@ internal class ReaderPageBufferController(
     private val offlineOnly: Boolean,
     private val sharedRatios: () -> MutableMap<Int, Float>,
     private val autoTrim: ReaderAutoTrim,
+    private val viewportDecodeBudget: () -> Long = { 0L },
     private val onRatiosUpdated: () -> Unit = {},
 ) {
     var preferOriginal: Boolean = false
@@ -85,6 +86,7 @@ internal class ReaderPageBufferController(
                     sourceRoot = sourceRoot,
                     preparedPage = preparedPageLinks[pageNumber],
                     upscaleMode = upscaleMode,
+                    maxDecodePixels = viewportDecodeBudget(),
                 )
                     .also { autoTrim.onDecoded(state.value.mediaId, pageNumber, it) }
             },

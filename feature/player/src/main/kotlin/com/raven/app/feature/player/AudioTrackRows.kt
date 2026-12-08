@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
@@ -109,20 +111,10 @@ internal fun AudioTrackRowItem(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RavenShapes.ControlShape)
-            .background(
-                when {
-                    active -> colors.crimson.copy(alpha = 0.12f)
-                    isResumeMark -> colors.surface2
-                    else -> colors.surface1
-                },
-            )
+            .background(audioTrackContainerColor(active, isResumeMark, colors))
             .border(
                 width = 0.5.dp,
-                color = when {
-                    active -> colors.crimson.copy(alpha = 0.45f)
-                    isResumeMark -> colors.crimson.copy(alpha = 0.28f)
-                    else -> colors.hairline
-                },
+                color = audioTrackBorderColor(active, isResumeMark, colors),
                 shape = RavenShapes.ControlShape,
             )
             .ravenSpringPress(interactionSource = interactionSource)
@@ -137,24 +129,7 @@ internal fun AudioTrackRowItem(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.width(28.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (active) {
-                RavenMorphIcon(
-                    glyph = if (isPlaying) RavenMorphIcons.VolumeOn else RavenMorphIcons.Play,
-                    size = 15.dp,
-                    tint = colors.crimson,
-                )
-            } else {
-                Text(
-                    text = (track.index + 1).toString().padStart(2, '0'),
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = if (isResumeMark) colors.crimson else colors.inkTertiary,
-                )
-            }
-        }
+        AudioTrackLeadingIndicator(track, active, isPlaying, isResumeMark)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
@@ -179,3 +154,45 @@ internal fun AudioTrackRowItem(
         AudioTrackBadges(track, active, isResumeMark)
     }
 }
+
+@Composable
+private fun AudioTrackLeadingIndicator(
+    track: AudioTrackEntry,
+    active: Boolean,
+    isPlaying: Boolean,
+    isResumeMark: Boolean,
+) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = Modifier.width(28.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        if (active) {
+            RavenMorphIcon(
+                glyph = if (isPlaying) RavenMorphIcons.VolumeOn else RavenMorphIcons.Play,
+                size = 15.dp,
+                tint = colors.crimson,
+            )
+        } else {
+            Text(
+                text = (track.index + 1).toString().padStart(2, '0'),
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = if (isResumeMark) colors.crimson else colors.inkTertiary,
+            )
+        }
+    }
+}
+
+private fun audioTrackContainerColor(active: Boolean, isResumeMark: Boolean, colors: RavenExtendedColors): Color =
+    when {
+        active -> colors.crimson.copy(alpha = 0.12f)
+        isResumeMark -> colors.surface2
+        else -> colors.surface1
+    }
+
+private fun audioTrackBorderColor(active: Boolean, isResumeMark: Boolean, colors: RavenExtendedColors): Color =
+    when {
+        active -> colors.crimson.copy(alpha = 0.45f)
+        isResumeMark -> colors.crimson.copy(alpha = 0.28f)
+        else -> colors.hairline
+    }

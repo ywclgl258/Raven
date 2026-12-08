@@ -1,7 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +14,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -29,6 +26,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 internal fun LazyListScope.groupRefreshProgress(uiState: SubscriptionsUiState) {
     if (uiState.refreshProgress.isRefreshing) {
@@ -39,9 +37,7 @@ internal fun LazyListScope.groupRefreshProgress(uiState: SubscriptionsUiState) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .clip(RavenShapes.ControlShape)
-                    .background(colors.surface1)
-                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .ravenCardSurface(shape = RavenShapes.ControlShape)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {

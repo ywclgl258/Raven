@@ -1,7 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +36,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import kotlinx.coroutines.delay
 
 /**
@@ -119,9 +117,7 @@ internal fun RestoredAnchorBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.ControlShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+            .ravenCardSurface(shape = RavenShapes.ControlShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

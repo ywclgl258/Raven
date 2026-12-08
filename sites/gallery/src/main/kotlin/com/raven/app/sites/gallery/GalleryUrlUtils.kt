@@ -9,77 +9,13 @@ import java.net.URI
 /**
  * Pure-JVM URL, lazy-load image, ad/icon filtering, and challenge-detection helpers
  * shared across all photo/gallery plugins without depending on OkHttp or `:core:network`.
+ *
+ * Image extraction and challenge detection live in [GalleryImageExtraction] and
+ * [GalleryChallengeDetector]; this object keeps the historical call surface intact.
  */
 internal object GalleryUrlUtils {
     private val srcsetWidthRegex = Regex("(\\d+)w$", RegexOption.IGNORE_CASE)
     private val srcsetDensityRegex = Regex("(\\d+(?:\\.\\d+)?)x$", RegexOption.IGNORE_CASE)
-    private val imageExtensionRegex = Regex(
-        "\\.(?:jpe?g|png|webp|gif|avif|bmp)(?:$|[?#])",
-        RegexOption.IGNORE_CASE,
-    )
-    private val vectorExtensionRegex = Regex(
-        "\\.(?:svg|ico)(?:$|[?#])",
-        RegexOption.IGNORE_CASE,
-    )
-    private val nonContentHosts = setOf(
-        "gravatar.com",
-        "s.w.org",
-        "doubleclick.net",
-        "googlesyndication.com",
-        "googleadservices.com",
-        "facebook.com",
-        "connect.facebook.net",
-        "analytics.google.com",
-    )
-    private val adOrIconPathRegex = Regex(
-        "(?:^|/)(?:wp-includes|themes|plugins|emoji|smilies|favicon|ads|advert|banner|banners)/|" +
-            "(?:^|[/_.-])(?:site-logo|favicon|spacer|blank|pixel|1x1|doubleclick|adsense)(?:[/_.-]|\\.[a-z0-9]+$)|" +
-            "(?:^|/)(?:logo|avatar|banner|icon)(?:[_-](?:author|site|ad|ads|small|thumb|header|footer|\\d+))*\\.[a-z0-9]+$",
-        RegexOption.IGNORE_CASE,
-    )
-    private val chromeAltLabels = setOf(
-        "logo",
-        "site logo",
-        "avatar",
-        "banner",
-        "ad",
-        "ads",
-        "advertisement",
-        "icon",
-    )
-    private val lazyImageAttributes = listOf(
-        "data-orig-file",
-        "data-large-file",
-        "data-full-url",
-        "data-original",
-        "data-lazy-src",
-        "data-src",
-        "data-url",
-    )
-    private val srcsetAttributes = listOf(
-        "data-lazy-srcset",
-        "data-srcset",
-        "srcset",
-    )
-    private val contentMarkers = listOf(
-        "entry-title",
-        "entry-content",
-        "generate-columns",
-        "post-thumbnail",
-        "wp-content",
-        "wp-block-post",
-        "rt-holder",
-        "post-item",
-        "gallery-1",
-        "__next_f",
-        "<main",
-        "<article",
-        "id=\"content",
-        "class=\"content",
-        "</video",
-    )
-
-    private const val MIN_MEANINGFUL_DIMENSION_PX = 48
 
     fun parseUri(raw: String): URI? {
         val trimmed = raw.trim()
@@ -160,137 +96,30 @@ internal object GalleryUrlUtils {
         return bestUrl
     }
 
-    /**
-     * Extracts the best image URL from an `<img>` element, handling lazy-load attributes
-     * (`data-orig-file`, `data-original`, `data-lazy-src`, `data-src`), `srcset`, and `src`.
-     * Never follows parent `<a href>` — suitable for card thumbnails and image-element inspection.
-     */
-    fun extractImgElementUrl(img: Element, baseUrl: String): String? {
-        for (attr in lazyImageAttributes) {
-            val raw = img.attr(attr).trim()
-            if (raw.isNotEmpty()) {
-                val resolved = resolveAbsoluteUrl(raw, baseUrl)
-                if (resolved != null && !isLikelyAdOrIconUrl(resolved)) return resolved
-            }
-        }
-        for (attr in srcsetAttributes) {
-            val raw = img.attr(attr).trim()
-            if (raw.isNotEmpty()) {
-                val resolved = pickBestSrcsetUrl(raw, baseUrl)
-                if (resolved != null && !isLikelyAdOrIconUrl(resolved)) return resolved
-            }
-        }
-        val srcRaw = img.absUrl("src").ifBlank { img.attr("src") }
-        val resolvedSrc = resolveAbsoluteUrl(srcRaw, baseUrl)
-        return resolvedSrc?.takeUnless { isLikelyAdOrIconUrl(it) }
-    }
+    fun extractImgElementUrl(img: Element, baseUrl: String): String? =
+        GalleryImageExtraction.extractImgElementUrl(img, baseUrl)
 
-    /**
-     * Extracts candidate high-resolution image URLs from an `<a>` or `<img>` element in priority order:
-     * 1. High-resolution `<a href>` (when [preferAnchorHref] is true and href points to an image/CDN)
-     * 2. Lazy-load image attributes (`data-orig-file`, `data-original`, `data-lazy-src`, `data-src`)
-     * 3. Highest-resolution `srcset` candidate
-     * 4. Standard `img[src]`
-     */
     fun extractGalleryImageCandidates(
         element: Element,
         baseUrl: String,
         preferAnchorHref: Boolean = true,
         allowedUrlSubstrings: Set<String> = emptySet(),
-    ): List<String> {
-        val candidates = ArrayList<String>(4)
-        val anchor = when {
-            element.tagName().equals("a", ignoreCase = true) -> element
-            else -> element.closest("a")
-        }
-        val img = when {
-            element.tagName().equals("img", ignoreCase = true) -> element
-            else -> element.selectFirst("img")
-        }
+    ): List<String> = GalleryImageExtraction.extractGalleryImageCandidates(
+        element,
+        baseUrl,
+        preferAnchorHref,
+        allowedUrlSubstrings,
+    )
 
-        val imgFilteredOut = img != null && (
-            img.attr("alt").trim().lowercase() in chromeAltLabels || isTinyIconElement(img)
-        )
-        if (!imgFilteredOut && preferAnchorHref && anchor != null) {
-            val hrefRaw = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-            val resolvedHref = resolveAbsoluteUrl(hrefRaw, baseUrl)
-            if (resolvedHref != null && isLikelyImageHref(resolvedHref, allowedUrlSubstrings)) {
-                candidates += resolvedHref
-            }
-        }
+    fun isLikelyImageHref(url: String, allowedUrlSubstrings: Set<String> = emptySet()): Boolean =
+        GalleryImageExtraction.isLikelyImageHref(url, allowedUrlSubstrings)
 
-        if (img != null && !imgFilteredOut) {
-            for (attr in lazyImageAttributes) {
-                val raw = img.attr(attr).trim()
-                if (raw.isNotEmpty()) {
-                    resolveAbsoluteUrl(raw, baseUrl)?.let { candidates += it }
-                }
-            }
-            for (attr in srcsetAttributes) {
-                val raw = img.attr(attr).trim()
-                if (raw.isNotEmpty()) {
-                    pickBestSrcsetUrl(raw, baseUrl)?.let { candidates += it }
-                }
-            }
-            val srcRaw = img.absUrl("src").ifBlank { img.attr("src") }
-            resolveAbsoluteUrl(srcRaw, baseUrl)?.let { candidates += it }
-        }
+    fun isLikelyAdOrIconUrl(url: String): Boolean = GalleryImageExtraction.isLikelyAdOrIconUrl(url)
 
-        return candidates.distinct()
-    }
+    fun isTinyIconElement(img: Element): Boolean = GalleryImageExtraction.isTinyIconElement(img)
 
-    fun isLikelyImageHref(url: String, allowedUrlSubstrings: Set<String> = emptySet()): Boolean {
-        if (!isSafeHttps(url)) return false
-        if (isLikelyAdOrIconUrl(url)) return false
-        val path = parseUri(url)?.rawPath.orEmpty()
-        if (imageExtensionRegex.containsMatchIn(path)) return true
-        if (allowedUrlSubstrings.isNotEmpty() && allowedUrlSubstrings.any { url.contains(it, ignoreCase = true) }) {
-            // Avoid matching HTML post links on the main site unless they live under an image upload path
-            if (path.endsWith(".html", ignoreCase = true) || path.endsWith("/")) return false
-            return true
-        }
-        return false
-    }
+    fun extractAspectRatio(img: Element?): Float? = GalleryImageExtraction.extractAspectRatio(img)
 
-    fun isLikelyAdOrIconUrl(url: String): Boolean {
-        val uri = parseUri(url) ?: return true
-        val host = uri.host?.lowercase() ?: return true
-        if (nonContentHosts.any { UrlSanitizer.hostMatchesDomain(host, it) }) return true
-        val path = uri.rawPath.orEmpty()
-        if (vectorExtensionRegex.containsMatchIn(path)) return true
-        if (adOrIconPathRegex.containsMatchIn(path)) return true
-        return false
-    }
-
-    fun isTinyIconElement(img: Element): Boolean {
-        val w = img.attr("width").trim().toIntOrNull() ?: return false
-        val h = img.attr("height").trim().toIntOrNull() ?: return false
-        return w in 1..MIN_MEANINGFUL_DIMENSION_PX && h in 1..MIN_MEANINGFUL_DIMENSION_PX
-    }
-
-    fun extractAspectRatio(img: Element?): Float? {
-        if (img == null) return null
-        val w = img.attr("width").trim().toIntOrNull() ?: return null
-        val h = img.attr("height").trim().toIntOrNull() ?: return null
-        return if (w > 0 && h > 0) w.toFloat() / h.toFloat() else null
-    }
-
-    /**
-     * Detects genuine Cloudflare / DDoS-Guard interstitial challenges while NOT false-positiving
-     * on sites like 4KHD that include passive `/cdn-cgi/challenge-platform/scripts/jsd/main.js`
-     * alongside real page content.
-     */
-    fun isChallengeHtml(body: String, cfMitigatedHeader: String? = null): Boolean {
-        if (cfMitigatedHeader.equals("challenge", ignoreCase = true)) return true
-        val hasContent = hasContentMarker(body)
-        if (!hasContent && body.contains("Checking your browser", ignoreCase = true)) return true
-        if (!hasContent && body.contains("Just a moment", ignoreCase = true)) return true
-        if (body.contains("cf-mitigated", ignoreCase = true)) return true
-        if (body.contains("DDoS-Guard", ignoreCase = true) && !body.contains("class=\"thumbs")) return true
-        if (body.contains("challenge-platform", ignoreCase = true) && !hasContent) return true
-        return false
-    }
-
-    private fun hasContentMarker(body: String): Boolean =
-        contentMarkers.any { body.contains(it, ignoreCase = true) }
+    fun isChallengeHtml(body: String, cfMitigatedHeader: String? = null): Boolean =
+        GalleryChallengeDetector.isChallengeHtml(body, cfMitigatedHeader)
 }

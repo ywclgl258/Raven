@@ -84,20 +84,24 @@ fun DownloadsScreen(
         controls,
     )
 
-    DownloadOrganizationSheets(viewModel, uiState, controls)
-
-    // Per-Item Action Bottom Sheet
-    DownloadMenuSheet(navigator, viewModel, uiState, controls)
-
-    metadataEditor?.let { state ->
-        DownloadMetadataEditorSheet(state, viewModel::saveMetadata, viewModel::dismissMetadataEditor)
+    // At most one overlay layer is composed so bottom sheets and dialogs can never stack.
+    val overlayLayer = resolveDownloadsOverlayLayer(
+        showOrganization = controls.hasOrganizationSheet,
+        showItemMenu = controls.activeMenuTarget != null,
+        showMetadata = metadataEditor != null,
+        showBatch = controls.hasBatchDialog,
+        showItemDialogs = controls.hasItemDialog || uiState.integrityState != null,
+        showClean = controls.showCleanCompletedConfirm,
+    )
+    when (overlayLayer) {
+        DownloadsOverlayLayer.ORGANIZATION -> DownloadOrganizationSheets(viewModel, uiState, controls)
+        DownloadsOverlayLayer.ITEM_MENU -> DownloadMenuSheet(navigator, viewModel, uiState, controls)
+        DownloadsOverlayLayer.METADATA -> metadataEditor?.let { state ->
+            DownloadMetadataEditorSheet(state, viewModel::saveMetadata, viewModel::dismissMetadataEditor)
+        }
+        DownloadsOverlayLayer.BATCH -> DownloadBatchDialogs(viewModel, uiState, controls)
+        DownloadsOverlayLayer.ITEM_DIALOGS -> DownloadItemDialogs(viewModel, uiState, controls)
+        DownloadsOverlayLayer.CLEAN -> DownloadCleanDialog(viewModel, uiState, controls)
+        null -> Unit
     }
-
-    DownloadBatchDialogs(viewModel, uiState, controls)
-
-    // Group Assignment Sheet
-    DownloadItemDialogs(viewModel, uiState, controls)
-
-    // Clean Completed Confirmation
-    DownloadCleanDialog(viewModel, uiState, controls)
 }

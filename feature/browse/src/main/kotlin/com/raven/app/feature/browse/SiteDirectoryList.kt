@@ -41,6 +41,7 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.sitespi.SitePlugin
 
 @Composable
@@ -177,9 +178,7 @@ internal fun DirectoryEntryCard(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .ravenSpringPress()
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)

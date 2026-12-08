@@ -1,7 +1,5 @@
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
@@ -23,8 +20,8 @@ import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @OptIn(ExperimentalLayoutApi::class)
 internal fun LazyListScope.duplicateScanSummary(
@@ -37,9 +34,7 @@ internal fun LazyListScope.duplicateScanSummary(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                .ravenCardSurface()
                 .padding(16.dp)
                 .testTag("duplicate_scanner_hero_card"),
             verticalArrangement = Arrangement.spacedBy(12.dp),

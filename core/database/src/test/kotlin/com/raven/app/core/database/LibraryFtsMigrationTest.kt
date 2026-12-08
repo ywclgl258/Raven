@@ -66,7 +66,7 @@ class LibraryFtsMigrationTest {
                 }
             }
 
-            db.migrate(RavenDatabase.MIGRATION_9_10)
+            db.migrate(MIGRATION_9_10)
             val search = JdbcLibraryFtsDao(db)
             assertEquals("s1", search.search("之海").single().targetId)
             assertEquals("book", search.search("fab ora").single().mediaId)
@@ -92,7 +92,7 @@ class LibraryFtsMigrationTest {
             db.insertShelf("s2", "Suborbital")
             db.insertShelf("s3", "Rock and Roll")
             db.execute("INSERT INTO shelf_items VALUES ('s3', 'local', 'work', '', 'COMIC', 'Saturn', '', 0, 1, 0, NULL, NULL, NULL)")
-            db.migrate(RavenDatabase.MIGRATION_9_10)
+            db.migrate(MIGRATION_9_10)
             val search = JdbcLibraryFtsDao(db)
             assertEquals(listOf("s1", "s2"), search.search("Orbi").map { it.targetId })
             assertEquals(listOf("s1"), search.search("orbi", limit = 1).map { it.targetId })
@@ -163,7 +163,7 @@ class LibraryFtsMigrationTest {
                     "VALUES ('secret-shelf', 'mangacopy', 'series99:ch1', '', 'SERIAL_COMIC', 'Chapter 1', '', 0, 1, 0, NULL, NULL, NULL)",
             )
 
-            db.migrate(RavenDatabase.MIGRATION_10_11)
+            db.migrate(MIGRATION_10_11)
 
             // Verify new columns & defaults on reader_preferences
             db.createStatement().use { st ->
@@ -228,7 +228,7 @@ class LibraryFtsMigrationTest {
     @Test
     fun searchFillsVisiblePrefixBeforeInfixWhenSmartShelvesAreHidden() = runTest {
         v10Database().use { db ->
-            db.migrate(RavenDatabase.MIGRATION_10_11)
+            db.migrate(MIGRATION_10_11)
             fun insertSmartShelf(id: String, name: String, sites: String) {
                 db.execute(
                     "INSERT INTO smart_shelves (id, name, rule, is_pinned, created_at, filter_json) " +
@@ -253,14 +253,14 @@ class LibraryFtsMigrationTest {
     @Test
     fun version12PreservesLegacySearchBaselinesAndReindexesAudioProgress() {
         v10Database().use { db ->
-            db.migrate(RavenDatabase.MIGRATION_10_11)
+            db.migrate(MIGRATION_10_11)
             val sites = """["site-a","site-b"]"""
             db.execute("INSERT INTO saved_searches VALUES ('done','n','q','ALL','$sites',NULL,'NEWEST','ALL','{}',0,50)")
             db.execute("INSERT INTO saved_searches VALUES ('fresh','n','q','ALL','$sites',NULL,'NEWEST','ALL','{}',0,NULL)")
             val single = """["site-a"]"""
             db.execute("INSERT INTO saved_searches VALUES ('single','n','q','ALL','$single',NULL,'NEWEST','ALL','{}',0,50)")
             db.execute("INSERT INTO watch_progress VALUES ('site-a','work','u','work','',500,9000,1,0,'track:2')")
-            db.migrate(RavenDatabase.MIGRATION_11_12)
+            db.migrate(MIGRATION_11_12)
             db.createStatement().use { st ->
                 st.executeQuery("SELECT baseline_site_ids FROM saved_searches ORDER BY id").use { rows ->
                     assertTrue(rows.next())
@@ -334,7 +334,7 @@ class LibraryFtsMigrationTest {
         }
     }
 
-    private fun Connection.migrateTo9() = migrate(RavenDatabase.MIGRATION_8_9)
+    private fun Connection.migrateTo9() = migrate(MIGRATION_8_9)
 
     private fun Connection.migrate(migration: Migration) {
         val databaseType = SupportSQLiteDatabase::class.java

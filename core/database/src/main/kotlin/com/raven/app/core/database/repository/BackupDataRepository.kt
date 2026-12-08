@@ -2,7 +2,6 @@ package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.RavenDatabase
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.FavoriteDao
@@ -23,21 +22,13 @@ import com.raven.app.core.database.dao.TimeBookmarkDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.database.entity.BackupRestoreJournalEntity
 import com.raven.app.core.database.domain.BackupMerger
-import com.raven.app.core.database.mapper.toDomain
-import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.BackupSummary
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.RavenBackupPayload
-import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagTranslationSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.serialization.builtins.MapSerializer
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.sync.withLock
 
  /**
@@ -88,6 +79,22 @@ class BackupDataRepository(
 ) {
     private val backupMutex = Mutex()
 
+    private val snapshotReader = BackupSnapshotReader(
+        watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
+        pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
+        savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
+        readerPreferencesDao, tagTranslationDao,
+    )
+
+    private val payloadWriter = BackupPayloadWriter(
+        watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
+        pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
+        savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
+        readerPreferencesDao, tagTranslationDao,
+    )
+
+    private val journalStore = BackupRestoreJournalStore(backupRestoreJournalDao)
+
     fun summarize(payload: RavenBackupPayload): BackupSummary = BackupMerger.summarize(payload)
 
     suspend fun exportPayload(appVersion: String = ""): RavenBackupPayload =
@@ -108,7 +115,7 @@ class BackupDataRepository(
         val now = clock()
         val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
         val (snapshot, persistedPolicy) = transactionRunner {
-            val snapshot = readLocalSnapshot(
+            val snapshot = snapshotReader.readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,
                 siteLanguages = appSettings.siteLanguages,
@@ -136,7 +143,7 @@ class BackupDataRepository(
      *
      * Commit protocol (Room and Preferences DataStore cannot share a transaction):
      * 1. One Room transaction merges, replaces every library row, **and** writes
-     *    [BackupRestoreJournalEntity] holding the settings that still have to reach DataStore.
+     *    `BackupRestoreJournalEntity` holding the settings that still have to reach DataStore.
      *    The journal is therefore atomic with the data: a crash before commit leaves neither, a
      *    crash after commit always leaves both.
      * 2. DataStore applies the snapshot and records its restore ID in one write.
@@ -166,15 +173,15 @@ class BackupDataRepository(
         val (appSettings, portableSettings) = settingsDataStore.readPortableSettingsSnapshot()
 
         val (merged, restoreId) = transactionRunner.runWithoutFtsTriggers {
-            val local = readLocalSnapshot(
+            val local = snapshotReader.readLocalSnapshot(
                 appVersion = appVersion,
                 now = now,
                 siteLanguages = appSettings.siteLanguages,
                 portableSettings = portableSettings,
             )
             val combined = BackupMerger.merge(local = local, incoming = incoming, now = now)
-            writePayloadToDatabase(combined)
-            combined to writeRestoreJournal(combined, now)
+            payloadWriter.writePayloadToDatabase(combined)
+            combined to journalStore.writeRestoreJournal(combined, now)
         }
 
         completeRestore(restoreId, reportPartialRestore = true) { merged.settings to merged.siteLanguages }
@@ -186,7 +193,7 @@ class BackupDataRepository(
 
     private suspend fun recoverPendingSettingsLocked(): Boolean {
         val journal = backupRestoreJournalDao?.get() ?: return false
-        val replay = suspend { completeRestore(journal.restoreId) { journal.toSettingsSnapshot() } }
+        val replay = suspend { completeRestore(journal.restoreId) { journalStore.toSettingsSnapshot(journal) } }
         privateLibrary?.duringRestore(replay) ?: replay()
         return true
     }
@@ -213,203 +220,6 @@ class BackupDataRepository(
                 settingsCommitted = settingsCommitted,
                 cause = failure,
             )
-        }
-    }
-
-    private suspend fun writeRestoreJournal(payload: RavenBackupPayload, now: Long): String? {
-        val dao = backupRestoreJournalDao ?: return null
-        val restoreId = java.util.UUID.randomUUID().toString()
-        dao.put(
-            BackupRestoreJournalEntity(
-                restoreId = restoreId,
-                createdAt = now,
-                settingsJson = JOURNAL_JSON_ENCODER.encodeToString(
-                    MapSerializer(String.serializer(), String.serializer()),
-                    payload.settings,
-                ),
-                siteLanguagesJson = JOURNAL_JSON_ENCODER.encodeToString(
-                    MapSerializer(String.serializer(), String.serializer()),
-                    payload.siteLanguages.entries.associate { (siteId, language) -> siteId.value to language.name },
-                ),
-            ),
-        )
-        return restoreId
-    }
-
-
-    private fun BackupRestoreJournalEntity.toSettingsSnapshot(): Pair<Map<String, String>, Map<SiteId, ComicLanguage>> {
-        val settings = JOURNAL_JSON_ENCODER.decodeFromString(
-            MapSerializer(String.serializer(), String.serializer()),
-            settingsJson,
-        )
-        val languagesMap: Map<String, String> = JOURNAL_JSON_ENCODER.decodeFromString(
-            MapSerializer(String.serializer(), String.serializer()),
-            siteLanguagesJson,
-        )
-        val languages = languagesMap.mapNotNull { (rawSite, rawLanguage) ->
-            val language = ComicLanguage.entries.firstOrNull { it.name == rawLanguage } ?: return@mapNotNull null
-            SiteId.of(rawSite) to language
-        }.toMap()
-        return settings to languages
-    }
-
-    private suspend fun readLocalSnapshot(
-        appVersion: String,
-        now: Long,
-        siteLanguages: Map<SiteId, ComicLanguage>,
-        portableSettings: Map<String, String>,
-    ): RavenBackupPayload {
-        val shelves = shelfDao.getAll().map { it.toDomain() }.let { existing ->
-            if (existing.any { it.id == Shelf.WATCH_LATER_ID }) {
-                existing
-            } else {
-                listOf(
-                    Shelf(
-                        id = Shelf.WATCH_LATER_ID,
-                        name = RavenDatabase.DEFAULT_WATCH_LATER_NAME,
-                        isSystem = true,
-                        createdAt = now,
-                        modifiedAt = now,
-                    ),
-                ) + existing
-            }
-        }
-        // Local rows keep their on-device URI while inside the merge pipeline; only the exported
-        // copy is scrubbed (see [toPortableExport]). Stripping here used to feed a scrubbed
-        // snapshot back into the merge and permanently drop local preview paths.
-        val imageFavorites = imageFavoriteDao.getAll().map { it.toDomain() }
-        return RavenBackupPayload(
-            schemaVersion = RavenBackupPayload.CURRENT_SCHEMA_VERSION,
-            exportedAt = now,
-            appVersion = appVersion,
-            watchProgress = watchProgressDao.getAll().map { it.toDomain() },
-            readingProgress = readingProgressDao.getAll().map { it.toDomain() },
-            favorites = favoriteDao.getAll().map { it.toDomain() },
-            shelves = shelves,
-            shelfItems = shelfItemDao.getAll().map { it.toDomain() },
-            smartShelves = smartShelfDao.getAll().map { it.toDomain() },
-            pageBookmarks = pageBookmarkDao.getAll().map { it.toDomain() },
-            timeBookmarks = timeBookmarkDao.getAll().map { it.toDomain() },
-            imageFavorites = imageFavorites,
-            tagSubscriptions = tagSubscriptionDao.getAll().map { it.toDomain() },
-            seriesFollows = seriesFollowDao?.getAll()?.map { it.toDomain() }.orEmpty(),
-            savedSearches = savedSearchDao.getAll().map { it.toDomain() },
-            updateInbox = updateInboxDao.getAll().map { it.toDomain() },
-            blockedTerms = blockedTermDao.getAll().map { it.toDomain() },
-            searchHistory = searchHistoryDao.getAll().map { it.toDomain() },
-            playbackPreferences = playbackPreferencesDao.getAll().map { it.toDomain() },
-            readerPreferences = readerPreferencesDao.getAll().map { it.toDomain() },
-            siteLanguages = siteLanguages,
-            settings = portableSettings,
-            customTagTranslations = tagTranslationDao
-                ?.getBySource(TagTranslationSource.USER_CUSTOM)
-                ?.map { it.toDomain() }
-                .orEmpty(),
-        )
-    }
-
-    private suspend fun writePayloadToDatabase(payload: RavenBackupPayload) {
-        watchProgressDao.deleteAll()
-        if (payload.watchProgress.isNotEmpty()) {
-            watchProgressDao.upsertAll(payload.watchProgress.map { it.toEntity() })
-        }
-
-        readingProgressDao.deleteAll()
-        if (payload.readingProgress.isNotEmpty()) {
-            readingProgressDao.upsertAll(payload.readingProgress.map { it.toEntity() })
-        }
-
-        favoriteDao.deleteAll()
-        if (payload.favorites.isNotEmpty()) {
-            favoriteDao.upsertAll(payload.favorites.map { it.toEntity() })
-        }
-
-        // Delete children before parents and insert parents before children to satisfy FK constraints.
-        shelfItemDao.deleteAll()
-        shelfDao.deleteAll()
-        if (payload.shelves.isNotEmpty()) {
-            shelfDao.upsertAll(payload.shelves.map { it.toEntity() })
-        }
-        if (payload.shelfItems.isNotEmpty()) {
-            shelfItemDao.upsertAll(payload.shelfItems.map { it.toEntity() })
-        }
-
-        smartShelfDao.deleteAll()
-        if (payload.smartShelves.isNotEmpty()) {
-            smartShelfDao.upsertAll(payload.smartShelves.map { it.toEntity() })
-        }
-
-        pageBookmarkDao.deleteAll()
-        if (payload.pageBookmarks.isNotEmpty()) {
-            pageBookmarkDao.upsertAll(payload.pageBookmarks.map { it.toEntity() })
-        }
-
-        timeBookmarkDao.deleteAll()
-        if (payload.timeBookmarks.isNotEmpty()) {
-            timeBookmarkDao.upsertAll(payload.timeBookmarks.map { it.toEntity() })
-        }
-
-        imageFavoriteDao.deleteAll()
-        if (payload.imageFavorites.isNotEmpty()) {
-            imageFavoriteDao.upsertAll(payload.imageFavorites.map { it.toEntity() })
-        }
-
-        tagSubscriptionDao.deleteAll()
-        if (payload.tagSubscriptions.isNotEmpty()) {
-            tagSubscriptionDao.upsertAll(payload.tagSubscriptions.map { it.toEntity() })
-        }
-
-        seriesFollowDao?.deleteAll()
-        if (seriesFollowDao != null && payload.seriesFollows.isNotEmpty()) {
-            seriesFollowDao.upsertAll(payload.seriesFollows.map { it.toEntity() })
-        }
-
-        savedSearchDao.deleteAll()
-        if (payload.savedSearches.isNotEmpty()) {
-            savedSearchDao.upsertAll(payload.savedSearches.map { it.toEntity() })
-        }
-
-        updateInboxDao.deleteAll()
-        if (payload.updateInbox.isNotEmpty()) {
-            updateInboxDao.upsertAll(payload.updateInbox.map { it.toEntity() })
-        }
-
-        blockedTermDao.deleteAll()
-        if (payload.blockedTerms.isNotEmpty()) {
-            blockedTermDao.upsertAll(payload.blockedTerms.map { it.toEntity() })
-        }
-
-        searchHistoryDao.deleteAll()
-        if (payload.searchHistory.isNotEmpty()) {
-            searchHistoryDao.upsertAll(payload.searchHistory.map { it.toEntity() })
-        }
-
-        playbackPreferencesDao.deleteAll()
-        if (payload.playbackPreferences.isNotEmpty()) {
-            playbackPreferencesDao.upsertAll(payload.playbackPreferences.map { it.toEntity() })
-        }
-
-        readerPreferencesDao.deleteAll()
-        if (payload.readerPreferences.isNotEmpty()) {
-            readerPreferencesDao.upsertAll(payload.readerPreferences.map { it.toEntity() })
-        }
-
-        tagTranslationDao?.let { dao ->
-            dao.deleteBySource(TagTranslationSource.USER_CUSTOM)
-            if (payload.customTagTranslations.isNotEmpty()) {
-                payload.customTagTranslations
-                    .map { it.copy(source = TagTranslationSource.USER_CUSTOM).toEntity() }
-                    .chunked(150)
-                    .forEach { chunk -> dao.upsertAll(chunk) }
-            }
-        }
-    }
-
-    companion object {
-        /** Lenient decoder for the journal blobs written by this class only. */
-        private val JOURNAL_JSON_ENCODER: Json = Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
         }
     }
 }

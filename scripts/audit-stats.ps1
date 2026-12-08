@@ -153,6 +153,7 @@ if ($Verify) {
     $versionName = $releaseProperties.versionName.Trim()
     $versionCode = $releaseProperties.versionCode.Trim()
     $escapedVersionName = [regex]::Escape($versionName)
+    $redlineBaselineCount = @(Get-Content -Raw -Encoding UTF8 -LiteralPath "config/redlines-baseline.json" | ConvertFrom-Json).Count
 
     $versionFields = '`{0}`[^\r\n]*`versionCode\s*=\s*{1}`' -f $escapedVersionName, [regex]::Escape($versionCode)
     Assert-DocPattern "AGENTS.md" "当前源码为[^\r\n]*$versionFields" "AGENTS.md 版本元数据"
@@ -184,6 +185,13 @@ if ($Verify) {
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$entities\s*Room\s+entities[^\r\n]*schema\s+v$schemaVersion\b" "ARCHITECTURE.md Room 基线"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$repositories\s+repositories" "ARCHITECTURE.md 仓储数"
     Assert-DocPattern "docs/SITE_PLUGIN_GUIDE.md" "(?m)^## \d+\. 全部\s*$liveSites\s*个在线站点" "SITE_PLUGIN_GUIDE.md 站点数"
+    Assert-DocPattern "docs/SITE_PLUGIN_GUIDE.md" "(?m)^# .*?$liveSites 站维护手册" "SITE_PLUGIN_GUIDE.md 标题站点数"
+    Assert-DocPattern "docs/SITE_PLUGIN_GUIDE.md" "ALL_LIVE`` 包含\s*$liveSites\s*个原生站点" "SITE_PLUGIN_GUIDE.md ALL_LIVE 站点数"
+    Assert-DocPattern "docs/SITE_CHANNELS.md" "(?m)^# $liveSites 个原生站点" "SITE_CHANNELS.md 标题站点数"
+    Assert-DocPattern "README.md" "\|\s*$liveSites 站维护与新站接入" "README.md 插件指南索引站点数"
+    Assert-DocPattern "README.md" "\|\s*$liveSites 站频道与能力速查" "README.md 频道索引站点数"
+    Assert-DocPattern "AGENTS.md" "\b$liveSites 站插件架构" "AGENTS.md 插件指南站点数"
+    Assert-DocPattern "docs/ONBOARDING.md" "redlines-baseline\.json.*当前\s*$redlineBaselineCount\s*条" "ONBOARDING.md 红线基线条目数"
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.1 .*全部\s*$entities\s*张表" "DATA_MEDIA_SECURITY.md 表数"
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.4 .*Schema\s+v$schemaVersion\b" "DATA_MEDIA_SECURITY.md Schema 版本"
     Assert-DocPattern "docs/DATA_MEDIA_SECURITY.md" "(?m)^### 1\.2 $repositories\s*个\s*Domain\s+Repository" "DATA_MEDIA_SECURITY.md 仓储数"

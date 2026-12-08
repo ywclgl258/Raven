@@ -84,12 +84,7 @@ internal fun TimeBookmarkRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val detail = if (isSegment) {
-                listOf(formatBookmarkPosition(bookmark.positionMs, bookmark.endPositionMs), bookmark.groupName)
-                    .filter(String::isNotBlank).joinToString(" · ")
-            } else {
-                bookmark.groupName
-            }
+            val detail = bookmark.detailCaption(isSegment)
             if (detail.isNotBlank()) {
                 Text(
                     text = detail,
@@ -124,6 +119,14 @@ internal fun formatBookmarkPosition(positionMs: Long, endPositionMs: Long?): Str
     val start = RavenFormatters.formatDurationMs(positionMs)
     return endPositionMs?.let { "$start → ${RavenFormatters.formatDurationMs(it)}" } ?: start
 }
+
+private fun TimeBookmark.detailCaption(isSegment: Boolean): String =
+    if (isSegment) {
+        listOf(formatBookmarkPosition(positionMs, endPositionMs), groupName)
+            .filter(String::isNotBlank).joinToString(" · ")
+    } else {
+        groupName
+    }
 
 @Composable
 internal fun PlayerCommentRow(

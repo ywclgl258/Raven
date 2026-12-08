@@ -14,7 +14,6 @@ import java.io.Closeable
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -47,6 +46,7 @@ class LanCastManager(
 ) {
     private val proxy by lazy { LanCastHttpProxy(dispatchers.io) }
     private val transport = LanCastControlTransport(dispatchers.io, lanUrlValidator)
+    private val soapClient = LanCastSoapClient(transport, lanUrlValidator)
 
     suspend fun discoverDevices(timeoutMs: Long = 2_000L): List<LanCastDevice> = withContext(dispatchers.io) {
         val ctx = currentCoroutineContext()
@@ -189,38 +189,10 @@ class LanCastManager(
         } == true
     }
 
-    internal suspend fun fetchXml(locationUrl: String): String? {
-        if (!lanUrlValidator(locationUrl)) return null
-        return tryMediaOperation(LOG_TAG, "Could not fetch renderer description") {
-            val response = try {
-                transport.request(
-                    method = "GET",
-                    rawUrl = locationUrl,
-                    headers = mapOf("Accept" to "text/xml, application/xml, */*"),
-                )
-            } catch (_: SocketTimeoutException) {
-                return null
-            }
-            if (response.statusCode !in 200..299) return null
-            String(response.body, Charsets.UTF_8)
-        }
-    }
+    internal suspend fun fetchXml(locationUrl: String): String? = soapClient.fetchXml(locationUrl)
 
-    internal suspend fun postSoapAction(controlUrl: String, action: String, body: String) {
-        if (!lanUrlValidator(controlUrl)) throw IOException("拒绝向非局域网地址发送投屏指令")
-        val response = transport.request(
-            method = "POST",
-            rawUrl = controlUrl,
-            headers = mapOf(
-                "SOAPACTION" to "\"$AV_TRANSPORT_SERVICE#$action\"",
-                "Content-Type" to "text/xml; charset=\"utf-8\"",
-            ),
-            body = body.toByteArray(Charsets.UTF_8),
-        )
-        if (response.statusCode !in 200..299) {
-            throw IOException("DLNA $action 失败 (HTTP ${response.statusCode})")
-        }
-    }
+    internal suspend fun postSoapAction(controlUrl: String, action: String, body: String) =
+        soapClient.postSoapAction(controlUrl, action, body)
 
     companion object {
         const val SSDP_MULTICAST_ADDR: String = "239.255.255.250"

@@ -1,8 +1,6 @@
 package com.raven.app.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -14,7 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -28,6 +25,7 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun BoxScope.ReaderStatusOverlays(uiState: ReaderUiState, motionReduced: Boolean) {
@@ -40,9 +38,7 @@ internal fun BoxScope.ReaderStatusOverlays(uiState: ReaderUiState, motionReduced
     ) {
         Row(
             modifier = Modifier
-                .clip(RavenShapes.PillShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.PillShape)
+                .ravenCardSurface(shape = RavenShapes.PillShape)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,

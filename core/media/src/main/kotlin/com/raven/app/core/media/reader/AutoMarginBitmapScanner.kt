@@ -19,7 +19,7 @@ object AutoMarginBitmapScanner {
             Thread({
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 runWorker.run()
-            }, "raven-reader-margins")
+            }, "raven-reader-margins").apply { isDaemon = true }
         }.asCoroutineDispatcher()
     }
 

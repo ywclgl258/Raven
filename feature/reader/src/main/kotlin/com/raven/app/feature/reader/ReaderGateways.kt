@@ -5,8 +5,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import com.raven.app.core.media.reader.ExportMode
-import com.raven.app.core.media.reader.GalleryExporter
-import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.reader.PreparedExport
 import com.raven.app.core.media.reader.SafSaveOutcome
@@ -43,7 +41,8 @@ data class LoadedReaderPage(
 }
 
 /**
- * Abstraction over [GalleryPageRepository] for detail, rendered-page, thumbnail, and original-byte loading.
+ * Abstraction over [com.raven.app.core.media.reader.GalleryPageRepository] for detail,
+ * rendered-page, thumbnail, and original-byte loading.
  */
 interface ReaderPageLoader {
     suspend fun loadDetail(
@@ -57,6 +56,7 @@ interface ReaderPageLoader {
         detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
         offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage? = null,
         upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
+        maxDecodePixels: Long? = null,
     ): LoadedReaderPage
 
     suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage?
@@ -114,97 +114,8 @@ internal class SiteRegistrySerialChapterLoader(
 }
 
 /**
- * Production [ReaderPageLoader] backed directly by [GalleryPageRepository].
- */
-class RepositoryReaderPageLoader(
-    private val repository: GalleryPageRepository,
-) : ReaderPageLoader {
-    override suspend fun loadDetail(
-        siteId: SiteId,
-        mediaId: String,
-        url: String,
-        offlineOnly: Boolean,
-    ): OfflineGallerySnapshot = repository.loadDetail(
-        siteId = siteId,
-        mediaId = mediaId,
-        url = url,
-        offlineOnly = offlineOnly,
-    )
-
-    override suspend fun loadRenderedPage(
-        detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean, forceReload: Boolean,
-        offlineOnly: Boolean, sourceRoot: String, preparedPage: GalleryPage?, upscaleMode: ImageUpscaleMode,
-    ): LoadedReaderPage {
-        val rendered = repository.loadRenderedPage(
-            detail = detail, pageIndex = pageIndex, preferOriginal = preferOriginal,
-            forceReload = forceReload, offlineOnly = offlineOnly, sourceRoot = sourceRoot,
-            preparedPage = preparedPage, upscaleMode = upscaleMode,
-        )
-        val bmp = rendered.bitmap
-        val bytes = maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
-        return LoadedReaderPage(
-            page = rendered.page,
-            bitmap = bmp,
-            pixelWidth = bmp.width,
-            pixelHeight = bmp.height,
-            byteSize = bytes,
-            fromCache = rendered.fromCache,
-        )
-    }
-
-    override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =
-        repository.resolveReaderPageLink(detail, pageIndex, preferOriginal)
-
-    override suspend fun loadOriginalBytes(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        preferOriginal: Boolean,
-        offlineOnly: Boolean,
-        sourceRoot: String,
-    ): ByteArray = repository.loadOriginalPage(
-        detail = detail,
-        pageIndex = pageIndex,
-        preferOriginal = preferOriginal,
-        forceReload = false,
-        offlineOnly = offlineOnly,
-        sourceRoot = sourceRoot,
-    ).bytes
-
-    override suspend fun loadThumbnailBitmap(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        targetSizePx: Int,
-        preferOriginal: Boolean,
-        offlineOnly: Boolean,
-        sourceRoot: String,
-    ): Bitmap? = repository.loadThumbnail(
-        detail = detail,
-        pageIndex = pageIndex,
-        targetSizePx = targetSizePx,
-        preferOriginal = preferOriginal,
-        offlineOnly = offlineOnly,
-        sourceRoot = sourceRoot,
-    ).bitmap
-
-    override suspend fun loadCachedThumbnailBitmap(
-        detail: GalleryDetail,
-        pageIndex: Int,
-        targetSizePx: Int,
-        preferOriginal: Boolean,
-        offlineOnly: Boolean,
-        sourceRoot: String,
-    ): Bitmap? = repository.loadCachedThumbnail(
-        detail = detail,
-        pageIndex = pageIndex,
-        targetSizePx = targetSizePx,
-        preferOriginal = preferOriginal,
-        offlineOnly = offlineOnly,
-        sourceRoot = sourceRoot,
-    )?.bitmap
-}
-
-/**
- * Abstraction over [GalleryExporter] for preparing exports and committing SAF outputs.
+ * Abstraction over [com.raven.app.core.media.reader.GalleryExporter] for preparing exports and
+ * committing SAF outputs.
  */
 interface GalleryExportGateway {
     suspend fun prepare(
@@ -235,43 +146,4 @@ interface GalleryExportGateway {
 internal fun GalleryExportGateway.discard(prepared: PreparedExport) {
     readerResult { removeStagingFolder(prepared.folder) }
         .onFailure { com.raven.app.core.common.log.RavenLog.w("GalleryExport", "Unable to remove staging (${it.javaClass.simpleName})") }
-}
-
-/**
- * Production [GalleryExportGateway] backed directly by [GalleryExporter].
- */
-class MediaGalleryExportGateway(
-    private val exporter: GalleryExporter,
-) : GalleryExportGateway {
-    override suspend fun prepare(
-        title: String,
-        pages: List<Int>,
-        mode: ExportMode,
-        loadPageBytes: suspend (pageIndex: Int) -> ByteArray,
-        onProgress: (String) -> Unit,
-    ): PreparedExport = exporter.prepare(
-        title = title,
-        pages = pages,
-        mode = mode,
-        loadPageBytes = loadPageBytes,
-        onProgress = onProgress,
-    )
-
-    override suspend fun saveToSaf(
-        prepared: PreparedExport,
-        targetUri: Uri,
-        isTree: Boolean,
-        contentResolver: ContentResolver,
-        onProgress: (String) -> Unit,
-    ): SafSaveOutcome = exporter.saveToSaf(
-        prepared = prepared,
-        targetUri = targetUri,
-        isTree = isTree,
-        contentResolver = contentResolver,
-        onProgress = onProgress,
-    )
-
-    override fun prepareShareUris(context: Context, authority: String, prepared: PreparedExport): List<Uri> =
-        exporter.prepareShareUris(context = context, authority = authority, prepared = prepared)
-    override fun removeStagingFolder(folder: java.io.File) = exporter.removeStagingFolder(folder)
 }

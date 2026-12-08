@@ -1,0 +1,70 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.VideoCardFields
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+/**
+ * MissAV card/feed DOM parsing.
+ */
+internal object MissavParser {
+    private val pageParamRegex = Regex("[?&]page=(\\d+)")
+
+    fun parseCards(
+        doc: Document,
+        assetOrigin: String = MissavSitePlugin.BASE_URL,
+        mirrors: List<String> = emptyList(),
+    ): List<MediaItem> =
+        doc.select("div.thumbnail.group")
+            .mapNotNull { parseCard(it, assetOrigin, mirrors) }
+            .distinctBy { it.id }
+
+    private fun parseCard(card: Element, assetOrigin: String, mirrors: List<String>): MediaItem? {
+        val link = card.selectFirst("a[href]") ?: return null
+        val canonical = MissavRoutes.canonicalVideoUrl(link.attr("href"), mirrors = mirrors) ?: return null
+        val id = canonical.substringAfterLast('/')
+        if (id.isBlank()) return null
+        val title = VideoCardFields.title(
+            card.selectFirst("div.truncate a")?.text(),
+            card.selectFirst("img[alt]")?.attr("alt"),
+        )
+        if (title.isBlank()) return null
+        val img = card.selectFirst("img")
+        val thumbRaw = VideoCardFields.thumbnail(listOf(img?.attr("data-src"), img?.attr("src")))
+        val previewRaw = card.selectFirst("video[data-src]")?.attr("data-src")
+        val durationLabel = HtmlUrlCleaner.cleanText(card.selectFirst("span.absolute")?.text().orEmpty())
+        val badge = card.select("a.bg-blue-800, span.bg-blue-800, a.bg-red-800, span.bg-red-800")
+            .map { HtmlUrlCleaner.cleanText(it.text()) }
+            .firstOrNull { it.isNotBlank() && it != durationLabel }
+        return MediaItem(
+            siteId = SiteId.MISSAV,
+            id = id,
+            url = canonical,
+            kind = MediaKind.VIDEO,
+            title = title,
+            coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, thumbRaw),
+            durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
+            previewUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, previewRaw).ifBlank { null },
+            extra = buildMap {
+                if (!badge.isNullOrBlank()) put("badge", badge)
+            },
+        )
+    }
+
+    fun looksEmpty(doc: Document): Boolean {
+        if (doc.select("div.thumbnail.group").isNotEmpty()) return false
+        val text = doc.text()
+        return text.contains("沒有找到", ignoreCase = true) ||
+            text.contains("没有找到", ignoreCase = true) ||
+            text.contains("No results", ignoreCase = true)
+    }
+
+    fun lastPage(doc: Document): Int? =
+        doc.select("a[href*=page=]").mapNotNull { a ->
+            pageParamRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }.maxOrNull()
+}

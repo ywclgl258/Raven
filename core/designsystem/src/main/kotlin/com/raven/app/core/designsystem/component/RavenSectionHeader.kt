@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -60,7 +61,6 @@ fun RavenSectionHeader(
     collapseFraction: Float = 0f,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
     val titleStyle = rememberRavenInterpolatedTextStyle(
         restStyle = MaterialTheme.typography.titleLarge,
@@ -111,32 +111,47 @@ fun RavenSectionHeader(
         }
 
         if (onActionClick != null) {
-            val actionInteraction = remember { MutableInteractionSource() }
-            TextButton(
-                onClick = {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    onActionClick()
-                },
-                interactionSource = actionInteraction,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .ravenSpringPress(interactionSource = actionInteraction),
-            ) {
-                Text(
-                    text = actionLabel ?: "查看全部",
-                    style = actionStyle,
-                    maxLines = 1,
-                )
-                Spacer(modifier = Modifier.width(2.dp))
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            SectionHeaderAction(
+                actionLabel = actionLabel,
+                onActionClick = onActionClick,
+                actionStyle = actionStyle,
+            )
         }
+    }
+}
+
+@Composable
+private fun SectionHeaderAction(
+    actionLabel: String?,
+    onActionClick: () -> Unit,
+    actionStyle: TextStyle,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val actionInteraction = remember { MutableInteractionSource() }
+    TextButton(
+        onClick = {
+            feedback.perform(RavenFeedbackEffect.TAP)
+            onActionClick()
+        },
+        interactionSource = actionInteraction,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = colors.inkSecondary),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .ravenSpringPress(interactionSource = actionInteraction),
+    ) {
+        Text(
+            text = actionLabel ?: "查看全部",
+            style = actionStyle,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.width(2.dp))
+        Icon(
+            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

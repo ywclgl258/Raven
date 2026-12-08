@@ -47,6 +47,7 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.MediaItem
 
 @Composable
 internal fun PlayerQueueHeading(queue: PlayerQueueUiState, onEndQueue: () -> Unit) {
@@ -113,56 +114,72 @@ internal fun SequentialQueueNextCard(
     ) {
         PlayerQueueHeading(queue, onEndQueue)
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        QueueNextItemRow(
+            nextItem = nextItem,
+            title = queue.title,
+            displayItem = displayItem,
+            onConfirmNext = onConfirmNext,
+        )
+    }
+}
+
+@Composable
+private fun QueueNextItemRow(
+    nextItem: MediaItem?,
+    title: String,
+    displayItem: MediaItem,
+    onConfirmNext: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(92.dp)
+                .height(52.dp)
+                .clip(RavenShapes.ControlShape)
+                .background(colors.surface2),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(92.dp)
-                    .height(52.dp)
-                    .clip(RavenShapes.ControlShape)
-                    .background(colors.surface2),
-            ) {
-                RavenImage(
-                    url = displayItem.coverUrl,
-                    siteId = displayItem.siteId,
-                    contentDescription = displayItem.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = if (nextItem != null) "下一项 · ${queue.title}" else "当前项 · ${queue.title}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = displayItem.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.inkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (nextItem != null) {
-                RavenPrimaryButton(
-                    text = "下一项",
-                    onClick = onConfirmNext,
-                    modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_NEXT_BUTTON),
-                    size = RavenButtonSize.Small,
-                    variant = RavenPrimaryButtonVariant.Cta,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    leadingIcon = RavenIcons.Filled.SkipNext,
-                )
-            }
+            RavenImage(
+                url = displayItem.coverUrl,
+                siteId = displayItem.siteId,
+                contentDescription = displayItem.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = if (nextItem != null) "下一项 · $title" else "当前项 · $title",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = displayItem.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (nextItem != null) {
+            RavenPrimaryButton(
+                text = "下一项",
+                onClick = onConfirmNext,
+                modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUEUE_NEXT_BUTTON),
+                size = RavenButtonSize.Small,
+                variant = RavenPrimaryButtonVariant.Cta,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                leadingIcon = RavenIcons.Filled.SkipNext,
+            )
         }
     }
 }

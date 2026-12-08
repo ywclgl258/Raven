@@ -1,5 +1,6 @@
 package com.raven.app
 
+import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
@@ -7,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.ResolvedLink
@@ -15,6 +17,7 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.feature.settings.FeedbackDiagnosticSource
 import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
@@ -121,6 +124,35 @@ class AppDiGraphTest {
             SiteId.NOVEL_SITES,
             registry.byPrimaryKind(MediaKind.NOVEL).map { it.id },
         )
+    }
+
+    @Test
+    fun appSingletonsAndEveryLiveSiteResolveInTheStubbedGraph() {
+        val koinApp = koinApplication {
+            modules(
+                stubCoreSpiModule,
+                videoSitesModule,
+                comicSitesModule,
+                gallerySitesModule,
+                audioSitesModule,
+                novelSitesModule,
+                appModule,
+            )
+        }
+        try {
+            assertNotNull(koinApp.koin.get<TagDictionary>())
+            assertEquals(BuildConfig.VERSION_NAME, koinApp.koin.get<RavenAppInfo>().versionName)
+            assertNotNull(koinApp.koin.get<FeedbackDiagnosticSource>())
+            assertNotNull(koinApp.koin.get<SiteErrorReporter>())
+
+            val registry = koinApp.koin.get<SiteRegistry>()
+            assertEquals(36, registry.size)
+            SiteId.ALL_LIVE.forEach { id ->
+                assertNotNull("Missing SitePlugin for $id", registry.get(id))
+            }
+        } finally {
+            koinApp.close()
+        }
     }
 
     @Test

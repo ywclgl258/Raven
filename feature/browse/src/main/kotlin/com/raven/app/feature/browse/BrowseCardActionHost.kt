@@ -16,6 +16,24 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
+/** Mutually exclusive bottom-sheet layers hosted for a long-pressed media card. */
+internal enum class MediaCardSheetLayer { ACTION, SHELF_PICKER }
+
+/**
+ * Pure arbitration between the action sheet and the shelf picker.
+ *
+ * The shelf picker outranks the action sheet so the two `ModalBottomSheet`s can never be
+ * composed at the same time (which would stack two dialog windows and break back/scrim focus).
+ */
+internal fun resolveMediaCardSheetLayer(
+    actionTarget: MediaItem?,
+    shelfPickerTarget: MediaItem?,
+): MediaCardSheetLayer? = when {
+    shelfPickerTarget != null -> MediaCardSheetLayer.SHELF_PICKER
+    actionTarget != null -> MediaCardSheetLayer.ACTION
+    else -> null
+}
+
 /**
  * Single-screen Apple HIG action sheet shown on long-press of any media card.
  *
@@ -44,58 +62,63 @@ internal fun MediaCardActionAndShelfHost(
     onDownload: ((MediaItem) -> Unit)? = null,
 ) {
     var shelfPickerItem by remember { mutableStateOf<MediaItem?>(null) }
+    val actionItem = targetItem
 
-    if (targetItem != null) {
-        val download = mediaDownloadAction(targetItem, site, navigator, downloadStateByKey[targetItem.compositeKey], onDownload)
-        MediaCardActionSheet(
-            item = targetItem,
-            isInWatchLater = targetItem.compositeKey in watchLaterKeys,
-            isFavorite = onToggleFavorite != null && targetItem.compositeKey in favoriteKeys,
-            onDismiss = onDismiss,
-            onOpen = { onOpen(targetItem) },
-            onToggleWatchLater = { onToggleWatchLater(targetItem) },
-            onAddToShelf = if (shelves.isNotEmpty() || onCreateShelfAndAdd != NOOP_CREATE_SHELF) {
-                {
-                    onInspectShelfTarget(targetItem)
-                    shelfPickerItem = targetItem
-                }
-            } else {
-                null
-            },
-            onToggleFavorite = onToggleFavorite?.let { toggle -> { toggle(targetItem) } },
-            onDownload = download?.onClick,
-            downloadLabel = download?.title,
-            downloadSubtitle = download?.subtitle,
-            downloadIsActive = download?.isActive == true,
-            onSearchSimilar = onSearchSimilar,
-        )
-    }
-
-    val activePickerItem = shelfPickerItem
-    if (activePickerItem != null) {
-        RavenShelfPickerSheet(
-            title = activePickerItem.title,
-            shelves = shelves.map { summary ->
-                RavenShelfOption(
-                    id = summary.shelf.id,
-                    name = summary.shelf.name,
-                    itemCount = summary.itemCount,
-                    selected = summary.shelf.id in selectedShelfIds ||
-                        (summary.shelf.id == Shelf.WATCH_LATER_ID && activePickerItem.compositeKey in watchLaterKeys),
-                    isSystem = summary.shelf.isSystem,
-                )
-            },
-            onToggleShelf = { shelfId, add ->
-                onToggleShelfMembership(shelfId, activePickerItem, add)
-            },
-            onCreateShelf = { name ->
-                onCreateShelfAndAdd(name, activePickerItem)
-            },
-            onDismiss = {
-                shelfPickerItem = null
-                onInspectShelfTarget(null)
-            },
-        )
+    when (resolveMediaCardSheetLayer(actionItem, shelfPickerItem)) {
+        MediaCardSheetLayer.ACTION -> if (actionItem != null) {
+            val download = mediaDownloadAction(
+                actionItem, site, navigator, downloadStateByKey[actionItem.compositeKey], onDownload,
+            )
+            MediaCardActionSheet(
+                item = actionItem,
+                isInWatchLater = actionItem.compositeKey in watchLaterKeys,
+                isFavorite = onToggleFavorite != null && actionItem.compositeKey in favoriteKeys,
+                onDismiss = onDismiss,
+                onOpen = { onOpen(actionItem) },
+                onToggleWatchLater = { onToggleWatchLater(actionItem) },
+                onAddToShelf = if (shelves.isNotEmpty() || onCreateShelfAndAdd != NOOP_CREATE_SHELF) {
+                    {
+                        onInspectShelfTarget(actionItem)
+                        shelfPickerItem = actionItem
+                    }
+                } else {
+                    null
+                },
+                onToggleFavorite = onToggleFavorite?.let { toggle -> { toggle(actionItem) } },
+                onDownload = download?.onClick,
+                downloadLabel = download?.title,
+                downloadSubtitle = download?.subtitle,
+                downloadIsActive = download?.isActive == true,
+                onSearchSimilar = onSearchSimilar,
+            )
+        }
+        MediaCardSheetLayer.SHELF_PICKER -> shelfPickerItem?.let { pickerItem ->
+            RavenShelfPickerSheet(
+                title = pickerItem.title,
+                shelves = shelves.map { summary ->
+                    RavenShelfOption(
+                        id = summary.shelf.id,
+                        name = summary.shelf.name,
+                        itemCount = summary.itemCount,
+                        selected = summary.shelf.id in selectedShelfIds ||
+                            (summary.shelf.id == Shelf.WATCH_LATER_ID && pickerItem.compositeKey in watchLaterKeys),
+                        isSystem = summary.shelf.isSystem,
+                    )
+                },
+                onToggleShelf = { shelfId, add ->
+                    onToggleShelfMembership(shelfId, pickerItem, add)
+                },
+                onCreateShelf = { name ->
+                    onCreateShelfAndAdd(name, pickerItem)
+                },
+                onDismiss = {
+                    shelfPickerItem = null
+                    onInspectShelfTarget(null)
+                    onDismiss()
+                },
+            )
+        }
+        null -> Unit
     }
 }
 

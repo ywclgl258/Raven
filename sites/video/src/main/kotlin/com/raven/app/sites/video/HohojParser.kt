@@ -9,6 +9,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.VideoCardFields
 import java.net.URI
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -28,7 +29,7 @@ internal object HohojParser {
 
     private fun parseCard(anchor: Element): MediaItem? {
         val id = videoId(resolvedSiteUri(anchor.attr("href"))) ?: return null
-        val title = HtmlUrlCleaner.cleanText(anchor.selectFirst(".video-item-title")?.text().orEmpty())
+        val title = VideoCardFields.title(anchor.selectFirst(".video-item-title")?.text())
         if (title.isBlank()) return null
         return MediaItem(
             siteId = SiteId.HOHOJ,

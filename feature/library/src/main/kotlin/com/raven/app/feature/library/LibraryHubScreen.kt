@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -125,7 +124,7 @@ fun LibraryHubScreen(
     ),
 ) {
     val cachedState by viewModel.uiState.collectAsStateWithLifecycle()
-    val visibility by viewModel.visibility.collectAsState(initial = viewModel.currentVisibility())
+    val visibility by viewModel.visibility.collectAsStateWithLifecycle(initialValue = viewModel.currentVisibility())
     // The render guard is still active while the lifecycle-gated content collector is stopped.
     val uiState = if (cachedState.visibility == visibility && visibility == viewModel.currentVisibility()) cachedState
     else LibraryHubUiState(selectedTab = cachedState.selectedTab)

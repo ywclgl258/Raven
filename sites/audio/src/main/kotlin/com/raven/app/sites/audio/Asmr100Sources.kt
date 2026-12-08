@@ -1,0 +1,227 @@
+package com.raven.app.sites.audio
+
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.DirectoryEntry
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.DirectorySource
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import java.util.Locale
+
+/** Home-feed section request shared by every ASMR100 home shelf (keeps `loadHome` compact). */
+private fun asmrHomeRequest(
+    section: String,
+    sort: FeedSort,
+    language: ComicLanguage,
+    category: String? = null,
+): FeedRequest = FeedRequest(
+    siteId = Asmr100QueryBuilder.SITE_ID,
+    section = section,
+    category = category,
+    sort = sort,
+    language = language,
+)
+
+internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : FeedSource {
+    private suspend fun loadOptionalShelf(request: FeedRequest): FeedPage? =
+        suspendRunCatching { loadFeed(request) }
+            .onFailure {
+                RavenLog.w(plugin.id.value, "可选首页栏目 ${request.section} 加载失败: ${it.javaClass.simpleName}")
+            }
+            .getOrNull()
+
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
+        val latestRequest =
+            asmrHomeRequest(Asmr100QueryBuilder.SECTION_LATEST, FeedSort.NEWEST, language)
+        val popularRequest =
+            asmrHomeRequest(Asmr100QueryBuilder.SECTION_POPULAR, FeedSort.POPULAR, language)
+        val recommenderRequest =
+            asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMENDER, FeedSort.TRENDING, language)
+        val recommendRequest =
+            asmrHomeRequest(Asmr100QueryBuilder.SECTION_RECOMMEND, FeedSort.TRENDING, language)
+        val subtitledRequest = asmrHomeRequest(
+            section = Asmr100QueryBuilder.SECTION_SUBTITLED,
+            sort = FeedSort.POPULAR,
+            language = language,
+            category = Asmr100QueryBuilder.SECTION_SUBTITLED,
+        )
+        val topRatedRequest =
+            asmrHomeRequest(Asmr100QueryBuilder.SECTION_TOP_RATED, FeedSort.RATING, language)
+
+        val latestDeferred = async { loadFeed(latestRequest) }
+        val popularDeferred = async {
+            loadOptionalShelf(recommenderRequest)
+                ?.takeIf { it.items.isNotEmpty() }
+                ?.let { it to recommenderRequest }
+                ?: loadOptionalShelf(popularRequest)?.let { it to popularRequest }
+        }
+        val recommendDeferred = async { loadOptionalShelf(recommendRequest) }
+        val subtitledDeferred = async { loadOptionalShelf(subtitledRequest) }
+        val topRatedDeferred = async { loadOptionalShelf(topRatedRequest) }
+
+        val latestPage = latestDeferred.await()
+        val popularPair = popularDeferred.await()
+        val popularPage = popularPair?.first
+        val popularSeeAll = popularPair?.second ?: popularRequest
+        val recommendPage = recommendDeferred.await()
+        val subtitledPage = subtitledDeferred.await()
+        val topRatedPage = topRatedDeferred.await()
+
+        val distinctRecommendPage = recommendPage?.takeIf { rec ->
+            rec.items.isNotEmpty() &&
+                (
+                    popularPage == null ||
+                        popularPage.items.isEmpty() ||
+                        rec.items.take(3).map { it.id } != popularPage.items.take(3).map { it.id }
+                    )
+        }
+
+        val sections = buildList {
+            if (popularPage != null && popularPage.items.isNotEmpty()) {
+                add(
+                    FeedSection(
+                        id = "top-popular",
+                        title = if (popularSeeAll.section == Asmr100QueryBuilder.SECTION_RECOMMENDER) {
+                            "热门作品"
+                        } else {
+                            "人气音声"
+                        },
+                        items = popularPage.items.take(10),
+                        seeAllRequest = popularSeeAll,
+                        isRanked = true,
+                    ),
+                )
+            }
+            if (distinctRecommendPage != null) {
+                add(
+                    FeedSection(
+                        id = "recommended",
+                        title = "推荐作品",
+                        subtitle = "个性化推荐音声",
+                        items = distinctRecommendPage.items.take(10),
+                        seeAllRequest = recommendRequest,
+                    ),
+                )
+            }
+            if (subtitledPage != null && subtitledPage.items.isNotEmpty()) {
+                add(
+                    FeedSection(
+                        id = "subtitled",
+                        title = "带字幕精选",
+                        subtitle = "含 LRC / VTT 字幕",
+                        items = subtitledPage.items.take(10),
+                        seeAllRequest = subtitledRequest,
+                    ),
+                )
+            }
+            if (topRatedPage != null && topRatedPage.items.isNotEmpty()) {
+                add(
+                    FeedSection(
+                        id = "top-rated",
+                        title = "高分精选",
+                        items = topRatedPage.items.take(10),
+                        seeAllRequest = topRatedRequest,
+                        isRanked = true,
+                    ),
+                )
+            }
+            if (latestPage.items.isNotEmpty()) {
+                add(
+                    FeedSection(
+                        id = "latest",
+                        title = "最新音声",
+                        items = latestPage.items,
+                        seeAllRequest = latestRequest,
+                    ),
+                )
+            }
+        }
+
+        val heroCandidates = buildList {
+            popularPage?.items?.let(::addAll)
+            recommendPage?.items?.let(::addAll)
+            subtitledPage?.items?.let(::addAll)
+            addAll(latestPage.items)
+        }.distinctBy { it.id }.take(6)
+
+        HomeFeed(
+            siteId = Asmr100SitePlugin.SITE_ID,
+            heroItems = heroCandidates,
+            sections = sections,
+            primaryFeedPage = latestPage,
+            fromCache = latestPage.fromCache,
+            primaryFeedRequest = latestRequest,
+        )
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage = plugin.executeFeed(request)
+
+    override fun supportedSorts(request: FeedRequest): List<FeedSort> = when {
+        (
+            request.section == Asmr100QueryBuilder.SECTION_RECOMMENDER ||
+                request.section == Asmr100QueryBuilder.SECTION_RECOMMEND
+            ) && request.query.isNullOrBlank() ->
+            listOf(FeedSort.TRENDING)
+        !request.query.isNullOrBlank() -> Asmr100QueryBuilder.SUPPORTED_SEARCH_SORTS
+        else -> plugin.descriptor.feedSorts
+    }
+}
+
+internal fun asmrSearchSource(plugin: Asmr100SitePlugin): SearchSource = object : SearchSource {
+    override suspend fun search(request: FeedRequest): FeedPage =
+        plugin.executeFeed(request, allowTagExclusions = supportsExcludeTags(request.scope))
+
+    override val supportedScopes: Set<SearchScope> = setOf(
+        SearchScope.ALL,
+        SearchScope.TAG,
+        SearchScope.AUTHOR,
+    )
+
+    override val supportedFilters: Set<AdvancedFilterField> = plugin.descriptor.supportedFilters
+
+    override val supportsExcludeTags: Boolean = true
+
+    override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
+        Asmr100QueryBuilder.SUPPORTED_SEARCH_SORTS
+}
+
+internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = object : DirectorySource {
+    override suspend fun loadDirectory(
+        section: String,
+        page: Int,
+        query: String?,
+    ): List<DirectoryEntry> {
+        val normalizedSection = section.trim().lowercase(Locale.ROOT)
+            .ifBlank { Asmr100QueryBuilder.DIR_TAGS }
+        val allEntries = plugin.loadAllDirectoryEntries(normalizedSection)
+        val needle = query?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val filtered = if (needle.isEmpty()) {
+            allEntries
+        } else {
+            allEntries.filter { entry ->
+                entry.title.lowercase(Locale.ROOT).contains(needle) ||
+                    entry.id.lowercase(Locale.ROOT).contains(needle) ||
+                    entry.subtitle.lowercase(Locale.ROOT).contains(needle)
+            }
+        }
+        val safePage = page.coerceAtLeast(1)
+        val fromIndex = (safePage - 1) * Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
+        if (fromIndex >= filtered.size) return emptyList()
+        val toIndex = (fromIndex + Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE).coerceAtMost(filtered.size)
+        return filtered.subList(fromIndex, toIndex)
+    }
+
+    override fun directorySections(): List<SiteSectionSpec> =
+        plugin.descriptor.sections.filter { it.isDirectory }
+}

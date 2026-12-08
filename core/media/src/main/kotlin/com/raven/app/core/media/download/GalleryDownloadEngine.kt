@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 class GalleryDownloadEngine(
     private val context: Context?,
     private val galleryPageRepository: GalleryPageRepository,
-    storageRootManager: StorageRootManager,
+    private val storageRootManager: StorageRootManager,
     private val downloadStateRepository: DownloadStateRepository,
     private val applicationScope: CoroutineScope,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -70,6 +70,7 @@ class GalleryDownloadEngine(
         preferOriginal: Boolean? = null,
     ): DownloadItem = withContext(dispatchers.io) {
         galleryPageRepository.checkDownloadsAllowed()
+        storageRootManager.requireDownloadSpace()
         require(item.kind.isGallery && item.id.isNotBlank()) { "仅支持图集或写真作品下载" }
         require(selectedPages?.all { it > 0 } != false) { "页码必须大于零" }
         val selection = selectedPages?.distinct()?.sorted()

@@ -191,8 +191,6 @@ class HostPacer(
         private val startNanos = System.nanoTime()
 
         const val DEFAULT_MAX_SLOTS: Int = 256
-        const val DEFAULT_PAGE_GAP_MS: Long = 400L
-        const val DEFAULT_IMAGE_GAP_MS: Long = 150L
         const val MIN_BROWSER_IMAGE_GAP_MS: Long = 60L
         const val DEFAULT_CDN_IMAGE_GAP_MS: Long = 45L
         const val DEFAULT_JITTER_FRACTION: Double = 0.25

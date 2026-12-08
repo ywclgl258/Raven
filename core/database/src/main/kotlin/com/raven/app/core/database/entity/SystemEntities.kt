@@ -19,6 +19,10 @@ import com.raven.app.core.model.StorageLocation
             value = ["status", "priority", "updated_at"],
             orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC],
         ),
+        Index(
+            value = ["status", "priority", "created_at"],
+            orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC],
+        ),
         Index(value = ["site_id", "media_id"]),
     ],
 )

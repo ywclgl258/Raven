@@ -1,7 +1,5 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -25,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun AudioPrimaryActionBar(
@@ -86,9 +84,7 @@ internal fun AudioPrimaryActionBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RavenShapes.ControlShape)
-                    .background(colors.surface1)
-                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .ravenCardSurface(shape = RavenShapes.ControlShape)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

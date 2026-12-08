@@ -1,0 +1,185 @@
+package com.raven.app.core.designsystem.component
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
+import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.MediaItem
+
+/**
+ * Pure STATELESS 16:9 cinema video card (zero internal StateFlows or dialog hosts).
+ * Renders poster, optional top-left badge, bottom-right tabular duration pill, optional `2.5dp`
+ * Raven Crimson resume progress bar, crisp 2-line title, and metadata line.
+ */
+@Composable
+fun RavenVideoCard(
+    item: MediaItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    progressFraction: Float? = null,
+    badgeText: String? = null,
+    subtitleOverride: String? = null,
+    showMetadata: Boolean = true,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
+    val metadataLine = subtitleOverride ?: remember(item) { buildMediaMetadataLine(item) }
+
+    Column(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .ravenSpringPress(interactionSource = interactionSource)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onLongClickLabel = onLongClick?.let { "更多操作" },
+                onClick = {
+                    feedback.perform(RavenFeedbackEffect.TAP)
+                    onClick()
+                },
+                onLongClick = onLongClick?.let { callback ->
+                    {
+                        feedback.perform(RavenFeedbackEffect.LONG_PRESS)
+                        callback()
+                    }
+                },
+            )
+            .testTag("raven_video_card_${item.id}"),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+    ) {
+        RavenVideoCardPoster(
+            item = item,
+            durationLabel = durationLabel,
+            badgeText = badgeText,
+            progressFraction = progressFraction,
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showMetadata && metadataLine.isNotEmpty()) {
+                Text(
+                    text = metadataLine,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RavenVideoCardPoster(
+    item: MediaItem,
+    durationLabel: String,
+    badgeText: String?,
+    progressFraction: Float?,
+) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(RavenFormatters.VIDEO_ASPECT_RATIO)
+            .clip(RavenShapes.CardShape)
+            .background(colors.surface1),
+    ) {
+        RavenImage(
+            url = item.coverUrl,
+            siteId = item.siteId,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Subtle bottom contrast gradient behind duration pill / progress bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.72f)),
+                    ),
+                ),
+        )
+
+        if (!badgeText.isNullOrBlank()) {
+            OverlayMicroBadge(
+                text = badgeText,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp),
+            )
+        }
+
+        if (durationLabel.isNotEmpty()) {
+            OverlayMicroBadge(
+                text = durationLabel,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        end = 8.dp,
+                        bottom = if (progressFraction != null && progressFraction > 0f) 9.dp else 7.dp,
+                    ),
+            )
+        }
+
+        if (progressFraction != null && progressFraction > 0f) {
+            RavenCrimsonProgressBar(
+                fraction = progressFraction,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            )
+        }
+
+        // Subtle static 0.5dp hairline over poster artwork keeps dark cards distinct without rim glare
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
+        )
+    }
+}

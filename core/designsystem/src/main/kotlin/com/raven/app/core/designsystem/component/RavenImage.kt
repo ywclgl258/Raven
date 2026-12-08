@@ -1,15 +1,16 @@
 package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,8 +74,8 @@ fun RavenImage(
     )
     val currentRatioCallback by rememberUpdatedState(onAspectRatioResolved)
 
-    var isSuccess by remember(url, siteId) { mutableStateOf(false) }
-    var isError by remember(url, siteId) { mutableStateOf(false) }
+    val isSuccessState = remember(url, siteId) { mutableStateOf(false) }
+    val isErrorState = remember(url, siteId) { mutableStateOf(false) }
 
     val effectiveCrossfade = if (motionReduced) 0 else crossfadeMillis.coerceAtLeast(0)
     val request = remember(platformContext, url, siteId, effectiveCrossfade, decorator) {
@@ -98,60 +99,105 @@ fun RavenImage(
                 }
             },
     ) {
-        if (url.isNotBlank()) {
-            val imageBlurModifier = if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
-                Modifier.blur(RavenSafeCoverBlurRadius)
-            } else {
-                Modifier
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = contentDescription,
-                contentScale = contentScale,
-                onState = { state ->
-                    val nextSuccess = state is AsyncImagePainter.State.Success
-                    val nextError = state is AsyncImagePainter.State.Error
-                    if (nextSuccess != isSuccess) isSuccess = nextSuccess
-                    if (nextError != isError) isError = nextError
-                    if (state is AsyncImagePainter.State.Success) {
-                        val image = state.result.image
-                        if (image.width > 0 && image.height > 0) {
-                            currentRatioCallback?.invoke(image.width.toFloat() / image.height.toFloat())
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(imageBlurModifier)
-                    .then(
-                        if (isSuccess) {
-                            Modifier.testTag("raven_image_ready")
-                        } else {
-                            Modifier
-                        },
-                    ),
-            )
-        }
+        RavenImageLayer(
+            url = url,
+            request = request,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            safeVisualMode = safeVisualMode,
+            isSuccess = isSuccessState.value,
+            onState = { state -> applyRavenImageState(state, isSuccessState, isErrorState, currentRatioCallback) },
+        )
 
         RavenSafeCoverVeil(
             mode = safeVisualMode,
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (
-            showErrorIcon &&
-            safeVisualMode == RavenSafeCoverVisualMode.NONE &&
-            (url.isBlank() || isError)
-        ) {
-            Icon(
-                imageVector = RavenIcons.Outlined.BrokenImage,
-                contentDescription = null,
-                tint = colors.inkTertiary,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(22.dp)
-                    .testTag("raven_image_error"),
-            )
+        RavenImageErrorIcon(
+            showErrorIcon = showErrorIcon,
+            safeVisualMode = safeVisualMode,
+            url = url,
+            isError = isErrorState.value,
+            tint = colors.inkTertiary,
+        )
+    }
+}
+
+private fun applyRavenImageState(
+    state: AsyncImagePainter.State,
+    isSuccessState: MutableState<Boolean>,
+    isErrorState: MutableState<Boolean>,
+    onRatio: ((Float) -> Unit)?,
+) {
+    val nextSuccess = state is AsyncImagePainter.State.Success
+    val nextError = state is AsyncImagePainter.State.Error
+    if (nextSuccess != isSuccessState.value) isSuccessState.value = nextSuccess
+    if (nextError != isErrorState.value) isErrorState.value = nextError
+    if (state is AsyncImagePainter.State.Success) {
+        val image = state.result.image
+        if (image.width > 0 && image.height > 0) {
+            onRatio?.invoke(image.width.toFloat() / image.height.toFloat())
         }
+    }
+}
+
+@Composable
+private fun RavenImageLayer(
+    url: String,
+    request: ImageRequest,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    safeVisualMode: RavenSafeCoverVisualMode,
+    isSuccess: Boolean,
+    onState: (AsyncImagePainter.State) -> Unit,
+) {
+    if (url.isNotBlank()) {
+        val imageBlurModifier = if (safeVisualMode == RavenSafeCoverVisualMode.NATIVE_BLUR) {
+            Modifier.blur(RavenSafeCoverBlurRadius)
+        } else {
+            Modifier
+        }
+        AsyncImage(
+            model = request,
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            onState = onState,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(imageBlurModifier)
+                .then(
+                    if (isSuccess) {
+                        Modifier.testTag("raven_image_ready")
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun BoxScope.RavenImageErrorIcon(
+    showErrorIcon: Boolean,
+    safeVisualMode: RavenSafeCoverVisualMode,
+    url: String,
+    isError: Boolean,
+    tint: Color,
+) {
+    if (
+        showErrorIcon &&
+        safeVisualMode == RavenSafeCoverVisualMode.NONE &&
+        (url.isBlank() || isError)
+    ) {
+        Icon(
+            imageVector = RavenIcons.Outlined.BrokenImage,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(22.dp)
+                .testTag("raven_image_error"),
+        )
     }
 }

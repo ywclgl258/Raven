@@ -105,6 +105,7 @@ internal class VideoDownloadProjection(
         val isCompleted = status == DownloadStatus.COMPLETED
         val failure = if (isFailed && finalException != null) {
             DownloadErrorClassifier.classify(finalException, DownloadStage.DOWNLOADING_PAGE, clockMs())
+                .also { DownloadFailureLedger.record(it.category) }
         } else {
             null
         }

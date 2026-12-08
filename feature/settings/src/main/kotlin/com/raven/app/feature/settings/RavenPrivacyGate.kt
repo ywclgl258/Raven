@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -25,7 +25,7 @@ fun RavenPrivacyGate(
     onBiometricClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val state by coordinator.state.collectAsState()
+    val state by coordinator.state.collectAsStateWithLifecycle()
     val savedState = rememberSaveableStateHolder()
     Box(Modifier.fillMaxSize().background(LocalRavenColors.current.canvas)) {
         if (!state.lockInitialized) return@Box

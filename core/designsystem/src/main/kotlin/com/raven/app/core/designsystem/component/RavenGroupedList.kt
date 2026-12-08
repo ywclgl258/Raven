@@ -1,7 +1,5 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,14 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 /**
  * HarmonyOS Design inset grouped container with a neutral surface and a shared card shape.
@@ -59,9 +56,7 @@ fun RavenGroupedSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RavenShapes.CardShape)
-                .background(colors.surface1)
-                .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
+                .ravenCardSurface(),
         ) {
             content()
         }

@@ -3,8 +3,11 @@ package com.raven.app.core.media.download
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.reader.DownloadLinkSession
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.reader.GalleryPageRepository
+import com.raven.app.core.media.reader.downloadPageInSession
+import com.raven.app.core.media.reader.openDownloadLinkSession
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadErrorCategory
@@ -60,8 +63,17 @@ internal class GalleryDownloadWorker(
             val workerCount = concurrencyProvider(task.siteId).coerceIn(1, GalleryDownloadEngine.MAX_PAGE_WORKERS)
                 .coerceAtMost(requestedPages.size)
 
+            val linkSession = pages.openDownloadLinkSession(item, layout)
             stage = DownloadStage.DOWNLOADING_PAGE
-            downloadPages(task.id, detail, layout, requestedPages, preferOriginal, quality, workerCount)
+            try {
+                downloadPages(task.id, detail, layout, requestedPages, preferOriginal, quality, workerCount, linkSession)
+            } finally {
+                withContext(NonCancellable + dispatchers.io) {
+                    withDownloadFallback("GalleryDownloadEngine", "Unable to save gallery page index", Unit) {
+                        linkSession.flush()
+                    }
+                }
+            }
             currentCoroutineContext().ensureActive()
             stage = DownloadStage.COMMITTING
             val audit = pages.commitDownload(task.siteId, task.mediaId, layout, requestedPages.toSet(), quality)
@@ -95,6 +107,7 @@ internal class GalleryDownloadWorker(
         preferOriginal: Boolean,
         quality: GalleryDownloadQuality?,
         workerCount: Int,
+        linkSession: DownloadLinkSession,
     ) = coroutineScope {
         val nextIndex = AtomicInteger(0)
         val progressLock = Mutex()
@@ -123,7 +136,7 @@ internal class GalleryDownloadWorker(
                     currentCoroutineContext().ensureActive()
                     val pageIndex = requestedPages.getOrNull(nextIndex.getAndIncrement()) ?: break
                     val (_, pageBytes) = retries.retryTransient(id, DownloadStage.DOWNLOADING_PAGE) {
-                        pages.downloadPage(detail, pageIndex, layout, preferOriginal, quality)
+                        pages.downloadPageInSession(detail, pageIndex, layout, preferOriginal, quality, linkSession)
                     }
                     recordPage(pageBytes)
                 }
@@ -185,6 +198,7 @@ internal class GalleryDownloadWorker(
 
     private suspend fun fail(task: DownloadItem, stage: DownloadStage, error: Exception) {
         val failure = DownloadErrorClassifier.classify(error, stage, clockMs())
+            .also { DownloadFailureLedger.record(it.category) }
         if (failure.category == DownloadErrorCategory.UNKNOWN) {
             RavenLog.w("GalleryDownloadEngine", "Gallery download failed during $stage", error)
         }

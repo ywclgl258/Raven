@@ -1,7 +1,5 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +21,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -35,8 +32,8 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.DownloadItem
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -52,9 +49,7 @@ internal fun DownloadGroupItems(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 320.dp)
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
+            .ravenCardSurface(),
     ) {
         itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
             val selected = item.id in selectedIds

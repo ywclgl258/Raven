@@ -18,7 +18,6 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenImageExtras
 import com.raven.app.core.sitespi.SiteRegistry
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -26,27 +25,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal enum class StorageHealthCategory {
-    VIDEO_DOWNLOADS,
-    GALLERY_DOWNLOADS,
-    LOCAL_LIBRARY,
-    READING_CACHE,
-    COVER_CACHE,
-    PLAYBACK_CACHES,
-    DIAGNOSTIC_LOGS,
-}
-
-internal data class StorageHealthMeasurement(
-    val sizes: Map<StorageHealthCategory, Long>,
-    val pinnedVideoCount: Int = 0,
-    val pinnedGalleryCount: Int = 0,
-)
-
 internal class StorageHealthRepository(
-    private val storage: StorageRootManager,
+    internal val storage: StorageRootManager,
     private val downloads: DownloadCoordinator?,
     private val downloadState: DownloadStateRepository,
-    private val localLibrary: LocalLibraryImporter,
+    internal val localLibrary: LocalLibraryImporter,
     private val history: HistoryRepository,
     private val shelves: ShelfRepository,
     private val reader: GalleryPageRepository,
@@ -116,43 +99,6 @@ internal class StorageHealthRepository(
     }
 
     suspend fun measure(): Map<StorageHealthCategory, Long> = measureSnapshot().sizes
-
-    private suspend fun measureVisibleGalleryBytes(
-        visibleGalleries: List<com.raven.app.core.model.DownloadItem>,
-    ): Long {
-        val layouts = storage.readableLayouts()
-        var total = 0L
-        for (item in visibleGalleries) {
-            currentCoroutineContext().ensureActive()
-            val folderHash = StorageRootManager.sha256Hex(item.mediaId)
-            var matchedDirBytes = 0L
-            for (layout in layouts) {
-                val bookDir = File(File(layout.comicsDir, item.siteId.value), folderHash)
-                if (bookDir.isDirectory) {
-                    matchedDirBytes += directoryBytes(bookDir)
-                }
-            }
-            total += if (matchedDirBytes > 0L) {
-                matchedDirBytes
-            } else {
-                maxOf(item.downloadedBytes, item.totalBytes ?: 0L).coerceAtLeast(0L)
-            }
-        }
-        return total
-    }
-
-    private suspend fun measureVisibleLocalLibraryBytes(
-        policy: com.raven.app.core.database.PrivateLibraryVisibility,
-    ): Long {
-        var total = 0L
-        for (book in localLibrary.listBooks()) {
-            currentCoroutineContext().ensureActive()
-            if (!policy.allowsMedia(SiteId.LOCAL, book.id)) continue
-            val bookDir = File(localLibrary.libraryRoot, book.id)
-            total += if (bookDir.isDirectory) directoryBytes(bookDir) else book.bytes.coerceAtLeast(0L)
-        }
-        return total
-    }
 
     suspend fun clear(category: StorageHealthCategory): Unit = withContext(dispatchers.io) {
         when (category) {
@@ -274,20 +220,6 @@ internal class StorageHealthRepository(
         }
         failure?.let { throw it }
     }
-
-    private suspend fun directoryBytes(root: File): Long {
-        if (!root.isDirectory) return 0L
-        val context = currentCoroutineContext()
-        var bytes = 0L
-        for (file in root.walkTopDown().onEnter { it == root || isDirectChild(it) }) {
-            context.ensureActive()
-            if (file.isFile && isDirectChild(file)) bytes += file.length()
-        }
-        return bytes
-    }
-
-    private fun isDirectChild(file: File): Boolean =
-        file.parentFile?.let { StorageRootManager.directChild(it, file) } == true
 
     private companion object {
         const val FINISHED_CACHE_AGE_MS = 30L * 24 * 60 * 60 * 1_000

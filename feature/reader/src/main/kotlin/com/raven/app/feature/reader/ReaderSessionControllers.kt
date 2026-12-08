@@ -45,7 +45,8 @@ internal class ReaderSessionControllers(
     private val pageBuffer = ReaderPageBufferController(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader, state = session.uiState,
         update = session::update, offlineOnly = session.offlineOnly, sharedRatios = { session.sharedAspectRatios },
-        autoTrim = autoTrim, onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
+        autoTrim = autoTrim, viewportDecodeBudget = { session.viewportDecodeBudget },
+        onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
     )
     private val scrubPreview = ReaderScrubPreviewController(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader,
@@ -56,6 +57,7 @@ internal class ReaderSessionControllers(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader,
         uiState = { session.state }, update = session::update, memoryBudgetBytes = { pageBuffer.budgetBytes },
         maxConcurrency = { pageBuffer.concurrency }, prefetchAhead = { pageBuffer.prefetchAhead }, autoTrim = autoTrim,
+        viewportDecodeBudget = { session.viewportDecodeBudget },
     )
     val preferences = ReaderPreferenceController(
         scope = scope, dispatchers = dispatchers, repository = preferencesRepository,

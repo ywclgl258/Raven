@@ -47,7 +47,9 @@ internal class VideoDownloadRetry(
         val id = download.request.id
         val meta = metadata.decode(download)
         val failureDetail = finalException?.let {
-            DownloadErrorClassifier.classify(it, DownloadStage.DOWNLOADING_PAGE, clockMs()).message
+            DownloadErrorClassifier.classify(it, DownloadStage.DOWNLOADING_PAGE, clockMs())
+                .also { failure -> DownloadFailureLedger.record(failure.category) }
+                .message
         } ?: "视频下载失败"
         val job = synchronized(generationGuard) {
             if (generationGuard.isRemoving(id)) return

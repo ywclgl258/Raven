@@ -40,6 +40,9 @@ internal class ReaderSession(
     // Keep placeholder geometry across reading mode changes, reloads, and configuration changes.
     val sharedAspectRatios: MutableMap<Int, Float> = ConcurrentHashMap()
 
+    /** Pixel budget derived from the reader viewport; 0 until the first layout pass. */
+    @Volatile var viewportDecodeBudget: Long = 0L
+
     private val mutableState = MutableStateFlow(
         ReaderUiState(
             siteId = siteId,

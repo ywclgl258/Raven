@@ -3,7 +3,6 @@ package com.raven.app.core.network
 import android.content.Context
 import android.os.Build
 import android.util.Size
-import coil3.Extras
 import coil3.ImageLoader
 import coil3.Uri
 import coil3.asImage
@@ -16,13 +15,11 @@ import coil3.getExtra
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.intercept.Interceptor
-import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import coil3.request.ImageRequest
 import coil3.request.ImageResult
 import coil3.request.Options
 import coil3.request.maxBitmapSize
@@ -30,7 +27,6 @@ import coil3.util.component1
 import coil3.util.component2
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.SiteAuthCancelledException
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -38,90 +34,10 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
-import okhttp3.Call
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import java.io.IOException
-
-/**
- * Coil 3 request extras for site-partitioned cover & artwork loading.
- */
-object RavenImageExtras {
-    /** Explicit owning [SiteId] attached to Coil [ImageRequest]s for header & cache isolation. */
-    val SiteIdKey: Extras.Key<SiteId?> = Extras.Key(default = null)
-
-    /**
-     * Computes the deterministic site-partitioned cache key `"<siteId>|<url>"` used by both
-     * memory keyers and disk cache keys.
-     */
-    fun partitionCacheKey(
-        url: String,
-        explicitSiteId: SiteId?,
-        siteRegistry: SiteRegistry,
-    ): String {
-        val resolvedSiteId = explicitSiteId
-            ?: UrlSanitizer.extractHost(url)?.let { host -> siteRegistry.findForMediaHost(host)?.id }
-        val partition = resolvedSiteId?.value ?: SitePartitionedUriKeyer.GLOBAL_PARTITION
-        return "$partition|$url"
-    }
-}
-
-/**
- * Attaches [siteId] to a Coil 3 [ImageRequest.Builder] so [RavenImageLoaderFactory]'s single
- * [ImageLoader] applies per-site headers and site-partitioned memory/disk cache keys.
- */
-fun ImageRequest.Builder.ravenSiteId(siteId: SiteId?): ImageRequest.Builder = apply {
-    extras.set(RavenImageExtras.SiteIdKey, siteId)
-}
-
-/**
- * Decorator matching `:core:designsystem`'s `LocalRavenImageRequestDecorator` signature.
- */
-fun ravenImageRequestDecorator(
-    builder: ImageRequest.Builder,
-    siteId: SiteId?,
-): ImageRequest.Builder = builder.ravenSiteId(siteId)
-
-/**
- * Partitions Coil 3 memory cache keys for [Uri] data strictly by owning [SiteId]
- * (`"<siteId>|<uri>"`) so covers from different sites (e.g. E-Hentai vs ExHentai sharing
- * `ehgt.org`) never collide or poison each other.
- */
-class SitePartitionedUriKeyer(
-    private val siteRegistryProvider: () -> SiteRegistry,
-) : Keyer<Uri> {
-    override fun key(data: Uri, options: Options): String {
-        val rawUrl = data.toString()
-        val siteId = options.getExtra(RavenImageExtras.SiteIdKey)
-            ?: data.authority?.substringBefore(':')?.let { host ->
-                siteRegistryProvider().findForMediaHost(host)?.id
-            }
-        val partition = siteId?.value ?: GLOBAL_PARTITION
-        return "$partition|$rawUrl"
-    }
-
-    companion object {
-        const val GLOBAL_PARTITION: String = "global"
-    }
-}
-
-/**
- * Partitions Coil 3 memory cache keys for raw [String] URLs strictly by owning [SiteId].
- */
-class SitePartitionedStringKeyer(
-    private val siteRegistryProvider: () -> SiteRegistry,
-) : Keyer<String> {
-    override fun key(data: String, options: Options): String {
-        val siteId = options.getExtra(RavenImageExtras.SiteIdKey)
-            ?: UrlSanitizer.extractHost(data)?.let { host ->
-                siteRegistryProvider().findForMediaHost(host)?.id
-            }
-        val partition = siteId?.value ?: SitePartitionedUriKeyer.GLOBAL_PARTITION
-        return "$partition|$data"
-    }
-}
 
 /**
  * Coil 3 [Interceptor] that injects per-site `User-Agent`, `Referer`, browser image headers,
@@ -236,32 +152,6 @@ class SiteImageHeadersInterceptor(
 
     internal companion object {
         const val INTERNAL_SITE_ID_HEADER: String = "X-Raven-Site-Id"
-    }
-}
-
-/**
- * Lightweight [Call.Factory] adapter that bridges the internal [SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER]
- * from Coil 3's [OkHttpNetworkFetcherFactory] into an OkHttp [SiteRequestTag], stripping the synthetic
- * header before the request enters OkHttp interceptors or leaves the device.
- */
-internal class SiteTagBridgingCallFactory(
-    private val delegate: Call.Factory,
-) : Call.Factory {
-    override fun newCall(request: Request): Call {
-        val rawSiteId = request.header(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
-        if (rawSiteId.isNullOrBlank()) {
-            return delegate.newCall(request)
-        }
-        val siteId = runCatching { SiteId.of(rawSiteId) }.getOrNull()
-        val tagged = request.newBuilder()
-            .removeHeader(SiteImageHeadersInterceptor.INTERNAL_SITE_ID_HEADER)
-            .apply {
-                if (siteId != null && request.tag(SiteRequestTag::class.java) == null) {
-                    tag(SiteRequestTag::class.java, SiteRequestTag(siteId = siteId))
-                }
-            }
-            .build()
-        return delegate.newCall(tagged)
     }
 }
 

@@ -29,6 +29,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun SiteSwitcherManagement(
@@ -73,9 +74,7 @@ internal fun SiteOrderingModeRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RavenShapes.ControlShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+            .ravenCardSurface(shape = RavenShapes.ControlShape)
             .toggleable(
                 value = dynamicSiteSorting,
                 interactionSource = interactionSource,

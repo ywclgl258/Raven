@@ -1,0 +1,88 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.appendPageQuery
+import org.jsoup.nodes.Document
+
+/**
+ * rou.video feed/detail URL construction, id extraction, and pager helpers.
+ */
+internal object RouvideoRoutes {
+    fun resolveFeedUrl(request: FeedRequest, baseUrl: String = RouvideoSitePlugin.BASE_URL): String {
+        val base = baseUrl.trimEnd('/')
+        val page = request.page.coerceAtLeast(1)
+        fun paged(url: String): String = appendPageQuery(url, page)
+
+        val query = request.query?.trim().orEmpty()
+        val category = request.category?.trim().orEmpty()
+        val section = request.section?.trim().orEmpty()
+
+        if (query.isNotEmpty()) {
+            return when (request.scope) {
+                SearchScope.TAG -> if (RouvideoModels.seriesIdOnlyRegex.matches(query)) {
+                    paged("$base/s/${HtmlUrlCleaner.encodePathSegment(query)}")
+                } else {
+                    paged("$base/v?tag=${HtmlUrlCleaner.encodeQueryParam(query)}")
+                }
+                else -> paged("$base/search?q=${HtmlUrlCleaner.encodeQueryParam(query)}")
+            }
+        }
+        if (category.isNotEmpty()) {
+            return paged("$base/v?tag=${HtmlUrlCleaner.encodeQueryParam(category)}")
+        }
+        val path = section.ifBlank { "home" }.trim('/')
+        return paged("$base/$path")
+    }
+
+    fun feedTitle(request: FeedRequest): String {
+        val query = request.query?.trim().orEmpty()
+        if (query.isNotEmpty()) {
+            return if (request.scope == SearchScope.TAG) {
+                if (RouvideoModels.seriesIdOnlyRegex.matches(query)) "系列影片" else "标签 · $query"
+            } else {
+                query
+            }
+        }
+        val cat = request.category?.trim().orEmpty()
+        if (cat.isNotEmpty()) return cat
+        val sec = request.section?.trim().orEmpty()
+        return RouvideoSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == sec }?.title ?: "全部影片"
+    }
+
+    fun canonicalVideoUrl(raw: String, baseUrl: String = RouvideoSitePlugin.BASE_URL): String? {
+        if (raw.isBlank()) return null
+        val candidate = if (raw.startsWith("/")) "${baseUrl.trimEnd('/')}$raw" else raw.trim()
+        val uri = UrlSanitizer.parseUriOrNull(candidate) ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (!RouvideoSitePlugin.DESCRIPTOR.matchesHost(host)) return null
+        val match = RouvideoModels.videoPathRegex.find(uri.rawPath.orEmpty()) ?: return null
+        return "${baseUrl.trimEnd('/')}/v/${match.groupValues[1]}"
+    }
+
+    fun extractSeriesId(raw: String, baseUrl: String = RouvideoSitePlugin.BASE_URL): String? {
+        if (raw.isBlank()) return null
+        val candidate = if (raw.startsWith("/")) "${baseUrl.trimEnd('/')}$raw" else raw.trim()
+        val uri = UrlSanitizer.parseUriOrNull(candidate) ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        if (!RouvideoSitePlugin.DESCRIPTOR.matchesHost(host)) return null
+        return RouvideoModels.seriesPathRegex.find(uri.rawPath.orEmpty())?.groupValues?.get(1)
+    }
+
+    fun totalPages(doc: Document, currentPage: Int): Int {
+        val maxFound = doc.select("a[href*=page=]").mapNotNull { a ->
+            RouvideoModels.pageParamRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }.maxOrNull() ?: currentPage
+        return maxFound.coerceAtLeast(currentPage)
+    }
+
+    fun looksEmpty(doc: Document): Boolean {
+        if (doc.select("a[href^='/v/']").isNotEmpty()) return false
+        val text = doc.text()
+        return text.contains("沒有結果", ignoreCase = true) ||
+            text.contains("没有结果", ignoreCase = true) ||
+            text.contains("No results", ignoreCase = true)
+    }
+}

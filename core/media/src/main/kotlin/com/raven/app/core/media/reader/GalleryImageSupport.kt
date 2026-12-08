@@ -101,3 +101,15 @@ internal fun decodeThumbnailBitmap(bytes: ByteArray, targetSizePx: Int, maxPixel
     if (sampled.width == dstW && sampled.height == dstH) return sampled
     return sampled.scale(dstW, dstH, true)
 }
+
+internal const val MIN_VIEWPORT_DECODE_PIXELS: Long = 1_500_000L
+
+/**
+ * Clamps the device decode budget to a viewport-derived budget so a full-screen reader does not
+ * decode far more pixels than it can display. A null/zero viewport keeps the previous behavior so
+ * thumbnails, downloads, and pre-layout loads are unaffected.
+ */
+internal fun effectiveDecodePixelBudget(deviceBudget: Long, viewportBudget: Long?): Long {
+    if (viewportBudget == null || viewportBudget <= 0L) return deviceBudget
+    return minOf(deviceBudget, viewportBudget.coerceAtLeast(MIN_VIEWPORT_DECODE_PIXELS))
+}

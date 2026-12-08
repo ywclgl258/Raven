@@ -65,6 +65,8 @@ val coreMediaModule: Module = module {
             historyRepository = get(),
             favoriteRepository = get(),
             bookmarkRepository = get(),
+            transactionRunner = get(),
+            cleanupDao = get(),
         )
     }
 

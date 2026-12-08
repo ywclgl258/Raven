@@ -75,6 +75,11 @@ object RavenLog {
         synchronized(lock) { sinks.remove(sink) }
     }
 
+    /** Flushes queued disk sinks; called before crash delegation so the timeline survives death. */
+    fun flush() {
+        LogWriteDispatcher.flush()
+    }
+
     internal fun clearCapturedLogs(clearFiles: () -> Unit) = synchronized(lock) {
         clearGeneration++
         ring.clear()

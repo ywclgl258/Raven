@@ -55,6 +55,7 @@ internal class VideoDownloadRequests(
 
     fun submit(meta: VideoDownloadMeta, stream: VideoStream, expectedGeneration: Long?): String = synchronized(generationGuard) {
         storage.checkDownloadsAllowed()
+        storage.requireDownloadSpace()
         val id = PlayerSessionController.cacheKey(meta.siteId, meta.mediaId, meta.quality)
         if (generationGuard.isStale(id, expectedGeneration)) return@synchronized id
 

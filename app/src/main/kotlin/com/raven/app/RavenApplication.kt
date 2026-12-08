@@ -23,6 +23,7 @@ import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.PrivateSpaceCoordinator
 import com.raven.app.feature.settings.RavenUpdater
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
+import com.raven.app.feature.settings.syncIfDue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.getKoin
@@ -36,7 +37,7 @@ import org.koin.core.context.startKoin
  *
  * Startup responsibilities:
  * 1. Installs [RavenDiagnostics] first so a crash during startup is still recorded.
- * 2. Initializes Koin across all 13 core, site, feature, and app modules + WorkManager factory.
+ * 2. Initializes Koin across all 15 core, site, feature, and app modules + WorkManager factory.
  * 3. Installs Coil 3's [SingletonImageLoader] backed by Koin's single site-partitioned [ImageLoader].
  * 4. Starts [NetworkMonitor] for IPv4/proxy/route-epoch invalidation and metered-network tracking.
  * 5. Runs [StorageRootManager.applyPendingOnColdStart] on [ApplicationScope] BEFORE starting
@@ -86,17 +87,26 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
         val applicationScope = koin.get<ApplicationScope>()
         val dispatchers = koin.get<AppDispatchers>()
-        val storageRootManager = koin.get<StorageRootManager>()
-        val downloadCoordinator = koin.get<DownloadCoordinator>()
-        val tagDictionaryRepository = koin.get<TagDictionaryRepository>()
-        val preferencesRepository = koin.get<PreferencesRepository>()
-        val siteRegistry = koin.get<SiteRegistry>()
-        // Constructing this binding attaches the Vault account-change listener. It is resolved
-        // explicitly because Koin eager singletons require AndroidContext in JVM graph tests.
-        runCatching { koin.get<SessionCacheInvalidationBinding>() }
-            .onFailure { RavenLog.w(TAG, "Failed to attach session cache invalidation", it) }
 
         applicationScope.launch(dispatchers.io) {
+            // DB-backed and media singletons are resolved on IO so constructing Room, the site
+            // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
+            val preferencesRepository = koin.get<PreferencesRepository>()
+            val siteRegistry = koin.get<SiteRegistry>()
+            val storageRootManager = koin.get<StorageRootManager>()
+            val downloadCoordinator = koin.get<DownloadCoordinator>()
+            val tagDictionaryRepository = koin.get<TagDictionaryRepository>()
+            val audioController = koin.get<AudioPlaybackController>()
+
+            // API 30+ exit history is a binder call, so it stays off the startup main thread.
+            runCatching { RavenDiagnostics.collectProcessExitReasons(this@RavenApplication) }
+                .onFailure { RavenLog.w(TAG, "Failed to collect process exit reasons", it) }
+
+            // Constructing this binding attaches the Vault account-change listener. It is resolved
+            // explicitly because Koin eager singletons require AndroidContext in JVM graph tests.
+            runCatching { koin.get<SessionCacheInvalidationBinding>() }
+                .onFailure { RavenLog.w(TAG, "Failed to attach session cache invalidation", it) }
+
             // Finish a restore interrupted between its Room commit and its settings write before
             // anything reads AppSettings, so the app never boots with restored data + stale settings.
             runCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
@@ -106,7 +116,6 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 preferencesRepository.settings.collect(lockCoordinator::onSettingsLoaded)
             }
             launch(dispatchers.main) {
-                val audioController = koin.get<AudioPlaybackController>()
                 lockCoordinator.state.collect { lockState ->
                     audioController.setSafeCoverMode(lockState.safeCoverMode || lockState.isDecoySession)
                 }

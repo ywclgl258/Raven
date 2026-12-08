@@ -20,6 +20,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.androidx.room) apply false
+    id("raven.coverage") apply false
 }
 
 tasks.register("verifyGradleJvm") {
@@ -92,4 +93,35 @@ tasks.register<JavaExec>("detektBaseline") {
     inputs.file(detektConfigFile)
     outputs.file(detektBaselineFile)
     outputs.upToDateWhen { false }
+}
+
+// JVM unit-test coverage is installed only where tests exist, so test-less shells
+// (and future modules) never fail a verification task with a 0% report.
+subprojects {
+    if (!file("src/test").isDirectory && !file("src/testDebug").isDirectory) return@subprojects
+    for (pluginId in listOf("org.jetbrains.kotlin.jvm", "com.android.library", "com.android.application")) {
+        pluginManager.withPlugin(pluginId) { pluginManager.apply("raven.coverage") }
+    }
+}
+
+// One stable entry point for CI and local runs. Android modules expose only
+// variant-scoped coverage tasks, Kotlin/JVM modules expose total-report tasks.
+gradle.projectsEvaluated {
+    val coverageProjects = subprojects.filter { it.pluginManager.hasPlugin("raven.coverage") }
+    fun coverageTask(project: Project, base: String): String {
+        val android = project.pluginManager.hasPlugin("com.android.library") ||
+            project.pluginManager.hasPlugin("com.android.application")
+        return if (android) "${project.path}:${base}Debug" else "${project.path}:$base"
+    }
+    tasks.register("coverageReport") {
+        group = "verification"
+        description = "Generates per-module Kover XML/HTML line coverage reports."
+        dependsOn(coverageProjects.map { coverageTask(it, "koverXmlReport") })
+        dependsOn(coverageProjects.map { coverageTask(it, "koverHtmlReport") })
+    }
+    tasks.register("coverageVerify") {
+        group = "verification"
+        description = "Fails when a module's line coverage is below its tier floor."
+        dependsOn(coverageProjects.map { coverageTask(it, "koverVerify") })
+    }
 }

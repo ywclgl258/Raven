@@ -73,6 +73,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().favoriteFolderDao() }
     single { get<RavenDatabase>().mediaAuthorOverrideDao() }
     single { get<RavenDatabase>().mediaTagOverrideDao() }
+    single { get<RavenDatabase>().localLibraryCleanupDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }

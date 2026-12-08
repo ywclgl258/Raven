@@ -38,6 +38,7 @@ internal class GalleryDownloadRetry(
     private suspend fun waitBeforeRetry(taskId: String, stage: DownloadStage, attempt: Int, error: Exception) {
         val now = clockMs()
         val failure = DownloadErrorClassifier.classify(error, stage, now)
+            .also { DownloadFailureLedger.record(it.category) }
         if (!failure.retryable) throw error
         // Long Retry-After deadlines go to WorkManager, including on the last inline attempt.
         val autoDelay = DownloadErrorClassifier.automaticDelayMs(failure, now) ?: throw GalleryRetryWait(failure)

@@ -42,6 +42,7 @@ jobs:
     outputs:
       r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
       screenshot_sensitive: ${{ steps.detect.outputs.screenshot_sensitive }}
+      database_sensitive: ${{ steps.detect.outputs.database_sensitive }}
 
     steps:
       - name: Checkout
@@ -65,17 +66,18 @@ jobs:
           emit_outputs() {
             echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
             echo "screenshot_sensitive=$2" >> "$GITHUB_OUTPUT"
+            echo "database_sensitive=$3" >> "$GITHUB_OUTPUT"
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "workflow_dispatch detected; heavy jobs are controlled by dispatch inputs."
-            emit_outputs "false" "false"
+            emit_outputs "false" "false" "false"
             exit 0
           fi
 
           if [ "$EVENT_NAME" = "schedule" ]; then
             echo "schedule detected; enabling all nightly regression gates."
-            emit_outputs "true" "true"
+            emit_outputs "true" "true" "true"
             exit 0
           fi
 
@@ -113,12 +115,13 @@ jobs:
 
           if [ "$FALLBACK" = "true" ]; then
             echo "Diff unavailable, enabling all verification gates."
-            emit_outputs "true" "true"
+            emit_outputs "true" "true" "true"
             exit 0
           fi
 
           r8_sensitive="false"
           screenshot_sensitive="false"
+          database_sensitive="false"
 
           while IFS= read -r file; do
             if [ -z "$file" ]; then
@@ -134,14 +137,21 @@ jobs:
                 screenshot_sensitive="true"
                 ;;
             esac
+            case "$file" in
+              core/database/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|build-logic/*)
+                database_sensitive="true"
+                ;;
+            esac
           done <<< "$CHANGED_FILES"
 
-          emit_outputs "$r8_sensitive" "$screenshot_sensitive"
+          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$database_sensitive"
 
   verify:
     name: JVM Tests, Lint & Debug Builds
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
@@ -167,8 +177,28 @@ jobs:
           grep -Eq '^Launcher JVM:[[:space:]]+17([.[:space:]]|$)' <<< "$version"
           ./gradlew :verifyGradleJvm --no-daemon
 
-      - name: Run 20-module unit tests
+      - name: Run 21-module unit tests
         run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
+
+      # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
+      # Frozen-wave measured overall LINE = 49.37%; final goal >=55% overall,
+      # core database/security/network >=70%, feature >=45%, app >=50%.
+      # Remaining gap is Compose/UI + Robolectric/instrumentation coverage; do not fake it.
+      # Generated Room/KSP classes are excluded.
+      - name: Enforce JVM coverage thresholds (Kover)
+        run: ./gradlew coverageReport coverageVerify --no-daemon --max-workers=2
+
+      - name: Upload Kover coverage reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kover-coverage
+          path: '**/build/reports/kover/**'
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Prove configuration cache works on safe JVM tasks
+        run: ./gradlew :core:model:test :core:site-spi:test :sites:audio:test --configuration-cache --no-daemon
 
       - name: Run site canary alert tests
         run: python3 -m unittest discover -s tools/site-canary/tests
@@ -221,6 +251,8 @@ jobs:
     name: Static Redlines, Detekt & Docs Baseline
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
@@ -239,12 +271,96 @@ jobs:
         shell: pwsh
         run: ./scripts/audit-stats.ps1 -Verify
 
+      - name: Verify Baseline Profile
+        run: ./gradlew :app:verifyBaselineProfile --no-daemon
+
       - name: Run Detekt with progressive baseline
         run: ./gradlew detekt --no-daemon
 
       - name: Enforce roadmap §6.1 static redlines
         shell: pwsh
         run: ./scripts/check-redlines.ps1
+
+      - name: Audit R8 keep rules and release shrinking
+        shell: pwsh
+        run: ./scripts/audit-r8.ps1
+
+      - name: Verify native upscaler binaries match Rust sources
+        shell: pwsh
+        run: ./scripts/verify-native-upscaler.ps1
+
+  database-migration:
+    name: Database Migration Gate (Android 14)
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true) ||
+      (github.event_name != 'workflow_dispatch' && needs.changes.outputs.database_sensitive == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    concurrency:
+      group: raven-db-migration-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Install Android SDK packages
+        uses: ./.github/actions/install-android-sdk
+
+      - name: Build migration test APK
+        run: ./gradlew :core:database:assembleDebugAndroidTest --no-daemon --max-workers=2
+
+      - name: Enable KVM access for the emulator
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+
+      - name: Run RavenDatabaseMigrationTest on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-build: 16740729
+          disable-linux-hw-accel: false
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          script: |
+            set -euo pipefail
+            adb shell wm size 720x1600
+            adb shell wm density 280
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb install -r -t core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk
+            adb shell am instrument -w -r \
+              -e class com.raven.app.core.database.RavenDatabaseMigrationTest \
+              com.raven.app.core.database.test/androidx.test.runner.AndroidJUnitRunner \
+              | tee "$RUNNER_TEMP/db-migration.txt"
+            grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
+            grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
+
+      - name: Upload migration test output
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: db-migration-report
+          path: ${{ runner.temp }}/db-migration.txt
+          if-no-files-found: warn
 
   r8-preflight:
     name: R8 Release Shrink (No Emulator)

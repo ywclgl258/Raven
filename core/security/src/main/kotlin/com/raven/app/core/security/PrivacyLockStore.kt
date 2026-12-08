@@ -2,20 +2,11 @@ package com.raven.app.core.security
 
 import android.content.Context
 import android.os.SystemClock
+import com.raven.app.core.common.log.RavenLog
 import java.security.MessageDigest
 import java.security.SecureRandom
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-
-/** Persisted PIN failure state so force-stopping the process cannot reset the lockout. */
-data class PinAttemptState(
-    val failedAttempts: Int = 0,
-    val lockoutUntilEpochMs: Long = 0L,
-    val remainingLockoutMs: Long = 0L,
-)
 
 /** Outcome of verifying a candidate PIN against main and optional decoy/guest PINs. */
 enum class PinVerifyResult {
@@ -27,15 +18,21 @@ enum class PinVerifyResult {
 /**
  * Encrypted local PIN lock credential store backed by [VaultCipher] (AndroidKeyStore AES-256-GCM).
  *
- * Stores salted PBKDF2-HMAC-SHA1 digests only — never plaintext PINs and never included in backups
+ * Stores salted PBKDF2-HMAC digests only — never plaintext PINs and never included in backups
  * or [SessionVault.clearAll]. Supports an optional secondary decoy/guest PIN stored under an
  * independent key and AAD (also strictly excluded from backups).
+ *
+ * KDF records are versioned: legacy v1 verifiers stay readable and are transparently re-derived
+ * with the current KDF after a successful unlock. A failed re-derivation/write is logged and never
+ * blocks the user — the old record is left in place.
  */
 class PrivacyLockStore(
     private val cipher: VaultCipher,
     private val storage: VaultStorage,
     private val random: SecureRandom = SecureRandom(),
     private val elapsedRealtimeMs: () -> Long = defaultJvmElapsedRealtimeMs,
+    private val currentKdfVersion: Int = PinKdf.CURRENT_VERSION,
+    private val currentIterations: Int = PinKdf.CURRENT_ITERATIONS,
 ) {
     constructor(
         context: Context,
@@ -51,23 +48,9 @@ class PrivacyLockStore(
         elapsedRealtimeMs = SystemClock::elapsedRealtime,
     )
 
-    @Serializable
-    private data class PinRecord(
-        val saltBase64: String,
-        val hashBase64: String,
-        val updatedAt: Long,
-    )
-
-    @Serializable
-    private data class AttemptRecord(
-        val failedAttempts: Int,
-        val lockoutUntilEpochMs: Long = 0L,
-        val lockoutUntilElapsedMs: Long = 0L,
-        val recordedElapsedMs: Long = 0L,
-    )
-
     private val lock = Any()
     private val json = Json { ignoreUnknownKeys = true }
+    private val attempts = PinAttemptTracker(cipher, storage, elapsedRealtimeMs)
 
     fun hasPin(): Boolean = synchronized(lock) {
         storage.getString(KEY_PIN_RECORD) != null
@@ -123,13 +106,15 @@ class PrivacyLockStore(
         storageKey: String,
         aad: ByteArray,
     ) {
-        val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
-        val digest = deriveHash(pin, salt)
+        val salt = ByteArray(PinKdf.SALT_BYTES).also(random::nextBytes)
+        val digest = PinKdf.derive(pin, salt, currentKdfVersion, currentIterations)
         try {
             val record = PinRecord(
                 saltBase64 = Base64Codec.encode(salt),
                 hashBase64 = Base64Codec.encode(digest),
                 updatedAt = nowMs,
+                kdfVersion = currentKdfVersion,
+                iterations = currentIterations,
             )
             val plain = json.encodeToString(record).toByteArray(Charsets.UTF_8)
             try {
@@ -146,7 +131,11 @@ class PrivacyLockStore(
         }
     }
 
-    private fun verifyStoredRecord(pin: String, storageKey: String, aad: ByteArray): Boolean {
+    private fun verifyStoredRecord(
+        pin: String,
+        storageKey: String,
+        aad: ByteArray,
+    ): Boolean {
         val encoded = synchronized(lock) { storage.getString(storageKey) } ?: return false
         return runCatching {
             val sealed = Base64Codec.decode(encoded)
@@ -158,133 +147,55 @@ class PrivacyLockStore(
             }
             val salt = Base64Codec.decode(record.saltBase64)
             val expected = Base64Codec.decode(record.hashBase64)
-            val actual = deriveHash(pin, salt)
-            try {
+            val actual = PinKdf.derive(pin, salt, record.kdfVersion, record.iterations)
+            val matches = try {
                 MessageDigest.isEqual(expected, actual)
             } finally {
                 salt.fill(0)
                 expected.fill(0)
                 actual.fill(0)
             }
+            if (matches) upgradeKdfIfNeeded(pin, storageKey, aad, record)
+            matches
         }.getOrDefault(false)
     }
 
     /**
-     * Reads the persisted failure state using the monotonic clock ([elapsedRealtimeMs]) so rolling
-     * system wall-clock time forward or backward cannot bypass an active cooldown. A device reboot
-     * resets [elapsedRealtimeMs] below `recordedElapsedMs`, safely clearing stale lockouts.
+     * Lazily re-derives a verified legacy record with the current KDF + a fresh salt. The write
+     * replaces the record only after the new digest is ready; any failure is logged and leaves the
+     * still-valid legacy record untouched, so migration can never lock the user out. `updatedAt`
+     * is preserved: upgrading the verifier is not a PIN change.
      */
-    fun attemptState(nowMs: Long = System.currentTimeMillis()): PinAttemptState {
-        val encoded = synchronized(lock) { storage.getString(KEY_ATTEMPT_RECORD) } ?: return PinAttemptState()
-        val record = runCatching {
-            val sealed = Base64Codec.decode(encoded)
-            val plain = cipher.decrypt(sealed, ATTEMPT_AAD_BYTES)
-            try {
-                json.decodeFromString<AttemptRecord>(String(plain, Charsets.UTF_8))
-            } finally {
-                plain.fill(0)
-            }
-        }.getOrElse {
-            clearAttempts()
-            return PinAttemptState()
-        }
-        val nowElapsed = elapsedRealtimeMs().coerceAtLeast(0L)
-        if (record.lockoutUntilElapsedMs > 0L) {
-            // Device reboot detected (monotonic clock restarted below recorded point): reset safely.
-            if (record.recordedElapsedMs > 0L && nowElapsed < record.recordedElapsedMs) {
-                clearAttempts()
-                return PinAttemptState()
-            }
-            val remainingMs = record.lockoutUntilElapsedMs - nowElapsed
-            if (remainingMs <= 0L) {
-                clearAttempts()
-                return PinAttemptState()
-            }
-            return PinAttemptState(
-                failedAttempts = record.failedAttempts.coerceAtLeast(0),
-                lockoutUntilEpochMs = nowMs + remainingMs,
-                remainingLockoutMs = remainingMs,
-            )
-        }
-        // Legacy wall-clock record fallback (upgrades from pre-monotonic builds)
-        if (record.lockoutUntilEpochMs in 1..nowMs) {
-            clearAttempts()
-            return PinAttemptState()
-        }
-        val legacyRemaining = if (record.lockoutUntilEpochMs > nowMs) {
-            record.lockoutUntilEpochMs - nowMs
-        } else {
-            0L
-        }
-        return PinAttemptState(
-            failedAttempts = record.failedAttempts.coerceAtLeast(0),
-            lockoutUntilEpochMs = record.lockoutUntilEpochMs.coerceAtLeast(0L),
-            remainingLockoutMs = legacyRemaining,
-        )
+    private fun upgradeKdfIfNeeded(
+        pin: String,
+        storageKey: String,
+        aad: ByteArray,
+        record: PinRecord,
+    ) {
+        if (record.kdfVersion >= currentKdfVersion && record.iterations >= currentIterations) return
+        runCatching { writePinRecord(pin, record.updatedAt, storageKey, aad) }
+            .onFailure { RavenLog.w(TAG, "PIN KDF upgrade failed; legacy verifier retained", it) }
     }
+
+    /** Reads the persisted failure state; see [PinAttemptTracker] for the monotonic-clock rules. */
+    fun attemptState(nowMs: Long = System.currentTimeMillis()): PinAttemptState = attempts.attemptState(nowMs)
 
     fun registerFailedAttempt(
         nowMs: Long = System.currentTimeMillis(),
         maxAttempts: Int,
         lockoutDurationMs: Long,
-    ): PinAttemptState = synchronized(lock) {
-        val current = attemptState(nowMs)
-        val nowElapsed = elapsedRealtimeMs().coerceAtLeast(0L)
-        val nextAttempts = current.failedAttempts + 1
-        val duration = lockoutDurationMs.coerceAtLeast(0L)
-        val locked = nextAttempts >= maxAttempts && duration > 0L
-        val lockoutUntilEpoch = if (locked) nowMs + duration else 0L
-        val lockoutUntilElapsed = if (locked) nowElapsed + duration else 0L
-        val record = AttemptRecord(
-            failedAttempts = nextAttempts,
-            lockoutUntilEpochMs = lockoutUntilEpoch,
-            lockoutUntilElapsedMs = lockoutUntilElapsed,
-            recordedElapsedMs = nowElapsed,
-        )
-        val plain = json.encodeToString(AttemptRecord.serializer(), record).toByteArray(Charsets.UTF_8)
-        try {
-            val sealed = cipher.encrypt(plain, ATTEMPT_AAD_BYTES)
-            storage.putString(KEY_ATTEMPT_RECORD, Base64Codec.encode(sealed))
-        } finally {
-            plain.fill(0)
-        }
-        PinAttemptState(
-            failedAttempts = nextAttempts,
-            lockoutUntilEpochMs = lockoutUntilEpoch,
-            remainingLockoutMs = if (locked) duration else 0L,
-        )
-    }
+    ): PinAttemptState = attempts.registerFailedAttempt(nowMs, maxAttempts, lockoutDurationMs)
 
-    fun clearAttempts() {
-        synchronized(lock) {
-            storage.remove(KEY_ATTEMPT_RECORD)
-        }
-    }
-
-    private fun deriveHash(pin: String, salt: ByteArray): ByteArray {
-        val chars = pin.toCharArray()
-        val spec = PBEKeySpec(chars, salt, PBKDF2_ITERATIONS, HASH_BITS)
-        return try {
-            SecretKeyFactory.getInstance(KDF_ALGORITHM).generateSecret(spec).encoded
-        } finally {
-            chars.fill('\u0000')
-            spec.clearPassword()
-        }
-    }
+    fun clearAttempts() = attempts.clearAttempts()
 
     companion object {
         const val DEFAULT_PREFS_NAME: String = "raven_privacy_lock_v1"
         const val PRIVATE_SPACE_PREFS_NAME: String = "raven_private_space_pin_v1"
-        private const val KEY_PIN_RECORD: String = "privacy_pin:v1"
+        private const val TAG = "PrivacyLockStore"
+        internal const val KEY_PIN_RECORD: String = "privacy_pin:v1"
         private const val KEY_DECOY_PIN_RECORD: String = "privacy_decoy_pin:v1"
-        private val AAD_BYTES: ByteArray = "raven-privacy-lock:v1".toByteArray(Charsets.UTF_8)
+        internal val AAD_BYTES: ByteArray = "raven-privacy-lock:v1".toByteArray(Charsets.UTF_8)
         private val DECOY_AAD_BYTES: ByteArray = "raven-privacy-decoy-lock:v1".toByteArray(Charsets.UTF_8)
-        private const val KEY_ATTEMPT_RECORD: String = "privacy_attempts:v1"
-        private val ATTEMPT_AAD_BYTES: ByteArray = "raven-privacy-lock-attempts:v1".toByteArray(Charsets.UTF_8)
-        private const val KDF_ALGORITHM: String = "PBKDF2WithHmacSHA1"
-        private const val PBKDF2_ITERATIONS: Int = 100_000
-        private const val SALT_BYTES: Int = 16
-        private const val HASH_BITS: Int = 256
 
         private val defaultJvmElapsedRealtimeMs: () -> Long = {
             System.nanoTime() / 1_000_000L

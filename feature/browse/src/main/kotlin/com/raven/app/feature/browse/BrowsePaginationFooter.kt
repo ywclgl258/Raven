@@ -1,7 +1,5 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -15,14 +13,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 /**
  * Infinite scroll pagination footer displaying spinner, retry CTA, or end-of-list marker.
@@ -65,9 +62,7 @@ internal fun BrowsePaginationFooter(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RavenShapes.CardShape)
-                        .background(colors.surface1)
-                        .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+                        .ravenCardSurface()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,

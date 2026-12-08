@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.SiteId
 
@@ -118,9 +119,7 @@ fun RavenDownloadRow(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(12.dp),
     ) {
         val compactActions = maxWidth <= DownloadCompactWidthThreshold

@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 @Composable
 internal fun DownloadsFavoritesSummary(
@@ -95,9 +96,7 @@ internal fun LibraryDownloadsFavoritesCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(colors.surface1)
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
+            .ravenCardSurface()
             .padding(16.dp)
             .testTag("hub_downloads_favorites_card"),
         verticalArrangement = Arrangement.spacedBy(14.dp),

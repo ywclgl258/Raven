@@ -177,16 +177,18 @@ private fun PinPadButton(
                 onClick = onClick,
             )
             .semantics {
-                contentDescription = when (label) {
-                    "DEL" -> "退格"
-                    "OK" -> "确认解锁"
-                    else -> "数字 $label"
-                }
+                contentDescription = pinPadContentDescription(label)
             },
         contentAlignment = Alignment.Center,
     ) {
         PinPadGlyph(label, fg)
     }
+}
+
+private fun pinPadContentDescription(label: String): String = when (label) {
+    "DEL" -> "退格"
+    "OK" -> "确认解锁"
+    else -> "数字 $label"
 }
 
 @Composable
