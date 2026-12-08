@@ -33,8 +33,7 @@ internal fun AudioQuickOverlaySheets(
             state = state,
             onDismiss = onDismiss,
             onSelectTrack = { index ->
-                controller.seekToTrack(index)
-                if (!state.isPlaying) controller.resume()
+                controller.selectQuickTrack(index, isPlaying = state.isPlaying)
             },
         )
         else -> Unit

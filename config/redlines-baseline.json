@@ -1,5 +1,4 @@
 [
-  {"id":"app/src/main/kotlin/com/raven/app/AudioMiniBarCapsule.kt::AudioMiniBarCapsule#1","lines":91},
   {"id":"core/media/src/main/kotlin/com/raven/app/core/media/CoreMediaModule.kt","lines":258},
   {"id":"core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt","lines":295},
   {"id":"feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsSheets.kt::DownloadQueueActions#1","lines":87},

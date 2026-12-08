@@ -62,7 +62,8 @@ fun AudioQuickControlSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         detent = RavenSheetDetent.Fixed((windowHeight * AUDIO_QUICK_SHEET_HEIGHT_FRACTION).roundToInt().dp),
-        tier = RavenMaterialTier.THIN,
+        tier = RavenMaterialTier.ULTRA_THICK,
+        enableWindowBlur = true,
         title = state.title.ifBlank { "音声播放" },
         subtitle = quickSheetSubtitle(siteName),
     ) {
@@ -149,8 +150,7 @@ private fun AudioQuickSheetContent(
             AudioQuickTrackList(
                 state = state,
                 onSelectTrack = { index ->
-                    controller.seekToTrack(index)
-                    if (!state.isPlaying) controller.resume()
+                    controller.selectQuickTrack(index, isPlaying = state.isPlaying)
                 },
                 modifier = Modifier.weight(1f),
             )
@@ -179,3 +179,14 @@ internal fun AudioPlaybackState.toAudioWorkRoute(): RavenRoute.AudioWork = Raven
     coverUrl = coverUrl,
     queueToken = queueToken,
 )
+
+/**
+ * Selects an absolute [index] and, when paused, starts playback.
+ *
+ * [AudioPlaybackController.resume] restarts an ended queue at its first track, so resume must run
+ * before the seek; otherwise a track chosen at end-of-list would be overridden back to track 0.
+ */
+internal fun AudioPlaybackController.selectQuickTrack(index: Int, isPlaying: Boolean) {
+    if (!isPlaying) resume()
+    seekToTrack(index)
+}

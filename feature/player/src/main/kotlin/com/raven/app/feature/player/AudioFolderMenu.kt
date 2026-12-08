@@ -74,7 +74,3 @@ internal fun filterAudioTracks(
     tracks: List<AudioTrackEntry>,
     selectedFolder: String?,
 ): List<AudioTrackEntry> = if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
-
-/** 目录筛选状态文案：`基础目录名 · N 轨`。 */
-internal fun audioFolderSummary(selectedFolder: String?, visibleCount: Int): String =
-    if (selectedFolder == null) "全部音轨 · $visibleCount" else "$selectedFolder · $visibleCount 轨"

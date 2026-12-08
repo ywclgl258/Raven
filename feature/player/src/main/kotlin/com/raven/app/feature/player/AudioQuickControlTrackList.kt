@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -39,7 +37,7 @@ import com.raven.app.core.media.playback.AudioPlaybackState
 
 /**
  * 快速控制面板内嵌的紧凑音轨列表：默认只展示基础音频目录（当前播放轨所在目录），
- * 顶部胶囊可一键切换到其他目录；点击任意音轨立即切换播放。
+ * 顶部目录芯片可一键切换到其他目录；点击任意音轨立即切换播放。
  */
 @Composable
 internal fun AudioQuickTrackList(
@@ -62,29 +60,19 @@ internal fun AudioQuickTrackList(
     )
     Column(modifier = modifier.fillMaxWidth()) {
         if (folders.size >= 2) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AudioFolderMenu(
-                    folders = folders,
-                    selectedFolder = selectedFolder,
-                    trackCount = tracks.size,
-                    onSelectFolder = { selectedFolder = it },
-                )
-                Text(
-                    text = audioFolderSummary(selectedFolder, visibleTracks.size),
-                    style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = LocalRavenColors.current.inkTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            // Inline chips stay in the sheet's own window: a nested modal RavenMenu sheet inside
+            // the already-modal quick sheet breaks touch routing after the folder changes.
+            AudioFolderFilterRow(
+                tracks = tracks,
+                folders = folders,
+                selectedFolder = selectedFolder,
+                onSelectFolder = { selectedFolder = it },
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(items = visibleTracks, key = { it.index }) { track ->

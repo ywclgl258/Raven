@@ -90,7 +90,7 @@ internal fun RavenShellScaffold(
         onExitIncognito = if (showIncognito) onExitIncognito else null,
         railExtended = railExtended,
         onToggleRailExtended = onToggleRailExtended,
-        // 音声后台播放时的底部迷你控制栏；音声详情页与沉浸式阅读器隐藏。
+        // 音声后台播放时的左下角悬浮播放球；音声详情页与沉浸式阅读器隐藏。
         bottomOverlay = { applyNavigationBarsPadding ->
             AudioMiniBar(
                 visible = showAudioMiniBar,
@@ -103,7 +103,8 @@ internal fun RavenShellScaffold(
         Box(Modifier.fillMaxSize()) {
             content(lastTransitionKey)
             if (hostSnackbarState != null) {
-                // Keep host snackbars above the floating audio mini bar instead of behind it.
+                // Keep host snackbars above the floating audio orb instead of behind it.
+                // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
                 val clearance = if (showAudioMiniBar) 76.dp else 0.dp
                 RavenSnackbarHost(
                     hostSnackbarState,

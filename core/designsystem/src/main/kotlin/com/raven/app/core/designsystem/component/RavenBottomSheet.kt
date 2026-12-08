@@ -92,6 +92,8 @@ fun RavenBottomSheet(
     secure: Boolean = false,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
     opaque: Boolean = false,
+    /** Opt-in API 31+ cross-window backdrop blur; off by default (costly on draggable sheets). */
+    enableWindowBlur: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -131,6 +133,7 @@ fun RavenBottomSheet(
             dismissOnBackPress = dismissOnBackPress,
             secure = secure,
             tier = tier, opaque = opaque,
+            enableWindowBlur = enableWindowBlur,
         ) { sheetContent(it, true) }
     }
 }
@@ -147,12 +150,13 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
-    tier: RavenMaterialTier, opaque: Boolean,
+    tier: RavenMaterialTier, opaque: Boolean, enableWindowBlur: Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val focusRequester = remember { FocusRequester() }
+    val windowBlurActive = if (enableWindowBlur) rememberCrossWindowBlurAvailable() else false
     val latestDismissOnScrimClick by rememberUpdatedState(dismissOnScrimClick)
     val latestConfirmValueChange by rememberUpdatedState(confirmValueChange)
     val enabledSheetValues = if (detent == RavenSheetDetent.Large || detent == RavenSheetDetent.Auto) {
@@ -186,8 +190,8 @@ private fun RavenAnchoredSheet(
         containerColor = if (frosted) Color.Transparent else colors.surface2,
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
-        // Avoid FLAG_BLUR_BEHIND on draggable sheets to prevent per-frame compositor blur jank.
-        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = false)),
+        // Default sheets skip FLAG_BLUR_BEHIND (jank); the opt-in sheet pairs blur with a lighter scrim.
+        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = windowBlurActive)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissOnBackPress,
@@ -196,6 +200,7 @@ private fun RavenAnchoredSheet(
         dragHandle = null,
     ) {
         RavenSecureWindowEffect(secure = secure)
+        if (enableWindowBlur) RavenWindowBlurEffect(config = RavenWindowBlurConfig.BottomSheet)
         LaunchedEffect(Unit) {
             feedback.perform(RavenFeedbackEffect.SHEET_OPEN)
             runCatching { focusRequester.requestFocus() }
@@ -217,9 +222,7 @@ private fun RavenAnchoredSheet(
 
 /** Caps anchored bottom-sheet height to `90%` of viewport height under [RavenHeightClass.SHORT]. */
 internal fun resolveAnchoredSheetMaxHeight(viewportHeightDp: Int): Dp? {
-    if (viewportHeightDp <= 0 || resolveRavenHeightClass(viewportHeightDp) != RavenHeightClass.SHORT) {
-        return null
-    }
+    if (viewportHeightDp <= 0 || resolveRavenHeightClass(viewportHeightDp) != RavenHeightClass.SHORT) return null
     return (viewportHeightDp * RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION).dp.coerceAtLeast(160.dp)
 }
 
@@ -235,16 +238,7 @@ private fun resolveAnchoredSheetDetentModifier(detent: RavenSheetDetent, shortMa
 @Composable
 private fun RavenSheetDragHandle() {
     val colors = LocalRavenColors.current
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(44.dp)
-                .height(4.5.dp)
-                .clip(CircleShape)
-                .background(colors.inkQuaternary),
-        )
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(44.dp).height(4.5.dp).clip(CircleShape).background(colors.inkQuaternary))
     }
 }
