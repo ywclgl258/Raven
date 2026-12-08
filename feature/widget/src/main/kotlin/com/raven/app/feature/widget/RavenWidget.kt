@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -37,10 +38,10 @@ class RavenWidget : GlanceAppWidget() {
 private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Intent) {
     Column(
         modifier = GlanceModifier.fillMaxSize()
-            .background(ColorProvider(WIDGET_CANVAS))
+            .background(ColorProvider(Color(WIDGET_CANVAS)))
             .padding(12.dp),
     ) {
-        Text("Raven", style = TextStyle(color = ColorProvider(WIDGET_CRIMSON), fontSize = 13.sp))
+        Text("Raven", style = TextStyle(color = ColorProvider(Color(WIDGET_CRIMSON)), fontSize = 13.sp))
         WidgetActionRow("继续阅读", reading)
         WidgetActionRow("离线下载", downloads)
         WidgetActionRow("跨站搜索", search)
@@ -51,7 +52,7 @@ private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Inten
 private fun WidgetActionRow(label: String, intent: Intent) {
     Text(
         text = label,
-        style = TextStyle(color = ColorProvider(WIDGET_INK), fontSize = 14.sp),
+        style = TextStyle(color = ColorProvider(Color(WIDGET_INK)), fontSize = 14.sp),
         modifier = GlanceModifier.fillMaxWidth().padding(vertical = 4.dp)
             .clickable(actionStartActivity(intent)),
     )

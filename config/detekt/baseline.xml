@@ -2,15 +2,10 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>CyclomaticComplexMethod:BackupValidator.kt:BackupValidator$fun validate: BackupSummary</ID>
+    <ID>CyclomaticComplexMethod:BackupValidatorSettings.kt:internal fun BackupValidationContext.validateSettings</ID>
     <ID>CyclomaticComplexMethod:Base62Packer.kt:Base62Packer$fun unpack: String</ID>
     <ID>CyclomaticComplexMethod:BrowserHeaders.kt:SiteRequestHeaderInterceptor$override fun intercept: Response</ID>
-    <ID>CyclomaticComplexMethod:HanimeSitePlugin.kt:HanimeSitePlugin.Companion$fun resolveFeedUrl: String</ID>
-    <ID>CyclomaticComplexMethod:HipmhSitePlugin.kt:HipmhSitePlugin$private suspend fun loadChapters: List&lt;ChapterEntry&gt;</ID>
-    <ID>CyclomaticComplexMethod:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter$fun decodeToRavenPayload: RavenBackupPayload</ID>
     <ID>CyclomaticComplexMethod:MediaDateParser.kt:MediaDateParser$fun parseMediaDateLabelToEpochDay: Long?</ID>
-    <ID>CyclomaticComplexMethod:MorphIconEngine.kt:MorphIconEngine$private fun flattenPieces: List&lt;FlattenedPiece&gt;</ID>
-    <ID>CyclomaticComplexMethod:PlayerMediaLoader.kt:PlayerMediaLoader$fun startEngineObservation</ID>
     <ID>CyclomaticComplexMethod:PlayerUiStateAssembler.kt:internal fun buildPlayerUiState: PlayerUiState</ID>
     <ID>CyclomaticComplexMethod:RavenImageLoaderFactory.kt:SiteImageHeadersInterceptor$override suspend fun intercept: ImageResult</ID>
     <ID>CyclomaticComplexMethod:ReaderAutoPageLoop.kt:ReaderAutoPageLoop$fun restart</ID>
@@ -18,30 +13,25 @@
     <ID>CyclomaticComplexMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
     <ID>CyclomaticComplexMethod:SingleSiteSearchRunner.kt:SingleSiteSearchRunner$fun loadNextPage</ID>
     <ID>CyclomaticComplexMethod:TagDictionary.kt:TagDictionary$fun suggest: List&lt;TagSuggestion&gt;</ID>
-    <ID>CyclomaticComplexMethod:TagDictionarySyncer.kt:EhTagTranslationSyncer$suspend fun syncNow: TagSyncResult</ID>
-    <ID>CyclomaticComplexMethod:WordPressPhotoRoutes.kt:WordPressPhotoRoutes$fun resolveFeedUrl: String</ID>
-    <ID>LongMethod:BackupValidator.kt:BackupValidator$fun validate: BackupSummary</ID>
-    <ID>LongMethod:LegacyR34vBackupAdapter.kt:LegacyR34vBackupAdapter$fun decodeToRavenPayload: RavenBackupPayload</ID>
-    <ID>LongMethod:PlayerUiStateAssembler.kt:internal fun buildPlayerUiState: PlayerUiState</ID>
-    <ID>LongMethod:RavenShelfPickerSheet.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun RavenShelfPickerSheet</ID>
     <ID>LongMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
+    <ID>TooManyFunctions:AudioPlaybackController.kt:AudioPlaybackController</ID>
     <ID>TooManyFunctions:BackupRestoreViewModel.kt:BackupRestoreViewModel : ViewModel</ID>
     <ID>TooManyFunctions:DownloadStateRepository.kt:DownloadStateRepository</ID>
     <ID>TooManyFunctions:DownloadsViewModel.kt:DownloadsViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:EhSharedEngine.kt:EhSharedEngine : FeedSourceGallerySourceSearchSourceAuthProviderLinkResolver</ID>
-    <ID>TooManyFunctions:EntityMappers.kt:com.raven.app.core.database.mapper.EntityMappers.kt</ID>
     <ID>TooManyFunctions:GalleryDetailViewModel.kt:GalleryDetailViewModel : ViewModel</ID>
     <ID>TooManyFunctions:GalleryPageRepository.kt:GalleryPageRepository</ID>
+    <ID>TooManyFunctions:Media3PlayerPlaybackPort.kt:Media3PlayerPlaybackPort : PlayerPlaybackPortPlayerTrackPlayback</ID>
+    <ID>TooManyFunctions:NovelReaderViewModel.kt:NovelReaderViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:PlayerPlaybackPort.kt:PlayerPlaybackPort : PlayerTrackPlayback</ID>
     <ID>TooManyFunctions:PlayerSessionController.kt:PlayerSessionController</ID>
     <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
     <ID>TooManyFunctions:PreferencesRepository.kt:PreferencesRepository</ID>
     <ID>TooManyFunctions:RavenTypeConverters.kt:RavenTypeConverters</ID>
-    <ID>TooManyFunctions:ReaderPreferenceController.kt:ReaderPreferenceController</ID>
     <ID>TooManyFunctions:ReaderViewModel.kt:ReaderViewModel : ViewModel</ID>
     <ID>TooManyFunctions:SearchViewModel.kt:SearchViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:SessionVault.kt:SessionVault : SiteSessionStore</ID>
-    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore</ID>
+    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore : AudioNovelSettings</ID>
     <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
+    <ID>TooManyFunctions:SettingsWrites.kt:SettingsWrites</ID>
     <ID>TooManyFunctions:StorageRootManager.kt:StorageRootManager</ID>
     <ID>TooManyFunctions:SubscriptionRepository.kt:SubscriptionRepository</ID>
     <ID>TooManyFunctions:WordPressPhotoEngine.kt:WordPressPhotoEngine : FeedSourceGallerySourceSearchSourceLinkResolver</ID>

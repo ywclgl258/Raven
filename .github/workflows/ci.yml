@@ -347,10 +347,7 @@ jobs:
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
             adb install -r -t core/database/build/outputs/apk/androidTest/debug/database-debug-androidTest.apk
-            adb shell am instrument -w -r \
-              -e class com.raven.app.core.database.RavenDatabaseMigrationTest \
-              com.raven.app.core.database.test/androidx.test.runner.AndroidJUnitRunner \
-              | tee "$RUNNER_TEMP/db-migration.txt"
+            adb shell am instrument -w -r -e class com.raven.app.core.database.RavenDatabaseMigrationTest com.raven.app.core.database.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/db-migration.txt"
             grep -Eq '^OK \([1-9][0-9]* tests?\)[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
             grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*$' "$RUNNER_TEMP/db-migration.txt"
 
