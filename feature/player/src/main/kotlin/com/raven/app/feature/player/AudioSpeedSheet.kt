@@ -25,13 +25,15 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.playback.AudioPlaybackController
 import kotlin.math.abs
 
-/** 音声倍速 BottomSheet：支持慢放（0.75×/0.85×）与快放预设以及 0.05× 精细调节。 */
+/** 音声倍速与快进/快退步长 BottomSheet。 */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AudioSpeedSheet(
     currentSpeed: Float,
+    seekStepSeconds: Int,
     onDismiss: () -> Unit,
     onSelectSpeed: (Float) -> Unit,
+    onSelectSeekStep: (Int) -> Unit,
 ) {
     var sliderSpeed by remember(currentSpeed) { mutableFloatStateOf(currentSpeed) }
 
@@ -88,6 +90,31 @@ internal fun AudioSpeedSheet(
                     )
                 }
             }
+
+            RavenGroupedSection(title = "快进 / 快退步长") {
+                AudioSeekStepChips(seekStepSeconds, onSelectSeekStep)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AudioSeekStepChips(
+    seekStepSeconds: Int,
+    onSelectSeekStep: (Int) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AudioWorkViewModel.AUDIO_SEEK_STEP_PRESETS_SECONDS.forEach { preset ->
+            RavenFilterChip(
+                label = "${preset} 秒",
+                selected = seekStepSeconds == preset,
+                onClick = { onSelectSeekStep(preset) },
+            )
         }
     }
 }

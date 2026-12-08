@@ -84,6 +84,7 @@ internal fun ReaderInteractionSettings(
     onTapZonesReversedChange: (Boolean) -> Unit,
     onMemoryBudgetMbChange: (Int) -> Unit,
     onTapZonesEnabledChange: (Boolean) -> Unit,
+    onTapZoneActionsChange: (TapZoneActionsMap?) -> Unit = {},
 ) {
     val tapZoneConfig = uiState.tapZoneConfig
     RavenGroupedSection(title = "操控与内存") {
@@ -96,6 +97,7 @@ internal fun ReaderInteractionSettings(
                 checked = tapZoneConfig.reversed,
                 onCheckedChange = onTapZonesReversedChange,
             )
+            ReaderTapZoneEditor(actions = uiState.tapZoneActions, onActionsChange = onTapZoneActionsChange)
         }
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSliderRow(

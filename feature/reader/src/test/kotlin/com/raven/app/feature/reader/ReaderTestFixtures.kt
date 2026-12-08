@@ -290,6 +290,9 @@ internal class FakeGalleryDownloadGateway : GalleryDownloadGateway {
     override fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         itemsFlow.map { list -> list.filter { it.siteId == siteId && it.mediaId == mediaId } }
 
+    override fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> =
+        itemsFlow.map { list -> list.filter { it.siteId == siteId } }
+
     override suspend fun enqueueGallery(
         item: MediaItem,
         selectedPages: Collection<Int>?,

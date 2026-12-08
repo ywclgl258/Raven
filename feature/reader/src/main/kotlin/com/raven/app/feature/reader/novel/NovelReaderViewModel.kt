@@ -6,16 +6,15 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.NovelAnnotationRepository
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.model.MediaKind
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,21 +30,42 @@ class NovelReaderViewModel(
     private val novelChapterCache: NovelChapterCache,
     private val dispatchers: AppDispatchers,
     private val novelPreferences: com.raven.app.core.database.repository.NovelPreferencesRepository? = null,
+    private val annotationRepository: NovelAnnotationRepository? = null,
+    private val sessionRepository: ReadingSessionRepository? = null,
+    private val localLibraryImporter: com.raven.app.core.media.storage.LocalLibraryImporter? = null,
+    private val localNovelStore: com.raven.app.core.media.storage.LocalNovelStore? = null,
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
     private val _uiState = MutableStateFlow(NovelReaderUiState(novelTitle = route.novelTitle, coverUrl = route.coverUrl))
     val uiState: StateFlow<NovelReaderUiState> = _uiState.asStateFlow()
 
-    private var lastPersistedAtMs: Long = 0L
-    private var lastPersistedPercent: Int = -1
-    private var latestBlockIndex: Int = 0
-    private var latestPercent: Int = 0
+    private val displayDelegate = NovelReaderDisplayDelegate(
+        scope = viewModelScope, preferencesRepository = preferencesRepository, applyState = ::applyState,
+    )
+
+    internal val annotationDelegate = NovelAnnotationDelegate(
+        scope = viewModelScope, dispatchers = dispatchers, repository = annotationRepository,
+        siteId = siteId, mediaId = route.mediaId, state = { _uiState.value }, update = ::applyState,
+        loadChapter = { url, id -> loadChapter(url, chapterIdHint = id) },
+    )
+
+    internal val sessionRecorder = NovelReadingSessionRecorder(
+        scope = viewModelScope, repository = sessionRepository, siteId = siteId, mediaId = route.mediaId,
+        mediaTitle = { _uiState.value.novelTitle.ifBlank { route.novelTitle } },
+    )
 
     init {
         observeTypography()
+        displayDelegate.observe()
+        annotationDelegate.observe()
         refreshCacheState()
         loadCatalog()
         loadChapter(route.chapterUrl, chapterIdHint = route.chapterId)
+    }
+
+    override fun onCleared() {
+        sessionRecorder.stop()
+        super.onCleared()
     }
 
     fun reloadCurrent() {
@@ -94,31 +114,25 @@ class NovelReaderViewModel(
     fun updateTypography(transform: (NovelTypographySettings) -> NovelTypographySettings) =
         typographyDelegate.update(transform)
 
-    fun reportReadingPosition(blockIndex: Int, percent: Int) {
-        val clampedPercent = percent.coerceIn(0, 100)
-        val clampedBlock = blockIndex.coerceAtLeast(0)
-        latestBlockIndex = clampedBlock
-        latestPercent = clampedPercent
-        if (_uiState.value.readingPercent != clampedPercent) {
-            _uiState.update { it.copy(readingPercent = clampedPercent) }
-        }
-        val content = _uiState.value.content ?: return
-        val now = System.currentTimeMillis()
-        if (kotlin.math.abs(clampedPercent - lastPersistedPercent) >= 2 || now - lastPersistedAtMs >= 1_500L) {
-            lastPersistedPercent = clampedPercent
-            lastPersistedAtMs = now
-            persistProgressAsync(content, clampedPercent, clampedBlock)
-        }
-    }
+    fun updateFontFamily(family: NovelFontFamily) = displayDelegate.updateFontFamily(family)
 
-    fun flushProgress() {
-        val content = _uiState.value.content ?: return
-        persistProgressAsync(content, latestPercent, latestBlockIndex)
-    }
+    fun updatePageAnimation(animation: NovelPageAnimation) = displayDelegate.updatePageAnimation(animation)
+
+    fun reportReadingPosition(blockIndex: Int, percent: Int) =
+        progressDelegate.report(blockIndex, percent)
+
+    internal fun flushProgress() = progressDelegate.flush()
+
+    private val progressDelegate = NovelReaderProgressDelegate(
+        scope = viewModelScope, dispatchers = dispatchers, historyRepository = historyRepository,
+        novelChapterCache = novelChapterCache, siteId = siteId, route = route,
+        state = { _uiState.value }, update = ::applyState,
+    )
 
     private val prefetch = NovelPrefetch(
         scope = viewModelScope, dispatchers = dispatchers, siteRegistry = siteRegistry,
         siteId = siteId, cache = novelChapterCache, state = { _uiState.value }, update = ::applyState,
+        sourceProvider = ::resolveNovelSource,
     )
 
     private val volumeDelegate = NovelVolumeDelegate(
@@ -154,10 +168,15 @@ class NovelReaderViewModel(
         }
     }
 
+    /** Resolves the novel source: local EPUB/TXT books come from the local library, not a site. */
+    private fun resolveNovelSource(): com.raven.app.core.sitespi.NovelSource? =
+        if (siteId.isLocal) localNovelStore?.asSource(route.mediaId) ?: localLibraryImporter?.localNovelSource(route.mediaId)
+        else siteRegistry.require(siteId).novelSource
+
     private fun loadCatalog() {
         viewModelScope.launch {
             runCatching {
-                val source = siteRegistry.require(siteId).novelSource ?: return@runCatching
+                val source = resolveNovelSource() ?: return@runCatching
                 val detail = withContext(dispatchers.io) { source.loadNovelDetail(route.novelUrl) }
                 _uiState.update {
                     it.copy(
@@ -176,6 +195,11 @@ class NovelReaderViewModel(
     private fun ensureActiveVolumeLoaded() =
         volumeDelegate.ensureActiveLoaded(_uiState.value.content?.chapterId, route)
 
+    fun openChapterAt(chapterUrl: String, chapterId: String, blockIndex: Int) {
+        _uiState.update { it.copy(showTocSheet = false, initialBlockIndex = blockIndex) }
+        loadChapter(chapterUrl, chapterIdHint = chapterId)
+    }
+
     private fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -185,25 +209,24 @@ class NovelReaderViewModel(
                     withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, resolvedId) }
                 } else null
                 val content = cached ?: withContext(dispatchers.io) {
-                    val source = siteRegistry.require(siteId).novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                    val source = resolveNovelSource() ?: error("站点 ${siteId.value} 不支持轻小说读取")
                     source.loadChapterContent(chapterUrl).also { novelChapterCache.writeChapter(it) }
                 }
                 val savedProgress = withContext(dispatchers.io) {
                     novelChapterCache.readProgressMap(siteId, route.mediaId)[content.chapterId]
                 }
                 val searchHit = _uiState.value.search.activeHit?.takeIf { it.chapterId == content.chapterId }
-                latestBlockIndex = searchHit?.blockIndex ?: savedProgress?.blockIndex ?: 0
-                latestPercent = savedProgress?.percent ?: 0
-                lastPersistedPercent = -1
+                val startBlock = searchHit?.blockIndex ?: savedProgress?.blockIndex ?: 0
+                val startPercent = savedProgress?.percent ?: 0
                 _uiState.update {
                     it.copy(
-                        isLoading = false, content = content, initialBlockIndex = latestBlockIndex,
-                        readingPercent = latestPercent, cachedChapterIds = it.cachedChapterIds + content.chapterId,
+                        isLoading = false, content = content, initialBlockIndex = startBlock,
+                        readingPercent = startPercent, cachedChapterIds = it.cachedChapterIds + content.chapterId,
                         highlightBlockIndex = searchHit?.blockIndex,
                     )
                 }
                 ensureActiveVolumeLoaded()
-                persistProgressAsync(content, latestPercent, latestBlockIndex)
+                progressDelegate.persistInitial(content, startPercent, startBlock)
                 prefetch.prefetchNext(content)
             } catch (ce: CancellationException) {
                 throw ce
@@ -221,26 +244,4 @@ class NovelReaderViewModel(
     fun jumpToHit(hit: NovelSearchHit) = searchDelegate.jumpTo(hit)
     suspend fun buildTxtExport(): String? =
         searchDelegate.buildTxtExport(_uiState.value.novelTitle.ifBlank { route.novelTitle })
-
-    private fun persistProgressAsync(content: NovelChapterContent, percent: Int, blockIndex: Int) {
-        viewModelScope.launch(dispatchers.io) {
-            novelChapterCache.saveChapterProgress(siteId, route.mediaId, content.chapterId, percent, blockIndex)
-            val allChapters = _uiState.value.volumes.flatMap { it.chapters }
-            val index = allChapters.indexOfFirst { it.id == content.chapterId }.let { if (it >= 0) it + 1 else 1 }
-            val total = allChapters.size.coerceAtLeast(index)
-            historyRepository.saveReadingProgress(
-                ReadingProgress(
-                    siteId = siteId, mediaId = "${route.mediaId}:${content.chapterId}", url = content.url,
-                    title = content.title, coverUrl = _uiState.value.coverUrl, kind = MediaKind.NOVEL,
-                    currentPage = index, totalPages = total, updatedAt = System.currentTimeMillis(),
-                    seriesId = route.mediaId, seriesTitle = _uiState.value.novelTitle.ifBlank { route.novelTitle }, seriesUrl = route.novelUrl,
-                ),
-            )
-            _uiState.update { state ->
-                val nextMap = state.chapterProgress.toMutableMap()
-                nextMap[content.chapterId] = NovelChapterProgress(percent, blockIndex, System.currentTimeMillis())
-                state.copy(chapterProgress = nextMap)
-            }
-        }
-    }
 }

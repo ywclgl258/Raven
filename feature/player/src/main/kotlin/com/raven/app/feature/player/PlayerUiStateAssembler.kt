@@ -73,30 +73,7 @@ internal fun buildPlayerUiState(
         .firstOrNull { it.status != DownloadStatus.CANCELLED }
     val isDownloaded = personal.downloads.any { it.status == DownloadStatus.COMPLETED }
 
-    val activeQueue = if (target != null && !target.queueToken.isNullOrBlank()) {
-        val matched = queueSession?.takeIf { session ->
-            session.token == target.queueToken &&
-                session.currentItem?.siteId == target.siteId &&
-                session.currentItem?.id == target.mediaId
-        }
-        matched?.let { session ->
-            PlayerQueueUiState(
-                token = session.token,
-                title = session.title,
-                currentIndex = session.currentIndex,
-                items = session.items,
-                totalCount = session.items.size,
-                nextItem = session.nextItem,
-                remainingCount = session.remainingCount,
-                offlineOnly = session.offlineOnly,
-                autoContinueEnabled = appSettings.autoContinueQueue,
-                autoContinueCountdownActive = local.autoContinueDeadlineElapsedMs != null,
-                autoContinueRemainingMs = local.autoContinueRemainingMs,
-            )
-        }
-    } else {
-        null
-    }
+    val activeQueue = buildPlayerQueueUiState(target, queueSession, local, appSettings)
 
     val relatedItems = rankPlayerRelatedVideos(
         detail = detail,
@@ -184,6 +161,8 @@ internal fun buildPlayerUiState(
         ),
         isLocked = local.isLocked,
         isFullscreen = local.isFullscreen,
+        orientationLock = local.orientationLock,
+        showDiagnosticsHud = local.showDiagnosticsHud,
         resumedFromMs = local.resumedFromMs,
         noticeMessage = combinedNotice,
         inWatchLater = personal.inWatchLater,

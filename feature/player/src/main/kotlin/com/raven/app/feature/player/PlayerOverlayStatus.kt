@@ -93,12 +93,12 @@ internal fun BoxScope.PlayerQueueOverlay(
     // 7. End-of-video Sequential Queue Next confirmation overlay
     val queue = uiState.queue
     AnimatedVisibility(
-        visible = uiState.showQueueNextOverlay && queue?.nextItem != null,
+        visible = uiState.showQueueNextOverlay && queue?.hasNext == true,
         enter = RavenMotion.overlayFadeEnter(motionReduced) + scaleIn(initialScale = 0.95f),
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier.align(Alignment.Center),
     ) {
-        if (queue?.nextItem != null) {
+        if (queue != null && queue.hasNext) {
             PlayerQueueEndedOverlay(
                 queue = queue,
                 onConfirmNext = onConfirmQueueNext,

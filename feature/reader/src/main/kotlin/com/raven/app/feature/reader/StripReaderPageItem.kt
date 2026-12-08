@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -35,8 +36,8 @@ internal fun StripReaderPageItem(
     autoTrim: NormalizedCropRect,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    canvasBackground: Color = LocalRavenColors.current.canvas,
 ) {
-    val colors = LocalRavenColors.current
     val fullRatio = loadedPage?.aspectRatio ?: preservedAspectRatio
     val resolvedRatio = RavenFormatters.clampAspectRatio(
         aspectRatio = fullRatio?.let { it * autoTrim.contentWidthFraction / autoTrim.contentHeightFraction },
@@ -50,7 +51,7 @@ internal fun StripReaderPageItem(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(resolvedRatio)
-            .background(colors.canvas)
+            .background(canvasBackground)
             .clipToBounds(),
         contentAlignment = Alignment.Center,
     ) {

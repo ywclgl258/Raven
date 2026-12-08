@@ -130,7 +130,7 @@ internal class BrowseMediaActions(
                     return@launch
                 }
                 if (item.kind.isNovel) {
-                    postMessage("轻小说暂支持在线阅读")
+                    postMessage("请在轻小说详情页缓存章节后离线阅读")
                     return@launch
                 }
                 val existing = withContext(ioDispatcher) {

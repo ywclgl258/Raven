@@ -62,6 +62,24 @@ internal fun PlayerSpeedPreferences(
 }
 
 @Composable
+internal fun PlayerDiagnosticsPreference(
+    uiState: PlayerUiState,
+    onUpdateDiagnosticsHud: (Boolean) -> Unit,
+) {
+    RavenGroupedSection(
+        title = "播放诊断",
+        footer = "悬浮显示分辨率、帧率、编码 MIME、丢帧、带宽估计与缓冲时长；仅在播放器内显示，默认关闭。",
+    ) {
+        RavenGroupedSwitchRow(
+            title = "解码统计 HUD",
+            checked = uiState.showDiagnosticsHud,
+            onCheckedChange = onUpdateDiagnosticsHud,
+            icon = RavenIcons.Outlined.BarChart,
+        )
+    }
+}
+
+@Composable
 internal fun PlayerSitePreferences(
     uiState: PlayerUiState,
     onUpdateDefaultSpeed: (Float) -> Unit,

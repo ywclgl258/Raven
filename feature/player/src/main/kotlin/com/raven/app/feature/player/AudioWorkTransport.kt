@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioWorkPlayback
@@ -7,16 +8,27 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoDetail
 import kotlinx.coroutines.flow.update
 import kotlin.math.abs
+import kotlin.random.Random
 
 fun AudioWorkViewModel.advanceQueue(open: (MediaItem, String) -> Unit) {
     val store = queueStore ?: return
     val previous = store.sessionFor(route.queueToken, siteId, route.mediaId) ?: return
-    val next = previous.nextItem ?: return
+    val shuffled = playbackPort.shuffleMode.value
+    val nextIndex = if (shuffled) {
+        shuffledQueueIndex(previous.items.size, previous.currentIndex, previous.token.hashCode()) ?: return
+    } else {
+        previous.currentIndex + 1
+    }
+    val next = previous.items.getOrNull(nextIndex) ?: return
     if (previous.offlineOnly || (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(next.siteId, next.id) != true)) {
         _messages.tryEmit("当前无法打开下一项")
         return
     }
-    val advanced = store.advance(previous.token, siteId, route.mediaId) ?: return
+    val advanced = if (shuffled) {
+        store.select(previous.token, siteId, route.mediaId, nextIndex)
+    } else {
+        store.advance(previous.token, siteId, route.mediaId)
+    } ?: return
     try {
         open(next, advanced.token)
     } catch (_: Exception) {
@@ -25,6 +37,12 @@ fun AudioWorkViewModel.advanceQueue(open: (MediaItem, String) -> Unit) {
         return
     }
     if (uiState.value.isLoadedWorkActive) playbackPort.stop()
+}
+
+/** Deterministically picks a random unplayed candidate so a failed hand-off retries the same item. */
+internal fun shuffledQueueIndex(itemCount: Int, currentIndex: Int, seed: Int): Int? {
+    if (itemCount <= 1 || currentIndex !in 0 until itemCount) return null
+    return (0 until itemCount).filter { it != currentIndex }.shuffled(Random(seed)).firstOrNull()
 }
 
 /** 主播放/暂停入口：已激活则切换播放/暂停（出错时重试）；未激活则优先从上次听音进度续播。 */
@@ -83,7 +101,8 @@ fun AudioWorkViewModel.startPlayback(
     startPositionMs: Long = 0L,
 ) {
     val d = detail ?: return
-    if (d.streams.isEmpty()) return
+    val streams = uiState.value.playbackStreams.ifEmpty { d.streams }
+    if (streams.isEmpty()) return
     val speed = contentState.value.preferredSpeed
     playbackPort.play(
         AudioWorkPlayback(
@@ -92,9 +111,9 @@ fun AudioWorkViewModel.startPlayback(
             workUrl = d.item.url.ifBlank { route.url },
             title = d.item.title,
             coverUrl = d.item.coverUrl,
-            streams = d.streams,
-            trackLabels = d.streams.map { it.label },
-            startTrackIndex = startTrackIndex.coerceIn(0, d.streams.lastIndex),
+            streams = streams,
+            trackLabels = streams.map { it.label },
+            startTrackIndex = startTrackIndex.coerceIn(0, streams.lastIndex),
             startPositionMs = startPositionMs.coerceAtLeast(0L),
             queueToken = queueStore?.sessionFor(route.queueToken, siteId, route.mediaId)?.token,
         ),
@@ -124,6 +143,10 @@ fun AudioWorkViewModel.skipToPreviousTrack() {
     val state = uiState.value
     val trackCount = state.tracks.size
     if (trackCount <= 1 || !state.isLoadedWorkActive) return
+    if (state.shuffleMode) {
+        playbackPort.seekToPreviousTrack()
+        return
+    }
     val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
     val target = when {
         currentIndex > 0 -> currentIndex - 1
@@ -139,6 +162,10 @@ fun AudioWorkViewModel.skipToNextTrack() {
     if (trackCount <= 1) return
     if (!state.isLoadedWorkActive) {
         playPrimaryAction()
+        return
+    }
+    if (state.shuffleMode) {
+        playbackPort.seekToNextTrack()
         return
     }
     val currentIndex = state.activeTrackIndex.coerceIn(0, trackCount - 1)
@@ -162,6 +189,21 @@ fun AudioWorkViewModel.setSpeed(speed: Float) {
     val clamped = speed.coerceIn(AudioPlaybackController.MIN_SPEED, AudioPlaybackController.MAX_SPEED)
     contentState.update { it.copy(preferredSpeed = clamped) }
     playbackPort.setSpeed(clamped)
+}
+
+fun AudioWorkViewModel.setSeekStepSeconds(seconds: Int) {
+    val clamped = seconds.coerceIn(
+        AppSettings.MIN_AUDIO_SEEK_STEP_SECONDS,
+        AppSettings.MAX_AUDIO_SEEK_STEP_SECONDS,
+    )
+    playbackPort.setSeekStepSeconds(clamped)
+    _messages.tryEmit("快进 / 快退步长：${clamped} 秒")
+}
+
+fun AudioWorkViewModel.toggleShuffle() {
+    val enabled = !uiState.value.shuffleMode
+    playbackPort.setShuffleMode(enabled)
+    _messages.tryEmit(if (enabled) "随机播放：开启" else "随机播放：关闭（恢复原序）")
 }
 
 fun AudioWorkViewModel.cycleRepeatMode() {
@@ -200,6 +242,5 @@ fun AudioWorkViewModel.clearPlaybackError() = playbackPort.clearError()
 /** 关闭播放并清掉迷你栏/通知。 */
 fun AudioWorkViewModel.stopPlayback() {
     playbackPort.stop()
-    contentState.update { it.copy(preferredSpeed = 1.0f) }
     _messages.tryEmit("已停止音声播放")
 }

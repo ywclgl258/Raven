@@ -31,6 +31,15 @@ internal class LocalLibraryImports(
         localLibraryImporter.importVideo(uri, ::updateProgress)
     }
 
+    fun importNovel(uri: Uri) = runImport("正在导入本地小说…") {
+        // MIME for EPUB varies by provider, so branch on the resolved display-name extension.
+        if (localLibraryImporter.novelExtension(uri) == "txt") {
+            localLibraryImporter.importTxt(uri, "", ::updateProgress)
+        } else {
+            localLibraryImporter.importEpub(uri, "", ::updateProgress)
+        }
+    }
+
     private fun updateProgress(progress: String) {
         updateState { it.copy(progressMessage = progress) }
     }

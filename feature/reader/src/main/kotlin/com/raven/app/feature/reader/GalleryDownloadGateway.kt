@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.Flow
 interface GalleryDownloadGateway {
     fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>>
 
+    /** Site-wide download rows; used for per-chapter badges and the 已下载 filter. */
+    fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>>
+
     suspend fun enqueueGallery(
         item: MediaItem,
         selectedPages: Collection<Int>? = null,
@@ -29,6 +32,9 @@ class CoordinatorGalleryDownloadGateway(
 ) : GalleryDownloadGateway {
     override fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         coordinator.observeByMedia(siteId, mediaId)
+
+    override fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> =
+        coordinator.observeBySite(siteId)
 
     override suspend fun enqueueGallery(
         item: MediaItem,

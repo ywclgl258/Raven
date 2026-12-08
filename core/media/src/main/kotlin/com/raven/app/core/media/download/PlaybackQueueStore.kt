@@ -156,28 +156,28 @@ class PlaybackQueueStore(
     }
 
     /**
-     * Removes [index] atomically while keeping [token] stable. Removing an entry before the current
-     * one shifts `currentIndex` left; removing after it leaves playback untouched. Removing the
-     * current entry selects the next entry shifting into that index, or the previous entry when the
-     * removed item was last. Removing the sole entry ends the session and returns `null`.
-     *
-     * Callers presenting a different `currentItem` after current-entry removal must open that item
-     * in-place before treating the operation as complete.
+     * Removes [index] while keeping [token] stable and shifting `currentIndex` so the active item is
+     * preserved; removing the sole entry ends the session. Callers must open a shifted current item.
      */
     fun removeAt(token: String, index: Int): PlaybackQueueSession? = synchronized(lock) {
         val active = _currentSession.value?.takeIf { it.token == token } ?: return null
-        if (index !in active.items.indices) return null
-        if (active.items.size == 1) {
+        if (active.items.size == 1 && index in active.items.indices) {
             end(token)
             return null
         }
-        val remaining = active.items.toMutableList().apply { removeAt(index) }
-        val updatedIndex = when {
-            index < active.currentIndex -> active.currentIndex - 1
-            index == active.currentIndex -> active.currentIndex.coerceAtMost(remaining.lastIndex)
-            else -> active.currentIndex
-        }
-        writeLocked(active.copy(items = remaining, currentIndex = updatedIndex))
+        val removal = active.removedAt(index) ?: return null
+        writeLocked(active.copy(items = removal.items, currentIndex = removal.currentIndex))
+    }
+
+    /**
+     * Reorders [from] to [to] while preserving the active item: moving the current entry follows it,
+     * and crossing the current entry shifts its index accordingly. Returns `null` for stale tokens.
+     */
+    fun move(token: String, from: Int, to: Int): PlaybackQueueSession? = synchronized(lock) {
+        val active = _currentSession.value?.takeIf { it.token == token } ?: return null
+        val reordered = active.reordered(from, to) ?: return null
+        if (reordered === active) return active
+        writeLocked(reordered)
     }
 
     fun end(token: String) {

@@ -11,6 +11,7 @@ import android.provider.OpenableColumns
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.C
 import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
 import java.io.ByteArrayOutputStream
@@ -44,6 +45,16 @@ class PlayerExternalSubtitle internal constructor(
                 if (group.startTimeUs > timeUs) break
                 if (group.endTimeUs > timeUs) addAll(group.cues)
             }
+        }
+    }
+
+    /** Flattens cue groups into timestamped lyric lines for the full-screen lyrics page. */
+    internal fun toLyricLines(): List<AudioLyricLine> = cues.mapNotNull { group ->
+        val text = group.cues.mapNotNull { it.text }.joinToString("\n").trim()
+        if (text.isEmpty() || group.startTimeUs == C.TIME_UNSET) {
+            null
+        } else {
+            AudioLyricLine(group.startTimeUs / 1_000L, group.endTimeUs / 1_000L, text)
         }
     }
 

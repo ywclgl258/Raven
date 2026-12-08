@@ -59,6 +59,7 @@ internal class GalleryPersonalStateObserver(
     fun start(seriesFollowSupported: Boolean) {
         observeSiteHistory()
         observeActiveWork()
+        observeSiteDownloads()
         observeTutorial()
         likes?.let(::observeLikes)
         observeShelves()
@@ -101,9 +102,15 @@ internal class GalleryPersonalStateObserver(
         }
     }
 
-    private fun observeActiveWork() {
-        scope.launch(dispatchers.main) {
-            activeMediaId.flatMapLatest { observeWorkSnapshot(it) }.collectLatest { applyWorkSnapshot(it) }
+    private fun observeActiveWork() = scope.launch(dispatchers.main) {
+        activeMediaId.flatMapLatest { observeWorkSnapshot(it) }.collectLatest { applyWorkSnapshot(it) }
+    }
+
+    // Site-wide completed downloads power per-chapter badges without querying each chapter.
+    private fun observeSiteDownloads() = observeCompletedChapterDownloads(scope, dispatchers, downloads, siteId) { completed ->
+        state.update { current ->
+            if (current.downloadedChapterIds == completed) current
+            else current.copy(downloadedChapterIds = completed)
         }
     }
 
@@ -115,26 +122,21 @@ internal class GalleryPersonalStateObserver(
         combine(preferences.settings, preferences.observeEffectiveReaderPreferences(siteId, mediaId)) { settings, reader ->
             settings.translateTags to reader.mode
         },
-    ) { progress, bookmarks, shelfIds, downloads, display ->
+    ) { progress, bookmarks, shelfIds, activeDownloads, display ->
         PersonalWorkSnapshot(
-            progress = progress,
-            bookmarks = bookmarks,
-            containingShelfIds = shelfIds.toSet(),
-            activeDownload = downloads.maxByOrNull { it.updatedAt },
-            translateTags = display.first,
-            readerMode = display.second,
+            progress = progress, bookmarks = bookmarks, containingShelfIds = shelfIds.toSet(),
+            activeDownload = activeDownloads.maxByOrNull { it.updatedAt },
+            translateTags = display.first, readerMode = display.second,
         )
     }
 
     private fun applyWorkSnapshot(snapshot: PersonalWorkSnapshot) {
         state.update {
             it.copy(
-                readingProgress = snapshot.progress,
-                pageBookmarks = snapshot.bookmarks,
+                readingProgress = snapshot.progress, pageBookmarks = snapshot.bookmarks,
                 containingShelfIds = snapshot.containingShelfIds,
                 isInWatchLater = Shelf.WATCH_LATER_ID in snapshot.containingShelfIds,
-                activeDownload = snapshot.activeDownload,
-                translateTags = snapshot.translateTags,
+                activeDownload = snapshot.activeDownload, translateTags = snapshot.translateTags,
                 readerMode = snapshot.readerMode,
             )
         }
@@ -239,12 +241,5 @@ internal class GalleryPersonalStateObserver(
         val activeDownload: DownloadItem?,
         val translateTags: Boolean,
         val readerMode: ReaderMode,
-    )
-
-    private data class SitePersonalSnapshot(
-        val favorites: List<FavoriteItem>,
-        val subscribedSlugs: Set<String>,
-        val cachedTagsByKey: Map<String, List<TagRef>>,
-        val dictionaryRevision: Long,
     )
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -30,6 +31,7 @@ internal fun StripReaderFrame(
     colorFilter: ColorFilter?,
     chapterPull: StripChapterPullConnection,
     colors: RavenExtendedColors,
+    canvas: Color,
 ) {
     Box(
         modifier = Modifier
@@ -45,7 +47,7 @@ internal fun StripReaderFrame(
         StripReaderListings(
             uiState, onRetryPage, onRetryAppendChapter, transform, isZoomed, stripEntries,
             appendedChapterMap, listState, stripAutoScrollEnabled, nextChapter, colorFilter,
-            colors,
+            colors, canvas,
         )
         StripPullHint(nextChapter, chapterPull, colors)
     }

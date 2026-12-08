@@ -616,6 +616,7 @@ class StatsViewModelTest {
         downloadGateway = harness.downloadGateway,
         mediaTagCacheRepository = harness.mediaTagCacheRepository,
         siteRegistry = harness.siteRegistry,
+        readingSessionRepository = harness.readingSessionRepository,
         clock = harness.clock,
         dispatchers = harness.dispatchers,
     )

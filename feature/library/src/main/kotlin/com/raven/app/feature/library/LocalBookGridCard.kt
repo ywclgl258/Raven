@@ -91,7 +91,11 @@ internal fun LocalBookCover(
             )
         } else {
             Icon(
-                imageVector = if (book.kind == MediaKind.VIDEO) RavenIcons.Outlined.Movie else RavenIcons.Outlined.PhotoLibrary,
+                imageVector = when (book.kind) {
+                    MediaKind.VIDEO -> RavenIcons.Outlined.Movie
+                    MediaKind.NOVEL -> RavenIcons.Outlined.MenuBook
+                    else -> RavenIcons.Outlined.PhotoLibrary
+                },
                 contentDescription = null,
                 tint = colors.inkTertiary,
                 modifier = Modifier
@@ -109,7 +113,11 @@ internal fun LocalBookCover(
                 .padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
             Text(
-                text = if (book.kind == MediaKind.VIDEO) "视频" else "${book.files.size}P",
+                text = when (book.kind) {
+                    MediaKind.VIDEO -> "视频"
+                    MediaKind.NOVEL -> "${book.files.size} 章"
+                    else -> "${book.files.size}P"
+                },
                 style = RavenTabularSmallTextStyle,
                 color = colors.inkPrimary,
             )

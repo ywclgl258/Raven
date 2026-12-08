@@ -5,6 +5,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.media.playback.PlayerEngineState
+import com.raven.app.core.media.playback.PlayerPlaybackDiagnostics
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.SeekPreviewController
 import com.raven.app.core.media.playback.VideoLoopRange
@@ -102,6 +103,10 @@ class Media3PlayerPlaybackPort(
     override fun setPlaybackSpeed(speed: Float) = controller.setPlaybackSpeed(speed)
 
     override fun setVolumeBoostPercent(percent: Int) = controller.setVolumeBoostPercent(percent)
+
+    override fun setRepeatMode(repeatOne: Boolean) = controller.setRepeatMode(repeatOne)
+
+    override fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = controller.playbackDiagnostics()
 
     override fun setLoopStart(positionMs: Long): VideoLoopRange = controller.setLoopStart(positionMs)
 

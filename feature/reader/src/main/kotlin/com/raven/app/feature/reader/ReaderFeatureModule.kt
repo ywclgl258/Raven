@@ -74,6 +74,8 @@ val readerFeatureModule: Module = module {
             subscriptionRepository = get(),
             handoff = get(),
             recommendedOffscreenBudgetBytes = ReaderBuffer.recommendedOffscreenBudgetBytes(androidContext()),
+            downloadGateway = CoordinatorGalleryDownloadGateway(get()),
+            readingSessionRepository = getOrNull(),
             activeReaderSessions = get(),
         )
     }
@@ -87,6 +89,8 @@ val readerFeatureModule: Module = module {
             novelChapterCache = get(),
             dispatchers = get(),
             downloadCoordinator = getOrNull(),
+            localLibraryImporter = getOrNull(),
+            localNovelStore = getOrNull(),
         )
     }
 
@@ -99,6 +103,10 @@ val readerFeatureModule: Module = module {
             novelChapterCache = get(),
             dispatchers = get(),
             novelPreferences = getOrNull(),
+            annotationRepository = getOrNull(),
+            sessionRepository = getOrNull(),
+            localLibraryImporter = getOrNull(),
+            localNovelStore = getOrNull(),
         )
     }
 }

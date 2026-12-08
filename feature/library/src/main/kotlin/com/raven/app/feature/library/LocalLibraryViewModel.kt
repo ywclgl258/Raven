@@ -37,7 +37,7 @@ class LocalLibraryViewModel(
 
     private val controls = MutableStateFlow(LocalLibraryControls())
 
-    private val imports = LocalLibraryImports(
+    internal val imports = LocalLibraryImports(
         scope = viewModelScope,
         dispatchers = dispatchers,
         localLibraryImporter = localLibraryImporter,

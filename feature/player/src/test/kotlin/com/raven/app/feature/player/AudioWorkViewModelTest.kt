@@ -122,6 +122,45 @@ class AudioWorkViewModelTest {
     }
 
     @Test
+    fun shuffleOffersRandomOrderWithoutMutatingOriginalQueueAndSeekStepIsForwarded() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+
+        vm.toggleShuffle()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.shuffleMode)
+        assertTrue(fakeAudio.shuffleMode.value)
+
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        vm.skipToNextTrack()
+        advanceUntilIdle()
+        assertEquals(listOf(true), fakeAudio.seekNextCalls)
+
+        vm.setSeekStepSeconds(30)
+        advanceUntilIdle()
+        assertEquals(listOf(30), fakeAudio.seekStepCalls)
+
+        vm.toggleShuffle()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.shuffleMode)
+        collectUi.cancel()
+    }
+
+    @Test
+    fun shuffledQueueIndexIsDeterministicAndNeverReturnsTheCurrentItem() {
+        val first = shuffledQueueIndex(itemCount = 5, currentIndex = 2, seed = 42)
+        assertNotNull(first)
+        assertTrue(first != 2)
+        assertEquals(first, shuffledQueueIndex(itemCount = 5, currentIndex = 2, seed = 42))
+        assertNull(shuffledQueueIndex(itemCount = 1, currentIndex = 0, seed = 42))
+        assertNull(shuffledQueueIndex(itemCount = 3, currentIndex = 7, seed = 42))
+    }
+
+    @Test
     fun enteringAudioWorkOpensReadyWithoutAutoPlayAndStartsOnlyOnExplicitPlayOrTrackSelection() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val fakeAudio = FakeAudioWorkPlaybackPort()
@@ -335,12 +374,12 @@ class AudioWorkViewModelTest {
         assertEquals(2, fakeAudio.playCalls.size)
         assertEquals(25_000L, fakeAudio.playCalls.last().startPositionMs)
 
-        // Stop playback resets session & speed
+        // Stop playback keeps the persisted speed instead of resetting to 1x
         vm.stopPlayback()
         advanceUntilIdle()
         assertEquals(1, fakeAudio.stopCalls)
         assertFalse(vm.uiState.value.isLoadedWorkActive)
-        assertEquals(1.0f, vm.uiState.value.effectiveSpeed, 0.001f)
+        assertEquals(0.85f, vm.uiState.value.effectiveSpeed, 0.001f)
         assertTrue(messages.any { it.contains("已停止音声播放") })
 
         collectMsg.cancel()

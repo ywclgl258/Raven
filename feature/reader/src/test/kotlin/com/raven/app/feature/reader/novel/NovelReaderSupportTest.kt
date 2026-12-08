@@ -105,4 +105,24 @@ class NovelReaderSupportTest {
         assertEquals("7-e0", resolveNovelChapterIdFromUrl("https://www.mangacopy.com/book/demo/volume/7-e0"))
         assertEquals("a1b2-c3d4-e12", resolveNovelChapterIdFromUrl("https://www.mangacopy.com/book/demo/volume/a1b2-c3d4-e12"))
     }
+
+    @Test
+    fun `NovelFontFamily resolves persisted ids with a sans fallback`() {
+        assertEquals(NovelFontFamily.SERIF, NovelFontFamily.fromId("SERIF"))
+        assertEquals(NovelFontFamily.MONO, NovelFontFamily.fromId(" mono "))
+        assertEquals(NovelFontFamily.SYSTEM, NovelFontFamily.fromId("SYSTEM"))
+        assertEquals(NovelFontFamily.SANS, NovelFontFamily.fromId(null))
+        assertEquals(NovelFontFamily.SANS, NovelFontFamily.fromId("bogus"))
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Serif, NovelFontFamily.SERIF.resolve())
+        assertEquals(androidx.compose.ui.text.font.FontFamily.Monospace, NovelFontFamily.MONO.resolve())
+        assertEquals(androidx.compose.ui.text.font.FontFamily.SansSerif, NovelFontFamily.SYSTEM.resolve())
+    }
+
+    @Test
+    fun `NovelPageAnimation resolves persisted ids with a slide fallback`() {
+        assertEquals(NovelPageAnimation.FADE, NovelPageAnimation.fromId("FADE"))
+        assertEquals(NovelPageAnimation.NONE, NovelPageAnimation.fromId("none"))
+        assertEquals(NovelPageAnimation.SLIDE, NovelPageAnimation.fromId(null))
+        assertEquals(NovelPageAnimation.SLIDE, NovelPageAnimation.fromId(""))
+    }
 }

@@ -122,6 +122,16 @@ internal fun mapSettingsSnapshot(prefs: Preferences): AppSettings {
             .coerceIn(AppSettings.MIN_VOLUME_BOOST_PERCENT, AppSettings.MAX_VOLUME_BOOST_PERCENT),
         seriesRetentionMaxChapters = prefs.getOrDefault(Keys.SERIES_RETENTION_MAX_CHAPTERS, 0).coerceAtLeast(0),
         autoDeleteReadChapters = prefs.getOrDefault(Keys.AUTO_DELETE_READ_CHAPTERS, false),
+        novelFontFamily = prefs[Keys.NOVEL_FONT_FAMILY]?.trim()?.takeIf(String::isNotEmpty)
+            ?: AppSettings.DEFAULT_NOVEL_FONT_FAMILY,
+        novelPageAnimation = prefs[Keys.NOVEL_PAGE_ANIMATION]?.trim()?.takeIf(String::isNotEmpty)
+            ?: AppSettings.DEFAULT_NOVEL_PAGE_ANIMATION,
+        audioEqualizerEnabled = prefs.getOrDefault(Keys.AUDIO_EQUALIZER_ENABLED, false),
+        audioEqualizerBands = prefs[Keys.AUDIO_EQUALIZER_BANDS]?.trim()?.takeIf(String::isNotEmpty) ?: "[]",
+        audioPlaybackSpeed = prefs.getOrDefault(Keys.AUDIO_PLAYBACK_SPEED, 1.0f)
+            .coerceIn(AppSettings.MIN_AUDIO_PLAYBACK_SPEED, AppSettings.MAX_AUDIO_PLAYBACK_SPEED),
+        audioSeekStepSeconds = prefs.getOrDefault(Keys.AUDIO_SEEK_STEP_SECONDS, 15)
+            .coerceIn(AppSettings.MIN_AUDIO_SEEK_STEP_SECONDS, AppSettings.MAX_AUDIO_SEEK_STEP_SECONDS),
     )
 }
 

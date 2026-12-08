@@ -103,12 +103,13 @@ internal fun AudioTrackRowItem(
     onClick: () -> Unit,
     isResumeMark: Boolean = false,
     showFolder: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.ControlShape)
             .background(audioTrackContainerColor(active, isResumeMark, colors))

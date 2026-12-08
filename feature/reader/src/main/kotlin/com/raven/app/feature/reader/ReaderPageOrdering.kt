@@ -100,3 +100,29 @@ internal fun resolveSpreadRealignmentTarget(
  */
 internal fun ReaderPreferences.isSpreadShiftedByOne(): Boolean =
     spreadPageShift != 0 || spreadPageOffset > 0
+
+/**
+ * Reading direction for `SPREAD` facing-page pairs.
+ *
+ * The reader mode itself has no direction, so RTL is resolved from the book language (Japanese
+ * originals read right-to-left) unless the user explicitly picked a paged direction in this
+ * session. Kept pure so the sheet geometry and tap-zone mirroring share one decision.
+ */
+internal fun resolveSpreadRtl(explicitRtl: Boolean?, language: String?): Boolean =
+    explicitRtl ?: isJapaneseReadingLanguage(language)
+
+internal fun isJapaneseReadingLanguage(language: String?): Boolean {
+    val normalized = language?.trim()?.lowercase() ?: return false
+    if (normalized.isEmpty()) return false
+    return normalized.contains("japanese") || normalized.contains("日本語") ||
+        normalized.contains("日文") || normalized == "ja" || normalized == "jp"
+}
+
+/**
+ * Display order of a facing-page sheet. `SpreadNavigator` always emits ascending pairs so
+ * navigation stays page-based; RTL only mirrors the rendered columns, keeping the low page on
+ * the right while `combineCover` / `spreadPageShift` solo covers stay solo.
+ */
+internal fun spreadRenderPages(sheet: List<Int>, rtl: Boolean): List<Int> =
+    if (rtl && sheet.size == 2) sheet.reversed() else sheet
+

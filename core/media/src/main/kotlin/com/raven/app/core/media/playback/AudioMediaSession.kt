@@ -52,13 +52,14 @@ internal class AudioMediaSession(
         allowsPlayback: (AudioWorkPlayback) -> Boolean,
         stop: () -> Unit,
         refreshPresentation: () -> Unit,
+        seekStepMs: Long = AudioPlaybackController.DEFAULT_SEEK_STEP_MS,
     ) {
         val bridge = BackgroundSessionPlayer(exo, context.getString(R.string.raven_private_media_title))
         sessionPlayer = bridge
         val builder = MediaSession.Builder(context, bridge)
             .setId("raven_audio_${System.identityHashCode(this)}")
             .setSessionActivity(buildAudioSessionActivity(context))
-            .setMediaButtonPreferences(buildAudioMediaButtonSpecs().toCommandButtons(context))
+            .setMediaButtonPreferences(buildAudioMediaButtonSpecs(seekStepMs).toCommandButtons(context))
         (artworkBitmapLoader ?: resolveSharedMediaBitmapLoader())?.let { loader ->
             builder.setBitmapLoader(CacheBitmapLoader(loader))
         }
@@ -139,6 +140,11 @@ internal class AudioMediaSession(
         sessionPlayer = null
         currentSession?.release()
         currentSession = null
+    }
+
+    /** Rebuilds notification seek buttons when the user changes the configured seek step. */
+    fun updateSeekStep(seekStepMs: Long) {
+        currentSession?.setMediaButtonPreferences(buildAudioMediaButtonSpecs(seekStepMs).toCommandButtons(context))
     }
 
     fun stopService() {

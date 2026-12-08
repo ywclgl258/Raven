@@ -1,0 +1,86 @@
+package com.raven.app.core.media.novel
+
+/**
+ * Splits decoded TXT into chapters. Recognizes common Chinese headings (`第X章/卷/回/节/集`,
+ * `Chapter N`, `序章/楔子/番外/后记`). When nothing matches — or matches are too sparse — it falls
+ * back to fixed-size character chunks so the whole book is always readable.
+ */
+object TxtNovelParser {
+
+    private val HEADING = Regex(
+        "^\\s*(第\\s*[0-9零一二三四五六七八九十百千万两]+\\s*[章卷回节集部篇]\\b.*|" +
+            "chapter\\s+[0-9ivxlcdm]+.*|序章.*|楔子.*|引子.*|前言.*|尾声.*|后记.*|番外.*|终章.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BLANK_LINE = Regex("\\n\\s*\\n")
+
+    fun parse(raw: String, fallbackTitle: String = "本地小说"): NovelImportBook {
+        val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
+        require(normalized.isNotEmpty()) { "TXT 文件为空" }
+        val title = normalized.lineSequence().firstOrNull { it.isNotBlank() }
+            ?.trim()?.take(NovelImportLimits.MAX_TITLE_LENGTH)
+            ?.takeIf { it.length <= 60 && !HEADING.matches(it) }
+            ?: fallbackTitle
+        val chapters = splitChapters(normalized)
+        return NovelImportBook(title = title, chapters = chapters)
+    }
+
+    private fun splitChapters(text: String): List<NovelImportChapter> {
+        val lines = text.split('\n')
+        val headingIndices = lines.indices.filter { lines[it].let(HEADING::matches) }
+        val chapters = if (headingIndices.size >= 2) {
+            buildFromHeadings(lines, headingIndices)
+        } else {
+            emptyList()
+        }
+        return chapters.ifEmpty { chunkFallback(text) }
+    }
+
+    private fun buildFromHeadings(lines: List<String>, headings: List<Int>): List<NovelImportChapter> {
+        val chapters = mutableListOf<NovelImportChapter>()
+        headings.forEachIndexed { index, start ->
+            if (chapters.size >= NovelImportLimits.MAX_CHAPTERS) return@forEachIndexed
+            val end = headings.getOrNull(index + 1) ?: lines.size
+            val heading = lines[start].trim().take(80)
+            val body = lines.subList(start + 1, end).joinToString("\n")
+            val paragraphs = toParagraphs(body)
+            if (paragraphs.isNotEmpty()) {
+                chapters += NovelImportChapter(id = "txt-${chapters.size}", title = heading, paragraphs = paragraphs)
+            }
+        }
+        return chapters
+    }
+
+    private fun chunkFallback(text: String): List<NovelImportChapter> {
+        val chunkSize = NovelImportLimits.TXT_FALLBACK_CHUNK_CHARS
+        val chapters = mutableListOf<NovelImportChapter>()
+        var start = 0
+        while (start < text.length && chapters.size < NovelImportLimits.MAX_CHAPTERS) {
+            var end = minOf(start + chunkSize, text.length)
+            if (end < text.length) {
+                // Prefer a paragraph break so chunks do not cut mid-sentence.
+                val breakAt = text.lastIndexOf('\n', end).takeIf { it > start + chunkSize / 2 }
+                if (breakAt != null) end = breakAt
+            }
+            val body = text.substring(start, end)
+            val paragraphs = toParagraphs(body)
+            if (paragraphs.isNotEmpty()) {
+                chapters += NovelImportChapter(
+                    id = "txt-${chapters.size}",
+                    title = paragraphs.first().take(40),
+                    paragraphs = paragraphs,
+                )
+            }
+            start = end
+        }
+        check(chapters.isNotEmpty()) { "TXT 中没有可读的正文" }
+        return chapters
+    }
+
+    private fun toParagraphs(body: String): List<String> =
+        BLANK_LINE.split(body)
+            .flatMap { block -> block.split('\n') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.take(NovelImportLimits.MAX_PARAGRAPH_CHARS) }
+}

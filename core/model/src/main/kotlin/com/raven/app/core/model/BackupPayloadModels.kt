@@ -31,6 +31,10 @@ data class RavenBackupPayload(
     val siteLanguages: Map<SiteId, ComicLanguage> = emptyMap(),
     val settings: Map<String, String> = emptyMap(),
     val customTagTranslations: List<TagTranslationEntry> = emptyList(),
+    /** Schema v18: novel bookmarks/highlights/notes. Older payloads decode to an empty list. */
+    val novelAnnotations: List<NovelAnnotation> = emptyList(),
+    /** Schema v18: reading-time sessions. Older payloads decode to an empty list. */
+    val readingSessions: List<ReadingSession> = emptyList(),
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION: Int = 1
@@ -52,6 +56,8 @@ data class RavenBackupPayload(
         const val MAX_INBOX_ITEMS: Int = 10_000
         const val MAX_CUSTOM_TAG_TRANSLATIONS: Int = 50_000
         const val MAX_SEARCH_HISTORY_PER_SITE: Int = 30
+        const val MAX_NOVEL_ANNOTATIONS: Int = 50_000
+        const val MAX_READING_SESSIONS: Int = 200_000
         // Per-site caps. Watch/reading progress use the 500-per-site DAO prune, so merging keeps
         // that independent.
         const val MAX_FAVORITES_PER_SITE: Int = 50_000

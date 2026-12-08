@@ -107,6 +107,9 @@ internal fun PlayerActivity.updatePipParams(sourceRectHint: android.graphics.Rec
     val builder = PictureInPictureParams.Builder()
         .setAspectRatio(PlayerActivity.toSafePipRational(ratio))
     policy.sourceRectHint?.let { builder.setSourceRectHint(it.toAndroidRect()) }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        builder.setActions(buildPipActions(state.isPlaying))
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         builder.setSeamlessResizeEnabled(policy.seamlessResizeEnabled)
         builder.setAutoEnterEnabled(policy.autoEnterEnabled)
@@ -122,6 +125,9 @@ internal fun PlayerActivity.enterPipMode(aspectRatio: Pair<Int, Int>?) {
 
     val builder = PictureInPictureParams.Builder()
         .setAspectRatio(PlayerActivity.toSafePipRational(aspectRatio))
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        builder.setActions(buildPipActions(playerViewModel.uiState.value.isPlaying))
+    }
     val normalizedHint = WindowExperienceController.normalizeSourceRectHint(
         raw = latestVideoBounds?.toPipRectBounds(),
         viewportWidth = window.decorView.width,

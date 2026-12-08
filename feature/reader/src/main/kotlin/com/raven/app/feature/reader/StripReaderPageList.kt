@@ -16,8 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.key
@@ -34,6 +36,7 @@ internal fun LazyListScope.stripReaderPages(
     appendedChapterMap: Map<String, SerialStripChapter>,
     colorFilter: ColorFilter?,
     colors: RavenExtendedColors,
+    canvas: Color,
 ) {
     items(
         items = stripEntries,
@@ -51,13 +54,14 @@ internal fun LazyListScope.stripReaderPages(
                     colorFilter = colorFilter,
                     autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
                     onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
+                    canvasBackground = canvas,
                 )
             }
             is StripFeedEntry.ChapterDivider -> {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.canvas)
+                        .background(canvas)
                         .padding(horizontal = 24.dp, vertical = 22.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -98,6 +102,7 @@ internal fun LazyListScope.stripReaderPages(
                     colorFilter = colorFilter,
                     autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
                     onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
+                    canvasBackground = canvas,
                 )
             }
         }
@@ -118,8 +123,10 @@ internal fun StripReaderListings(
     nextChapter: MediaItem?,
     colorFilter: ColorFilter?,
     colors: RavenExtendedColors,
+    canvas: Color,
 ) {
     val stripGapDp = uiState.preferences.stripPageGapDp.coerceIn(0, 24).dp
+    val dividerColors = remember(colors, canvas) { colors.copy(canvas = canvas) }
     LazyColumn(
         state = listState,
         userScrollEnabled = !isZoomed,
@@ -136,7 +143,7 @@ internal fun StripReaderListings(
                 translationY = transform.pan.y
             },
     ) {
-        stripReaderPages(uiState, onRetryPage, stripEntries, appendedChapterMap, colorFilter, colors)
-        stripChapterFooter(uiState, onRetryAppendChapter, nextChapter, colors)
+        stripReaderPages(uiState, onRetryPage, stripEntries, appendedChapterMap, colorFilter, dividerColors, canvas)
+        stripChapterFooter(uiState, onRetryAppendChapter, nextChapter, dividerColors)
     }
 }

@@ -100,6 +100,8 @@ private fun RavenBackupPayload.redactForLockedPrivateSpace(
             site == null || (policy.allowsSite(site) && (media == null || policy.allowsMedia(site, media)))
         },
         siteLanguages = siteLanguages.filterKeys { policy.allowsSite(it) },
+        novelAnnotations = novelAnnotations.filter { policy.allowsMedia(it.siteId, it.mediaId) },
+        readingSessions = readingSessions.filter { policy.allowsMedia(it.siteId, it.mediaId) },
         settings = redactedSettings,
     )
 }

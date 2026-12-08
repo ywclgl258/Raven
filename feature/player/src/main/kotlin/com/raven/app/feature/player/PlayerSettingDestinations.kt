@@ -50,6 +50,7 @@ internal fun PlayerSettingsDestination(
         onUpdateAutoDownload = viewModel::updateAutoDownloadPreference,
         onUpdateVolumeBoostPercent = viewModel::setVolumeBoostPercent,
         onResetSitePreferences = viewModel::resetSitePlaybackPreferences,
+        onUpdateDiagnosticsHud = viewModel.playbackExtras::setDiagnosticsHudVisible,
     )
 }
 

@@ -94,7 +94,9 @@ internal fun NovelDetailHeaderCard(
                 onClick = onToggleFavorite,
                 leadingIcon = if (isFavorite) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
             )
-            RavenTextButton(text = "网页", onClick = onOpenBrowser, accent = false, size = RavenButtonSize.Small)
+            if (!detail.item.siteId.isLocal) {
+                RavenTextButton(text = "网页", onClick = onOpenBrowser, accent = false, size = RavenButtonSize.Small)
+            }
         }
     }
 }

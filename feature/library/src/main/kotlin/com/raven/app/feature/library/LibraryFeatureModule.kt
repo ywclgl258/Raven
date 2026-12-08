@@ -82,6 +82,7 @@ val libraryFeatureModule: Module = module {
             downloadGateway = get(),
             mediaTagCacheRepository = get(),
             siteRegistry = get(),
+            readingSessionRepository = getOrNull(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
             dispatchers = get(),
             privateLibrary = getOrNull(),

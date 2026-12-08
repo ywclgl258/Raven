@@ -35,6 +35,7 @@ internal fun GalleryChapterTile(
     progress: ReadingProgress?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    downloaded: Boolean = false,
 ) {
     val colors = LocalRavenColors.current
     val container = if (selected) colors.crimson.copy(alpha = 0.16f) else colors.surface1
@@ -57,6 +58,16 @@ internal fun GalleryChapterTile(
             .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
+        if (downloaded) {
+            Icon(
+                imageVector = RavenIcons.Filled.CloudDone,
+                contentDescription = "已下载",
+                tint = colors.success,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(13.dp),
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -67,7 +78,7 @@ internal fun GalleryChapterTile(
                 color = if (selected) colors.crimson else colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
             if (progressLabel != null) {
                 Row(

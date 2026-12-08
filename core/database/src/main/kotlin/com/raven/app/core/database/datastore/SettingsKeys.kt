@@ -78,6 +78,13 @@ object SettingsKeys {
     const val KEY_VOLUME_BOOST_PERCENT: String = "volume_boost_percent"
     const val KEY_SERIES_RETENTION_MAX_CHAPTERS: String = "series_retention_max_chapters"
     const val KEY_AUTO_DELETE_READ_CHAPTERS: String = "auto_delete_read_chapters"
+    // v18 audio/equalizer/novel settings
+    const val KEY_AUDIO_PLAYBACK_SPEED: String = "audio_playback_speed"
+    const val KEY_AUDIO_SEEK_STEP_SECONDS: String = "audio_seek_step_seconds"
+    const val KEY_AUDIO_EQUALIZER_ENABLED: String = "audio_equalizer_enabled"
+    const val KEY_AUDIO_EQUALIZER_BANDS: String = "audio_equalizer_bands"
+    const val KEY_NOVEL_FONT_FAMILY: String = "novel_font_family"
+    const val KEY_NOVEL_PAGE_ANIMATION: String = "novel_page_animation"
 
     val ACTIVE_SITE_ID = stringPreferencesKey(KEY_ACTIVE_SITE_ID)
     val STARTUP_DEFAULT_SITE_ID = stringPreferencesKey(KEY_STARTUP_DEFAULT_SITE_ID)
@@ -146,6 +153,12 @@ object SettingsKeys {
     val VOLUME_BOOST_PERCENT = intPreferencesKey(KEY_VOLUME_BOOST_PERCENT)
     val SERIES_RETENTION_MAX_CHAPTERS = intPreferencesKey(KEY_SERIES_RETENTION_MAX_CHAPTERS)
     val AUTO_DELETE_READ_CHAPTERS = booleanPreferencesKey(KEY_AUTO_DELETE_READ_CHAPTERS)
+    val AUDIO_PLAYBACK_SPEED = floatPreferencesKey(KEY_AUDIO_PLAYBACK_SPEED)
+    val AUDIO_SEEK_STEP_SECONDS = intPreferencesKey(KEY_AUDIO_SEEK_STEP_SECONDS)
+    val AUDIO_EQUALIZER_ENABLED = booleanPreferencesKey(KEY_AUDIO_EQUALIZER_ENABLED)
+    val AUDIO_EQUALIZER_BANDS = stringPreferencesKey(KEY_AUDIO_EQUALIZER_BANDS)
+    val NOVEL_FONT_FAMILY = stringPreferencesKey(KEY_NOVEL_FONT_FAMILY)
+    val NOVEL_PAGE_ANIMATION = stringPreferencesKey(KEY_NOVEL_PAGE_ANIMATION)
 
     fun siteLanguage(siteId: SiteId): Preferences.Key<String> =
         stringPreferencesKey("$SITE_LANGUAGE_PREFIX${siteId.value}")

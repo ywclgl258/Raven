@@ -1,10 +1,15 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
+import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WatchProgress
+import com.raven.app.core.sitespi.SiteRegistry
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -43,6 +48,52 @@ private val mediaKindLabels = mapOf(
 )
 
 internal fun MediaKind.statsLabel(): String = mediaKindLabels[this] ?: "其他"
+
+/**
+ * Media-kind share bar: counts distinct works engaged in the selected range across watches,
+ * readings, favorites and completed downloads, bucketed by [MediaKind].
+ */
+internal fun buildMediaKindShares(
+    watches: List<WatchProgress>,
+    workReadings: List<ReadingProgress>,
+    favorites: List<FavoriteItem>,
+    downloads: List<DownloadItem>,
+    siteRegistry: SiteRegistry,
+): List<StatsMediaKindShare> {
+    val kindByWork = LinkedHashMap<String, MediaKind>()
+    watches.forEach { watch ->
+        kindByWork["${watch.siteId.value}:${watch.mediaId}"] =
+            siteRegistry.resolveWatchMediaKind(watch.siteId, watch.quality)
+    }
+    workReadings.forEach { reading ->
+        kindByWork["${reading.siteId.value}:${reading.seriesId ?: reading.mediaId}"] = reading.kind
+    }
+    favorites.forEach { fav ->
+        val kind = fav.kind.toStatsMediaKind() ?: return@forEach
+        kindByWork.putIfAbsent("${fav.siteId.value}:${fav.targetId}", kind)
+    }
+    downloads.forEach { dl ->
+        kindByWork.putIfAbsent("${dl.siteId.value}:${dl.mediaId}", dl.kind.toStatsMediaKind())
+    }
+    val kindCounts = linkedMapOf(
+        MediaKind.VIDEO to 0,
+        MediaKind.COMIC to 0,
+        MediaKind.PHOTO to 0,
+        MediaKind.AUDIO to 0,
+        MediaKind.NOVEL to 0,
+    )
+    kindByWork.values.forEach { kind ->
+        val bucket = kind.takeIf { it in kindCounts } ?: MediaKind.COMIC
+        kindCounts[bucket] = (kindCounts[bucket] ?: 0) + 1
+    }
+    val total = kindCounts.values.sum()
+    if (total == 0) return emptyList()
+    return kindCounts.entries
+        .filter { it.value > 0 }
+        .map { (kind, count) ->
+            StatsMediaKindShare(kind = kind, label = kind.statsLabel(), count = count, fraction = count.toFloat() / total)
+        }
+}
 
 internal fun buildDailyActivityBuckets(timestamps: List<Long>, nowMs: Long, bucketDays: Int): List<StatsDailyActivityPoint> {
     if (bucketDays <= 0) return emptyList()

@@ -48,6 +48,8 @@ internal fun PlayerModalHost(
             onRemoveItem = { index -> viewModel.removeQueueItem(index) },
             onUpdateAutoContinue = viewModel::updateAutoContinuePreference,
             onCancelAutoContinue = viewModel::cancelAutoContinueCountdown,
+            onSelectRepeatMode = viewModel.playbackExtras::setQueueRepeatMode,
+            onToggleShuffle = viewModel.playbackExtras::setQueueShuffle,
         )
         is PlayerSheet.BookmarkEditor -> PlayerBookmarkEditorDestination(viewModel, uiState, overlay, activeSheet)
         is PlayerSheet.TagActions -> PlayerTagActionsDestination(viewModel, navigator, uiState, overlay, activeSheet)

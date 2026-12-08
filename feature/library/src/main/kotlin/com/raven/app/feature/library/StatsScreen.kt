@@ -79,6 +79,8 @@ fun StatsScreen(
             } else {
                 statsOverview(colors, uiState)
 
+                statsReadingTime(uiState)
+
                 statsActivity(navigator, uiState)
 
                 siteActivity(colors, navigator, uiState)

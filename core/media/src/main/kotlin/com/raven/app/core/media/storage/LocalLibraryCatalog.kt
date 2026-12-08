@@ -43,10 +43,12 @@ data class LocalBook(
 
 internal val LOCAL_BOOK_ID = Regex("^[a-f0-9]{64}$")
 private val PAGE_FILE_REGEX = Regex("^\\d+\\.image$")
+private val NOVEL_CHAPTER_REGEX = Regex("^chapter_\\d+\\.json$")
+private val NOVEL_COVER_REGEX = Regex("^cover\\.[A-Za-z0-9]{2,5}$")
 private const val MAX_MANIFEST_BYTES = 2L * 1024L * 1024L
 
 /** Reads local manifests, projects Room-owned metadata, and publishes the local library snapshot. */
-internal class LocalLibraryCatalog(
+class LocalLibraryCatalog(
     private val rootDir: File,
     private val clockMs: () -> Long,
     private val requireAndroidImageDecoder: Boolean,
@@ -105,6 +107,11 @@ internal class LocalLibraryCatalog(
     }.onFailure { RavenLog.w("LocalLibraryCatalog", "Unable to read local library manifest", it) }.getOrNull()
 
     private fun hasExpectedFiles(book: LocalBook, dir: File): Boolean {
+        if (book.kind.isNovel) {
+            val cover = book.thumbFileName
+            val validCover = cover.isBlank() || (NOVEL_COVER_REGEX.matches(cover) && StorageRootManager.directChild(dir, File(dir, cover)))
+            return validCover && book.files.all { NOVEL_CHAPTER_REGEX.matches(it) && File(dir, it).isFile }
+        }
         if (book.kind != MediaKind.VIDEO) {
             return book.thumbFileName.isBlank() && book.files.all { PAGE_FILE_REGEX.matches(it) && File(dir, it).isFile }
         }
@@ -117,7 +124,7 @@ internal class LocalLibraryCatalog(
 
     fun pageFile(id: String, pageIndex: Int): File {
         val book = getBook(id) ?: error("本地内容不存在，请重新导入")
-        require(book.kind != MediaKind.VIDEO) { "视频条目不包含图页" }
+        require(book.kind != MediaKind.VIDEO && !book.kind.isNovel) { "该条目不包含图页" }
         require(pageIndex in 1..book.files.size) { "页码超出范围：$pageIndex / ${book.files.size}" }
         return File(bookFolder(id), book.files[pageIndex - 1])
     }
@@ -130,8 +137,11 @@ internal class LocalLibraryCatalog(
 
     fun thumbnailFile(id: String): File? {
         val book = getBook(id) ?: return null
-        val name = if (book.kind == MediaKind.VIDEO) book.thumbFileName.takeIf(String::isNotBlank)
-            else book.files.getOrNull((book.metadata?.customCoverPage ?: 1) - 1)
+        val name = when {
+            book.kind == MediaKind.VIDEO -> book.thumbFileName.takeIf(String::isNotBlank)
+            book.kind.isNovel -> book.thumbFileName.takeIf(String::isNotBlank)
+            else -> book.files.getOrNull((book.metadata?.customCoverPage ?: 1) - 1)
+        }
         val dir = bookFolder(id)
         return name?.let { File(dir, it) }?.takeIf { it.isFile && StorageRootManager.directChild(dir, it) }
     }
@@ -143,10 +153,22 @@ internal class LocalLibraryCatalog(
         target == imported && target.isFile && target.canRead() && target.length() > 0L && book.bytes == target.length()
     }.onFailure { RavenLog.w("LocalLibraryCatalog", "Unable to check local video", it) }.getOrDefault(false)
 
-    fun hasComicManifest(id: String): Boolean = getBook(id)?.kind?.let { it != MediaKind.VIDEO } == true
+    fun hasComicManifest(id: String): Boolean = getBook(id)?.kind?.let { it != MediaKind.VIDEO && !it.isNovel } == true
+
+    fun isNovelComplete(id: String): Boolean {
+        val book = getBook(id)?.takeIf { it.kind.isNovel } ?: return false
+        val dir = bookFolder(id)
+        var bytes = 0L
+        for (name in book.files) {
+            val file = File(dir, name)
+            if (!file.isFile || !file.canRead() || file.length() <= 0L) return false
+            bytes += file.length()
+        }
+        return book.bytes <= 0L || bytes == book.bytes
+    }
 
     fun isComicComplete(id: String): Boolean {
-        val book = getBook(id)?.takeIf { it.kind != MediaKind.VIDEO } ?: return false
+        val book = getBook(id)?.takeIf { it.kind != MediaKind.VIDEO && !it.kind.isNovel } ?: return false
         val dir = bookFolder(id)
         var bytes = 0L
         for (name in book.files) {
@@ -187,7 +209,7 @@ internal class LocalLibraryCatalog(
     fun duplicateCandidates(shouldStop: () -> Boolean): List<DuplicateBookCandidate> = buildList {
         for (dir in children()) {
             if (shouldStop()) return emptyList()
-            val book = getBook(dir.name)?.takeIf { it.kind != MediaKind.VIDEO } ?: continue
+            val book = getBook(dir.name)?.takeIf { it.kind != MediaKind.VIDEO && !it.kind.isNovel } ?: continue
             add(DuplicateBookCandidate(
                 source = DuplicateSource.LOCAL,
                 id = book.id,

@@ -80,12 +80,29 @@ internal fun Modifier.readerCanvasGestures(
 internal fun handleReaderCanvasTap(
     tap: Offset, size: IntSize, config: TapZoneConfig, isRtl: Boolean,
     onSingleTap: () -> Unit, onPreviousPage: () -> Unit, onNextPage: () -> Unit,
+    customActions: TapZoneActionsMap? = null,
 ) {
     if (size.width <= 0 || size.height <= 0) {
         onSingleTap()
         return
     }
-    when (resolveTapZoneAction(tap.x / size.width, tap.y / size.height, config, isRtl)) {
+    val xFraction = tap.x / size.width
+    val yFraction = tap.y / size.height
+    // A custom map wins over the preset only for regions it defines; unmapped regions and the
+    // whole map being absent fall through to the preset hit-test. `NONE` swallows the tap.
+    when (val custom = resolveCustomTapAction(xFraction, yFraction, customActions)) {
+        CustomTapResolution.Fallback -> Unit
+        CustomTapResolution.Consumed -> return
+        is CustomTapResolution.Action -> {
+            when (custom.action) {
+                TapZoneAction.PREVIOUS -> onPreviousPage()
+                TapZoneAction.NEXT -> onNextPage()
+                TapZoneAction.TOGGLE_CHROME -> onSingleTap()
+            }
+            return
+        }
+    }
+    when (resolveTapZoneAction(xFraction, yFraction, config, isRtl)) {
         TapZoneAction.PREVIOUS -> onPreviousPage()
         TapZoneAction.NEXT -> onNextPage()
         TapZoneAction.TOGGLE_CHROME -> onSingleTap()

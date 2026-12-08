@@ -91,8 +91,18 @@ fun AudioWorkScreen(
         activeSheet = activeSheet,
         ui = ui,
         viewModel = viewModel,
+        queue = queue,
         downloadTracks = downloadTracks,
         onChooseDownloadTrack = chooseDownloadTrack,
+        onOpenQueueEdit = { activeSheet = AudioWorkSheet.QueueEdit },
         onDismiss = { activeSheet = null },
     )
+
+    if (ui.lyricsOpen) {
+        AudioLyricsDialog(
+            ui = ui,
+            onSeek = viewModel::seekTo,
+            onDismiss = viewModel::closeLyrics,
+        )
+    }
 }

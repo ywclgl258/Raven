@@ -23,12 +23,14 @@ import com.raven.app.core.database.dao.MediaAuthorOverrideDao
 import com.raven.app.core.database.dao.MediaLikeDao
 import com.raven.app.core.database.dao.MediaTagCacheDao
 import com.raven.app.core.database.dao.MediaTagOverrideDao
+import com.raven.app.core.database.dao.NovelAnnotationDao
 import com.raven.app.core.database.dao.NovelPreferencesDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.SeriesSkipRuleDao
@@ -56,11 +58,13 @@ import com.raven.app.core.database.entity.MediaAuthorOverrideEntity
 import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.entity.MediaTagCacheEntity
 import com.raven.app.core.database.entity.MediaTagOverrideEntity
+import com.raven.app.core.database.entity.NovelAnnotationEntity
 import com.raven.app.core.database.entity.NovelPreferencesEntity
 import com.raven.app.core.database.entity.PageBookmarkEntity
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
+import com.raven.app.core.database.entity.ReadingSessionEntity
 import com.raven.app.core.database.entity.SavedSearchEntity
 import com.raven.app.core.database.entity.SearchHistoryEntity
 import com.raven.app.core.database.entity.SeriesFollowEntity
@@ -108,6 +112,8 @@ import com.raven.app.core.database.entity.WatchProgressEntity
         MediaAuthorOverrideEntity::class,
         MediaTagOverrideEntity::class,
         NovelPreferencesEntity::class,
+        NovelAnnotationEntity::class,
+        ReadingSessionEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -134,6 +140,8 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun playbackPreferencesDao(): PlaybackPreferencesDao
     abstract fun readerPreferencesDao(): ReaderPreferencesDao
     abstract fun novelPreferencesDao(): NovelPreferencesDao
+    abstract fun novelAnnotationDao(): NovelAnnotationDao
+    abstract fun readingSessionDao(): ReadingSessionDao
     abstract fun browsePositionDao(): BrowsePositionDao
     abstract fun tagTranslationDao(): TagTranslationDao
     abstract fun mediaTagCacheDao(): MediaTagCacheDao
@@ -152,14 +160,14 @@ abstract class RavenDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 17
+        const val SCHEMA_VERSION: Int = 18
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-            MIGRATION_16_17,
+            MIGRATION_16_17, MIGRATION_17_18,
         )
 
         fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)

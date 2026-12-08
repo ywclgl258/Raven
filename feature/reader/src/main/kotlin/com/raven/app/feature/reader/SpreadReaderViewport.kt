@@ -44,6 +44,7 @@ internal fun SpreadReaderViewport(
         )
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     val bookPostureSplit = rememberBookPostureSplit(viewportWidthPx)
+    val surface = rememberReaderSurfacePalette(uiState)
 
     HorizontalPager(
         state = pagerState,
@@ -75,7 +76,10 @@ internal fun SpreadReaderViewport(
             },
             tapZoneConfig = uiState.tapZoneConfig,
             smartEdgeBackground = uiState.preferences.smartEdgeBackground,
+            surface = surface,
+            tapZoneActions = uiState.tapZoneActions,
             bookPostureSplit = bookPostureSplit,
+            rtl = uiState.spreadRtl,
             onPreviousPage = onPreviousPage,
             onNextPage = onNextPage,
             keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },

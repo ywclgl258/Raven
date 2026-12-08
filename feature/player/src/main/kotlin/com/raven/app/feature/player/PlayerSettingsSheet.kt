@@ -41,6 +41,7 @@ internal fun PlayerSettingsSheet(
     onUpdateAutoDownload: (Boolean) -> Unit,
     onUpdateVolumeBoostPercent: (Int) -> Unit,
     onResetSitePreferences: () -> Unit,
+    onUpdateDiagnosticsHud: (Boolean) -> Unit,
 ) {
     val prefs = uiState.playbackPreferences
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -69,6 +70,8 @@ internal fun PlayerSettingsSheet(
             }
 
             PlayerVolumePreference(uiState, onUpdateVolumeBoostPercent)
+
+            PlayerDiagnosticsPreference(uiState, onUpdateDiagnosticsHud)
 
             PlayerSitePreferences(uiState, onUpdateDefaultSpeed, onUpdateLongPressSpeed, onUpdateSeekStepSeconds, onUpdateGestureSensitivitySeconds, onUpdateAutoFullscreen, onUpdateAutoDownload, onResetSitePreferences, prefs)
         }

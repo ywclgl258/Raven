@@ -153,6 +153,8 @@ class PlayerSessionController(
     fun seekBy(deltaMs: Long) = engine.seekBy(deltaMs)
     fun setPlaybackSpeed(speed: Float) = engine.setPlaybackSpeed(speed)
     fun setVolumeBoostPercent(percent: Int) = engine.setVolumeBoostPercent(percent)
+    fun setRepeatMode(repeatOne: Boolean) = engine.setRepeatMode(repeatOne)
+    fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = engine.diagnostics()
 
     fun setLoopStart(positionMs: Long = currentPositionMs()): VideoLoopRange = engine.loop.setLoopStart(positionMs)
     fun setLoopEnd(positionMs: Long = currentPositionMs()): VideoLoopRange = engine.loop.setLoopEnd(positionMs)

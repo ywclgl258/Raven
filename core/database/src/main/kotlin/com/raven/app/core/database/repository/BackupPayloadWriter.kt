@@ -3,10 +3,12 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.dao.BlockedTermDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
+import com.raven.app.core.database.dao.NovelAnnotationDao
 import com.raven.app.core.database.dao.PageBookmarkDao
 import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SearchHistoryDao
 import com.raven.app.core.database.dao.SeriesFollowDao
@@ -19,7 +21,9 @@ import com.raven.app.core.database.dao.TimeBookmarkDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.RavenBackupPayload
+import com.raven.app.core.model.ReadingSession
 import com.raven.app.core.model.TagTranslationSource
 
 /** Replaces the local Room library with the merged payload inside one transaction. */
@@ -42,6 +46,8 @@ internal class BackupPayloadWriter(
     private val playbackPreferencesDao: PlaybackPreferencesDao,
     private val readerPreferencesDao: ReaderPreferencesDao,
     private val tagTranslationDao: TagTranslationDao?,
+    private val novelAnnotationDao: NovelAnnotationDao? = null,
+    private val readingSessionDao: ReadingSessionDao? = null,
 ) {
     suspend fun writePayloadToDatabase(payload: RavenBackupPayload) {
         watchProgressDao.deleteAll()
@@ -138,5 +144,21 @@ internal class BackupPayloadWriter(
                     .forEach { chunk -> dao.upsertAll(chunk) }
             }
         }
+        replaceNovelAnnotations(payload.novelAnnotations)
+        replaceReadingSessions(payload.readingSessions)
+    }
+
+    // Annotations keep their ids across devices so the merge key (id) stays stable; payloads are
+    // capped at RavenBackupPayload.MAX_NOVEL_ANNOTATIONS / MAX_READING_SESSIONS, so insert whole.
+    private suspend fun replaceNovelAnnotations(rows: List<NovelAnnotation>) {
+        val dao = novelAnnotationDao ?: return
+        dao.deleteAll()
+        if (rows.isNotEmpty()) dao.upsertAll(rows.map { it.toEntity() })
+    }
+
+    private suspend fun replaceReadingSessions(rows: List<ReadingSession>) {
+        val dao = readingSessionDao ?: return
+        dao.deleteAll()
+        if (rows.isNotEmpty()) dao.upsertAll(rows.map { it.toEntity() })
     }
 }

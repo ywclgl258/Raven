@@ -44,12 +44,19 @@ internal fun ReaderPreferencesSheet(uiState: ReaderUiState, viewModel: ReaderVie
 
             ReaderPageLayoutSettingsBound(uiState, viewModel)
 
+            ReaderAppearanceSettings(
+                prefs = prefs,
+                onSelectPalette = viewModel::setBackgroundPalette,
+                onSelectAnimation = viewModel::setPageAnimation,
+            )
+
             ReaderInteractionSettings(
                 uiState = uiState,
                 onSelectTapZonePreset = viewModel::setTapZonePreset,
                 onTapZonesReversedChange = viewModel::setTapZonesReversed,
                 onMemoryBudgetMbChange = viewModel::setMemoryBudgetMb,
                 onTapZonesEnabledChange = viewModel::setTapZonesEnabled,
+                onTapZoneActionsChange = viewModel::setTapZoneActions,
             )
 
             ReaderColorSettings(

@@ -54,8 +54,24 @@ internal fun BackupValidationContext.validateSettings(settings: Map<String, Stri
             val parsed = value.toIntOrNull()
             checkRule(parsed != null && parsed in 0..1000) { "连载留存章节数设置无效：$value" }
         }
+        when (key) {
+            "audio_playback_speed" -> {
+                val parsed = value.toFloatOrNull()
+                checkRule(parsed != null && parsed in 0.25f..3.0f) { "音频默认倍速设置无效：$value" }
+            }
+            "audio_seek_step_seconds" -> {
+                val parsed = value.toIntOrNull()
+                checkRule(parsed != null && parsed in 1..120) { "音频快进步长设置无效：$value" }
+            }
+            "novel_font_family" -> checkRule(value in NOVEL_FONT_FAMILIES) { "小说字体设置无效：$value" }
+            "novel_page_animation" -> checkRule(value in NOVEL_PAGE_ANIMATIONS) { "小说翻页动画设置无效：$value" }
+            else -> Unit
+        }
     }
 }
+
+private val NOVEL_FONT_FAMILIES = setOf("SANS", "SERIF", "MONO", "SYSTEM")
+private val NOVEL_PAGE_ANIMATIONS = setOf("SLIDE", "FADE", "NONE")
 
 internal fun BackupValidationContext.validateFilters(filters: AdvancedSearchFilters) {
     checkRule(filters.includeTags.size + filters.excludeTags.size <= 200) { "筛选标签过多" }

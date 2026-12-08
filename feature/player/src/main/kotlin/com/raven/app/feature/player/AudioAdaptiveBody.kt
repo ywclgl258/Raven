@@ -118,6 +118,7 @@ internal fun AudioWorkBody(
                 onPrevTrack = viewModel::skipToPreviousTrack,
                 onNextTrack = viewModel::skipToNextTrack,
                 onCycleRepeatMode = viewModel::cycleRepeatMode,
+                onToggleShuffle = viewModel::toggleShuffle,
                 onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
@@ -127,6 +128,8 @@ internal fun AudioWorkBody(
                 onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
                 onStopPlayback = if (ui.isLoadedWorkActive) viewModel::stopPlayback else null,
                 onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
+                onOpenEqualizer = { activeSheet = AudioWorkSheet.Equalizer },
+                onOpenLyrics = viewModel::openLyrics,
             )
         }
     }

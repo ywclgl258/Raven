@@ -86,6 +86,7 @@ internal fun ReaderBoundControls(uiState: ReaderUiState, viewModel: ReaderViewMo
         onPreviousChapter = viewModel::openPreviousChapter,
         onNextChapter = viewModel::openNextChapter,
         onOpenChapters = { viewModel.openSheet(ReaderSheet.CHAPTERS) },
+        onJumpToPage = { page -> viewModel.jumpToPage(page, chapterId = uiState.displayMediaId) },
     )
 }
 

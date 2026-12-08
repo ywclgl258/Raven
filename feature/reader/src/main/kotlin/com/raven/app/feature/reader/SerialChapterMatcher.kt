@@ -23,11 +23,34 @@ data class ChapterPickerReadState(
     val progressByMediaId: Map<String, ReadingProgress> = emptyMap(),
     val nextUnreadChapter: MediaItem? = null,
     val nextUnreadBoundaryLabel: String? = null,
+    /** Media ids with a `COMPLETED` download row; powers the 已下载 filter and badge. */
+    val downloadedMediaIds: Set<String> = emptySet(),
 ) {
     fun progressLabel(chapterId: String): String? = chapterProgressLabel(progressByMediaId[chapterId])
 
     fun isCompleted(chapterId: String): Boolean =
         progressByMediaId[chapterId]?.completed == true
+
+    fun isDownloaded(chapterId: String): Boolean = chapterId in downloadedMediaIds
+}
+
+/** 全部 / 未读 / 已读 / 已下载 filters for the chapter picker chips. */
+enum class ChapterFilter(val label: String) {
+    ALL("全部"),
+    UNREAD("未读"),
+    READ("已读"),
+    DOWNLOADED("已下载"),
+}
+
+internal fun filterChapters(
+    chapters: List<MediaItem>,
+    filter: ChapterFilter,
+    readState: ChapterPickerReadState,
+): List<MediaItem> = when (filter) {
+    ChapterFilter.ALL -> chapters
+    ChapterFilter.UNREAD -> chapters.filterNot { readState.isCompleted(it.id) }
+    ChapterFilter.READ -> chapters.filter { readState.isCompleted(it.id) }
+    ChapterFilter.DOWNLOADED -> chapters.filter { readState.isDownloaded(it.id) }
 }
 
 /** "已读" / "读到 N 页" marker for a chapter tile; untouched chapters get no marker. */

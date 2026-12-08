@@ -3,13 +3,19 @@ package com.raven.app.feature.player
 import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import kotlinx.coroutines.CoroutineScope
 
@@ -32,6 +38,9 @@ internal fun PlayerViewportLayout(
     val motionReduced = LocalMotionReduced.current
     val resetZoomAction = { resetPlayerZoom(zoom, motionReduced, scope) }
     val seekPreviewFrame by viewModel.seekPreviewFrame.collectAsStateWithLifecycle()
+    LaunchedEffect(uiState.orientationLock) {
+        navigator.applyOrientationLock(uiState.orientationLock)
+    }
     Box(
         modifier = modifier
             .clipToBounds()
@@ -53,6 +62,15 @@ internal fun PlayerViewportLayout(
         PlayerViewportIndicators(
             uiState, overlay, zoom, effectiveFullscreen,
             motionReduced, seekPreviewFrame, resetZoomAction,
+        )
+
+        PlayerDiagnosticsHud(
+            viewModel = viewModel,
+            visible = uiState.showDiagnosticsHud && !uiState.isLocked,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .then(if (effectiveFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
+                .padding(top = if (overlay.controlsVisible) 60.dp else 14.dp, start = 14.dp),
         )
     }
 }

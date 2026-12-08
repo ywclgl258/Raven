@@ -7,6 +7,8 @@ internal data class NovelPageItem(
     val blockIndex: Int,
     val block: NovelContentBlock,
     val textOverride: String? = null,
+    /** Offset of [textOverride] inside the formatted paragraph, so highlights land correctly. */
+    val charOffset: Int = 0,
 )
 
 internal data class NovelReaderPage(
@@ -54,6 +56,7 @@ internal fun paginateNovelContent(
                 if (formatted.isEmpty()) return@forEachIndexed
                 val wrapped = wrapParagraphLines(formatted, safeCols)
                 var cursor = 0
+                var charCursor = 0
                 while (cursor < wrapped.size) {
                     val remainingRows = (safeRows - usedLines).toInt()
                     if (remainingRows <= 0) {
@@ -62,8 +65,9 @@ internal fun paginateNovelContent(
                     }
                     val takeCount = remainingRows.coerceAtMost(wrapped.size - cursor)
                     val sliceText = wrapped.subList(cursor, cursor + takeCount).joinToString("")
-                    currentItems += NovelPageItem(blockIndex = index, block = block, textOverride = sliceText)
+                    currentItems += NovelPageItem(blockIndex = index, block = block, textOverride = sliceText, charOffset = charCursor)
                     usedLines += takeCount.toFloat() + if (cursor + takeCount == wrapped.size) gapLines else 0f
+                    charCursor += sliceText.length
                     cursor += takeCount
                     if (cursor < wrapped.size || usedLines >= safeRows) {
                         flushPage()

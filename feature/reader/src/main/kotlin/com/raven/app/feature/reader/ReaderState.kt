@@ -55,6 +55,8 @@ data class ReaderUiState(
     val showStatusBar: Boolean = false,
     val tapZonesEnabled: Boolean = true,
     val autoSplitWidePages: Boolean = false,
+    /** Session-only override for `SPREAD` facing-page direction; `null` follows the book language. */
+    val spreadRtlOverride: Boolean? = null,
     val imageUpscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF,
     val currentWidePageHalf: WidePageHalf = WidePageHalf.FULL,
     val autoWebtoonUndoFromMode: ReaderMode? = null,
@@ -73,6 +75,8 @@ data class ReaderUiState(
     val nextChapter: MediaItem? = null,
     val chapters: List<MediaItem> = emptyList(),
     val readingProgressByMediaId: Map<String, com.raven.app.core.model.ReadingProgress> = emptyMap(),
+    /** Completed offline download media ids for this site; drives chapter badges/filter. */
+    val downloadedChapterIds: Set<String> = emptySet(),
     val isChapterListReady: Boolean = false,
     val isChapterListLoading: Boolean = false,
     val chapterListError: String? = null,
@@ -130,6 +134,7 @@ data class ReaderUiState(
                 progressByMediaId = readingProgressByMediaId,
                 nextUnreadChapter = next,
                 nextUnreadBoundaryLabel = boundary,
+                downloadedMediaIds = downloadedChapterIds,
             )
         }
 

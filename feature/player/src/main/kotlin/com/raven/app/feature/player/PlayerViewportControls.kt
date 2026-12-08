@@ -94,6 +94,7 @@ internal fun PlayerViewportControls(
         onExecuteSkipPrompt = { viewModel.executeSkipPrompt() },
         onDismissSkipPrompt = { viewModel.dismissSkipPrompt() },
         onStopCast = { viewModel.cast.stop() },
+        onCycleOrientationLock = { viewModel.playbackExtras.cycleOrientationLock() },
     )
 }
 

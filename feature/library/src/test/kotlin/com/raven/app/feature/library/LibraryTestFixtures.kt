@@ -17,6 +17,8 @@ import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.dao.ReadingProgressDao
+import com.raven.app.core.database.dao.ReadingSessionAggregateRow
+import com.raven.app.core.database.dao.ReadingSessionDao
 import com.raven.app.core.database.dao.SavedSearchDao
 import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.ShelfDao
@@ -35,6 +37,7 @@ import com.raven.app.core.database.entity.PageBookmarkEntity
 import com.raven.app.core.database.entity.PlaybackPreferencesEntity
 import com.raven.app.core.database.entity.ReaderPreferencesEntity
 import com.raven.app.core.database.entity.ReadingProgressEntity
+import com.raven.app.core.database.entity.ReadingSessionEntity
 import com.raven.app.core.database.entity.SavedSearchEntity
 import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.database.entity.ShelfEntity
@@ -49,6 +52,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
+import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -408,6 +412,7 @@ internal class LibraryTestHarness(
     val timeBookmarkDao = InMemoryTimeBookmarkDao()
     val imageFavoriteDao = InMemoryImageFavoriteDao()
     val mediaTagCacheDao = InMemoryMediaTagCacheDao()
+    val readingSessionDao = InMemoryReadingSessionDao()
 
     val runtimeDictionary = TagDictionary(
         mapOf(
@@ -419,6 +424,7 @@ internal class LibraryTestHarness(
     val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore())
     val preferencesRepository = PreferencesRepository(settingsDataStore, playbackPrefsDao, readerPrefsDao)
     val mediaTagCacheRepository = MediaTagCacheRepository(mediaTagCacheDao, transactionRunner, clock = clock)
+    val readingSessionRepository = ReadingSessionRepository(readingSessionDao)
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
     val favoriteFolderDao = InMemoryFavoriteFolderDao(favoriteDao)
@@ -1139,6 +1145,52 @@ internal class InMemoryMediaTagCacheDao : MediaTagCacheDao {
     override suspend fun prune(limit: Int) {
         rows.update { list -> list.sortedByDescending { it.updatedAt }.take(limit) }
     }
+}
+
+internal class InMemoryReadingSessionDao : ReadingSessionDao {
+    private val rows = MutableStateFlow<List<ReadingSessionEntity>>(emptyList())
+    private var nextId = 1L
+
+    override suspend fun insert(entity: ReadingSessionEntity): Long {
+        val id = nextId++
+        rows.update { it + entity.copy(id = id) }
+        return id
+    }
+
+    override fun observeTotalDurationMs(kind: String?): Flow<Long> =
+        rows.map { list -> list.filter { kind == null || it.mediaKind == kind }.sumOf { it.durationMs } }
+
+    override fun observeTopBooks(kind: String?, limit: Int): Flow<List<ReadingSessionAggregateRow>> =
+        rows.map { list ->
+            list.filter { kind == null || it.mediaKind == kind }
+                .groupBy { it.siteId to it.mediaId }
+                .map { (key, sessions) ->
+                    val latestTitle = sessions.sortedWith(
+                        compareByDescending<ReadingSessionEntity> { it.startedAt }.thenByDescending { it.id },
+                    ).firstOrNull { it.mediaTitle.isNotEmpty() }?.mediaTitle.orEmpty()
+                    ReadingSessionAggregateRow(
+                        siteId = key.first,
+                        mediaId = key.second,
+                        totalDurationMs = sessions.sumOf { it.durationMs },
+                        mediaTitle = latestTitle,
+                    )
+                }
+                .sortedByDescending { it.totalDurationMs }
+                .take(limit)
+        }
+
+    override suspend fun getAll(): List<ReadingSessionEntity> = rows.value.sortedByDescending { it.startedAt }
+
+    override suspend fun upsertAll(entities: List<ReadingSessionEntity>) {
+        rows.update { current ->
+            val map = LinkedHashMap<Long, ReadingSessionEntity>()
+            current.forEach { map[it.id] = it }
+            entities.forEach { map[it.id] = it }
+            map.values.toList()
+        }
+    }
+
+    override suspend fun deleteAll() { rows.value = emptyList() }
 }
 
 internal class InMemoryFavoriteFolderDao(

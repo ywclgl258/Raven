@@ -16,6 +16,9 @@ internal class NovelPrefetch(
     private val siteRegistry: SiteRegistry,
     private val siteId: SiteId,
     private val cache: NovelChapterCache,
+    private val sourceProvider: () -> com.raven.app.core.sitespi.NovelSource? = {
+        siteRegistry.get(siteId)?.novelSource
+    },
     private val state: () -> NovelReaderUiState,
     private val update: ((NovelReaderUiState) -> NovelReaderUiState) -> Unit,
 ) {
@@ -31,7 +34,7 @@ internal class NovelPrefetch(
         job?.cancel()
         job = scope.launch(dispatchers.io) {
             runCatching {
-                val source = siteRegistry.require(siteId).novelSource ?: return@launch
+                val source = sourceProvider() ?: return@launch
                 val loaded = source.loadChapterContent(nextUrl)
                 cache.writeChapter(loaded)
                 update { it.copy(cachedChapterIds = it.cachedChapterIds + loaded.chapterId) }

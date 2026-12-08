@@ -62,6 +62,9 @@ fun ReaderPreferences.sanitized(): ReaderPreferences = copy(
     spreadPageShift = spreadPageShift.coerceIn(0, 1),
     tapZonePreset = tapZonePreset.trim().uppercase(Locale.ROOT).ifBlank { "CLASSIC" },
     stripPageGapDp = stripPageGapDp.coerceIn(0, 48),
+    backgroundPalette = backgroundPalette.trim().uppercase(Locale.ROOT).ifBlank { ReaderPreferencesEntity.DEFAULT_BACKGROUND_PALETTE },
+    pageAnimation = pageAnimation.trim().uppercase(Locale.ROOT).ifBlank { ReaderPreferencesEntity.DEFAULT_PAGE_ANIMATION },
+    tapZoneActions = tapZoneActions?.trim()?.takeIf(String::isNotEmpty),
 )
 
 fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
@@ -90,6 +93,9 @@ fun ReaderPreferences.toEntity(): ReaderPreferencesEntity {
         stripPageGapDp = clean.stripPageGapDp,
         smartEdgeBackground = clean.smartEdgeBackground,
         autoWebtoonDetect = clean.autoWebtoonDetect,
+        backgroundPalette = clean.backgroundPalette,
+        pageAnimation = clean.pageAnimation,
+        tapZoneActions = clean.tapZoneActions,
     )
 }
 
@@ -118,6 +124,9 @@ fun ReaderPreferencesEntity.toDomain(): ReaderPreferences = ReaderPreferences(
     stripPageGapDp = stripPageGapDp.coerceIn(0, 48),
     smartEdgeBackground = smartEdgeBackground,
     autoWebtoonDetect = autoWebtoonDetect,
+    backgroundPalette = backgroundPalette,
+    pageAnimation = pageAnimation,
+    tapZoneActions = tapZoneActions,
 )
 
 fun SeriesSkipRule.toEntity(): SeriesSkipRuleEntity = SeriesSkipRuleEntity(

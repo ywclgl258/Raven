@@ -1,6 +1,5 @@
 package com.raven.app.feature.reader.novel
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,10 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,9 +46,19 @@ internal fun NovelPagedContentView(
     onOpenImage: (String) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    fontFamily: FontFamily = FontFamily.Default,
+    pageAnimation: NovelPageAnimation = NovelPageAnimation.SLIDE,
+    annotations: List<NovelAnnotation> = emptyList(),
+    annotationTarget: NovelSelection? = null,
+    jumpTarget: NovelJumpTarget? = null,
+    onLongPressParagraph: ((NovelSelection) -> Unit)? = null,
+    onConsumeJump: () -> Unit = {},
+    onPageSettled: () -> Unit = {},
 ) {
     val rtl = typography.readingDirection == NovelReadingDirection.PAGED_RTL
     val scope = rememberCoroutineScope()
+    val motionReduced = LocalMotionReduced.current
+    val effectiveAnimation = if (motionReduced) NovelPageAnimation.NONE else pageAnimation
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val availWidth = (maxWidth.value - typography.horizontalMarginDp * 2f).coerceAtLeast(120f)
         val availHeight = (maxHeight.value - 92f).coerceAtLeast(180f)
@@ -64,27 +76,76 @@ internal fun NovelPagedContentView(
             when {
                 target < 0 -> onPrevChapter()
                 target >= pages.size -> onNextChapter()
+                effectiveAnimation == NovelPageAnimation.NONE ->
+                    scope.launch { pagerState.scrollToPage(target) }
                 else -> scope.launch { pagerState.animateScrollToPage(target) }
             }
         }
-        NovelPagedEffects(pagerState, pages, pageStepEvents, pageJumpEvents, stepPage, onProgressChanged)
+        NovelPagedEffects(pagerState, pages, pageStepEvents, pageJumpEvents, stepPage, onProgressChanged, onPageSettled)
+        NovelPagedJumpEffect(pagerState, pages, jumpTarget, onConsumeJump)
+        NovelPagedTapLayer(rtl = rtl, pageCount = pages.size, stepPage = stepPage, onToggleChrome = onToggleChrome) {
+            NovelPagePager(
+                pagerState = pagerState,
+                rtl = rtl,
+                pages = pages,
+                content = content,
+                typography = typography,
+                palette = palette,
+                fontFamily = fontFamily,
+                pageAnimation = effectiveAnimation,
+                onOpenImage = onOpenImage,
+                annotations = annotations,
+                annotationTarget = annotationTarget,
+                onLongPressParagraph = onLongPressParagraph,
+            )
+        }
+    }
+}
+
+/**
+ * Paged body with the requested transition:
+ * - [NovelPageAnimation.SLIDE] uses the native pager drag offset (pages track the finger).
+ * - [NovelPageAnimation.FADE] pins pages in place and cross-fades by drag progress.
+ * - [NovelPageAnimation.NONE] pins pages and shows only the settled page (instant swap).
+ */
+@Composable
+private fun NovelPagePager(
+    pagerState: PagerState,
+    rtl: Boolean,
+    pages: List<NovelReaderPage>,
+    content: NovelChapterContent,
+    typography: NovelTypographySettings,
+    palette: NovelReaderPalette,
+    fontFamily: FontFamily,
+    pageAnimation: NovelPageAnimation,
+    onOpenImage: (String) -> Unit,
+    annotations: List<NovelAnnotation>,
+    annotationTarget: NovelSelection?,
+    onLongPressParagraph: ((NovelSelection) -> Unit)?,
+) {
+    if (pageAnimation == NovelPageAnimation.SLIDE) {
+        HorizontalPager(state = pagerState, reverseLayout = rtl, modifier = Modifier.fillMaxSize()) { pageIdx ->
+            NovelSinglePageBody(
+                pages[pageIdx], pageIdx == 0, content, typography, palette, onOpenImage, fontFamily,
+                annotations, annotationTarget, onLongPressParagraph,
+            )
+        }
+        return
+    }
+    val crossfade = pageAnimation == NovelPageAnimation.FADE
+    HorizontalPager(state = pagerState, reverseLayout = rtl, modifier = Modifier.fillMaxSize()) { pageIdx ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(rtl, pages.size) {
-                    detectTapGestures { offset ->
-                        val ratio = offset.x / size.width.coerceAtLeast(1)
-                        when {
-                            ratio < 0.30f -> stepPage(if (rtl) 1 else -1)
-                            ratio > 0.70f -> stepPage(if (rtl) -1 else 1)
-                            else -> onToggleChrome()
-                        }
-                    }
-                },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                val offset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
+                translationX = offset * size.width
+                alpha = if (crossfade) (1f - kotlin.math.abs(offset)).coerceIn(0f, 1f)
+                else if (pageIdx == pagerState.currentPage) 1f else 0f
+            },
         ) {
-            HorizontalPager(state = pagerState, reverseLayout = rtl, modifier = Modifier.fillMaxSize()) { pageIdx ->
-                NovelSinglePageBody(pages[pageIdx], pageIdx == 0, content, typography, palette, onOpenImage)
-            }
+            NovelSinglePageBody(
+                pages[pageIdx], pageIdx == 0, content, typography, palette, onOpenImage, fontFamily,
+                annotations, annotationTarget, onLongPressParagraph,
+            )
         }
     }
 }
@@ -97,6 +158,7 @@ private fun NovelPagedEffects(
     pageJumpEvents: SharedFlow<Int>,
     onStepPage: (Int) -> Unit,
     onProgressChanged: (Int, Int, Int, Int) -> Unit,
+    onPageSettled: () -> Unit,
 ) {
     LaunchedEffect(pageJumpEvents, pages.size) {
         pageJumpEvents.collectLatest { page -> pagerState.scrollToPage(page.coerceIn(0, pages.lastIndex)) }
@@ -111,6 +173,24 @@ private fun NovelPagedEffects(
             onProgressChanged(firstBlock, pct, page, pages.size)
         }
     }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collectLatest { onPageSettled() }
+    }
+}
+
+/** Scrolls to the page holding a jumped annotation block, once per [NovelJumpTarget.token]. */
+@Composable
+private fun NovelPagedJumpEffect(
+    pagerState: PagerState,
+    pages: List<NovelReaderPage>,
+    target: NovelJumpTarget?,
+    onConsume: () -> Unit,
+) {
+    LaunchedEffect(target?.token, pages.size) {
+        val jump = target ?: return@LaunchedEffect
+        pagerState.scrollToPage(findPageIndexForBlock(pages, jump.blockIndex).coerceIn(0, pages.lastIndex.coerceAtLeast(0)))
+        onConsume()
+    }
 }
 
 @Composable
@@ -121,6 +201,10 @@ private fun NovelSinglePageBody(
     typography: NovelTypographySettings,
     palette: NovelReaderPalette,
     onOpenImage: (String) -> Unit,
+    fontFamily: FontFamily = FontFamily.Default,
+    annotations: List<NovelAnnotation> = emptyList(),
+    annotationTarget: NovelSelection? = null,
+    onLongPressParagraph: ((NovelSelection) -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -130,9 +214,19 @@ private fun NovelSinglePageBody(
             .padding(horizontal = typography.horizontalMarginDp.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(typography.paragraphSpacingDp.dp),
     ) {
-        if (isFirstPage) Text(content.title, style = MaterialTheme.typography.headlineSmall, color = palette.inkPrimary)
+        if (isFirstPage) {
+            Text(content.title, style = MaterialTheme.typography.headlineSmall, fontFamily = fontFamily, color = palette.inkPrimary)
+        }
         page.items.forEach { item ->
-            NovelContentBlockView(item.block, item.textOverride, typography, palette, isTtsActive = false, siteId = content.siteId, onOpenImage = onOpenImage)
+            NovelContentBlockView(
+                item.block, item.textOverride, typography, palette,
+                isTtsActive = false, siteId = content.siteId, onOpenImage = onOpenImage, fontFamily = fontFamily,
+                annotations = annotations.forBlock(item.blockIndex),
+                selection = annotationTarget?.takeIf { it.blockIndex == item.blockIndex },
+                onLongPressParagraph = onLongPressParagraph,
+                charOffset = item.charOffset,
+                blockIndex = item.blockIndex,
+            )
         }
     }
 }

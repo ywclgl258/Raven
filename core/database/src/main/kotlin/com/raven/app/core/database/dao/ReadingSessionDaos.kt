@@ -1,0 +1,90 @@
+package com.raven.app.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.raven.app.core.database.entity.NovelAnnotationEntity
+import com.raven.app.core.database.entity.ReadingSessionEntity
+import kotlinx.coroutines.flow.Flow
+
+/** Novel bookmarks / highlights / notes. */
+@Dao
+interface NovelAnnotationDao {
+    @Query("SELECT * FROM novel_annotations WHERE site_id = :siteId AND media_id = :mediaId ORDER BY chapter_index ASC, block_index ASC, start_offset ASC, created_at ASC")
+    fun observeForBook(siteId: String, mediaId: String): Flow<List<NovelAnnotationEntity>>
+
+    @Query("SELECT * FROM novel_annotations WHERE site_id = :siteId AND media_id = :mediaId ORDER BY chapter_index ASC, block_index ASC, start_offset ASC, created_at ASC")
+    suspend fun getForBook(siteId: String, mediaId: String): List<NovelAnnotationEntity>
+
+    @Query("SELECT * FROM novel_annotations WHERE site_id = :siteId AND media_id = :mediaId ORDER BY created_at DESC")
+    fun observeRecentForBook(siteId: String, mediaId: String): Flow<List<NovelAnnotationEntity>>
+
+    @Query("SELECT * FROM novel_annotations ORDER BY created_at DESC")
+    suspend fun getAll(): List<NovelAnnotationEntity>
+
+    /**
+     * `@Upsert` with an auto-generated id cannot return the new row id: without an input id it
+     * falls back to `INSERT OR IGNORE` and resolves to `-1`. `@Insert` uses ABORT for new rows
+     * and REPLACE for existing ids, which both returns ids and lets annotation edits overwrite.
+     */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: NovelAnnotationEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<NovelAnnotationEntity>)
+
+    @Query("DELETE FROM novel_annotations WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM novel_annotations")
+    suspend fun deleteAll()
+}
+
+/** Raw per-work reading-time aggregate before the repository resolves titles. */
+data class ReadingSessionAggregateRow(
+    val siteId: String,
+    val mediaId: String,
+    val totalDurationMs: Long,
+    val mediaTitle: String,
+)
+
+/** Reading-time sessions. */
+@Dao
+interface ReadingSessionDao {
+    @Insert
+    suspend fun insert(entity: ReadingSessionEntity): Long
+
+    @Query("SELECT COALESCE(SUM(duration_ms), 0) FROM reading_sessions WHERE :kind IS NULL OR media_kind = :kind")
+    fun observeTotalDurationMs(kind: String?): Flow<Long>
+
+    @Query(
+        """
+        SELECT site_id AS siteId, media_id AS mediaId, SUM(duration_ms) AS totalDurationMs,
+               COALESCE(
+                   (SELECT latest.media_title FROM reading_sessions AS latest
+                    WHERE latest.site_id = reading_sessions.site_id
+                      AND latest.media_id = reading_sessions.media_id
+                      AND latest.media_title <> ''
+                    ORDER BY latest.started_at DESC, latest.id DESC
+                    LIMIT 1),
+                   ''
+               ) AS mediaTitle
+        FROM reading_sessions
+        WHERE (:kind IS NULL OR media_kind = :kind)
+        GROUP BY site_id, media_id
+        ORDER BY totalDurationMs DESC
+        LIMIT :limit
+        """,
+    )
+    fun observeTopBooks(kind: String?, limit: Int): Flow<List<ReadingSessionAggregateRow>>
+
+    @Query("SELECT * FROM reading_sessions ORDER BY started_at DESC")
+    suspend fun getAll(): List<ReadingSessionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ReadingSessionEntity>)
+
+    @Query("DELETE FROM reading_sessions")
+    suspend fun deleteAll()
+}

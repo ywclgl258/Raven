@@ -71,7 +71,7 @@ internal object SettingsPortableBackup {
         Keys.KEY_VOLUME_BOOST_PERCENT,
         Keys.KEY_SERIES_RETENTION_MAX_CHAPTERS,
         Keys.KEY_AUTO_DELETE_READ_CHAPTERS,
-    )
+    ) + SettingsAudioNovelBackup.keys
 
     fun readSnapshot(prefs: Preferences): Pair<AppSettings, Map<String, String>> {
         val legacy = decodeLegacyPortableSettings(prefs[Keys.LEGACY_PORTABLE_SETTINGS])
@@ -147,6 +147,7 @@ internal object SettingsPortableBackup {
         put(Keys.KEY_VOLUME_BOOST_PERCENT, current.volumeBoostPercent.toString())
         put(Keys.KEY_SERIES_RETENTION_MAX_CHAPTERS, current.seriesRetentionMaxChapters.toString())
         put(Keys.KEY_AUTO_DELETE_READ_CHAPTERS, current.autoDeleteReadChapters.toString())
+        putAll(SettingsAudioNovelBackup.encode(current))
         putAll(legacy)
     }
 
@@ -156,7 +157,9 @@ internal object SettingsPortableBackup {
             prefs[key] = value
         }
 
-        fun restoreBoolean(key: Preferences.Key<Boolean>) = restore(key, String::toBooleanStrictOrNull)
+        fun restoreBoolean(key: Preferences.Key<Boolean>) {
+            restore(key, String::toBooleanStrictOrNull)
+        }
 
         restore(Keys.ACTIVE_SITE_ID) { decodeSiteId(it)?.value }
         settingsMap[Keys.KEY_STARTUP_DEFAULT_SITE_ID]?.let { raw ->
@@ -221,6 +224,7 @@ internal object SettingsPortableBackup {
         }
         restore(Keys.SERIES_RETENTION_MAX_CHAPTERS) { it.toIntOrNull()?.coerceAtLeast(0) }
         restoreBoolean(Keys.AUTO_DELETE_READ_CHAPTERS)
+        SettingsAudioNovelBackup.apply(prefs, settingsMap, ::restore, ::restore, ::restore, ::restoreBoolean)
     }
 
     private fun applyLegacyPortableEntries(prefs: MutablePreferences, settingsMap: Map<String, String>) {

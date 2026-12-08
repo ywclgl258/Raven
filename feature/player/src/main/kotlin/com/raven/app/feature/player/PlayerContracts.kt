@@ -111,6 +111,7 @@ object PlayerTestTags {
     const val PLAYER_LOCK_BUTTON: String = "player_lock_button"
     const val PLAYER_UNLOCK_PILL: String = "player_unlock_pill"
     const val PLAYER_PIP_BUTTON: String = "player_pip_button"
+    const val PLAYER_ORIENTATION_BUTTON: String = "player_orientation_button"
     const val PLAYER_MORE_BUTTON: String = "player_more_button"
     const val PLAYER_SLEEP_INDICATOR: String = "player_sleep_indicator"
     const val PLAYER_TEMP_SPEED_PILL: String = "player_temp_speed_pill"

@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -72,6 +73,7 @@ class PlayerActivity : ComponentActivity() {
     internal var latestSafeCoverMode: Boolean = false
     internal var pipLockTimerJob: Job? = null
     internal var playerKeyboardHandler: ((KeyEvent) -> Boolean)? = null
+    internal var pipActionReceiver: BroadcastReceiver? = null
     internal val hostNotices = MutableSharedFlow<HostNotice>(extraBufferCapacity = 4)
 
     internal val playerNavigator = createPlayerNavigator()
@@ -99,6 +101,7 @@ class PlayerActivity : ComponentActivity() {
             isInPipMode = isInPictureInPictureMode
         }
         setContent { PlayerContent() }
+        registerPipActionReceiver()
     }
 
     // dispatchKeyEvent 是框架派发回调，重写并调用 super 属正常用法；
@@ -165,6 +168,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        unregisterPipActionReceiver()
         if (!isChangingConfigurations && playerDelegate.isInitialized()) {
             playerViewModel.releaseLanCast()
         }

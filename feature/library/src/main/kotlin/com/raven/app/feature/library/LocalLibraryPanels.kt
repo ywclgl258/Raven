@@ -83,6 +83,7 @@ internal fun LocalImportPanel(
     onImportArchive: () -> Unit,
     onImportFolder: () -> Unit,
     onImportVideo: () -> Unit,
+    onImportNovel: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
     onCancelImport: () -> Unit = {},
@@ -125,6 +126,16 @@ internal fun LocalImportPanel(
                 showChevron = true,
                 onClick = onImportVideo,
                 modifier = Modifier.testTag("local_import_video_button"),
+            )
+            RavenGroupedDivider(insetWithIcon = true)
+            RavenGroupedRow(
+                title = "导入 EPUB / TXT 小说",
+                subtitle = "自动解析章节，可在轻小说阅读器中直接阅读",
+                icon = RavenIcons.Outlined.MenuBook,
+                enabled = !importState.isImporting,
+                showChevron = true,
+                onClick = onImportNovel,
+                modifier = Modifier.testTag("local_import_novel_button"),
             )
         }
     }

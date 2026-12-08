@@ -170,10 +170,14 @@ class RavenMediaSessionPresentationTest {
     fun `media session seek button specs map audio and video increments accurately`() {
         val audioButtons = buildAudioMediaButtonSpecs()
         assertEquals(2, audioButtons.size)
-        assertEquals(CommandButton.ICON_SKIP_BACK_10, audioButtons[0].icon)
+        assertEquals(CommandButton.ICON_SKIP_BACK_15, audioButtons[0].icon)
         assertEquals(Player.COMMAND_SEEK_BACK, audioButtons[0].playerCommand)
-        assertEquals(CommandButton.ICON_SKIP_FORWARD_30, audioButtons[1].icon)
+        assertEquals(CommandButton.ICON_SKIP_FORWARD_15, audioButtons[1].icon)
         assertEquals(Player.COMMAND_SEEK_FORWARD, audioButtons[1].playerCommand)
+
+        val audioButtons30 = buildAudioMediaButtonSpecs(30_000L)
+        assertEquals(CommandButton.ICON_SKIP_BACK_30, audioButtons30[0].icon)
+        assertEquals(CommandButton.ICON_SKIP_FORWARD_30, audioButtons30[1].icon)
 
         val videoButtons = buildVideoMediaButtonSpecs()
         assertEquals(2, videoButtons.size)

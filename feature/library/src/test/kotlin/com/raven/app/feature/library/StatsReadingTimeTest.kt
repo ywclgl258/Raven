@@ -1,0 +1,51 @@
+package com.raven.app.feature.library
+
+import com.raven.app.core.model.ReadingSessionKind
+import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class StatsReadingTimeTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `formats durations across minute and hour boundaries`() {
+        assertEquals("不足 1 分钟", formatReadingDuration(0L))
+        assertEquals("不足 1 分钟", formatReadingDuration(59_000L))
+        assertEquals("1 分钟", formatReadingDuration(60_000L))
+        assertEquals("1 小时 30 分钟", formatReadingDuration(90L * 60_000L))
+    }
+
+    @Test
+    fun `comic and novel sessions merge into total and ranked top books`() = runTest {
+        val harness = LibraryTestHarness(MainDispatcherRule().dispatcher, tempFolder.newFolder("reading_time"))
+        val repo = harness.readingSessionRepository
+        val site = SiteId.MANGACOPY
+        repo.record(site, "comic-1", "Comic One", ReadingSessionKind.COMIC, startedAt = 1_000L, durationMs = 120_000L, pagesRead = 10)
+        repo.record(site, "comic-1", "Comic One", ReadingSessionKind.COMIC, startedAt = 2_000L, durationMs = 60_000L, pagesRead = 5)
+        repo.record(site, "novel-1", "Novel One", ReadingSessionKind.NOVEL, startedAt = 3_000L, durationMs = 999_000L, pagesRead = 0)
+        // SERIAL_COMIC must be ignored by both totals and the ranked list.
+        repo.record(site, "serial-1", "Serial One", ReadingSessionKind.SERIAL_COMIC, startedAt = 4_000L, durationMs = 500_000L, pagesRead = 0)
+
+        val snapshot = readingTimeFlow(repo).first()
+        assertEquals(1_179_000L, snapshot.totalDurationMs)
+        assertEquals(2, snapshot.topBooks.size)
+        assertEquals("Novel One", snapshot.topBooks[0].stat.mediaTitle)
+        assertEquals(ReadingTimeKind.NOVEL, snapshot.topBooks[0].kind)
+        assertEquals("Comic One", snapshot.topBooks[1].stat.mediaTitle)
+        assertEquals(ReadingTimeKind.COMIC, snapshot.topBooks[1].kind)
+    }
+
+    @Test
+    fun `null repository yields an empty snapshot`() = runTest {
+        val snapshot = readingTimeFlow(null).first()
+        assertEquals(0L, snapshot.totalDurationMs)
+        assertEquals(emptyList<ReadingBookEntry>(), snapshot.topBooks)
+    }
+}

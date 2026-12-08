@@ -364,4 +364,54 @@ class RavenDatabaseMigrationTest {
             context.deleteDatabase(name)
         }
     }
+    @Test
+    fun migrateFrom17AddsNovelAnnotationsReadingSessionsAndReaderPaletteAnimation() {
+        val context = instrumentation.targetContext
+        val name = "migrate-from-17.db"
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 17).use { db ->
+                db.execSQL(
+                    "INSERT INTO reader_preferences (site_id, media_id, mode, fit, start_position, crop_percent, " +
+                        "combine_cover, prefer_original_images, volume_key_paging, reverse_volume_keys, keep_screen_on, " +
+                        "brightness_percent, color_filter, color_filter_intensity, auto_trim_margins, auto_scroll_speed_dp, " +
+                        "spread_page_offset, spread_solo_wide_pages, spread_page_shift, tap_zone_preset, " +
+                        "strip_page_gap_dp, smart_edge_background, auto_webtoon_detect) " +
+                        "VALUES ('*', '', 'STRIP', 'WIDTH', 'RESUME', 0, 0, 0, 0, 0, 1, -1, 'NONE', 100, 0, 80, 0, 1, 0, 'CLASSIC', 0, 0, 1)"
+                )
+            }
+            helper.runMigrationsAndValidate(name, 18, true, MIGRATION_17_18).use { db ->
+                // Verify new columns with defaults
+                db.query("SELECT background_palette, page_animation, tap_zone_actions FROM reader_preferences WHERE site_id = '*'").use { rs ->
+                    assertTrue(rs.moveToFirst())
+                    assertEquals("OBSIDIAN", rs.getString(0))
+                    assertEquals("SLIDE", rs.getString(1))
+                    assertNull(rs.getString(2))
+                }
+                // Verify new tables exist
+                db.query("SELECT COUNT(*) FROM novel_annotations").use { rs ->
+                    assertTrue(rs.moveToFirst())
+                    assertEquals(0, rs.getInt(0))
+                }
+                db.query("SELECT COUNT(*) FROM reading_sessions").use { rs ->
+                    assertTrue(rs.moveToFirst())
+                    assertEquals(0, rs.getInt(0))
+                }
+                // Verify indexes
+                db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'index_novel_annotations%'").use { rs ->
+                    var count = 0
+                    while (rs.moveToNext()) count++
+                    assertEquals(2, count) // site_id_media_id_chapter_id + created_at
+                }
+                db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'index_reading_sessions%'").use { rs ->
+                    var count = 0
+                    while (rs.moveToNext()) count++
+                    assertEquals(2, count) // media_kind_started_at + site_id_media_id_started_at
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
 }

@@ -36,7 +36,12 @@ internal fun PlayerQueueEndedOverlay(
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
-    val nextItem = queue.nextItem ?: return
+    val nextItem = queue.nextItem
+    if (nextItem == null && !queue.hasNext) return
+    val nextTitle = nextItem?.title ?: if (queue.shuffle) "随机播放下一项" else "播放队列首项"
+    val nextPosition = nextItem?.let { item ->
+        queue.items.indexOfFirst { it.compositeKey == item.compositeKey }
+    }?.takeIf { it >= 0 }?.plus(1) ?: (queue.currentIndex + 2)
 
     RavenFrostedBox(
         shape = RavenShapes.CardShape,
@@ -49,12 +54,12 @@ internal fun PlayerQueueEndedOverlay(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "队列下一项 (${queue.currentIndex + 2} / ${queue.totalCount})",
+                text = "队列下一项 ($nextPosition / ${queue.totalCount})",
                 style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
                 color = colors.crimson,
             )
             Text(
-                text = nextItem.title,
+                text = nextTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.inkPrimary,
                 maxLines = 2,

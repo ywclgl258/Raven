@@ -33,7 +33,11 @@ internal fun handleReaderKeyboardEvent(
     ) return false
 
     val pressed = event.action == AndroidKeyEvent.ACTION_DOWN
-    val rtl = state.preferences.mode == ReaderMode.RTL
+    val rtl = when (state.preferences.mode) {
+        ReaderMode.RTL -> true
+        ReaderMode.SPREAD -> state.spreadRtl
+        else -> false
+    }
     val forward = when (event.keyCode) {
         AndroidKeyEvent.KEYCODE_DPAD_LEFT -> rtl
         AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> !rtl
@@ -115,9 +119,11 @@ internal fun ReaderWindowEffects(
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viewModel.setAutoPagePausedByLifecycle(true)
         viewModel.flushProgress()
+        viewModel.stopReadingSession()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         viewModel.setAutoPagePausedByLifecycle(false)
+        viewModel.startReadingSession()
         viewModel.onScreenStarted()
     }
 }

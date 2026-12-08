@@ -8,6 +8,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.dao.LocalMediaMetadataDao
 import com.raven.app.core.media.reader.ImageStructureValidator
 import com.raven.app.core.model.LocalMediaMetadata
+import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
@@ -39,9 +40,11 @@ class LocalLibraryImporter(
     )
 
     private val catalog = LocalLibraryCatalog(rootDir, clockMs, requireAndroidImageDecoder, metadataDao)
+    private val localNovels = LocalNovelStore(catalog)
     private val writer = LocalImportWriter(catalog, freeSpaceProvider, requireAndroidImageDecoder, videoThumbExtractor, clockMs)
     private val comics = LocalComicSources(writer, catalog)
-    private val saf = LocalSafImport(context, writer, comics, catalog)
+    private val novels = LocalNovelImporter(catalog, clockMs)
+    private val saf = LocalSafImport(context, writer, comics, catalog, novels)
     val libraryRoot: File get() = catalog.root
     val books: StateFlow<List<LocalBook>> get() = catalog.books
 
@@ -68,6 +71,11 @@ class LocalLibraryImporter(
     fun getThumbnailFile(bookId: String): File? = catalog.thumbnailFile(bookId)
     fun isLocalVideoComplete(bookId: String, path: String? = null): Boolean = catalog.isVideoComplete(bookId, path)
     fun hasLocalComicManifest(bookId: String): Boolean = catalog.hasComicManifest(bookId)
+    fun isLocalNovelComplete(bookId: String): Boolean = catalog.isNovelComplete(bookId)
+    fun localNovelSource(bookId: String): NovelSource? = localNovels.asSource(bookId)
+    fun resolveLocalNovelSource(url: String): NovelSource? = localNovels.resolveSource(url)
+    /** The local novel reader shared with [LocalLibraryImporter.localNovelSource]. */
+    fun novelStore(): LocalNovelStore = localNovels
     fun isLocalComicComplete(bookId: String): Boolean = catalog.isComicComplete(bookId)
     fun toMediaItem(book: LocalBook): MediaItem = catalog.toMediaItem(book)
     suspend fun removeBook(bookId: String) = withContext(dispatchers.io) { catalog.removeBook(bookId) }
@@ -80,6 +88,15 @@ class LocalLibraryImporter(
 
     suspend fun importVideo(uri: Uri, onProgress: (String) -> Unit = {}): MediaItem =
         withContext(dispatchers.io) { toMediaItem(saf.importVideo(uri, onProgress)) }
+
+    /** Lower-case extension of the user-picked novel file (`txt` / `epub`), resolved via SAF. */
+    fun novelExtension(uri: Uri): String = saf.displayExtension(uri)
+
+    suspend fun importEpub(uri: Uri, title: String, onProgress: (String) -> Unit = {}): MediaItem =
+        withContext(dispatchers.io) { toMediaItem(saf.importNovel(uri, title, epub = true, onProgress)) }
+
+    suspend fun importTxt(uri: Uri, title: String, onProgress: (String) -> Unit = {}): MediaItem =
+        withContext(dispatchers.io) { toMediaItem(saf.importNovel(uri, title, epub = false, onProgress)) }
 
     suspend fun importArchiveStream(
         title: String,

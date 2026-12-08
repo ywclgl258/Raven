@@ -27,6 +27,7 @@ internal class LocalSafImport(
     private val writer: LocalImportWriter,
     private val comicSources: LocalComicSources,
     private val catalog: LocalLibraryCatalog,
+    private val novels: LocalNovelImporter,
 ) {
     suspend fun importArchive(uri: Uri, onProgress: (String) -> Unit): LocalBook {
         val resolver = resolver()
@@ -50,6 +51,17 @@ internal class LocalSafImport(
         return catalog.applyImportedMetadata(book, tree.metadata)
     }
 
+    /** Imports an `.epub` or `.txt` novel into the shared local-library layout. */
+    suspend fun importNovel(uri: Uri, titleHint: String, epub: Boolean, onProgress: (String) -> Unit): LocalBook {
+        val resolver = resolver()
+        val fallback = if (epub) "本地小说.epub" else "本地小说.txt"
+        val name = queryDisplayName(resolver, uri, fallback)
+        val title = titleHint.ifBlank { name.substringBeforeLast('.').take(LOCAL_IMPORT_TITLE_LIMIT) }
+        return resolver.openInputStream(uri)?.use { input ->
+            if (epub) novels.importEpub(title, input, onProgress) else novels.importTxt(title, input, onProgress)
+        } ?: error(if (epub) "无法打开所选 EPUB" else "无法打开所选 TXT")
+    }
+
     suspend fun importVideo(uri: Uri, onProgress: (String) -> Unit): LocalBook {
         val resolver = resolver()
         val label = queryDisplayName(resolver, uri, "本地视频.mp4")
@@ -58,6 +70,11 @@ internal class LocalSafImport(
         return resolver.openInputStream(uri)?.use {
             writer.writeVideo(title, ext, it, MAX_VIDEO_BYTES, MIN_FREE_SPACE_VIDEO_BYTES, onProgress)
         } ?: error("无法打开所选视频")
+    }
+
+    fun displayExtension(uri: Uri): String {
+        val name = queryDisplayName(resolver(), uri, "")
+        return name.substringAfterLast('.', "").lowercase(Locale.ROOT)
     }
 
     private fun resolver(): ContentResolver = checkNotNull(context?.contentResolver) { "Android Context required for SAF import" }

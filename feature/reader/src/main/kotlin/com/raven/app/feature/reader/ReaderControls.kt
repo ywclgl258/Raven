@@ -41,6 +41,7 @@ internal fun ReaderBottomControlBar(
     onPreviousChapter: () -> Unit,
     onNextChapter: () -> Unit,
     onOpenChapters: () -> Unit,
+    onJumpToPage: (Int) -> Unit = {},
 ) {
     val motionReduced = LocalMotionReduced.current
     val chapterId = uiState.displayMediaId
@@ -94,7 +95,7 @@ internal fun ReaderBottomControlBar(
             onToggleSpreadOffset, onToggleModePanel, onToggleBrightnessPanel, onOpenSettings,
             onPreviousChapter, onNextChapter, onOpenChapters, pages, currentPage, totalPages,
             maxIdx, currentIdx, scrubInteractions, displayPage, isScrubbingState,
-            scrubIndexState,
+            scrubIndexState, onJumpToPage,
         )
     }
 }

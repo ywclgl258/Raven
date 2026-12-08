@@ -1,0 +1,61 @@
+package com.raven.app.feature.reader.novel
+
+import androidx.compose.runtime.Composable
+import com.raven.app.core.database.model.NovelReadingDirection
+import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.designsystem.theme.NovelReaderPalette
+import com.raven.app.core.model.NovelChapterContent
+
+/** Loading / error / scroll / paged body switch for the novel reader stage. */
+@Composable
+internal fun NovelReaderBody(
+    uiState: NovelReaderUiState,
+    viewModel: NovelReaderViewModel,
+    content: NovelChapterContent?,
+    palette: NovelReaderPalette,
+    ttsState: NovelTtsState,
+    events: NovelReaderEvents,
+    onPagedMetrics: (Int, Int) -> Unit,
+    onOpenImage: (String) -> Unit,
+) {
+    when {
+        uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
+        uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, viewModel::reloadCurrent)
+        content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
+            content = content,
+            typography = uiState.typography,
+            palette = palette,
+            fontFamily = uiState.display.textFontFamily,
+            initialBlockIndex = uiState.initialBlockIndex,
+            ttsBlockIndex = ttsState.currentBlockIndex,
+            highlightBlockIndex = uiState.highlightBlockIndex,
+            annotations = uiState.annotations,
+            annotationTarget = uiState.annotationTarget,
+            jumpTarget = uiState.jumpTarget,
+            autoScrollEnabled = uiState.autoScrollEnabled,
+            autoScrollSpeedDp = uiState.typography.autoScrollSpeedDp,
+            seekPercentEvents = events.seekPercent,
+            scrollDeltaEvents = events.scrollDelta,
+            onProgressChanged = viewModel::reportReadingPosition,
+            onOpenImage = onOpenImage,
+            onPrevChapter = { viewModel.openPreviousChapter() },
+            onNextChapter = { viewModel.openNextChapter() },
+            onLongPressParagraph = viewModel::openAnnotationTarget,
+            onConsumeJump = viewModel::consumeJumpTarget,
+        )
+        content != null -> NovelPagedContentView(
+            content, uiState.typography, palette, uiState.initialBlockIndex, events.pageStep, events.pageJump,
+            viewModel::toggleChrome,
+            { blockIdx, pct, page, total -> onPagedMetrics(page, total); viewModel.reportReadingPosition(blockIdx, pct) },
+            onOpenImage, { viewModel.openPreviousChapter() }, { viewModel.openNextChapter() },
+            fontFamily = uiState.display.textFontFamily,
+            pageAnimation = uiState.display.pageAnimation,
+            annotations = uiState.annotations,
+            annotationTarget = uiState.annotationTarget,
+            jumpTarget = uiState.jumpTarget,
+            onLongPressParagraph = viewModel::openAnnotationTarget,
+            onConsumeJump = viewModel::consumeJumpTarget,
+            onPageSettled = viewModel::onPageSettled,
+        )
+    }
+}

@@ -11,6 +11,7 @@ enum class LocalLibraryKindFilter(val label: String, val kind: MediaKind?) {
     ALL("全部", null),
     COMIC("漫画 / 图集", MediaKind.COMIC),
     VIDEO("视频", MediaKind.VIDEO),
+    NOVEL("小说", MediaKind.NOVEL),
 }
 
 enum class LocalLibrarySort(val label: String) {
@@ -62,8 +63,9 @@ internal fun LocalLibraryControls.toUiState(
             meta?.tags?.any { it.lowercase().contains(query) } == true
         val matchesKind = when (kindFilter) {
             LocalLibraryKindFilter.ALL -> true
-            LocalLibraryKindFilter.COMIC -> book.kind != MediaKind.VIDEO
+            LocalLibraryKindFilter.COMIC -> book.kind.isGallery
             LocalLibraryKindFilter.VIDEO -> book.kind == MediaKind.VIDEO
+            LocalLibraryKindFilter.NOVEL -> book.kind == MediaKind.NOVEL
         }
         matchesQuery && matchesKind
     }

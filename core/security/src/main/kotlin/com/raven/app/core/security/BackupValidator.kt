@@ -50,6 +50,8 @@ class BackupValidator(
             payload.siteLanguages.keys.forEach(::validateSite)
             validateSettings(payload.settings)
             validateCustomTags(payload.customTagTranslations)
+            validateNovelAnnotations(payload.novelAnnotations)
+            validateReadingSessions(payload.readingSessions)
         }
 
         val retiredPresent = context.sitesPresent.filterTo(LinkedHashSet()) { it.isRetired }
@@ -104,6 +106,8 @@ class BackupValidator(
         const val MAX_BLOCKED_PER_SITE: Int = 10_000
         const val MAX_SEARCH_HISTORY_PER_SITE: Int = RavenBackupPayload.MAX_SEARCH_HISTORY_PER_SITE
         const val MAX_CUSTOM_TAG_TRANSLATIONS: Int = RavenBackupPayload.MAX_CUSTOM_TAG_TRANSLATIONS
+        const val MAX_NOVEL_ANNOTATIONS: Int = RavenBackupPayload.MAX_NOVEL_ANNOTATIONS
+        const val MAX_READING_SESSIONS: Int = RavenBackupPayload.MAX_READING_SESSIONS
         const val MAX_NAMESPACE_LENGTH: Int = RavenBackupPayload.MAX_TAG_NAMESPACE_LENGTH
         const val MAX_TAG_LENGTH: Int = RavenBackupPayload.MAX_TAG_CHINESE_NAME_LENGTH
 
@@ -139,6 +143,8 @@ class BackupValidator(
             "reader_auto_split_wide_pages",
             "background_subscription_sync",
             "auto_delete_read_chapters",
+            // v18 audio equalizer toggle.
+            "audio_equalizer_enabled",
         )
 
         internal val SITE_LIST_SETTINGS_KEYS = setOf(
@@ -167,6 +173,9 @@ class BackupValidator(
             "default_resize_mode",
             "volume_boost_percent",
             "series_retention_max_chapters",
+            // v18. Numeric values are still carried as strings; see `validateSettings`.
+            "audio_playback_speed", "audio_seek_step_seconds", "audio_equalizer_bands",
+            "novel_font_family", "novel_page_animation",
         )
 
         val ALLOWED_SETTINGS_KEYS: Set<String> = BOOLEAN_SETTINGS_KEYS + STRING_SETTINGS_KEYS
