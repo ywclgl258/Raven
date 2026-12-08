@@ -48,18 +48,20 @@ internal data class AudioMiniBarPresentation(
     val title: String,
     val coverUrl: String,
     val trackLabel: String,
+    val siteName: String,
     val isPlaying: Boolean,
     val isBuffering: Boolean,
     val queueToken: String?,
 )
 
-internal fun AudioPlaybackState.toMiniBarPresentation() = AudioMiniBarPresentation(
+internal fun AudioPlaybackState.toMiniBarPresentation(siteName: String) = AudioMiniBarPresentation(
     siteId = siteId,
     mediaId = mediaId,
     workUrl = workUrl,
     title = title,
     coverUrl = coverUrl,
     trackLabel = currentTrackLabel,
+    siteName = siteName,
     isPlaying = isPlaying,
     isBuffering = isBuffering,
     queueToken = queueToken,
@@ -94,6 +96,7 @@ internal fun AudioMiniBarContentRow(
         AudioMiniBarLabels(
             title = presentation.title,
             trackLabel = presentation.trackLabel,
+            siteName = presentation.siteName,
             isPlaying = presentation.isPlaying,
             isBuffering = presentation.isBuffering,
             modifier = Modifier.weight(1f),
@@ -121,6 +124,7 @@ internal fun AudioMiniBarContentRow(
 private fun AudioMiniBarLabels(
     title: String,
     trackLabel: String,
+    siteName: String,
     isPlaying: Boolean,
     isBuffering: Boolean,
     modifier: Modifier = Modifier,
@@ -140,6 +144,8 @@ private fun AudioMiniBarLabels(
         )
         val statusLabel = when {
             isBuffering -> "缓冲中 · $trackLabel"
+            siteName.isNotBlank() && trackLabel != title -> "$siteName · $trackLabel"
+            siteName.isNotBlank() -> "$siteName · 跨页面播放中"
             trackLabel != title -> "音声 · $trackLabel"
             else -> if (isPlaying) "音声播放中" else "音声已暂停"
         }

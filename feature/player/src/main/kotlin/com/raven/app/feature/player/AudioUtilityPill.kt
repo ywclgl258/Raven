@@ -33,12 +33,13 @@ internal fun AudioUtilityPill(
     )
 }
 
-/** 音声底部次要操作条：片单 / 停止 / 下载。 */
+/** 音声底部次要操作条：片单 / 停止 / 下载 / DLsite 详情。 */
 @Composable
 internal fun AudioWorkSecondaryActions(
     onOpenShelfPicker: () -> Unit,
     onStopPlayback: (() -> Unit)?,
     onOpenDownloads: (() -> Unit)? = null,
+    onOpenDlsiteDetail: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -75,6 +76,18 @@ internal fun AudioWorkSecondaryActions(
             ) {
                 Icon(
                     imageVector = RavenIcons.Outlined.Download,
+                    contentDescription = null,
+                    tint = colors.inkPrimary,
+                )
+            }
+        }
+        if (onOpenDlsiteDetail != null) {
+            RavenIconButton(
+                onClick = onOpenDlsiteDetail,
+                contentDescription = "查看 DLsite 作品详情",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Public,
                     contentDescription = null,
                     tint = colors.inkPrimary,
                 )

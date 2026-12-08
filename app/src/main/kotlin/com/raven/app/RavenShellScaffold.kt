@@ -4,6 +4,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
@@ -101,7 +103,12 @@ internal fun RavenShellScaffold(
         Box(Modifier.fillMaxSize()) {
             content(lastTransitionKey)
             if (hostSnackbarState != null) {
-                RavenSnackbarHost(hostSnackbarState, Modifier.align(Alignment.BottomCenter))
+                // Keep host snackbars above the floating audio mini bar instead of behind it.
+                val clearance = if (showAudioMiniBar) 76.dp else 0.dp
+                RavenSnackbarHost(
+                    hostSnackbarState,
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = clearance),
+                )
             }
         }
     }

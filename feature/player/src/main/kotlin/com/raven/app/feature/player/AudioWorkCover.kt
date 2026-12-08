@@ -20,6 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +35,7 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.SiteId
@@ -46,13 +50,27 @@ internal fun AudioWorkCover(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     compactBadge: Boolean = false,
+    shape: Shape = RavenShapes.CardShape,
+    glowTint: Color? = null,
 ) {
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
     Box(
         modifier = modifier
-            .ravenCardSurface()
+            .then(
+                if (glowTint != null) {
+                    Modifier.shadow(
+                        elevation = 22.dp,
+                        shape = shape,
+                        ambientColor = glowTint.copy(alpha = 0.55f),
+                        spotColor = glowTint.copy(alpha = 0.45f),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .ravenCardSurface(shape = shape)
             .ravenSpringPress(interactionSource = interactionSource)
             .clickable(interactionSource = interactionSource,
                 indication = LocalIndication.current,

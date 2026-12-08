@@ -32,6 +32,7 @@ internal fun ColumnScope.AudioAdaptiveBody(
     topBarClearance: Dp,
     effectiveAmbientTint: Color?,
     isWide: Boolean,
+    onOpenDlsiteDetail: (String) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -49,24 +50,28 @@ internal fun ColumnScope.AudioAdaptiveBody(
                 ambientTint = effectiveAmbientTint,
                 onPrimaryPlayPause = viewModel::playPrimaryAction,
                 onRestartFromBeginning = viewModel::restartFromBeginning,
+                onOpenDlsiteDetail = {
+                    DlsiteWorkIds.extractProductCode(ui.resolvedMediaId)?.let(onOpenDlsiteDetail)
+                },
                 onSelectTrack = viewModel::selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
                 onOpenMedia = onOpenMedia,
             )
         } else {
-            AudioWorkCompactBody(
-                ui = ui,
-                listState = compactListState,
-                topContentInset = topBarClearance,
-                ambientTint = effectiveAmbientTint,
-                onPrimaryPlayPause = viewModel::playPrimaryAction,
-                onRestartFromBeginning = viewModel::restartFromBeginning,
-                onSelectTrack = viewModel::selectTrack,
-                onSearchQuery = onOpenSearch,
-                onTagClick = tagClickHandler,
-                onOpenMedia = onOpenMedia,
-            )
+                AudioWorkCompactBody(
+                    ui = ui,
+                    listState = compactListState,
+                    topContentInset = topBarClearance,
+                    ambientTint = effectiveAmbientTint,
+                    onPrimaryPlayPause = viewModel::playPrimaryAction,
+                    onRestartFromBeginning = viewModel::restartFromBeginning,
+                    onOpenDlsiteDetail = onOpenDlsiteDetail,
+                    onSelectTrack = viewModel::selectTrack,
+                    onSearchQuery = onOpenSearch,
+                    onTagClick = tagClickHandler,
+                    onOpenMedia = onOpenMedia,
+                )
         }
     }
 }
@@ -84,6 +89,7 @@ internal fun AudioWorkBody(
     isWide: Boolean,
     activeSheetState: MutableState<AudioWorkSheet?>,
     canDownloadAudio: Boolean,
+    onOpenDlsiteDetail: (String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     var activeSheet by activeSheetState
@@ -105,11 +111,13 @@ internal fun AudioWorkBody(
                 onRetry = viewModel::reload,
             )
         }
-        else -> Column(modifier = Modifier.fillMaxSize()) {
-            AudioAdaptiveBody(
-                viewModel, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
-                topBarClearance, effectiveAmbientTint, isWide,
-            )
+        else -> Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                AudioAdaptiveBody(
+                    viewModel, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
+                    topBarClearance, effectiveAmbientTint, isWide, onOpenDlsiteDetail,
+                )
+            }
             AudioPlaybackPanel(
                 ui = ui,
                 onPrimaryPlayPause = viewModel::playPrimaryAction,
@@ -122,11 +130,21 @@ internal fun AudioWorkBody(
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
                 onRetryPlayback = viewModel::retryPlayback,
-            )
-            AudioWorkSecondaryActions(
-                onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
-                onStopPlayback = if (ui.isLoadedWorkActive) viewModel::stopPlayback else null,
-                onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
+                footer = {
+                    AudioWorkSecondaryActions(
+                        onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
+                        onStopPlayback = if (ui.isLoadedWorkActive) viewModel::stopPlayback else null,
+                        onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
+                        onOpenDlsiteDetail = if (
+                            DlsiteWorkIds.extractProductCode(ui.resolvedMediaId) != null
+                        ) {
+                            { activeSheet = AudioWorkSheet.DlsiteDetail }
+                        } else {
+                            null
+                        },
+                    )
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

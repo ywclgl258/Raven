@@ -5,22 +5,26 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
-import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun AudioPlaylistSheet(
@@ -32,9 +36,9 @@ internal fun AudioPlaylistSheet(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var selectedFolder by remember(folders) { mutableStateOf<String?>(null) }
+    var selectedFolder by remember(folders) { mutableStateOf(resolveDefaultAudioFolder(folders)) }
     val visibleTracks = remember(tracks, selectedFolder) {
-        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+        filterAudioTracks(tracks, selectedFolder)
     }
     val initialVisiblePos = remember(visibleTracks, activeIndex) {
         visibleTracks.indexOfFirst { it.index == activeIndex }.let { idx ->
@@ -57,12 +61,25 @@ internal fun AudioPlaylistSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (folders.size >= 2) {
-                AudioFolderFilterRow(
-                    tracks = tracks,
-                    folders = folders,
-                    selectedFolder = selectedFolder,
-                    onSelectFolder = { selectedFolder = it },
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AudioFolderMenu(
+                        folders = folders,
+                        selectedFolder = selectedFolder,
+                        trackCount = tracks.size,
+                        onSelectFolder = { selectedFolder = it },
+                    )
+                    Text(
+                        text = audioFolderSummary(selectedFolder, visibleTracks.size),
+                        style = MaterialTheme.typography.labelSmall.tabular(),
+                        color = LocalRavenColors.current.inkTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             LazyColumn(
                 state = listState,
@@ -83,37 +100,6 @@ internal fun AudioPlaylistSheet(
                     )
                 }
             }
-        }
-    }
-}
-
-/** 音声目录筛选芯片条：多版本/多目录（如 SE有 / SE無 / 特典）一键切换。 */
-@Composable
-internal fun AudioFolderFilterRow(
-    tracks: List<AudioTrackEntry>,
-    folders: List<String>,
-    selectedFolder: String?,
-    onSelectFolder: (String?) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "folder_all") {
-            RavenFilterChip(
-                label = "全部 (${tracks.size})",
-                selected = selectedFolder == null,
-                onClick = { onSelectFolder(null) },
-            )
-        }
-        items(items = folders, key = { "folder_$it" }) { folder ->
-            val count = tracks.count { it.folder == folder }
-            RavenFilterChip(
-                label = "$folder ($count)",
-                selected = selectedFolder == folder,
-                onClick = { onSelectFolder(folder) },
-            )
         }
     }
 }

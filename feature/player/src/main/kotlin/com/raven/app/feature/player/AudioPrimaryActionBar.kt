@@ -29,6 +29,7 @@ internal fun AudioPrimaryActionBar(
     ui: AudioWorkUiState,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
+    onOpenDlsiteDetail: (() -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
     val hasStreams = ui.tracks.isNotEmpty()
@@ -86,6 +87,16 @@ internal fun AudioPrimaryActionBar(
                     .fillMaxWidth()
                     .ravenCardSurface(shape = RavenShapes.ControlShape)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        if (onOpenDlsiteDetail != null) {
+            RavenSecondaryButton(
+                text = "DLsite 详情 · ${DlsiteWorkIds.extractProductCode(ui.resolvedMediaId).orEmpty()}",
+                onClick = onOpenDlsiteDetail,
+                size = RavenButtonSize.Medium,
+                variant = RavenSecondaryButtonVariant.Surface2,
+                leadingIcon = RavenIcons.Outlined.Public,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

@@ -1,7 +1,8 @@
 package com.raven.app
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -16,6 +17,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,11 +47,13 @@ private const val AUDIO_MINI_BAR_PRESSED_SCALE = 0.98f
 private const val AUDIO_MINI_BAR_AMBIENT_GLOW_ALPHA = 0.13f
 private const val AUDIO_MINI_BAR_BREATHE_SPEED = 1.4f
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AudioMiniBarCapsule(
     presentation: AudioMiniBarPresentation,
     playback: State<AudioPlaybackState?>,
     applyNavigationBarsPadding: Boolean,
+    onExpand: () -> Unit,
     onOpen: (RavenRoute.AudioWork) -> Unit,
     onTogglePlayPause: () -> Unit,
     onStop: () -> Unit,
@@ -89,6 +93,12 @@ internal fun AudioMiniBarCapsule(
             modifier = Modifier
                 .then(if (isExpandedLayout) Modifier.widthIn(max = AUDIO_MINI_BAR_MAX_WIDTH) else Modifier)
                 .fillMaxWidth()
+                .shadow(
+                    elevation = 14.dp,
+                    shape = containerShape,
+                    ambientColor = Color.Black.copy(alpha = 0.40f),
+                    spotColor = Color.Black.copy(alpha = 0.45f),
+                )
                 .ravenSpringPress(
                     interactionSource = capsuleInteraction,
                     pressedScale = AUDIO_MINI_BAR_PRESSED_SCALE,
@@ -97,19 +107,24 @@ internal fun AudioMiniBarCapsule(
                     interactionSource = capsuleInteraction,
                     shape = containerShape,
                 )
-                .clickable(
+                .combinedClickable(
                     interactionSource = capsuleInteraction,
                     indication = null,
                     role = Role.Button,
-                    onClickLabel = "打开正在播放的音声",
+                    onClickLabel = "打开音声快速控制",
+                    onLongClickLabel = "打开音声作品详情",
+                    onLongClick = {
+                        feedback.perform(RavenFeedbackEffect.TAP)
+                        onOpen(route)
+                    },
                 ) {
                     feedback.perform(RavenFeedbackEffect.TAP)
-                    onOpen(route)
+                    onExpand()
                 },
             shape = containerShape,
             reduceTransparency = reduceTransparency,
             borderColor = colors.hairline,
-            tier = RavenMaterialTier.THICK,
+            tier = RavenMaterialTier.THIN,
         ) {
             if (!reduceTransparency) MiniBarGlow(presentation.isPlaying)
             Column(modifier = Modifier.fillMaxWidth()) {

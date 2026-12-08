@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RavenSpacing
-import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 
@@ -27,6 +26,7 @@ internal fun AudioWorkCompactBody(
     ambientTint: Color?,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
+    onOpenDlsiteDetail: (String) -> Unit,
     onSelectTrack: (Int) -> Unit,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
@@ -34,10 +34,12 @@ internal fun AudioWorkCompactBody(
 ) {
     val tracks = ui.tracks
     val folders = ui.trackFolders
-    val selectedFolderState = remember(ui.resolvedCompositeKey, folders) { mutableStateOf<String?>(null) }
+    val selectedFolderState = remember(ui.resolvedCompositeKey, folders) {
+        mutableStateOf(resolveDefaultAudioFolder(folders))
+    }
     var selectedFolder by selectedFolderState
     val visibleTracks = remember(tracks, selectedFolder) {
-        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+        filterAudioTracks(tracks, selectedFolder)
     }
     val activeIndex = ui.activeTrackIndex
     val isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true)
@@ -46,24 +48,16 @@ internal fun AudioWorkCompactBody(
 
     LazyColumn(
         state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .then(
-                if (ambientTint != null) {
-                    Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
-                } else {
-                    Modifier
-                },
-            ),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
             top = topContentInset + 14.dp,
-            bottom = RavenSpacing.PageBottom,
+            bottom = RavenSpacing.PageBottom + AUDIO_PLAYBACK_PANEL_CLEARANCE,
         ),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
-        audioCompactHeader(ui, onPrimaryPlayPause, item, isPlaying)
+        audioCompactHeader(ui, onPrimaryPlayPause, ambientTint)
         item(key = "creators") {
             AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
         }
@@ -72,6 +66,13 @@ internal fun AudioWorkCompactBody(
                 ui = ui,
                 onPrimaryPlayPause = onPrimaryPlayPause,
                 onRestartFromBeginning = onRestartFromBeginning,
+                onOpenDlsiteDetail = if (
+                    DlsiteWorkIds.extractProductCode(ui.resolvedMediaId) != null
+                ) {
+                    { onOpenDlsiteDetail(DlsiteWorkIds.extractProductCode(ui.resolvedMediaId).orEmpty()) }
+                } else {
+                    null
+                },
             )
         }
         audioCompactTrackList(

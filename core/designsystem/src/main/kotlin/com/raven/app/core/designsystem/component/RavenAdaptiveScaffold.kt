@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -211,11 +212,14 @@ private fun RavenScaffoldContent(
             modifier = Modifier.weight(1f).fillMaxWidth().then(
                 if (isIncognito) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier,
             ),
-        ) { content() }
-        if (bottomOverlay != null) {
-            Box(Modifier.fillMaxWidth()) {
+        ) {
+            content()
+            if (bottomOverlay != null) {
+                // Floats over the content so translucent overlays can show what scrolls beneath.
                 // Layout consumed any system-bar space already occupied by primary navigation.
-                bottomOverlay(true)
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    bottomOverlay(true)
+                }
             }
         }
     }

@@ -23,16 +23,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
-import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 
 @Composable
 internal fun AudioCoverAndMetadata(
     ui: AudioWorkUiState,
+    ambientTint: Color?,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
+    onOpenDlsiteDetail: (() -> Unit)?,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
@@ -43,8 +45,10 @@ internal fun AudioCoverAndMetadata(
         title = ui.detail?.item?.title ?: ui.route.title,
         isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
         onToggle = onPrimaryPlayPause,
+        shape = RavenShapes.DialogShape,
+        glowTint = ambientTint,
         modifier = Modifier
-            .widthIn(max = 220.dp)
+            .widthIn(max = 240.dp)
             .fillMaxWidth()
             .aspectRatio(1f),
     )
@@ -60,6 +64,7 @@ internal fun AudioCoverAndMetadata(
         ui = ui,
         onPrimaryPlayPause = onPrimaryPlayPause,
         onRestartFromBeginning = onRestartFromBeginning,
+        onOpenDlsiteDetail = onOpenDlsiteDetail,
     )
     ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
         Spacer(modifier = Modifier.height(RavenSpacing.Section))
@@ -84,6 +89,7 @@ internal fun AudioWorkWideBody(
     ambientTint: Color?,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
+    onOpenDlsiteDetail: (() -> Unit)?,
     onSelectTrack: (Int) -> Unit,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
@@ -96,24 +102,17 @@ internal fun AudioWorkWideBody(
                 .weight(0.44f)
                 .fillMaxHeight()
                 .verticalScroll(leftScrollState)
-                .then(
-                    if (ambientTint != null) {
-                        Modifier.ambientHeroGlow(tint = ambientTint, alpha = 0.10f)
-                    } else {
-                        Modifier
-                    },
-                )
                 .padding(
                     start = 20.dp,
                     end = 20.dp,
                     top = topContentInset + 16.dp,
-                    bottom = 16.dp,
+                    bottom = AUDIO_PLAYBACK_PANEL_CLEARANCE,
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AudioCoverAndMetadata(
-                ui, onPrimaryPlayPause, onRestartFromBeginning, onSearchQuery, onTagClick,
-                onOpenMedia,
+                ui, ambientTint, onPrimaryPlayPause, onRestartFromBeginning, onOpenDlsiteDetail,
+                onSearchQuery, onTagClick, onOpenMedia,
             )
         }
         Box(
