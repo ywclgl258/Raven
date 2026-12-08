@@ -44,9 +44,9 @@ internal fun AudioTrackListPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
-    var selectedFolder by remember(folders) { mutableStateOf<String?>(null) }
+    var selectedFolder by remember(folders) { mutableStateOf(resolveDefaultAudioFolder(folders)) }
     val visibleTracks = remember(tracks, selectedFolder) {
-        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+        filterAudioTracks(tracks, selectedFolder)
     }
     val motionReduced = LocalMotionReduced.current
     val visiblePos = visibleTracks.indexOfFirst { it.index == activeIndex }
@@ -65,18 +65,23 @@ internal fun AudioTrackListPane(
         lastFollowedPos = visiblePos
     }
     Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-        AudioPlaylistHeader(
-            trackCount = tracks.size,
-            activeIndex = activeIndex,
-            resumeTrackIndex = resumeTrackIndex,
-        )
-        if (folders.size >= 2) {
-            Spacer(modifier = Modifier.height(10.dp))
-            AudioFolderFilterRow(
-                tracks = tracks,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            AudioFolderMenu(
                 folders = folders,
                 selectedFolder = selectedFolder,
+                trackCount = tracks.size,
                 onSelectFolder = { selectedFolder = it },
+            )
+            AudioPlaylistHeader(
+                trackCount = tracks.size,
+                activeIndex = activeIndex,
+                resumeTrackIndex = resumeTrackIndex,
+                visibleCount = visibleTracks.size,
+                modifier = Modifier.weight(1f),
             )
         }
         Spacer(modifier = Modifier.height(10.dp))

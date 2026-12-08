@@ -14,6 +14,7 @@ internal enum class AudioWorkSheet {
     Equalizer,
     ShelfPicker,
     Downloads,
+    DlsiteDetail,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,5 +109,13 @@ internal fun AudioWorkSheetHost(
             canDownloadToLibrary = canDownloadToLibrary,
             onDismiss = onDismiss,
         )
+
+        AudioWorkSheet.DlsiteDetail -> {
+            val code = DlsiteWorkIds.extractProductCode(ui.resolvedMediaId)
+                ?: DlsiteWorkIds.extractProductCode(ui.detail?.item?.title.orEmpty())
+            if (code != null) {
+                DlsiteDetailSheet(productCode = code, onDismiss = onDismiss)
+            }
+        }
     }
 }

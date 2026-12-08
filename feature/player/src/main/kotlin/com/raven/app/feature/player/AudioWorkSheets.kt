@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,6 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -32,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
 internal fun AudioPlaylistSheet(
@@ -46,11 +49,12 @@ internal fun AudioPlaylistSheet(
     onDismiss: () -> Unit,
     queueCount: Int? = null,
     onOpenQueueEdit: (() -> Unit)? = null,
+    editable: Boolean = true,
 ) {
-    var selectedFolder by remember(folders) { mutableStateOf<String?>(null) }
+    var selectedFolder by remember(folders) { mutableStateOf(resolveDefaultAudioFolder(folders)) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val visibleTracks = remember(tracks, selectedFolder) {
-        if (selectedFolder == null) tracks else tracks.filter { it.folder == selectedFolder }
+        filterAudioTracks(tracks, selectedFolder)
     }
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -67,7 +71,7 @@ internal fun AudioPlaylistSheet(
         ) {
             AudioPlaylistToolbar(
                 editing = editing,
-                canEdit = tracks.size > 1 && selectedFolder == null,
+                canEdit = editable && tracks.size > 1 && selectedFolder == null,
                 queueCount = queueCount,
                 onToggleEdit = { editing = !editing },
                 onOpenQueueEdit = onOpenQueueEdit,

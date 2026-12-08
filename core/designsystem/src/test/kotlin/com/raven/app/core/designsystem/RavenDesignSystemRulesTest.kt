@@ -183,6 +183,7 @@ class RavenDesignSystemRulesTest {
             "ProfileHeroCard.kt",
             "AudioWorkCompactBody.kt",
             "AudioWorkWideBody.kt",
+            "AudioImmersiveBackdrop.kt",
             "GalleryDetailHero.kt",
         )
         val pattern = Regex("""\b(?:RavenAmbientBackdrop|ravenSpringTilt|RavenShimmerText|ambientHeroGlow)\b""")

@@ -69,28 +69,37 @@ internal fun AudioPlaylistHeader(
     trackCount: Int,
     activeIndex: Int,
     resumeTrackIndex: Int? = null,
+    visibleCount: Int = trackCount,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "音轨列表（$trackCount）",
+            text = if (visibleCount == trackCount) {
+                "音轨列表（$trackCount）"
+            } else {
+                "音轨（$visibleCount / $trackCount）"
+            },
             style = MaterialTheme.typography.titleSmall.tabular(),
             fontWeight = FontWeight.SemiBold,
             color = colors.inkPrimary,
         )
         Spacer(modifier = Modifier.weight(1f))
+        val positionLabel = when {
+            activeIndex in 0 until trackCount -> "第 ${activeIndex + 1} / $trackCount 轨"
+            resumeTrackIndex != null && resumeTrackIndex in 0 until trackCount ->
+                "上次听到第 ${resumeTrackIndex + 1} 轨"
+            else -> "点击音轨开始播放"
+        }
         Text(
-            text = when {
-                activeIndex in 0 until trackCount -> "第 ${activeIndex + 1} / $trackCount 轨"
-                resumeTrackIndex != null && resumeTrackIndex in 0 until trackCount ->
-                    "上次听到第 ${resumeTrackIndex + 1} 轨"
-                else -> "点击音轨开始播放"
-            },
+            text = positionLabel,
             style = MaterialTheme.typography.labelSmall.tabular(),
             color = colors.inkTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -91,6 +91,7 @@ fun RavenBottomSheet(
     dismissOnBackPress: Boolean = dismissOnScrimClick,
     secure: Boolean = false,
     tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
+    opaque: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -129,7 +130,7 @@ fun RavenBottomSheet(
             confirmValueChange = confirmValueChange,
             dismissOnBackPress = dismissOnBackPress,
             secure = secure,
-            tier = tier,
+            tier = tier, opaque = opaque,
         ) { sheetContent(it, true) }
     }
 }
@@ -146,7 +147,7 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
-    tier: RavenMaterialTier,
+    tier: RavenMaterialTier, opaque: Boolean,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -162,10 +163,9 @@ private fun RavenAnchoredSheet(
         enabledValues = enabledSheetValues,
         confirmValueChange = { (latestDismissOnScrimClick || it != SheetValue.Hidden) && latestConfirmValueChange(it) },
     )
-    val frosted = !LocalReduceTransparency.current
+    val frosted = !LocalReduceTransparency.current && !opaque
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismissRequest)
-
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier

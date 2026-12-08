@@ -155,6 +155,8 @@ class AudioPlaybackController(
         session.updateSeekStep(tuning.seekStepMs)
     }
 
+    val seekStepMs: Long get() = tuning.seekStepMs
+
     fun setRepeatMode(mode: AudioRepeatMode) = engine.setRepeatMode(mode)
 
     fun cycleRepeatMode(): AudioRepeatMode = repeatMode.value.next().also(::setRepeatMode)

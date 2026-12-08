@@ -59,18 +59,26 @@ fun AudioWorkViewModel.playPrimaryAction() {
     val resume = state.savedResume
     startPlayback(
         detail = state.detail,
-        startTrackIndex = resume?.trackIndex ?: 0,
+        startTrackIndex = resume?.trackIndex ?: defaultStartTrackIndex(state),
         startPositionMs = resume?.positionMs ?: 0L,
     )
 }
 
-/** 忽略历史进度，从第 1 轨开头重新开始播放。 */
+/** 忽略历史进度，从默认（基础音频）目录第一轨开头重新开始播放。 */
 fun AudioWorkViewModel.restartFromBeginning() {
     startPlayback(
         detail = uiState.value.detail,
-        startTrackIndex = 0,
+        startTrackIndex = defaultStartTrackIndex(uiState.value),
         startPositionMs = 0L,
     )
+}
+
+/** 首次起播定位：默认内容目录（如「本編」）的第一轨，避免从 SE/特典轨误起播。 */
+internal fun defaultStartTrackIndex(state: AudioWorkUiState): Int {
+    val tracks = state.tracks
+    if (tracks.isEmpty()) return 0
+    val defaultFolder = resolveDefaultAudioFolder(state.trackFolders) ?: return 0
+    return tracks.firstOrNull { it.folder == defaultFolder }?.index ?: 0
 }
 
 /** 播放失败时清除错误并重新拉起当前音轨。 */

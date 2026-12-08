@@ -60,12 +60,9 @@ internal class AudioPlayerEngine(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = sync()
 
-        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-            if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
-                player?.pause()
-            }
-            sync()
-        }
+        // Media3 (handleAudioFocus = true) pauses on transient focus loss and auto-resumes on
+        // regain, so notifications or other short interruptions never become a permanent pause.
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = sync()
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             if (timer.onTrackTransition(reason)) {

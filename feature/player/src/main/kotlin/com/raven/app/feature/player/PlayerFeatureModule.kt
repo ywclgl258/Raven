@@ -4,6 +4,7 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.playback.AudioSubtitleLoader
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.core.network.RavenOkHttpPool
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -19,6 +20,7 @@ import org.koin.dsl.module
  */
 val playerFeatureModule: Module = module {
     single { AudioSubtitleLoader(get(), get()) }
+    single { DlsiteDetailClient(get<RavenOkHttpPool>().externalApiClient) }
     factory<PlayerPlaybackPort> { Media3PlayerPlaybackPort(controller = get()) }
     factory<PlayerOfflinePort> {
         CoordinatorPlayerOfflinePort(

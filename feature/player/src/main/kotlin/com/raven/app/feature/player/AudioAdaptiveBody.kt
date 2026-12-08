@@ -32,6 +32,7 @@ internal fun ColumnScope.AudioAdaptiveBody(
     topBarClearance: Dp,
     effectiveAmbientTint: Color?,
     isWide: Boolean,
+    onOpenDlsiteDetail: (String) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -49,6 +50,9 @@ internal fun ColumnScope.AudioAdaptiveBody(
                 ambientTint = effectiveAmbientTint,
                 onPrimaryPlayPause = actions.playPrimaryAction,
                 onRestartFromBeginning = actions.restartFromBeginning,
+                onOpenDlsiteDetail = {
+                    DlsiteWorkIds.extractProductCode(ui.resolvedMediaId)?.let(onOpenDlsiteDetail)
+                },
                 onSelectTrack = actions.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
@@ -62,6 +66,7 @@ internal fun ColumnScope.AudioAdaptiveBody(
                 ambientTint = effectiveAmbientTint,
                 onPrimaryPlayPause = actions.playPrimaryAction,
                 onRestartFromBeginning = actions.restartFromBeginning,
+                onOpenDlsiteDetail = onOpenDlsiteDetail,
                 onSelectTrack = actions.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
@@ -84,6 +89,7 @@ internal fun AudioWorkBody(
     isWide: Boolean,
     activeSheetState: MutableState<AudioWorkSheet?>,
     canDownloadAudio: Boolean,
+    onOpenDlsiteDetail: (String) -> Unit,
 ) {
     val colors = LocalRavenColors.current
     var activeSheet by activeSheetState
@@ -105,11 +111,13 @@ internal fun AudioWorkBody(
                 onRetry = actions.reload,
             )
         }
-        else -> Column(modifier = Modifier.fillMaxSize()) {
-            AudioAdaptiveBody(
-                actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
-                topBarClearance, effectiveAmbientTint, isWide,
-            )
+        else -> Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                AudioAdaptiveBody(
+                    actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
+                    topBarClearance, effectiveAmbientTint, isWide, onOpenDlsiteDetail,
+                )
+            }
             AudioPlaybackPanel(
                 ui = ui,
                 onPrimaryPlayPause = actions.playPrimaryAction,
@@ -123,13 +131,23 @@ internal fun AudioWorkBody(
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
                 onRetryPlayback = actions.retryPlayback,
-            )
-            AudioWorkSecondaryActions(
-                onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
-                onStopPlayback = if (ui.isLoadedWorkActive) actions.stopPlayback else null,
-                onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
-                onOpenEqualizer = { activeSheet = AudioWorkSheet.Equalizer },
-                onOpenLyrics = actions.openLyrics,
+                footer = {
+                    AudioWorkSecondaryActions(
+                        onOpenShelfPicker = { activeSheet = AudioWorkSheet.ShelfPicker },
+                        onStopPlayback = if (ui.isLoadedWorkActive) actions.stopPlayback else null,
+                        onOpenDownloads = if (canDownloadAudio) ({ activeSheet = AudioWorkSheet.Downloads }) else null,
+                        onOpenEqualizer = { activeSheet = AudioWorkSheet.Equalizer },
+                        onOpenLyrics = actions.openLyrics,
+                        onOpenDlsiteDetail = if (
+                            DlsiteWorkIds.extractProductCode(ui.resolvedMediaId) != null
+                        ) {
+                            { activeSheet = AudioWorkSheet.DlsiteDetail }
+                        } else {
+                            null
+                        },
+                    )
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

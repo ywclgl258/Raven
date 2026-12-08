@@ -10,11 +10,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -29,6 +31,8 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.player.AudioQuickControlSheet
 import org.koin.compose.koinInject
 
 private const val AUDIO_MINI_BAR_MOTION_BOOST_MS = 420L
@@ -47,15 +51,20 @@ fun AudioMiniBar(
 ) {
     val controller = koinInject<AudioPlaybackController>()
     val privateLibrary = koinInject<PrivateLibraryAccess>()
+    val siteRegistry = koinInject<SiteRegistry>()
     val playback = controller.state.collectAsStateWithLifecycle()
     val visibility = remember(privateLibrary) { privateLibrary.observe() }
         .collectAsStateWithLifecycle(initialValue = privateLibrary.snapshot())
     val motionReduced = LocalMotionReduced.current
-    val presentation by remember(playback, visibility) {
+    val presentation by remember(playback, visibility, siteRegistry) {
         derivedStateOf(structuralEqualityPolicy()) {
             val policy = visibility.value
             playback.value?.takeIf { policy?.allowsMedia(it.siteId, it.mediaId) == true }
-                ?.toMiniBarPresentation()
+                ?.let { state ->
+                    state.toMiniBarPresentation(
+                        siteName = siteRegistry.get(state.siteId)?.descriptor?.displayName.orEmpty(),
+                    )
+                }
         }
     }
     val playbackStopped by remember(playback) {
@@ -75,6 +84,10 @@ fun AudioMiniBar(
         trigger = isShown,
         durationMillis = AUDIO_MINI_BAR_MOTION_BOOST_MS,
     )
+    var quickControlsShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isShown) {
+        if (!isShown) quickControlsShown = false
+    }
 
     AnimatedVisibility(
         visible = isShown,
@@ -87,11 +100,22 @@ fun AudioMiniBar(
                 presentation = renderPresentation,
                 playback = playback,
                 applyNavigationBarsPadding = applyNavigationBarsPadding,
+                onExpand = { quickControlsShown = true },
                 onOpen = onOpen,
                 onTogglePlayPause = controller::togglePlayPause,
                 onStop = controller::stop,
             )
         }
+    }
+
+    if (isShown && quickControlsShown) {
+        AudioQuickControlSheet(
+            onDismiss = { quickControlsShown = false },
+            onOpenDetail = { route ->
+                quickControlsShown = false
+                onOpen(route)
+            },
+        )
     }
 }
 
