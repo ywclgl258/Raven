@@ -1,262 +1,251 @@
 <!doctype html>
-<html lang="zh-CN" data-zcode-design>
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#09090b">
-  <meta name="description" content="Raven 渡鸦是原生 Android 多源媒体客户端。浏览视频、漫画和图集，离线下载，管理个人资料库。查看更新日志并下载正式安装包。">
+  <meta name="description" content="Raven 渡鸦是原生 Android 多源媒体客户端：浏览视频、漫画、图集、音声与轻小说，跨站搜索，离线下载与加密备份。查看更新日志并下载正式安装包。">
   <title>Raven 渡鸦 · Android 多源媒体客户端</title>
+  <link rel="canonical" href="https://ywclgl258.us.ci/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Raven 渡鸦">
+  <meta property="og:title" content="Raven 渡鸦 · Android 多源媒体客户端">
+  <meta property="og:description" content="一个 App，浏览视频、漫画、图集、音声与轻小说。跨站搜索、离线下载、加密备份。">
+  <meta property="og:url" content="https://ywclgl258.us.ci/">
+  <meta property="og:image" content="https://ywclgl258.us.ci/assets/raven-portrait.webp">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/raven-icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/raven-touch.png">
+  <link rel="preload" as="image" href="assets/raven-portrait.webp" fetchpriority="high">
   <style>
     :root {
       color-scheme: dark;
       --canvas: #09090b;
-      --surface: #121216;
-      --raised: #1b1b22;
-      --ink: #f5f2f3;
-      --muted: #b1acb5;
-      --line: #2d2a31;
+      --surface: #16151a;
+      --surface-2: #23232b;
+      --hairline: rgba(255, 255, 255, .08);
+      --hairline-strong: rgba(255, 255, 255, .16);
+      --control: #72727e;
+      --ink: #f5f5f7;
+      --ink-2: #9e9ea8;
+      --ink-3: #8c8c98;
       --accent: #ff4d58;
-      --accent-hover: #ff727b;
       --accent-ink: #13090a;
-      --wash: rgba(255, 77, 88, .09);
-      --spotlight: rgba(255, 77, 88, .14);
-      --orbit-edge: rgba(255, 77, 88, .32);
+      --accent-wash: rgba(255, 77, 88, .10);
+      --success: #4ae89c;
+      --error: #ff6b4a;
       --body: system-ui, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-      --display: Georgia, "Songti SC", "Noto Serif CJK SC", SimSun, serif;
-      --mono: "Cascadia Mono", Consolas, monospace;
+      --display: Georgia, "Times New Roman", "Songti SC", "Noto Serif CJK SC", serif;
+      --mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
       --gutter: clamp(20px, 5.6vw, 82px);
-      --section-gap: clamp(64px, 8.3vw, 120px);
+      --gap: clamp(60px, 8vw, 116px);
       --radius: 18px;
-      --transition: 160ms ease-out;
-      --settle: cubic-bezier(.22, 1, .36, 1);
-      --reveal-time: 620ms;
-      --panel-time: 320ms;
+      --t: 160ms ease-out;
+      --ease: cubic-bezier(.22, 1, .36, 1);
     }
     *, *::before, *::after { box-sizing: border-box; }
-    html { scroll-padding-top: 88px; }
+    html { scroll-padding-top: 92px; }
     body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 16px/1.7 var(--body); }
     a { color: inherit; text-underline-offset: 4px; }
     a:hover { text-decoration-thickness: 2px; }
-    a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    a:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     img { display: block; max-width: 100%; }
     h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; }
-    h2 { font-size: clamp(2rem, 4.3vw, 3.55rem); line-height: 1.16; letter-spacing: -.04em; }
-    h3 { font-size: 1.18rem; line-height: 1.38; }
+    ul, ol { padding: 0; }
+    h2 { font-size: clamp(1.95rem, 4vw, 3.2rem); line-height: 1.16; letter-spacing: -.01em; }
+    h3 { font-size: 1.16rem; line-height: 1.4; }
     code, time, .version { font-family: var(--mono); font-variant-numeric: tabular-nums; }
     .wrap { width: min(100%, 1360px); margin-inline: auto; padding-inline: var(--gutter); }
-    .skip { position: fixed; top: 8px; left: 12px; z-index: 5; padding: 10px 16px; background: var(--ink); color: var(--canvas); transform: translateY(-160%); }
+    .skip { position: fixed; top: 8px; left: 12px; z-index: 9; padding: 10px 16px; background: var(--ink); color: var(--canvas); transform: translateY(-160%); }
     .skip:focus { transform: none; }
-    .topbar { position: sticky; z-index: 3; top: 0; background: var(--canvas); border-bottom: 1px solid var(--line); }
-    .topbar .wrap { min-height: 69px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+    .topbar { position: sticky; z-index: 4; top: 0; background: var(--canvas); border-bottom: 1px solid var(--hairline); }
+    .topbar .wrap { min-height: 69px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 700; white-space: nowrap; }
     .brand img { width: 34px; height: 34px; }
-    .brand small { color: var(--muted); font-weight: 500; font-size: .81rem; }
-    .nav, .actions, .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-    .nav { gap: clamp(10px, 2.8vw, 42px); }
-    .nav a, .footer-links a { text-decoration: none; }
-    .nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: .875rem; }
-    .nav a:hover, .footer-links a:hover { color: var(--ink); text-decoration: underline; }
-    .nav a:last-child { color: var(--ink); }
-    .hero { display: grid; grid-template-columns: 1fr minmax(0, .98fr); align-items: center; gap: clamp(28px, 5vw, 84px); min-height: 610px; padding-block: clamp(48px, 7vw, 106px); }
+    .brand small { color: var(--ink-2); font-weight: 500; font-size: .81rem; }
+    .nav { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(8px, 2.4vw, 38px); }
+    .nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-2); font-size: .875rem; text-decoration: none; }
+    .nav a:hover { color: var(--ink); text-decoration: underline; }
+
+    .hero { display: grid; grid-template-columns: 1fr minmax(0, .94fr); align-items: center; gap: clamp(24px, 4.6vw, 76px); min-height: 600px; padding-block: clamp(44px, 6.4vw, 96px); }
     .hero-copy { position: relative; z-index: 1; }
-    .version { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); font-size: .86rem; }
-    .version::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-    .hero h1 { font: 500 clamp(5rem, 11.3vw, 10rem)/.95 var(--display); letter-spacing: -.095em; margin: 10px 0 24px; }
-    .hero h1 span { display: inline-block; margin-left: .26em; font: 600 clamp(1.6rem, 3.4vw, 3.35rem)/1.1 var(--body); letter-spacing: -.06em; }
-    .hero-line { font-size: clamp(1.23rem, 2.05vw, 1.7rem); font-weight: 620; line-height: 1.45; }
-    .lede { color: var(--muted); max-width: 35em; margin: 13px 0 28px; }
-    .btn { display: inline-flex; justify-content: center; align-items: center; gap: 10px; min-height: 48px; padding: 10px 18px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink); font-weight: 650; line-height: 1.45; text-align: center; text-decoration: none; transition: background var(--transition), border-color var(--transition); }
-    .btn:hover { background: var(--raised); border-color: var(--muted); }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-    .btn svg, .feature-icon { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-    .hero-art { padding: 8%; position: relative; isolation: isolate; aspect-ratio: 1; display: grid; place-items: center; max-width: 560px; width: 100%; justify-self: end; }
-    .hero-art::before, .hero-art::after { content: ""; position: absolute; z-index: -1; border: 1px solid var(--line); border-radius: 50%; pointer-events: none; }
-    .hero-art::before { inset: 0; }
-    .hero-art::after { inset: 7%; }
+    .version { display: inline-flex; align-items: center; gap: 9px; color: var(--ink-2); font-size: .86rem; }
+    .version::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .hero h1 { font: 500 clamp(4.5rem, 10.4vw, 9rem)/.94 var(--display); letter-spacing: -.088em; margin: 10px 0 22px; }
+    .hero h1 span { display: inline-block; margin-left: .2em; font: 600 clamp(1.5rem, 3.1vw, 3rem)/1.1 var(--body); letter-spacing: 0; }
+    .hero-line { font-size: clamp(1.2rem, 1.95vw, 1.62rem); font-weight: 600; line-height: 1.5; }
+    .lede { color: var(--ink-2); max-width: 35em; margin: 12px 0 26px; }
+    .hero-art { position: relative; isolation: isolate; display: grid; place-items: center; width: 100%; max-width: 540px; justify-self: end; aspect-ratio: 1; padding: 8%; }
+    .hero-art::before, .hero-art::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; }
+    .hero-art::before { inset: 0; border: 1px solid rgba(255, 77, 88, .32); background: radial-gradient(circle at 43% 33%, var(--accent-wash), transparent 67%); }
+    .hero-art::after { inset: 7%; border: 1px solid var(--hairline-strong); border-top-color: rgba(255, 77, 88, .32); }
     .hero-art img { width: 100%; height: auto; border-radius: 50%; }
-    .facts { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid var(--line); }
-    .facts > div { display: grid; gap: 3px; padding: 21px 23px; }
+
+    .btn { display: inline-flex; justify-content: center; align-items: center; gap: 9px; min-height: 48px; padding: 10px 18px; border: 1px solid var(--control); border-radius: 10px; background: var(--surface); color: var(--ink); font: 650 .97rem/1.4 var(--body); text-align: center; text-decoration: none; transition: background var(--t), border-color var(--t); }
+    .btn:hover { background: var(--surface-2); border-color: var(--ink-3); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover { background: #ff727b; border-color: #ff727b; }
+    .btn:disabled { background: var(--surface-2); border-color: var(--hairline-strong); color: var(--ink-3); cursor: wait; }
+    .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+    .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--hairline); }
+    .facts > div { display: grid; gap: 3px; padding: 20px 22px; }
     .facts > div:first-child { padding-left: 0; }
-    .facts > div + div { border-left: 1px solid var(--line); }
-    .facts dt { color: var(--muted); font-size: .78rem; }
-    .facts dd { font-size: clamp(.92rem, 1.7vw, 1.21rem); font-weight: 630; line-height: 1.35; }
-    .section { padding-block-start: var(--section-gap); }
-    .section-head { display: grid; grid-template-columns: 1fr minmax(0, .77fr); gap: 12px 32px; align-items: end; margin-bottom: 32px; }
-    .section-head p { color: var(--muted); max-width: 36em; }
-    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-    .feature { min-height: 158px; padding: clamp(20px, 3vw, 35px); background: var(--surface); }
-    .feature:is(:first-child, :nth-child(4), :nth-child(5)) { grid-column: span 2; }
-    .feature:first-child { background: var(--raised); }
-    .feature-icon { width: 25px; height: 25px; color: var(--muted); margin-bottom: 15px; }
-    .feature p { color: var(--muted); margin-top: 7px; font-size: .91rem; max-width: 55ch; }
-    .screen-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(14px, 2vw, 26px); }
-    .screen-frame {
-      position: relative;
-      display: grid;
-      justify-items: center;
-      padding: clamp(14px, 2.1vw, 28px);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: radial-gradient(ellipse at 50% 10%, var(--wash), transparent 60%), var(--surface);
-    }
-    .screen-frame img {
-      width: min(100%, 248px);
-      height: auto;
-      border: 1px solid var(--line);
-      border-radius: 13px;
-    }
-    .screen-frame:hover { border-color: var(--muted); }
-    .screen-expand {
-      position: absolute;
-      inset: auto 9px 9px auto;
-      display: grid;
-      place-items: center;
-      width: 32px;
-      height: 32px;
-      background: var(--canvas);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-    }
-    .screen-expand svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; }
-    .screen-gallery figcaption { padding: 15px 2px 3px; }
-    .screen-gallery figcaption p { margin-top: 4px; color: var(--muted); font-size: .9rem; }
-    @media (max-width: 680px) {
-      .screen-gallery {
-        grid-template-columns: none;
-        grid-auto-flow: column;
-        grid-auto-columns: min(78%, 284px);
-        padding: 5px 5px 14px;
-        overflow-x: auto;
-        scroll-snap-type: x proximity;
-        scroll-padding-inline: 5px;
-        scrollbar-color: var(--line) var(--canvas);
-      }
-      .screen-gallery figure { scroll-snap-align: start; }
-    }
-    .release { border-top: 1px solid var(--line); }
-    .release:last-child { border-bottom: 1px solid var(--line); }
-    summary { cursor: pointer; list-style: none; }
-    summary::-webkit-details-marker { display: none; }
-    .release summary { display: grid; grid-template-columns: minmax(80px, .25fr) minmax(0, 1fr) auto 14px; align-items: center; gap: clamp(8px, 2vw, 24px); min-height: 69px; padding: 12px 8px; }
-    summary:hover { background: var(--surface); }
-    summary::after { content: ""; width: 9px; height: 9px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--transition); }
-    details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
-    .release time { color: var(--muted); font-size: .77rem; }
-    .release .label { font-weight: 630; }
-    .release[open] .release-version { color: var(--accent); }
-    .release-content { padding: 4px 32px 22px clamp(22px, 16vw, 253px); color: var(--muted); }
-    .release-content ul { padding-left: 1.25em; margin-bottom: 12px; }
-    .release-content a { color: var(--ink); }
-    .download-panel { display: grid; grid-template-columns: minmax(0, .83fr) minmax(0, 1fr); gap: 26px 40px; padding: clamp(22px, 5vw, 56px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-    .download-panel h2 { margin: 6px 0 10px; }
-    .download-panel p, .download-panel li { color: var(--muted); }
-    .download-panel .actions { align-self: center; }
-    .download-panel .actions a { flex: 1 1 152px; }
-    .install-guide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 32px; border-top: 1px solid var(--line); padding-top: 19px; }
-    .install-guide summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 620; min-height: 44px; padding: 4px 0; }
-    .install-guide summary::after { flex: none; margin-right: 5px; }
-    .install-guide details > :not(summary) { margin: 6px 0 10px; font-size: .91rem; }
+    .facts > div + div { border-left: 1px solid var(--hairline); }
+    .facts dt { color: var(--ink-2); font-size: .78rem; }
+    .facts dd { font-size: clamp(.92rem, 1.6vw, 1.15rem); font-weight: 650; line-height: 1.4; }
+
+    .section { padding-block-start: var(--gap); }
+    .section-head { display: grid; grid-template-columns: 1fr minmax(0, .78fr); gap: 12px 32px; align-items: end; margin-bottom: clamp(26px, 3.4vw, 46px); }
+    .section-head p { color: var(--ink-2); max-width: 36em; }
+
+    .stages { position: relative; list-style: none; display: grid; gap: clamp(38px, 5vw, 76px); }
+    .stages::before, .stages::after { content: ""; position: absolute; top: 8px; bottom: 8px; left: 16px; width: 1px; pointer-events: none; }
+    .stages::before { background: var(--hairline); }
+    .stages::after { width: 2px; margin-left: -.5px; border-radius: 2px; background: linear-gradient(180deg, var(--accent), rgba(255, 77, 88, .12)); transform: scaleY(0); transform-origin: top; }
+    .stage { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, .58fr); gap: clamp(16px, 3vw, 46px); align-items: center; }
+    .stage-idx { grid-row: 1; position: relative; z-index: 1; padding-block: 5px 7px; background: var(--canvas); color: var(--ink-3); text-align: center; font: 500 .8rem/1.4 var(--mono); }
+    .stage-copy { grid-row: 1; grid-column: 2; }
+    .stage-copy h3 { margin-bottom: 8px; font-size: 1.42rem; }
+    .stage-copy p { color: var(--ink-2); max-width: 46ch; }
+    .stage-points { display: flex; flex-wrap: wrap; gap: 6px 8px; list-style: none; margin-top: 14px; }
+    .stage-points li { padding: 5px 10px; border: 1px solid var(--hairline); border-radius: 999px; color: var(--ink-2); font-size: .82rem; }
+    .stage-art { grid-row: 1; grid-column: 3; justify-self: end; display: grid; place-items: center; padding: clamp(10px, 1.4vw, 18px); border: 1px solid var(--hairline); border-radius: var(--radius); background: radial-gradient(ellipse at 50% 6%, var(--accent-wash), transparent 62%), var(--surface); }
+    .stage-art img { width: auto; height: clamp(320px, 34vw, 498px); border: 1px solid var(--hairline-strong); border-radius: 12px; }
+    .stage--flip { grid-template-columns: 34px minmax(0, .58fr) minmax(0, 1fr); }
+    .stage--flip .stage-copy { grid-column: 3; }
+    .stage--flip .stage-art { grid-column: 2; justify-self: start; }
+    .stage--wide { grid-template-columns: 34px minmax(0, 1fr); }
+    .stage--wide .stage-copy { grid-column: 2; }
+    .stage-notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-top: 20px; background: var(--hairline); border: 1px solid var(--hairline); border-radius: 12px; overflow: hidden; }
+    .stage-notes div { padding: 14px 16px; background: var(--surface); }
+    .stage-notes dt { color: var(--ink-2); font-size: .76rem; }
+    .stage-notes dd { margin-top: 2px; font-size: .93rem; font-weight: 600; }
+
+    .download-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .78fr); align-items: center; gap: 22px 40px; padding: clamp(24px, 4.4vw, 52px); background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--radius); }
+    .download-panel h2 { margin: 8px 0 8px; }
+    .download-panel p { color: var(--ink-2); }
+    .download-meta { font-size: .92rem; }
+    .download-meta code { color: var(--ink); font-size: .88rem; }
+    .download-panel .actions a { flex: 1 1 158px; }
+    .install-guide { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 32px; border-top: 1px solid var(--hairline); padding-top: 16px; }
+    .install-guide summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; font-weight: 620; }
+    .install-guide details > :not(summary) { margin: 6px 0 10px; font-size: .91rem; color: var(--ink-2); }
     .install-guide ol { padding-left: 1.4em; }
     .hash { display: block; word-break: break-all; color: var(--ink); font-size: .82rem; }
-    .footer { display: flex; gap: 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-block: 27px 32px; margin-top: var(--section-gap); }
-    .footer-links { color: var(--muted); gap: 20px; font-size: .88rem; }
-    @media (max-width: 840px) {
-      .hero { min-height: 500px; gap: 22px; }
-      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .feature:nth-child(n) { grid-column: auto; }
-    }
-    @media (max-width: 600px) {
-      html { scroll-padding-top: 68px; }
-      .topbar .wrap { min-height: 59px; }
-      .topbar .brand small { display: none; }
-      .hero { grid-template-columns: 1fr; gap: 14px; min-height: auto; padding-block: 46px 22px; }
-      .hero h1 { margin-bottom: 18px; }
-      .hero-art { justify-self: center; width: min(76%, 318px); }
-      .facts > div { padding: 12px 9px; }
-      .facts dt { font-size: .72rem; }
-      .facts dd { font-size: .88rem; }
-      .section-head, .download-panel, .install-guide { grid-template-columns: 1fr; }
-      .section-head { margin-bottom: 22px; }
-      .feature { min-height: auto; padding: 17px; }
-      .feature h3 { font-size: 1rem; }
-      .feature p { font-size: .85rem; }
-      .feature-icon { margin-bottom: 9px; }
-      .release summary { grid-template-columns: 66px 1fr 12px; row-gap: 0; }
-      .release time { grid-column: 2; grid-row: 2; }
-      .release summary::after { grid-column: 3; grid-row: 1 / 3; }
-      .release-content { padding: 5px 10px 19px 16px; }
-    }
-    @media (max-width: 340px) {
-      .features { grid-template-columns: 1fr; }
-      .brand img { width: 27px; height: 27px; }
-      .nav { gap: 7px; }
-    }
-    .feedback-form, .feedback-form label { display: grid; grid-template-columns: minmax(0, 1fr); }
-    .feedback-form { gap: 14px; max-width: 720px; }
-    .feedback-form label { gap: 6px; color: var(--muted); font-size: .86rem; }
-    .feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-width: 0; min-height: 48px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--ink); padding: 10px 12px; font: inherit; }
-    .feedback-form textarea { min-height: 140px; resize: vertical; }
-    .feedback-form :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-    .feedback-form .btn[aria-disabled="true"] { background: var(--raised); border-color: var(--line); color: var(--muted); cursor: wait; transform: none; }
-    #feedback-status { min-height: 1.6em; overflow-wrap: anywhere; }
-    .hero-art::before {
-      border-color: var(--orbit-edge);
-      background: radial-gradient(circle at 43% 33%, var(--wash), transparent 67%);
-    }
-    .hero-art::after { border-top-color: var(--orbit-edge); }
-    .feature { position: relative; isolation: isolate; }
-    .feature::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: -1;
-      pointer-events: none;
-      background: radial-gradient(circle 230px at var(--spot-x, 50%) var(--spot-y, 50%), var(--spotlight), transparent);
-      opacity: 0;
-    }
+
+    summary { cursor: pointer; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: ""; flex: none; width: 9px; height: 9px; border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform var(--t); }
+    details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+    .release { border-top: 1px solid var(--hairline); }
+    .release:last-of-type { border-bottom: 1px solid var(--hairline); }
+    .release summary { display: grid; grid-template-columns: minmax(64px, .2fr) minmax(0, 1fr) auto 14px; align-items: center; gap: clamp(8px, 2vw, 24px); min-height: 66px; padding: 12px 6px; }
+    .release summary:hover { background: var(--surface); }
+    .release summary::after { justify-self: end; }
+    .release time { color: var(--ink-3); font-size: .77rem; }
+    .release .label { font-weight: 620; }
+    .release[open] .release-version { color: var(--accent); }
+    .release-content { padding: 4px 28px 22px clamp(20px, 15vw, 232px); color: var(--ink-2); }
+    .release-content ul { padding-left: 1.2em; margin-bottom: 10px; }
+    .release-content li + li { margin-top: 4px; }
+    .changelog-more { margin-top: 18px; font-size: .93rem; }
+
+    .feedback-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 880px; }
+    .field { display: grid; gap: 6px; color: var(--ink-2); font-size: .86rem; }
+    .field--wide { grid-column: 1 / -1; }
+    .feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px; border: 1px solid var(--control); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; }
+    .feedback-form textarea { min-height: 142px; resize: vertical; }
+    .feedback-form input::placeholder, .feedback-form textarea::placeholder { color: var(--ink-3); }
+    .feedback-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .feedback-foot { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+    .status { display: flex; align-items: center; gap: 8px; min-height: 1.6em; color: var(--ink-2); font-size: .92rem; overflow-wrap: anywhere; }
+    .status::before { content: ""; flex: none; width: 1.1em; text-align: center; font-weight: 700; }
+    .status[data-state="busy"]::before { content: "…"; color: var(--ink-2); }
+    .status[data-state="ok"] { color: var(--success); }
+    .status[data-state="ok"]::before { content: "✓"; }
+    .status[data-state="error"] { color: var(--error); }
+    .status[data-state="error"]::before { content: "!"; }
+    .form-note { color: var(--ink-3); font-size: .82rem; }
+
+    .footer { display: flex; gap: 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--hairline); padding-block: 26px 30px; margin-top: var(--gap); }
+    .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; color: var(--ink-2); font-size: .88rem; }
+    .footer-links a { text-decoration: none; }
+    .footer-links a:hover { color: var(--ink); text-decoration: underline; }
+
+    .dock { display: none; }
+
     @media (prefers-reduced-motion: no-preference) {
-      .hero-copy > * { animation: hero-enter var(--reveal-time) var(--settle) backwards; }
-      .hero-copy > h1 { animation-delay: 45ms; }
-      .hero-copy > .hero-line { animation-delay: 90ms; }
-      .hero-copy > .lede { animation-delay: 125ms; }
-      .hero-copy > .actions { animation-delay: 160ms; }
-      .hero-art::before, .hero-art::after { animation: orbit-enter 820ms var(--settle) backwards; }
-      .hero-art::after { animation-delay: 90ms; }
-      .btn { transition: background var(--transition), border-color var(--transition), transform 190ms var(--settle); }
-      .btn:active { transform: scale(.98); }
-      .feature::before { transition: opacity 220ms ease-out; }
-      .feature[data-spotlight]::before { opacity: 1; }
+      .hero-copy > * { animation: rise 600ms var(--ease) backwards; }
+      .hero-copy > h1 { animation-delay: 40ms; }
+      .hero-copy > .hero-line { animation-delay: 80ms; }
+      .hero-copy > .lede { animation-delay: 115ms; }
+      .hero-copy > .actions { animation-delay: 150ms; }
+      .hero-art::before, .hero-art::after { animation: orbit 800ms var(--ease) backwards; }
+      .hero-art::after { animation-delay: 80ms; }
+      .btn { transition: background var(--t), border-color var(--t), transform 190ms var(--ease); }
+      .btn:active { transform: scale(.985); }
+      @supports (animation-timeline: scroll(root block)) {
+        .topbar::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--accent); transform-origin: left; pointer-events: none; animation: progress linear both; animation-timeline: scroll(root block); }
+      }
+      @supports (animation-timeline: view()) {
+        .stages::after { animation: spine linear both; animation-timeline: view(); animation-range: cover 10% cover 82%; }
+      }
       @supports selector(details::details-content) and (interpolate-size: allow-keywords) {
         details { interpolate-size: allow-keywords; }
-        details::details-content {
-          block-size: 0;
-          opacity: 0;
-          overflow: clip;
-          transition: block-size var(--panel-time) var(--settle), opacity 200ms ease-out, content-visibility var(--panel-time) allow-discrete;
-        }
+        details::details-content { block-size: 0; opacity: 0; overflow: clip; transition: block-size 300ms var(--ease), opacity 200ms ease-out, content-visibility 300ms allow-discrete; }
         details[open]::details-content { block-size: auto; opacity: 1; }
       }
-      @supports (animation-timeline: scroll(root block)) {
-        .topbar::after {
-          content: "";
-          position: absolute;
-          inset: auto 0 -1px;
-          height: 1px;
-          background: var(--accent);
-          transform-origin: left;
-          pointer-events: none;
-          animation: reading-progress linear both;
-          animation-timeline: scroll(root block);
-        }
-      }
     }
-    @keyframes hero-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-    @keyframes orbit-enter { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
-    @keyframes reading-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition: none !important; }
+    @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @keyframes orbit { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+    @keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+    @keyframes spine { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+    @media (max-width: 960px) {
+      .hero { grid-template-columns: 1fr; gap: 10px; min-height: auto; padding-block: 42px 26px; }
+      .hero-art { justify-self: start; width: min(66%, 340px); }
+      .stage, .stage--flip, .stage--wide { grid-template-columns: 30px minmax(0, 1fr); gap: 18px; }
+      .stage-copy, .stage--flip .stage-copy, .stage--wide .stage-copy { grid-row: 1; grid-column: 2; }
+      .stage-idx { grid-row: 1; align-self: stretch; }
+      .stage-art, .stage--flip .stage-art { grid-row: 2; grid-column: 2; justify-self: start; }
+      .stage-art img { width: auto; height: clamp(300px, 50vh, 420px); }
+      .stages::before, .stages::after { left: 14px; }
+      .stage-idx { align-self: stretch; }
+      .section-head { grid-template-columns: 1fr; align-items: start; }
+      .download-panel { grid-template-columns: 1fr; }
+      .download-panel .actions { justify-content: flex-start; }
+      .download-panel { gap: 18px 32px; }
+    }
+    @media (max-width: 720px) {
+      html { scroll-padding-top: 78px; }
+      .topbar .wrap { min-height: 59px; }
+      .brand small { display: none; }
+      .hero h1 { margin-bottom: 16px; }
+      .facts { grid-template-columns: 1fr; }
+      .facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 11px 0; }
+      .facts > div + div { border-left: 0; border-top: 1px solid var(--hairline); }
+      .facts dt { font-size: .78rem; }
+      .facts dd { font-size: .92rem; text-align: right; }
+      .stage-notes { grid-template-columns: 1fr; }
+      .install-guide { grid-template-columns: 1fr; }
+      .feedback-form { grid-template-columns: 1fr; }
+      .feedback-foot { align-items: flex-start; }
+      .release summary { grid-template-columns: 58px minmax(0, 1fr) 14px; row-gap: 2px; }
+      .release time { grid-column: 2; }
+      .release summary::after { grid-column: 3; grid-row: 1 / 3; }
+      .release-content { padding: 4px 10px 18px 14px; }
+      body { padding-bottom: 96px; }
+      .dock { display: flex; justify-content: center; position: fixed; inset: auto 0 0; z-index: 5; padding: 9px 14px calc(9px + env(safe-area-inset-bottom)); background: rgba(22, 21, 26, .94); border-top: 1px solid var(--hairline); backdrop-filter: blur(12px); }
+      .dock a { flex: 1 1 auto; max-width: 420px; }
+    }
+    @media (max-width: 380px) {
+      .nav { gap: 7px; }
+      .nav a { font-size: .82rem; }
+      .brand img { width: 28px; height: 28px; }
     }
   </style>
 </head>
@@ -265,19 +254,18 @@
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="#top" aria-label="Raven 渡鸦，返回页首">
-        <img src="assets/raven-icon.png" width="34" height="34" alt=""> Raven <small>渡鸦</small>
+        <img src="assets/raven-icon-68.webp" width="34" height="34" alt=""> Raven <small>渡鸦</small>
       </a>
       <nav class="nav" aria-label="网站导航">
         <a href="#features">功能</a>
-        <a href="#screenshots">截图</a>
+        <a href="#download">下载</a>
         <a href="#changelog">更新日志</a>
         <a href="#feedback">反馈</a>
-        <a href="#download">下载</a>
       </nav>
     </div>
   </header>
   <main id="main" class="wrap" tabindex="-1">
-    <section class="hero" aria-labelledby="title" data-od-id="hero">
+    <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
         <div class="version">ANDROID&nbsp; / &nbsp;v1.0.3</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
@@ -285,377 +273,81 @@
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
         <div class="actions">
           <a class="btn btn-primary" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg>下载 Android 版</a>
-          <a class="btn" href="#features">探索功能</a>
+          <a class="btn" href="#features">看看怎么用</a>
         </div>
       </div>
-      <figure class="hero-art"><img src="assets/raven-portrait.webp" width="768" height="768" alt="Raven 的渡鸦头像，黑色高马尾配绯红羽饰" fetchpriority="high"></figure>
+      <figure class="hero-art"><img src="assets/raven-portrait.webp" width="768" height="768" alt="Raven 的渡鸦头像，黑色高马尾配绯红羽饰"></figure>
     </section>
     <dl class="facts" aria-label="应用信息">
       <div><dt>支持设备</dt><dd>Android 7.0 及以上</dd></div>
       <div><dt>布局</dt><dd>手机与平板自适应</dd></div>
-      <div><dt>内容来源</dt><dd>36 个在线站点及本地库</dd></div>
+      <div><dt>内容类型</dt><dd>视频 · 漫画 · 图集 · 音声 · 小说</dd></div>
     </dl>
-    <section id="features" class="section" aria-labelledby="features-title" data-od-id="features">
+
+    <section id="features" class="section" aria-labelledby="features-title">
       <div class="section-head">
         <h2 id="features-title">从发现到离线观看</h2>
-        <p>站点的原生分区和排行榜保留各自特色。搜索、收藏、播放和阅读使用统一的操作方式。</p>
+        <p>站点的原生分区和排行榜保留各自特色。搜索、收藏、播放和阅读使用统一的操作方式，五步走完一条路径。</p>
       </div>
-      <div class="features">
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-          <h3>多站点浏览与搜索</h3>
-          <p>按站点浏览分类与排行，也可以指定多个来源一起搜索。切站面板支持按类型筛选、按站名或域名搜索，以及长按置顶。</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
-          <h3>视频播放器</h3>
-          <p>支持画中画、手势调节、倍速、播放队列、A–B 循环与睡眠定时器。</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v14M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 2 3-3 6-3 9-2V5c-3-1-6-1-9 1z"/></svg>
-          <h3>四种阅读模式</h3>
-          <p>支持条漫、从左向右、从右向左及双页阅读。连载漫画在条漫模式中可预载下一话，继续向下阅读。</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg>
-          <h3>鸦巢与个人推荐</h3>
-          <p>在鸦巢管理收藏、稍后观看和本地内容。作品点赞保存在本地，智能推荐会参考点赞作品的标签。</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg>
-          <h3>离线下载与导入</h3>
-          <p>长按作品可加入下载队列。支持导入本地视频、图片目录和 CBZ / ZIP 漫画包。</p>
-        </article>
-        <article class="feature">
-          <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v5c0 5 3 8 8 10 5-2 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
-          <h3>加密备份与多设备同步</h3>
-          <p>支持密码加密备份、WebDAV 云同步与同一 Wi-Fi 下局域网多设备自动发现端到端加密同步。站点会话由设备上的加密会话库管理，支持无痕模式、应用锁与防截屏。</p>
-        </article>
-      </div>
+      <ol class="stages">
+        <li class="stage">
+          <p class="stage-idx">01</p>
+          <div class="stage-copy">
+            <h3>发现：所有来源在一个入口</h3>
+            <p>按站点浏览分类与排行，也可以指定多个来源一起搜索。切站面板按类型分组，长按即可置顶常用站点。</p>
+            <ul class="stage-points"><li>按类型筛选</li><li>按站名或域名搜索</li><li>长按置顶</li></ul>
+          </div>
+          <figure class="stage-art"><img src="assets/app-site-switcher.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="站点切换面板：类型分组、站点搜索、编辑常用站点与按使用频率排序开关"></figure>
+        </li>
+        <li class="stage stage--flip">
+          <p class="stage-idx">02</p>
+          <div class="stage-copy">
+            <h3>观看：视频播放器</h3>
+            <p>画中画、手势调节、倍速、播放队列、A–B 循环与睡眠定时器都在同一套控制栏里，退出后回到上次的进度。</p>
+            <ul class="stage-points"><li>画中画</li><li>手势调节</li><li>倍速与队列</li><li>睡眠定时</li></ul>
+          </div>
+          <figure class="stage-art"><img src="assets/app-player.webp" width="720" height="1800" style="aspect-ratio:720/1800" loading="lazy" decoding="async" alt="视频播放器界面：返回、投屏、锁定、画中画与设置入口，中央播放按钮，底部进度条与倍速、清晰度、全屏控制"></figure>
+        </li>
+        <li class="stage">
+          <p class="stage-idx">03</p>
+          <div class="stage-copy">
+            <h3>阅读：四种阅读模式</h3>
+            <p>条漫、从左向右、从右向左与双页阅读。连载漫画在条漫模式可预载下一话，继续向下阅读，不必返回目录。</p>
+            <ul class="stage-points"><li>条漫连读</li><li>左右翻页</li><li>双页</li><li>预载下一话</li></ul>
+          </div>
+          <figure class="stage-art"><img src="assets/app-reader.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="条漫阅读界面：渡鸦图集连续下滑阅读，底部有页码、缩略图、书签和阅读模式控制"></figure>
+        </li>
+        <li class="stage stage--flip">
+          <p class="stage-idx">04</p>
+          <div class="stage-copy">
+            <h3>收录：鸦巢与离线下载</h3>
+            <p>收藏、稍后观看与本地内容都在鸦巢里管理。长按作品加入下载队列，本地视频、图片目录和 CBZ / ZIP 漫画包也能直接导入。</p>
+            <ul class="stage-points"><li>收藏与稍后观看</li><li>下载队列</li><li>本地导入</li></ul>
+          </div>
+          <figure class="stage-art"><img src="assets/app-local-library.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="鸦巢本地库：已导入的渡鸦图集与资料库管理入口"></figure>
+        </li>
+        <li class="stage stage--wide">
+          <p class="stage-idx">05</p>
+          <div class="stage-copy">
+            <h3>带走：加密备份与多设备同步</h3>
+            <p>换机不必重新整理一遍。密码加密备份、WebDAV 云同步，以及同一 Wi-Fi 下自动发现设备的端到端加密同步；站点会话由设备上的加密会话库单独管理。</p>
+            <dl class="stage-notes">
+              <div><dt>备份</dt><dd>密码加密，可校验</dd></div>
+              <div><dt>云同步</dt><dd>WebDAV 双向合并</dd></div>
+              <div><dt>局域网</dt><dd>扫码配对，端到端加密</dd></div>
+            </dl>
+          </div>
+        </li>
+      </ol>
     </section>
-    <section id="screenshots" class="section" aria-labelledby="screenshots-title" data-od-id="screenshots">
-      <div class="section-head">
-        <h2 id="screenshots-title">应用截图</h2>
-        <p>点击截图查看大图。阅读器和本地库使用渡鸦图集作为演示内容。</p>
-      </div>
-      <div class="screen-gallery">
-        <figure>
-          <a class="screen-frame" href="assets/app-site-switcher.webp" aria-label="查看站点切换大图">
-            <img src="assets/app-site-switcher.webp" width="720" height="1460" loading="lazy" decoding="async" alt="站点切换面板，包含站点搜索、常用站点编辑和使用频率排序开关">
-            <span class="screen-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></span>
-          </a>
-          <figcaption><h3>站点切换</h3><p>查找来源、编辑常用站点和选择启动页。</p></figcaption>
-        </figure>
-        <figure>
-          <a class="screen-frame" href="assets/app-reader.webp" aria-label="查看条漫阅读大图">
-            <img src="assets/app-reader.webp" width="720" height="1460" loading="lazy" decoding="async" alt="渡鸦图集的条漫阅读界面，底部有页码、缩略图、书签和阅读模式控制">
-            <span class="screen-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></span>
-          </a>
-          <figcaption><h3>条漫阅读</h3><p>连续下滑阅读，通过缩略图或页码快速跳转。</p></figcaption>
-        </figure>
-        <figure>
-          <a class="screen-frame" href="assets/app-local-library.webp" aria-label="查看鸦巢本地库大图">
-            <img src="assets/app-local-library.webp" width="720" height="1460" loading="lazy" decoding="async" alt="鸦巢的本地内容区，展示已导入三页的渡鸦图集和资料库管理入口">
-            <span class="screen-expand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></span>
-          </a>
-          <figcaption><h3>鸦巢本地库</h3><p>导入漫画包和媒体文件，在本地管理与阅读。</p></figcaption>
-        </figure>
-      </div>
-    </section>
-    <section id="changelog" class="section" aria-labelledby="changelog-title" data-od-id="changelog">
-      <div class="section-head">
-        <h2 id="changelog-title">更新日志</h2>
-        <p>查看近期更新摘要，或浏览 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>。</p>
-      </div>
-      <div>
-        <details class="release" open>
-          <summary><span class="version release-version">v1.0.3</span><span class="label">离线 NCNN AI 超分、小说标注与阅读时长、音声均衡器与离线下载完善</span><time datetime="2026-12-08">2026-12-08</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增离线 NCNN 图片超分：Real-CUGAN / waifu2x 双模型按需下载与切换，漫画与图集支持 2x 超分。</li>
-              <li>小说阅读新增书签、划线与笔记及标注列表，阅读时长统计，背景色板、翻页动画与自定义点击区。</li>
-              <li>音声播放新增 DLsite 作品详情、音轨目录筛选、快捷控制面板、均衡器、全屏歌词、随机播放与队列编辑。</li>
-              <li>完善离线下载与本地库：EPUB/TXT 小说导入、下载队列编辑、下载分组与元数据管理，投屏控制更完整。</li>
-              <li>数据库升级至 Room v18，强化加密备份校验、模块拆分、性能基准与 CI 静态/覆盖率门禁。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.3">查看 v1.0.3 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v1.0.2</span><span class="label">新增拷贝轻小说、第三方 TTS 听书、鸦巢收藏/书架拆分与 v3.2 视觉克制升级</span><time datetime="2026-12-07">2026-12-07</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增拷贝轻小说（CopyManga）轻小说站点，支持分卷目录按需懒加载、作者/标签筛选与拷贝漫画账号会话共享。</li>
-              <li>轻小说听书新增第三方 TTS API 朗读源支持，可灵活配置外部语音服务朗读章节。</li>
-              <li>重构鸦巢信息架构：将「收藏」与「书架」拆分为独立视图，并默认优先打开收藏页。</li>
-              <li>推进 Raven UI v3.2 视觉克制、间距节奏与详情页操作层级优化，并修复备份导出弹窗重建导致导出状态被清空的问题。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.2">查看 v1.0.2 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v1.0.1</span><span class="label">新增轻小说阅读、Rust 图片超分、Coser.tv 视频播放与跨站快速选类</span><time datetime="2026-12-07">2026-12-07</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增轻小说分类与哔哩轻小说（Linovelib）站点，支持详情页、分卷目录、多主题与滚动/翻页阅读、章节缓存、TTS 朗读与插图灯箱。</li>
-              <li>图片与漫画阅读器新增 Rust 原生超分能力（默认关闭，可在阅读界面或设置中按需开启 2x / 4x / 8x）。</li>
-              <li>升级跨站搜索选源交互：来源面板顶部置顶大分类一键勾选与取消，搜索控制区新增大分类快捷条。</li>
-              <li>实现 Coser.tv 视频流解析与原生视频播放，完成下线站点清理，当前稳定支持 36 个在线站点及本地库。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.1">查看 v1.0.1 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v1.0.0</span><span class="label">正式版 1.0.0：设计系统 v3.1、作品标签覆写与全链路收口</span><time datetime="2026-12-06">2026-12-06</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>全面落地 Raven Design System v3.1：启用路线 B 深色表面阶梯与深/浅/跟随系统双主题，新增 ControlStroke 描边、Caliber B 图标、双轴按钮、五档宽 × 三档高自适应布局（含 Extended Rail）与组件状态机。</li>
-              <li>完善无障碍与体验选项：支持减弱动效、降低透明度、震动反馈与可选动态取色，全面强化 WCAG 2.2 双通道提示与 200% 大字体折行防截断。</li>
-              <li>资料库与下载增强（Room Schema v15）：新增作品级标签覆写、下载项元数据编辑与更多排序维度。</li>
-              <li>站点与播放修复：修复 Hanime1 安全验证与登录流程，补齐播放器与 JavMenu 的安全验证衔接。</li>
-              <li>工程与文档收口：稳定支持全部 37 个原生在线站点及本地库，收紧静态红线与 Detekt 基线，刷新 README 与全套开发架构文档。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.0">查看 v1.0.0 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.16</span><span class="label">新增 Coser.tv、CosWives、CosBlay 写真站</span><time datetime="2026-12-05">2026-12-05</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增 Coser.tv：支持最新、周热门、最多观看、关键词与标签浏览，详情展示配图与视频剧照预览。</li>
-              <li>新增 CosWives：支持最新、热门、关键词与标签搜索，读取完整图集图片并显示 Coser 与标签信息。</li>
-              <li>新增 CosBlay：支持最新与 Cosplay、欧美、纯美分类归档，可浏览多页图集。</li>
-              <li>修复 FoamGirl 新版详情页的图片解析，兼容无包裹容器的预览图版式。</li>
-              <li>同步更新站点计数、契约测试与文档基线。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.16">查看 v0.9.16 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.15</span><span class="label">统一界面与动效，修复浏览、播放与片库流程</span><time datetime="2026-12-05">2026-12-05</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>全应用界面整改：统一图标按钮、横幅与浮层控件，重做转场与动效，完善无障碍标签和操作恢复流程。</li>
-              <li>浏览与发现：发现页按目录和兴趣筛选，分页失败后保留位置，修复搜索返回栈、滚动恢复和切站排序。</li>
-              <li>视频与站点：修复视频详情返回和播放进度恢复，更新 Hanime1 标签与推荐，修正多个站点的图集、目录和原尺寸图片解析。</li>
-              <li>片库与下载：下载封面快捷操作、批量选择、下载分组与队列调整，修复收藏、历史和批量删除状态。</li>
-              <li>隐私与设置：主页直达搜索，应用锁开启 FLAG_SECURE，沉浸式外壳适配宽屏与视口锁定。</li>
-              <li>稳定性：改进局域网同步、备份恢复、离线存储与播放状态，设备测试套件更稳定。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.15">查看 v0.9.15 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.14</span><span class="label">重做发现页，修复站点阅读和目录</span><time datetime="2026-12-03">2026-12-03</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>发现页按媒体类型展示各站的榜单、分区和目录。可以手动选择兴趣，按站点、分区或标签查看相关作品。</li>
-              <li>修复瓜子漫画章节图片、FoamGirl 原尺寸 WebP、XXCosplay 纯视频条目误入图集和 GalleryEpic 角色、Coser 目录分页。</li>
-              <li>部分站点新增原站视频、图集和音轨下载选项，改进搜索、批量选择和下载分组。支持的单站搜索可用原站标签筛选，应用内全局标签屏蔽已移除。</li>
-              <li>CosersLove 已从在线站点下线，已有片库记录和离线下载继续保留。局域网同步采用新配对协议，请先升级两端再配对。</li>
-              <li>改进无痕与应用锁状态处理，修复备份恢复、WebDAV 同步、离线存储和播放状态问题。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.14">查看 v0.9.14 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.13</span><span class="label">新增 8 个原生站点，改进切站、播放与阅读</span><time datetime="2026-12-03">2026-12-03</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增 5 个视频站点和 3 个写真站点，原生在线站点增至 34 个。首页、发现和单站搜索的切站面板支持分类、搜索和置顶。</li>
-              <li>Cospie 支持在应用内确认年龄，并可管理记住确认的选项。</li>
-              <li>修复播放队列、播放与阅读进度、图集下载和片库操作的状态问题。调整音声迷你播放器布局，改进搜索状态恢复。</li>
-              <li>改进备份恢复、WebDAV 和局域网同步。更新开关和点赞动效，修复顶部栏渲染和标签、布局状态恢复。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.13">查看 v0.9.13 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.12</span><span class="label">全应用视觉与反馈统一：毛玻璃浮层、统一横幅与图标按钮、限流恢复优化</span><time datetime="2026-12-02">2026-12-02</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>视觉统一：导航栏、底部弹层与对话框接入 THIN 档光学毛玻璃；统一通知横幅与 131 处图标按钮为同一设计系统组件，触感反馈与动效时长全量令牌化。</li>
-              <li>导航简化：移除导航图标上叠加的爆发光晕与挤压变形等冗余特效，修复抽屉模式下指示胶囊与条目容器重合。</li>
-              <li>限流恢复：收到 429 后已排队请求改为冷却结束后错峰发出；搜索返回详情后保留滚动位置。</li>
-              <li>站点修复：Hitomi 长图片路由表解析加固（含 4096 条规则回归），nhentai 缓存策略对齐原站规则，R34V 普通 403 提示明确化。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.12">查看 v0.9.12 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.11</span><span class="label">转场重做为原尺寸淡入淡出，新增浅色与动态配色主题，启动与包体优化</span><time datetime="2026-12-01">2026-12-01</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>进入与返回不再整页缩放：新页面以原尺寸淡入覆盖上一页，返回时当前页淡出露出上一页；系统边缘返回由 Navigation Compose 跟踪手势进度，播放器窗口同步改为淡入淡出。</li>
-              <li>新增 Material 3 主题：跟随系统、浅色与深色三种模式，Android 12 及以上可选壁纸动态配色，默认仍为 Raven 深色；系统栏图标随主题切换，主题偏好随加密备份迁移。</li>
-              <li>大屏适配：普通详情页保持侧边导航稳定，不再随进出页面重排；重复漫画检查在宽窗口使用列表与详情双栏；筛选与播放器部分自定义控件补齐 48dp 触摸目标与读屏标签。</li>
-              <li>站点没有内置安全验证时，「用浏览器打开」会通过系统浏览器完成验证，返回后可继续导入 Cookie。</li>
-              <li>性能与体积：启动移除一次同步包信息查询、收紧存储扫描路径、分离取色与封面解码缓存；接入 Startup Profile 与 Baseline Profile；收紧 Media3 的 R8 保留规则，正式包 12.27 MiB。</li>
-              <li>依赖升级到 Kotlin 2.4.21、Compose BOM 2026.11.01，并以 API 37.1 编译（最低仍支持 Android 7.0）。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.11">查看 v0.9.11 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.10</span><span class="label">正式上线 CosersLove 写真站，全应用图标与交互控件渡鸦主题重绘</span><time datetime="2026-12-01">2026-12-01</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>正式上线 CosersLove（coserslove.com）写真站点（在线站点增至 26 个），补齐图集详情、搜索、目录与深链解析，全面打通浏览/详情/阅读页可见 WebView 人工安全验证（Strategy C1）与全版本 AVIF 解码链路。</li>
-              <li>从零重绘全应用 255 枚渡鸦专属矢量图标（RavenIcons，含线性、实心与 RTL 镜像变体）及 10 枚通知/快捷方式图标，彻底替换原通用 Material Icons 并移除冗余图标库依赖。</li>
-              <li>重绘全应用核心交互控件（开关、滑块、复选/三态复选框、单选框、圆形/线性加载进度条、输入框、下拉菜单与下拉刷新），全面统一 Dark Obsidian × Apple HIG Precision × Netflix Cinema 视觉与物理弹簧反馈。</li>
-              <li>全量通过 17 模块单测、Lint、Detekt、Roborazzi 截图基线、R8 瘦身与 Android 14 仪器测试。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.10">查看 v0.9.10 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.9</span><span class="label">25 站插件全面升级、ASMR 音频体验优化与 Android 12–16 渲染动效升级</span><time datetime="2026-11-30">2026-11-30</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>全部 25 个在线站点插件（7 视频站、12 漫画站、6 写真站与 ASMR100 音声站）深度升级，新增更丰富的发现分区、目录/DSL 筛选、评论与相关作品推荐、字幕提取、连载来源识别与 CDN 自动恢复，全站屏蔽标签过滤更准确。</li>
-              <li>升级音声（ASMR）与视频播放体验：进入音声页默认暂停不自动外放，优化音轨播放控制与状态隔离；新增播放增益、手势与桌面模式、跳过规则、锁屏与系统媒体通知控制。</li>
-              <li>升级阅读器与鸦巢：修复阅读器 OOM 与窗口竞态并统一条漫连读体验；鸦巢新增置顶防误删保护、智能追更节奏、统计图表与拖拽多选。</li>
-              <li>强化隐私安全与多端同步：新增老板键（Boss Key）与隐私脱敏、Strategy C1 验证通道、WebDAV 冲突对比、局域网扫码配对及无痕缓存隔离。</li>
-              <li>升级 LTPO 高刷自适应动效、Android 12–16 渲染与 WCAG AA 对比度，Room 迁移至 Schema v11 并优化批量标签同步性能。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.9">查看 v0.9.9 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.8</span><span class="label">ASMR 音轨播放列表直出与自由选轨</span><time datetime="2026-11-30">2026-11-30</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>重构音声（ASMR）作品详情与播放页：平板与宽屏采用左右双栏直出完整音轨播放列表，手机采用紧凑头部并在首屏直接展示音轨列表，不再被大图封面挤出可视区。</li>
-              <li>支持自由点选任意音轨立即起播或切轨，清晰展示音轨序号、所属目录（如 SE 有/无版本）与音频格式角标（MP3/WAV/FLAC），当前播放轨自动高亮并居中跟随。</li>
-              <li>顶栏与底部控制栏新增「播放列表」一键弹窗入口，并在进度条上方实时展示当前音轨序号与文件名。</li>
-              <li>补齐私密空间生物识别权限与 API 守卫并通过 Android 14 全量 CI 回归测试。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.8">查看 v0.9.8 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.7</span><span class="label">音声站点与后台播放、私密空间、伪装图标与体验升级</span><time datetime="2026-11-30">2026-11-30</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增音声媒体类型与 ASMR100 站点支持，内置独立音声播放器、后台通知控制与底部迷你播放条，并与视频播放双向互斥。</li>
-              <li>新增 Coserslove 写真站点及 AVIF 图片软解兼容回退；新增外挂字幕（SRT/VTT/ASS）加载与全视口字幕渲染层。</li>
-              <li>新增私密空间（独立 PIN、生物识别/系统凭据回退、隐藏站点与隐藏片单）及 4 款伪装桌面图标（渡鸦默认、计算器、笔记、阅读器）。</li>
-              <li>升级鸦巢与阅读器：支持智能片单条件筛选、图片收藏单图聚合、本地 ComicInfo.xml/EHD 元数据读写、连载追更自动缓存、离线空间自动清理与条漫自动滚屏。</li>
-              <li>重整发现页「猜你喜欢」、首页站点快捷偏好、全局剪贴板/分享链接接管与 8 分组设置中心，同步完成全量安全审计与平板实机回归修复。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.7">查看 v0.9.7 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.6</span><span class="label">局域网多设备同步与播放黑屏修复</span><time datetime="2026-11-29">2026-11-29</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>新增局域网多设备自动发现同步：同一 Wi-Fi 通过 mDNS 与局域网广播自动发现附近设备（支持手动输入 IP:端口 兜底）。</li>
-              <li>采用 ECDH (P-256) + AES-256-GCM 端到端加密与 6 位配对码（支持记住设备免码一键同步、连续 5 次输错自动轮换），支持双向合并、推送及拉取预览；绝不传输站点登录态或媒体文件。</li>
-              <li>彻底修复 Hanime1 播放黑屏：移除会抑制渲染表面创建的透明遮挡与反复清空动作，避免切源/Seek 卡黑。</li>
-              <li>新增播放黑屏 Watchdog 与解码兼容自动回退：遇到高画质硬解受限、纯声音黑屏时自动切换同档备用封装或降档画质，避免误走过期刷新。</li>
-              <li>加固 Hanime1 流地址分辨率与容器识别，避免数字视频 ID 被误判为清晰度高度，全面提升站点、并发读写与播放阅读稳定性。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.6">查看 v0.9.6 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.5</span><span class="label">稳定性与数据安全修正</span><time datetime="2026-11-28">2026-11-28</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>修复账号切换后会话串号、缓存残留与部分站点登录状态判断。</li>
-              <li>修复备份恢复设置错配、选页下载修复扩大范围、部分离线阅读误判整本完成。</li>
-              <li>视频下载迁移改为流式校验，大文件更稳；普通局域网 HTTP DLNA 设备可被发现并投屏。</li>
-              <li>应用锁连续失败锁定跨重启保留，PIN 保存失败不再提前关闭设置页。</li>
-              <li>修复本地片库删除残留、目录跳转、启动扫描卡顿与旧阅读记录无法删除。</li>
-              <li>加固反馈后台、更新包校验与正式发布链路。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.5">查看 v0.9.5 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.4</span><span class="label">状态反馈与操作手感修正</span><time datetime="2026-11-27">2026-11-27</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>成功状态不再被禁用样式盖灰，反馈发送、备份导出等操作完成即可看到绿色确认。</li>
-              <li>更新下载时误触背景不会静默中断，取消会明确提示；账号页首次进入不再先闪「未登录」。</li>
-              <li>浏览页刷新失败会保留当前内容并给出重试，修复分页过程中下拉刷新导致「正在加载更多」卡住。</li>
-              <li>收藏与下载结果提示会在几秒后自动收起，不再长期占住列表顶部。</li>
-              <li>播放器等待与错误提示互斥，重试会清除上一次错误；阅读器拖拽浮窗遵循系统减弱动效。</li>
-              <li>条漫连读时按当前可见章节高亮与判断，不再误开重复章节。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.4">查看 v0.9.4 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.3</span><span class="label">反馈入口与连载续读修正</span><time datetime="2026-11-27">2026-11-27</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>设置新增「反馈问题」，可附带诊断日志；日志在设备端先打码，仅含本应用事件与崩溃栈。</li>
-              <li>官网同步提供反馈入口与后台，未关闭的反馈可一键整理成文档供本地排查。</li>
-              <li>连载续读改为按作品定位：从继续阅读进入时直接回到最后阅读的那一话与页码。</li>
-              <li>连载作品详情页点击章节直接开始阅读，长按仍可查看单话详情。</li>
-              <li>漫画与写真移除多余的「稍后看」，只保留收藏与追更。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.3">查看 v0.9.3 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.2</span><span class="label">连载历史按作品追踪</span><time datetime="2026-11-27">2026-11-27</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>连载漫画历史记录改为按作品追踪，避免每集生成一条历史。</li>
-              <li>保留各集页码、滚动位置和已读状态，并支持从历史恢复到最新章节。</li>
-              <li>连载作品的阅读进度、继续阅读、历史与统计统一按作品聚合。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.2">查看 v0.9.2 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.1</span><span class="label">网页登录与站点原生分区</span><time datetime="2026-11-27">2026-11-27</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>Hanime1 新增官方网页登录和 Cookie 导入，保留账号密码登录入口。</li>
-              <li>Hanime1 发现页加入站点的喜欢、稍后再看和订阅分区。</li>
-              <li>E-Hentai 和 ExHentai 的发现页加入排行榜、我的关注和我的标签。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.1">查看 v0.9.1 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.9.0</span><span class="label">浏览体验与备用更新通道</span><time datetime="2026-11-27">2026-11-27</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>GitHub 更新检查失败时，可切换到 VPS 备用通道。</li>
-              <li>改进首页、发现页与站点列表的屏蔽标签过滤。</li>
-              <li>常用站点可拖动排序，搜索栏仅在顶部显示，作品长按菜单可收藏和下载。</li>
-              <li>E-Hentai 和 ExHentai 共享登录态。</li>
-            </ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.9.0">查看 v0.9.0 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.8.0</span><span class="label">渡鸦头像、图标动效与鸦巢</span><time datetime="2026-11-26">2026-11-26</time></summary>
-          <div class="release-content">
-            <ul><li>更新自适应启动图标，加入图标变形和按压反馈。</li><li>片库更名为鸦巢，改进下载、收藏和本地媒体管理。</li></ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.8.0">查看 v0.8.0 发布详情</a>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v0.7.0</span><span class="label">连载漫画与启动站点设置</span><time datetime="2026-11-26">2026-11-26</time></summary>
-          <div class="release-content">
-            <ul><li>改进连载漫画体验，并加入站点使用频率排序与启动站点设置。</li></ul>
-            <a href="https://github.com/ywclgl258/Raven/releases/tag/v0.7.0">查看 v0.7.0 发布详情</a>
-          </div>
-        </details>
-      </div>
-    </section>
-    <section id="download" class="section" aria-labelledby="download-title" data-od-id="download">
+
+    <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
           <div class="version">v1.0.3 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p>Android 7.0+ · APK 24.99 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 24.99 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
         </div>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.3/Raven-v1.0.3-release.apk">GitHub 下载</a>
@@ -679,13 +371,81 @@
         </div>
       </div>
     </section>
-    <section id="feedback" class="section" aria-labelledby="feedback-title" data-od-id="feedback">
+
+    <section id="changelog" class="section" aria-labelledby="changelog-title">
+      <div class="section-head">
+        <h2 id="changelog-title">更新日志</h2>
+        <p>近五个版本的更新摘要。更早的记录在 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>里。</p>
+      </div>
+      <div>
+        <details class="release" open>
+          <summary><span class="version release-version">v1.0.3</span><span class="label">离线超分、小说标注与音声均衡器</span><time datetime="2026-12-08">2026-12-08</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增离线 NCNN 图片超分：Real-CUGAN / waifu2x 双模型按需下载与切换，漫画与图集支持 2x 超分。</li>
+              <li>小说阅读新增书签、划线与笔记及标注列表，阅读时长统计，背景色板、翻页动画与自定义点击区。</li>
+              <li>音声播放新增 DLsite 作品详情、音轨目录筛选、快捷控制面板、均衡器、全屏歌词、随机播放与队列编辑。</li>
+              <li>完善离线下载与本地库：EPUB/TXT 小说导入、下载队列编辑、下载分组与元数据管理，投屏控制更完整。</li>
+              <li>数据库升级至 Room v18，强化加密备份校验、模块拆分、性能基准与 CI 静态/覆盖率门禁。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.3">查看 v1.0.3 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
+          <summary><span class="version release-version">v1.0.2</span><span class="label">拷贝轻小说与第三方 TTS 听书</span><time datetime="2026-12-07">2026-12-07</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增拷贝轻小说（CopyManga）站点，支持分卷目录按需懒加载、作者/标签筛选与拷贝漫画账号会话共享。</li>
+              <li>轻小说听书新增第三方 TTS API 朗读源支持，可灵活配置外部语音服务朗读章节。</li>
+              <li>鸦巢信息架构重构：收藏与书架拆分为独立视图，默认优先打开收藏页。</li>
+              <li>推进 Raven UI v3.2 视觉克制与间距节奏优化，修复备份导出弹窗重建导致状态被清空的问题。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="release">
+          <summary><span class="version release-version">v1.0.1</span><span class="label">轻小说阅读、Rust 超分与 Coser.tv</span><time datetime="2026-12-07">2026-12-07</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增轻小说分类与哔哩轻小说（Linovelib）站点，支持分卷目录、多主题、滚动/翻页阅读、章节缓存、TTS 朗读与插图灯箱。</li>
+              <li>图片与漫画阅读器新增 Rust 原生超分能力，可在阅读界面或设置中按需开启 2x / 4x / 8x。</li>
+              <li>跨站搜索选源升级：来源面板顶部大分类一键勾选，搜索控制区新增大分类快捷条。</li>
+              <li>实现 Coser.tv 视频流解析与原生播放，完成下线站点清理。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="release">
+          <summary><span class="version release-version">v1.0.0</span><span class="label">设计系统 v3.1 与全链路收口</span><time datetime="2026-12-06">2026-12-06</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>落地 Raven Design System v3.1：深色表面阶梯、深/浅/跟随系统双主题、ControlStroke 描边、双轴按钮与五档宽度自适应布局。</li>
+              <li>完善无障碍与体验选项：减弱动效、降低透明度、震动反馈、可选动态取色，WCAG 2.2 双通道提示与 200% 大字体折行防截断。</li>
+              <li>资料库与下载增强（Room Schema v15）：作品级标签覆写、下载项元数据编辑与更多排序维度。</li>
+              <li>修复 Hanime1 安全验证与登录流程，补齐播放器与 JavMenu 的验证衔接。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="release">
+          <summary><span class="version release-version">v0.9.16</span><span class="label">新增三个写真站</span><time datetime="2026-12-05">2026-12-05</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增 Coser.tv：最新、周热门、最多观看、关键词与标签浏览，详情展示配图与视频剧照预览。</li>
+              <li>新增 CosWives：最新、热门、关键词与标签搜索，读取完整图集图片并显示 Coser 与标签信息。</li>
+              <li>新增 CosBlay：最新与 Cosplay、欧美、纯美分类归档，可浏览多页图集。</li>
+              <li>修复 FoamGirl 新版详情页图片解析，兼容无包裹容器的预览图版式。</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+      <p class="changelog-more"><a href="https://github.com/ywclgl258/Raven/releases">查看全部版本 →</a></p>
+    </section>
+
+    <section id="feedback" class="section" aria-labelledby="feedback-title">
       <div class="section-head">
         <h2 id="feedback-title">反馈问题</h2>
-        <p>应用内可在「设置 → 反馈问题」附带诊断日志。这里也可以直接提交，内容进入同一后台。</p>
+        <p>应用内可在「设置 → 反馈问题」附带诊断日志。这里也可以直接提交，内容进入同一后台。日志在设备端已打码，只含本应用事件与崩溃栈。</p>
       </div>
       <form id="feedback-form" class="feedback-form">
-        <label>类型
+        <label class="field">类型
           <select name="category">
             <option value="bug">缺陷</option>
             <option value="playback">播放</option>
@@ -695,124 +455,100 @@
             <option value="other">其他</option>
           </select>
         </label>
-        <label>标题<input name="title" required maxlength="120" placeholder="一句话说明问题"></label>
-        <label>描述<textarea name="body" required maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
-        <label>联系方式（可选）<input name="contact" maxlength="160" placeholder="邮箱或其他回复方式"></label>
-        <label>可选日志，最大 1.5 MB<input name="log" type="file" accept=".txt,.log,text/plain"></label>
-        <button class="btn btn-primary" type="submit">发送反馈</button>
-        <p id="feedback-status" role="status"></p>
+        <label class="field">标题<input name="title" required maxlength="120" placeholder="一句话说明问题"></label>
+        <label class="field field--wide">描述<textarea name="body" required maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
+        <label class="field">联系方式（可选）<input name="contact" maxlength="160" placeholder="邮箱或其他回复方式"></label>
+        <label class="field">可选日志，最大 1.5 MB<input name="log" type="file" accept=".txt,.log,text/plain"></label>
+        <div class="feedback-foot">
+          <button class="btn btn-primary" type="submit">发送反馈</button>
+          <p id="feedback-status" class="status" role="status"></p>
+        </div>
+        <noscript><p class="form-note">提交需要 JavaScript。如果无法在这里发送，请在应用内「设置 → 反馈问题」提交。</p></noscript>
       </form>
     </section>
-    <footer class="footer">
-      <a class="brand" href="#top" aria-label="返回 Raven 官网页首">
-        <img src="assets/raven-icon.png" width="34" height="34" alt=""> Raven <small>渡鸦</small>
-      </a>
-      <nav class="footer-links" aria-label="项目链接">
-        <a href="https://github.com/ywclgl258/Raven">源代码</a>
-        <a href="https://github.com/ywclgl258/Raven/releases">全部版本</a>
-        <a href="#feedback">反馈问题</a>
-        <a href="https://github.com/ywclgl258/Raven/issues">GitHub Issues</a>
-      </nav>
-    </footer>
   </main>
+  <footer class="footer wrap">
+    <a class="brand" href="#top" aria-label="Raven 渡鸦，回到页首">
+      <img src="assets/raven-icon-68.webp" width="34" height="34" alt="" loading="lazy"> Raven <small>渡鸦</small>
+    </a>
+    <nav class="footer-links" aria-label="项目链接">
+      <a href="https://github.com/ywclgl258/Raven">源代码</a>
+      <a href="https://github.com/ywclgl258/Raven/releases">全部版本</a>
+      <a href="#feedback">反馈问题</a>
+      <a href="https://github.com/ywclgl258/Raven/issues">GitHub Issues</a>
+    </nav>
+  </footer>
+  <div class="dock"><a class="btn btn-primary" href="#download">下载 Android 版</a></div>
   <script>
-    // Interaction references: React Bits Spotlight Card and Animate UI Accordion.
-    const spotlightPreference = matchMedia('(any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference)');
+    const form = document.getElementById("feedback-form");
+    const status = document.getElementById("feedback-status");
+    const submit = form.querySelector('button[type="submit"]');
+    const logInput = form.querySelector('input[name="log"]');
+    const maxLogBytes = 1_500_000;
+    let sending = false;
+    let revision = 0;
 
-    for (const card of document.querySelectorAll('.feature')) {
-      let frame = null;
-      let pointerX = 0;
-      let pointerY = 0;
+    const setStatus = (text, state) => {
+      status.textContent = text;
+      if (state) status.dataset.state = state;
+      else delete status.dataset.state;
+    };
 
-      card.addEventListener('pointermove', (event) => {
-        if (!spotlightPreference.matches || event.pointerType !== 'mouse') return;
-        pointerX = event.clientX;
-        pointerY = event.clientY;
-        if (frame !== null) return;
-
-        frame = requestAnimationFrame(() => {
-          frame = null;
-          const bounds = card.getBoundingClientRect();
-          card.style.setProperty('--spot-x', `${pointerX - bounds.left}px`);
-          card.style.setProperty('--spot-y', `${pointerY - bounds.top}px`);
-          card.setAttribute('data-spotlight', '');
-        });
-      }, { passive: true });
-
-      const hideSpotlight = () => {
-        if (frame !== null) cancelAnimationFrame(frame);
-        frame = null;
-        card.removeAttribute('data-spotlight');
-      };
-      card.addEventListener('pointerleave', hideSpotlight);
-      card.addEventListener('pointercancel', hideSpotlight);
-      spotlightPreference.addEventListener('change', hideSpotlight);
-    }
-
-    const feedbackForm = document.getElementById("feedback-form");
-    const feedbackStatus = document.getElementById("feedback-status");
-    const feedbackSubmit = feedbackForm.querySelector('button[type="submit"]');
-    const maxFeedbackLogBytes = 1_500_000; // MAX_STORED_LOG_BYTES in deploy/feedback-server/store.py
-    const feedbackFailure = "提交失败，请稍后再试。";
-    let sendingFeedback = false;
-    let feedbackDraftRevision = 0;
-
-    feedbackForm.addEventListener("input", () => {
-      feedbackDraftRevision += 1;
+    form.addEventListener("input", () => {
+      revision += 1;
     });
 
-    feedbackForm.addEventListener("submit", async (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (sendingFeedback) return;
-      sendingFeedback = true;
-      const submittedRevision = feedbackDraftRevision;
-      let timeout;
+      if (sending) return;
+      const file = logInput.files[0];
+      if (file && file.size > maxLogBytes) {
+        setStatus("日志超过 1.5 MB，请选择较小的文件。", "error");
+        return;
+      }
+      const data = new FormData(form);
+      const payload = {
+        source: "website",
+        category: String(data.get("category") || "bug"),
+        title: String(data.get("title") || "").trim(),
+        body: String(data.get("body") || "").trim(),
+        contact: String(data.get("contact") || "").trim(),
+        appVersion: "website",
+      };
+      if (!payload.title || !payload.body) {
+        setStatus("请填写标题和描述。", "error");
+        return;
+      }
+
+      const submitted = revision;
+      sending = true;
+      submit.disabled = true;
+      setStatus("正在发送…", "busy");
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 60_000);
       try {
-        const data = new FormData(feedbackForm);
-        const file = data.get("log");
-        if (file?.size > maxFeedbackLogBytes) {
-          feedbackStatus.textContent = "日志超过 1.5 MB，请选择较小的文件。";
-          return;
-        }
-        const payload = {
-          source: "website",
-          category: String(data.get("category") || "bug"),
-          title: String(data.get("title") || "").trim(),
-          body: String(data.get("body") || "").trim(),
-          contact: String(data.get("contact") || "").trim(),
-          appVersion: "website",
-        };
-        if (!payload.title || !payload.body) {
-          feedbackStatus.textContent = "请填写标题和描述。";
-          return;
-        }
         const upload = new FormData();
         upload.append("payload", JSON.stringify(payload));
-        if (file?.size > 0) upload.append("log", file, file.name);
-
-        feedbackSubmit.setAttribute("aria-disabled", "true");
-        feedbackStatus.textContent = "正在发送…";
-        const controller = new AbortController();
-        timeout = setTimeout(() => controller.abort(), 60_000);
+        if (file && file.size > 0) upload.append("log", file, file.name);
         const response = await fetch("/api/feedback", { method: "POST", body: upload, signal: controller.signal });
         const result = await response.json().catch(() => null);
         if (!response.ok || result?.ok !== true || typeof result.id !== "string" || !result.id) {
-          feedbackStatus.textContent = result?.error || feedbackFailure;
+          setStatus(result?.error || "提交失败，请稍后再试。", "error");
           return;
         }
-        const receipt = `已收到，编号 ${result.id}`;
-        if (feedbackDraftRevision === submittedRevision) {
-          feedbackForm.reset();
-          feedbackStatus.textContent = receipt;
+        const receipt = "已收到，编号 " + result.id;
+        if (revision === submitted) {
+          form.reset();
+          setStatus(receipt, "ok");
         } else {
-          feedbackStatus.textContent = `${receipt}。发送期间的修改已保留，尚未发送。`;
+          setStatus(receipt + "。发送期间的修改已保留，尚未发送。", "ok");
         }
-      } catch {
-        feedbackStatus.textContent = feedbackFailure;
+      } catch (error) {
+        setStatus(error?.name === "AbortError" ? "请求超时，请检查网络后重试。" : "提交失败，请稍后再试。", "error");
       } finally {
-        clearTimeout(timeout);
-        feedbackSubmit.removeAttribute("aria-disabled");
-        sendingFeedback = false;
+        clearTimeout(timer);
+        submit.disabled = false;
+        sending = false;
       }
     });
   </script>
