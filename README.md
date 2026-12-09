@@ -1,13 +1,13 @@
 # Raven · 渡鸦
 
 ![GitHub release](https://img.shields.io/github/v/release/ywclgl258/Raven?label=latest)
-![versionCode](https://img.shields.io/badge/versionCode-33-blue)
+![versionCode](https://img.shields.io/badge/versionCode-34-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-purple)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.0.3`（`versionCode = 33`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.0.4`（`versionCode = 34`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -48,9 +48,9 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 
 | 渠道 | 链接 |
 |---|---|
-| **GitHub Release** | [Raven-v1.0.3-release.apk](https://github.com/ywclgl258/Raven/releases/download/v1.0.3/Raven-v1.0.3-release.apk) |
-| **VPS 镜像** | [Raven-v1.0.3-release.apk](https://ywclgl258.us.ci/download/Raven-v1.0.3-release.apk) |
-| **校验文件** | [SHA256SUMS.txt](https://github.com/ywclgl258/Raven/releases/download/v1.0.3/SHA256SUMS.txt) |
+| **GitHub Release** | [Raven-v1.0.4-release.apk](https://github.com/ywclgl258/Raven/releases/download/v1.0.4/Raven-v1.0.4-release.apk) |
+| **VPS 镜像** | [Raven-v1.0.4-release.apk](https://ywclgl258.us.ci/download/Raven-v1.0.4-release.apk) |
+| **校验文件** | [SHA256SUMS.txt](https://github.com/ywclgl258/Raven/releases/download/v1.0.4/SHA256SUMS.txt) |
 
 1. 下载 APK 后在 Android 设备上打开文件。
 2. 系统提示时，在设置中允许当前浏览器或文件管理器安装该应用，再返回完成安装。
@@ -94,7 +94,7 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 34 表（Schema v18）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：1,920 处 JVM `@Test`（395 个文件）与 118 处 `androidTest` `@Test`（43 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：1,923 处 JVM `@Test`（395 个文件）与 118 处 `androidTest` `@Test`（43 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 
