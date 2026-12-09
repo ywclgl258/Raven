@@ -22,7 +22,7 @@ internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMir
 }
 
 internal suspend fun BaozimhSitePlugin.searchComics(query: String): FeedPage = withMirror { host ->
-    val url = ComicUrl.parse("https://$host/search")!!
+    val url = ComicUrl.requireParse("https://$host/search", siteId = SiteId.BAOZIMH)
         .addQueryParameter("q", query)
         .toString()
     val html = executeTextChecked(url, host, SiteRequestKind.PAGE)

@@ -58,8 +58,8 @@ class RavenActivityPrivacyTest {
         vault.setPin("641982")
         try {
             runBlocking {
-                prefs.setAppLockTimeoutSeconds(3600)
-                prefs.setAppLockEnabled(true)
+                prefs.privacy.setAppLockTimeoutSeconds(3600)
+                prefs.privacy.setAppLockEnabled(true)
             }
             launchAuth().use { scenario ->
                 scenario.onActivity {
@@ -72,7 +72,7 @@ class RavenActivityPrivacyTest {
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.onNodeWithTag("site_auth_activity_root").assertIsDisplayed()
-                runBlocking { prefs.setAppLockTimeoutSeconds(0) }
+                runBlocking { prefs.privacy.setAppLockTimeoutSeconds(0) }
                 scenario.onActivity { lock.onSettingsLoaded(runBlocking { prefs.currentSettings() }) }
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
@@ -88,8 +88,8 @@ class RavenActivityPrivacyTest {
         } finally {
             vault.clearPin()
             runBlocking {
-                prefs.setAppLockEnabled(original.appLockEnabled)
-                prefs.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
+                prefs.privacy.setAppLockEnabled(original.appLockEnabled)
+                prefs.privacy.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
             }
         }
     }

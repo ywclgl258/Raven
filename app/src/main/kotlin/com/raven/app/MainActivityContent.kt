@@ -17,6 +17,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.feature.settings.AppLockSessionState
 import com.raven.app.feature.settings.RavenPrivacyGate
 import kotlinx.coroutines.launch
+import com.raven.app.core.media.reader.clearIncognitoCache
 
 @Composable
 internal fun MainActivity.MainContent() {
@@ -87,12 +88,12 @@ private fun MainActivity.MainNavigation(
         { appLockCoordinator.setSafeCoverMode(!safeCoverMode) }
     }
     val toggleRailExtended: () -> Unit = remember(preferencesRepository, appSettings.railExtended) {
-        { lifecycleScope.launch { preferencesRepository.setRailExtended(!appSettings.railExtended) } }
+        { lifecycleScope.launch { preferencesRepository.appearance.setRailExtended(!appSettings.railExtended) } }
     }
     val exitIncognito: () -> Unit = remember(preferencesRepository, galleryPageRepository) {
         {
             lifecycleScope.launch {
-                preferencesRepository.setIncognitoMode(false)
+                preferencesRepository.privacy.setIncognitoMode(false)
                 galleryPageRepository.clearIncognitoCache()
                 postHostNotice(getString(R.string.shortcut_incognito_off))
             }

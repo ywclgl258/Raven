@@ -11,6 +11,10 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.StorageLocation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import com.raven.app.core.media.storage.readSidecar
+import com.raven.app.core.media.storage.scanDiskSidecars
+import com.raven.app.core.media.storage.videoSidecarFile
+import com.raven.app.core.media.reader.inspectDiskBookForRecovery
 
 /** Reconciles Media3 records and verified sidecars from every readable storage root into Room. */
 internal class DownloadDiskReconciliation(

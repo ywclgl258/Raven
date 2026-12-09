@@ -60,7 +60,7 @@ class SearchDiscoveryIsolationTest {
             },
         )
         sessions.saveCookies(SiteId.EHENTAI, mapOf("test-session" to "first"))
-        harness.preferencesRepository.setActiveSiteId(gatedSite)
+        harness.preferencesRepository.sites.setActiveSiteId(gatedSite)
         val vm = harness.viewModel(sessions, gated, publicPlugin)
         val states = mutableListOf<SearchUiState>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }

@@ -119,103 +119,22 @@ class TagDictionary(
 
         val custom = customLayer
         val community = communityLayer
-        val exact = ArrayList<SuggestionIndexEntry>()
-        val slugPrefix = ArrayList<SuggestionIndexEntry>()
-        val zhPrefix = ArrayList<SuggestionIndexEntry>()
-        val contains = ArrayList<SuggestionIndexEntry>()
-        val containsCap = maxOf(limit * 8, 64)
-        val seenBare = HashSet<String>()
-
-        fun consider(list: List<SuggestionIndexEntry>, containsOnly: Boolean = false) {
-            for (entry in list) {
-                if (nsFilter.isNotEmpty() && entry.namespace != nsFilter) {
-                    continue
-                }
-                if (containsOnly) {
-                    if (contains.size >= containsCap) return
-                    val isContains = entry.normalizedBare.contains(needle) ||
-                        entry.displaySlugLower.contains(needleRaw) ||
-                        entry.localizedNameLower.contains(needle)
-                    if (!isContains) continue
-                    val dedupeKey = if (nsFilter.isNotEmpty()) "${entry.namespace}:${entry.normalizedBare}" else entry.normalizedBare
-                    if (seenBare.add(dedupeKey)) {
-                        contains.add(entry)
-                    }
-                    continue
-                }
-
-                val isExact = entry.normalizedBare == needle ||
-                    entry.displaySlugLower == needleRaw ||
-                    entry.localizedNameLower == needle
-                val isSlugPrefix = !isExact && (
-                    entry.normalizedBare.startsWith(needle) ||
-                        entry.displaySlugLower.startsWith(needleRaw)
-                    )
-                val isZhPrefix = !isExact && !isSlugPrefix && entry.localizedNameLower.startsWith(needle)
-                val isContains = !isExact && !isSlugPrefix && !isZhPrefix &&
-                    contains.size < containsCap && (
-                    entry.normalizedBare.contains(needle) ||
-                        entry.displaySlugLower.contains(needleRaw) ||
-                        entry.localizedNameLower.contains(needle)
-                    )
-
-                if (!isExact && !isSlugPrefix && !isZhPrefix && !isContains) continue
-
-                val dedupeKey = if (nsFilter.isNotEmpty()) "${entry.namespace}:${entry.normalizedBare}" else entry.normalizedBare
-                if (!seenBare.add(dedupeKey)) continue
-
-                when {
-                    isExact -> exact.add(entry)
-                    isSlugPrefix -> slugPrefix.add(entry)
-                    isZhPrefix -> zhPrefix.add(entry)
-                    else -> contains.add(entry)
-                }
-            }
-        }
+        val collector = SuggestionCollector(nsFilter, needle, needleRaw, maxOf(limit * 8, 64), limit)
 
         // Scan highest-priority source first so dedupe preserves Custom > Built-in > Community
-        consider(custom.suggestions)
-        consider(builtInSuggestions)
+        collector.consider(custom.suggestions)
+        collector.consider(builtInSuggestions)
 
         val primaryChar = needle.first()
-        community.prefixBuckets[primaryChar]?.let { consider(it) }
+        community.prefixBuckets[primaryChar]?.let { collector.consider(it) }
         val rawFirst = needleRaw.firstOrNull()
         if (rawFirst != null && rawFirst != primaryChar) {
-            community.prefixBuckets[rawFirst]?.let { consider(it) }
+            community.prefixBuckets[rawFirst]?.let { collector.consider(it) }
         }
-        if (exact.size + slugPrefix.size + zhPrefix.size < limit && contains.size < containsCap) {
-            consider(community.suggestions, containsOnly = true)
+        if (collector.needsCommunityContainsScan()) {
+            collector.consider(community.suggestions, containsOnly = true)
         }
-
-        val entryComparator = compareBy<SuggestionIndexEntry>(
-            { sourceRankOf(it.source) },
-            { it.displaySlug.length },
-            { it.displaySlugLower },
-        )
-        exact.sortWith(entryComparator)
-        slugPrefix.sortWith(entryComparator)
-        zhPrefix.sortWith(entryComparator)
-        contains.sortWith(entryComparator)
-
-        val out = ArrayList<TagSuggestion>(limit)
-        fun drain(bucket: List<SuggestionIndexEntry>) {
-            for (item in bucket) {
-                if (out.size >= limit) return
-                out.add(
-                    TagSuggestion(
-                        slug = item.displaySlug,
-                        localizedName = item.localizedName,
-                        namespace = item.namespace,
-                        source = item.source,
-                    ),
-                )
-            }
-        }
-        drain(exact)
-        drain(slugPrefix)
-        drain(zhPrefix)
-        drain(contains)
-        return out
+        return collector.drain()
     }
 
     companion object {
@@ -246,4 +165,106 @@ class TagDictionary(
          */
         fun normalizeBareSlug(raw: String): String = TagSlugNormalizer.normalizeBareSlug(raw)
     }
+}
+
+private enum class SuggestionMatch { EXACT, SLUG_PREFIX, ZH_PREFIX, CONTAINS, NONE }
+
+/**
+ * Bucketed suggestion accumulator: classification, de-duplication and draining are separate small
+ * functions so each ranking rule stays readable instead of one deeply nested scan (AGENTS.md §2.1).
+ */
+private class SuggestionCollector(
+    private val nsFilter: String,
+    private val needle: String,
+    private val needleRaw: String,
+    private val containsCap: Int,
+    private val limit: Int,
+) {
+    private val exact = ArrayList<SuggestionIndexEntry>()
+    private val slugPrefix = ArrayList<SuggestionIndexEntry>()
+    private val zhPrefix = ArrayList<SuggestionIndexEntry>()
+    private val contains = ArrayList<SuggestionIndexEntry>()
+    private val seenBare = HashSet<String>()
+
+    /** Community full scan is only worth it when the higher buckets cannot fill the page. */
+    fun needsCommunityContainsScan(): Boolean =
+        exact.size + slugPrefix.size + zhPrefix.size < limit && contains.size < containsCap
+
+    fun consider(list: List<SuggestionIndexEntry>, containsOnly: Boolean = false) {
+        for (entry in list) {
+            if (nsFilter.isNotEmpty() && entry.namespace != nsFilter) continue
+            if (containsOnly) addContainsOnly(entry) else addRanked(entry)
+        }
+    }
+
+    fun drain(): List<TagSuggestion> {
+        val comparator = compareBy<SuggestionIndexEntry>(
+            { sourceRankOf(it.source) },
+            { it.displaySlug.length },
+            { it.displaySlugLower },
+        )
+        exact.sortWith(comparator)
+        slugPrefix.sortWith(comparator)
+        zhPrefix.sortWith(comparator)
+        contains.sortWith(comparator)
+
+        val out = ArrayList<TagSuggestion>(limit)
+        for (bucket in listOf(exact, slugPrefix, zhPrefix, contains)) {
+            for (item in bucket) {
+                if (out.size >= limit) return out
+                out.add(
+                    TagSuggestion(
+                        slug = item.displaySlug,
+                        localizedName = item.localizedName,
+                        namespace = item.namespace,
+                        source = item.source,
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    private fun addContainsOnly(entry: SuggestionIndexEntry) {
+        if (contains.size >= containsCap) return
+        if (!containsMatch(entry)) return
+        if (seenBare.add(dedupeKey(entry))) contains.add(entry)
+    }
+
+    private fun addRanked(entry: SuggestionIndexEntry) {
+        val match = rankOf(entry)
+        if (match == SuggestionMatch.NONE) return
+        if (!seenBare.add(dedupeKey(entry))) return
+        when (match) {
+            SuggestionMatch.EXACT -> exact.add(entry)
+            SuggestionMatch.SLUG_PREFIX -> slugPrefix.add(entry)
+            SuggestionMatch.ZH_PREFIX -> zhPrefix.add(entry)
+            SuggestionMatch.CONTAINS -> contains.add(entry)
+            SuggestionMatch.NONE -> Unit
+        }
+    }
+
+    private fun rankOf(entry: SuggestionIndexEntry): SuggestionMatch {
+        if (isExact(entry)) return SuggestionMatch.EXACT
+        if (isSlugPrefix(entry)) return SuggestionMatch.SLUG_PREFIX
+        if (entry.localizedNameLower.startsWith(needle)) return SuggestionMatch.ZH_PREFIX
+        if (contains.size < containsCap && containsMatch(entry)) return SuggestionMatch.CONTAINS
+        return SuggestionMatch.NONE
+    }
+
+    private fun isExact(entry: SuggestionIndexEntry): Boolean =
+        entry.normalizedBare == needle ||
+            entry.displaySlugLower == needleRaw ||
+            entry.localizedNameLower == needle
+
+    private fun isSlugPrefix(entry: SuggestionIndexEntry): Boolean =
+        entry.normalizedBare.startsWith(needle) || entry.displaySlugLower.startsWith(needleRaw)
+
+    private fun containsMatch(entry: SuggestionIndexEntry): Boolean =
+        entry.normalizedBare.contains(needle) ||
+            entry.displaySlugLower.contains(needleRaw) ||
+            entry.localizedNameLower.contains(needle)
+
+    private fun dedupeKey(entry: SuggestionIndexEntry): String =
+        if (nsFilter.isNotEmpty()) "${entry.namespace}:${entry.normalizedBare}" else entry.normalizedBare
 }

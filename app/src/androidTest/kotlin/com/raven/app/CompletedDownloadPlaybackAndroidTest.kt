@@ -71,8 +71,8 @@ class CompletedDownloadPlaybackAndroidTest {
             cacheVideo(item.id, caches)
             runBlocking {
                 rows.upsert(item)
-                preferences.setSiteIncognito(item.siteId, true)
-                preferences.setAutoplayVideo(true)
+                preferences.privacy.setSiteIncognito(item.siteId, true)
+                preferences.playback.setAutoplayVideo(true)
             }
             awaitTag("nav_library").performClick()
             awaitTag("library_hub_tabs")
@@ -119,8 +119,8 @@ class CompletedDownloadPlaybackAndroidTest {
             } finally {
                 instrumentation.removeMonitor(monitor)
                 runBlocking {
-                    preferences.setSiteIncognito(item.siteId, item.siteId.value in original.incognitoSiteIds)
-                    preferences.setAutoplayVideo(original.autoplayVideo)
+                    preferences.privacy.setSiteIncognito(item.siteId, item.siteId.value in original.incognitoSiteIds)
+                    preferences.playback.setAutoplayVideo(original.autoplayVideo)
                     dependencies.get<HistoryRepository>().removeWatchProgress(item.siteId, item.mediaId)
                     rows.delete(item.id)
                 }

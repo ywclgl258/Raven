@@ -8,6 +8,7 @@ import com.raven.app.core.model.ReadingProgress
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.raven.app.core.database.repository.recordSeriesChapterRead
 
 internal class ReaderProgressWrite(
     val version: Long,
@@ -35,7 +36,7 @@ internal class ReaderProgressWriter(
         val previous = saved[progress.mediaId]
         if (previous != null && previous.version >= snapshot.version) return@withLock
         if (preferences.currentSettings().isIncognitoForSite(progress.siteId) ||
-            preferences.isIncognitoForSite(progress.siteId)
+            preferences.privacy.isIncognitoForSite(progress.siteId)
         ) return@withLock
 
         val result = history.saveReadingProgress(progress)

@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import kotlinx.serialization.json.Json
+import com.raven.app.core.media.storage.noteSharedGallery
 
 /** Prepares and saves permanent gallery downloads under the requested quality. */
 internal class GalleryPageDownloader(

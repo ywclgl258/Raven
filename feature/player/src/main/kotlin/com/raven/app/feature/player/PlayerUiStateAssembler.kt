@@ -8,6 +8,7 @@ import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.VideoLoopRange
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
@@ -30,48 +31,23 @@ internal fun buildPlayerUiState(
 ): PlayerUiState {
     val detail = local.detail
     val detailItem = detail?.item
-    val title = detailItem?.title?.takeIf { it.isNotBlank() }
-        ?: target?.title?.takeIf { it.isNotBlank() }
-        ?: target?.mediaId.orEmpty()
-    val coverUrl = detailItem?.coverUrl?.takeIf { it.isNotBlank() }
-        ?: target?.coverUrl.orEmpty()
-    val url = detailItem?.url?.takeIf { it.isNotBlank() }
-        ?: target?.url.orEmpty()
+    val header = resolveHeader(target, detailItem)
+    val title = header.title
+    val coverUrl = header.coverUrl
+    val url = header.url
 
     val activePrefs = personal.playbackPreferences
     val effectiveSpeed = (local.sessionUserSpeed ?: activePrefs.defaultSpeed)
         .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
 
-    val authors: List<AuthorRef> = buildList {
-        detail?.authors?.forEach { add(it) }
-        detailItem?.author?.let { single ->
-            if (none { it.id == single.id && it.name == single.name }) add(single)
-        }
-    }
+    val authors = mergeAuthors(detail, detailItem)
 
     val mapTags: (List<TagRef>) -> List<PlayerTagDisplay> = { source ->
-        source.map { tag ->
-            val slug = tag.slug.trim().lowercase()
-            val translated = if (appSettings.translateTags) {
-                tagDictionary.translate(tag.slug, tag.namespace)
-                    ?: tagDictionary.translate(tag.label, tag.namespace)
-            } else {
-                null
-            }
-            val fallback = tag.label.ifBlank { tag.slug }
-            PlayerTagDisplay(
-                tag = tag,
-                displayLabel = translated ?: fallback,
-                translatedLabel = translated,
-                isSubscribed = slug in personal.subscribedTagSlugs,
-            )
-        }
+        mapPlayerTags(source, appSettings, tagDictionary, personal)
     }
-
-    val primaryDownload = personal.downloads
-        .sortedByDescending { it.updatedAt }
-        .firstOrNull { it.status != DownloadStatus.CANCELLED }
-    val isDownloaded = personal.downloads.any { it.status == DownloadStatus.COMPLETED }
+    val downloadSlice = downloadSlice(personal)
+    val primaryDownload = downloadSlice.primary
+    val isDownloaded = downloadSlice.isDownloaded
 
     val activeQueue = buildPlayerQueueUiState(target, queueSession, local, appSettings)
 
@@ -85,8 +61,25 @@ internal fun buildPlayerUiState(
 
     val currentEngine = !local.isLocalVideoMissing && engine.isInitialized && target != null &&
         engine.siteId == target.siteId && engine.mediaId == target.mediaId
-    val combinedNotice = (if (currentEngine) engine.lastNotice else null) ?: local.localNotice
-
+    // Engine snapshot is only trusted while it belongs to the open media; otherwise fall back to
+    // neutral values. Grouping them here keeps the state mapping below branch-free.
+    val enginePositionMs = engine.positionMs.takeIfActive(currentEngine, 0L)
+    val engineBufferedMs = engine.bufferedPositionMs.takeIfActive(currentEngine, 0L)
+    val engineDurationMs = engine.durationMs.takeIfActive(currentEngine, 0L)
+    val engineVideoWidth = engine.videoWidth.takeIfActive(currentEngine, 0)
+    val engineVideoHeight = engine.videoHeight.takeIfActive(currentEngine, 0)
+    val engineRecoveryGeneration = engine.videoRecoveryGeneration.takeIfActive(currentEngine, 0L)
+    val enginePlaybackError = engine.errorMessage.takeIfActive(currentEngine, null)
+    val engineAutoDowngradeCount = engine.autoDowngradeCount.takeIfActive(currentEngine, 0)
+    val engineCurrentStream = engine.currentStream.takeIfActive(currentEngine, null)
+    val engineStreams = if (currentEngine) engine.availableStreams else emptyList()
+    val engineAudioTracks = if (currentEngine) engine.audioTracks else emptyList()
+    val engineSubtitleTracks = if (currentEngine) engine.subtitleTracks else emptyList()
+    val engineExternalSubtitleLabel = engine.externalSubtitleLabel.takeIf { currentEngine }
+    val engineLoopRange = engine.loopRange.takeIfActive(currentEngine, VideoLoopRange.NONE)
+    val engineSkipPrompt = local.activeSkipPrompt.takeIfActive(currentEngine, null)
+    val engineOffline = currentEngine && engine.isOffline
+    val combinedNotice = engine.lastNotice.takeIfActive(currentEngine, null) ?: local.localNotice
     return PlayerUiState(
         launchArgs = target,
         siteId = target?.siteId,
@@ -107,22 +100,22 @@ internal fun buildPlayerUiState(
         playWhenReady = currentEngine && engine.playWhenReady,
         isBuffering = currentEngine && engine.isBuffering,
         isEnded = currentEngine && engine.isEnded,
-        positionMs = if (currentEngine) engine.positionMs else 0L,
-        bufferedPositionMs = if (currentEngine) engine.bufferedPositionMs else 0L,
-        durationMs = if (currentEngine) engine.durationMs else 0L,
-        videoWidth = if (currentEngine) engine.videoWidth else 0,
-        videoHeight = if (currentEngine) engine.videoHeight else 0,
+        positionMs = enginePositionMs,
+        bufferedPositionMs = engineBufferedMs,
+        durationMs = engineDurationMs,
+        videoWidth = engineVideoWidth,
+        videoHeight = engineVideoHeight,
         isVideoFrameReady = currentEngine && engine.isVideoFrameReady,
-        videoRecoveryGeneration = if (currentEngine) engine.videoRecoveryGeneration else 0L,
-        currentStream = if (currentEngine) engine.currentStream else null,
-        availableStreams = (if (currentEngine) engine.availableStreams else emptyList()).ifEmpty { detail?.streams.orEmpty() },
-        isOffline = currentEngine && engine.isOffline,
+        videoRecoveryGeneration = engineRecoveryGeneration,
+        currentStream = engineCurrentStream,
+        availableStreams = engineStreams.ifEmpty { detail?.streams.orEmpty() },
+        isOffline = engineOffline,
         isLocal = currentEngine && engine.isLocal,
         hasSeekPreview = local.hasSeekPreview,
-        playbackError = if (currentEngine) engine.errorMessage else null,
+        playbackError = enginePlaybackError,
         isRefreshingExpiredStream = local.isRefreshingExpiredStream,
         hasRefreshedExpiredStream = currentEngine && engine.hasRefreshedExpiredStream,
-        autoDowngradeCount = if (currentEngine) engine.autoDowngradeCount else 0,
+        autoDowngradeCount = engineAutoDowngradeCount,
         playbackPreferences = activePrefs,
         sessionUserSpeed = local.sessionUserSpeed,
         effectivePlaybackSpeed = effectiveSpeed,
@@ -139,11 +132,11 @@ internal fun buildPlayerUiState(
         volumeBoostPercent = appSettings.volumeBoostPercent,
         activeSkipRule = local.activeSkipRule,
         activeSkipSeriesKey = local.activeSkipSeriesKey,
-        activeSkipPrompt = if (currentEngine) local.activeSkipPrompt else null,
-        audioTracks = if (currentEngine) engine.audioTracks else emptyList(),
-        subtitleTracks = if (currentEngine) engine.subtitleTracks else emptyList(),
+        activeSkipPrompt = engineSkipPrompt,
+        audioTracks = engineAudioTracks,
+        subtitleTracks = engineSubtitleTracks,
         canLoadExternalSubtitle = currentEngine,
-        externalSubtitleLabel = engine.externalSubtitleLabel.takeIf { currentEngine },
+        externalSubtitleLabel = engineExternalSubtitleLabel,
         externalSubtitleSelected = currentEngine && engine.externalSubtitleSelected,
         subtitlesEnabled = currentEngine && engine.subtitlesEnabled,
         shelves = personal.shelves,
@@ -153,7 +146,7 @@ internal fun buildPlayerUiState(
         activeCastDevice = local.activeCastDevice,
         castIsPlaying = local.castIsPlaying,
         castVolumePercent = local.castVolumePercent,
-        loopRange = if (currentEngine) engine.loopRange else VideoLoopRange.NONE,
+        loopRange = engineLoopRange,
         sleepTimer = PlayerSleepTimerState(
             isActive = local.sleepTimerDeadlineElapsedMs != null,
             durationMinutes = local.sleepTimerDurationMinutes ?: 0,
@@ -170,7 +163,7 @@ internal fun buildPlayerUiState(
         isLiked = personal.isLiked,
         downloadStatus = primaryDownload?.status,
         downloadProgress = primaryDownload?.progressFraction ?: 0f,
-        isOfflineDownloaded = isDownloaded || (currentEngine && engine.isOffline),
+        isOfflineDownloaded = isDownloaded || engineOffline,
         authors = authors,
         tags = mapTags(detail?.tags.orEmpty()),
         characters = mapTags(detail?.characters.orEmpty()),
@@ -208,3 +201,57 @@ private fun rankPlayerRelatedVideos(
         detail.related
     }
 }
+
+/** Title / cover / url fall back from the loaded detail to the launch arguments, then to defaults. */
+private class PlayerHeader(val title: String, val coverUrl: String, val url: String)
+
+private fun resolveHeader(target: PlayerLaunchArgs?, detailItem: MediaItem?): PlayerHeader {
+    val title = detailItem?.title?.takeIf { it.isNotBlank() }
+        ?: target?.title?.takeIf { it.isNotBlank() }
+        ?: target?.mediaId.orEmpty()
+    val coverUrl = detailItem?.coverUrl?.takeIf { it.isNotBlank() } ?: target?.coverUrl.orEmpty()
+    val url = detailItem?.url?.takeIf { it.isNotBlank() } ?: target?.url.orEmpty()
+    return PlayerHeader(title, coverUrl, url)
+}
+
+/** Author list from the detail plus the item's single author, de-duplicated by id + name. */
+private fun mergeAuthors(detail: VideoDetail?, detailItem: MediaItem?): List<AuthorRef> = buildList {
+    detail?.authors?.forEach { add(it) }
+    detailItem?.author?.let { single ->
+        if (none { it.id == single.id && it.name == single.name }) add(single)
+    }
+}
+
+private fun mapPlayerTags(
+    source: List<TagRef>,
+    appSettings: AppSettings,
+    tagDictionary: TagDictionary,
+    personal: PlayerPersonalBindings,
+): List<PlayerTagDisplay> = source.map { tag ->
+    val slug = tag.slug.trim().lowercase()
+    val translated = if (appSettings.translateTags) {
+        tagDictionary.translate(tag.slug, tag.namespace)
+            ?: tagDictionary.translate(tag.label, tag.namespace)
+    } else {
+        null
+    }
+    PlayerTagDisplay(
+        tag = tag,
+        displayLabel = translated ?: tag.label.ifBlank { tag.slug },
+        translatedLabel = translated,
+        isSubscribed = slug in personal.subscribedTagSlugs,
+    )
+}
+
+/** Most recent non-cancelled download plus whether any download completed. */
+private class DownloadSlice(val primary: DownloadItem?, val isDownloaded: Boolean)
+
+private fun downloadSlice(personal: PlayerPersonalBindings): DownloadSlice = DownloadSlice(
+    primary = personal.downloads
+        .sortedByDescending { it.updatedAt }
+        .firstOrNull { it.status != DownloadStatus.CANCELLED },
+    isDownloaded = personal.downloads.any { it.status == DownloadStatus.COMPLETED },
+)
+
+/** Returns [this] only while [active], otherwise the neutral [fallback]. */
+private inline fun <T> T.takeIfActive(active: Boolean, fallback: T): T = if (active) this else fallback

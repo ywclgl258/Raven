@@ -22,6 +22,7 @@ internal fun SettingsPage(
     route: RavenRoute.Settings,
     modifier: Modifier,
     actions: SettingsPageActions,
+    upscale: UpscaleModelRowState,
 ) {
     val colors = LocalRavenColors.current
     val compactListState = rememberLazyListState()
@@ -57,6 +58,7 @@ internal fun SettingsPage(
         onOpenSheet = { activeSheet = it },
         accountsExpanded = accountsExpanded,
         onExpandAccounts = { accountsExpanded = it },
+        upscale = upscale,
     )
     SettingsPageLayout(content, modifier, selectedGroup, { selectedGroup = it }, compactListState)
     val activeSiteId = uiState.activeSite?.id ?: uiState.settings.activeSiteId

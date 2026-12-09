@@ -78,71 +78,76 @@ object MediaDateParser {
     ): Long? {
         val raw = dateLabel?.trim().orEmpty()
         if (raw.isEmpty()) return null
-
-        // 1. Explicit numeric Y-M-D / Y/M/D / Y.M.D / YYYY年M月D日
-        ymdRegex.find(raw)?.let { m ->
-            val (year, month, day) = m.destructured
+        // 1. Numeric Y-M-D / Y/M/D / Y.M.D / YYYY年M月D日. A matched label is final: an invalid
+        //    calendar date must stay unparseable instead of falling through to the relative rules.
+        val yearFirst = ymdRegex.find(raw)
+        if (yearFirst != null) {
+            val (year, month, day) = yearFirst.destructured
             return toUtcEpochDay(year.toInt(), month.toInt(), day.toInt())
         }
+        // 1b. MM/DD/YYYY, with an unambiguous DD/MM/YYYY fallback when the first field exceeds 12.
+        parseSlashDate(raw)?.let { return it }
+        // 2. English month name formats (month-first, then day-first).
+        parseEnglishMonthDate(raw)?.let { return it }
+        // 3. Relative keywords (EN/ZH) and "N units ago".
+        return parseRelativeDate(raw, nowEpochDay)
+    }
 
-        // 1b. Explicit numeric MM/DD/YYYY (with unambiguous DD/MM/YYYY fallback when first > 12)
-        mdySlashRegex.find(raw)?.let { m ->
-            val first = m.groupValues[1].toIntOrNull()
-            val second = m.groupValues[2].toIntOrNull()
-            val year = m.groupValues[3].toIntOrNull()
-            if (first != null && second != null && year != null) {
-                val parsed = when {
-                    first in 1..12 -> toUtcEpochDay(year, first, second)
-                    second in 1..12 -> toUtcEpochDay(year, second, first)
-                    else -> null
-                }
-                if (parsed != null) return parsed
-            }
+    /** MM/DD/YYYY, with an unambiguous DD/MM/YYYY fallback when the first field exceeds 12. */
+    private fun parseSlashDate(raw: String): Long? {
+        val match = mdySlashRegex.find(raw) ?: return null
+        val first = match.groupValues[1].toIntOrNull() ?: return null
+        val second = match.groupValues[2].toIntOrNull() ?: return null
+        val year = match.groupValues[3].toIntOrNull() ?: return null
+        return when {
+            first in 1..12 -> toUtcEpochDay(year, first, second)
+            second in 1..12 -> toUtcEpochDay(year, second, first)
+            else -> null
         }
+    }
 
-        // 2. English month name formats
-        englishMonthFirstRegex.find(raw)?.let { m ->
-            val mo = monthMap[m.groupValues[1].lowercase(Locale.ROOT)]
-            val d = m.groupValues[2].toIntOrNull()
-            val y = m.groupValues[3].toIntOrNull()
-            if (y != null && mo != null && d != null) {
-                toUtcEpochDay(y, mo, d)?.let { return it }
-            }
-        }
-        englishDayFirstRegex.find(raw)?.let { m ->
-            val d = m.groupValues[1].toIntOrNull()
-            val mo = monthMap[m.groupValues[2].lowercase(Locale.ROOT)]
-            val y = m.groupValues[3].toIntOrNull()
-            if (y != null && mo != null && d != null) {
-                toUtcEpochDay(y, mo, d)?.let { return it }
-            }
-        }
+    private fun parseEnglishMonthDate(raw: String): Long? =
+        parseMonthNameDate(englishMonthFirstRegex, raw, monthIndex = 1, dayIndex = 2, yearIndex = 3)
+            ?: parseMonthNameDate(englishDayFirstRegex, raw, monthIndex = 2, dayIndex = 1, yearIndex = 3)
 
-        // 3. Relative keywords (EN/ZH)
+    private fun parseMonthNameDate(
+        regex: Regex,
+        raw: String,
+        monthIndex: Int,
+        dayIndex: Int,
+        yearIndex: Int,
+    ): Long? {
+        val match = regex.find(raw) ?: return null
+        val month = monthMap[match.groupValues[monthIndex].lowercase(Locale.ROOT)] ?: return null
+        val day = match.groupValues[dayIndex].toIntOrNull() ?: return null
+        val year = match.groupValues[yearIndex].toIntOrNull() ?: return null
+        return toUtcEpochDay(year, month, day)
+    }
+
+    private fun parseRelativeDate(raw: String, nowEpochDay: Long): Long? {
         val lower = raw.lowercase(Locale.ROOT)
-        if (lower.contains("today") || lower.contains("just now") ||
+        if (isToday(lower, raw)) return nowEpochDay
+        if (isYesterday(lower, raw)) return nowEpochDay - 1L
+        val match = relativeNumberUnitRegex.find(raw) ?: return null
+        val amount = match.groupValues[1].toLongOrNull()?.coerceAtLeast(0L) ?: return null
+        return relativeOffsetDays(match, amount, nowEpochDay)
+    }
+
+    private fun isToday(lower: String, raw: String): Boolean =
+        lower.contains("today") || lower.contains("just now") ||
             raw.contains("今天") || raw.contains("刚刚")
-        ) {
-            return nowEpochDay
-        }
-        if (lower.contains("yesterday") || raw.contains("昨天") || raw.contains("昨日")) {
-            return nowEpochDay - 1L
-        }
 
-        val relMatch = relativeNumberUnitRegex.find(raw)
-        if (relMatch != null) {
-            val amount = relMatch.groupValues[1].toLongOrNull()?.coerceAtLeast(0L) ?: return null
-            return when {
-                relMatch.groupValues[2].isNotEmpty() -> nowEpochDay
-                relMatch.groupValues[3].isNotEmpty() -> nowEpochDay - amount
-                relMatch.groupValues[4].isNotEmpty() -> nowEpochDay - amount * 7L
-                relMatch.groupValues[5].isNotEmpty() -> nowEpochDay - amount * 30L
-                relMatch.groupValues[6].isNotEmpty() -> nowEpochDay - amount * 365L
-                else -> null
-            }
-        }
+    private fun isYesterday(lower: String, raw: String): Boolean =
+        lower.contains("yesterday") || raw.contains("昨天") || raw.contains("昨日")
 
-        return null
+    /** Group 2..6 of [relativeNumberUnitRegex]: time / day / week / month / year units. */
+    private fun relativeOffsetDays(match: MatchResult, amount: Long, nowEpochDay: Long): Long? = when {
+        match.groupValues[2].isNotEmpty() -> nowEpochDay
+        match.groupValues[3].isNotEmpty() -> nowEpochDay - amount
+        match.groupValues[4].isNotEmpty() -> nowEpochDay - amount * 7L
+        match.groupValues[5].isNotEmpty() -> nowEpochDay - amount * 30L
+        match.groupValues[6].isNotEmpty() -> nowEpochDay - amount * 365L
+        else -> null
     }
 
     fun matchesDateRange(

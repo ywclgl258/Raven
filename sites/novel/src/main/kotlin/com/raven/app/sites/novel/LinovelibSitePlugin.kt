@@ -67,9 +67,10 @@ class LinovelibSitePlugin(
             val normalized = linkResolver.canonicalize(chapterUrl)
                 ?: throw SiteException.ParseError("无效章节地址：$chapterUrl", siteId = SiteId.LINOVELIB)
             val path = URI(normalized).rawPath
-            val (novelId, chapterId) = LinovelibParsers.parseNovelPath(path)
-                ?.takeIf { it.second != null }
-                ?.let { it.first to it.second!! }
+            val parsedPath = LinovelibParsers.parseNovelPath(path)
+                ?: throw SiteException.ParseError("无法解析章节 ID：$chapterUrl", siteId = SiteId.LINOVELIB)
+            val novelId = parsedPath.first
+            val chapterId = parsedPath.second
                 ?: throw SiteException.ParseError("无法解析章节 ID：$chapterUrl", siteId = SiteId.LINOVELIB)
 
             val allBlocks = mutableListOf<NovelContentBlock>()

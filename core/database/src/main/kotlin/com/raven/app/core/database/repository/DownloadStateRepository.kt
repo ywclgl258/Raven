@@ -1,12 +1,10 @@
 package com.raven.app.core.database.repository
 
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
-import com.raven.app.core.database.withLibraryVisibility
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
@@ -22,20 +20,16 @@ import kotlinx.coroutines.flow.map
 class DownloadStateRepository(
     private val downloadItemDao: DownloadItemDao,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val privateLibrary: PrivateLibraryAccess? = null,
+    internal val privateLibrary: PrivateLibraryAccess? = null,
     private val libraryQueryDao: LibraryQueryDao? = null,
 ) {
     fun observeAll(): Flow<List<DownloadItem>> =
         downloadItemDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
-    fun observeVisibleAll(includeUnlocked: Boolean = true): Flow<List<DownloadItem>> =
-        observeAll().filterDownloadVisibility(includeUnlocked)
 
     fun observeByStatus(status: DownloadStatus): Flow<List<DownloadItem>> =
         downloadItemDao.observeByStatus(status).map { rows -> rows.map { it.toDomain() } }
 
-    fun observeVisibleByStatus(status: DownloadStatus, includeUnlocked: Boolean = true): Flow<List<DownloadItem>> =
-        observeByStatus(status).filterDownloadVisibility(includeUnlocked)
 
     fun observeByStatuses(statuses: Collection<DownloadStatus>): Flow<List<DownloadItem>> {
         val list = statuses.distinct()
@@ -43,77 +37,32 @@ class DownloadStateRepository(
         return downloadItemDao.observeByStatuses(list).map { rows -> rows.map { it.toDomain() } }
     }
 
-    fun observeVisibleByStatuses(
-        statuses: Collection<DownloadStatus>,
-        includeUnlocked: Boolean = true,
-    ): Flow<List<DownloadItem>> = observeByStatuses(statuses).filterDownloadVisibility(includeUnlocked)
 
     fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> =
         downloadItemDao.observeBySite(siteId.value).map { rows -> rows.map { it.toDomain() } }
 
-    fun observeVisibleBySite(siteId: SiteId, includeUnlocked: Boolean = true): Flow<List<DownloadItem>> =
-        observeBySite(siteId).filterDownloadVisibility(includeUnlocked)
 
     fun observeById(id: String): Flow<DownloadItem?> =
         downloadItemDao.observeById(id).map { it?.toDomain() }
 
-    fun observeVisibleById(id: String, includeUnlocked: Boolean = true): Flow<DownloadItem?> =
-        observeById(id).withLibraryVisibility(privateLibrary, includeUnlocked) { item, policy ->
-            item?.takeIf { policy.allowsDownload(it) }
-        }
 
     fun observeByMedia(siteId: SiteId, mediaId: String): Flow<List<DownloadItem>> =
         downloadItemDao.observeByMedia(siteId.value, mediaId).map { rows -> rows.map { it.toDomain() } }
 
-    fun observeVisibleByMedia(
-        siteId: SiteId,
-        mediaId: String,
-        includeUnlocked: Boolean = true,
-    ): Flow<List<DownloadItem>> = observeByMedia(siteId, mediaId).filterDownloadVisibility(includeUnlocked)
 
     fun observeCompletedCount(): Flow<Int> =
         downloadItemDao.observeCompletedCount()
 
-    fun observeVisibleCompletedCount(includeUnlocked: Boolean = true): Flow<Int> =
-        if (privateLibrary == null) observeCompletedCount()
-        else observeVisibleByStatus(DownloadStatus.COMPLETED, includeUnlocked).map { it.size }
 
     suspend fun getById(id: String): DownloadItem? =
         downloadItemDao.getById(id)?.toDomain()
 
-    suspend fun getVisibleById(id: String, includeUnlocked: Boolean = true): DownloadItem? {
-        val item = getById(id) ?: return null
-        val policy = privateLibrary?.current(includeUnlocked)
-        return item.takeIf { policy.allowsDownload(it) }
-    }
 
     suspend fun getByMedia(siteId: SiteId, mediaId: String): List<DownloadItem> =
         downloadItemDao.getByMedia(siteId.value, mediaId).map { it.toDomain() }
 
-    suspend fun getVisibleByMedia(
-        siteId: SiteId,
-        mediaId: String,
-        includeUnlocked: Boolean = true,
-    ): List<DownloadItem> {
-        val policy = privateLibrary?.current(includeUnlocked)
-        return getByMedia(siteId, mediaId).filter { policy.allowsDownload(it) }
-    }
 
-    private fun Flow<List<DownloadItem>>.filterDownloadVisibility(includeUnlocked: Boolean): Flow<List<DownloadItem>> =
-        withLibraryVisibility(privateLibrary, includeUnlocked) { rows, policy ->
-            if (policy == null) rows else rows.filter { policy.allowsDownload(it) }
-        }
 
-    private fun PrivateLibraryVisibility?.allowsDownload(item: DownloadItem): Boolean {
-        if (this == null) return true
-        if (!allowsMedia(item.siteId, item.mediaId)) return false
-        val colon = item.mediaId.indexOf(':')
-        if (colon > 0) {
-            val parentSeriesId = item.mediaId.substring(0, colon)
-            if (!allowsMedia(item.siteId, parentSeriesId)) return false
-        }
-        return true
-    }
 
     suspend fun upsert(item: DownloadItem, replaceGroup: Boolean = false): DownloadItem {
         require(item.id.isNotBlank()) { "DownloadItem.id must not be blank" }

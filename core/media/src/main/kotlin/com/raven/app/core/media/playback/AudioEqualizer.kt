@@ -80,7 +80,7 @@ internal class AudioEqualizer(
     fun setEnabled(value: Boolean) {
         enabled = value
         applyAll()
-        scope.launch { settings.setAudioEqualizerEnabled(value) }
+        scope.launch { settings.playback.setAudioEqualizerEnabled(value) }
     }
 
     fun setBands(values: List<Int>) {
@@ -91,7 +91,7 @@ internal class AudioEqualizer(
         persistBandsJob?.cancel()
         persistBandsJob = scope.launch {
             delay(BANDS_PERSIST_DEBOUNCE_MS)
-            settings.setAudioEqualizerBands(encodeAudioEqualizerBands(bands))
+            settings.playback.setAudioEqualizerBands(encodeAudioEqualizerBands(bands))
         }
     }
 

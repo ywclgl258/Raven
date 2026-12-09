@@ -12,9 +12,10 @@ import org.gradle.kotlin.dsl.configure
  * raise them as new tests land. Generated Android/KSP classes are excluded so
  * Room `_Impl` code does not dominate the denominator.
  *
- * Frozen-wave measurement (2026-12-08): overall LINE 49.37%. Final goals remain
- * overall >=55%, core database/security/network >=70%, feature >=45%, app >=50%;
- * the remaining gap is UI/Robolectric coverage and is tracked by qa-coverage.
+ * Frozen-wave measurement (2026-12-09): overall LINE is about 49% (48.96% measured).
+ * Final goals remain overall >=55%, core database/security/network >=70%,
+ * feature >=45%, app >=50%; the remaining gap is UI/Robolectric coverage and is
+ * tracked by qa-coverage. Floors below are measured baselines rounded down.
  */
 class RavenCoveragePlugin : Plugin<Project> {
     override fun apply(target: Project) {
@@ -60,7 +61,7 @@ class RavenCoveragePlugin : Plugin<Project> {
         ":sites:audio", ":sites:comic", ":sites:gallery", ":sites:novel", ":sites:video" -> 82
         ":feature:browse" -> 33
         ":feature:library" -> 26
-        ":feature:player" -> 28
+        ":feature:player" -> 45
         ":feature:reader" -> 37
         ":feature:settings" -> 31
         ":feature:widget" -> 11

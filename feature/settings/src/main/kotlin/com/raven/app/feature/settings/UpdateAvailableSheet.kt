@@ -3,11 +3,8 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -15,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -83,12 +81,7 @@ internal fun UpdateAvailableSheet(
         dismissOnScrimClick = !downloading,
         modifier = Modifier.testTag("settings_update_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 14.dp) {
             ReleaseNotes(release)
 
             UpdateDownloadStatus(state, progress)

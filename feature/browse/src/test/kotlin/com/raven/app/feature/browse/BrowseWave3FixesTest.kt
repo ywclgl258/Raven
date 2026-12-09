@@ -128,7 +128,7 @@ class BrowseWave3FixesTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val repository = harness.searchHistoryRepository
         val siteIds = listOf(SiteId.R34V, SiteId.NHENTAI)
-        harness.preferencesRepository.setActiveSiteId(siteIds.first())
+        harness.preferencesRepository.sites.setActiveSiteId(siteIds.first())
         (siteIds + SiteId.GLOBAL).forEach { repository.recordSearch(it, "blonde") }
         val plugins = siteIds.map { id ->
             FakeSitePlugin(SiteDescriptor(id, id.value, primaryKind = MediaKind.VIDEO, defaultHost = "${id.value}.example"))
@@ -174,8 +174,8 @@ class BrowseWave3FixesTest {
                 dao = EmptyPrivateLibraryDao(),
                 scope = backgroundScope,
             )
-            harness.preferencesRepository.setSiteHidden(SiteId.NHENTAI, true)
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+            harness.preferencesRepository.sites.setSiteHidden(SiteId.NHENTAI, true)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
 
             val r34 = FakeSitePlugin(
                 descriptor = SiteDescriptor(
@@ -300,7 +300,7 @@ class BrowseWave3FixesTest {
                 cancelAndIgnoreRemainingEvents()
             }
 
-            harness.preferencesRepository.setSiteHidden(SiteId.R34V, true)
+            harness.preferencesRepository.sites.setSiteHidden(SiteId.R34V, true)
             advanceUntilIdle()
             val requestsBefore = listOf(r34.homeRequests.size, nhentai.homeRequests.size,
                 r34.feedRequests.size, nhentai.feedRequests.size, r34.searchRequests.size, nhentai.searchRequests.size)
@@ -426,7 +426,7 @@ class BrowseWave3FixesTest {
                     )
                 },
             )
-            harness.preferencesRepository.setActiveSiteId(SiteId.ASMR100)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.ASMR100)
 
             val vm = HomeViewModel(
                 siteRegistry = SiteRegistry(listOf(audioSite)),
@@ -473,7 +473,7 @@ class BrowseWave3FixesTest {
                     )
                 },
             )
-            harness.preferencesRepository.setActiveSiteId(SiteId.NHENTAI)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.NHENTAI)
             harness.browsePositionRepository.save(
                 BrowsePosition(
                     positionKey = HomeViewModel.homePositionKey(SiteId.NHENTAI, ComicLanguage.ALL),

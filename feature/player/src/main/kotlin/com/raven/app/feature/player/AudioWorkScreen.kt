@@ -96,13 +96,11 @@ fun AudioWorkScreen(
     val downloads = viewModel.downloads
     val downloadTracks = remember(downloads, ui.detail) { downloads.options(ui.detail) }
     val chooseDownloadTrack = rememberAudioDownloadFolderPicker(downloads)
-    var downloadOptionsShown by rememberSaveable(ui.compositeKey) { mutableStateOf(false) }
-    LaunchedEffect(showDownloadOptions, ui.isLoading, ui.detail) {
-        if (showDownloadOptions && !downloadOptionsShown && !ui.isLoading && ui.detail != null) {
-            downloadOptionsShown = true
-            activeSheet = AudioWorkSheet.Downloads
-        }
-    }
+    AutoOpenDownloadSheetEffect(
+        requested = showDownloadOptions,
+        ui = ui,
+        onOpen = { activeSheet = AudioWorkSheet.Downloads },
+    )
     val snackbarHostState = remember { SnackbarHostState() }
     val compactListState = rememberLazyListState()
     val wideLeftScrollState = rememberScrollState()
@@ -111,11 +109,7 @@ fun AudioWorkScreen(
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val measuredTopBarHeightDpState = remember { mutableStateOf(0.dp) }
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
-    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
-        measuredTopBarHeightDp
-    } else {
-        statusBarTop + 60.dp
-    }
+    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) measuredTopBarHeightDp else statusBarTop + 60.dp
 
     val effectiveAmbientTint = rememberAudioTint(ui)
 
@@ -152,6 +146,22 @@ fun AudioWorkScreen(
             onSeek = viewModel::seekTo,
             onDismiss = viewModel::closeLyrics,
         )
+    }
+}
+
+/** 外部请求下载选项时自动切到下载面板；同一作品只自动切一次。 */
+@Composable
+private fun AutoOpenDownloadSheetEffect(
+    requested: Boolean,
+    ui: AudioWorkUiState,
+    onOpen: () -> Unit,
+) {
+    var opened by rememberSaveable(ui.compositeKey) { mutableStateOf(false) }
+    LaunchedEffect(requested, ui.isLoading, ui.detail) {
+        if (requested && !opened && !ui.isLoading && ui.detail != null) {
+            opened = true
+            onOpen()
+        }
     }
 }
 

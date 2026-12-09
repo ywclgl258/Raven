@@ -1,15 +1,12 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -29,6 +26,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.playback.AudioPlaybackController
@@ -53,12 +51,7 @@ internal fun AudioSpeedSheet(
         title = "播放倍速",
         subtitle = "当前：${formatAudioSpeedLabel(currentSpeed)}",
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 14.dp) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -241,12 +234,7 @@ internal fun AudioSleepTimerSheet(
             else -> "离开本页继续后台播放时同样生效"
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 14.dp) {
             AudioSleepTrackOptions(sleepTimer, onDismiss, onSetAfterCurrentTrack, onCancelTimer)
 
             AudioSleepPresets(sleepTimer, onDismiss, onSetMinutes)

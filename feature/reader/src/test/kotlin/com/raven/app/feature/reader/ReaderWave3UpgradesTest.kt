@@ -473,7 +473,7 @@ class ReaderWave3UpgradesTest {
         runTest(mainDispatcherRule.dispatcher) {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
             // Seed site default as LTR with autoWebtoonDetect enabled
-            harness.preferencesRepository.saveReaderPreferences(
+            harness.preferencesRepository.reader.saveReaderPreferences(
                 ReaderPreferences(
                     siteId = SiteId.NHENTAI,
                     mediaId = null,
@@ -548,7 +548,7 @@ class ReaderWave3UpgradesTest {
         runTest(mainDispatcherRule.dispatcher) {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
             // Enable per-site incognito for NHENTAI before opening detail
-            harness.preferencesRepository.setSiteIncognito(SiteId.NHENTAI, true)
+            harness.preferencesRepository.privacy.setSiteIncognito(SiteId.NHENTAI, true)
             val detail = sampleGalleryDetail(
                 siteId = SiteId.NHENTAI,
                 mediaId = "secret-book",

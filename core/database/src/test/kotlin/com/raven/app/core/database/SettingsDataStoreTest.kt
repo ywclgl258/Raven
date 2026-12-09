@@ -52,16 +52,16 @@ class SettingsDataStoreTest {
             }
         }
         val settings = SettingsDataStore(interruptedStore)
-        assertTrue(settings.isIncognitoForSiteAsync(SiteId.NHENTAI.value))
+        assertTrue(settings.privacy.isIncognitoForSiteAsync(SiteId.NHENTAI.value))
         readFailure = CancellationException("cancelled initial read")
-        assertTrue(runCatching { settings.isIncognitoForSiteAsync() }.exceptionOrNull() is CancellationException)
+        assertTrue(runCatching { settings.privacy.isIncognitoForSiteAsync() }.exceptionOrNull() is CancellationException)
         readFailure = null
-        settings.setIncognitoMode(true)
+        settings.privacy.setIncognitoMode(true)
         cancelAfterCommit = true
-        assertTrue(runCatching { settings.setIncognitoMode(false) }.exceptionOrNull() is CancellationException)
-        assertTrue(settings.isIncognitoForSite())
-        assertFalse(settings.isIncognitoForSiteAsync())
-        assertFalse(settings.isIncognitoForSite())
+        assertTrue(runCatching { settings.privacy.setIncognitoMode(false) }.exceptionOrNull() is CancellationException)
+        assertTrue(settings.privacy.isIncognitoForSite())
+        assertFalse(settings.privacy.isIncognitoForSiteAsync())
+        assertFalse(settings.privacy.isIncognitoForSite())
     }
 
     @Test
@@ -97,33 +97,33 @@ class SettingsDataStoreTest {
             assertEquals(0L, initial.tagDictUpdatedAt)
             assertTrue(initial.blockTagsGlobally)
 
-            settingsStore.setActiveSiteId(SiteId.EHENTAI)
+            settingsStore.sites.setActiveSiteId(SiteId.EHENTAI)
             assertEquals(SiteId.EHENTAI, awaitItem().activeSiteId)
 
-            settingsStore.setStartupDefaultSiteId(SiteId.MANGACOPY)
+            settingsStore.sites.setStartupDefaultSiteId(SiteId.MANGACOPY)
             assertEquals(SiteId.MANGACOPY, awaitItem().startupDefaultSiteId)
 
-            settingsStore.setStartupDefaultSiteId(null)
+            settingsStore.sites.setStartupDefaultSiteId(null)
             assertNull(awaitItem().startupDefaultSiteId)
 
-            val pinnedAfterAdd = settingsStore.togglePinnedSite(SiteId.NHENTAI)
+            val pinnedAfterAdd = settingsStore.sites.togglePinnedSite(SiteId.NHENTAI)
             assertEquals(listOf(SiteId.NHENTAI), pinnedAfterAdd)
             assertEquals(listOf(SiteId.NHENTAI), awaitItem().pinnedSiteIds)
 
-            settingsStore.setPinnedSiteIds(listOf(SiteId.IWARA, SiteId.NHENTAI, SiteId.IWARA))
+            settingsStore.sites.setPinnedSiteIds(listOf(SiteId.IWARA, SiteId.NHENTAI, SiteId.IWARA))
             assertEquals(listOf(SiteId.IWARA, SiteId.NHENTAI), awaitItem().pinnedSiteIds)
 
             // Dynamic site sorting defaults to true and toggles persist.
             assertTrue(initial.dynamicSiteSorting)
-            settingsStore.setDynamicSiteSorting(false)
+            settingsStore.sites.setDynamicSiteSorting(false)
             assertFalse(awaitItem().dynamicSiteSorting)
-            settingsStore.setDynamicSiteSorting(true)
+            settingsStore.sites.setDynamicSiteSorting(true)
             assertTrue(awaitItem().dynamicSiteSorting)
 
-            settingsStore.setCrossSearchSiteIds(listOf(SiteId.R34V, SiteId.IWARA, SiteId.R34V))
+            settingsStore.sites.setCrossSearchSiteIds(listOf(SiteId.R34V, SiteId.IWARA, SiteId.R34V))
             assertEquals(listOf(SiteId.R34V, SiteId.IWARA), awaitItem().crossSearchSiteIds)
 
-            settingsStore.setSiteLanguage(SiteId.NHENTAI, ComicLanguage.CHINESE_AND_JAPANESE)
+            settingsStore.sites.setSiteLanguage(SiteId.NHENTAI, ComicLanguage.CHINESE_AND_JAPANESE)
             val afterLang = awaitItem()
             assertEquals(ComicLanguage.CHINESE_AND_JAPANESE, afterLang.languageFor(SiteId.NHENTAI))
             assertEquals(ComicLanguage.ALL, afterLang.languageFor(SiteId.HITOMI))
@@ -135,61 +135,61 @@ class SettingsDataStoreTest {
                 language = ComicLanguage.CHINESE,
                 advancedFilters = AdvancedSearchFilters(includeTags = listOf("full_color"), minPages = 10),
             )
-            settingsStore.setSiteExploreFilter(SiteId.EHENTAI, filter)
+            settingsStore.sites.setSiteExploreFilter(SiteId.EHENTAI, filter)
             assertEquals(filter, awaitItem().exploreFilterFor(SiteId.EHENTAI))
 
-            settingsStore.setDefaultPlaybackSpeed(5.0f) // clamped to 3.0f
+            settingsStore.playback.setDefaultPlaybackSpeed(5.0f) // clamped to 3.0f
             assertEquals(3.0f, awaitItem().defaultPlaybackSpeed, 0.001f)
 
-            settingsStore.setTranslateTags(false)
+            settingsStore.sites.setTranslateTags(false)
             assertFalse(awaitItem().translateTags)
 
-            settingsStore.setAutoFullscreen(true)
+            settingsStore.playback.setAutoFullscreen(true)
             assertTrue(awaitItem().autoFullscreen)
 
-            settingsStore.setPreferredQuality("1080p")
+            settingsStore.playback.setPreferredQuality("1080p")
             assertEquals("1080p", awaitItem().preferredQuality)
 
-            settingsStore.setStreamCacheEnabled(true)
+            settingsStore.playback.setStreamCacheEnabled(true)
             assertTrue(awaitItem().streamCacheEnabled)
 
-            settingsStore.setSeekCacheEnabled(false)
+            settingsStore.playback.setSeekCacheEnabled(false)
             assertFalse(awaitItem().seekCacheEnabled)
 
-            settingsStore.setDownloadUnmeteredOnly(true)
+            settingsStore.downloads.setDownloadUnmeteredOnly(true)
             assertTrue(awaitItem().downloadUnmeteredOnly)
 
-            settingsStore.setDownloadSort("TITLE")
+            settingsStore.downloads.setDownloadSort("TITLE")
             assertEquals("TITLE", awaitItem().downloadView.sort)
 
-            settingsStore.setDownloadGroupMode("TAG")
+            settingsStore.downloads.setDownloadGroupMode("TAG")
             assertEquals("TAG", awaitItem().downloadView.groupMode)
 
-            settingsStore.setDownloadTagMatchAll(true)
+            settingsStore.downloads.setDownloadTagMatchAll(true)
             assertTrue(awaitItem().downloadView.tagMatchAll)
 
-            settingsStore.setReduceTransparency(true)
+            settingsStore.appearance.setReduceTransparency(true)
             assertTrue(awaitItem().reduceTransparency)
 
-            settingsStore.setUiSoundEffectsEnabled(false)
+            settingsStore.appearance.setUiSoundEffectsEnabled(false)
             assertFalse(awaitItem().uiSoundEffectsEnabled)
 
-            settingsStore.setReduceMotion(true)
+            settingsStore.appearance.setReduceMotion(true)
             assertTrue(awaitItem().reduceMotion)
 
-            settingsStore.setHapticFeedbackEnabled(false)
+            settingsStore.appearance.setHapticFeedbackEnabled(false)
             assertFalse(awaitItem().hapticFeedbackEnabled)
 
-            settingsStore.setRailExtended(true)
+            settingsStore.appearance.setRailExtended(true)
             assertTrue(awaitItem().railExtended)
 
-            settingsStore.setAutoUpdateCheck(false)
+            settingsStore.sync.setAutoUpdateCheck(false)
             assertFalse(awaitItem().autoUpdateCheck)
 
-            settingsStore.setTagDictAutoSync(false)
+            settingsStore.sync.setTagDictAutoSync(false)
             assertFalse(awaitItem().tagDictAutoSync)
 
-            settingsStore.setTagDictSyncState(etag = "\"v2\"", releaseTag = "2026.11", updatedAt = 999_000L)
+            settingsStore.sync.setTagDictSyncState(etag = "\"v2\"", releaseTag = "2026.11", updatedAt = 999_000L)
             val synced = awaitItem()
             assertEquals("\"v2\"", synced.tagDictEtag)
             assertEquals("2026.11", synced.tagDictReleaseTag)
@@ -204,28 +204,28 @@ class SettingsDataStoreTest {
         val settingsStore = SettingsDataStore(InMemoryPreferencesDataStore())
 
         // One-shot tutorial flag
-        assertTrue(settingsStore.consumeSiteSwitchTutorial())
-        assertFalse(settingsStore.consumeSiteSwitchTutorial())
+        assertTrue(settingsStore.tutorials.consumeSiteSwitchTutorial())
+        assertFalse(settingsStore.tutorials.consumeSiteSwitchTutorial())
         assertTrue(settingsStore.currentSettings().siteSwitchTutorialSeen)
 
         // Pending storage migration applied cleanly on cold start
-        settingsStore.setPendingStorageLocation(StorageLocation.SHARED)
+        settingsStore.downloads.setPendingStorageLocation(StorageLocation.SHARED)
         assertEquals(StorageLocation.PRIVATE, settingsStore.currentSettings().storageLocation)
         assertEquals(StorageLocation.SHARED, settingsStore.currentSettings().pendingStorageLocation)
-        assertEquals(StorageLocation.SHARED, settingsStore.applyPendingStorageLocation())
+        assertEquals(StorageLocation.SHARED, settingsStore.downloads.applyPendingStorageLocation())
         assertEquals(StorageLocation.SHARED, settingsStore.currentSettings().storageLocation)
         assertNull(settingsStore.currentSettings().pendingStorageLocation)
-        assertNull(settingsStore.applyPendingStorageLocation())
+        assertNull(settingsStore.downloads.applyPendingStorageLocation())
 
         // Export excludes device-local storage, sync metadata & tutorial keys, includes portable tag/block flags
-        settingsStore.setPreferredQuality("720p")
-        settingsStore.setStartupDefaultSiteId(SiteId.MANGACOPY)
-        settingsStore.setUiSoundEffectsEnabled(false)
-        settingsStore.setTagDictAutoSync(false)
+        settingsStore.playback.setPreferredQuality("720p")
+        settingsStore.sites.setStartupDefaultSiteId(SiteId.MANGACOPY)
+        settingsStore.appearance.setUiSoundEffectsEnabled(false)
+        settingsStore.sync.setTagDictAutoSync(false)
         settingsStore.applyBackupSettings(mapOf(SettingsDataStore.KEY_BLOCK_TAGS_GLOBALLY to "false"), emptyMap())
-        settingsStore.setDownloadSort("TITLE")
-        settingsStore.setDownloadGroupMode("CUSTOM")
-        settingsStore.setTagDictSyncState(etag = "etag-1", releaseTag = "r1", updatedAt = 1234L)
+        settingsStore.downloads.setDownloadSort("TITLE")
+        settingsStore.downloads.setDownloadGroupMode("CUSTOM")
+        settingsStore.sync.setTagDictSyncState(etag = "etag-1", releaseTag = "r1", updatedAt = 1234L)
         val exported = settingsStore.exportPortableSettings()
         assertEquals("720p", exported[SettingsDataStore.KEY_PREFERRED_QUALITY])
         assertEquals("mangacopy", exported[SettingsDataStore.KEY_STARTUP_DEFAULT_SITE_ID])
@@ -318,27 +318,27 @@ class SettingsDataStoreTest {
     fun `records local site and section open counts, respects incognito mode, and sorts by frequency`() = runTest {
         val settingsStore = SettingsDataStore(InMemoryPreferencesDataStore())
 
-        settingsStore.selectActiveSiteAndRecordOpen(SiteId.MANGACOPY)
-        settingsStore.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
-        settingsStore.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
-        settingsStore.recordSiteOpen(SiteId.MANWA2)
-        settingsStore.recordSiteOpen(SiteId.MANWA2)
-        settingsStore.recordSiteOpen(SiteId.MANWA2)
+        settingsStore.sites.selectActiveSiteAndRecordOpen(SiteId.MANGACOPY)
+        settingsStore.sites.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
+        settingsStore.sites.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
+        settingsStore.sites.recordSiteOpen(SiteId.MANWA2)
+        settingsStore.sites.recordSiteOpen(SiteId.MANWA2)
+        settingsStore.sites.recordSiteOpen(SiteId.MANWA2)
 
-        settingsStore.setSiteExploreFilterAndRecordSection(
+        settingsStore.sites.setSiteExploreFilterAndRecordSection(
             siteId = SiteId.MANGACOPY,
             filter = ExploreFilterState(section = "popular"),
             recordedSectionId = "popular",
         )
-        settingsStore.recordSectionOpen(SiteId.MANGACOPY, "popular")
-        settingsStore.recordSectionOpen(SiteId.MANGACOPY, "finish")
+        settingsStore.sites.recordSectionOpen(SiteId.MANGACOPY, "popular")
+        settingsStore.sites.recordSectionOpen(SiteId.MANGACOPY, "finish")
         // Virtual chapters section must not be counted
-        settingsStore.recordSectionOpen(SiteId.MANGACOPY, "chapters")
+        settingsStore.sites.recordSectionOpen(SiteId.MANGACOPY, "chapters")
 
         // Incognito mode still updates activeSiteId / filter, but skips visit counter increments
-        settingsStore.setIncognitoMode(true)
-        settingsStore.selectActiveSiteAndRecordOpen(SiteId.R34V)
-        settingsStore.recordSectionOpen(SiteId.MANGACOPY, "finish")
+        settingsStore.privacy.setIncognitoMode(true)
+        settingsStore.sites.selectActiveSiteAndRecordOpen(SiteId.R34V)
+        settingsStore.sites.recordSectionOpen(SiteId.MANGACOPY, "finish")
 
         val snap = settingsStore.currentSettings()
         assertEquals(SiteId.R34V, snap.activeSiteId)
@@ -407,9 +407,9 @@ class SettingsDataStoreTest {
     @Test
     fun `appearance preferences persist independently and survive portable backup`() = runTest {
         val store = SettingsDataStore(InMemoryPreferencesDataStore())
-        store.setThemeMode(ThemeMode.LIGHT)
-        store.setDynamicColorEnabled(true)
-        store.setThemeMode(ThemeMode.SYSTEM)
+        store.appearance.setThemeMode(ThemeMode.LIGHT)
+        store.appearance.setDynamicColorEnabled(true)
+        store.appearance.setThemeMode(ThemeMode.SYSTEM)
 
         val restored = SettingsDataStore(InMemoryPreferencesDataStore())
         restored.applyBackupSettings(store.exportPortableSettings(), emptyMap())
@@ -432,9 +432,9 @@ class SettingsDataStoreTest {
         assertTrue(store.currentSettings().hapticFeedbackEnabled)
         assertFalse(store.currentSettings().railExtended)
 
-        store.setReduceMotion(true)
-        store.setHapticFeedbackEnabled(false)
-        store.setRailExtended(true)
+        store.appearance.setReduceMotion(true)
+        store.appearance.setHapticFeedbackEnabled(false)
+        store.appearance.setRailExtended(true)
 
         val exported = store.exportPortableSettings()
         assertEquals("true", exported[SettingsDataStore.KEY_REDUCE_MOTION])
@@ -505,10 +505,10 @@ class SettingsDataStoreTest {
         assertEquals(listOf(SiteId.IWARA, SiteId.NHENTAI), persisted.crossSearchSiteIds)
         assertEquals(ComicLanguage.CHINESE, persisted.languageFor(SiteId.NHENTAI))
         assertEquals(ExploreFilterState(section = "popular", sort = FeedSort.POPULAR), persisted.exploreFilterFor(SiteId.IWARA))
-        assertTrue(settings.isIncognitoForSite(SiteId.NHENTAI))
+        assertTrue(settings.privacy.isIncognitoForSite(SiteId.NHENTAI))
 
-        settings.setPinnedSiteIds(persisted.pinnedSiteIds)
-        settings.setCrossSearchSiteIds(persisted.crossSearchSiteIds)
+        settings.sites.setPinnedSiteIds(persisted.pinnedSiteIds)
+        settings.sites.setCrossSearchSiteIds(persisted.crossSearchSiteIds)
         val rewritten = backing.data.first()
         assertEquals("""["nhentai","iwara"]""", rewritten[pinnedKey])
         assertEquals("""["iwara","nhentai"]""", rewritten[crossSearchKey])
@@ -542,20 +542,20 @@ class SettingsDataStoreTest {
         assertTrue(failure is IOException)
         assertEquals(1, editCount)
         assertEquals(initial, backing.data.first())
-        assertTrue(settings.isIncognitoForSite(site))
-        assertFalse(settings.isIncognitoForSiteAsync(site.value))
+        assertTrue(settings.privacy.isIncognitoForSite(site))
+        assertFalse(settings.privacy.isIncognitoForSiteAsync(site.value))
 
         failCommit = false
         settings.commitBackupSettings("restore-1", ::snapshot)
         assertEquals(2, editCount)
         assertEquals("restore-1", backing.data.first()[restoreKey])
-        assertTrue(settings.isIncognitoForSite(site))
+        assertTrue(settings.privacy.isIncognitoForSite(site))
         val restored = settings.readPersistedSettings()
         assertEquals("1080p", restored.preferredQuality)
         assertEquals(setOf(SiteId.IWARA, site), restored.hiddenSiteIds)
         assertEquals(ComicLanguage.CHINESE, restored.languageFor(site))
 
-        settings.setPreferredQuality("720p")
+        settings.playback.setPreferredQuality("720p")
         settings.commitBackupSettings("restore-1") { error("duplicate restore evaluated its snapshot") }
         assertEquals("720p", settings.readPersistedSettings().preferredQuality)
         assertEquals("restore-1", backing.data.first()[restoreKey])
@@ -577,12 +577,12 @@ class SettingsDataStoreTest {
         }
         val settings = SettingsDataStore(store)
         val site = SiteId.NHENTAI
-        assertFalse(settings.isIncognitoForSiteAsync(site.value))
+        assertFalse(settings.privacy.isIncognitoForSiteAsync(site.value))
 
-        val toggle = async { settings.setSiteIncognito(site, true) }
+        val toggle = async { settings.privacy.setSiteIncognito(site, true) }
         commitStarted.await()
-        val selection = async(start = CoroutineStart.UNDISPATCHED) { settings.selectActiveSiteAndRecordOpen(site) }
-        assertTrue(settings.isIncognitoForSite(site))
+        val selection = async(start = CoroutineStart.UNDISPATCHED) { settings.sites.selectActiveSiteAndRecordOpen(site) }
+        assertTrue(settings.privacy.isIncognitoForSite(site))
         assertFalse(selection.isCompleted)
 
         allowCommit.complete(Unit)

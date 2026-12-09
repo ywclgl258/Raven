@@ -40,7 +40,7 @@ internal val databaseRepositoriesModule: Module = module {
             readingProgressDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
-            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
             libraryQueryDao = get(),
         )
     }
@@ -107,7 +107,7 @@ internal val databaseRepositoriesModule: Module = module {
             searchHistoryDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
-            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
             libraryQueryDao = get(),
         )
     }
@@ -123,7 +123,7 @@ internal val databaseRepositoriesModule: Module = module {
         BrowsePositionRepository(
             browsePositionDao = get(),
             transactionRunner = get(),
-            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
         )
     }
     single {
@@ -138,14 +138,14 @@ internal val databaseRepositoriesModule: Module = module {
         val settingsStore = get<SettingsDataStore>()
         NovelAnnotationRepository(
             dao = get(),
-            isIncognito = { siteId: SiteId -> settingsStore.isIncognitoForSiteAsync(siteId.value) },
+            isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
     }
     single {
         val settingsStore = get<SettingsDataStore>()
         ReadingSessionRepository(
             dao = get(),
-            isIncognito = { siteId: SiteId -> settingsStore.isIncognitoForSiteAsync(siteId.value) },
+            isIncognito = { siteId: SiteId -> settingsStore.privacy.isIncognitoForSiteAsync(siteId.value) },
         )
     }
     single {
@@ -160,7 +160,7 @@ internal val databaseRepositoriesModule: Module = module {
         MediaTagCacheRepository(
             mediaTagCacheDao = get(),
             transactionRunner = get(),
-            isIncognito = { siteId: SiteId? -> settingsStore.isIncognitoForSiteAsync(siteId?.value) },
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
             libraryQueryDao = get(),
         )
     }

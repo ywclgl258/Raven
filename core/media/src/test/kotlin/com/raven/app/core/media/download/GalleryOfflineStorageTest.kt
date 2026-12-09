@@ -55,6 +55,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.media.reader.commitDownload
+import com.raven.app.core.media.reader.importOfflineBook
+import com.raven.app.core.media.reader.inspectDiskBookForRecovery
 
 /**
  * Regression coverage for gallery offline page identity, selective-task recovery and

@@ -58,8 +58,9 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     } else {
         emptyList()
     }
-    val gid = EhSharedEngine.GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)!!
-        .groupValues[1]
+    val gid = EhSharedEngine.GALLERY_PATH_REGEX.find(ComicUrl.requireParse(canonical, siteId).encodedPath)
+        ?.let { it.groupValues.getOrNull(1) }
+        ?: throw SiteException.ParseError("无法从画廊地址解析出画廊 ID：$canonical", siteId = siteId)
     val ratingLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#rating_label")?.text().orEmpty())
     val ratingFloat = FLOAT_REGEX.find(ratingLabel)?.value?.toFloatOrNull()
     val ratingCount = DIGITS_REGEX.find(doc.selectFirst("#rating_count")?.text().orEmpty())

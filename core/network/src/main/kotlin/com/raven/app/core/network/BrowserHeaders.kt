@@ -20,6 +20,9 @@ import okhttp3.Response
  * Security invariant: `Authorization` and `Cookie` headers produced by plugins are NEVER attached
  * to hosts outside [com.raven.app.core.model.SiteDescriptor.matchesRequestHost] (media CDNs and
  * update servers stay strictly credential-free).
+ *
+ * Each header family is applied by its own private step so the interceptor body stays a short
+ * sequence of calls rather than one long conditional tree.
  */
 internal class SiteRequestHeaderInterceptor(
     private val defaultKind: SiteRequestKind,
@@ -30,9 +33,7 @@ internal class SiteRequestHeaderInterceptor(
         val original = chain.request()
         val host = original.url.host
         val tag = original.tag(SiteRequestTag::class.java)
-        val registry = siteRegistryProvider()
-        val plugin: SitePlugin? = tag?.siteId?.let { registry.get(it) }
-            ?: registry.findForMediaHost(host)
+        val plugin = resolvePlugin(tag, host)
         val descriptor = plugin?.descriptor
         val effectiveKind = tag?.siteRequest?.kind ?: defaultKind
         // Candidate login handshakes must be self-contained: the caller supplies its own Cookie
@@ -40,66 +41,96 @@ internal class SiteRequestHeaderInterceptor(
         val isolated = tag?.siteRequest?.sessionScope == RequestSessionScope.ISOLATED
 
         val builder = original.newBuilder()
-
-        // Cloudflare rejects a blank User-Agent; always guarantee a non-blank UA.
-        if (original.header("User-Agent") == null) {
-            val ua = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
-                ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
-            builder.header("User-Agent", ua)
-        }
-
+        applyUserAgent(builder, original, descriptor)
         if (plugin != null && descriptor != null) {
-            if (original.header("Referer") == null) {
-                BrowserHeaders.resolveReferer(descriptor, effectiveKind)?.let { referer ->
-                    builder.header("Referer", referer)
-                }
-            }
-
-            // Attach site-specific headers (e.g. Iwara Origin/x-site & Bearer on apiHosts)
-            val isExplicitSiteTag = tag?.siteId == plugin.id
-            val isAllowedForSiteHeaders = !isolated && (descriptor.matchesMediaHost(host) || isExplicitSiteTag)
-            if (isAllowedForSiteHeaders) {
-                val siteReq = tag?.siteRequest ?: SiteHttpRequest(
-                    url = original.url.toString(),
-                    siteId = plugin.id,
-                    method = when (original.method.uppercase()) {
-                        "POST" -> SiteHttpMethod.POST
-                        "HEAD" -> SiteHttpMethod.HEAD
-                        else -> SiteHttpMethod.GET
-                    },
-                    kind = effectiveKind,
-                )
-                val decorated = decorateWithinInterceptor(plugin, siteReq, host)
-                val allowAuthCredentials = isExplicitSiteTag && descriptor.matchesRequestHost(host) &&
-                    effectiveKind != SiteRequestKind.PROBE &&
-                    (effectiveKind != SiteRequestKind.IMAGE || plugin.authProvider.requiresAuthGate)
-                for ((name, value) in decorated) {
-                    val isCredentialHeader = CrossHostCredentialGuardInterceptor.isCredentialHeader(name)
-                    if (isCredentialHeader && !allowAuthCredentials) {
-                        continue
-                    }
-                    if (original.header(name) == null) {
-                        builder.header(name, value)
-                    }
-                }
-            }
-
-            if (effectiveKind == SiteRequestKind.MEDIA || effectiveKind == SiteRequestKind.IMAGE) {
-                val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(original.url.toString())
-                for ((name, value) in extraMediaHeaders) {
-                    if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name)) continue
-                    if (original.header(name) == null) {
-                        builder.header(name, value)
-                    }
-                }
-            }
-
+            applyReferer(builder, original, descriptor, effectiveKind)
+            applySiteHeaders(builder, original, plugin, descriptor, tag, host, effectiveKind, isolated)
+            applyMediaHeaders(builder, original, plugin, effectiveKind)
             BrowserHeaders.applyBrowserShape(builder, original, descriptor, effectiveKind)
         } else if (effectiveKind == SiteRequestKind.MEDIA) {
             BrowserHeaders.applyMediaShape(builder, fetchSite = "cross-site")
         }
-
         return chain.proceed(builder.build())
+    }
+
+    private fun resolvePlugin(tag: SiteRequestTag?, host: String): SitePlugin? {
+        val registry = siteRegistryProvider()
+        val tagged = tag?.siteId?.let { registry.get(it) }
+        return tagged ?: registry.findForMediaHost(host)
+    }
+
+    /** Cloudflare rejects a blank User-Agent; always guarantee a non-blank UA. */
+    private fun applyUserAgent(
+        builder: Request.Builder,
+        original: Request,
+        descriptor: com.raven.app.core.model.SiteDescriptor?,
+    ) {
+        if (original.header("User-Agent") != null) return
+        val ua = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
+            ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
+        builder.header("User-Agent", ua)
+    }
+
+    private fun applyReferer(
+        builder: Request.Builder,
+        original: Request,
+        descriptor: com.raven.app.core.model.SiteDescriptor,
+        effectiveKind: SiteRequestKind,
+    ) {
+        if (original.header("Referer") != null) return
+        val referer = BrowserHeaders.resolveReferer(descriptor, effectiveKind) ?: return
+        builder.header("Referer", referer)
+    }
+
+    /** Attaches site-specific headers (e.g. Iwara Origin/x-site & Bearer on apiHosts). */
+    private fun applySiteHeaders(
+        builder: Request.Builder,
+        original: Request,
+        plugin: SitePlugin,
+        descriptor: com.raven.app.core.model.SiteDescriptor,
+        tag: SiteRequestTag?,
+        host: String,
+        effectiveKind: SiteRequestKind,
+        isolated: Boolean,
+    ) {
+        val isExplicitSiteTag = tag?.siteId == plugin.id
+        val isAllowedForSiteHeaders = !isolated && (descriptor.matchesMediaHost(host) || isExplicitSiteTag)
+        if (!isAllowedForSiteHeaders) return
+
+        val siteReq = tag?.siteRequest ?: SiteHttpRequest(
+            url = original.url.toString(),
+            siteId = plugin.id,
+            method = httpMethodOf(original.method),
+            kind = effectiveKind,
+        )
+        val allowAuthCredentials = isExplicitSiteTag && descriptor.matchesRequestHost(host) &&
+            effectiveKind != SiteRequestKind.PROBE &&
+            (effectiveKind != SiteRequestKind.IMAGE || plugin.authProvider.requiresAuthGate)
+        for ((name, value) in decorateWithinInterceptor(plugin, siteReq, host)) {
+            if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) && !allowAuthCredentials) {
+                continue
+            }
+            if (original.header(name) == null) {
+                builder.header(name, value)
+            }
+        }
+    }
+
+    /** Media transport hooks may add non-credential headers for CDN hosts. */
+    private fun applyMediaHeaders(
+        builder: Request.Builder,
+        original: Request,
+        plugin: SitePlugin,
+        effectiveKind: SiteRequestKind,
+    ) {
+        if (effectiveKind != SiteRequestKind.MEDIA && effectiveKind != SiteRequestKind.IMAGE) return
+        val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(original.url.toString())
+        for ((name, value) in extraMediaHeaders) {
+            if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name)) continue
+            if (original.header(name) == null) {
+                builder.header(name, value)
+            }
+        }
     }
 
     /**
@@ -130,4 +161,10 @@ internal class SiteRequestHeaderInterceptor(
         }
         throw java.io.IOException(e.message.orEmpty(), e)
     }
+}
+
+private fun httpMethodOf(rawMethod: String): SiteHttpMethod = when (rawMethod.uppercase()) {
+    "POST" -> SiteHttpMethod.POST
+    "HEAD" -> SiteHttpMethod.HEAD
+    else -> SiteHttpMethod.GET
 }

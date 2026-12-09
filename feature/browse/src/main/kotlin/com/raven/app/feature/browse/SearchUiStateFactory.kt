@@ -1,15 +1,19 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 
 /**
@@ -18,6 +22,9 @@ import com.raven.app.core.sitespi.SitePlugin
  *
  * Extracted from `SearchViewModel.kt` so the state derivation can be read and reasoned about on its
  * own; the ViewModel still owns the flows and the mutable inputs feeding this function.
+ *
+ * Each capability/sort/result slice is derived by its own small function below, so this body stays
+ * a flat sequence of derivations plus one state construction.
  */
 internal fun buildSearchUiState(
     settings: AppSettings,
@@ -38,111 +45,42 @@ internal fun buildSearchUiState(
     val searchSource = activePlugin?.searchSource
     val translateTags = settings.translateTags
 
-    val declaredScopes = searchSource?.supportedScopes.orEmpty()
-    val supportedScopes = SearchScope.entries.filter { it in declaredScopes }.ifEmpty { listOf(SearchScope.ALL) }
-    val effectiveScope = input.scope.takeIf { it in supportedScopes } ?: supportedScopes.first()
-
-    val supportsExcludeTags = input.mode == SearchMode.SINGLE_SITE &&
-        searchSource?.supportsExcludeTags(effectiveScope) == true
-    val declaredFilters = searchSource?.supportedFilters.orEmpty()
-    val supportedFilters = if (!supportsExcludeTags && AdvancedFilterField.EXCLUDE_TAGS in declaredFilters) {
-        declaredFilters - AdvancedFilterField.EXCLUDE_TAGS
-    } else {
-        declaredFilters
-    }
-    val advancedFilters = input.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
-    val supportsLang = activeDescriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true ||
-        AdvancedFilterField.LANGUAGE in supportedFilters
-    val effectiveLanguage = if (supportsLang) {
-        input.languageOverride ?: settings.languageFor(activeSiteId)
-    } else {
-        ComicLanguage.ALL
-    }
-
-    val singleNativeSorts = SearchViewModel.resolveNativeSearchSorts(activePlugin, effectiveScope)
-    val singleLocalSorts = SearchViewModel.buildLocalFallbackSorts(
-        primaryKind = activeDescriptor?.primaryKind,
-        nativeSorts = singleNativeSorts,
+    val scope = scopeSupport(input = input, searchSource = searchSource, activeDescriptor = activeDescriptor)
+    val advancedFilters = input.advancedFilters.withExcludeTagSupport(scope.supportsExcludeTags)
+    val effectiveLanguage = effectiveLanguage(
+        input = input, settings = settings, activeSiteId = activeSiteId, supportsLanguage = scope.supportsLanguage,
     )
-    val nativeSorts = when (input.mode) {
-        SearchMode.SINGLE_SITE -> singleNativeSorts
-        SearchMode.CROSS_SITE -> SearchViewModel.CROSS_SITE_SORTS
-    }
-    val localSorts = when (input.mode) {
-        SearchMode.SINGLE_SITE -> singleLocalSorts
-        SearchMode.CROSS_SITE -> emptyList()
-    }
-    val availableSorts = nativeSorts + localSorts
-    val effectiveSort = when {
-        input.sort == FeedSort.DEFAULT -> nativeSorts.first()
-        input.sort in availableSorts -> input.sort
-        else -> nativeSorts.first()
-    }
-    val isLocalSortActive = input.mode == SearchMode.SINGLE_SITE && effectiveSort !in singleNativeSorts
-
-    // TagDictionary live suggestions from active trailing query token (hidden once query matches submitted)
-    val activeToken = extractLastQueryToken(input.query)
-    val queryAlreadySubmitted = input.submittedQuery.isNotBlank() &&
-        input.query.trim() == input.submittedQuery
-    val suggestions = if (activeToken.isNotEmpty() && !queryAlreadySubmitted &&
-        (supportsExcludeTags || !activeToken.startsWith('-'))
-    ) {
-        tagDictionary.suggest(activeToken, limit = 8)
-    } else {
-        emptyList()
-    }
-
-    val cachedTags = db.cachedTagsByKey
-    val hasDateFilter = advancedFilters.hasDateFilter
-
-    val singleAligned = single.siteId == activeSiteId && single.authEpoch == credentialEpoch(activeSiteId)
-    val baseSingleItems = if (singleAligned) {
-        val items = if (hasDateFilter) {
-            single.rawItems.filter { it.matchesSearchDate(advancedFilters) }
-        } else {
-            single.rawItems
-        }
-        items.withLocalizedTags(tagDictionary, translateTags)
-    } else {
-        emptyList()
-    }
-    val singleFilteredOutCount = if (singleAligned) {
-        (single.rawItems.size - baseSingleItems.size).coerceAtLeast(0)
-    } else {
-        0
-    }
-    val filteredSingleItems = if (isLocalSortActive && !single.isDirectoryResults) {
-        sortMediaItemsClientSide(baseSingleItems, effectiveSort)
-    } else {
-        baseSingleItems
-    }
+    val plan = sortPlan(
+        input = input, activePlugin = activePlugin, activeDescriptor = activeDescriptor, effectiveScope = scope.effectiveScope,
+    )
+    val suggestions = tagSuggestions(
+        input = input, supportsExcludeTags = scope.supportsExcludeTags, tagDictionary = tagDictionary,
+    )
+    val dateFiltered = dateFilter(advancedFilters.hasDateFilter, advancedFilters)
+    val singleSlice = singleSiteSlice(
+        single = single,
+        activeSiteId = activeSiteId,
+        credentialEpoch = credentialEpoch,
+        dateFiltered = dateFiltered,
+        isLocalSortActive = plan.isLocalSortActive,
+        effectiveSort = plan.effectiveSort,
+        tagDictionary = tagDictionary,
+        translateTags = translateTags,
+    )
 
     // Selected cross-site sources: empty persisted list means ALL searchable sites
     val selectedCrossIds = settings.crossSearchSiteIds
         .filter { it in searchableIdSet }
         .ifEmpty { searchableDescriptors.map { it.id } }
     val singleCrossSource = selectedCrossIds.singleOrNull()
-
-    val orderedCrossBuckets = selectedCrossIds.mapNotNull { id ->
-        val rawBucket = cross.bucketsBySite[id] ?: return@mapNotNull null
-        if (rawBucket.authEpoch != credentialEpoch(id)) {
-            return@mapNotNull CrossSiteBucketState(site = rawBucket.site, status = CrossSiteStatus.ERROR)
-        }
-        val items = if (hasDateFilter) {
-            rawBucket.items.filter { it.matchesSearchDate(advancedFilters) }
-        } else {
-            rawBucket.items
-        }
-        val effectiveStatus = if (rawBucket.status == CrossSiteStatus.SUCCESS && items.isEmpty() && !rawBucket.hasMore) {
-            CrossSiteStatus.EMPTY
-        } else {
-            rawBucket.status
-        }
-        rawBucket.copy(
-            status = effectiveStatus,
-            items = items.withLocalizedTags(tagDictionary, translateTags),
-        )
-    }
+    val orderedCrossBuckets = resolveCrossBuckets(
+        selectedCrossIds = selectedCrossIds,
+        cross = cross,
+        credentialEpoch = credentialEpoch,
+        dateFiltered = dateFiltered,
+        tagDictionary = tagDictionary,
+        translateTags = translateTags,
+    )
 
     val hotWorks = discovery?.works.orEmpty()
         .distinctBy { it.compositeKey }
@@ -152,7 +90,7 @@ internal fun buildSearchUiState(
     val rankedTags = buildTrendingTags(
         siteId = activeSiteId,
         works = hotWorks,
-        cachedTagsByKey = cachedTags,
+        cachedTagsByKey = db.cachedTagsByKey,
         translateTags = translateTags,
         tagDictionary = tagDictionary,
     )
@@ -162,21 +100,11 @@ internal fun buildSearchUiState(
     val activeFilterSite = input.crossSiteFilterSiteId?.takeIf { filterId ->
         mediaBuckets.any { it.site.id == filterId }
     }
-    val visibleMediaBuckets = if (activeFilterSite != null) {
-        mediaBuckets.filter { it.site.id == activeFilterSite }
-    } else {
-        mediaBuckets
-    }
-    val interleavedMediaItems = interleaveCrossSiteBuckets(visibleMediaBuckets)
-    val mixedMediaItems = if (
-        input.mode == SearchMode.CROSS_SITE &&
-        effectiveSort != FeedSort.RELEVANCE &&
-        effectiveSort != FeedSort.DEFAULT
-    ) {
-        sortMediaItemsClientSide(interleavedMediaItems, effectiveSort)
-    } else {
-        interleavedMediaItems
-    }
+    val mixedMediaItems = mixedMediaItems(
+        input = input,
+        buckets = visibleMediaBuckets(mediaBuckets, activeFilterSite),
+        effectiveSort = plan.effectiveSort,
+    )
 
     return SearchUiState(
         mode = input.mode,
@@ -189,16 +117,16 @@ internal fun buildSearchUiState(
         startupDefaultSiteId = settings.startupDefaultSiteId,
         query = input.query,
         submittedQuery = input.submittedQuery,
-        scope = effectiveScope,
-        supportedScopes = supportedScopes,
-        supportedFilters = supportedFilters,
-        supportsExcludeTags = supportsExcludeTags,
-        supportsLanguageFilter = supportsLang,
-        sort = effectiveSort,
-        availableSorts = availableSorts,
-        nativeSorts = nativeSorts,
-        localSorts = localSorts,
-        isLocalSortActive = isLocalSortActive,
+        scope = scope.effectiveScope,
+        supportedScopes = scope.supportedScopes,
+        supportedFilters = scope.supportedFilters,
+        supportsExcludeTags = scope.supportsExcludeTags,
+        supportsLanguageFilter = scope.supportsLanguage,
+        sort = plan.effectiveSort,
+        availableSorts = plan.availableSorts,
+        nativeSorts = plan.nativeSorts,
+        localSorts = plan.localSorts,
+        isLocalSortActive = plan.isLocalSortActive,
         comicLanguage = effectiveLanguage,
         advancedFilters = advancedFilters,
         tagSuggestions = suggestions,
@@ -216,17 +144,17 @@ internal fun buildSearchUiState(
                     parseSearchTagExclusions(recipe.query).query.isNotEmpty()
             }
         },
-        singleSiteItems = filteredSingleItems,
-        singleSiteIsDirectory = singleAligned && single.isDirectoryResults,
-        singleSiteLoading = singleAligned && single.isLoading,
-        singleSiteLoadingMore = singleAligned && single.isLoadingMore,
-        singleSiteHasMore = singleAligned && single.hasMore,
-        singleSiteAuthRequired = singleAligned && single.authRequired,
-        singleSiteError = if (singleAligned) single.errorMessage else null,
-        singleSiteConnectionIssue = singleAligned && single.connectionIssue,
-        singleSitePaginationError = if (singleAligned) single.paginationErrorMessage else null,
-        hasSearchedSingleSite = singleAligned && single.hasSearched,
-        singleSiteFilteredOutCount = singleFilteredOutCount,
+        singleSiteItems = singleSlice.items,
+        singleSiteIsDirectory = singleSlice.aligned && single.isDirectoryResults,
+        singleSiteLoading = singleSlice.aligned && single.isLoading,
+        singleSiteLoadingMore = singleSlice.aligned && single.isLoadingMore,
+        singleSiteHasMore = singleSlice.aligned && single.hasMore,
+        singleSiteAuthRequired = singleSlice.aligned && single.authRequired,
+        singleSiteError = if (singleSlice.aligned) single.errorMessage else null,
+        singleSiteConnectionIssue = singleSlice.aligned && single.connectionIssue,
+        singleSitePaginationError = if (singleSlice.aligned) single.paginationErrorMessage else null,
+        hasSearchedSingleSite = singleSlice.aligned && single.hasSearched,
+        singleSiteFilteredOutCount = singleSlice.filteredOutCount,
         selectedCrossSiteIds = selectedCrossIds,
         crossSiteBuckets = orderedCrossBuckets,
         crossSiteMediaItems = mixedMediaItems,
@@ -239,4 +167,160 @@ internal fun buildSearchUiState(
         showSearchTutorial = !settings.hasSeenTutorial(com.raven.app.core.model.FeatureTutorialIds.SEARCH_DISCOVER),
         lastSavedSearchNotice = input.lastSavedNotice,
     )
+}
+
+private class SearchScopeSupport(
+    val supportedScopes: List<SearchScope>,
+    val effectiveScope: SearchScope,
+    val supportsExcludeTags: Boolean,
+    val supportedFilters: Set<AdvancedFilterField>,
+    val supportsLanguage: Boolean,
+)
+
+private fun scopeSupport(
+    input: SearchInputState,
+    searchSource: SearchSource?,
+    activeDescriptor: SiteDescriptor?,
+): SearchScopeSupport {
+    val declaredScopes = searchSource?.supportedScopes.orEmpty()
+    val supportedScopes = SearchScope.entries.filter { it in declaredScopes }.ifEmpty { listOf(SearchScope.ALL) }
+    val effectiveScope = input.scope.takeIf { it in supportedScopes } ?: supportedScopes.first()
+    val supportsExcludeTags = input.mode == SearchMode.SINGLE_SITE &&
+        searchSource?.supportsExcludeTags(effectiveScope) == true
+    val declaredFilters = searchSource?.supportedFilters.orEmpty()
+    val supportedFilters = if (supportsExcludeTags) {
+        declaredFilters
+    } else {
+        declaredFilters - AdvancedFilterField.EXCLUDE_TAGS
+    }
+    val supportsLanguage = activeDescriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true ||
+        AdvancedFilterField.LANGUAGE in supportedFilters
+    return SearchScopeSupport(supportedScopes, effectiveScope, supportsExcludeTags, supportedFilters, supportsLanguage)
+}
+
+private fun effectiveLanguage(
+    input: SearchInputState,
+    settings: AppSettings,
+    activeSiteId: SiteId,
+    supportsLanguage: Boolean,
+): ComicLanguage = if (supportsLanguage) {
+    input.languageOverride ?: settings.languageFor(activeSiteId)
+} else {
+    ComicLanguage.ALL
+}
+
+private class SearchSortPlan(
+    val nativeSorts: List<FeedSort>,
+    val localSorts: List<FeedSort>,
+    val availableSorts: List<FeedSort>,
+    val effectiveSort: FeedSort,
+    val isLocalSortActive: Boolean,
+)
+
+private fun sortPlan(
+    input: SearchInputState,
+    activePlugin: SitePlugin?,
+    activeDescriptor: SiteDescriptor?,
+    effectiveScope: SearchScope,
+): SearchSortPlan {
+    val singleNativeSorts = SearchViewModel.resolveNativeSearchSorts(activePlugin, effectiveScope)
+    val singleLocalSorts = SearchViewModel.buildLocalFallbackSorts(
+        primaryKind = activeDescriptor?.primaryKind,
+        nativeSorts = singleNativeSorts,
+    )
+    val nativeSorts = if (input.mode == SearchMode.SINGLE_SITE) singleNativeSorts else SearchViewModel.CROSS_SITE_SORTS
+    val localSorts = if (input.mode == SearchMode.SINGLE_SITE) singleLocalSorts else emptyList()
+    val availableSorts = nativeSorts + localSorts
+    val effectiveSort = when {
+        input.sort == FeedSort.DEFAULT -> nativeSorts.first()
+        input.sort in availableSorts -> input.sort
+        else -> nativeSorts.first()
+    }
+    val isLocalSortActive = input.mode == SearchMode.SINGLE_SITE && effectiveSort !in singleNativeSorts
+    return SearchSortPlan(nativeSorts, localSorts, availableSorts, effectiveSort, isLocalSortActive)
+}
+
+/** TagDictionary live suggestions from the active trailing query token. */
+private fun tagSuggestions(
+    input: SearchInputState,
+    supportsExcludeTags: Boolean,
+    tagDictionary: TagDictionary,
+): List<TagSuggestion> {
+    val activeToken = extractLastQueryToken(input.query)
+    val alreadySubmitted = input.submittedQuery.isNotBlank() && input.query.trim() == input.submittedQuery
+    if (activeToken.isEmpty() || alreadySubmitted) return emptyList()
+    if (!supportsExcludeTags && activeToken.startsWith('-')) return emptyList()
+    return tagDictionary.suggest(activeToken, limit = 8)
+}
+
+private class SingleSiteSlice(val items: List<MediaItem>, val filteredOutCount: Int, val aligned: Boolean)
+
+private fun singleSiteSlice(
+    single: SingleSiteResultState,
+    activeSiteId: SiteId,
+    credentialEpoch: (SiteId) -> Long,
+    dateFiltered: (List<MediaItem>) -> List<MediaItem>,
+    isLocalSortActive: Boolean,
+    effectiveSort: FeedSort,
+    tagDictionary: TagDictionary,
+    translateTags: Boolean,
+): SingleSiteSlice {
+    val aligned = single.siteId == activeSiteId && single.authEpoch == credentialEpoch(activeSiteId)
+    if (!aligned) return SingleSiteSlice(emptyList(), 0, false)
+    val base = dateFiltered(single.rawItems).withLocalizedTags(tagDictionary, translateTags)
+    val filteredOut = (single.rawItems.size - base.size).coerceAtLeast(0)
+    val items = if (isLocalSortActive && !single.isDirectoryResults) {
+        sortMediaItemsClientSide(base, effectiveSort)
+    } else {
+        base
+    }
+    return SingleSiteSlice(items, filteredOut, true)
+}
+
+private fun dateFilter(hasDateFilter: Boolean, advancedFilters: AdvancedSearchFilters): (List<MediaItem>) -> List<MediaItem> =
+    if (hasDateFilter) {
+        { items -> items.filter { it.matchesSearchDate(advancedFilters) } }
+    } else {
+        { items -> items }
+    }
+
+private fun resolveCrossBuckets(
+    selectedCrossIds: List<SiteId>,
+    cross: CrossSiteResultState,
+    credentialEpoch: (SiteId) -> Long,
+    dateFiltered: (List<MediaItem>) -> List<MediaItem>,
+    tagDictionary: TagDictionary,
+    translateTags: Boolean,
+): List<CrossSiteBucketState> = selectedCrossIds.mapNotNull { id ->
+    val rawBucket = cross.bucketsBySite[id] ?: return@mapNotNull null
+    if (rawBucket.authEpoch != credentialEpoch(id)) {
+        return@mapNotNull CrossSiteBucketState(site = rawBucket.site, status = CrossSiteStatus.ERROR)
+    }
+    val items = dateFiltered(rawBucket.items)
+    val isEmptyResult = rawBucket.status == CrossSiteStatus.SUCCESS && items.isEmpty() && !rawBucket.hasMore
+    rawBucket.copy(
+        status = if (isEmptyResult) CrossSiteStatus.EMPTY else rawBucket.status,
+        items = items.withLocalizedTags(tagDictionary, translateTags),
+    )
+}
+
+private fun visibleMediaBuckets(
+    mediaBuckets: List<CrossSiteBucketState>,
+    filterSiteId: SiteId?,
+): List<CrossSiteBucketState> = if (filterSiteId == null) {
+    mediaBuckets
+} else {
+    mediaBuckets.filter { it.site.id == filterSiteId }
+}
+
+private fun mixedMediaItems(
+    input: SearchInputState,
+    buckets: List<CrossSiteBucketState>,
+    effectiveSort: FeedSort,
+): List<MediaItem> {
+    val interleaved = interleaveCrossSiteBuckets(buckets)
+    val needsClientSort = input.mode == SearchMode.CROSS_SITE &&
+        effectiveSort != FeedSort.RELEVANCE &&
+        effectiveSort != FeedSort.DEFAULT
+    return if (needsClientSort) sortMediaItemsClientSide(interleaved, effectiveSort) else interleaved
 }

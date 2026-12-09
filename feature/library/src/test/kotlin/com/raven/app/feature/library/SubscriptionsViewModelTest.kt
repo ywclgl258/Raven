@@ -31,6 +31,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.database.repository.followSeries
+import com.raven.app.core.database.repository.saveSavedSearch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SubscriptionsViewModelTest {
@@ -1157,7 +1159,7 @@ class SubscriptionsViewModelTest {
             dao = privateDao,
             scope = backgroundScope,
         )
-        harness.preferencesRepository.setSiteHidden(SiteId.NHENTAI, true)
+        harness.preferencesRepository.sites.setSiteHidden(SiteId.NHENTAI, true)
         harness.subscriptionRepository.subscribe(
             TagSubscription(siteId = SiteId.R34V, slug = "pub", label = "公开", url = ""),
         )

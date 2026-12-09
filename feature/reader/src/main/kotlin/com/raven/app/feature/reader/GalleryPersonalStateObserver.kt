@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.raven.app.core.database.repository.observeSeriesFollows
 
 /** Keeps gallery and chapter personal state in sync with the repositories for this destination. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -82,7 +83,7 @@ internal class GalleryPersonalStateObserver(
         if (allTags.isEmpty() && authorTags.isEmpty()) return
         scope.launch(dispatchers.io) {
             val incognito = readerResult { preferences.currentSettings().isIncognitoForSite(siteId) }
-                .getOrDefault(true) || preferences.isIncognitoForSite(siteId)
+                .getOrDefault(true) || preferences.privacy.isIncognitoForSite(siteId)
             if (incognito) return@launch
             if (allTags.isNotEmpty()) readerResult { repository.upsertTags(siteId, targetMediaId, allTags) }
             if (authorTags.isNotEmpty()) readerResult { repository.upsertAuthors(siteId, targetMediaId, authorTags) }
@@ -119,7 +120,7 @@ internal class GalleryPersonalStateObserver(
         bookmarks.observePageBookmarks(siteId, mediaId),
         shelves.observeContainingShelfIds(siteId, mediaId),
         downloads.observeByMedia(siteId, mediaId),
-        combine(preferences.settings, preferences.observeEffectiveReaderPreferences(siteId, mediaId)) { settings, reader ->
+        combine(preferences.settings, preferences.reader.observeEffectiveReaderPreferences(siteId, mediaId)) { settings, reader ->
             settings.translateTags to reader.mode
         },
     ) { progress, bookmarks, shelfIds, activeDownloads, display ->

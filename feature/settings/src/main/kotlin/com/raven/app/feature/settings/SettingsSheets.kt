@@ -2,13 +2,9 @@
 
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -19,6 +15,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -41,12 +38,7 @@ internal fun SiteIncognitoSheet(
         subtitle = "开启后在该站点浏览、观看与阅读不写入历史记录与首页续看",
         modifier = Modifier.testTag("settings_site_incognito_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        RavenSheetContentColumn {
             if (globalIncognitoEnabled) {
                 SettingsNoticeBanner(
                     title = "当前已开启全局无痕模式",
@@ -99,12 +91,7 @@ internal fun LicensesAndDisclaimerSheet(
         subtitle = "渡鸦 Raven v${appInfo.versionName}",
         modifier = Modifier.testTag("settings_licenses_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 14.dp) {
             SettingsNoticeBanner(
                 title = "免责与隐私声明",
                 message = "渡鸦 (Raven) 是纯本地开源媒体浏览器客户端，不托管、不索引、不分发任何第三方内容，亦不与任何外部站点存在隶属关系。所有历史记录、收藏、片单与站点会话均仅保存在本机，敏感凭据通过 AndroidKeyStore 硬件级密钥加密存储，绝不上传至任何服务器。",

@@ -24,6 +24,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.raven.app.core.media.reader.clearAllReadingCaches
+import com.raven.app.core.media.reader.clearFinishedReadingCaches
+import com.raven.app.core.media.reader.readingCacheBytes
 
 internal class StorageHealthRepository(
     internal val storage: StorageRootManager,

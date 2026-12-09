@@ -123,14 +123,14 @@ internal class ReaderPreferenceController(
     fun completeReaderTutorial() {
         update { it.copy(showReaderTutorial = false) }
         scope.launch(dispatchers.io) {
-            repository.markTutorialSeen(FeatureTutorialIds.READER_SERIAL)
+            repository.tutorials.markTutorialSeen(FeatureTutorialIds.READER_SERIAL)
         }
     }
 
     fun skipAllTutorials() {
         update { it.copy(showReaderTutorial = false) }
         scope.launch(dispatchers.io) {
-            repository.markTutorialsSeen(FeatureTutorialIds.ALL)
+            repository.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
         }
     }
 
@@ -150,9 +150,9 @@ internal class ReaderPreferenceController(
     suspend fun currentEffective(): ReaderPreferences = observeSnapshots().first().effective
 
     private fun observeSnapshots() = combine(
-        repository.observeBookReaderPreferences(siteId, mediaId),
-        repository.observeSiteReaderPreferences(siteId),
-        repository.observeGlobalReaderPreferences(),
+        repository.reader.observeBookReaderPreferences(siteId, mediaId),
+        repository.reader.observeSiteReaderPreferences(siteId),
+        repository.reader.observeGlobalReaderPreferences(),
     ) { bookOverride, siteOverride, globalDefault ->
         val source = (siteOverride ?: globalDefault).copy(siteId = siteId, mediaId = mediaId)
         ReaderPreferenceSnapshot(
@@ -198,7 +198,7 @@ internal class ReaderPreferenceController(
         if (!currentState.isPerBookOverride) latestSourceDefault = updated
         // Optimistic state update keeps sliders/switches instantaneous with zero lag.
         update { it.copy(preferences = updated) }
-        persistPreferences { repository.saveReaderPreferences(scoped) }
+        persistPreferences { repository.reader.saveReaderPreferences(scoped) }
     }
 
     internal fun persistPreferences(write: suspend () -> Unit) {

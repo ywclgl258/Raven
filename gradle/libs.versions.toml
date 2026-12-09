@@ -5,8 +5,9 @@ kotlin = "2.4.21"
 ksp = "2.3.14"
 
 # Static analysis (Detekt CLI; AGP 9 built-in Kotlin is untouched).
-# 2.x line is still preview-only (latest coordinate 2.0.0-alpha.7); keeping current alpha until a stable lands.
-detekt = "2.0.0-alpha.3"
+# 2.x line is still preview-only; tracked at the newest published alpha (2.0.0-alpha.7).
+# OPT-F4: bumped from alpha.3 and re-verified with `detekt` (0 findings, baseline unchanged).
+detekt = "2.0.0-alpha.7"
 kover = "0.9.11"
 
 # AndroidX Core & Lifecycle

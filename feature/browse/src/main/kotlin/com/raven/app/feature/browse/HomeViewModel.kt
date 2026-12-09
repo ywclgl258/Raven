@@ -147,7 +147,7 @@ class HomeViewModel(
             val hasWatchHistory = historyRepository.observeWatchProgress(limit = 1).first().isNotEmpty()
             val hasReadingHistory = historyRepository.observeReadingProgress(limit = 1).first().isNotEmpty()
             val hasFavorites = favoriteRepository.observeAll().first().isNotEmpty()
-            if (!hasWatchHistory && !hasReadingHistory && !hasFavorites && preferencesRepository.consumeSiteSwitchTutorial()) {
+            if (!hasWatchHistory && !hasReadingHistory && !hasFavorites && preferencesRepository.tutorials.consumeSiteSwitchTutorial()) {
                 showSiteSwitchTutorial.value = true
             }
         }
@@ -156,7 +156,7 @@ class HomeViewModel(
     fun selectSite(siteId: SiteId) {
         if (siteRegistry.get(siteId) == null) return
         showSiteSwitchTutorial.value = false
-        viewModelScope.launch { preferencesRepository.selectActiveSiteAndRecordOpen(siteId) }
+        viewModelScope.launch { preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId) }
     }
 
     fun togglePinnedSite(siteId: SiteId) = sites.togglePinnedSite(siteId)
@@ -166,7 +166,7 @@ class HomeViewModel(
 
     fun selectComicLanguage(language: ComicLanguage, siteId: SiteId? = uiState.value.activeSite?.id) {
         val targetSite = siteId ?: return
-        viewModelScope.launch { preferencesRepository.setSiteLanguage(targetSite, language) }
+        viewModelScope.launch { preferencesRepository.sites.setSiteLanguage(targetSite, language) }
     }
 
     fun refresh() = loader.refresh()
@@ -182,11 +182,11 @@ class HomeViewModel(
     fun dismissSiteSwitchTutorial() { showSiteSwitchTutorial.value = false }
 
     fun completeHomeTutorial() {
-        viewModelScope.launch(dispatchers.io) { preferencesRepository.markTutorialSeen(FeatureTutorialIds.HOME_BROWSE) }
+        viewModelScope.launch(dispatchers.io) { preferencesRepository.tutorials.markTutorialSeen(FeatureTutorialIds.HOME_BROWSE) }
     }
 
     fun skipAllTutorials() {
-        viewModelScope.launch(dispatchers.io) { preferencesRepository.markTutorialsSeen(FeatureTutorialIds.ALL) }
+        viewModelScope.launch(dispatchers.io) { preferencesRepository.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL) }
     }
 
     fun saveBrowsePosition(

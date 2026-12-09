@@ -20,6 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.database.repository.saveSavedSearch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryHubMetricsTest {

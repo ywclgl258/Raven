@@ -9,10 +9,7 @@ import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.TagSubscriptionDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.model.InboxSourceKind
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
@@ -39,10 +36,10 @@ class SubscriptionRepository(
     private val tagStore = SubscriptionTagStore(
         tagSubscriptionDao, updateInboxDao, inboxDismissedDao, transactionRunner, clock, libraryQueryDao, privateLibrary,
     )
-    private val savedSearchStore = SubscriptionSavedSearchStore(
+    internal val savedSearchStore = SubscriptionSavedSearchStore(
         savedSearchDao, updateInboxDao, inboxDismissedDao, transactionRunner, clock, privateLibrary, inboxStore,
     )
-    private val seriesStore = SubscriptionSeriesFollowStore(
+    internal val seriesStore = SubscriptionSeriesFollowStore(
         seriesFollowDao, updateInboxDao, inboxDismissedDao, transactionRunner, clock,
         libraryQueryDao, privateLibrary, inboxStore,
     )
@@ -99,28 +96,15 @@ class SubscriptionRepository(
 
     // ---- Saved searches ----
 
-    fun observeSavedSearches(): Flow<List<SavedSearch>> = savedSearchStore.observeSavedSearches()
 
-    fun observeSavedSearch(id: String): Flow<SavedSearch?> = savedSearchStore.observeSavedSearch(id)
 
-    suspend fun saveSavedSearch(search: SavedSearch): SavedSearch = savedSearchStore.saveSavedSearch(search)
 
-    suspend fun renameSavedSearch(id: String, name: String) = savedSearchStore.renameSavedSearch(id, name)
 
     suspend fun updateLastCheckedAt(id: String, checkedAt: Long = clock()) =
         savedSearchStore.updateLastCheckedAt(id, checkedAt)
 
     /** Commit each responding site's baseline with its inbox entries, including a successful empty page. */
-    suspend fun recordSavedSearchResults(
-        search: SavedSearch,
-        succeeded: Set<SiteId>,
-        items: List<MediaItem>,
-        now: Long,
-    ): Pair<Int, Boolean> = savedSearchStore.recordSavedSearchResults(search, succeeded, items, now)
 
-    suspend fun deleteSavedSearch(id: String) = savedSearchStore.deleteSavedSearch(id)
-
-    // ---- Unified update inbox ----
 
     fun observeInbox(): Flow<List<UpdateInboxItem>> = inboxStore.observeInbox()
 
@@ -167,37 +151,16 @@ class SubscriptionRepository(
 
     // ---- Series follows (按作品追更) ----
 
-    fun observeSeriesFollows(): Flow<List<SeriesFollow>> = seriesStore.observeSeriesFollows()
 
-    fun observeSeriesFollows(siteId: SiteId): Flow<List<SeriesFollow>> = seriesStore.observeSeriesFollows(siteId)
-
-    suspend fun followSeries(follow: SeriesFollow, chapters: List<MediaItem>) =
-        seriesStore.followSeries(follow, chapters)
 
     /**
      * Appends one completed chapter ID to the existing follow transactionally. Timestamps and
      * previously seen chapter IDs are untouched; a no-op when the follow row is absent.
      */
-    suspend fun recordSeriesChapterRead(siteId: SiteId, seriesId: String, chapterId: String): Boolean =
-        seriesStore.recordSeriesChapterRead(siteId, seriesId, chapterId)
 
-    suspend fun syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): Int =
-        seriesStore.syncSeries(follow, chapters)
 
-    suspend fun setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) =
-        seriesStore.setSeriesAutoDownload(siteId, seriesId, autoDownload)
 
-    suspend fun updateSeriesFollowSchedule(
-        siteId: SiteId,
-        seriesId: String,
-        lastCheckedAt: Long? = null,
-        avgUpdateIntervalMs: Long?,
-        nextCheckAfterMs: Long?,
-    ) = seriesStore.updateSeriesFollowSchedule(
-        siteId, seriesId, lastCheckedAt, avgUpdateIntervalMs, nextCheckAfterMs,
-    )
 
-    suspend fun unfollowSeries(siteId: SiteId, seriesId: String) = seriesStore.unfollowSeries(siteId, seriesId)
 
     companion object {
         const val MAX_SAVED_SEARCH_NAME_LENGTH: Int = 80

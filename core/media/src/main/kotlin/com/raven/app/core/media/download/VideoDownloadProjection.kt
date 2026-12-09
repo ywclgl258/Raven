@@ -16,6 +16,9 @@ import com.raven.app.core.model.DownloadStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.raven.app.core.media.storage.readSidecar
+import com.raven.app.core.media.storage.videoSidecarFile
+import com.raven.app.core.media.storage.writeVideoSidecar
 
 /** Mirrors the authoritative Media3 index into Room and persists the recovery sidecars. */
 internal class VideoDownloadProjection(

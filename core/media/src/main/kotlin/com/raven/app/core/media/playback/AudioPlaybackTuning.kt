@@ -58,7 +58,7 @@ internal class AudioPlaybackTuning(
         persistSpeedJob?.cancel()
         persistSpeedJob = scope.launch {
             delay(SPEED_PERSIST_DEBOUNCE_MS)
-            settings.setAudioPlaybackSpeed(preferredSpeed)
+            settings.playback.setAudioPlaybackSpeed(preferredSpeed)
         }
     }
 
@@ -74,7 +74,7 @@ internal class AudioPlaybackTuning(
             it.setSeekBackIncrementMs(stepMs)
             it.setSeekForwardIncrementMs(stepMs)
         }
-        scope.launch { settings.setAudioSeekStepSeconds(clamped) }
+        scope.launch { settings.playback.setAudioSeekStepSeconds(clamped) }
     }
 
     /** Smoothly ramps the player volume to silence over [fadeMs]; call [restoreVolume] afterwards. */

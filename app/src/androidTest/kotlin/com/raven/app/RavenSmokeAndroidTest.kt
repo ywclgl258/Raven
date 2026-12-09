@@ -157,10 +157,10 @@ class RavenSmokeAndroidTest {
                     repository.saveReadingProgress(
                         ReadingProgress(
                             siteId = SiteId.MANGACOPY, mediaId = "$work:$chapter",
-                            url = "https://example.org/comic/$work/chapter/$chapter", title = "${work.take(8)} 第${chapter}话",
+                            url = "https://www.mangacopy.com/comic/$work/chapter/$chapter", title = "${work.take(8)} 第${chapter}话",
                             kind = MediaKind.SERIAL_COMIC, currentPage = chapter + 1, totalPages = 20,
                             updatedAt = now + chapter, seriesId = work, seriesTitle = workTitle,
-                            seriesUrl = "https://example.org/comic/$work",
+                            seriesUrl = "https://www.mangacopy.com/comic/$work",
                         ),
                     )
                 }

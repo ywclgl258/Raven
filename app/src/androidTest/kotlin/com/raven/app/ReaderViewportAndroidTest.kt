@@ -53,9 +53,9 @@ class ReaderViewportAndroidTest {
         val book = runBlocking { importer.importArchiveStream("Viewport pages", threePageArchive().inputStream()) }
         try {
             runBlocking {
-                preferences.markTutorialSeen(FeatureTutorialIds.READER_SERIAL)
-                settingsStore.setSiteSwitchTutorialSeen(true)
-                preferences.saveReaderPreferences(
+                preferences.tutorials.markTutorialSeen(FeatureTutorialIds.READER_SERIAL)
+                settingsStore.tutorials.setSiteSwitchTutorialSeen(true)
+                preferences.reader.saveReaderPreferences(
                     ReaderPreferences(siteId = site, mediaId = book.id, mode = ReaderMode.LTR),
                 )
             }
@@ -83,11 +83,11 @@ class ReaderViewportAndroidTest {
         } finally {
             runBlocking {
                 if (!initial.hasSeenTutorial(FeatureTutorialIds.READER_SERIAL)) {
-                    preferences.resetAllTutorials()
-                    preferences.markTutorialsSeen(initial.seenTutorials)
+                    preferences.tutorials.resetAllTutorials()
+                    preferences.tutorials.markTutorialsSeen(initial.seenTutorials)
                 }
-                settingsStore.setSiteSwitchTutorialSeen(initial.siteSwitchTutorialSeen)
-                preferences.resetBookReaderPreferences(site, book.id)
+                settingsStore.tutorials.setSiteSwitchTutorialSeen(initial.siteSwitchTutorialSeen)
+                preferences.reader.resetBookReaderPreferences(site, book.id)
                 history.removeReadingProgress(site, book.id)
                 importer.removeBook(book.id)
             }

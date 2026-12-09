@@ -111,7 +111,7 @@ class RavenPlaybackService : MediaSessionService() {
                 } else {
                     pending.sessionPlayer.setPresentation(
                         pending.metadata,
-                        privateMetadata = settingsDataStore.isIncognitoForSite(pending.siteId) ||
+                        privateMetadata = settingsDataStore.privacy.isIncognitoForSite(pending.siteId) ||
                             settings.shouldRedactPlaybackMetadata(
                                 siteId = pending.siteId,
                                 launcherDisguised = DownloadNotifications.isLauncherDisguised(this@RavenPlaybackService),

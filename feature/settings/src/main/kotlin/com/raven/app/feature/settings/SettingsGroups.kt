@@ -63,6 +63,7 @@ internal class SettingsListContent(
     val onOpenSheet: (SettingsSheetKind) -> Unit,
     val accountsExpanded: Boolean,
     val onExpandAccounts: (Boolean) -> Unit,
+    val upscale: UpscaleModelRowState,
 )
 
 internal fun LazyListScope.settingsListItems(
@@ -117,7 +118,9 @@ internal fun LazyListScope.settingsListItems(
     privacyGroup(content.uiState, content.actions, content.onOpenSheet, visibleGroups)
 
     // 3–5. 视频播放 / 漫画与写真阅读 / 下载、存储与缓存
-    mediaAndStorageGroups(content.uiState, content.navigator, content.actions, content.onOpenSheet, visibleGroups)
+    mediaAndStorageGroups(
+        content.uiState, content.navigator, content.actions, content.onOpenSheet, visibleGroups, content.upscale,
+    )
 
     // 6. 通知与后台同步
     backgroundSyncGroup(content.uiState, content.navigator, content.actions, visibleGroups)

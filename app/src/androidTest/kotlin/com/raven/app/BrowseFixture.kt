@@ -116,10 +116,10 @@ internal fun withBrowseFixture(
     koin.loadModules(listOf(module { single { fixtureRegistry } }))
     try {
         runBlocking {
-            preferences.setActiveSiteId(fixture.id)
-            if (additionalSites.isNotEmpty()) preferences.setCrossSearchSiteIds(emptyList())
-            preferences.markTutorialsSeen(FeatureTutorialIds.ALL)
-            preferences.consumeSiteSwitchTutorial()
+            preferences.sites.setActiveSiteId(fixture.id)
+            if (additionalSites.isNotEmpty()) preferences.sites.setCrossSearchSiteIds(emptyList())
+            preferences.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
+            preferences.tutorials.consumeSiteSwitchTutorial()
             // Keep the independent resume banner present throughout the home round trips.
             val key = HomeViewModel.homePositionKey(fixture.id, ComicLanguage.ALL)
             positions.save(BrowsePosition(key, fixture.id, "Home-2-19", 2, "", 0L))
@@ -132,11 +132,11 @@ internal fun withBrowseFixture(
                 positions.clearBySite(site.id)
                 searchHistory.clearSite(site.id)
             }
-            if (additionalSites.isNotEmpty()) preferences.setCrossSearchSiteIds(originalSettings.crossSearchSiteIds)
-            preferences.setActiveSiteId(originalSettings.activeSiteId)
-            preferences.resetAllTutorials()
-            preferences.markTutorialsSeen(originalSettings.seenTutorials)
-            if (originalSettings.siteSwitchTutorialSeen) preferences.consumeSiteSwitchTutorial()
+            if (additionalSites.isNotEmpty()) preferences.sites.setCrossSearchSiteIds(originalSettings.crossSearchSiteIds)
+            preferences.sites.setActiveSiteId(originalSettings.activeSiteId)
+            preferences.tutorials.resetAllTutorials()
+            preferences.tutorials.markTutorialsSeen(originalSettings.seenTutorials)
+            if (originalSettings.siteSwitchTutorialSeen) preferences.tutorials.consumeSiteSwitchTutorial()
         }
     }
 }

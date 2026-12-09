@@ -49,7 +49,7 @@ internal class NovelTypographyDelegate(
         applyState { s -> s.copy(typography = next) }
         scope.launch {
             val repo = novelPreferences
-            if (repo != null) repo.saveBook(siteId, mediaId, next) else preferencesRepository.setNovelTypography(next)
+            if (repo != null) repo.saveBook(siteId, mediaId, next) else preferencesRepository.reader.setNovelTypography(next)
         }
     }
 }

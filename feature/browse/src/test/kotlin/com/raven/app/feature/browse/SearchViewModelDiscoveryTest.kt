@@ -186,7 +186,7 @@ class SearchViewModelDiscoveryTest {
                 defaultHost = "www.iwara.tv",
             ),
         )
-        harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
 
         val vm = SearchViewModel(
             initialRoute = RavenRoute.Search(),
@@ -204,9 +204,9 @@ class SearchViewModelDiscoveryTest {
             assertTrue(expectMostRecentItem().hotWorksRanking.isEmpty())
 
             // Switch away and back; since empty/cancelled result was NOT cached, R34V fetches again
-            harness.preferencesRepository.setActiveSiteId(SiteId.IWARA)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.IWARA)
             advanceUntilIdle()
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
             advanceUntilIdle()
 
             assertEquals(listOf("hot-1"), expectMostRecentItem().hotWorksRanking.map { it.id })
@@ -226,7 +226,7 @@ class SearchViewModelDiscoveryTest {
                     FeedPage(items = listOf(sampleMediaItem(SiteId.R34V, "res_${req.query}", MediaKind.VIDEO)))
                 },
             )
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
             val vm = SearchViewModel(
                 siteRegistry = SiteRegistry(listOf(r34)),
                 preferencesRepository = harness.preferencesRepository,

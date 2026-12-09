@@ -15,6 +15,7 @@ import java.io.File
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import com.raven.app.core.media.storage.noteSharedGallery
 
 /** Resolves gallery folders and reads already downloaded or locally imported content. */
 internal class GalleryOfflineBooks(

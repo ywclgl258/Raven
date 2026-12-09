@@ -92,12 +92,12 @@ internal class GalleryLibraryActions(
 
     fun completeDetailTutorial() {
         state.update { it.copy(showDetailTutorial = false) }
-        scope.launch(dispatchers.io) { preferences.markTutorialSeen(FeatureTutorialIds.DETAIL_ACTIONS) }
+        scope.launch(dispatchers.io) { preferences.tutorials.markTutorialSeen(FeatureTutorialIds.DETAIL_ACTIONS) }
     }
 
     fun skipAllTutorials() {
         state.update { it.copy(showDetailTutorial = false) }
-        scope.launch(dispatchers.io) { preferences.markTutorialsSeen(FeatureTutorialIds.ALL) }
+        scope.launch(dispatchers.io) { preferences.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL) }
     }
 
     fun openShelfPicker() {

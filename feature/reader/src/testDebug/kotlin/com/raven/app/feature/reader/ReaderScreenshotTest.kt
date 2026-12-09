@@ -37,7 +37,7 @@ class ReaderScreenshotTest : RavenScreenshotTest() {
 
     override fun render(viewport: ScreenshotViewport) {
         val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
-        runBlocking { harness.preferencesRepository.markTutorialSeen(FeatureTutorialIds.READER_SERIAL) }
+        runBlocking { harness.preferencesRepository.tutorials.markTutorialSeen(FeatureTutorialIds.READER_SERIAL) }
         val siteId = SiteId("screenshot-library")
         val detail = sampleGalleryDetail(siteId, mediaId = "night-train", pageCount = 4)
         val registry = SiteRegistry(

@@ -32,6 +32,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
+import com.raven.app.core.media.reader.commitDownload
 
 @RunWith(AndroidJUnit4::class)
 class LanGalleryImportAndroidTest {

@@ -177,8 +177,8 @@ class PlayerUpgradesAndAudioWorkTest {
     @Test
     fun autoFullscreenWorksOnManualOfflinePlayAndNeverFiresInsideSettingsSheet() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
-        harness.preferencesRepository.setAutoplayVideo(false)
-        harness.preferencesRepository.savePlaybackPreferences(
+        harness.preferencesRepository.playback.setAutoplayVideo(false)
+        harness.preferencesRepository.playback.savePlaybackPreferences(
             PlaybackPreferences(siteId = SiteId.R34V, autoFullscreen = true),
         )
         harness.offlinePort.handles["r34v:off-1"] = OfflineMediaHandle.OfflineVideo(
@@ -235,7 +235,7 @@ class PlayerUpgradesAndAudioWorkTest {
     @Test
     fun enablingAutoFullscreenWhileAlreadyPlayingDoesNotTriggerSurpriseFullscreen() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
-        harness.preferencesRepository.setAutoplayVideo(false)
+        harness.preferencesRepository.playback.setAutoplayVideo(false)
         val plugin = FakeVideoSitePlugin(
             descriptor = sampleVideoDescriptor(SiteId.R34V),
             detailHandler = {
@@ -408,7 +408,7 @@ class PlayerUpgradesAndAudioWorkTest {
     @Test
     fun perSiteIncognitoSkipsDetailTagCaching() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
-        harness.preferencesRepository.setSiteIncognito(SiteId.R34V, true)
+        harness.preferencesRepository.privacy.setSiteIncognito(SiteId.R34V, true)
 
         val plugin = FakeVideoSitePlugin(
             descriptor = sampleVideoDescriptor(SiteId.R34V),

@@ -104,13 +104,13 @@ internal fun SiteDirectoryStageContent(
     val directoryStage = uiState.directoryStage()
     RavenContentCrossfade(targetState = directoryStage) { stage ->
         when (stage) {
-            "no_site" -> {
+            DirectoryStage.NoSite -> {
                 RavenEmptyState(
                     title = "站点不可用",
                     message = "未找到对应站点插件。",
                 )
             }
-            "auth" -> {
+            DirectoryStage.Auth -> {
                 val activeSite = site ?: return@RavenContentCrossfade
                 BrowseAuthGateCard(
                     site = activeSite,
@@ -120,10 +120,10 @@ internal fun SiteDirectoryStageContent(
                     onRefreshStatus = onRefresh,
                 )
             }
-            "loading" -> {
+            DirectoryStage.Loading -> {
                 RavenLoadingSkeleton(rowCount = 6)
             }
-            "error" -> {
+            DirectoryStage.Error -> {
                 val canVerifyChallenge = site?.let {
                     com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
                 } == true
@@ -140,7 +140,7 @@ internal fun SiteDirectoryStageContent(
                     } else null,
                 )
             }
-            "empty" -> {
+            DirectoryStage.Empty -> {
                 RavenEmptyState(
                     title = if (uiState.filterQuery.isNotBlank()) "未筛选到匹配项" else "目录为空",
                     message = if (uiState.filterQuery.isNotBlank()) {
@@ -157,7 +157,7 @@ internal fun SiteDirectoryStageContent(
                     },
                 )
             }
-            else -> {
+            DirectoryStage.Content -> {
                 SiteDirectoryList(uiState, plugin, navigator, listState, onLoadNextPage)
             }
         }
@@ -239,11 +239,11 @@ internal fun DirectoryEntryCard(
     }
 }
 
-private fun SiteDirectoryUiState.directoryStage(): String = when {
-    site == null -> "no_site"
-    authGateRequired -> "auth"
-    isLoading && entries.isEmpty() -> "loading"
-    errorMessage != null && entries.isEmpty() -> "error"
-    entries.isEmpty() -> "empty"
-    else -> "content"
+private fun SiteDirectoryUiState.directoryStage(): DirectoryStage = when {
+    site == null -> DirectoryStage.NoSite
+    authGateRequired -> DirectoryStage.Auth
+    isLoading && entries.isEmpty() -> DirectoryStage.Loading
+    errorMessage != null && entries.isEmpty() -> DirectoryStage.Error
+    entries.isEmpty() -> DirectoryStage.Empty
+    else -> DirectoryStage.Content
 }

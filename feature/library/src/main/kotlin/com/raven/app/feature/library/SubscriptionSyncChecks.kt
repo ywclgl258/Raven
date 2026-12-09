@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import com.raven.app.core.database.repository.recordSavedSearchResults
 
 internal suspend fun SubscriptionSyncRunner.checkTag(
     sub: TagSubscription,

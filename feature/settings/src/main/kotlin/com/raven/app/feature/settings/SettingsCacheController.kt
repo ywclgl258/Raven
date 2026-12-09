@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.raven.app.core.media.reader.clearAllReadingCaches
+import com.raven.app.core.media.reader.readingCacheStats
 
 internal class SettingsCacheController(
     private val scope: CoroutineScope,

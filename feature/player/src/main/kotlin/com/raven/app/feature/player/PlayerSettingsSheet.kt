@@ -4,14 +4,13 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,12 +52,7 @@ internal fun PlayerSettingsSheet(
         subtitle = uiState.siteDisplayName.takeIf { it.isNotBlank() }?.let { "当前站点：$it" },
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_SETTINGS_SHEET),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlayerPlaybackActions(uiState, onOpenAbLoop, onOpenSleepTimer, onLockScreen, onRequestPip, supportsPip)
 

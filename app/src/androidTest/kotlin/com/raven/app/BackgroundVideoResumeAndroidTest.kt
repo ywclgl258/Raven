@@ -195,13 +195,13 @@ class BackgroundVideoResumeAndroidTest {
             }
         }
         try {
-            runBlocking { preferences.setBackgroundAudioPlayback(true) }
+            runBlocking { preferences.playback.setBackgroundAudioPlayback(true) }
             val item = importer.toMediaItem(book)
             test(PlayerLaunchArgs(item.siteId, item.id, item.url, item.title,
                 startPositionMs = 16_000L, autoplay = true, offlineOnly = true))
         } finally {
             runBlocking {
-                preferences.setBackgroundAudioPlayback(original.backgroundAudioPlayback)
+                preferences.playback.setBackgroundAudioPlayback(original.backgroundAudioPlayback)
                 history.removeWatchProgress(SiteId.LOCAL, book.id)
                 importer.removeBook(book.id)
             }

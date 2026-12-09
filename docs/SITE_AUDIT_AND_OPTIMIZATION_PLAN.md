@@ -24,7 +24,9 @@
 
 ### 0.2 高危「零余量 / 极低余量」站点文件清单（修改前必须先拆出辅助文件）
 
-实测当前 `config/redlines-baseline.json` 中 `:sites:*` 有 **16 个文件余量为 `0`、6 个文件余量仅 `1–2` 行**：
+> **时点说明（2026-12-09 更新）**：本节记录的是该次审计当时的基线快照。此后文件行数上限已调整为「`:core:designsystem` ≤ 350、其余模块 ≤ 450」，`config/redlines-baseline.json` 也已在 OPT-F3 中清空为 `[]`（5 处超 80 行 Composable 全部收敛）。下表的余量数字**不再代表当前状态**，执行时以 `scripts/check-redlines.ps1` 的实时结果为准。
+
+实测当时 `config/redlines-baseline.json` 中 `:sites:*` 有 **16 个文件余量为 `0`、6 个文件余量仅 `1–2` 行**：
 
 | 基线余量 | 当前/上限 | 文件路径（相对 `sites/`） | Stage 1/2 涉及改动时的强制策略 |
 |---:|---:|---|---|

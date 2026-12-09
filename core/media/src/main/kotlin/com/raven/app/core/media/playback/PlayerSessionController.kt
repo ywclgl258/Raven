@@ -4,7 +4,6 @@ package com.raven.app.core.media.playback
 
 import android.app.PendingIntent
 import android.content.Context
-import android.net.Uri
 import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
@@ -33,10 +32,10 @@ class PlayerSessionController(
     private val appContext = context.applicationContext
     private val _state = MutableStateFlow(PlayerEngineState())
     private val sources = PlayerMediaSourceAssembler(appContext, downloadCaches, transportFactory)
-    private val engine = VideoPlaybackEngine(
+    internal val engine = VideoPlaybackEngine(
         appContext, _state, linkSpeedEstimator, clockMs, ::tryCompatibleStream, ::fallbackFromSubtitleMerge,
     )
-    private val subtitles = PlayerSubtitleSession(
+    internal val subtitles = PlayerSubtitleSession(
         PlayerSubtitleDocuments(appContext), dispatchers, _state, ::currentPlayer, ::loadGeneration, ::reloadForSubtitle,
         remote = RemoteSubtitleLoader(seekPreviewHttp, dispatchers),
     )
@@ -146,22 +145,7 @@ class PlayerSessionController(
 
     suspend fun refreshExpiredStream(refresher: suspend () -> List<VideoStream>): Boolean = recovery.refresh(refresher)
 
-    fun play() = engine.play()
-    fun pause() = engine.pause()
-    fun togglePlayPause() = engine.togglePlayPause()
-    fun seekTo(positionMs: Long) = engine.seekTo(positionMs)
-    fun seekBy(deltaMs: Long) = engine.seekBy(deltaMs)
-    fun setPlaybackSpeed(speed: Float) = engine.setPlaybackSpeed(speed)
-    fun setVolumeBoostPercent(percent: Int) = engine.setVolumeBoostPercent(percent)
-    fun setRepeatMode(repeatOne: Boolean) = engine.setRepeatMode(repeatOne)
-    fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = engine.diagnostics()
 
-    fun setLoopStart(positionMs: Long = currentPositionMs()): VideoLoopRange = engine.loop.setLoopStart(positionMs)
-    fun setLoopEnd(positionMs: Long = currentPositionMs()): VideoLoopRange = engine.loop.setLoopEnd(positionMs)
-    fun clearLoop() = engine.loop.clearLoop()
-    fun playLoop(range: VideoLoopRange): Boolean = engine.loop.playLoop(range)
-    fun evaluateLoopTick(): Boolean = engine.loop.evaluateLoopTick()
-    fun evaluateStallTick(): VideoStream? = engine.evaluateStallTick()
 
     fun openSeekPreview(siteId: SiteId): SeekPreviewController = SeekPreviewController(
         context = appContext,
@@ -190,20 +174,8 @@ class PlayerSessionController(
         _state.value = PlayerEngineState()
     }
 
-    fun selectAudioTrack(groupIndex: Int, trackIndex: Int) = engine.selectAudioTrack(groupIndex, trackIndex)
-    fun selectSubtitleTrack(groupIndex: Int, trackIndex: Int) = subtitles.selectSubtitleTrack(groupIndex, trackIndex)
-    fun disableSubtitles() = subtitles.disableSubtitles()
-    fun selectExternalSubtitle() = subtitles.selectExternalSubtitle()
 
-    suspend fun loadExternalSubtitle(
-        siteId: SiteId,
-        mediaId: String,
-        uri: Uri? = null,
-        remember: Boolean = true,
-    ): ExternalSubtitleLoadResult = subtitles.load(siteId, mediaId, uri, remember)
 
-    suspend fun removeExternalSubtitle(siteId: SiteId, mediaId: String, forget: Boolean) =
-        subtitles.remove(siteId, mediaId, forget)
 
     private fun loadGeneration(): Long = media.generation
     private fun tryCompatibleStream(reason: String): Boolean = recovery.tryCompatibleStream(reason)

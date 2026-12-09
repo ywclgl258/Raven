@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import com.raven.app.core.database.converter.RavenMediaTypeConverters
+import com.raven.app.core.database.converter.RavenReadingTypeConverters
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
 import com.raven.app.core.database.dao.BlockedTermDao
@@ -118,7 +120,11 @@ import com.raven.app.core.database.entity.WatchProgressEntity
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
 )
-@TypeConverters(RavenTypeConverters::class)
+@TypeConverters(
+    RavenTypeConverters::class,
+    RavenMediaTypeConverters::class,
+    RavenReadingTypeConverters::class,
+)
 @Suppress("TooManyFunctions")
 abstract class RavenDatabase : RoomDatabase() {
     abstract fun watchProgressDao(): WatchProgressDao

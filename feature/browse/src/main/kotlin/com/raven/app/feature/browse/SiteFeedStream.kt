@@ -37,45 +37,45 @@ internal fun ColumnScope.SiteFeedStream(
         val site = uiState.site
         val isDirectoryFeed = uiState.items.isNotEmpty() && uiState.items.all { it.isDirectoryEntryItem() }
         val feedStage = when {
-            site == null -> "no_site"
-            uiState.authGateRequired -> "auth"
-            uiState.isLoading && uiState.items.isEmpty() -> "loading"
-            uiState.errorMessage != null && uiState.items.isEmpty() -> "error"
-            uiState.items.isEmpty() -> "empty"
-            isDirectoryFeed -> "directory"
-            uiState.effectiveMediaKind == MediaKind.VIDEO -> "video"
-            else -> "gallery"
+            site == null -> SiteFeedStage.NoSite
+            uiState.authGateRequired -> SiteFeedStage.Auth
+            uiState.isLoading && uiState.items.isEmpty() -> SiteFeedStage.Loading
+            uiState.errorMessage != null && uiState.items.isEmpty() -> SiteFeedStage.Error
+            uiState.items.isEmpty() -> SiteFeedStage.Empty
+            isDirectoryFeed -> SiteFeedStage.Directory
+            uiState.effectiveMediaKind == MediaKind.VIDEO -> SiteFeedStage.Video
+            else -> SiteFeedStage.Gallery
         }
         RavenContentCrossfade(targetState = feedStage) { stage ->
             when (stage) {
-                "no_site" -> {
+                SiteFeedStage.NoSite -> {
                     RavenEmptyState(
                         title = "站点不可用",
                         message = "未找到对应站点插件。",
                     )
                 }
-                "auth" -> {
+                SiteFeedStage.Auth -> {
                     SiteFeedAuth(uiState, navigator, onRefresh, site)
                 }
-                "loading" -> {
+                SiteFeedStage.Loading -> {
                     ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
                 }
-                "error" -> {
+                SiteFeedStage.Error -> {
                     SiteFeedError(uiState, navigator, onRefresh, site)
                 }
-                "empty" -> {
+                SiteFeedStage.Empty -> {
                     SiteFeedEmpty(onRefresh)
                 }
-                "directory" -> {
+                SiteFeedStage.Directory -> {
                     val activeSite = site ?: return@RavenContentCrossfade
                     SiteFeedDirectoryList(uiState, plugin, navigator, onLoadNextPage, activeSite)
                 }
-                "video" -> {
+                SiteFeedStage.Video -> {
                     SiteFeedVideoGrid(
                         uiState, plugin, navigator, onLoadNextPage, onSaveBrowsePosition, actionTargetItem,
                     )
                 }
-                else -> {
+                SiteFeedStage.Gallery -> {
                     SiteFeedGalleryGrid(
                         uiState, plugin, navigator, onLoadNextPage, onSaveBrowsePosition, site,
                         actionTargetItem,

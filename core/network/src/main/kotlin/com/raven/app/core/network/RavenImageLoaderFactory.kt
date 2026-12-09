@@ -26,6 +26,7 @@ import coil3.request.maxBitmapSize
 import coil3.util.component1
 import coil3.util.component2
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.SiteAuthCancelledException
@@ -74,69 +75,21 @@ class SiteImageHeadersInterceptor(
 
         val existingHeaders = request.httpHeaders
         val headersBuilder = NetworkHeaders.Builder()
-        for ((name, values) in existingHeaders.asMap()) {
-            if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
-                continue
-            }
-            for (value in values) {
-                headersBuilder.add(name, value)
-            }
+        copySanitizedHeaders(existingHeaders, headersBuilder)
+        if (explicitSiteId != null) {
+            headersBuilder.set(INTERNAL_SITE_ID_HEADER, explicitSiteId.value)
         }
-
-        fun setIfMissing(name: String, value: String) {
+        val setIfMissing: (String, String) -> Unit = { name, value ->
             if (value.isNotBlank() && existingHeaders.get(name) == null) {
                 headersBuilder.set(name, value)
             }
         }
-
-        if (explicitSiteId != null) {
-            headersBuilder.set(INTERNAL_SITE_ID_HEADER, explicitSiteId.value)
-        }
-
         val userAgent = descriptor?.networkProfile?.userAgent?.takeIf { it.isNotBlank() }
             ?: SiteNetworkProfile.DEFAULT_MOBILE_UA
         setIfMissing("User-Agent", userAgent)
-
         if (plugin != null && descriptor != null) {
-            val resolvedReferer = BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE)
-            resolvedReferer?.let { referer ->
-                setIfMissing("Referer", referer)
-            }
-            setIfMissing("Accept", BrowserHeaders.ACCEPT_IMAGE)
-            setIfMissing("Accept-Language", BrowserHeaders.ACCEPT_LANGUAGE)
-            setIfMissing("Sec-Fetch-Dest", "image")
-            setIfMissing("Sec-Fetch-Mode", "no-cors")
-            val effectiveReferer = existingHeaders.get("Referer") ?: resolvedReferer
-            setIfMissing("Sec-Fetch-Site", BrowserHeaders.resolveFetchSite(descriptor, host, effectiveReferer))
-
-            val siteReq = SiteHttpRequest(
-                url = urlString,
-                siteId = plugin.id,
-                method = SiteHttpMethod.GET,
-                kind = SiteRequestKind.IMAGE,
-            )
-            val decorated = try {
-                plugin.authProvider.decorateRequestHeaders(siteReq, host)
-            } catch (e: SiteAuthCancelledException) {
-                throw e
-            } catch (e: SiteException.Cancelled) {
-                throw SiteAuthCancelledException(e.message.orEmpty(), siteId = e.siteId ?: plugin.id)
-            } catch (e: SiteException) {
-                throw IOException(e.message.orEmpty(), e)
-            }
-            for ((name, value) in decorated) {
-                if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
-                    continue
-                }
-                setIfMissing(name, value)
-            }
-            val extraMediaHeaders = plugin.mediaTransportHook.extraMediaHeaders(urlString)
-            for ((name, value) in extraMediaHeaders) {
-                if (CrossHostCredentialGuardInterceptor.isCredentialHeader(name) || name.equals(INTERNAL_SITE_ID_HEADER, true)) {
-                    continue
-                }
-                setIfMissing(name, value)
-            }
+            applyBrowserImageHeaders(setIfMissing, existingHeaders, descriptor, host)
+            applyPluginHeaders(setIfMissing, plugin, urlString, host)
         }
 
         val updatedRequest = request.newBuilder()
@@ -149,6 +102,74 @@ class SiteImageHeadersInterceptor(
 
         return chain.withRequest(updatedRequest).proceed()
     }
+
+    /** Copies caller headers except credentials and the internal site id marker. */
+    private fun copySanitizedHeaders(existing: NetworkHeaders, target: NetworkHeaders.Builder) {
+        for ((name, values) in existing.asMap()) {
+            if (isReservedHeader(name)) continue
+            for (value in values) {
+                target.add(name, value)
+            }
+        }
+    }
+
+    /** Browser-shaped image headers (Accept / Sec-Fetch-*) for the resolved site. */
+    private fun applyBrowserImageHeaders(
+        setIfMissing: (String, String) -> Unit,
+        existing: NetworkHeaders,
+        descriptor: SiteDescriptor,
+        host: String,
+    ) {
+        val resolvedReferer = BrowserHeaders.resolveReferer(descriptor, SiteRequestKind.IMAGE)
+        if (resolvedReferer != null) {
+            setIfMissing("Referer", resolvedReferer)
+        }
+        setIfMissing("Accept", BrowserHeaders.ACCEPT_IMAGE)
+        setIfMissing("Accept-Language", BrowserHeaders.ACCEPT_LANGUAGE)
+        setIfMissing("Sec-Fetch-Dest", "image")
+        setIfMissing("Sec-Fetch-Mode", "no-cors")
+        val effectiveReferer = existing.get("Referer") ?: resolvedReferer
+        setIfMissing("Sec-Fetch-Site", BrowserHeaders.resolveFetchSite(descriptor, host, effectiveReferer))
+    }
+
+    /** Plugin-decorated + media-transport headers, credential headers stripped. */
+    private fun applyPluginHeaders(
+        setIfMissing: (String, String) -> Unit,
+        plugin: SitePlugin,
+        urlString: String,
+        host: String,
+    ) {
+        val siteReq = SiteHttpRequest(
+            url = urlString,
+            siteId = plugin.id,
+            method = SiteHttpMethod.GET,
+            kind = SiteRequestKind.IMAGE,
+        )
+        for ((name, value) in decorateHeaders(plugin, siteReq, host)) {
+            if (!isReservedHeader(name)) setIfMissing(name, value)
+        }
+        for ((name, value) in plugin.mediaTransportHook.extraMediaHeaders(urlString)) {
+            if (!isReservedHeader(name)) setIfMissing(name, value)
+        }
+    }
+
+    private fun decorateHeaders(
+        plugin: SitePlugin,
+        request: SiteHttpRequest,
+        host: String,
+    ): Map<String, String> = try {
+        plugin.authProvider.decorateRequestHeaders(request, host)
+    } catch (e: SiteAuthCancelledException) {
+        throw e
+    } catch (e: SiteException.Cancelled) {
+        throw SiteAuthCancelledException(e.message.orEmpty(), siteId = e.siteId ?: plugin.id)
+    } catch (e: SiteException) {
+        throw IOException(e.message.orEmpty(), e)
+    }
+
+    private fun isReservedHeader(name: String): Boolean =
+        CrossHostCredentialGuardInterceptor.isCredentialHeader(name) ||
+            name.equals(INTERNAL_SITE_ID_HEADER, true)
 
     internal companion object {
         const val INTERNAL_SITE_ID_HEADER: String = "X-Raven-Site-Id"

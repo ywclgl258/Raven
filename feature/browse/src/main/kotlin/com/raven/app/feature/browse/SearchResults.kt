@@ -129,13 +129,13 @@ internal fun SingleSiteResultsBody(
     val activeSite = uiState.activeSite ?: return
 
     val singleStage = when {
-        uiState.singleSiteAuthRequired -> "auth"
-        uiState.singleSiteLoading && uiState.singleSiteItems.isEmpty() -> "loading"
-        uiState.singleSiteError != null && uiState.singleSiteItems.isEmpty() -> "error"
-        uiState.singleSiteItems.isEmpty() -> "empty"
-        uiState.singleSiteIsDirectory -> "directory"
-        activeSite.primaryKind == MediaKind.VIDEO -> "video"
-        else -> "gallery"
+        uiState.singleSiteAuthRequired -> SearchStage.Auth
+        uiState.singleSiteLoading && uiState.singleSiteItems.isEmpty() -> SearchStage.Loading
+        uiState.singleSiteError != null && uiState.singleSiteItems.isEmpty() -> SearchStage.Error
+        uiState.singleSiteItems.isEmpty() -> SearchStage.Empty
+        uiState.singleSiteIsDirectory -> SearchStage.Directory
+        activeSite.primaryKind == MediaKind.VIDEO -> SearchStage.Video
+        else -> SearchStage.Gallery
     }
     Column(modifier = Modifier.fillMaxSize()) {
         RavenContentCrossfade(
@@ -143,7 +143,7 @@ internal fun SingleSiteResultsBody(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { stage ->
             when (stage) {
-                "auth" -> {
+                SearchStage.Auth -> {
                     BrowseAuthGateCard(
                         site = activeSite,
                         detailMessage = uiState.singleSiteError,
@@ -151,18 +151,18 @@ internal fun SingleSiteResultsBody(
                         onRefreshStatus = onRetry,
                     )
                 }
-                "loading" -> {
+                SearchStage.Loading -> {
                     SearchActiveLoadingState(subtitle = "正在检索 ${activeSite.shortName}…") {
                         ExploreLoadingGrid(isVideo = activeSite.primaryKind == MediaKind.VIDEO)
                     }
                 }
-                "error" -> {
+                SearchStage.Error -> {
                     SingleSiteResultsError(uiState, navigator, onRetry, activeSite)
                 }
-                "empty" -> {
+                SearchStage.Empty -> {
                     SingleSiteEmptyResults(uiState, onLoadMore)
                 }
-                "directory" -> {
+                SearchStage.Directory -> {
                     SingleSiteDirectoryResults(
                         uiState = uiState,
                         siteDisplayName = activeSite.displayName,
@@ -172,13 +172,13 @@ internal fun SingleSiteResultsBody(
                         onAtTopChange = onAtTopChange,
                     )
                 }
-                "video" -> {
+                SearchStage.Video -> {
                     SingleSiteVideoResults(
                         uiState, activePlugin, navigator, onLoadMore, onItemLongClick, onAtTopChange,
                         activeSite,
                     )
                 }
-                else -> {
+                SearchStage.Gallery -> {
                     SingleSiteGalleryResults(
                         uiState, activePlugin, navigator, onLoadMore, onItemLongClick, onAtTopChange,
                         activeSite,

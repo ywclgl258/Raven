@@ -23,33 +23,38 @@ import com.raven.app.core.model.DownloadKind
 
 private class DownloadMenuAction(val title: String, val icon: ImageVector, val action: () -> Unit, val chevron: Boolean = false)
 
+/** 下载队列菜单的动作回调集合：把 9 个可空回调收成一个参数对象，避免超长参数列表。 */
+internal data class DownloadQueueCallbacks(
+    val onOpenOffline: (() -> Unit)? = null,
+    val onPause: (() -> Unit)? = null,
+    val onResume: (() -> Unit)? = null,
+    val onRetry: (() -> Unit)? = null,
+    val onPrioritize: (() -> Unit)? = null,
+    val onMoveUp: (() -> Unit)? = null,
+    val onMoveDown: (() -> Unit)? = null,
+    val onInspectIntegrity: (() -> Unit)? = null,
+    val onUpscale: (() -> Unit)? = null,
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DownloadQueueActions(
     item: DownloadItem,
-    onOpenOffline: (() -> Unit)?,
-    onPause: (() -> Unit)?,
-    onResume: (() -> Unit)?,
-    onRetry: (() -> Unit)?,
-    onPrioritize: (() -> Unit)?,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
+    callbacks: DownloadQueueCallbacks,
     onEditGroup: () -> Unit,
     onEditMetadata: () -> Unit,
-    onInspectIntegrity: (() -> Unit)?,
     onDismiss: () -> Unit,
-    onUpscale: (() -> Unit)? = null,
 ) {
     RavenGroupedSection {
         val video = item.kind == DownloadKind.VIDEO
         val actions = listOfNotNull(
-            onOpenOffline?.let { DownloadMenuAction("离线打开", RavenIcons.Outlined.OfflinePin, it, chevron = true) },
-            onPause?.let { DownloadMenuAction("暂停下载", RavenIcons.Outlined.Pause, it) },
-            onResume?.let { DownloadMenuAction("继续下载", RavenIcons.Outlined.PlayArrow, it) },
-            onRetry?.let { DownloadMenuAction("立即重试", RavenIcons.Outlined.Refresh, it) },
-            onPrioritize?.let { DownloadMenuAction("置顶优先下载", RavenIcons.Outlined.VerticalAlignTop, it) },
-            onMoveUp?.let { DownloadMenuAction(if (video) "上移一位" else "提高队列优先级", RavenIcons.Outlined.KeyboardArrowUp, it) },
-            onMoveDown?.let { DownloadMenuAction(if (video) "下移一位" else "降低队列优先级", RavenIcons.Outlined.KeyboardArrowDown, it) },
+            callbacks.onOpenOffline?.let { DownloadMenuAction("离线打开", RavenIcons.Outlined.OfflinePin, it, chevron = true) },
+            callbacks.onPause?.let { DownloadMenuAction("暂停下载", RavenIcons.Outlined.Pause, it) },
+            callbacks.onResume?.let { DownloadMenuAction("继续下载", RavenIcons.Outlined.PlayArrow, it) },
+            callbacks.onRetry?.let { DownloadMenuAction("立即重试", RavenIcons.Outlined.Refresh, it) },
+            callbacks.onPrioritize?.let { DownloadMenuAction("置顶优先下载", RavenIcons.Outlined.VerticalAlignTop, it) },
+            callbacks.onMoveUp?.let { DownloadMenuAction(if (video) "上移一位" else "提高队列优先级", RavenIcons.Outlined.KeyboardArrowUp, it) },
+            callbacks.onMoveDown?.let { DownloadMenuAction(if (video) "下移一位" else "降低队列优先级", RavenIcons.Outlined.KeyboardArrowDown, it) },
         )
         actions.forEachIndexed { index, action ->
             if (index > 0) RavenGroupedDivider(insetWithIcon = true)
@@ -81,34 +86,46 @@ internal fun DownloadQueueActions(
             },
             modifier = Modifier.testTag("download_edit_metadata_row"),
         )
-        if (onInspectIntegrity != null) {
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "检查完整性与修复缺页",
-                subtitle = "逐页校验已下载图片是否缺失或损坏",
-                icon = RavenIcons.Outlined.Verified,
-                showChevron = true,
-                onClick = {
-                    onDismiss()
-                    onInspectIntegrity()
-                },
-                modifier = Modifier.testTag("download_inspect_integrity_row"),
-            )
-        }
-        if (onUpscale != null) {
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "超分处理",
-                subtitle = "离线逐页 AI 超分并缓存，之后阅读即时高清、无滑动卡顿",
-                icon = RavenIcons.Outlined.HighQuality,
-                showChevron = true,
-                onClick = {
-                    onDismiss()
-                    onUpscale()
-                },
-                modifier = Modifier.testTag("download_upscale_row"),
-            )
-        }
+        DownloadQueueIntegrityActions(callbacks = callbacks, onDismiss = onDismiss)
+    }
+}
+
+/** 完整性校验与超分两个可选入口；两者都不可用时不渲染任何行。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DownloadQueueIntegrityActions(
+    callbacks: DownloadQueueCallbacks,
+    onDismiss: () -> Unit,
+) {
+    val onInspectIntegrity = callbacks.onInspectIntegrity
+    val onUpscale = callbacks.onUpscale
+    if (onInspectIntegrity != null) {
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = "检查完整性与修复缺页",
+            subtitle = "逐页校验已下载图片是否缺失或损坏",
+            icon = RavenIcons.Outlined.Verified,
+            showChevron = true,
+            onClick = {
+                onDismiss()
+                onInspectIntegrity()
+            },
+            modifier = Modifier.testTag("download_inspect_integrity_row"),
+        )
+    }
+    if (onUpscale != null) {
+        RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedRow(
+            title = "超分处理",
+            subtitle = "离线逐页 AI 超分并缓存，之后阅读即时高清、无滑动卡顿",
+            icon = RavenIcons.Outlined.HighQuality,
+            showChevron = true,
+            onClick = {
+                onDismiss()
+                onUpscale()
+            },
+            modifier = Modifier.testTag("download_upscale_row"),
+        )
     }
 }
 
@@ -189,8 +206,21 @@ internal fun DownloadItemActionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             DownloadQueueActions(
-                item, onOpenOffline, onPause, onResume, onRetry, onPrioritize, onMoveUp, onMoveDown,
-                onEditGroup, onEditMetadata, onInspectIntegrity, onDismiss, onUpscale,
+                item = item,
+                callbacks = DownloadQueueCallbacks(
+                    onOpenOffline = onOpenOffline,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onRetry = onRetry,
+                    onPrioritize = onPrioritize,
+                    onMoveUp = onMoveUp,
+                    onMoveDown = onMoveDown,
+                    onInspectIntegrity = onInspectIntegrity,
+                    onUpscale = onUpscale,
+                ),
+                onEditGroup = onEditGroup,
+                onEditMetadata = onEditMetadata,
+                onDismiss = onDismiss,
             )
 
             DownloadFileActions(item, onDelete, onDismiss, onTogglePinnedKeep, onCancelQueued)

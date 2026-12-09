@@ -55,6 +55,13 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SiteRegistry
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
+import com.raven.app.core.media.playback.toggleShuffleMode
+import com.raven.app.core.media.playback.cancelSleepTimer
+import com.raven.app.core.media.playback.cycleRepeatMode
+import com.raven.app.core.media.playback.setSleepAfterCurrentTrack
+import com.raven.app.core.media.playback.setSleepTimerMinutes
+import com.raven.app.core.media.playback.setSpeed
+import com.raven.app.core.media.playback.setSeekStepSeconds
 
 /** Fraction of the window height used by the quick control sheet. */
 internal const val AUDIO_QUICK_SHEET_HEIGHT_FRACTION = 0.66f

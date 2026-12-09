@@ -187,7 +187,7 @@ class SearchViewModelTest {
                 advanceUntilIdle()
                 assertEquals(SearchMode.SINGLE_SITE, expectMostRecentItem().mode)
 
-                harness.preferencesRepository.setSiteLanguage(SiteId.R34V, ComicLanguage.JAPANESE)
+                harness.preferencesRepository.sites.setSiteLanguage(SiteId.R34V, ComicLanguage.JAPANESE)
                 vm.applySavedSearch(saved.copy(
                     query = "glasses -\"legacy inline tag\" \$-tag:legacy audio tag\$",
                     filters = saved.filters.copy(
@@ -660,7 +660,7 @@ class SearchViewModelTest {
                 descriptor = SiteDescriptor(SiteId.R34V, "Rule34Video", primaryKind = MediaKind.VIDEO, defaultHost = "rule34video.com"),
                 searchHandler = { FeedPage(items = listOf(sampleMediaItem(SiteId.R34V, "other-site", MediaKind.VIDEO))) },
             )
-            harness.preferencesRepository.setActiveSiteId(SiteId.NHENTAI)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.NHENTAI)
             val vm = SearchViewModel(
                 siteRegistry = SiteRegistry(listOf(scopeLimited, other)),
                 preferencesRepository = harness.preferencesRepository,
@@ -754,7 +754,7 @@ class SearchViewModelTest {
                 descriptor = SiteDescriptor(SiteId.R34V, "Rule34Video", primaryKind = MediaKind.VIDEO, defaultHost = "r34.example"),
                 searchHandler = { FeedPage(items = listOf(sampleMediaItem(SiteId.R34V, "r1", MediaKind.VIDEO))) },
             )
-            harness.preferencesRepository.setIncognitoMode(true)
+            harness.preferencesRepository.privacy.setIncognitoMode(true)
             val vm = SearchViewModel(
                 siteRegistry = SiteRegistry(listOf(plugin)),
                 preferencesRepository = harness.preferencesRepository,
@@ -770,7 +770,7 @@ class SearchViewModelTest {
             advanceUntilIdle()
             assertTrue(harness.searchHistoryRepository.observeBySite(SiteId.R34V, limit = 20).first().isEmpty())
 
-            harness.preferencesRepository.setIncognitoMode(false)
+            harness.preferencesRepository.privacy.setIncognitoMode(false)
             vm.updateQuery("public query")
             vm.submitSearch()
             advanceUntilIdle()

@@ -9,6 +9,10 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.raven.app.core.media.reader.auditDownload
+import com.raven.app.core.media.reader.auditWriteTarget
+import com.raven.app.core.media.reader.commitDownload
+import com.raven.app.core.media.reader.removeDownload
 
 /** Serializes maintenance with removal and storage migration. */
 internal class GalleryDownloadMaintenance(

@@ -23,7 +23,7 @@ internal fun ExploreFeedLayout(
     onDismissActionMessage: (Long) -> Unit,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
-    exploreStage: String,
+    exploreStage: ExploreStage,
     motionReduced: Boolean,
     reduceTransparency: Boolean,
     hasActiveSummary: Boolean,

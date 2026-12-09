@@ -9,6 +9,7 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.media.storage.writeComicSidecar
 
 /** The per-download image choice stored in the queue and the gallery's page index. */
 enum class GalleryDownloadQuality(val value: String, val preferOriginal: Boolean) {

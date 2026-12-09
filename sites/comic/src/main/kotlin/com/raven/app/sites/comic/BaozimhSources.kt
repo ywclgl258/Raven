@@ -82,7 +82,7 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
             }
         }
         return plugin.withMirror { host ->
-            val url = ComicUrl.parse("https://$host/api/bzmhq/amp_comic_list")!!
+            val url = ComicUrl.requireParse("https://$host/api/bzmhq/amp_comic_list", siteId = SiteId.BAOZIMH)
                 .addQueryParameter("type", type)
                 .addQueryParameter("region", region)
                 .addQueryParameter("state", state)

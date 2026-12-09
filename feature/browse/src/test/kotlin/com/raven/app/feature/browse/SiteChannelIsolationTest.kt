@@ -37,7 +37,7 @@ class SiteChannelIsolationTest {
     fun `homepage paginates its primary feed independent of other shelves`() = runTest(mainDispatcherRule.dispatcher) {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val siteId = SiteId.MANGACOPY
-        harness.preferencesRepository.setActiveSiteId(siteId)
+        harness.preferencesRepository.sites.setActiveSiteId(siteId)
         val first = sampleMediaItem(siteId, "latest-1", MediaKind.SERIAL_COMIC)
         val finished = sampleMediaItem(siteId, "finished-1", MediaKind.SERIAL_COMIC)
         val primaryRequest = FeedRequest(siteId, section = "latest", sort = FeedSort.NEWEST)

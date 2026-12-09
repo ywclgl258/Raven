@@ -95,7 +95,7 @@ class EhTagTranslationSyncer(
                 var fallbackDirectAsset = false
                 val releaseDto: GitHubReleaseDto? = apiClient.newCall(metadataRequestBuilder.build()).awaitResponse().use { response ->
                     if (response.code == 304) {
-                        preferencesRepository.setTagDictUpdatedAt(nowMs)
+                        preferencesRepository.sync.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(
                             releaseTag = storedReleaseTag,
                             entryCount = existingCommunityCount,
@@ -137,7 +137,7 @@ class EhTagTranslationSyncer(
 
                     if (existingCommunityCount > 0 && remoteTag.isNotEmpty() && remoteTag == storedReleaseTag) {
                         val effectiveEtag = metadataEtag.ifBlank { storedEtag }
-                        preferencesRepository.setTagDictSyncState(
+                        preferencesRepository.sync.setTagDictSyncState(
                             etag = effectiveEtag,
                             releaseTag = remoteTag,
                             updatedAt = nowMs,
@@ -171,7 +171,7 @@ class EhTagTranslationSyncer(
                 var assetEtag = ""
                 val rawBytes: ByteArray = apiClient.newCall(assetRequestBuilder.build()).awaitResponse().use { response ->
                     if (response.code == 304) {
-                        preferencesRepository.setTagDictUpdatedAt(nowMs)
+                        preferencesRepository.sync.setTagDictUpdatedAt(nowMs)
                         return@withContext TagSyncResult.NotModified(
                             releaseTag = remoteTag.ifBlank { storedReleaseTag },
                             entryCount = existingCommunityCount,
@@ -202,7 +202,7 @@ class EhTagTranslationSyncer(
                 tagDictionaryRepository.hydrateRuntimeDictionary()
 
                 val finalEtag = assetEtag.ifBlank { metadataEtag }.ifBlank { storedEtag }
-                preferencesRepository.setTagDictSyncState(
+                preferencesRepository.sync.setTagDictSyncState(
                     etag = finalEtag,
                     releaseTag = remoteTag,
                     updatedAt = nowMs,

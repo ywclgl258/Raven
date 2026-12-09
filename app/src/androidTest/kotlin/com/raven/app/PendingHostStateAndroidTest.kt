@@ -91,8 +91,8 @@ class PendingHostStateAndroidTest {
         try {
             vault.setPin(TEST_PIN)
             runBlocking {
-                preferences.setAppLockEnabled(true)
-                preferences.setAppLockTimeoutSeconds(0)
+                preferences.privacy.setAppLockEnabled(true)
+                preferences.privacy.setAppLockTimeoutSeconds(0)
             }
             val fixtureSettings = runBlocking { preferences.currentSettings() }
             onMain {
@@ -104,8 +104,8 @@ class PendingHostStateAndroidTest {
         } finally {
             vault.clearPin()
             runBlocking {
-                preferences.setAppLockEnabled(original.appLockEnabled)
-                preferences.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
+                preferences.privacy.setAppLockEnabled(original.appLockEnabled)
+                preferences.privacy.setAppLockTimeoutSeconds(original.appLockTimeoutSeconds)
             }
             val restoredSettings = runBlocking { preferences.currentSettings() }
             onMain { lock.onSettingsLoaded(restoredSettings) }

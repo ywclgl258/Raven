@@ -43,6 +43,7 @@ jobs:
       r8_sensitive: ${{ steps.detect.outputs.r8_sensitive }}
       screenshot_sensitive: ${{ steps.detect.outputs.screenshot_sensitive }}
       database_sensitive: ${{ steps.detect.outputs.database_sensitive }}
+      device_sensitive: ${{ steps.detect.outputs.device_sensitive }}
 
     steps:
       - name: Checkout
@@ -67,17 +68,18 @@ jobs:
             echo "r8_sensitive=$1" | tee -a "$GITHUB_OUTPUT"
             echo "screenshot_sensitive=$2" >> "$GITHUB_OUTPUT"
             echo "database_sensitive=$3" >> "$GITHUB_OUTPUT"
+            echo "device_sensitive=$4" >> "$GITHUB_OUTPUT"
           }
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "workflow_dispatch detected; heavy jobs are controlled by dispatch inputs."
-            emit_outputs "false" "false" "false"
+            emit_outputs "false" "false" "false" "false"
             exit 0
           fi
 
           if [ "$EVENT_NAME" = "schedule" ]; then
             echo "schedule detected; enabling all nightly regression gates."
-            emit_outputs "true" "true" "true"
+            emit_outputs "true" "true" "true" "true"
             exit 0
           fi
 
@@ -115,13 +117,14 @@ jobs:
 
           if [ "$FALLBACK" = "true" ]; then
             echo "Diff unavailable, enabling all verification gates."
-            emit_outputs "true" "true" "true"
+            emit_outputs "true" "true" "true" "true"
             exit 0
           fi
 
           r8_sensitive="false"
           screenshot_sensitive="false"
           database_sensitive="false"
+          device_sensitive="false"
 
           while IFS= read -r file; do
             if [ -z "$file" ]; then
@@ -142,9 +145,14 @@ jobs:
                 database_sensitive="true"
                 ;;
             esac
+            case "$file" in
+              app/src/*|core/database/*|core/media/*|core/security/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts)
+                device_sensitive="true"
+                ;;
+            esac
           done <<< "$CHANGED_FILES"
 
-          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$database_sensitive"
+          emit_outputs "$r8_sensitive" "$screenshot_sensitive" "$database_sensitive" "$device_sensitive"
 
   verify:
     name: JVM Tests, Lint & Debug Builds
@@ -181,8 +189,9 @@ jobs:
         run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
       # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
-      # Frozen-wave measured overall LINE = 49.37%; final goal >=55% overall,
-      # core database/security/network >=70%, feature >=45%, app >=50%.
+      # Frozen-wave measured overall LINE is about 49% (48.96% on 2026-12-09);
+      # final goal >=55% overall, core database/security/network >=70%,
+      # feature >=45%, app >=50%.
       # Remaining gap is Compose/UI + Robolectric/instrumentation coverage; do not fake it.
       # Generated Room/KSP classes are excluded.
       - name: Enforce JVM coverage thresholds (Kover)
@@ -203,8 +212,13 @@ jobs:
       - name: Run site canary alert tests
         run: python3 -m unittest discover -s tools/site-canary/tests
 
-      - name: Run Android Lint
+      - name: Run Android Lint (Debug)
         run: ./gradlew lintDebug --no-daemon
+
+      # OPT-E3: release-variant lint catches issues the debug variant never analyses
+      # (minification, release resources, unused release-only manifest entries).
+      - name: Run Android Lint (Release)
+        run: ./gradlew lintRelease --no-daemon
 
       - name: Assemble Debug APK & Compile AndroidTest Sources
         run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
@@ -339,7 +353,7 @@ jobs:
           profile: pixel_6
           emulator-build: 16740729
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             set -euo pipefail
             adb shell wm size 720x1600
@@ -432,7 +446,7 @@ jobs:
           profile: pixel_6
           emulator-build: 16740729
           disable-linux-hw-accel: false
-          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             adb shell wm size 720x1600
             adb shell wm density 280
@@ -450,6 +464,80 @@ jobs:
         with:
           name: r8-smoke-test-report
           path: ${{ runner.temp }}/r8-smoke.txt
+
+  device-pr-gate:
+    name: Device Gate (Android 14, PR)
+    needs: changes
+    # OPT-E1: 设备门禁进入 PR / push 路径，按路径敏感度触发（app、core 数据/媒体/安全、designsystem、feature）。
+    if: >-
+      (github.event_name == 'pull_request' || github.event_name == 'push') &&
+      needs.changes.outputs.device_sensitive == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    concurrency:
+      group: raven-device-pr-gate-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Install Android SDK packages
+        uses: ./.github/actions/install-android-sdk
+
+      - name: Build instrumentation APKs before starting the emulator
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+          :core:database:assembleDebugAndroidTest :core:security:assembleDebugAndroidTest
+          --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
+
+      - name: Enable KVM access for the emulator
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+
+      - name: Run the PR device gate on API 34
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-build: 16740729
+          disable-linux-hw-accel: false
+          # OPT-E5: 4GB 客机，本地实测 3GB 在完整套件下会崩溃掉线。
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
+          script: |
+            adb shell wm size 720x1600
+            adb shell wm density 280
+            adb shell input keyevent KEYCODE_WAKEUP
+            adb shell wm dismiss-keyguard
+            adb shell settings put global anr_show_background 0
+            adb shell settings put secure show_first_crash_dialog 0
+            bash scripts/ci-device-suite.sh navigation
+            bash scripts/ci-device-suite.sh security
+
+      - name: Upload instrumented test reports
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: device-pr-gate-reports
+          path: |
+            app/build/reports/androidTests/
+            core/database/build/reports/androidTests/
+            core/security/build/reports/androidTests/
+            ${{ runner.temp }}/device-instrumentation/
 
   device-tests:
     name: >-
@@ -471,6 +559,11 @@ jobs:
             gpu: swiftshader
           - suite: runtime
             core: media
+            api: 34
+            arch: x86_64
+            gpu: software
+          - suite: security
+            core: security
             api: 34
             arch: x86_64
             gpu: software
@@ -523,8 +616,9 @@ jobs:
           disable-linux-hw-accel: false
           # F3-F12 之后应用内存占用更高，guest 2GB 在 CI 上出现过 system 崩溃掉线
           # （device offline），提到 3GB 并保留 -noaudio、显式禁用快照与遥测提示。
+          # OPT-E5: 本地实测 3GB 客机在完整设备套件下仍会崩溃掉线，提到 4GB。
           # Pin the navigation renderer to the configuration verified on API 34.
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 3072
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -no-metrics -memory 4096
           script: |
             # Keep the Pixel 6 logical viewport while reducing software renderer buffers.
             adb shell wm size 720x1600
@@ -553,4 +647,5 @@ jobs:
             app/build/reports/androidTests/
             core/database/build/reports/androidTests/
             core/media/build/reports/androidTests/
+            core/security/build/reports/androidTests/
             ${{ runner.temp }}/device-instrumentation/

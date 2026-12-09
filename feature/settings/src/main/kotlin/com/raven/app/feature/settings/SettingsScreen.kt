@@ -31,6 +31,14 @@ fun SettingsScreen(
     route: RavenRoute.Settings = RavenRoute.Settings(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val upscaleViewModel: UpscaleModelViewModel = koinViewModel()
+    val upscaleState by upscaleViewModel.state.collectAsStateWithLifecycle()
+    val upscale = UpscaleModelRowState(
+        state = upscaleState,
+        model = upscaleViewModel.model,
+        onDownload = upscaleViewModel::download,
+        onDelete = upscaleViewModel::delete,
+    )
 
     val context = LocalContext.current
     var notificationsAllowed by remember(context) {
@@ -72,5 +80,5 @@ fun SettingsScreen(
             }
         },
     )
-    SettingsPage(uiState, navigator, route, modifier, actions)
+    SettingsPage(uiState, navigator, route, modifier, actions, upscale)
 }

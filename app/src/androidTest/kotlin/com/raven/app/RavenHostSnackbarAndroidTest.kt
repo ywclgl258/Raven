@@ -39,7 +39,10 @@ class RavenHostSnackbarAndroidTest {
             WatchProgress(
                 siteId = SiteId.IWARA,
                 mediaId = "$id-$index",
-                url = "https://example.invalid/$id/$index",
+                // The fixture URL must belong to the fixture's own site: the backup validator
+                // rejects cross-site work addresses, and this row survives the test's cleanup
+                // when the undo action writes it back asynchronously.
+                url = "https://www.iwara.tv/video/$id-$index",
                 title = "History fixture ${id.take(8)} $index",
                 positionMs = 8_500,
                 durationMs = 60_000,

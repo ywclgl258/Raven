@@ -82,6 +82,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.media.storage.removeVideoSidecar
+import com.raven.app.core.media.storage.videoSidecarFile
+import com.raven.app.core.media.storage.writeVideoSidecar
 
 class CleanupAndStorageFixesTest {
 
@@ -222,7 +225,7 @@ class CleanupAndStorageFixesTest {
     fun cleanupPropagatesCancellationAndCountsFailedDeletesWithoutBlockingOtherItems() = runBlocking {
         val items = listOf("first", "second").map { comicDownload(it, it, 1L, "") }
         val dao = InMemoryDownloadDao(initial = items, ageCandidates = items)
-        val prefs = testPreferences().apply { setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK) }
+        val prefs = testPreferences().apply { downloads.setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK) }
         var cancel = true
         val attempts = mutableListOf<String>()
         val cleanup = OfflineAutoCleanup(
@@ -254,9 +257,9 @@ class CleanupAndStorageFixesTest {
     fun `offline auto cleanup protects pinnedKeep, passes sourceRoot, and enforces series retention and autoDeleteRead`() =
         runBlocking {
             val prefs = testPreferences()
-            prefs.setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK)
-            prefs.setSeriesRetentionMaxChapters(2)
-            prefs.setAutoDeleteReadChapters(true)
+            prefs.downloads.setOfflineCleanup(OfflineAutoCleanupPolicy.WEEK)
+            prefs.downloads.setSeriesRetentionMaxChapters(2)
+            prefs.downloads.setAutoDeleteReadChapters(true)
 
             val now = 100L * 86_400_000L
             val oldRoot = "/storage/emulated/0/Raven"
@@ -365,7 +368,7 @@ class CleanupAndStorageFixesTest {
         val deleted = mutableListOf<String>()
         val cleanup = OfflineAutoCleanup(
             dao = dao,
-            preferences = testPreferences().apply { setAutoDeleteReadChapters(true) },
+            preferences = testPreferences().apply { downloads.setAutoDeleteReadChapters(true) },
             downloads = dummyCoordinator(),
             readingProgressDao = reads,
             retentionDao = unusedRetention,

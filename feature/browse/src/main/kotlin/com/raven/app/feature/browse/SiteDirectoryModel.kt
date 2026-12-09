@@ -83,7 +83,7 @@ class SiteDirectoryViewModel(
         val targetSiteId = siteId
         val initialSection = activeSection.value.trim()
         if (targetSiteId != null && initialSection.isNotEmpty()) {
-            viewModelScope.launch { preferencesRepository.recordSectionOpen(targetSiteId, initialSection) }
+            viewModelScope.launch { preferencesRepository.sites.recordSectionOpen(targetSiteId, initialSection) }
         }
         viewModelScope.launch {
             sessionStore.browseEpochFlow(plugin).collect { triggerLoad(activeSection.value, requestedQuery, isRefresh = false) }
@@ -98,7 +98,7 @@ class SiteDirectoryViewModel(
         val targetSiteId = siteId
         if (targetSiteId != null && sectionId.isNotBlank()) {
             viewModelScope.launch {
-                preferencesRepository.recordSectionOpen(targetSiteId, sectionId)
+                preferencesRepository.sites.recordSectionOpen(targetSiteId, sectionId)
             }
         }
     }

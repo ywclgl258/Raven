@@ -30,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.database.repository.saveSavedSearch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProfileViewModelTest {
@@ -43,7 +44,7 @@ class ProfileViewModelTest {
     @Test
     fun `initial state is loading until repositories hydrate`() = runTest {
         val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("prof-loading"))
-        harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
         val vm = harness.profileViewModel()
 
         vm.uiState.test {
@@ -305,7 +306,7 @@ class ProfileViewModelTest {
     @Test
     fun `profile exposes site account entry and prefers unfinished smart shelf for all continue`() = runTest {
         val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("prof3"))
-        harness.preferencesRepository.setActiveSiteId(SiteId.NHENTAI)
+        harness.preferencesRepository.sites.setActiveSiteId(SiteId.NHENTAI)
         harness.historyRepository.saveReadingProgress(
             ReadingProgress(
                 siteId = SiteId.NHENTAI,
@@ -357,7 +358,7 @@ class ProfileViewModelTest {
             assertEquals("smart-unfinished", navigator.openedSmartShelfId)
             assertEquals(1, navigator.historyCount)
 
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
             advanceUntilIdle()
             val unsupported = expectMostRecentItem()
             assertEquals("R34V", unsupported.activeSite?.shortName)

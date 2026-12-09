@@ -161,7 +161,7 @@ class EhTagTranslationSyncerTest {
 
                 val dict = TagDictionary(emptyMap())
                 val db = FakeDatabaseBundle(runtimeDictionary = dict)
-                db.preferencesRepository.setTagDictSyncState(
+                db.preferencesRepository.sync.setTagDictSyncState(
                     etag = "\"cached-etag-9\"",
                     releaseTag = "2026.04.01",
                     updatedAt = 1_700_000_000_000L,
@@ -233,12 +233,12 @@ class EhTagTranslationSyncerTest {
             )
 
             // Disabled auto-sync -> skips without network call
-            db.preferencesRepository.setTagDictAutoSync(false)
+            db.preferencesRepository.sync.setTagDictAutoSync(false)
             assertTrue(syncer.syncIfDue() is TagSyncResult.Skipped)
             assertEquals(0, server.requestCount)
 
             // Re-enable -> first sync executes and downloads plain db.text.json fallback
-            db.preferencesRepository.setTagDictAutoSync(true)
+            db.preferencesRepository.sync.setTagDictAutoSync(true)
             val first = syncer.syncIfDue()
             assertTrue(first is TagSyncResult.Updated)
             assertEquals("丝袜", dict.translate("stockings", "female"))

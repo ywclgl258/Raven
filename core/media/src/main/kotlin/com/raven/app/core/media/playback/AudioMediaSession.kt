@@ -105,7 +105,7 @@ internal class AudioMediaSession(
 
     private fun redactPresentation(work: AudioWorkPlayback): Boolean {
         val settings = presentationSettings ?: return true
-        return settingsDataStore.isIncognitoForSite(work.siteId) || settings.shouldRedactPlaybackMetadata(
+        return settingsDataStore.privacy.isIncognitoForSite(work.siteId) || settings.shouldRedactPlaybackMetadata(
             siteId = work.siteId,
             safeCoverMode = safeCoverMode,
             mediaHiddenByPrivateLibrary = privateLibrary != null &&

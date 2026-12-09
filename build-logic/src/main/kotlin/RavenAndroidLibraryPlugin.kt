@@ -32,6 +32,18 @@ class RavenAndroidLibraryPlugin : Plugin<Project> {
             testOptions {
                 unitTests.isReturnDefaultValues = true
             }
+
+            // OPT-E3: 显式 lint 策略（全模块统一）。
+            // 当前档位：error 阻断构建，warning 只报告不阻断。
+            // 先把 lintRelease 纳入 CI 观察一个周期，确认告警量收敛后再把
+            // warningsAsErrors 收紧为 true；红线禁止用基线掩盖真实问题。
+            lint {
+                abortOnError = true
+                warningsAsErrors = false
+                checkReleaseBuilds = true
+                checkDependencies = false
+                ignoreTestSources = true
+            }
         }
 
         target.extensions.configure<KotlinAndroidProjectExtension> {

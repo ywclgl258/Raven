@@ -3,16 +3,14 @@
 package com.raven.app.feature.settings.lansync
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.feature.settings.SettingsNoticeBanner
@@ -32,12 +30,7 @@ internal fun LanPullPreviewSheet(
         subtitle = "来自 ${pullPreview.peerDeviceName} (${pullPreview.peerEndpoint})",
         modifier = Modifier.testTag("lan_sync_pull_preview_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        RavenSheetContentColumn {
             SettingsNoticeBanner(
                 title = "合并差异摘要",
                 message = "${pullPreview.summary.toDisplayText()}\n${pullPreview.diffText}",

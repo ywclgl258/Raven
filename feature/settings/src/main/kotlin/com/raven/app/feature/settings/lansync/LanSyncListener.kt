@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings.lansync
 
+import com.raven.app.core.common.log.RavenLog
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -105,8 +106,9 @@ internal class LanSyncListener(
                             client.useLanConnection(acceptedAtNanos, handshakeTimeoutMs) { deadline ->
                                 handle(client, deadline)
                             }
-                        } catch (_: IOException) {
+                        } catch (error: IOException) {
                             // A closed or timed-out peer connection ends only this handler.
+                            RavenLog.w("LanSyncListener", "LAN peer connection ended unexpectedly", error)
                         }
                     }.invokeOnCompletion {
                         client.closeQuietly()

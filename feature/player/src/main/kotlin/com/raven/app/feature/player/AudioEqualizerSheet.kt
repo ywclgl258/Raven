@@ -3,12 +3,9 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +18,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.playback.AUDIO_EQUALIZER_BAND_LABELS
 import com.raven.app.core.media.playback.AUDIO_EQUALIZER_MAX_MB
@@ -46,12 +44,7 @@ internal fun AudioEqualizerSheet(
         title = "均衡器",
         subtitle = "5 段调节，60Hz / 230Hz 增益会同步增强低音",
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        RavenSheetContentColumn {
             RavenGroupedSection {
                 RavenGroupedSwitchRow(
                     title = "启用均衡器",

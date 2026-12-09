@@ -112,9 +112,9 @@ internal class ExploreFilterEditor(
                 val next = transform(if (startFresh) ExploreFilterState() else current.withoutTagExclusions())
                 if (!private && !primary) {
                     sessionFilters[target] = next
-                    if (recordedSectionId != null) preferences.recordSectionOpen(siteId, recordedSectionId)
+                    if (recordedSectionId != null) preferences.sites.recordSectionOpen(siteId, recordedSectionId)
                 } else if (!private && (next != stored || recordedSectionId != null)) {
-                    preferences.setSiteExploreFilterAndRecordSection(siteId, next.takeUnless { it.isEmpty }, recordedSectionId)
+                    preferences.sites.setSiteExploreFilterAndRecordSection(siteId, next.takeUnless { it.isEmpty }, recordedSectionId)
                 }
                 if (epoch == navigationEpoch && (open || result.value?.scope == target)) {
                     result.value = ExploreResult(target, next, private)

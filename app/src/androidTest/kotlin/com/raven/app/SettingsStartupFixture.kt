@@ -25,6 +25,6 @@ internal fun chooseStartupSiteInSettings(compose: ComposeTestRule) {
         compose.waitUntil(timeoutMillis = 10_000L) { sheet.fetchSemanticsNodes().isEmpty() }
         assertEquals(SiteId.MANGACOPY, runBlocking { preferences.currentSettings().startupDefaultSiteId })
     } finally {
-        runBlocking { preferences.setStartupDefaultSiteId(original) }
+        runBlocking { preferences.sites.setStartupDefaultSiteId(original) }
     }
 }

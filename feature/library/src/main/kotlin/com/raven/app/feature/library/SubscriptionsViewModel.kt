@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.raven.app.core.database.repository.deleteSavedSearch
+import com.raven.app.core.database.repository.observeSavedSearches
 
 class SubscriptionsViewModel(
     initialSiteId: SiteId? = null,
@@ -100,13 +102,13 @@ class SubscriptionsViewModel(
 
     fun completeSubscriptionsTutorial() {
         viewModelScope.launch(dispatchers.io) {
-            preferencesRepository.markTutorialSeen(FeatureTutorialIds.SUBSCRIPTIONS_TAGS)
+            preferencesRepository.tutorials.markTutorialSeen(FeatureTutorialIds.SUBSCRIPTIONS_TAGS)
         }
     }
 
     fun skipAllTutorials() {
         viewModelScope.launch(dispatchers.io) {
-            preferencesRepository.markTutorialsSeen(FeatureTutorialIds.ALL)
+            preferencesRepository.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
         }
     }
 

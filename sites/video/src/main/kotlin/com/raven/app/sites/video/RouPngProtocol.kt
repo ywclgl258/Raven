@@ -1,9 +1,11 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.sitespi.MediaTransportHook
 import com.raven.app.core.sitespi.UnwrappedMedia
 import java.io.ByteArrayOutputStream
 import java.util.zip.CRC32
+import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 import kotlin.io.encoding.Base64
@@ -22,6 +24,8 @@ internal object RouPngProtocol {
     const val CHUNK_TYPE_ROUD: Int = 0x726f5564
     const val FLAG_DEFLATED: Int = 1
     const val MAX_UNWRAPPED_BYTES: Int = 64 * 1024 * 1024
+
+    private const val TAG = "RouPngProtocol"
 
     private val rouHlsPathRegex = Regex("^https?://[^/]+/api/hls/", RegexOption.IGNORE_CASE)
     private val evExactRegex = Regex("""ev:\s*\${'$'}R\[\d+\]\s*=\s*\{d:"([^"]+)",k:(\d+)\}""")
@@ -147,7 +151,11 @@ internal object RouPngProtocol {
                 }
             }
             out.toByteArray().takeIf { it.isNotEmpty() && inflater.finished() }
-        } catch (_: Exception) {
+        } catch (error: DataFormatException) {
+            RavenLog.w(TAG, "rou.video zlib payload is corrupted", error)
+            null
+        } catch (error: RuntimeException) {
+            RavenLog.w(TAG, "rou.video zlib inflate failed", error)
             null
         } finally {
             inflater.end()

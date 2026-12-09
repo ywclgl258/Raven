@@ -13,6 +13,7 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.UpdateInboxItem
 import kotlinx.coroutines.flow.first
+import com.raven.app.core.database.repository.observeSeriesFollows
 
 internal class SeriesAutoCache(
     private val context: Context,

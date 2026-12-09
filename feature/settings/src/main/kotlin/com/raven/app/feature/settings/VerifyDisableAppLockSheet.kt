@@ -3,11 +3,8 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -15,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 
 @Composable
 internal fun DisableLockActions(
@@ -79,12 +77,7 @@ internal fun VerifyDisableAppLockSheet(
         subtitle = "为防止旁人误关或绕过锁定，关闭应用锁前需校验当前主 PIN 或生物识别",
         modifier = Modifier.testTag("settings_disable_app_lock_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        RavenSheetContentColumn {
             PinNumberField(form.currentPin, "输入当前主 PIN", "settings_disable_lock_pin_input", ImeAction.Done) {
                 form.currentPin = it
                 form.error = null

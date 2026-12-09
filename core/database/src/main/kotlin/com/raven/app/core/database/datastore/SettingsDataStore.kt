@@ -8,13 +8,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.model.ExploreFilterState
-import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
-import com.raven.app.core.database.model.WebDavAutoSyncState
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.StorageLocation
-import com.raven.app.core.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -22,12 +17,32 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 
-/** Reactive app settings and suspend writes backed by `raven_settings.preferences_pb`. */
-class SettingsDataStore(private val dataStore: DataStore<Preferences>) :
-    AudioNovelSettings by AudioNovelSettingsStore(dataStore) {
-    private val writes = SettingsWrites(dataStore)
+/**
+ * Reactive app settings and suspend writes backed by `raven_settings.preferences_pb`.
+ *
+ * Writes are grouped by capability so callers depend only on the surface they need:
+ * [sites], [playback], [reader], [privacy], [appearance], [downloads], [sync] and [tutorials].
+ */
+class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     private val incognito = IncognitoSettings(dataStore)
+
     val discovery = DiscoverySettings(dataStore)
+
+    val sites = SiteSettingsStore(dataStore, incognito, discovery)
+
+    val playback = PlaybackSettingsStore(dataStore)
+
+    val reader = ReaderSettingsStore(dataStore)
+
+    val privacy = PrivacySettingsStore(dataStore, incognito)
+
+    val appearance = AppearanceSettingsStore(dataStore)
+
+    val downloads = DownloadSettingsStore(dataStore)
+
+    val sync = SyncSettingsStore(dataStore)
+
+    val tutorials = TutorialSettingsStore(dataStore)
 
     private val persistedSettings = dataStore.data.map { prefs ->
         incognito.seedFromEmission(prefs)
@@ -46,121 +61,22 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) :
     suspend fun currentSettings(): AppSettings = settings.first()
     suspend fun readPersistedSettings(): AppSettings = persistedSettings.first()
 
-    suspend fun selectDiscoveryScope(scope: DiscoveryScope) = discovery.selectScope(scope)
-
-    suspend fun setActiveSiteId(siteId: SiteId) = incognito.selectActiveSite(siteId, recordOpen = false)
-    suspend fun selectActiveSiteAndRecordOpen(siteId: SiteId) = incognito.selectActiveSite(siteId, recordOpen = true)
-    suspend fun recordSiteOpen(siteId: SiteId) = incognito.recordSiteOpen(siteId)
-    suspend fun recordSectionOpen(siteId: SiteId, sectionId: String) = incognito.recordSectionOpen(siteId, sectionId)
-
-    suspend fun setSiteExploreFilter(siteId: SiteId, filter: ExploreFilterState?) = incognito.setExploreFilter(siteId, filter)
-
-    suspend fun setSiteExploreFilterAndRecordSection(
-        siteId: SiteId,
-        filter: ExploreFilterState?,
-        recordedSectionId: String?,
-    ) = incognito.setExploreFilter(siteId, filter, recordedSectionId, skipHiddenSites = true)
-
-    suspend fun setStartupDefaultSiteId(siteId: SiteId?) = writes.setStartupDefaultSiteId(siteId)
-    suspend fun setPinnedSiteIds(siteIds: List<SiteId>) = writes.setSiteIds(Keys.PINNED_SITE_IDS, siteIds)
-    suspend fun togglePinnedSite(siteId: SiteId): List<SiteId> = writes.togglePinnedSite(siteId)
-    suspend fun setDynamicSiteSorting(enabled: Boolean) = writes.set(Keys.DYNAMIC_SITE_SORTING, enabled)
-    suspend fun setCrossSearchSiteIds(siteIds: List<SiteId>) = writes.setSiteIds(Keys.CROSS_SEARCH_SITE_IDS, siteIds)
-    suspend fun setSiteLanguage(siteId: SiteId, language: ComicLanguage) = writes.setSiteLanguage(siteId, language)
-
-    suspend fun setTranslateTags(enabled: Boolean) = writes.set(Keys.TRANSLATE_TAGS, enabled)
-    suspend fun setTagDictAutoSync(enabled: Boolean) = writes.set(Keys.TAG_DICT_AUTO_SYNC, enabled)
-    suspend fun setTagDictEtag(etag: String) = writes.set(Keys.TAG_DICT_ETAG, etag.trim())
-    suspend fun setTagDictReleaseTag(releaseTag: String) = writes.set(Keys.TAG_DICT_RELEASE_TAG, releaseTag.trim())
-    suspend fun setTagDictUpdatedAt(updatedAt: Long) = writes.set(Keys.TAG_DICT_UPDATED_AT, updatedAt.coerceAtLeast(0L))
-    suspend fun setTagDictSyncState(etag: String, releaseTag: String, updatedAt: Long) = writes.setTagDictSyncState(etag, releaseTag, updatedAt)
-
-    suspend fun setAutoFullscreen(enabled: Boolean) = writes.set(Keys.AUTO_FULLSCREEN, enabled)
-    suspend fun setPreferredQuality(quality: String) = writes.setPreferredQuality(quality)
-    suspend fun setDefaultPlaybackSpeed(speed: Float) = writes.setDefaultPlaybackSpeed(speed)
-    suspend fun setStreamCacheEnabled(enabled: Boolean) = writes.set(Keys.STREAM_CACHE_ENABLED, enabled)
-    suspend fun setSeekCacheEnabled(enabled: Boolean) = writes.set(Keys.SEEK_CACHE_ENABLED, enabled)
-    suspend fun setAutoplayVideo(enabled: Boolean) = writes.set(Keys.AUTOPLAY_VIDEO, enabled)
-    suspend fun setAutoContinueQueue(enabled: Boolean) = writes.set(Keys.AUTO_CONTINUE_QUEUE, enabled)
-    suspend fun setBackgroundAudioPlayback(enabled: Boolean) = writes.set(Keys.BACKGROUND_AUDIO_PLAYBACK, enabled)
-    suspend fun setAutoPipEnabled(enabled: Boolean) = writes.set(Keys.AUTO_PIP_ENABLED, enabled)
-    suspend fun setDefaultResizeMode(mode: String) = writes.setDefaultResizeMode(mode)
-    suspend fun setVolumeBoostPercent(percent: Int) = writes.setVolumeBoostPercent(percent)
-    suspend fun setSubtitleFontScale(scale: Float) = writes.setSubtitleFontScale(scale)
-    suspend fun setSubtitleBottomMarginFraction(fraction: Float) = writes.setSubtitleBottomMarginFraction(fraction)
-    suspend fun setSubtitleStrokeAlpha(alpha: Float) = writes.setSubtitleStrokeAlpha(alpha)
-
-    suspend fun setReaderTapZonesEnabled(enabled: Boolean) = writes.set(Keys.READER_TAP_ZONES_ENABLED, enabled)
-    suspend fun setReaderShowStatusBar(enabled: Boolean) = writes.set(Keys.READER_SHOW_STATUS_BAR, enabled)
-    suspend fun setReaderPrefetchPages(pages: Int) = writes.setReaderPrefetchPages(pages)
-    suspend fun setReaderMemoryBudgetMb(budgetMb: Int) = writes.setReaderMemoryBudgetMb(budgetMb)
-    suspend fun setReaderAutoSplitWidePages(enabled: Boolean) = writes.set(Keys.READER_AUTO_SPLIT_WIDE_PAGES, enabled)
-    suspend fun setReaderImageUpscaleScale(factor: Int) = writes.setReaderImageUpscaleScale(factor)
-    suspend fun setNovelTypography(settings: com.raven.app.core.database.model.NovelTypographySettings) =
-        writes.setNovelTypography(settings)
-    suspend fun setImageLoadConcurrency(threads: Int) = writes.setImageLoadConcurrency(threads)
-    suspend fun setBackgroundSubscriptionSync(enabled: Boolean) = writes.set(Keys.BACKGROUND_SUBSCRIPTION_SYNC, enabled)
-    suspend fun setSeriesRetentionMaxChapters(maxChapters: Int) = writes.set(Keys.SERIES_RETENTION_MAX_CHAPTERS, maxChapters.coerceAtLeast(0))
-    suspend fun setAutoDeleteReadChapters(enabled: Boolean) = writes.set(Keys.AUTO_DELETE_READ_CHAPTERS, enabled)
-
-    suspend fun setOfflineCleanup(policy: OfflineAutoCleanupPolicy) = writes.set(Keys.OFFLINE_CLEANUP_DAYS, policy.days)
-    suspend fun setSeriesAutoCacheCount(count: Int) = writes.set(Keys.SERIES_AUTO_CACHE_COUNT, count.coerceIn(1, 5))
-    suspend fun setDownloadUnmeteredOnly(enabled: Boolean) = writes.set(Keys.DOWNLOAD_UNMETERED_ONLY, enabled)
-    suspend fun setDownloadSort(sort: String) = writes.updateDownloadView { it.copy(sort = sort) }
-    suspend fun setDownloadGroupMode(groupMode: String) = writes.updateDownloadView { it.copy(groupMode = groupMode) }
-    suspend fun setDownloadTagMatchAll(matchAll: Boolean) = writes.updateDownloadView { it.copy(tagMatchAll = matchAll) }
-    suspend fun setFavoritesGroupMode(groupMode: String) = writes.set(Keys.FAVORITES_GROUP_MODE, groupMode)
-
-    suspend fun setStorageLocation(location: StorageLocation) = writes.set(Keys.STORAGE_LOCATION, location.name)
-    suspend fun setPendingStorageLocation(location: StorageLocation?) = writes.set(Keys.PENDING_STORAGE_LOCATION, location?.name.orEmpty())
-    suspend fun applyPendingStorageLocation(): StorageLocation? = writes.applyPendingStorageLocation()
-
-    suspend fun setThemeMode(mode: ThemeMode) = writes.set(Keys.THEME_MODE, mode.name)
-    suspend fun setDynamicColorEnabled(enabled: Boolean) = writes.set(Keys.DYNAMIC_COLOR_ENABLED, enabled)
-    suspend fun setReduceTransparency(enabled: Boolean) = writes.set(Keys.REDUCE_TRANSPARENCY, enabled)
-    suspend fun setUiSoundEffectsEnabled(enabled: Boolean) = writes.set(Keys.UI_SOUND_EFFECTS_ENABLED, enabled)
-    suspend fun setReduceMotion(enabled: Boolean) = writes.set(Keys.REDUCE_MOTION, enabled)
-    suspend fun setHapticFeedbackEnabled(enabled: Boolean) = writes.set(Keys.HAPTIC_FEEDBACK, enabled)
-    suspend fun setRailExtended(enabled: Boolean) = writes.set(Keys.RAIL_EXTENDED, enabled)
-    suspend fun setAutoUpdateCheck(enabled: Boolean) = writes.set(Keys.AUTO_UPDATE_CHECK, enabled)
-    suspend fun setUpdateNotificationsEnabled(enabled: Boolean) = writes.set(Keys.UPDATE_NOTIFICATIONS_ENABLED, enabled)
-
-    suspend fun setSiteSwitchTutorialSeen(seen: Boolean) = writes.set(Keys.SITE_SWITCH_TUTORIAL_SEEN, seen)
-    suspend fun consumeSiteSwitchTutorial(): Boolean = writes.consumeSiteSwitchTutorial()
-    suspend fun markTutorialSeen(tutorialId: String) = writes.markTutorialSeen(tutorialId)
-    suspend fun markTutorialsSeen(tutorialIds: Collection<String>) = writes.markTutorialsSeen(tutorialIds)
-    suspend fun resetAllTutorials() = writes.resetAllTutorials()
-
-    suspend fun setPrivacyScreenSecure(enabled: Boolean) = writes.set(Keys.PRIVACY_SCREEN_SECURE, enabled)
-    suspend fun setAppLockEnabled(enabled: Boolean) = writes.set(Keys.APP_LOCK_ENABLED, enabled)
-    suspend fun setAppLockTimeoutSeconds(seconds: Int) = writes.set(Keys.APP_LOCK_TIMEOUT_SECONDS, seconds.coerceIn(0, 3600))
-    suspend fun setSiteHidden(siteId: SiteId, hidden: Boolean) = writes.setSiteHidden(siteId, hidden)
-
-    fun isIncognitoForSite(siteId: String? = null): Boolean = incognito.isIncognitoForSite(siteId)
-    fun isIncognitoForSite(siteId: SiteId?): Boolean = isIncognitoForSite(siteId?.value)
-    suspend fun isIncognitoForSiteAsync(siteId: String? = null): Boolean = incognito.isIncognitoForSiteAsync(siteId)
-    suspend fun setIncognitoMode(enabled: Boolean) = incognito.setIncognitoMode(enabled)
-    suspend fun setIncognitoSiteIds(siteIds: Set<String>) = incognito.setIncognitoSiteIds(siteIds)
-    suspend fun setSiteIncognito(siteId: SiteId, enabled: Boolean) = setSiteIncognito(siteId.value, enabled)
-    suspend fun setSiteIncognito(siteId: String, enabled: Boolean) = incognito.setSiteIncognito(siteId, enabled)
-
-    suspend fun setWebDavSyncCompleted(epochMs: Long, state: WebDavAutoSyncState) = writes.setWebDavSyncCompleted(epochMs, state)
-    suspend fun setWebDavAutoSyncState(state: WebDavAutoSyncState) = writes.set(Keys.WEBDAV_AUTO_SYNC_STATE, SettingsSerialization.encodeWebDavAutoSyncState(state))
-    suspend fun clearWebDavSyncState() = writes.clearWebDavSyncState()
-
     /** Exports portable user settings for encrypted backups. */
     suspend fun exportPortableSettings(): Map<String, String> = readPortableSettingsSnapshot().second
 
-    internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> = SettingsPortableBackup.readSnapshot(dataStore.data.first())
+    internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> =
+        SettingsPortableBackup.readSnapshot(dataStore.data.first())
 
-    internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) = writes.applyBackupHiddenSites(hiddenSites)
+    internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) = sites.applyBackupHiddenSites(hiddenSites)
 
     suspend fun applyBackupSettings(settingsMap: Map<String, String>, siteLanguages: Map<SiteId, ComicLanguage>) =
         commitBackupSettings(restoreId = null) { settingsMap to siteLanguages }
+
     internal suspend fun commitBackupSettings(
         restoreId: String?,
         snapshot: () -> Pair<Map<String, String>, Map<SiteId, ComicLanguage>>,
     ) = incognito.updatePolicy { prefs -> SettingsPortableBackup.applyRestore(prefs, restoreId, snapshot) }
+
     companion object {
         /** Produces `raven_settings.preferences_pb` via [Context.preferencesDataStoreFile]. */
         const val FILE_NAME: String = "raven_settings"

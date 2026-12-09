@@ -103,7 +103,7 @@ class FavoritesViewModel(
 
     fun selectGroupMode(mode: FavoriteGroupMode) {
         controls.update { it.copy(groupMode = mode) }
-        viewModelScope.launch(dispatchers.io) { runCatching { preferencesRepository.setFavoritesGroupMode(mode.name) } }
+        viewModelScope.launch(dispatchers.io) { runCatching { preferencesRepository.downloads.setFavoritesGroupMode(mode.name) } }
     }
 
     fun toggleSection(key: String) {

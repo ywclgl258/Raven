@@ -1,12 +1,8 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -20,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.state.nullableEnumStateSaver
 import com.raven.app.core.model.MediaKind
@@ -146,12 +143,7 @@ internal fun SmartShelfEditorBottomSheet(
         subtitle = "根据规则实时聚合跨站内容，单页配置完成",
         modifier = Modifier.testTag("smart_shelf_editor_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        RavenSheetContentColumn(spacing = 14.dp) {
             SmartShelfNameFields(suggestedName, controls)
             SmartShelfEditorFilters(editingShelf, siteOptions, onDelete, controls.selectedSiteIdRaw?.let(SiteId::of), draft, controls)
             SmartShelfEditorActions(editingShelf, onSave, onDismiss, draft, draft.name, controls)

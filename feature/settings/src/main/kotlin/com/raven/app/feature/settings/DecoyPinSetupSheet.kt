@@ -2,11 +2,7 @@
 
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
 @Composable
@@ -59,12 +56,7 @@ internal fun DecoyPinSetupSheet(
         subtitle = "Decoy Vault · 与主 PIN 隔离存储，绝不纳入加密备份",
         modifier = Modifier.testTag("settings_decoy_pin_sheet"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        RavenSheetContentColumn {
             SettingsNoticeBanner(
                 title = "访客视图安全说明",
                 message = "在应用锁屏输入访客 PIN 后不会报错，而是自动进入安全封面模糊 + 隐藏私密空间的访客视图。访客 PIN 仅以加盐摘要保存在本机硬件密钥库，不纳入任何导出或同步备份，且不能与主 PIN 相同。",

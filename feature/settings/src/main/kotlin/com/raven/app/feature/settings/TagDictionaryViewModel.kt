@@ -71,7 +71,7 @@ class TagDictionaryViewModel(
 
     fun setAutoSync(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setTagDictAutoSync(enabled)
+            preferencesRepository.sync.setTagDictAutoSync(enabled)
         }
     }
 
@@ -142,7 +142,7 @@ class TagDictionaryViewModel(
         viewModelScope.launch {
             withContext(dispatchers.io) {
                 tagDictionaryRepository.clearCommunityEntries()
-                preferencesRepository.setTagDictSyncState(
+                preferencesRepository.sync.setTagDictSyncState(
                     etag = "",
                     releaseTag = "",
                     updatedAt = 0L,

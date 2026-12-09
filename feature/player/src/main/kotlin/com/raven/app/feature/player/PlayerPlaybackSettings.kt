@@ -107,7 +107,7 @@ internal class PlayerPlaybackSettings(
         val clamped = percent.coerceIn(AppSettings.MIN_VOLUME_BOOST_PERCENT, AppSettings.MAX_VOLUME_BOOST_PERCENT)
         latestAppSettings.update { it.copy(volumeBoostPercent = clamped) }
         playback.setVolumeBoostPercent(clamped)
-        session.scope.launch { preferencesRepository.setVolumeBoostPercent(clamped) }
+        session.scope.launch { preferencesRepository.playback.setVolumeBoostPercent(clamped) }
     }
 
     fun updateSubtitleAppearance(sizePercent: Int, bottomPercent: Int, strokeAlpha: Float) {
@@ -127,15 +127,15 @@ internal class PlayerPlaybackSettings(
             it.copy(subtitleFontScale = fontScale, subtitleBottomMarginFraction = bottomFraction, subtitleStrokeAlpha = alpha)
         }
         session.scope.launch {
-            preferencesRepository.setSubtitleFontScale(fontScale)
-            preferencesRepository.setSubtitleBottomMarginFraction(bottomFraction)
-            preferencesRepository.setSubtitleStrokeAlpha(alpha)
+            preferencesRepository.playback.setSubtitleFontScale(fontScale)
+            preferencesRepository.playback.setSubtitleBottomMarginFraction(bottomFraction)
+            preferencesRepository.playback.setSubtitleStrokeAlpha(alpha)
         }
     }
 
     fun updateDefaultResizeMode(mode: VideoResizeMode) {
         latestAppSettings.update { it.copy(defaultResizeMode = mode.name) }
-        session.scope.launch { preferencesRepository.setDefaultResizeMode(mode.name) }
+        session.scope.launch { preferencesRepository.playback.setDefaultResizeMode(mode.name) }
     }
 
     fun selectStream(stream: VideoStream, saveAsSiteDefault: Boolean) {
@@ -181,7 +181,7 @@ internal class PlayerPlaybackSettings(
     fun resetSitePlaybackPreferences() {
         val siteId = activeTarget.value?.siteId ?: return
         session.scope.launch {
-            preferencesRepository.resetSitePlaybackPreferences(siteId)
+            preferencesRepository.playback.resetSitePlaybackPreferences(siteId)
             session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已恢复该站点默认播放设置"))
         }
     }
@@ -202,7 +202,7 @@ internal class PlayerPlaybackSettings(
                 if (target == null) {
                     flowOf<Pair<SiteId?, PlaybackPreferences>>(null to PlaybackPreferences())
                 } else {
-                    preferencesRepository.observeEffectivePlaybackPreferences(target.siteId)
+                    preferencesRepository.playback.observeEffectivePlaybackPreferences(target.siteId)
                         .map { prefs -> target.siteId to prefs }
                 }
             }
@@ -233,6 +233,6 @@ internal class PlayerPlaybackSettings(
         val current = effectivePlaybackPrefs.value.copy(siteId = siteId)
         val updated = transform(current).copy(siteId = siteId)
         effectivePlaybackPrefs.value = updated
-        session.scope.launch { preferencesRepository.savePlaybackPreferences(updated) }
+        session.scope.launch { preferencesRepository.playback.savePlaybackPreferences(updated) }
     }
 }

@@ -28,13 +28,13 @@ internal suspend fun applyStartupDefaultSiteOnColdStart(
         registeredSiteIds = visibleIds,
     )
     if (target != null) {
-        preferencesRepository.selectActiveSiteAndRecordOpen(target)
+        preferencesRepository.sites.selectActiveSiteAndRecordOpen(target)
         return
     }
     if (settings.activeSiteId in visibleIds) {
-        preferencesRepository.recordSiteOpen(settings.activeSiteId)
+        preferencesRepository.sites.recordSiteOpen(settings.activeSiteId)
         return
     }
     val fallback = visibleIds.firstOrNull() ?: return
-    preferencesRepository.selectActiveSiteAndRecordOpen(fallback)
+    preferencesRepository.sites.selectActiveSiteAndRecordOpen(fallback)
 }

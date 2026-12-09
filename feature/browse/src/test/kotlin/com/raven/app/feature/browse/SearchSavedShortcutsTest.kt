@@ -22,6 +22,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import com.raven.app.core.database.repository.observeSavedSearches
+import com.raven.app.core.database.repository.saveSavedSearch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchSavedShortcutsTest {
@@ -43,7 +45,7 @@ class SearchSavedShortcutsTest {
         val legacy = SavedSearch("legacy", "Legacy", query = "legacy", siteIds = emptyList())
         harness.savedSearchDao.upsert(legacy.toEntity())
         val plugins = listOf(searchableSite(video), searchableSite(comic))
-        harness.preferencesRepository.setActiveSiteId(video)
+        harness.preferencesRepository.sites.setActiveSiteId(video)
         val vm = harness.viewModel(plugins)
 
         vm.uiState.test {
@@ -65,7 +67,7 @@ class SearchSavedShortcutsTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val savedSource = searchableSite(SiteId.R34V)
         val otherSource = searchableSite(SiteId.NHENTAI)
-        harness.preferencesRepository.setActiveSiteId(otherSource.id)
+        harness.preferencesRepository.sites.setActiveSiteId(otherSource.id)
         val vm = harness.viewModel(listOf(savedSource, otherSource))
         harness.subscriptionRepository.saveSavedSearch(
             SavedSearch("filters", "Only filters", query = "", siteIds = listOf(savedSource.id), filters = AdvancedSearchFilters(year = 2024)),
@@ -146,7 +148,7 @@ class SearchSavedShortcutsTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val active = searchableSite(SiteId.R34V)
         val source = searchableSite(SiteId.NHENTAI)
-        harness.preferencesRepository.setActiveSiteId(active.id)
+        harness.preferencesRepository.sites.setActiveSiteId(active.id)
         val vm = harness.viewModel(listOf(active, source), RavenRoute.Search(sourceSiteId = source.id.value))
 
         vm.updateQuery("source query")
@@ -174,7 +176,7 @@ class SearchSavedShortcutsTest {
         advanceUntilIdle()
         val shortcutRequest = target.searchRequests.single()
         target.searchRequests.clear()
-        harness.preferencesRepository.setActiveSiteId(other.id)
+        harness.preferencesRepository.sites.setActiveSiteId(other.id)
 
         harness.viewModel(listOf(target, other), RavenRoute.Search(savedSearchId = recipe.id))
         advanceUntilIdle()

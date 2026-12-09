@@ -50,7 +50,7 @@ internal fun Module.registerPlaybackBindings() {
             transportFactory = get(),
             seekPreviewHttp = get(),
             dispatchers = get(),
-            isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
+            isIncognito = { siteId -> get<PreferencesRepository>().privacy.isIncognitoForSite(siteId) },
         )
     }
 

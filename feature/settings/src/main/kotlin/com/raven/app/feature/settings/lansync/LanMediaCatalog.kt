@@ -23,6 +23,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import com.raven.app.core.media.storage.comicSidecarFile
+import com.raven.app.core.media.storage.scanDiskSidecars
+import com.raven.app.core.media.storage.videoSidecarFile
+import com.raven.app.core.media.storage.writeComicSidecar
+import com.raven.app.core.media.storage.writeVideoSidecar
+import com.raven.app.core.media.reader.importOfflineBook
+import com.raven.app.core.media.reader.inspectDiskBookForRecovery
 
 /**
  * Builds and installs LAN media-transfer packages from completed local downloads.

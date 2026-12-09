@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.raven.app.core.database.repository.observeSavedSearches
+import com.raven.app.core.database.repository.observeSeriesFollows
 
 internal class SubscriptionRefreshActions(
     private val scope: CoroutineScope,

@@ -69,7 +69,7 @@ internal class PlayerSubtitles(
         persistJob = session.backgroundScope.launch {
             val current = session.effectivePlaybackPrefs.value.copy(siteId = siteId, subtitleOffsetMs = valueMs)
             session.effectivePlaybackPrefs.value = current
-            preferences.savePlaybackPreferences(current)
+            preferences.playback.savePlaybackPreferences(current)
         }
     }
 

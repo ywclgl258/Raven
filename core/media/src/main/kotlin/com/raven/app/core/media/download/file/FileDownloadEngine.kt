@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import com.raven.app.core.media.storage.atomicWriteText
 
 /** A unit entry persisted next to a download manifest so resume does not need the original spec. */
 @Serializable

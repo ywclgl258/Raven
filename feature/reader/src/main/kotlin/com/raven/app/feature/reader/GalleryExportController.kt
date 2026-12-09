@@ -57,7 +57,7 @@ internal class GalleryExportController(
                 val targetMediaId = detail.item.id.ifBlank { mediaId }
                 val preferOriginal = if (descriptor()?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true) {
                     readerResult {
-                        preferences.observeEffectiveReaderPreferences(siteId, targetMediaId).first().preferOriginalImages
+                        preferences.reader.observeEffectiveReaderPreferences(siteId, targetMediaId).first().preferOriginalImages
                     }.getOrDefault(false)
                 } else {
                     false

@@ -9,91 +9,109 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+/** 宿主生命周期副作用（前台轮询、队列导航、启动参数）所需的输入。 */
+internal data class PlayerHostEffectParams(
+    val sideEffects: Flow<PlayerSideEffect>,
+    val pendingQueueNavigation: StateFlow<PlayerQueueNavigation?>,
+    val deliverQueueNavigation: (Long, (PlayerSideEffect.QueueNavigation) -> Unit) -> Unit,
+    val activeLaunchArgs: StateFlow<PlayerLaunchArgs?>,
+    val runForegroundTicker: suspend () -> Unit,
+    val setFullscreenState: (Boolean) -> Unit,
+    val navigator: PlayerNavigator,
+    val isInPipMode: Boolean,
+    val snackbarHostState: SnackbarHostState,
+)
+
+/** 覆盖层副作用（面板开合、临时倍速、错误提示）所需的输入。 */
+internal data class PlayerOverlayEffectParams(
+    val setActiveSheetOpen: (Boolean) -> Unit,
+    val stopTemporarySpeed: () -> Unit,
+    val clearSeekPreviewFrame: () -> Unit,
+    val retryLoad: () -> Unit,
+    val clearNotice: () -> Unit,
+    val uiState: PlayerUiState,
+    val overlay: PlayerOverlayState,
+    val zoom: PlayerViewportState,
+    val isFullscreen: Boolean?,
+    val onInteractiveOverlayChanged: (Boolean) -> Unit,
+    val isTabletopPosture: Boolean,
+)
+
+/** 键盘与音量快捷键所需的输入。 */
+internal data class PlayerKeyboardParams(
+    val togglePlayPause: () -> Unit,
+    val seekByConfiguredStep: (Boolean) -> Unit,
+    val setSessionSpeed: (Float) -> Unit,
+    val currentEffectiveSpeed: () -> Float,
+    val currentPlayer: () -> ExoPlayer?,
+    val registerKeyboardHandler: (((KeyEvent) -> Boolean)?) -> Unit,
+    val audioManager: AudioManager?,
+    val uiState: PlayerUiState,
+    val overlay: PlayerOverlayState,
+    val isInPipMode: Boolean,
+)
+
 /** Lifecycle effects, navigation and keyboard wiring for the video player screen. */
 @Composable
 internal fun PlayerEffectsHost(
-    sideEffects: Flow<PlayerSideEffect>,
-    pendingQueueNavigation: StateFlow<PlayerQueueNavigation?>,
-    deliverQueueNavigation: (Long, (PlayerSideEffect.QueueNavigation) -> Unit) -> Unit,
-    activeLaunchArgs: StateFlow<PlayerLaunchArgs?>,
-    runForegroundTicker: suspend () -> Unit,
-    setFullscreenState: (Boolean) -> Unit,
-    setActiveSheetOpen: (Boolean) -> Unit,
-    stopTemporarySpeed: () -> Unit,
-    clearSeekPreviewFrame: () -> Unit,
-    retryLoad: () -> Unit,
-    clearNotice: () -> Unit,
-    togglePlayPause: () -> Unit,
-    seekByConfiguredStep: (Boolean) -> Unit,
-    setSessionSpeed: (Float) -> Unit,
-    currentEffectiveSpeed: () -> Float,
-    currentPlayer: () -> ExoPlayer?,
+    host: PlayerHostEffectParams,
+    overlayEffects: PlayerOverlayEffectParams,
+    keyboard: PlayerKeyboardParams,
     flushWatchProgress: suspend () -> Unit,
-    navigator: PlayerNavigator,
-    uiState: PlayerUiState,
-    overlay: PlayerOverlayState,
-    zoom: PlayerViewportState,
-    isInPipMode: Boolean,
-    isFullscreen: Boolean?,
     effectiveFullscreen: Boolean,
     scope: CoroutineScope,
-    onInteractiveOverlayChanged: (Boolean) -> Unit,
-    isTabletopPosture: Boolean,
-    registerKeyboardHandler: (((KeyEvent) -> Boolean)?) -> Unit,
-    audioManager: AudioManager?,
-    snackbarHostState: SnackbarHostState,
 ): PlayerNavigationActions {
     PlayerHostEffects(
-        sideEffects = sideEffects,
-        pendingQueueNavigation = pendingQueueNavigation,
-        deliverQueueNavigation = deliverQueueNavigation,
-        activeLaunchArgs = activeLaunchArgs,
-        runForegroundTicker = runForegroundTicker,
-        setFullscreenState = setFullscreenState,
-        navigator = navigator,
-        isInPipMode = isInPipMode,
-        snackbarHostState = snackbarHostState,
+        sideEffects = host.sideEffects,
+        pendingQueueNavigation = host.pendingQueueNavigation,
+        deliverQueueNavigation = host.deliverQueueNavigation,
+        activeLaunchArgs = host.activeLaunchArgs,
+        runForegroundTicker = host.runForegroundTicker,
+        setFullscreenState = host.setFullscreenState,
+        navigator = host.navigator,
+        isInPipMode = host.isInPipMode,
+        snackbarHostState = host.snackbarHostState,
     )
     PlayerOverlayEffects(
-        setActiveSheetOpen = setActiveSheetOpen,
-        setFullscreenState = setFullscreenState,
-        stopTemporarySpeed = stopTemporarySpeed,
-        clearSeekPreviewFrame = clearSeekPreviewFrame,
-        retryLoad = retryLoad,
-        clearNotice = clearNotice,
-        uiState = uiState,
-        overlay = overlay,
-        zoom = zoom,
-        isFullscreen = isFullscreen,
-        isInPipMode = isInPipMode,
-        onInteractiveOverlayChanged = onInteractiveOverlayChanged,
-        isTabletopPosture = isTabletopPosture,
+        setActiveSheetOpen = overlayEffects.setActiveSheetOpen,
+        setFullscreenState = host.setFullscreenState,
+        stopTemporarySpeed = overlayEffects.stopTemporarySpeed,
+        clearSeekPreviewFrame = overlayEffects.clearSeekPreviewFrame,
+        retryLoad = overlayEffects.retryLoad,
+        clearNotice = overlayEffects.clearNotice,
+        uiState = overlayEffects.uiState,
+        overlay = overlayEffects.overlay,
+        zoom = overlayEffects.zoom,
+        isFullscreen = overlayEffects.isFullscreen,
+        isInPipMode = host.isInPipMode,
+        onInteractiveOverlayChanged = overlayEffects.onInteractiveOverlayChanged,
+        isTabletopPosture = overlayEffects.isTabletopPosture,
     )
     val navigation = playerNavigationActions(
-        setFullscreenState = setFullscreenState,
+        setFullscreenState = host.setFullscreenState,
         flushWatchProgress = flushWatchProgress,
-        navigator = navigator,
-        uiState = uiState,
-        isInPipMode = isInPipMode,
+        navigator = host.navigator,
+        uiState = overlayEffects.uiState,
+        isInPipMode = host.isInPipMode,
         effectiveFullscreen = effectiveFullscreen,
         scope = scope,
-        overlay = overlay,
+        overlay = overlayEffects.overlay,
     )
     PlayerKeyboardControls(
-        onTogglePlayPause = togglePlayPause,
-        onSeekByConfiguredStep = seekByConfiguredStep,
-        onSetSessionSpeed = setSessionSpeed,
-        currentEffectiveSpeed = currentEffectiveSpeed,
+        onTogglePlayPause = keyboard.togglePlayPause,
+        onSeekByConfiguredStep = keyboard.seekByConfiguredStep,
+        onSetSessionSpeed = keyboard.setSessionSpeed,
+        currentEffectiveSpeed = keyboard.currentEffectiveSpeed,
         onToggleMute = {
-            currentPlayer()?.let { player ->
+            keyboard.currentPlayer()?.let { player ->
                 if (player.volume > 0f) player.mute() else player.unmute()
             }
         },
-        uiState = uiState,
-        overlay = overlay,
-        isInPipMode = isInPipMode,
-        registerKeyboardHandler = registerKeyboardHandler,
-        audioManager = audioManager,
+        uiState = keyboard.uiState,
+        overlay = keyboard.overlay,
+        isInPipMode = keyboard.isInPipMode,
+        registerKeyboardHandler = keyboard.registerKeyboardHandler,
+        audioManager = keyboard.audioManager,
         toggleFullscreenAction = navigation.toggleFullscreen,
     )
     return navigation

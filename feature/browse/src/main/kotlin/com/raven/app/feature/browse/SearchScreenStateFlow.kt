@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import com.raven.app.core.database.repository.observeSavedSearches
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SearchScreenStateFlow(

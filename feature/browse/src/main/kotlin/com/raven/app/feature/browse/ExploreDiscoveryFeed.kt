@@ -82,20 +82,20 @@ internal fun ExploreDiscoveryFeed(
 internal fun rememberExploreFilterBarVisible(
     uiState: ExploreUiState,
     activeSite: SiteDescriptor?,
-    exploreStage: String,
+    exploreStage: ExploreStage,
     videoGridState: LazyGridState,
     galleryGridState: LazyStaggeredGridState,
 ): Boolean {
     var filterBarVisible by rememberSaveable(activeSite?.id, uiState.filter) { mutableStateOf(true) }
     LaunchedEffect(exploreStage, videoGridState, galleryGridState, activeSite?.id, uiState.filter) {
-        if (exploreStage != "video" && exploreStage != "gallery") {
+        if (exploreStage != ExploreStage.Video && exploreStage != ExploreStage.Gallery) {
             filterBarVisible = true
             return@LaunchedEffect
         }
         var previousIndex = 0
         var previousOffset = 0
         snapshotFlow {
-            if (exploreStage == "video") {
+            if (exploreStage == ExploreStage.Video) {
                 videoGridState.firstVisibleItemIndex to videoGridState.firstVisibleItemScrollOffset
             } else {
                 galleryGridState.firstVisibleItemIndex to galleryGridState.firstVisibleItemScrollOffset

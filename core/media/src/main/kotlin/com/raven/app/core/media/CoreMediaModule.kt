@@ -35,6 +35,7 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
 import org.koin.core.module.Module
 import org.koin.dsl.module
+import com.raven.app.core.media.reader.duplicateBookCandidates
 
 /**
  * Koin DI module for `:core:media` per `ARCHITECTURE.md` §3.1.
@@ -108,7 +109,7 @@ val coreMediaModule: Module = module {
             dispatchers = get(),
             hostPacer = get<HostPacer>(),
             errorReporter = getOrNull(),
-            isIncognito = { siteId -> get<PreferencesRepository>().isIncognitoForSite(siteId) },
+            isIncognito = { siteId -> get<PreferencesRepository>().privacy.isIncognitoForSite(siteId) },
             upscaleModelManager = get(),
             srCache = get(),
         )
@@ -167,7 +168,7 @@ val coreMediaModule: Module = module {
             networkAllowedProvider = { get<DownloadPolicyController>().isNetworkAllowed },
             preferOriginalProvider = { item ->
                 get<PreferencesRepository>()
-                    .observeEffectiveReaderPreferences(item.siteId, item.id)
+                    .reader.observeEffectiveReaderPreferences(item.siteId, item.id)
                     .first()
                     .preferOriginalImages
             },

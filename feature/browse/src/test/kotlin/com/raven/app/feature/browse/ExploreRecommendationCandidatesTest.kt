@@ -43,7 +43,7 @@ class ExploreRecommendationCandidatesTest {
         val hidden = SiteId.EHENTAI
         val hiddenRows = listOf(PrivateLibraryIdentity(active.value, "private"))
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(hidden, true)
+        settings.sites.setSiteHidden(hidden, true)
         val policy = PrivateLibraryAccess(settings, object : PrivateLibraryDao {
             override fun observeHiddenLibrary() = flowOf(hiddenRows)
             override suspend fun readHiddenLibrary() = hiddenRows

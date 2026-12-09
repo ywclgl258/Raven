@@ -442,7 +442,7 @@ class StatsViewModelTest {
             dao = privateDao,
             scope = backgroundScope,
         )
-        harness.preferencesRepository.setSiteHidden(SiteId.NHENTAI, true)
+        harness.preferencesRepository.sites.setSiteHidden(SiteId.NHENTAI, true)
 
         harness.historyRepository.saveWatchProgress(
             WatchProgress(

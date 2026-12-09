@@ -2,10 +2,13 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.SearchQueryTerms
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -58,89 +61,106 @@ internal class SingleSiteSearchRunner(
     }
 
     fun loadNextPage() {
-        val snap = _state.value
-        val siteId = snap.siteId ?: return
-        if (snap.isLoading || snap.isLoadingMore || snap.authRequired || !snap.hasMore) return
-        val plugin = siteRegistry.get(siteId) ?: return
-        val searchSource = plugin.searchSource ?: return
-        val baseRequest = activeSubmittedRequest ?: return
-        val filters = baseRequest.advancedFilters
-        val runGeneration = activeGeneration
-        val epoch = snap.authEpoch
-        if (!isCurrent(plugin, runGeneration, epoch)) return
-
+        val context = paginationContext() ?: return
         paginateJob?.cancel()
         paginateJob = scope.launch {
-            if (!isCurrent(plugin, runGeneration, epoch)) return@launch
+            if (!isCurrent(context.plugin, context.generation, context.epoch)) return@launch
             _state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
-            var currentRaw = snap.rawItems
-            var currentPageNum = snap.currentPage
-            var nextPage = snap.nextPage
-            var nextCursor = snap.nextCursor
-            var hasMore = snap.hasMore
-            var extraSkips = 0
-
+            val cursor = PageCursor(
+                rawItems = context.rawItems,
+                currentPage = context.currentPage,
+                nextPage = context.nextPage,
+                nextCursor = context.nextCursor,
+                hasMore = context.hasMore,
+            )
             try {
-                while (true) {
-                    if (!isCurrent(plugin, runGeneration, epoch)) return@launch
-                    val pageToLoad = nextPage ?: (currentPageNum + 1)
-                    val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
-                    val page = withContext(dispatchers.io) {
-                        sessionStore.searchAtEpoch(plugin, epoch, searchSource, request)
-                    } ?: return@launch
-                    if (!isCurrent(plugin, runGeneration, epoch)) return@launch
-                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
-                    val progressed = merged.size > currentRaw.size ||
-                        (page.nextCursor != null && page.nextCursor != nextCursor)
-                    val pageFilteredEmpty = filters.hasDateFilter && page.items.isNotEmpty() &&
-                        (currentRaw.size until merged.size).none { merged[it].matchesSearchDate(filters) }
-
-                    currentRaw = merged
-                    currentPageNum = pageToLoad
-                    nextPage = page.nextPage
-                    nextCursor = page.nextCursor
-                    hasMore = page.hasMore && progressed
-
-                    if (pageFilteredEmpty && hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES) {
-                        extraSkips++
-                        continue
-                    }
-
-                    ensureActive()
-                    _state.update { cur ->
-                        if (!isCurrent(plugin, runGeneration, epoch) || cur.siteId != siteId) return@update cur
-                        cur.copy(
-                            isLoadingMore = false,
-                            paginationErrorMessage = null,
-                            rawItems = currentRaw,
-                            currentPage = currentPageNum,
-                            nextPage = nextPage,
-                            nextCursor = nextCursor,
-                            hasMore = hasMore,
-                        )
-                    }
-                    break
-                }
+                if (!fetchNextPage(context, cursor)) return@launch
+                ensureActive()
+                applyPagedResult(context, cursor)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
-                if (!isCurrent(plugin, runGeneration, epoch)) return@launch
-                _state.update { cur ->
-                    if (cur.siteId != siteId) return@update cur
-                    cur.copy(
-                        isLoadingMore = false,
-                        rawItems = currentRaw,
-                        currentPage = currentPageNum,
-                        nextPage = nextPage,
-                        nextCursor = nextCursor,
-                        hasMore = hasMore,
-                        paginationErrorMessage = error.toBrowseFailure(networkConnected?.value).message,
-                    )
-                }
+                if (!isCurrent(context.plugin, context.generation, context.epoch)) return@launch
+                applyPaginationFailure(context, cursor, error)
             }
         }
     }
 
+    /** Resolves every guard for one pagination attempt; null means "nothing to do". */
+    private fun paginationContext(): PaginationContext? {
+        val snap = _state.value
+        val siteId = snap.siteId ?: return null
+        if (snap.isLoading || snap.isLoadingMore || snap.authRequired || !snap.hasMore) return null
+        val plugin = siteRegistry.get(siteId) ?: return null
+        val searchSource = plugin.searchSource ?: return null
+        val baseRequest = activeSubmittedRequest ?: return null
+        val runGeneration = activeGeneration
+        val epoch = snap.authEpoch
+        if (!isCurrent(plugin, runGeneration, epoch)) return null
+        return PaginationContext(
+            siteId = siteId,
+            plugin = plugin,
+            searchSource = searchSource,
+            baseRequest = baseRequest,
+            filters = baseRequest.advancedFilters,
+            generation = runGeneration,
+            epoch = epoch,
+            rawItems = snap.rawItems,
+            currentPage = snap.currentPage,
+            nextPage = snap.nextPage,
+            nextCursor = snap.nextCursor,
+            hasMore = snap.hasMore,
+        )
+    }
+
+    /** Pulls the next page, auto-skipping date-filtered pages up to [MAX_AUTO_SKIP_FILTERED_PAGES]. */
+    private suspend fun fetchNextPage(context: PaginationContext, cursor: PageCursor): Boolean {
+        var extraSkips = 0
+        while (true) {
+            if (!isCurrent(context.plugin, context.generation, context.epoch)) return false
+            val pageToLoad = cursor.nextPage ?: (cursor.currentPage + 1)
+            val request = context.baseRequest.copy(page = pageToLoad, cursor = cursor.nextCursor)
+            val page = withContext(dispatchers.io) {
+                sessionStore.searchAtEpoch(context.plugin, context.epoch, context.searchSource, request)
+            } ?: return false
+            if (!isCurrent(context.plugin, context.generation, context.epoch)) return false
+            cursor.absorb(page, pageToLoad, context.filters)
+            val canSkip = cursor.lastPageFilteredEmpty && cursor.hasMore && extraSkips < MAX_AUTO_SKIP_FILTERED_PAGES
+            if (!canSkip) return true
+            extraSkips++
+        }
+    }
+
+    private fun applyPagedResult(context: PaginationContext, cursor: PageCursor) {
+        _state.update { cur ->
+            val stillCurrent = isCurrent(context.plugin, context.generation, context.epoch)
+            if (!stillCurrent || cur.siteId != context.siteId) return@update cur
+            cur.copy(
+                isLoadingMore = false,
+                paginationErrorMessage = null,
+                rawItems = cursor.rawItems,
+                currentPage = cursor.currentPage,
+                nextPage = cursor.nextPage,
+                nextCursor = cursor.nextCursor,
+                hasMore = cursor.hasMore,
+            )
+        }
+    }
+
+    private fun applyPaginationFailure(context: PaginationContext, cursor: PageCursor, error: Throwable) {
+        _state.update { cur ->
+            if (cur.siteId != context.siteId) return@update cur
+            cur.copy(
+                isLoadingMore = false,
+                rawItems = cursor.rawItems,
+                currentPage = cursor.currentPage,
+                nextPage = cursor.nextPage,
+                nextCursor = cursor.nextCursor,
+                hasMore = cursor.hasMore,
+                paginationErrorMessage = error.toBrowseFailure(networkConnected?.value).message,
+            )
+        }
+    }
     fun start(
         targetSiteId: SiteId,
         terms: SearchQueryTerms,
@@ -242,6 +262,46 @@ internal class SingleSiteSearchRunner(
                     authRequired = failure.authRequired, errorMessage = failure.message, connectionIssue = failure.connectionIssue,
                 )
             }
+        }
+    }
+
+    private class PaginationContext(
+        val siteId: SiteId,
+        val plugin: SitePlugin,
+        val searchSource: SearchSource,
+        val baseRequest: FeedRequest,
+        val filters: AdvancedSearchFilters,
+        val generation: Long,
+        val epoch: Long,
+        val rawItems: List<MediaItem>,
+        val currentPage: Int,
+        val nextPage: Int?,
+        val nextCursor: String?,
+        val hasMore: Boolean,
+    )
+
+    /** Mutable pagination cursor shared by the fetch loop and the two terminal handlers. */
+    private class PageCursor(
+        var rawItems: List<MediaItem>,
+        var currentPage: Int,
+        var nextPage: Int?,
+        var nextCursor: String?,
+        var hasMore: Boolean,
+    ) {
+        var lastPageFilteredEmpty: Boolean = false
+
+        fun absorb(page: FeedPage, pageToLoad: Int, filters: AdvancedSearchFilters) {
+            val previousSize = rawItems.size
+            val merged = mergeUniqueMediaItems(rawItems, page.items)
+            val progressed = merged.size > previousSize ||
+                (page.nextCursor != null && page.nextCursor != nextCursor)
+            lastPageFilteredEmpty = filters.hasDateFilter && page.items.isNotEmpty() &&
+                (previousSize until merged.size).none { merged[it].matchesSearchDate(filters) }
+            rawItems = merged
+            currentPage = pageToLoad
+            nextPage = page.nextPage
+            nextCursor = page.nextCursor
+            hasMore = page.hasMore && progressed
         }
     }
 

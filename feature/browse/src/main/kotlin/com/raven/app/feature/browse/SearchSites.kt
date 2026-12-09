@@ -108,7 +108,7 @@ internal class SearchSites(
         mutex.withLock {
             val allowed = visibleSearchable()
             val allowedIds = allowed.mapTo(HashSet()) { it.id }
-            preferences.setCrossSearchSiteIds(normalizeCrossSiteSelection(siteIds.filter { it in allowedIds }, allowed, allowedIds))
+            preferences.sites.setCrossSearchSiteIds(normalizeCrossSiteSelection(siteIds.filter { it in allowedIds }, allowed, allowedIds))
         }
     }
 
@@ -122,7 +122,7 @@ internal class SearchSites(
         .ifEmpty { allowed.map { it.id } }
 
     private suspend fun persist(siteIds: List<SiteId>) {
-        preferences.setCrossSearchSiteIds(siteIds)
+        preferences.sites.setCrossSearchSiteIds(siteIds)
         initialCrossSiteIds.value = null
     }
 }

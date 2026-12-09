@@ -29,6 +29,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.raven.app.core.media.reader.commitDownload
 
 /** Runs an exclusive gallery claim through preparation, bounded page transfers, and commit. */
 internal class GalleryDownloadWorker(

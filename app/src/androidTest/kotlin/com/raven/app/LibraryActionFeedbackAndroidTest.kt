@@ -55,8 +55,8 @@ class LibraryActionFeedbackAndroidTest {
     @Before
     fun skipTutorials() = runBlocking {
         originalSettings = preferences.currentSettings()
-        preferences.markTutorialsSeen(FeatureTutorialIds.ALL)
-        preferences.consumeSiteSwitchTutorial()
+        preferences.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
+        preferences.tutorials.consumeSiteSwitchTutorial()
         Unit
     }
 
@@ -64,9 +64,9 @@ class LibraryActionFeedbackAndroidTest {
     fun restoreTutorials() {
         val original = originalSettings ?: return
         runBlocking {
-            preferences.resetAllTutorials()
-            preferences.markTutorialsSeen(original.seenTutorials)
-            if (original.siteSwitchTutorialSeen) preferences.consumeSiteSwitchTutorial()
+            preferences.tutorials.resetAllTutorials()
+            preferences.tutorials.markTutorialsSeen(original.seenTutorials)
+            if (original.siteSwitchTutorialSeen) preferences.tutorials.consumeSiteSwitchTutorial()
         }
     }
 
@@ -144,8 +144,8 @@ class LibraryActionFeedbackAndroidTest {
         val downloads = downloadFixtures()
         try {
             runBlocking {
-                preferences.setDownloadSort("RECENT")
-                preferences.setDownloadGroupMode("NONE")
+                preferences.downloads.setDownloadSort("RECENT")
+                preferences.downloads.setDownloadGroupMode("NONE")
                 repository.upsertAll(downloads)
             }
             openLibraryTab("离线下载")
@@ -153,8 +153,8 @@ class LibraryActionFeedbackAndroidTest {
         } finally {
             runBlocking {
                 downloads.forEach { repository.delete(it.id) }
-                preferences.setDownloadSort(savedView.sort)
-                preferences.setDownloadGroupMode(savedView.groupMode)
+                preferences.downloads.setDownloadSort(savedView.sort)
+                preferences.downloads.setDownloadGroupMode(savedView.groupMode)
             }
         }
     }
@@ -216,7 +216,8 @@ class LibraryActionFeedbackAndroidTest {
                 id = if (index == 37) id else "iwara:$id:720p",
                 siteId = SiteId.IWARA,
                 mediaId = id,
-                url = "https://example.invalid/video/$id",
+                // Site-owned address: the backup validator rejects cross-site work addresses.
+                url = "https://www.iwara.tv/video/$id",
                 title = "下载夹具 ${prefix.take(8)} $index",
                 kind = DownloadKind.VIDEO,
                 status = if (index == 37) DownloadStatus.FAILED else DownloadStatus.PAUSED,
@@ -237,7 +238,7 @@ class LibraryActionFeedbackAndroidTest {
                 targetId = id,
                 kind = FavoriteKind.VIDEO,
                 title = "收藏夹具 ${prefix.take(8)} $index",
-                url = "https://example.invalid/video/$id",
+                url = "https://www.iwara.tv/video/$id",
                 addedAt = now - index,
             )
         }

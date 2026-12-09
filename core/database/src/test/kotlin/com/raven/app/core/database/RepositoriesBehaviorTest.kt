@@ -58,6 +58,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.raven.app.core.database.repository.deleteSavedSearch
+import com.raven.app.core.database.repository.saveSavedSearch
 
 class RepositoriesBehaviorTest {
 
@@ -288,15 +290,15 @@ class RepositoriesBehaviorTest {
         val repo = PreferencesRepository(settingsStore, db.playbackPreferences, db.readerPreferences)
 
         // Default playback inherits DataStore speed & quality
-        repo.setDefaultPlaybackSpeed(1.5f)
-        repo.setPreferredQuality("1080p")
-        val fromDataStore = repo.observeEffectivePlaybackPreferences(SiteId.R34V).first()
+        repo.playback.setDefaultPlaybackSpeed(1.5f)
+        repo.playback.setPreferredQuality("1080p")
+        val fromDataStore = repo.playback.observeEffectivePlaybackPreferences(SiteId.R34V).first()
         assertEquals(1.5f, fromDataStore.defaultSpeed, 0.001f)
         assertEquals("1080p", fromDataStore.preferredQuality)
 
         // Site override takes precedence over global
-        repo.savePlaybackPreferences(PlaybackPreferences(siteId = SiteId.R34V, defaultSpeed = 2.0f, seekStepSeconds = 15))
-        val siteOverride = repo.observeEffectivePlaybackPreferences(SiteId.R34V).first()
+        repo.playback.savePlaybackPreferences(PlaybackPreferences(siteId = SiteId.R34V, defaultSpeed = 2.0f, seekStepSeconds = 15))
+        val siteOverride = repo.playback.observeEffectivePlaybackPreferences(SiteId.R34V).first()
         assertEquals(2.0f, siteOverride.defaultSpeed, 0.001f)
         assertEquals(15, siteOverride.seekStepSeconds)
 
@@ -321,17 +323,17 @@ class RepositoriesBehaviorTest {
             autoTrimMargins = false,
         )
 
-        repo.saveReaderPreferences(globalReader)
-        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
-        repo.saveReaderPreferences(siteReader)
-        assertEquals(siteReader.copy(mediaId = "b1"), repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
-        repo.saveReaderPreferences(bookReader)
-        assertEquals(bookReader, repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
+        repo.reader.saveReaderPreferences(globalReader)
+        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.reader.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
+        repo.reader.saveReaderPreferences(siteReader)
+        assertEquals(siteReader.copy(mediaId = "b1"), repo.reader.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
+        repo.reader.saveReaderPreferences(bookReader)
+        assertEquals(bookReader, repo.reader.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
 
-        repo.resetBookReaderPreferences(SiteId.EHENTAI, "b1")
-        assertEquals(siteReader.copy(mediaId = "b1"), repo.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
-        repo.resetSiteReaderPreferences(SiteId.EHENTAI)
-        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
+        repo.reader.resetBookReaderPreferences(SiteId.EHENTAI, "b1")
+        assertEquals(siteReader.copy(mediaId = "b1"), repo.reader.getEffectiveReaderPreferences(SiteId.EHENTAI, "b1"))
+        repo.reader.resetSiteReaderPreferences(SiteId.EHENTAI)
+        assertEquals(globalReader.copy(siteId = SiteId.EHENTAI, mediaId = "b1"), repo.reader.observeEffectiveReaderPreferences(SiteId.EHENTAI, "b1").first())
     }
 
     @Test

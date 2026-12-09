@@ -147,7 +147,7 @@ class OfflineUpscaleService(
         val supportsOriginal = siteRegistryProvider().get(siteId)
             ?.descriptor?.hasCapability(SiteCapability.ORIGINAL_IMAGES) == true
         if (!supportsOriginal) return false
-        return preferencesRepository.observeEffectiveReaderPreferences(siteId, mediaId)
+        return preferencesRepository.reader.observeEffectiveReaderPreferences(siteId, mediaId)
             .first()
             .preferOriginalImages
     }

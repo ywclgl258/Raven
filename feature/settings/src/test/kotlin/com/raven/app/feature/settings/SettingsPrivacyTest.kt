@@ -37,7 +37,7 @@ class SettingsPrivacyTest {
         val store = pinStore { now }
         val lock = coordinator(store) { now }
         val db = FakeDatabaseBundle()
-        db.preferencesRepository.setAppLockEnabled(true)
+        db.preferencesRepository.privacy.setAppLockEnabled(true)
         lock.onSettingsLoaded(db.preferencesRepository.currentSettings())
         assertFalse(lock.verifyPin("0000"))
         assertFalse(lock.verifyPin("0000"))
@@ -81,8 +81,8 @@ class SettingsPrivacyTest {
         val lock = coordinator(store)
         val backingStore = InMemoryPreferencesDataStore()
         val settings = SettingsDataStore(backingStore)
-        settings.setAppLockEnabled(true)
-        settings.setSiteHidden(SiteId.NHENTAI, true)
+        settings.privacy.setAppLockEnabled(true)
+        settings.sites.setSiteHidden(SiteId.NHENTAI, true)
         lock.onSettingsLoaded(settings.currentSettings())
         assertTrue(lock.verifyPin(DECOY_PIN))
 
@@ -102,7 +102,7 @@ class SettingsPrivacyTest {
         coldStart.onBiometricUnlocked()
         assertTrue(coldStart.state.value.allowsOwnerAccess)
 
-        settings.setAppLockEnabled(false)
+        settings.privacy.setAppLockEnabled(false)
         val explicitlyDisabled = coordinator(store)
         explicitlyDisabled.onSettingsLoaded(settings.currentSettings())
         relock(explicitlyDisabled)

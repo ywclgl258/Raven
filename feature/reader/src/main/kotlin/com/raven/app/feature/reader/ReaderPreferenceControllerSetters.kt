@@ -13,25 +13,25 @@ import kotlinx.coroutines.launch
 internal fun ReaderPreferenceController.setShowStatusBar(show: Boolean) {
     update { it.copy(showStatusBar = show) }
     scope.launch(dispatchers.io) {
-        repository.setReaderShowStatusBar(show)
+        repository.reader.setReaderShowStatusBar(show)
     }
 }
 
 internal fun ReaderPreferenceController.setTapZonesEnabled(enabled: Boolean) {
     update { it.copy(tapZonesEnabled = enabled) }
     scope.launch(dispatchers.io) {
-        repository.setReaderTapZonesEnabled(enabled)
+        repository.reader.setReaderTapZonesEnabled(enabled)
     }
 }
 
 internal fun ReaderPreferenceController.setAutoSplitWidePages(enabled: Boolean) {
     update { it.copy(autoSplitWidePages = enabled) }
-    scope.launch(dispatchers.io) { repository.setReaderAutoSplitWidePages(enabled) }
+    scope.launch(dispatchers.io) { repository.reader.setReaderAutoSplitWidePages(enabled) }
 }
 
 internal fun ReaderPreferenceController.setImageUpscaleMode(mode: com.raven.app.core.model.ImageUpscaleMode) {
     update { it.copy(imageUpscaleMode = mode) }
-    scope.launch(dispatchers.io) { repository.setReaderImageUpscaleScale(mode.factor) }
+    scope.launch(dispatchers.io) { repository.reader.setReaderImageUpscaleScale(mode.factor) }
 }
 
 internal fun ReaderPreferenceController.setPerBookOverride(enabled: Boolean) {
@@ -39,10 +39,10 @@ internal fun ReaderPreferenceController.setPerBookOverride(enabled: Boolean) {
     update { it.copy(isPerBookOverride = enabled, preferences = if (enabled) current else latestSourceDefault ?: current) }
     persistPreferences {
         if (enabled) {
-            repository.saveReaderPreferences(current.copy(siteId = siteId, mediaId = mediaId))
+            repository.reader.saveReaderPreferences(current.copy(siteId = siteId, mediaId = mediaId))
             notice("已启用本书独立阅读设置")
         } else {
-            repository.resetBookReaderPreferences(siteId, mediaId)
+            repository.reader.resetBookReaderPreferences(siteId, mediaId)
             notice("已切换为跟随来源默认设置")
         }
     }
@@ -51,7 +51,7 @@ internal fun ReaderPreferenceController.setPerBookOverride(enabled: Boolean) {
 internal fun ReaderPreferenceController.resetToSiteDefault() {
     update { it.copy(isPerBookOverride = false, preferences = latestSourceDefault ?: it.preferences) }
     persistPreferences {
-        repository.resetBookReaderPreferences(siteId, mediaId)
+        repository.reader.resetBookReaderPreferences(siteId, mediaId)
         notice("已恢复来源默认设置")
     }
 }
@@ -144,7 +144,7 @@ internal fun ReaderPreferenceController.setTapZonePreset(preset: TapZonePreset) 
     update { it.copy(tapZonesEnabled = enabled) }
     updatePreferences { it.copy(tapZonePreset = nextConfig.encode()) }
     scope.launch(dispatchers.io) {
-        repository.setReaderTapZonesEnabled(enabled)
+        repository.reader.setReaderTapZonesEnabled(enabled)
     }
 }
 
@@ -182,7 +182,7 @@ internal fun ReaderPreferenceController.setMemoryBudgetMb(budgetMb: Int) {
     val clamped = budgetMb.coerceIn(READER_MEMORY_BUDGET_MIN_MB, READER_MEMORY_BUDGET_MAX_MB)
     update { it.copy(offscreenMemoryBudgetMb = clamped) }
     scope.launch(dispatchers.io) {
-        repository.setReaderMemoryBudgetMb(clamped)
+        repository.reader.setReaderMemoryBudgetMb(clamped)
     }
 }
 

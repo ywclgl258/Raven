@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.raven.app.core.media.storage.removeVideoSidecar
 
 /** Completes a deletion after Media3 removes its request and after local stores are cleaned. */
 internal class VideoDownloadRemoval(

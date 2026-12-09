@@ -40,7 +40,7 @@ internal class SettingsPinController(
         change(onResult, "保存 PIN 失败") { revision ->
             val error = authorize(store.hasPin(), revision, currentPin, biometricVerified, "当前主 PIN 校验未通过，无法修改解锁 PIN")
             if (error != null) return@change error
-            preferencesRepository.setAppLockEnabled(true)
+            preferencesRepository.privacy.setAppLockEnabled(true)
             val hasDecoy = withContext(dispatchers.io) {
                 store.setPin(pin)
                 store.hasDecoyPin()
@@ -61,7 +61,7 @@ internal class SettingsPinController(
         change(onResult, "清除应用锁 PIN 失败，请重试") { revision ->
             val error = authorize(store.hasPin(), revision, currentPin, biometricVerified, "清除应用锁 PIN 前请先验证当前主 PIN 或生物识别")
             if (error != null) return@change error
-            preferencesRepository.setAppLockEnabled(false)
+            preferencesRepository.privacy.setAppLockEnabled(false)
             withContext(dispatchers.io) { store.clearPin() }
             auxState.update {
                 it.copy(hasAppPin = false, hasDecoyPin = false).withFeedback("已关闭并清除应用锁 PIN")
@@ -78,7 +78,7 @@ internal class SettingsPinController(
                 val error = authorize(hasPin, revision, currentPin, biometricVerified, "关闭应用锁前请先验证当前主 PIN 或生物识别")
                 if (error != null) return@change error
             }
-            preferencesRepository.setAppLockEnabled(enabled)
+            preferencesRepository.privacy.setAppLockEnabled(enabled)
             null
         }
     }

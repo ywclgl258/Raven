@@ -13,6 +13,18 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import kotlinx.coroutines.flow.StateFlow
+import com.raven.app.core.media.playback.clearError
+import com.raven.app.core.media.playback.seekToNextTrack
+import com.raven.app.core.media.playback.seekToPreviousTrack
+import com.raven.app.core.media.playback.setAudioEqualizerBands
+import com.raven.app.core.media.playback.setAudioEqualizerEnabled
+import com.raven.app.core.media.playback.setShuffleMode
+import com.raven.app.core.media.playback.cancelSleepTimer
+import com.raven.app.core.media.playback.setRepeatMode
+import com.raven.app.core.media.playback.setSeekStepSeconds
+import com.raven.app.core.media.playback.setSleepAfterCurrentTrack
+import com.raven.app.core.media.playback.setSleepTimerMinutes
+import com.raven.app.core.media.playback.setSpeed
 
 /** 音声作品详情页的静态内容 + 个人库状态 + 实时播放状态合并快照。 */
 data class AudioWorkUiState(

@@ -123,7 +123,7 @@ class SiteFeedViewModel(
     init {
         val targetSection = route.section?.trim()?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         if (siteId != null && targetSection != null) {
-            viewModelScope.launch { preferencesRepository.recordSectionOpen(siteId, targetSection) }
+            viewModelScope.launch { preferencesRepository.sites.recordSectionOpen(siteId, targetSection) }
         }
     }
 
@@ -133,7 +133,7 @@ class SiteFeedViewModel(
 
     fun selectLanguage(language: ComicLanguage) {
         val targetId = siteId ?: return
-        viewModelScope.launch { preferencesRepository.setSiteLanguage(targetId, language) }
+        viewModelScope.launch { preferencesRepository.sites.setSiteLanguage(targetId, language) }
     }
 
     fun toggleSubscription() {

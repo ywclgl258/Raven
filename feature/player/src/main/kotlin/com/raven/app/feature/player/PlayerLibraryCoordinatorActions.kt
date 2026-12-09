@@ -181,7 +181,7 @@ internal fun PlayerLibraryCoordinator.cacheDetailTags(siteId: SiteId, mediaId: S
     val repo = mediaTagCache ?: return
     if (siteId.isLocal || mediaId.isBlank()) return
     if (session.latestAppSettings.value.isIncognitoForSite(siteId) ||
-        preferences.isIncognitoForSite(siteId)
+        preferences.privacy.isIncognitoForSite(siteId)
     ) {
         return
     }

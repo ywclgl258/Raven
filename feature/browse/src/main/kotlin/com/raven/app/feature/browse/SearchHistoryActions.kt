@@ -14,6 +14,8 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.raven.app.core.database.repository.saveSavedSearch
+import com.raven.app.core.database.repository.deleteSavedSearch
 
 internal class SearchHistoryActions(
     private val scope: CoroutineScope,
@@ -42,7 +44,7 @@ internal class SearchHistoryActions(
         }
         sites.overrideSite(siteId)
         scope.launch {
-            preferences.recordSiteOpen(siteId)
+            preferences.sites.recordSiteOpen(siteId)
             session.submit(overrideMode = targetMode, overrideSingleSiteId = siteId)
         }
     }

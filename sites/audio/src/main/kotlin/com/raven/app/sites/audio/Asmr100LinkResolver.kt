@@ -15,6 +15,19 @@ internal object Asmr100LinkResolver {
     private val dslVaRegex = Regex("^\\\$va:(.+)\\\$$", RegexOption.IGNORE_CASE)
     private val dslCircleRegex = Regex("^\\\$circle:(.+)\\\$$", RegexOption.IGNORE_CASE)
 
+    private const val RELEASE_ORDER_PARAM = "release"
+
+    /** ASMR Online 的排序参数到 [FeedSort] 的映射；未收录的参数一律按最新处理。 */
+    private val ORDER_PARAM_SORTS: Map<String, FeedSort> = mapOf(
+        "dl_count" to FeedSort.POPULAR,
+        "rate_average_2dp" to FeedSort.RATING,
+        "rate_count" to FeedSort.TRENDING,
+        "review_count" to FeedSort.LIKES,
+        "duration" to FeedSort.DURATION,
+        "random" to FeedSort.RANDOM,
+        "betterrandom" to FeedSort.RANDOM,
+    )
+
     fun extractWorkId(raw: String): String? {
         if (raw.isBlank()) return null
         val candidate = if (raw.startsWith("/")) "${Asmr100QueryBuilder.BASE_URL.trimEnd('/')}$raw" else raw.trim()
@@ -169,17 +182,13 @@ internal object Asmr100LinkResolver {
         return keyword to SearchScope.ALL
     }
 
-    private fun mapOrderParamToSort(order: String?, sort: String?): FeedSort =
-        when (order?.lowercase(Locale.ROOT)) {
-            "dl_count" -> FeedSort.POPULAR
-            "rate_average_2dp" -> FeedSort.RATING
-            "rate_count" -> FeedSort.TRENDING
-            "review_count" -> FeedSort.LIKES
-            "duration" -> FeedSort.DURATION
-            "random", "betterrandom" -> FeedSort.RANDOM
-            "release" -> if (sort.equals("asc", ignoreCase = true)) FeedSort.OLDEST else FeedSort.NEWEST
-            else -> FeedSort.NEWEST
+    private fun mapOrderParamToSort(order: String?, sort: String?): FeedSort {
+        val key = order?.lowercase(Locale.ROOT)
+        if (key == RELEASE_ORDER_PARAM) {
+            return if (sort.equals("asc", ignoreCase = true)) FeedSort.OLDEST else FeedSort.NEWEST
         }
+        return ORDER_PARAM_SORTS[key] ?: FeedSort.NEWEST
+    }
 
     fun parseQuery(rawQuery: String): Map<String, String> =
         if (rawQuery.isBlank()) emptyMap()

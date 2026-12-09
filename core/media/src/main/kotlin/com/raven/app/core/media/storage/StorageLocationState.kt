@@ -48,7 +48,7 @@ internal class StorageLocationState(
         }
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
-            if (adopt) settings?.setStorageLocation(StorageLocation.SHARED)
+            if (adopt) settings?.downloads?.setStorageLocation(StorageLocation.SHARED)
             binding = binding.copy(active = active, configured = if (adopt) StorageLocation.SHARED else storedLocation, pending = null)
         }
         StorageStartupResult(active, adoptedSharedLibrary = adopt)
@@ -65,8 +65,8 @@ internal class StorageLocationState(
         }
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
-            settings?.setStorageLocation(resolved)
-            settings?.setPendingStorageLocation(null)
+            settings?.downloads?.setStorageLocation(resolved)
+            settings?.downloads?.setPendingStorageLocation(null)
             binding = Binding(resolved, resolved, notice = notice)
         }
         return StorageStartupResult(resolved, appliedPending = writable, notice = notice)
@@ -98,7 +98,7 @@ internal class StorageLocationState(
         }
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
-            settings?.setPendingStorageLocation(target)
+            settings?.downloads?.setPendingStorageLocation(target)
             binding = binding.copy(pending = target)
         }
     }

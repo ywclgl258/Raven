@@ -59,6 +59,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.raven.app.core.database.repository.getVisibleById
+import com.raven.app.core.database.repository.observeVisibleAll
+import com.raven.app.core.database.repository.observeVisibleCompletedCount
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoreDataWave1FixesTest {
@@ -129,21 +132,21 @@ class CoreDataWave1FixesTest {
         val settings = SettingsDataStore(rawDataStore)
         val db = FakeRavenDb()
 
-        val guard: suspend (SiteId?) -> Boolean = { siteId -> settings.isIncognitoForSiteAsync(siteId?.value) }
+        val guard: suspend (SiteId?) -> Boolean = { siteId -> settings.privacy.isIncognitoForSiteAsync(siteId?.value) }
         val historyRepo = HistoryRepository(db.watchProgress, db.readingProgress, db.transactionRunner, isIncognito = guard)
         val searchRepo = SearchHistoryRepository(db.searchHistory, db.transactionRunner, isIncognito = guard)
         val browseRepo = BrowsePositionRepository(db.browsePositions, db.transactionRunner, isIncognito = guard)
         val tagCacheRepo = MediaTagCacheRepository(db.mediaTagCache, db.transactionRunner, isIncognito = guard)
 
         // 1. Per-site incognito on EHENTAI only
-        settings.setSiteIncognito(SiteId.EHENTAI, true)
+        settings.privacy.setSiteIncognito(SiteId.EHENTAI, true)
         assertTrue(settings.currentSettings().isIncognitoForSite(SiteId.EHENTAI))
         assertFalse(settings.currentSettings().isIncognitoForSite(SiteId.IWARA))
 
         // Active site & explore filter for EHENTAI stay in memory only, never touching persisted DataStore
-        settings.selectActiveSiteAndRecordOpen(SiteId.EHENTAI)
+        settings.sites.selectActiveSiteAndRecordOpen(SiteId.EHENTAI)
         val ehFilter = ExploreFilterState(section = "popular", sort = FeedSort.POPULAR)
-        settings.setSiteExploreFilterAndRecordSection(SiteId.EHENTAI, ehFilter, "popular")
+        settings.sites.setSiteExploreFilterAndRecordSection(SiteId.EHENTAI, ehFilter, "popular")
 
         assertEquals(SiteId.EHENTAI, settings.currentSettings().activeSiteId)
         assertEquals(ehFilter, settings.currentSettings().exploreFilterFor(SiteId.EHENTAI))
@@ -185,7 +188,7 @@ class CoreDataWave1FixesTest {
         assertEquals(1, tagCacheRepo.getTags(SiteId.IWARA, "i1").size)
 
         // 2. Explicit bypassIncognito = true allows undo-delete restore paths even in global incognito
-        settings.setIncognitoMode(true)
+        settings.privacy.setIncognitoMode(true)
         historyRepo.saveWatchProgress(
             WatchProgress(SiteId.EHENTAI, "restored-v", "https://e-hentai.org/v/r", "Restored", positionMs = 1_000, durationMs = 60_000, updatedAt = 200),
             bypassIncognito = true,
@@ -290,16 +293,16 @@ class CoreDataWave1FixesTest {
     @Test
     fun `portable settings export and restore includes offline cleanup, auto-cache, blockedTermsEnabled, and phase 3-4 fields`() = runTest {
         val source = SettingsDataStore(InMemoryPreferencesDataStore())
-        source.setOfflineCleanup(OfflineAutoCleanupPolicy.TWO_WEEKS)
-        source.setSeriesAutoCacheCount(4)
+        source.downloads.setOfflineCleanup(OfflineAutoCleanupPolicy.TWO_WEEKS)
+        source.downloads.setSeriesAutoCacheCount(4)
         source.applyBackupSettings(mapOf(SettingsDataStore.KEY_BLOCKED_TERMS_ENABLED to "false"), emptyMap())
-        source.setSubtitleFontScale(1.4f)
-        source.setSubtitleBottomMarginFraction(0.15f)
-        source.setSubtitleStrokeAlpha(0.5f)
-        source.setDefaultResizeMode("ZOOM")
-        source.setVolumeBoostPercent(160)
-        source.setSeriesRetentionMaxChapters(12)
-        source.setAutoDeleteReadChapters(true)
+        source.playback.setSubtitleFontScale(1.4f)
+        source.playback.setSubtitleBottomMarginFraction(0.15f)
+        source.playback.setSubtitleStrokeAlpha(0.5f)
+        source.playback.setDefaultResizeMode("ZOOM")
+        source.playback.setVolumeBoostPercent(160)
+        source.downloads.setSeriesRetentionMaxChapters(12)
+        source.downloads.setAutoDeleteReadChapters(true)
 
         val exported = source.exportPortableSettings()
         assertEquals("14", exported[SettingsDataStore.KEY_OFFLINE_CLEANUP_DAYS])
@@ -393,7 +396,7 @@ class CoreDataWave1FixesTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(SiteId.EHENTAI, true)
+        settings.sites.setSiteHidden(SiteId.EHENTAI, true)
         val dao = object : PrivateLibraryDao {
             override fun observeHiddenLibrary() = MutableStateFlow(emptyList<PrivateLibraryIdentity>())
             override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
@@ -426,7 +429,7 @@ class CoreDataWave1FixesTest {
     fun `DownloadStateRepository filters hidden sites and hidden media while preserving batch pinnedKeep`() = runTest {
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(SiteId.NHENTAI, true)
+        settings.sites.setSiteHidden(SiteId.NHENTAI, true)
         val hiddenDao = object : PrivateLibraryDao {
             override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> =
                 MutableStateFlow(listOf(PrivateLibraryIdentity(siteId = "mangacopy", targetId = "series1")))
@@ -495,7 +498,7 @@ class CoreDataWave1FixesTest {
     fun `library search applies the current private library policy before returning a hit`() = runTest {
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(SiteId.NHENTAI, true)
+        settings.sites.setSiteHidden(SiteId.NHENTAI, true)
         val access = PrivateLibraryAccess(
             settings = settings,
             dao = object : PrivateLibraryDao {

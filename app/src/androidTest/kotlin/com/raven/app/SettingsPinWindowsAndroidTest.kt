@@ -41,7 +41,7 @@ class SettingsPinWindowsAndroidTest {
         val pin = (100000 + SecureRandom().nextInt(900000)).toString()
         vault.setPin(pin)
         try {
-            if (settings.appLockExplicitlyDisabled) runBlocking { preferences.setAppLockEnabled(true) }
+            if (settings.appLockExplicitlyDisabled) runBlocking { preferences.privacy.setAppLockEnabled(true) }
             // The fixture writes directly to the vault, without the normal PIN setup event.
             // Let the real lock coordinator observe it before testing unrelated window settings.
             val configured = runBlocking { preferences.currentSettings() }
@@ -54,7 +54,7 @@ class SettingsPinWindowsAndroidTest {
                 scenario.onActivity { host = it }
                 compose.waitUntil(15_000) { compose.onNodeWithTag("settings_screen").isDisplayed() }
                 for (secure in listOf(false, true)) {
-                    runBlocking { preferences.setPrivacyScreenSecure(secure) }
+                    runBlocking { preferences.privacy.setPrivacyScreenSecure(secure) }
                     compose.waitUntil(5_000) { onMain { host.window.attributes.secure == secure } }
                     verifySheet(host, secure, "settings_pin_setup_row", "settings_pin_new_input")
                     verifySheet(host, secure, "settings_decoy_pin_row", "settings_decoy_new_pin_input")
@@ -64,8 +64,8 @@ class SettingsPinWindowsAndroidTest {
         } finally {
             vault.clearPin()
             runBlocking {
-                if (settings.appLockExplicitlyDisabled) preferences.setAppLockEnabled(false)
-                preferences.setPrivacyScreenSecure(settings.privacyScreenSecure)
+                if (settings.appLockExplicitlyDisabled) preferences.privacy.setAppLockEnabled(false)
+                preferences.privacy.setPrivacyScreenSecure(settings.privacyScreenSecure)
             }
             val restored = runBlocking { preferences.currentSettings() }
             onMain { lock.onSettingsLoaded(restored) }

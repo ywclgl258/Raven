@@ -217,7 +217,7 @@ class StorageMigrationViewModel(
         viewModelScope.launch {
             try {
                 withContext(dispatchers.io) {
-                    preferencesRepository?.setPendingStorageLocation(null)
+                    preferencesRepository?.downloads?.setPendingStorageLocation(null)
                 }
                 _uiState.update { state ->
                     state.copy(

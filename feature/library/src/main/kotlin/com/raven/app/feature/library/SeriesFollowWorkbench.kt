@@ -35,6 +35,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import com.raven.app.core.database.repository.observeSeriesFollows
+import com.raven.app.core.database.repository.setSeriesAutoDownload
+import com.raven.app.core.database.repository.unfollowSeries
 
 internal data class SeriesFollowRow(
     val follow: SeriesFollow,

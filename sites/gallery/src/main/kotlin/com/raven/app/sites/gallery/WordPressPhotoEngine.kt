@@ -1,7 +1,6 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -131,28 +130,14 @@ class WordPressPhotoEngine(
 
     fun looksEmpty(doc: Document): Boolean = cardParser.looksEmpty(doc)
 
-    fun extractContentPageCount(doc: Document): Int = detailParser.extractContentPageCount(doc)
 
-    fun extractImages(doc: Document): List<String> = detailParser.extractImages(doc)
 
-    fun extractDetailTitle(doc: Document): String = detailParser.extractDetailTitle(doc)
 
-    fun extractDetailCover(doc: Document, images: List<String>): String =
-        detailParser.extractDetailCover(doc, images)
 
-    fun extractDetailDate(doc: Document, canonicalUrl: String = doc.location()): String =
-        detailParser.extractDetailDate(doc, canonicalUrl)
 
-    fun extractDetailAspectRatio(doc: Document): Float? = detailParser.extractDetailAspectRatio(doc)
 
-    fun extractDetailMetadata(doc: Document): ExtractedGalleryMetadata =
-        detailParser.extractDetailMetadata(doc)
 
-    fun extractDetailRelated(doc: Document, canonicalUrl: String): List<MediaItem> =
-        detailParser.extractDetailRelated(doc, canonicalUrl)
 
-    fun extractDetailComments(doc: Document): List<CommentItem> =
-        detailParser.extractDetailComments(doc)
 
     /**
      * Rejects out-of-range site claims before building a gallery from incomplete pages.

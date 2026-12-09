@@ -32,7 +32,7 @@ class SearchViewModelHistoryTest {
     fun `cross-site history is stored under GLOBAL and incognito never writes it`() = runTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val repository = harness.searchHistoryRepository
-        harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
         val vm = harness.viewModel(searchableSite(SiteId.R34V))
 
         vm.setMode(SearchMode.CROSS_SITE)
@@ -43,7 +43,7 @@ class SearchViewModelHistoryTest {
         assertEquals(listOf("cross query"), repository.observeBySite(SiteId.GLOBAL).first().map { it.query })
         assertTrue(repository.observeBySite(SiteId.R34V).first().isEmpty())
 
-        harness.preferencesRepository.setIncognitoMode(true)
+        harness.preferencesRepository.privacy.setIncognitoMode(true)
         harness.nowMs += 1_000L
         vm.updateQuery("secret cross query")
         vm.submitSearch()
@@ -57,7 +57,7 @@ class SearchViewModelHistoryTest {
     fun `history is ordered and capped within the rendered site or cross search`() = runTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val repository = harness.searchHistoryRepository
-        harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
         repository.recordSearch(SiteId.R34V, "older")
         harness.nowMs++
         repository.recordSearch(SiteId.R34V, "shared")
@@ -96,7 +96,7 @@ class SearchViewModelHistoryTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val video = searchableSite(SiteId.R34V)
         val comic = searchableSite(SiteId.NHENTAI, MediaKind.COMIC)
-        harness.preferencesRepository.setActiveSiteId(video.id)
+        harness.preferencesRepository.sites.setActiveSiteId(video.id)
         harness.searchHistoryRepository.recordSearch(comic.id, "comic restore")
         harness.searchHistoryRepository.recordSearch(SiteId.GLOBAL, "cross restore")
         val vm = harness.viewModel(video, comic, route = RavenRoute.Search(sourceSiteId = video.id.value))
@@ -160,7 +160,7 @@ class SearchViewModelHistoryTest {
         val repository = harness.searchHistoryRepository
         val video = searchableSite(SiteId.R34V)
         val comic = searchableSite(SiteId.NHENTAI, MediaKind.COMIC)
-        harness.preferencesRepository.setActiveSiteId(video.id)
+        harness.preferencesRepository.sites.setActiveSiteId(video.id)
         listOf(video.id, comic.id, SiteId.GLOBAL).forEach { repository.recordSearch(it, "shared") }
         val releaseComicHistory = CompletableDeferred<Unit>()
         val dao = object : SearchHistoryDao by harness.searchHistoryDao {
@@ -205,7 +205,7 @@ class SearchViewModelHistoryTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val active = searchableSite(SiteId.R34V)
         val source = searchableSite(SiteId.NHENTAI, MediaKind.COMIC)
-        harness.preferencesRepository.setActiveSiteId(active.id)
+        harness.preferencesRepository.sites.setActiveSiteId(active.id)
         val route = RavenRoute.Search(initialQuery = "tagB", sourceSiteId = source.id.value)
         val vm = harness.viewModel(active, source, route = route)
 

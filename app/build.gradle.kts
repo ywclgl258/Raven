@@ -111,6 +111,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // OPT-E3: 显式 lint 策略，与 build-logic 的库约定插件保持同一档位。
+    // 当前档位：error 阻断构建，warning 只报告不阻断；CI 已同时执行
+    // lintDebug 与 lintRelease，告警量收敛后再把 warningsAsErrors 收紧为 true。
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+        checkReleaseBuilds = true
+        checkDependencies = false
+        ignoreTestSources = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

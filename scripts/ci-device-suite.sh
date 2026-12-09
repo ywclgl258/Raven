@@ -2,20 +2,34 @@
 set -euo pipefail
 
 # All APKs are built by Gradle before the emulator starts.
-suite="$1"
+#
+# Suite map:
+#   navigation    -> :app smoke class + :core:database instrumentation
+#   runtime       -> every :app instrumentation class (batched) + :core:media instrumentation
+#   security      -> :core:security instrumentation
+#   compatibility -> the two :app classes that must stay green on old/new API levels
+suite="${1:-}"
 module=''
+app_mode='none'
 case "$suite" in
     navigation)
         module=database
-        runner_filter=class
+        app_mode='smoke'
         ;;
     runtime)
         module=media
-        runner_filter=notClass
+        app_mode='batched'
+        ;;
+    security)
+        module=security
         ;;
     compatibility) ;;
     *) echo "Unknown device suite: $suite" >&2; exit 2 ;;
 esac
+
+# One instrumentation process covering the whole :app suite crashes the emulator around the
+# 56th test on software-rendered images. Chunk the :app classes into small batches instead.
+APP_BATCH_SIZE="${APP_BATCH_SIZE:-11}"
 
 if [ "$suite" != "runtime" ]; then
     adb shell svc wifi disable
@@ -26,6 +40,8 @@ fi
 # test windows. Keep the system error UI out of the test viewport. Check Raven's
 # own crash and ANR events below, independently of the instrumentation result.
 adb shell settings put global hide_error_dialogs 1
+# 清空事件缓冲区，保证下面的崩溃/ANR 判定只覆盖本次运行。
+adb logcat -b events -c || true
 display_state=$(adb shell dumpsys window displays)
 if grep -E 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.apps\.nexuslauncher' <<< "$display_state" >/dev/null; then
     adb shell am force-stop com.google.android.apps.nexuslauncher
@@ -103,6 +119,37 @@ run_instrumentation() {
     return 1
 }
 
+# Every top-level instrumentation class of :app, derived from the sources so the batch list
+# can never drift away from the declared test classes.
+app_test_classes() {
+    # 仪器化 runner 需要全限定类名，只给简单名会报 ClassNotFoundException。
+    find app/src/androidTest/kotlin -name '*.kt' -type f | while read -r file; do
+        pkg=$(grep -m1 '^package ' "$file" | cut -d' ' -f2)
+        grep -oE '^class [A-Za-z0-9_]+' "$file" | awk -v pkg="$pkg" '{print pkg "." $2}'
+    done | sort -u
+}
+
+run_app_batches() {
+    local package="$1"
+    local batch=()
+    local index=0
+    local cls
+    while IFS= read -r cls; do
+        [ -z "$cls" ] && continue
+        batch+=("$cls")
+        if [ "${#batch[@]}" -ge "$APP_BATCH_SIZE" ]; then
+            index=$((index + 1))
+            run_instrumentation "app-batch-$index" "$package" -e class "$(IFS=,; echo "${batch[*]}")" || return 1
+            batch=()
+        fi
+    done < <(app_test_classes)
+    if [ "${#batch[@]}" -gt 0 ]; then
+        index=$((index + 1))
+        run_instrumentation "app-batch-$index" "$package" -e class "$(IFS=,; echo "${batch[*]}")" || return 1
+    fi
+    echo "Executed $index :app instrumentation batches (max $APP_BATCH_SIZE classes each)"
+}
+
 report_dir="$RUNNER_TEMP/device-instrumentation"
 mkdir -p "$report_dir"
 # Temporary diagnostics for the failing runtime suite: keep RAVEN_DIAG logcat even when the run aborts.
@@ -116,11 +163,17 @@ if [ "$suite" = "compatibility" ]; then
     run_instrumentation apk-verification "$app_test_package" -e class com.raven.app.RavenApkVerificationAndroidTest
     run_instrumentation offline-gallery "$app_test_package" -e class com.raven.app.LanGalleryImportAndroidTest
 else
-    run_instrumentation "$suite" "$app_test_package" -e "$runner_filter" com.raven.app.RavenSmokeAndroidTest
-    run_instrumentation "$module" "com.raven.app.core.$module.test"
+    if [ "$app_mode" = "smoke" ]; then
+        run_instrumentation "$suite-smoke" "$app_test_package" -e class com.raven.app.RavenSmokeAndroidTest
+    elif [ "$app_mode" = "batched" ]; then
+        run_app_batches "$app_test_package"
+    fi
+    if [ -n "$module" ]; then
+        run_instrumentation "$module" "com.raven.app.core.$module.test"
+    fi
 fi
 
-adb logcat -t "$started" -b events -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
+adb logcat -b events -d -s am_anr:I am_crash:I > "$report_dir/app-events.txt"
 if grep -E 'am_(anr|crash)[[:space:]]*:[[:space:]]*\[[0-9]+,[0-9]+,com\.raven\.app([.,:])' "$report_dir/app-events.txt"; then
     echo "Raven process crashed or stopped responding during the device suite" >&2
     exit 1

@@ -34,7 +34,7 @@ data class DownloadNetworkPolicy(
 
 /**
  * Synchronizes [NetworkMonitor.connectivity] and
- * [SettingsDataStore.downloadUnmeteredOnly] across both video and gallery download engines
+ * [SettingsDataStore.settings] `downloadUnmeteredOnly` across both video and gallery download engines
  * without ever overriding manual pause state.
  */
 class DownloadPolicyController(
@@ -102,7 +102,7 @@ class DownloadPolicyController(
     suspend fun awaitInitialPolicy(): DownloadNetworkPolicy = initialPolicy.await()
 
     suspend fun setUnmeteredOnly(enabled: Boolean) {
-        settingsDataStore.setDownloadUnmeteredOnly(enabled)
+        settingsDataStore.downloads.setDownloadUnmeteredOnly(enabled)
     }
 
     companion object {

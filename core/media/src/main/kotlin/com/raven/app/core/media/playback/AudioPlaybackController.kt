@@ -41,12 +41,12 @@ class AudioPlaybackController(
         }
     }
     private var currentWork: AudioWorkPlayback? = null
-    private val timer: AudioSleepTimer = AudioSleepTimer(scope, ::pause, ::fadeOutAudio, ::restoreAudioVolume)
-    private val engine: AudioPlayerEngine = AudioPlayerEngine(
+    internal val timer: AudioSleepTimer = AudioSleepTimer(scope, ::pause, ::fadeOutAudio, ::restoreAudioVolume)
+    internal val engine: AudioPlayerEngine = AudioPlayerEngine(
         appContext, scope, timer, { currentWork }, { updateSessionPresentation() }, ::recordProgress,
     )
-    private val tuning: AudioPlaybackTuning = AudioPlaybackTuning(scope, settingsDataStore) { engine.player }
-    private val session: AudioMediaSession = AudioMediaSession(
+    internal val tuning: AudioPlaybackTuning = AudioPlaybackTuning(scope, settingsDataStore) { engine.player }
+    internal val session: AudioMediaSession = AudioMediaSession(
         appContext, scope, settingsDataStore, privateLibrary, artworkBitmapLoader,
     )
 
@@ -145,45 +145,21 @@ class AudioPlaybackController(
         engine.sync()
     }
 
-    fun setSpeed(speed: Float) {
-        tuning.setSpeed(speed)
-        engine.sync()
-    }
 
-    fun setSeekStepSeconds(seconds: Int) {
-        tuning.setSeekStepSeconds(seconds)
-        session.updateSeekStep(tuning.seekStepMs)
-    }
 
     val seekStepMs: Long get() = tuning.seekStepMs
 
-    fun setRepeatMode(mode: AudioRepeatMode) = engine.setRepeatMode(mode)
 
-    fun cycleRepeatMode(): AudioRepeatMode = repeatMode.value.next().also(::setRepeatMode)
 
-    fun setShuffleMode(enabled: Boolean) = engine.setShuffleMode(enabled)
 
-    fun toggleShuffleMode(): Boolean = !shuffleMode.value.also(::setShuffleMode)
 
-    fun seekToNextTrack() {
-        engine.player?.takeIf { it.mediaItemCount > 1 }?.seekToNextMediaItem()
-    }
 
-    fun seekToPreviousTrack() {
-        engine.player?.takeIf { it.mediaItemCount > 1 }?.seekToPreviousMediaItem()
-    }
 
-    fun setAudioEqualizerEnabled(enabled: Boolean) = tuning.setEqualizerEnabled(enabled)
 
-    fun setAudioEqualizerBands(bands: List<Int>) = tuning.setEqualizerBands(bands)
 
-    fun setSleepTimerMinutes(minutes: Int): Boolean = timer.start(minutes)
 
-    fun setSleepAfterCurrentTrack() = timer.stopAfterCurrentTrack()
 
-    fun cancelSleepTimer() = timer.cancel()
 
-    fun clearError() = engine.clearError()
 
     /** Retries the current track with new streams, preserving the playback position. */
     fun retryWithStreams(streams: List<VideoStream>, trackLabels: List<String> = emptyList()) {
@@ -228,7 +204,7 @@ class AudioPlaybackController(
     }
 
     private fun recordProgress(snapshot: AudioPlaybackState, force: Boolean) {
-        if (settingsDataStore.isIncognitoForSite(snapshot.siteId)) return
+        if (settingsDataStore.privacy.isIncognitoForSite(snapshot.siteId)) return
         if (privateLibrary != null && privateLibrary.snapshot()?.allowsMedia(snapshot.siteId, snapshot.mediaId) != true) return
         progressRecorder.record(snapshot, force)
     }

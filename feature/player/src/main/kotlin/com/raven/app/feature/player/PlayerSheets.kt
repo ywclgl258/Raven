@@ -18,10 +18,36 @@ internal fun PlayerModalHost(
     subtitleOffsetMs: Int,
     pickSubtitle: () -> Unit,
 ) {
+    // The sheet dispatch is a state machine; it is split per functional domain so no single
+    // branch table grows past a readable size.
     when (val activeSheet = overlay.activeSheet) {
         null -> Unit
-        PlayerSheet.Settings -> PlayerSettingsDestination(actions, navigator, uiState, overlay, resizeMode)
-        PlayerSheet.Picture -> PlayerPictureDestination(actions, overlay, zoom, resizeMode)
+        PlayerSheet.Speed, PlayerSheet.Quality, PlayerSheet.AbLoop, PlayerSheet.SkipRule, PlayerSheet.SleepTimer ->
+            PlayerPlaybackSheetHost(activeSheet, actions, uiState, overlay)
+        PlayerSheet.Picture, PlayerSheet.ExternalPlayers, PlayerSheet.Cast ->
+            PlayerDeviceSheetHost(activeSheet, actions, navigator, uiState, overlay, zoom, resizeMode)
+        else -> PlayerLibrarySheetHost(
+            activeSheet = activeSheet,
+            actions = actions,
+            navigator = navigator,
+            uiState = uiState,
+            overlay = overlay,
+            resizeMode = resizeMode,
+            subtitleAppearance = subtitleAppearance,
+            subtitleOffsetMs = subtitleOffsetMs,
+            pickSubtitle = pickSubtitle,
+        )
+    }
+}
+
+@Composable
+private fun PlayerPlaybackSheetHost(
+    activeSheet: PlayerSheet,
+    actions: PlayerModalActions,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+) {
+    when (activeSheet) {
         PlayerSheet.Speed -> PlayerSpeedSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
@@ -39,6 +65,59 @@ internal fun PlayerModalHost(
         PlayerSheet.AbLoop -> PlayerAbLoopDestination(actions, uiState, overlay)
         PlayerSheet.SkipRule -> PlayerSkipRuleDestination(actions, uiState, overlay)
         PlayerSheet.SleepTimer -> PlayerSleepTimerDestination(actions, uiState, overlay)
+        else -> Unit
+    }
+}
+
+@Composable
+private fun PlayerDeviceSheetHost(
+    activeSheet: PlayerSheet,
+    actions: PlayerModalActions,
+    navigator: PlayerNavigator,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    zoom: PlayerViewportState,
+    resizeMode: VideoResizeMode,
+) {
+    when (activeSheet) {
+        PlayerSheet.Picture -> PlayerPictureDestination(actions, overlay, zoom, resizeMode)
+        PlayerSheet.ExternalPlayers -> PlayerExternalPlayersSheet(
+            uiState = uiState,
+            onDismiss = overlay::dismiss,
+            onOpenUrl = { url ->
+                overlay.dismiss()
+                navigator.openExternalUrl(url)
+            },
+        )
+        PlayerSheet.Cast -> PlayerCastSheet(
+            uiState = uiState,
+            onDismiss = overlay::dismiss,
+            onScanDevices = actions.discoverCast,
+            onCastToDevice = actions.castToDevice,
+            onStopCast = actions.stopCast,
+            onToggleCastPlayback = actions.toggleCastPlayback,
+            onCastSeek = actions.castSeek,
+            onCastVolume = actions.castVolume,
+            onLaunchSystemExternalPlayer = actions.launchSystemExternalPlayer,
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun PlayerLibrarySheetHost(
+    activeSheet: PlayerSheet,
+    actions: PlayerModalActions,
+    navigator: PlayerNavigator,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    resizeMode: VideoResizeMode,
+    subtitleAppearance: PlayerSubtitleAppearance,
+    subtitleOffsetMs: Int,
+    pickSubtitle: () -> Unit,
+) {
+    when (activeSheet) {
+        PlayerSheet.Settings -> PlayerSettingsDestination(actions, navigator, uiState, overlay, resizeMode)
         PlayerSheet.Queue -> PlayerQueueSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
@@ -62,26 +141,8 @@ internal fun PlayerModalHost(
                 overlay.dismiss()
             },
         )
-        PlayerSheet.ExternalPlayers -> PlayerExternalPlayersSheet(
-            uiState = uiState,
-            onDismiss = overlay::dismiss,
-            onOpenUrl = { url ->
-                overlay.dismiss()
-                navigator.openExternalUrl(url)
-            },
-        )
         PlayerSheet.Tracks -> PlayerTracksDestination(actions, uiState, overlay, subtitleAppearance, subtitleOffsetMs, pickSubtitle)
         PlayerSheet.ShelfPicker -> PlayerShelfPickerDestination(actions, uiState, overlay)
-        PlayerSheet.Cast -> PlayerCastSheet(
-            uiState = uiState,
-            onDismiss = overlay::dismiss,
-            onScanDevices = actions.discoverCast,
-            onCastToDevice = actions.castToDevice,
-            onStopCast = actions.stopCast,
-            onToggleCastPlayback = actions.toggleCastPlayback,
-            onCastSeek = actions.castSeek,
-            onCastVolume = actions.castVolume,
-            onLaunchSystemExternalPlayer = actions.launchSystemExternalPlayer,
-        )
+        else -> Unit
     }
 }

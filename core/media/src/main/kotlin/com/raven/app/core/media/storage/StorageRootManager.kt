@@ -7,7 +7,6 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.datastore.SettingsDataStore
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.io.File
 import java.io.IOException
@@ -23,7 +22,7 @@ class StorageRootManager(
     privateRootOverride: File? = null,
     sharedRootOverride: File? = null,
     sharedPermissionProvider: (() -> Boolean)? = null,
-    private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
+    internal val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     clockMs: () -> Long = System::currentTimeMillis,
     privateLibrary: PrivateLibraryAccess? = null,
     private val downloadSpaceProvider: (File) -> Long = ::downloadAvailableBytes,
@@ -45,8 +44,8 @@ class StorageRootManager(
 
     private val directories = StorageDirectories(context, privateRootOverride, sharedRootOverride, sharedPermissionProvider)
     private val location = StorageLocationState(directories, settingsDataStore, privateLibrary)
-    private val knownSharedComics = LinkedHashSet<String>()
-    private val sidecars = StorageSidecarIndex(context, clockMs, ::noteSharedGallery)
+    internal val knownSharedComics = LinkedHashSet<String>()
+    internal val sidecars = StorageSidecarIndex(context, clockMs) { folder -> noteSharedGallery(folder) }
 
     val privateRoot: File get() = directories.privateRoot
     val sharedRoot: File? get() = directories.sharedRoot
@@ -101,53 +100,6 @@ class StorageRootManager(
     internal suspend fun checkSharedStoragePrivacy() = location.checkSharedStoragePrivacy()
     suspend fun requestDeferredSwitch(target: StorageLocation) = location.requestDeferredSwitch(target)
 
-    fun noteSharedGallery(relativeFolder: String) {
-        if (relativeFolder.isBlank()) return
-        synchronized(knownSharedComics) { knownSharedComics.add(relativeFolder) }
-    }
-
-    fun forgetSharedGallery(relativeFolder: String) {
-        if (relativeFolder.isBlank()) return
-        synchronized(knownSharedComics) { knownSharedComics.remove(relativeFolder) }
-    }
-
-    fun galleryRemovalLayouts(sourceRoot: String = "", knownRoot: String = "", relativeFolder: String = ""): List<StorageLayout> {
-        val hasSharedCopy = if (sourceRoot.isNotBlank()) isSharedSource(sourceRoot)
-            else isSharedSource(knownRoot) || hasKnownSharedGallery(relativeFolder)
-        check(!hasSharedCopy || isSharedPermissionGranted()) { "公共下载目录权限不可用，请重新授权后重试删除" }
-        return if (sourceRoot.isBlank()) readableLayouts() else listOf(resolveSourceLayout(sourceRoot))
-    }
-
-    private fun hasKnownSharedGallery(relativeFolder: String): Boolean {
-        if (relativeFolder.isBlank()) return false
-        val tracked = synchronized(knownSharedComics) { relativeFolder in knownSharedComics }
-        return tracked || (sharedRoot != null && File(layoutOf(StorageLocation.SHARED).comicsDir, relativeFolder).exists())
-    }
-
-    fun videoSidecarFile(siteId: SiteId, mediaId: String, quality: String, layout: StorageLayout = ensure()): File =
-        sidecars.videoFile(siteId, mediaId, quality, layout)
-
-    fun comicSidecarFile(siteId: SiteId, mediaId: String, layout: StorageLayout = ensure()): File =
-        sidecars.comicFile(siteId, mediaId, layout)
-
-    fun writeVideoSidecar(record: DiskSidecarRecord, layout: StorageLayout? = null) = sidecars.writeVideo(record, layout ?: ensure())
-    fun writeComicSidecar(record: DiskSidecarRecord, layout: StorageLayout? = null) = sidecars.writeComic(record, layout ?: ensure())
-    fun removeVideoSidecar(siteId: SiteId, mediaId: String, quality: String) = sidecars.removeVideo(siteId, mediaId, quality, readableLayouts())
-
-    fun removeComicSidecar(siteId: SiteId, mediaId: String, sourceRoot: String = "") {
-        val layouts = if (sourceRoot.isBlank()) readableLayouts() else listOf(resolveSourceLayout(sourceRoot))
-        sidecars.removeComic(siteId, mediaId, layouts)
-    }
-
-    fun readSidecar(file: File): DiskSidecarRecord? = sidecars.read(file)
-
-    suspend fun scanDiskSidecars(
-        isVideoCached: (cacheKey: String, sourceRoot: String) -> Boolean,
-        inspectComicFolder: (siteId: SiteId, folder: File, sourceRoot: String) -> DiskSidecarRecord? = { _, _, _ -> null },
-    ): List<DiskSidecarRecord> = withContext(dispatchers.io) {
-        sidecars.scan(readableLayouts(), isVideoCached, inspectComicFolder)
-    }
-
     /** Keeps the private copy and reserves the new root only after every file verifies. */
     suspend fun migratePrivateToShared(
         copyVideos: suspend () -> Unit,
@@ -163,18 +115,12 @@ class StorageRootManager(
             copyVideos = copyVideos,
             isCompleteComicBook = isCompleteComicBook,
             readSidecar = sidecars::read,
-            noteSharedGallery = ::noteSharedGallery,
+            noteSharedGallery = { folder -> noteSharedGallery(folder) },
             onProgress = onProgress,
         )
         requestDeferredSwitch(result.pendingLocation)
         result
     }
-
-    internal fun atomicWriteText(
-        target: File,
-        text: String,
-        renameFile: (from: File, to: File) -> Boolean = File::renameTo,
-    ) = sidecars.atomicWriteText(target, text, renameFile)
 
     /** Bytes currently writable on the active download root. */
     fun availableDownloadSpace(): Long = downloadSpaceProvider(layout().root)

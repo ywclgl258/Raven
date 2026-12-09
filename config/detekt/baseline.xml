@@ -2,38 +2,5 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>CyclomaticComplexMethod:BackupValidatorSettings.kt:internal fun BackupValidationContext.validateSettings</ID>
-    <ID>CyclomaticComplexMethod:Base62Packer.kt:Base62Packer$fun unpack: String</ID>
-    <ID>CyclomaticComplexMethod:BrowserHeaders.kt:SiteRequestHeaderInterceptor$override fun intercept: Response</ID>
-    <ID>CyclomaticComplexMethod:MediaDateParser.kt:MediaDateParser$fun parseMediaDateLabelToEpochDay: Long?</ID>
-    <ID>CyclomaticComplexMethod:PlayerUiStateAssembler.kt:internal fun buildPlayerUiState: PlayerUiState</ID>
-    <ID>CyclomaticComplexMethod:RavenImageLoaderFactory.kt:SiteImageHeadersInterceptor$override suspend fun intercept: ImageResult</ID>
-    <ID>CyclomaticComplexMethod:ReaderAutoPageLoop.kt:ReaderAutoPageLoop$fun restart</ID>
-    <ID>CyclomaticComplexMethod:ReaderGalleryLoader.kt:ReaderGalleryLoader$fun load</ID>
-    <ID>CyclomaticComplexMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
-    <ID>CyclomaticComplexMethod:SingleSiteSearchRunner.kt:SingleSiteSearchRunner$fun loadNextPage</ID>
-    <ID>CyclomaticComplexMethod:TagDictionary.kt:TagDictionary$fun suggest: List&lt;TagSuggestion&gt;</ID>
-    <ID>LongMethod:SearchUiStateFactory.kt:internal fun buildSearchUiState: SearchUiState</ID>
-    <ID>TooManyFunctions:AudioPlaybackController.kt:AudioPlaybackController</ID>
-    <ID>TooManyFunctions:BackupRestoreViewModel.kt:BackupRestoreViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:DownloadStateRepository.kt:DownloadStateRepository</ID>
-    <ID>TooManyFunctions:DownloadsViewModel.kt:DownloadsViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:GalleryDetailViewModel.kt:GalleryDetailViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:GalleryPageRepository.kt:GalleryPageRepository</ID>
-    <ID>TooManyFunctions:Media3PlayerPlaybackPort.kt:Media3PlayerPlaybackPort : PlayerPlaybackPortPlayerTrackPlayback</ID>
-    <ID>TooManyFunctions:NovelReaderViewModel.kt:NovelReaderViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:PlayerPlaybackPort.kt:PlayerPlaybackPort : PlayerTrackPlayback</ID>
-    <ID>TooManyFunctions:PlayerSessionController.kt:PlayerSessionController</ID>
-    <ID>TooManyFunctions:PlayerViewModel.kt:PlayerViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:PreferencesRepository.kt:PreferencesRepository</ID>
-    <ID>TooManyFunctions:RavenTypeConverters.kt:RavenTypeConverters</ID>
-    <ID>TooManyFunctions:ReaderViewModel.kt:ReaderViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:SearchViewModel.kt:SearchViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:SettingsDataStore.kt:SettingsDataStore : AudioNovelSettings</ID>
-    <ID>TooManyFunctions:SettingsViewModel.kt:SettingsViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:SettingsWrites.kt:SettingsWrites</ID>
-    <ID>TooManyFunctions:StorageRootManager.kt:StorageRootManager</ID>
-    <ID>TooManyFunctions:SubscriptionRepository.kt:SubscriptionRepository</ID>
-    <ID>TooManyFunctions:WordPressPhotoEngine.kt:WordPressPhotoEngine : FeedSourceGallerySourceSearchSourceLinkResolver</ID>
   </CurrentIssues>
 </SmellBaseline>

@@ -9,6 +9,7 @@ import androidx.core.graphics.createBitmap
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import okio.BufferedSource
 import org.aomedia.avif.android.AvifDecoder
 
@@ -156,6 +157,8 @@ object AvifBitmapDecoder {
                 if (sampled) decoder.setTargetSize(target.width, target.height)
             }
             Result(bitmap, sampled)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: IOException) {
             null
         } catch (_: RuntimeException) {

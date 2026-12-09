@@ -104,13 +104,10 @@ class GalleryDetailViewModel(
     private val siteId = _uiState.value.siteId
     val uiState: StateFlow<GalleryDetailUiState> = _uiState.asStateFlow()
 
-    private val commands = ReaderPendingCommands<GalleryDetailEvent.RequestSaveDocument>()
+    internal val commands = ReaderPendingCommands<GalleryDetailEvent.RequestSaveDocument>()
     internal val pendingCommands = commands.state
-    internal suspend fun handleCommand(id: Long, action: suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) =
-        commands.handle(id, action)
-
-    private fun state() = _uiState.value
-    private fun update(transform: (GalleryDetailUiState) -> GalleryDetailUiState) = _uiState.update(transform)
+    internal fun state() = _uiState.value
+    internal fun update(transform: (GalleryDetailUiState) -> GalleryDetailUiState) = _uiState.update(transform)
     private fun emitSnackbar(message: String) = update { it.copy(snackbarMessage = message) }
 
     private val similar = GallerySimilarController(
@@ -138,7 +135,7 @@ class GalleryDetailViewModel(
         tagDictionary = tagDictionary,
         similar = similar,
     )
-    private val loader = GalleryDetailLoader(
+    internal val loader = GalleryDetailLoader(
         route = route,
         parsedSiteId = parsedSiteId,
         plugin = plugin,
@@ -157,18 +154,18 @@ class GalleryDetailViewModel(
         downloads = downloadGateway,
         snackbar = ::emitSnackbar,
     )
-    private val library = GalleryLibraryActions(
+    internal val library = GalleryLibraryActions(
         viewModelScope, dispatchers, _uiState, favoriteRepository, shelfRepository, likeRepository,
         bookmarkRepository, preferencesRepository, clock, ::emitSnackbar,
     )
-    private val downloadPlanner = GalleryDownloadPlanner(
+    internal val downloadPlanner = GalleryDownloadPlanner(
         viewModelScope, dispatchers, downloadGateway,
         isLocal = { siteId.isLocal },
         uiState = ::state,
         update = ::update,
         snackbar = ::emitSnackbar,
     )
-    private val tagActions = GalleryTagActionController(
+    internal val tagActions = GalleryTagActionController(
         siteId, viewModelScope, dispatchers, clock, favoriteRepository, subscriptionRepository, tagDictionaryRepository,
         state = ::state,
         update = ::update,
@@ -176,7 +173,7 @@ class GalleryDetailViewModel(
         label = ::formatTagLabel,
         translateLabel = ::formatTagLabelInternal,
     )
-    private val exporter = GalleryExportController(
+    internal val exporter = GalleryExportController(
         viewModelScope, dispatchers, siteId, route.mediaId, { descriptor }, preferencesRepository, exportGateway, pageLoader,
         state = ::state,
         update = ::update,
@@ -191,51 +188,8 @@ class GalleryDetailViewModel(
         loadDetail()
     }
 
-    fun loadDetail(forceRefresh: Boolean = false) = loader.load(forceRefresh)
-    fun refreshChapters() = loader.refreshChapters()
-
-    /** Enqueues one chapter's full page set; the gallery engine already handles per-chapter rows. */
-    fun downloadChapter(chapter: MediaItem) = loader.downloadChapter(chapter)
-
-    /** Enqueues the next-unread chapter plus its following four (max 5) for offline reading. */
-    fun downloadNextUnreadChapters() = loader.downloadNextUnreadChapters()
-    fun toggleSeriesFollow() = loader.toggleSeriesFollow()
-
-    fun toggleFavorite() = library.toggleFavorite()
-    fun toggleWatchLater() = library.toggleWatchLater()
-    fun toggleLike() = library.toggleLike()
-    fun completeDetailTutorial() = library.completeDetailTutorial()
-    fun skipAllTutorials() = library.skipAllTutorials()
-    fun openShelfPicker() = library.openShelfPicker()
-    fun dismissShelfPicker() = library.dismissShelfPicker()
-    fun setShelfMembership(shelfId: String, add: Boolean) = library.setShelfMembership(shelfId, add)
-    fun createShelfAndAdd(name: String) = library.createShelfAndAdd(name)
-    fun deleteBookmark(bookmarkId: String) = library.deleteBookmark(bookmarkId)
-
-    fun openDownloadSheet() = downloadPlanner.openDownloadSheet()
-    fun dismissDownloadSheet() = downloadPlanner.dismissDownloadSheet()
-    fun setDownloadAll(downloadAll: Boolean) = downloadPlanner.setDownloadAll(downloadAll)
-    fun setDownloadPreferOriginal(preferOriginal: Boolean?) = downloadPlanner.setPreferOriginal(preferOriginal)
-    fun updateDownloadRangeInput(raw: String) = downloadPlanner.updateDownloadRangeInput(raw)
-    fun confirmDownload() = downloadPlanner.confirmDownload()
-
-    fun formatTagLabel(tag: TagRef): String = formatTagLabelInternal(tag, state().translateTags)
-    private fun formatTagLabelInternal(tag: TagRef, translateTags: Boolean): String =
+    internal fun formatTagLabelInternal(tag: TagRef, translateTags: Boolean): String =
         tagDisplayLabel(tag, translateTags, tagDictionary)
-
-    fun openTagActions(tag: TagRef) = tagActions.open(tag)
-    fun dismissTagActions() = tagActions.dismissTag()
-    fun openAuthorActions(author: AuthorRef) = tagActions.openAuthor(author)
-    fun dismissAuthorActions() = tagActions.dismissAuthor()
-    fun toggleTagFavorite(tag: TagRef) = tagActions.toggleFavorite(tag)
-    fun toggleTagSubscription(tag: TagRef) = tagActions.toggleSubscription(tag)
-    fun saveCustomTagTranslation(tag: TagRef, chineseName: String) = tagActions.saveCustomTranslation(tag, chineseName)
-
-    fun exportCbz(selectedPages: List<Int>? = null) = exporter.exportCbz(selectedPages)
-    fun completeSafExport(prepared: PreparedExport, targetUri: Uri?, contentResolver: ContentResolver) =
-        exporter.completeSafExport(prepared, targetUri, contentResolver)
-
-    fun clearSnackbar() = update { it.copy(snackbarMessage = null) }
 
     override fun onCleared() {
         val abandoned = commands.close().map { it.prepared }

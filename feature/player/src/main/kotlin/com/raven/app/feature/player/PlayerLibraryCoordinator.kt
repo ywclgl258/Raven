@@ -83,7 +83,7 @@ internal class PlayerLibraryCoordinator(
             val isLikedFlow = likes?.observeIsLiked(target.siteId, target.mediaId) ?: flowOf(false)
             val likedWeightsFlow = likes?.observeTagWeights() ?: flowOf(emptyList())
             val prefsAndFlags = combine(
-                preferences.observeEffectivePlaybackPreferences(target.siteId),
+                preferences.playback.observeEffectivePlaybackPreferences(target.siteId),
                 shelves.observeContainingShelfIds(target.siteId, target.mediaId),
                 shelves.observeShelvesWithSummary(),
                 favorites.observeIsFavorite(target.siteId, FavoriteKind.VIDEO, target.mediaId),

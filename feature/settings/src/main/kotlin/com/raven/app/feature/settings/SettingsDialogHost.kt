@@ -13,6 +13,29 @@ internal fun SettingsDialogHost(
     activeSiteId: SiteId,
     activeSheet: SettingsSheetKind,
 ) {
+    // Sheet dispatch is a state machine; it is split per functional domain so each branch table
+    // stays readable.
+    when (activeSheet) {
+        SettingsSheetKind.NONE -> Unit
+        SettingsSheetKind.STARTUP_DEFAULT_SITE,
+        SettingsSheetKind.QUALITY,
+        SettingsSheetKind.DIAGNOSTICS,
+        SettingsSheetKind.LICENSES ->
+            SettingsInfoSheetHost(activeSheet, uiState, actions, colors, onOpenSheet, activeSiteId)
+        else ->
+            SettingsPrivacySheetHost(activeSheet, uiState, actions, onOpenSheet)
+    }
+}
+
+@Composable
+private fun SettingsInfoSheetHost(
+    activeSheet: SettingsSheetKind,
+    uiState: SettingsUiState,
+    actions: SettingsPageActions,
+    colors: RavenExtendedColors,
+    onOpenSheet: (SettingsSheetKind) -> Unit,
+    activeSiteId: SiteId,
+) {
     when (activeSheet) {
         SettingsSheetKind.STARTUP_DEFAULT_SITE -> {
             StartupSiteSheet(uiState, actions, colors, onOpenSheet)
@@ -41,6 +64,18 @@ internal fun SettingsDialogHost(
             )
         }
 
+        else -> Unit
+    }
+}
+
+@Composable
+private fun SettingsPrivacySheetHost(
+    activeSheet: SettingsSheetKind,
+    uiState: SettingsUiState,
+    actions: SettingsPageActions,
+    onOpenSheet: (SettingsSheetKind) -> Unit,
+) {
+    when (activeSheet) {
         SettingsSheetKind.PIN_SETUP -> {
             SettingsMainPinSheet(uiState, actions, onOpenSheet)
         }
@@ -71,7 +106,7 @@ internal fun SettingsDialogHost(
             )
         }
 
-        SettingsSheetKind.NONE -> Unit
+        else -> Unit
     }
 }
 

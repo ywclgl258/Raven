@@ -12,12 +12,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
 import com.raven.app.core.designsystem.component.RavenTextButton
@@ -25,14 +23,24 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.reader.UpscaleModelEntry
 import com.raven.app.core.media.reader.UpscaleModelState
-import org.koin.androidx.compose.koinViewModel
+
+/**
+ * State and callbacks of the AI upscale model row.
+ *
+ * The settings screen owns the [UpscaleModelViewModel]; every layer below it only receives this
+ * snapshot, so no non-screen composable has to hold a ViewModel.
+ */
+internal data class UpscaleModelRowState(
+    val state: UpscaleModelState,
+    val model: UpscaleModelEntry?,
+    val onDownload: () -> Unit,
+    val onDelete: () -> Unit,
+)
 
 @Composable
-internal fun AiUpscaleModelRow(
-    viewModel: UpscaleModelViewModel = koinViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val model = viewModel.model ?: return
+internal fun AiUpscaleModelRow(upscale: UpscaleModelRowState) {
+    val state = upscale.state
+    val model = upscale.model ?: return
     val colors = LocalRavenColors.current
     Column(
         modifier = Modifier
@@ -70,8 +78,8 @@ internal fun AiUpscaleModelRow(
                 text = actionLabel(state),
                 onClick = {
                     when (state) {
-                        is UpscaleModelState.Ready, is UpscaleModelState.Downloading -> viewModel.delete()
-                        else -> viewModel.download()
+                        is UpscaleModelState.Ready, is UpscaleModelState.Downloading -> upscale.onDelete()
+                        else -> upscale.onDownload()
                     }
                 },
                 size = RavenButtonSize.Small,

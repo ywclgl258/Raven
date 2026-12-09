@@ -43,6 +43,7 @@ internal fun LazyListScope.mediaAndStorageGroups(
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
     visibleGroups: Set<SettingsGroup>,
+    upscale: UpscaleModelRowState,
 ) {
     // 3. 视频播放
     settingsGroup(SettingsGroup.PLAYBACK, visibleGroups) {
@@ -72,6 +73,7 @@ internal fun LazyListScope.mediaAndStorageGroups(
             onChangeReaderMemoryBudget = actions.onChangeReaderMemoryBudget,
             onChangeImageLoadConcurrency = actions.onChangeImageLoadConcurrency,
             onChangeReaderImageUpscaleScale = actions.onChangeReaderImageUpscaleScale,
+            upscale = upscale,
         )
     }
 

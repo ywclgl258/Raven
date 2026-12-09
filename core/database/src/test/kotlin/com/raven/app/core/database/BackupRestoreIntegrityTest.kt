@@ -91,7 +91,7 @@ class BackupRestoreIntegrityTest {
     fun `locked export clears a hidden cover and preserves its source shelf`() = runTest {
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(SiteId.NHENTAI, true)
+        settings.sites.setSiteHidden(SiteId.NHENTAI, true)
         val dao = object : PrivateLibraryDao {
             override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
             override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
@@ -169,7 +169,7 @@ class BackupRestoreIntegrityTest {
     fun `export rechecks the session after reading the snapshot and redacts nested site settings`() = runTest {
         val db = FakeRavenDb()
         val settings = SettingsDataStore(InMemoryPreferencesDataStore())
-        settings.setSiteHidden(SiteId.NHENTAI, true)
+        settings.sites.setSiteHidden(SiteId.NHENTAI, true)
         val access = PrivateLibraryAccess(settings, object : PrivateLibraryDao {
             override fun observeHiddenLibrary() = flowOf(emptyList<PrivateLibraryIdentity>())
             override suspend fun readHiddenLibrary() = emptyList<PrivateLibraryIdentity>()
@@ -215,7 +215,7 @@ class BackupRestoreIntegrityTest {
             db.readingProgress.upsert(ReadingProgress(sid, id, "", id, "", MediaKind.COMIC, 1, 2, 0, 3L).toEntity())
             db.imageFavorites.upsert(ImageFavorite(id, sid, id, id, "", "", 1).toEntity())
         }
-        settings.setSiteHidden(SiteId.R34V, true)
+        settings.sites.setSiteHidden(SiteId.R34V, true)
         favorites.clearBySite(site)
         history.clearVisibleHistory(site)
         history.clearVisibleHistory(null)
@@ -494,7 +494,7 @@ class BackupRestoreIntegrityTest {
         assertTrue(runCatching { repository.applyBackup(backup) }.exceptionOrNull() is CancellationException)
         assertNotNull(db.backupRestoreJournal.rows.value)
         assertEquals("1080p", settings.currentSettings().preferredQuality)
-        settings.setPreferredQuality("720p")
+        settings.playback.setPreferredQuality("720p")
 
         assertTrue(repo(db, settingsStore = settings, tagDictionaryRepository = tags).recoverPendingSettings())
         assertEquals("720p", settings.currentSettings().preferredQuality)

@@ -184,7 +184,7 @@ class ReaderViewModelTest {
             ),
         )
         // Pre-seed site default for ExHentai: RTL, crop 5%
-        harness.preferencesRepository.saveReaderPreferences(
+        harness.preferencesRepository.reader.saveReaderPreferences(
             ReaderPreferences(
                 siteId = SiteId.EXHENTAI,
                 mediaId = null,
@@ -257,10 +257,10 @@ class ReaderViewModelTest {
         assertTrue(viewModel.uiState.value.preferences.spreadSoloWidePages)
         assertNull(harness.readerPrefsDao.get(SiteId.EXHENTAI.value, "ex-book"))
 
-        harness.preferencesRepository.saveReaderPreferences(
+        harness.preferencesRepository.reader.saveReaderPreferences(
             ReaderPreferences(siteId = SiteId.GLOBAL, mode = ReaderMode.SPREAD, cropPercent = 8, spreadPageOffset = 1),
         )
-        harness.preferencesRepository.resetSiteReaderPreferences(SiteId.EXHENTAI)
+        harness.preferencesRepository.reader.resetSiteReaderPreferences(SiteId.EXHENTAI)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isPerBookOverride)
         assertEquals(ReaderMode.SPREAD, viewModel.uiState.value.preferences.mode)
@@ -697,7 +697,7 @@ class ReaderViewModelTest {
         assertNotNull(invalidVm.uiState.value.errorMessage)
 
         val detail = sampleGalleryDetail(SiteId.NHENTAI, mediaId = "incog-1", pageCount = 4)
-        harness.preferencesRepository.setIncognitoMode(true)
+        harness.preferencesRepository.privacy.setIncognitoMode(true)
         val validRegistry = SiteRegistry(
             listOf(FakeGallerySitePlugin(sampleSiteDescriptor(SiteId.NHENTAI), detailHandler = { detail })),
         )

@@ -17,6 +17,8 @@ import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import com.raven.app.core.database.repository.observeVisibleAll
+import com.raven.app.core.database.repository.observeVisibleCompletedCount
 
 /**
  * Feature-level facade over [DownloadCoordinator] enabling pure-JVM ViewModel unit testing

@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +40,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -115,7 +114,7 @@ private sealed interface DlsiteLoadState {
 }
 
 @Composable
-private fun DlsiteLoadingPane() {
+internal fun DlsiteLoadingPane() {
     Box(
         modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp),
         contentAlignment = Alignment.Center,
@@ -126,7 +125,7 @@ private fun DlsiteLoadingPane() {
 
 /** 抓取失败时的兜底面板：展示封面与浏览器打开入口。 */
 @Composable
-private fun DlsiteErrorPane(
+internal fun DlsiteErrorPane(
     message: String,
     fallbackCoverUrl: String,
     fallbackTitle: String,
@@ -171,14 +170,9 @@ private fun DlsiteErrorPane(
 
 /** DLsite 详情主体：概览、KPI 指标栏、版本价格、作品信息、标签、样例图、作品内容与曲目。 */
 @Composable
-private fun DlsiteDetailContent(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
+internal fun DlsiteDetailContent(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
     val uriHandler = LocalUriHandler.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    RavenSheetContentColumn(spacing = 20.dp) {
         DlsiteHero(detail = detail, fallbackCoverUrl = fallbackCoverUrl)
         DlsiteStatsRow(detail)
         if (detail.editions.isNotEmpty()) {
@@ -209,7 +203,7 @@ private fun DlsiteDetailContent(detail: DlsiteWorkDetail, fallbackCoverUrl: Stri
 
 /** 样例图横向画廊，点击打开 DLsite 作品页查看大图。 */
 @Composable
-private fun DlsiteSampleGallery(images: List<String>, onOpen: () -> Unit) {
+internal fun DlsiteSampleGallery(images: List<String>, onOpen: () -> Unit) {
     val colors = LocalRavenColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -241,7 +235,7 @@ private fun DlsiteSampleGallery(images: List<String>, onOpen: () -> Unit) {
 
 /** 作品内容分节（注意事項 / ストーリー / ポイント / キャラ紹介 / クレジット ...），保留换行。 */
 @Composable
-private fun DlsiteContentSections(sections: List<DlsiteContentSection>) {
+internal fun DlsiteContentSections(sections: List<DlsiteContentSection>) {
     val colors = LocalRavenColors.current
     sections.forEach { section ->
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,7 +260,7 @@ private fun DlsiteContentSections(sections: List<DlsiteContentSection>) {
 
 /** 完整曲目列表（含时长）。 */
 @Composable
-private fun DlsiteTrackList(tracks: List<DlsiteTrack>) {
+internal fun DlsiteTrackList(tracks: List<DlsiteTrack>) {
     if (tracks.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(

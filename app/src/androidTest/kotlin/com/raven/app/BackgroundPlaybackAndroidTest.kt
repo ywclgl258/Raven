@@ -71,7 +71,7 @@ class BackgroundPlaybackAndroidTest {
             true
         }
 
-        runBlocking { preferences.setBackgroundAudioPlayback(false) }
+        runBlocking { preferences.playback.setBackgroundAudioPlayback(false) }
         await("Disabling background playback must pause the engine and clear its notification", 10_000L) {
             onMain { controller.currentPlayer()?.playWhenReady == false } && playbackNotification() == null
         }
@@ -127,8 +127,8 @@ class BackgroundPlaybackAndroidTest {
         try {
             writePlaybackWav(fixture, fixtureMs, sampleRate, quietTone)
             runBlocking {
-                preferences.setBackgroundAudioPlayback(true)
-                preferences.setAppLockEnabled(true)
+                preferences.playback.setBackgroundAudioPlayback(true)
+                preferences.privacy.setAppLockEnabled(true)
             }
             onMain {
                 controller.setPlaybackHostVisible(true)
@@ -157,8 +157,8 @@ class BackgroundPlaybackAndroidTest {
                 controller.release()
             }
             runBlocking {
-                preferences.setBackgroundAudioPlayback(original.backgroundAudioPlayback)
-                preferences.setAppLockEnabled(original.appLockEnabled)
+                preferences.playback.setBackgroundAudioPlayback(original.backgroundAudioPlayback)
+                preferences.privacy.setAppLockEnabled(original.appLockEnabled)
             }
             fixture.delete()
             deviceShell("cmd deviceidle tempwhitelist -r ${context.packageName}")

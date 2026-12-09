@@ -69,13 +69,13 @@ internal fun ExploreFeedStage(
     navigator: BrowseNavigator,
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
-    exploreStage: String,
+    exploreStage: ExploreStage,
     scroll: ExploreFeedScroll,
     chrome: ExploreFeedChromeState,
 ) {
     RavenContentCrossfade(targetState = exploreStage) { stage ->
         when (stage) {
-            "no_site" -> {
+            ExploreStage.NoSite -> {
                 BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
                     RavenEmptyState(
                         title = "暂无可见站点",
@@ -83,25 +83,25 @@ internal fun ExploreFeedStage(
                     )
                 }
             }
-            "auth" -> {
+            ExploreStage.Auth -> {
                 ExploreAuthGate(feed, uiState, navigator, activeSite, chrome)
             }
-            "loading" -> {
+            ExploreStage.Loading -> {
                 BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
                     ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
                 }
             }
-            "error" -> {
+            ExploreStage.Error -> {
                 ExploreFeedError(feed, uiState, navigator, activeSite, chrome)
             }
-            "empty" -> {
+            ExploreStage.Empty -> {
                 ExploreEmptyFeed(feed, uiState, chrome)
             }
-            "video" -> {
+            ExploreStage.Video -> {
                 if (activeSite == null) return@RavenContentCrossfade
                 ExploreVideoResults(feed, uiState, navigator, overlays, scroll, chrome)
             }
-            else -> {
+            ExploreStage.Gallery -> {
                 if (activeSite == null) return@RavenContentCrossfade
                 ExploreGalleryResults(feed, uiState, navigator, overlays, activeSite, scroll, chrome)
             }
@@ -109,14 +109,14 @@ internal fun ExploreFeedStage(
     }
 }
 
-internal fun ExploreUiState.feedStage(): String = when {
-    activeSite == null -> "no_site"
-    authGateRequired -> "auth"
-    isLoading && items.isEmpty() -> "loading"
-    errorMessage != null && items.isEmpty() -> "error"
-    items.isEmpty() -> "empty"
-    effectiveMediaKind == MediaKind.VIDEO -> "video"
-    else -> "gallery"
+internal fun ExploreUiState.feedStage(): ExploreStage = when {
+    activeSite == null -> ExploreStage.NoSite
+    authGateRequired -> ExploreStage.Auth
+    isLoading && items.isEmpty() -> ExploreStage.Loading
+    errorMessage != null && items.isEmpty() -> ExploreStage.Error
+    items.isEmpty() -> ExploreStage.Empty
+    effectiveMediaKind == MediaKind.VIDEO -> ExploreStage.Video
+    else -> ExploreStage.Gallery
 }
 
 @Composable

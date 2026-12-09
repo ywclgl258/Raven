@@ -432,7 +432,7 @@ flowchart LR
 ```
 
 - **`DownloadCoordinator`**：统一对外暴露单条入队、可取消批量入队（`enqueueBatch`）、暂停/恢复/重试/删除、优先级与分组管理、完整性审计与修复、重装后扫描恢复 `syncFromDisk()`、`findOfflineHandle` 以及协同迁移 `migrateToSharedStorage`（先暂停视频下载，并通过 `withWritersStopped` 排空图集写入器后再拷贝文件）。
-- **`DownloadPolicyController`**：响应式组合 `NetworkMonitor.isConnected`、`isMetered` 与 `SettingsDataStore.downloadUnmeteredOnly`，动态下发 Media3 `Requirements(NETWORK_UNMETERED / NETWORK)` 与图集下载网络门禁；**仅在自动等待态与恢复态之间切换，绝不覆盖用户手动暂停的任务**。
+- **`DownloadPolicyController`**：响应式组合 `NetworkMonitor.isConnected`、`isMetered` 与 `SettingsDataStore.settings` 中的 `downloadUnmeteredOnly`，动态下发 Media3 `Requirements(NETWORK_UNMETERED / NETWORK)` 与图集下载网络门禁；**仅在自动等待态与恢复态之间切换，绝不覆盖用户手动暂停的任务**。
 
 ### 5.2 视频下载引擎与“防僵尸复活”（`VideoDownloadEngine` & `VideoDownloadService`）
 

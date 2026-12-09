@@ -17,6 +17,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.raven.app.core.database.repository.followSeries
+import com.raven.app.core.database.repository.unfollowSeries
 
 /**
  * Chapter list loading for serial comics on the gallery detail page: manual refresh, initial
@@ -169,7 +171,7 @@ internal class GalleryChapterController(
                     subscriptions.unfollowSeries(siteId, seriesId)
                 } else {
                     val chapters = seriesSource.loadChapters(seriesId)
-                    val autoDownload = preferences.observeEffectivePlaybackPreferences(siteId).first().autoDownload
+                    val autoDownload = preferences.playback.observeEffectivePlaybackPreferences(siteId).first().autoDownload
                     subscriptions.followSeries(
                         SeriesFollow(
                             siteId = siteId,

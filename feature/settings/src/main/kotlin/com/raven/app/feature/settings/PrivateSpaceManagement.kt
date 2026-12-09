@@ -55,7 +55,7 @@ internal fun PrivateSpaceManagement(
                     checked = site.id in hiddenSites,
                     onCheckedChange = { hidden ->
                         scope.launch {
-                            runCatching { preferencesRepository.setSiteHidden(site.id, hidden) }
+                            runCatching { preferencesRepository.sites.setSiteHidden(site.id, hidden) }
                                 .onFailure { onMessage("更新站点隐藏状态失败，请重试") }
                         }
                     },

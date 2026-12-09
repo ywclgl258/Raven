@@ -70,9 +70,9 @@ class ReaderStripResumeAndroidTest {
         val book = runBlocking { importer.importArchiveStream("Strip last page", threeShortPages().inputStream()) }
         try {
             runBlocking {
-                preferences.markTutorialsSeen(tutorials)
-                settings.setSiteSwitchTutorialSeen(true)
-                preferences.saveReaderPreferences(ReaderPreferences(siteId = site, mediaId = book.id, mode = ReaderMode.STRIP))
+                preferences.tutorials.markTutorialsSeen(tutorials)
+                settings.tutorials.setSiteSwitchTutorialSeen(true)
+                preferences.reader.saveReaderPreferences(ReaderPreferences(siteId = site, mediaId = book.id, mode = ReaderMode.STRIP))
             }
             val item = importer.toMediaItem(book)
             val route = RavenRoute.GalleryDetail(site.value, item.id, item.url, offlineOnly = true)
@@ -134,11 +134,11 @@ class ReaderStripResumeAndroidTest {
         } finally {
             runBlocking {
                 if (!initial.seenTutorials.containsAll(tutorials)) {
-                    preferences.resetAllTutorials()
-                    preferences.markTutorialsSeen(initial.seenTutorials)
+                    preferences.tutorials.resetAllTutorials()
+                    preferences.tutorials.markTutorialsSeen(initial.seenTutorials)
                 }
-                settings.setSiteSwitchTutorialSeen(initial.siteSwitchTutorialSeen)
-                preferences.resetBookReaderPreferences(site, book.id)
+                settings.tutorials.setSiteSwitchTutorialSeen(initial.siteSwitchTutorialSeen)
+                preferences.reader.resetBookReaderPreferences(site, book.id)
                 bookmarks.deletePageBookmarksForMedia(site, book.id)
                 history.removeReadingProgress(site, book.id)
                 importer.removeBook(book.id)

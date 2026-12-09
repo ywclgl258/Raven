@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class NovelReaderViewModel(
-    private val route: RavenRoute.NovelReader,
+    internal val route: RavenRoute.NovelReader,
     private val siteRegistry: SiteRegistry,
     private val historyRepository: HistoryRepository,
     private val preferencesRepository: PreferencesRepository,
@@ -36,10 +36,10 @@ class NovelReaderViewModel(
     private val localNovelStore: com.raven.app.core.media.storage.LocalNovelStore? = null,
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
-    private val _uiState = MutableStateFlow(NovelReaderUiState(novelTitle = route.novelTitle, coverUrl = route.coverUrl))
+    internal val _uiState = MutableStateFlow(NovelReaderUiState(novelTitle = route.novelTitle, coverUrl = route.coverUrl))
     val uiState: StateFlow<NovelReaderUiState> = _uiState.asStateFlow()
 
-    private val displayDelegate = NovelReaderDisplayDelegate(
+    internal val displayDelegate = NovelReaderDisplayDelegate(
         scope = viewModelScope, preferencesRepository = preferencesRepository, applyState = ::applyState,
     )
 
@@ -68,20 +68,7 @@ class NovelReaderViewModel(
         super.onCleared()
     }
 
-    fun reloadCurrent() {
-        val current = _uiState.value.content
-        loadChapter(current?.url ?: route.chapterUrl, chapterIdHint = current?.chapterId ?: route.chapterId, forceNetwork = true)
-    }
-
-    fun openChapter(chapter: NovelChapterRef) {
-        _uiState.update { it.copy(showTocSheet = false) }
-        loadChapter(chapter.url, chapterIdHint = chapter.id)
-    }
-
-    fun openPreviousChapter(): Boolean = openAdjacentChapter(step = -1)
-    fun openNextChapter(): Boolean = openAdjacentChapter(step = 1)
-
-    private fun openAdjacentChapter(step: Int): Boolean {
+    internal fun openAdjacentChapter(step: Int): Boolean {
         val current = _uiState.value.content ?: return false
         val chapters = _uiState.value.volumes.flatMap { it.chapters }
         val index = chapters.indexOfFirst { it.id == current.chapterId || it.url == current.url }
@@ -92,12 +79,6 @@ class NovelReaderViewModel(
         return true
     }
 
-    fun toggleAutoScroll() = _uiState.update { it.copy(autoScrollEnabled = !it.autoScrollEnabled) }
-
-    fun onTouchPausesAutoScroll() {
-        if (_uiState.value.autoScrollEnabled) _uiState.update { it.copy(autoScrollEnabled = false) }
-    }
-
     private fun syncBrightness(typography: NovelTypographySettings) {
         val fraction = NovelTypographySettings.brightnessFraction(typography.brightnessPercent)
         if (_uiState.value.brightnessFraction != fraction) {
@@ -105,25 +86,7 @@ class NovelReaderViewModel(
         }
     }
 
-    fun toggleChrome() = _uiState.update { it.copy(showChrome = !it.showChrome) }
-    fun setTocSheetVisible(visible: Boolean) = _uiState.update { it.copy(showTocSheet = visible) }
-    fun setSettingsSheetVisible(visible: Boolean) = _uiState.update { it.copy(showSettingsSheet = visible) }
-    fun selectSettingsTab(tab: Int) = _uiState.update { it.copy(activeSettingsTab = tab.coerceIn(0, 3)) }
-    fun toggleTocOrder() = _uiState.update { it.copy(isTocReversed = !it.isTocReversed) }
-
-    fun updateTypography(transform: (NovelTypographySettings) -> NovelTypographySettings) =
-        typographyDelegate.update(transform)
-
-    fun updateFontFamily(family: NovelFontFamily) = displayDelegate.updateFontFamily(family)
-
-    fun updatePageAnimation(animation: NovelPageAnimation) = displayDelegate.updatePageAnimation(animation)
-
-    fun reportReadingPosition(blockIndex: Int, percent: Int) =
-        progressDelegate.report(blockIndex, percent)
-
-    internal fun flushProgress() = progressDelegate.flush()
-
-    private val progressDelegate = NovelReaderProgressDelegate(
+    internal val progressDelegate = NovelReaderProgressDelegate(
         scope = viewModelScope, dispatchers = dispatchers, historyRepository = historyRepository,
         novelChapterCache = novelChapterCache, siteId = siteId, route = route,
         state = { _uiState.value }, update = ::applyState,
@@ -135,18 +98,18 @@ class NovelReaderViewModel(
         sourceProvider = ::resolveNovelSource,
     )
 
-    private val volumeDelegate = NovelVolumeDelegate(
+    internal val volumeDelegate = NovelVolumeDelegate(
         scope = viewModelScope, dispatchers = dispatchers, siteId = siteId, siteRegistry = siteRegistry,
         state = { _uiState.value }, update = ::applyState,
     )
 
-    private val typographyDelegate = NovelTypographyDelegate(
+    internal val typographyDelegate = NovelTypographyDelegate(
         scope = viewModelScope, siteId = siteId, mediaId = route.mediaId,
         preferencesRepository = preferencesRepository, novelPreferences = novelPreferences,
         state = { _uiState.value }, applyState = ::applyState, onResolved = ::syncBrightness,
     )
 
-    private val searchDelegate = NovelSearchDelegate(
+    internal val searchDelegate = NovelSearchDelegate(
         scope = viewModelScope, dispatchers = dispatchers, novelChapterCache = novelChapterCache,
         siteId = siteId, mediaId = route.mediaId, state = { _uiState.value }, update = ::applyState,
         loadChapter = { url, id -> loadChapter(url, chapterIdHint = id) },
@@ -190,17 +153,10 @@ class NovelReaderViewModel(
         }
     }
 
-    fun ensureVolumeLoaded(volumeIndex: Int) = volumeDelegate.ensureLoaded(volumeIndex)
-
     private fun ensureActiveVolumeLoaded() =
         volumeDelegate.ensureActiveLoaded(_uiState.value.content?.chapterId, route)
 
-    fun openChapterAt(chapterUrl: String, chapterId: String, blockIndex: Int) {
-        _uiState.update { it.copy(showTocSheet = false, initialBlockIndex = blockIndex) }
-        loadChapter(chapterUrl, chapterIdHint = chapterId)
-    }
-
-    private fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
+    internal fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
@@ -238,10 +194,4 @@ class NovelReaderViewModel(
 
     // ---- In-book search & export (delegated) ----
 
-    fun openSearch() = searchDelegate.open()
-    fun closeSearch() = searchDelegate.close()
-    fun setSearchQuery(query: String) = searchDelegate.setQuery(query)
-    fun jumpToHit(hit: NovelSearchHit) = searchDelegate.jumpTo(hit)
-    suspend fun buildTxtExport(): String? =
-        searchDelegate.buildTxtExport(_uiState.value.novelTitle.ifBlank { route.novelTitle })
 }

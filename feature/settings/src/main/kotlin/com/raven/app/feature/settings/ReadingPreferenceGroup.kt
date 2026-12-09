@@ -78,6 +78,7 @@ internal fun SettingsReadingGroup(
     onChangeReaderMemoryBudget: (Int) -> Unit,
     onChangeImageLoadConcurrency: (Int) -> Unit,
     onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
+    upscale: UpscaleModelRowState,
 ) {
     var sliderPrefetch by remember(uiState.settings.readerPrefetchPages) {
         mutableIntStateOf(uiState.settings.readerPrefetchPages)
@@ -127,7 +128,7 @@ internal fun SettingsReadingGroup(
             onSelectFactor = onChangeReaderImageUpscaleScale,
         )
         RavenGroupedDivider(insetWithIcon = true)
-        AiUpscaleModelRow()
+        AiUpscaleModelRow(upscale)
     }
 }
 

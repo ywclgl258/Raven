@@ -423,7 +423,7 @@ class SiteSubScreensViewModelTest {
     fun `setReaderMode preserves other site reader preference fields`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.preferencesRepository.saveReaderPreferences(
+            harness.preferencesRepository.reader.saveReaderPreferences(
                 ReaderPreferences(
                     siteId = SiteId.NHENTAI,
                     mediaId = null,
@@ -454,7 +454,7 @@ class SiteSubScreensViewModelTest {
             vm.setReaderMode(ReaderMode.RTL)
             advanceUntilIdle()
 
-            val saved = harness.preferencesRepository.observeSiteReaderPreferences(SiteId.NHENTAI).first()
+            val saved = harness.preferencesRepository.reader.observeSiteReaderPreferences(SiteId.NHENTAI).first()
             assertNotNull(saved)
             assertEquals(ReaderMode.RTL, saved?.mode)
             assertEquals(ReaderFit.HEIGHT, saved?.fit)

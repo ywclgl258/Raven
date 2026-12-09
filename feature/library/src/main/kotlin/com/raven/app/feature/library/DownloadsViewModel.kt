@@ -28,31 +28,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class DownloadsViewModel(
-    private val downloadGateway: LibraryDownloadGateway,
+    internal val downloadGateway: LibraryDownloadGateway,
     siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     private val mediaTagCacheRepository: MediaTagCacheRepository,
     private val tagOverrideRepository: MediaTagOverrideRepository,
     private val authorOverrideRepository: MediaAuthorOverrideRepository,
-    private val preferencesRepository: PreferencesRepository,
-    private val offlineUpscale: OfflineUpscaleService? = null,
+    internal val preferencesRepository: PreferencesRepository,
+    internal val offlineUpscale: OfflineUpscaleService? = null,
     tagDictionary: TagDictionary = TagDictionary.default,
     initialSiteId: SiteId? = null,
 ) : ViewModel() {
     internal val controls = MutableStateFlow(DownloadsControls(siteFilter = initialSiteId))
-    private val feedback = LibraryActionFeedback(viewModelScope)
+    internal val feedback = LibraryActionFeedback(viewModelScope)
     internal val actionFeedback = feedback.messages
 
-    private val integrityActions = DownloadsIntegrityActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
-    private val transferActions = DownloadsTransferActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
-    private val metadataActions = DownloadsMetadataActions(
+    internal val integrityActions = DownloadsIntegrityActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
+    internal val transferActions = DownloadsTransferActions(viewModelScope, dispatchers, downloadGateway, controls, feedback)
+    internal val metadataActions = DownloadsMetadataActions(
         viewModelScope, dispatchers, mediaTagCacheRepository, tagOverrideRepository, authorOverrideRepository, feedback,
     )
     internal val metadataEditor = metadataActions.state
-    fun openMetadataEditor(item: DownloadItem) = metadataActions.open(item)
-    fun saveMetadata(tags: String, author: String) = metadataActions.save(tags, author)
-    fun dismissMetadataEditor() = metadataActions.dismiss()
-
     private val stableDownloads = downloadGateway.downloads
         .map { items -> items.map { it.withoutLiveProgress() } }
         .distinctUntilChanged()
@@ -98,32 +94,12 @@ class DownloadsViewModel(
         initialValue = DownloadsUiState(),
     )
 
-    private val batchActions = DownloadsBatchActions(
+    internal val batchActions = DownloadsBatchActions(
         viewModelScope, dispatchers, downloadGateway, siteRegistry, controls, uiState, feedback,
     )
-    private val groupActions = DownloadsGroupActions(viewModelScope, dispatchers, downloadGateway, controls, uiState, feedback)
+    internal val groupActions = DownloadsGroupActions(viewModelScope, dispatchers, downloadGateway, controls, uiState, feedback)
 
-    fun selectTab(tab: DownloadStatusTab) {
-        controls.update { it.copy(selectedTab = tab) }
-    }
-
-    fun toggleTagMatchAll() {
-        val next = !(controls.value.tagMatchAll ?: uiState.value.tagMatchAll)
-        controls.update { it.copy(tagMatchAll = next) }
-        persistLayout { preferencesRepository.setDownloadTagMatchAll(next) }
-    }
-
-    fun selectSort(sort: DownloadSort) {
-        controls.update { it.copy(sort = sort) }
-        persistLayout { preferencesRepository.setDownloadSort(sort.name) }
-    }
-
-    fun selectGroupMode(mode: DownloadGroupMode) {
-        controls.update { it.copy(groupMode = mode) }
-        persistLayout { preferencesRepository.setDownloadGroupMode(mode.name) }
-    }
-
-    private fun persistLayout(action: suspend () -> Unit) {
+    internal fun persistLayout(action: suspend () -> Unit) {
         viewModelScope.launch(dispatchers.io) {
             libraryActionResult { action() }.onFailure { error ->
                 feedback.show("当前页面已生效，但保存排列偏好失败：${error.message ?: "未知错误"}")
@@ -131,65 +107,4 @@ class DownloadsViewModel(
         }
     }
 
-    fun pauseAll() = batchActions.pauseAll()
-
-    fun resumeAll() = batchActions.resumeAll()
-
-    fun retryAllFailed() = batchActions.retryAllFailed()
-
-    fun batchSetPinnedKeep(pinned: Boolean) = batchActions.batchSetPinnedKeep(pinned)
-
-    fun batchDeleteSelected(includePinned: Boolean = false) = batchActions.batchDeleteSelected(includePinned)
-
-    fun deleteCompletedDownloads(includePinned: Boolean = false) = batchActions.deleteCompletedDownloads(includePinned)
-
-    fun cancelBatchEnqueue() {
-        downloadGateway.cancelBatch()
-    }
-
-    fun batchSetGroup(groupName: String) = groupActions.batchSetGroup(groupName)
-
-    fun setGroup(id: String, groupName: String) = groupActions.setGroup(id, groupName)
-
-    fun createGroup(groupName: String, itemIds: Set<String>) = groupActions.createGroup(groupName, itemIds)
-
-    fun renameGroup(oldName: String, newName: String) = groupActions.renameGroup(oldName, newName)
-
-    fun clearGroup(groupName: String) = groupActions.clearGroup(groupName)
-
-    fun syncFromDisk() = transferActions.syncFromDisk()
-
-    fun pause(id: String) = transferActions.pause(id)
-
-    fun resume(id: String) = transferActions.resume(id)
-
-    fun retry(id: String) = transferActions.retry(id)
-
-    fun movePriority(id: String, delta: Int) = transferActions.movePriority(id, delta)
-
-    fun prioritize(id: String) = transferActions.prioritize(id)
-
-    fun cancelQueued(item: DownloadItem) = transferActions.cancelQueued(item)
-
-    fun togglePinnedKeep(item: DownloadItem) = transferActions.togglePinnedKeep(item)
-
-    fun delete(item: DownloadItem) = transferActions.delete(item)
-
-    fun inspectIntegrity(item: DownloadItem) = integrityActions.inspect(item)
-
-    fun repairGallery(item: DownloadItem) = integrityActions.repair(item)
-
-    fun dismissIntegritySheet() = integrityActions.dismiss()
-
-    fun startUpscale(items: List<DownloadItem>) {
-        val targets = items
-            .filter { it.isUpscalableGallery() && it.status == DownloadStatus.COMPLETED }
-            .map { UpscaleTarget(it.siteId, it.mediaId, it.url, it.title) }
-        val service = offlineUpscale ?: return
-        if (!service.start(targets)) {
-            feedback.show(service.progress.value.message ?: "无法开始超分")
-        }
-    }
-
-    fun cancelUpscale() = offlineUpscale?.cancel()
 }

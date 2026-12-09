@@ -30,7 +30,7 @@ class ExploreBrowseKindsTest {
             val iwaraVideo = SiteSectionSpec("latest", "最新上传", mediaKind = MediaKind.VIDEO)
             val cosplaytele = dualMediaPlugin(SiteId.COSPLAYTELE, MediaKind.PHOTO, withVideo)
             val iwara = dualMediaPlugin(SiteId.IWARA, MediaKind.VIDEO, iwaraVideo, iwaraPhoto)
-            harness.preferencesRepository.selectDiscoveryScope(DiscoveryScope(SiteId.COSPLAYTELE, MediaKind.VIDEO))
+            harness.preferencesRepository.sites.selectDiscoveryScope(DiscoveryScope(SiteId.COSPLAYTELE, MediaKind.VIDEO))
             val vm = viewModel(harness, cosplaytele, iwara)
 
             vm.uiState.test {

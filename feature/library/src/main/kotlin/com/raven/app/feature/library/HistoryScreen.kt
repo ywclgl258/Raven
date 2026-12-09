@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
@@ -48,11 +50,7 @@ fun HistoryScreen(
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
-    val listTopPadding = if (topBarHeightPx > 0) {
-        with(density) { topBarHeightPx.toDp() } + 8.dp
-    } else {
-        fallbackTopPadding
-    }
+    val listTopPadding = historyListTopPadding(density, topBarHeightPx, fallbackTopPadding)
     val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
 
     val onPickShelf: (List<HistoryEntryUi>) -> Unit = { shelfPickerTargets = it }
@@ -110,3 +108,7 @@ fun HistoryScreen(
         ConfirmClearHistory(actions, uiState, { showClearConfirm = false })
     }
 }
+
+/** 顶栏高度尚未测量到时退回状态栏 + 68.dp 的估算值。 */
+private fun historyListTopPadding(density: Density, topBarHeightPx: Int, fallback: Dp): Dp =
+    if (topBarHeightPx > 0) with(density) { topBarHeightPx.toDp() } + 8.dp else fallback

@@ -177,16 +177,16 @@ class StorageMigrationViewModelTest {
             dispatchers = mainDispatcherRule.appDispatchers,
         )
         val storage = storageManager()
-        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, true)
+        db.settingsDataStore.sites.setSiteHidden(SiteId.NHENTAI, true)
 
         val blocked = runCatching { storage.requestDeferredSwitch(StorageLocation.SHARED) }.exceptionOrNull()
         assertTrue(blocked is IllegalStateException)
         assertNull(storage.status().pendingLocation)
         assertNull(db.settingsDataStore.readPersistedSettings().pendingStorageLocation)
 
-        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, false)
+        db.settingsDataStore.sites.setSiteHidden(SiteId.NHENTAI, false)
         storage.requestDeferredSwitch(StorageLocation.SHARED)
-        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, true)
+        db.settingsDataStore.sites.setSiteHidden(SiteId.NHENTAI, true)
         val restarted = storageManager()
         val result = restarted.applyPendingOnColdStart()
 
@@ -240,7 +240,7 @@ class StorageMigrationViewModelTest {
         val privateDir = tempFolder.newFolder("private-back")
         val sharedDir = tempFolder.newFolder("shared-back")
 
-        db.settingsDataStore.setStorageLocation(StorageLocation.SHARED)
+        db.settingsDataStore.downloads.setStorageLocation(StorageLocation.SHARED)
         val storageRootManager = StorageRootManager(
             context = null,
             settingsDataStore = db.settingsDataStore,

@@ -49,7 +49,7 @@ class BackupRestoreViewModelTest {
         val (vm, db, saf) = createEnv()
 
         // Seed local data to export
-        db.preferencesRepository.setStartupDefaultSiteId(SiteId.NHENTAI)
+        db.preferencesRepository.sites.setStartupDefaultSiteId(SiteId.NHENTAI)
         db.favoriteDao.upsert(
             FavoriteEntity(
                 siteId = SiteId.R34V.value,

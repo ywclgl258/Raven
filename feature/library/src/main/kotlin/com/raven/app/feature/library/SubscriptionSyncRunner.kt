@@ -10,6 +10,8 @@ import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import com.raven.app.core.database.repository.observeSavedSearches
+import com.raven.app.core.database.repository.observeSeriesFollows
 
 /**
  * Reusable bounded-concurrency runner (`Semaphore(3)`) for refreshing [TagSubscription] and

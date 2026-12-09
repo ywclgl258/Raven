@@ -142,7 +142,7 @@ internal class WebDavBackupConfigController(
                     val draft = WebDavCredentialStore.validateAndNormalize(currentDraft())
                     val existing = store.load()
                     if (existing != null && existing.copy(password = draft.password, autoSyncEnabled = draft.autoSyncEnabled) != draft) {
-                        preferences?.clearWebDavSyncState()
+                        preferences?.sync?.clearWebDavSyncState()
                     }
                     store.save(draft).also { normalized ->
                         check(store.load() == normalized) { "配置写入后未能从本机加密存储读回，请重新保存" }
@@ -184,7 +184,7 @@ internal class WebDavBackupConfigController(
             state.update { it.copy(isWebDavBusy = true, webDavError = null, webDavStatusMessage = null) }
             try {
                 withConfigLock {
-                    preferences?.clearWebDavSyncState()
+                    preferences?.sync?.clearWebDavSyncState()
                     store.clear()
                 }
             } catch (ce: CancellationException) {

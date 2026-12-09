@@ -1,0 +1,120 @@
+package com.raven.app.feature.player
+
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Drives the real [PlayerViewModel] through [playerModalActions] so the modal-sheet action bundle
+ * stays exercised without a UI host.
+ *
+ * Assertions read the session-local state and the fake playback port directly: `uiState` is a
+ * `stateIn(WhileSubscribed)` flow, so it never emits without a collector.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlayerModalActionsTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private fun harness() = PlayerTestHarness(mainDispatcherRule.dispatcher)
+
+    @Test
+    fun `speed bundle updates the session speed and resets it back`() = runTest {
+        val h = harness()
+        val vm = h.createViewModel(SiteRegistry(emptyList()))
+        val actions = playerModalActions(vm)
+
+        actions.setSessionSpeed(1.75f)
+        advanceUntilIdle()
+        assertEquals(1.75f, vm.localState.value.sessionUserSpeed)
+        assertEquals(1.75f, vm.playback.state.value.playbackSpeed)
+
+        actions.resetSessionSpeedToDefault()
+        advanceUntilIdle()
+        assertNull(vm.localState.value.sessionUserSpeed)
+    }
+
+    @Test
+    fun `playback bundle toggles play pause and seeks by a delta`() = runTest {
+        val h = harness()
+        val vm = h.createViewModel(SiteRegistry(emptyList()), initialArgs = sampleLaunchArgs())
+        val actions = playerModalActions(vm)
+
+        actions.togglePlayPause()
+        advanceUntilIdle()
+        assertTrue(vm.playback.state.value.isPlaying)
+
+        val before = vm.playback.state.value.positionMs
+        actions.seekBy(5_000L)
+        advanceUntilIdle()
+        assertEquals(before + 5_000L, vm.playback.state.value.positionMs)
+    }
+
+    @Test
+    fun `diagnostics and lock bundles flip their flags`() = runTest {
+        val h = harness()
+        val vm = h.createViewModel(SiteRegistry(emptyList()))
+        val actions = playerModalActions(vm)
+
+        actions.setDiagnosticsHudVisible(true)
+        advanceUntilIdle()
+        assertTrue(vm.localState.value.showDiagnosticsHud)
+        actions.setDiagnosticsHudVisible(false)
+        advanceUntilIdle()
+        assertFalse(vm.localState.value.showDiagnosticsHud)
+
+        actions.setLocked(true)
+        advanceUntilIdle()
+        assertTrue(vm.localState.value.isLocked)
+        actions.setLocked(false)
+        advanceUntilIdle()
+        assertFalse(vm.localState.value.isLocked)
+    }
+
+    @Test
+    fun `loop bundle records loop points through the engine port`() = runTest {
+        val h = harness()
+        val vm = h.createViewModel(SiteRegistry(emptyList()), initialArgs = sampleLaunchArgs())
+        val actions = playerModalActions(vm)
+
+        actions.setLoopA(10_000L)
+        advanceUntilIdle()
+        assertTrue(vm.playback.state.value.loopRange.hasStart)
+        assertEquals(10_000L, vm.playback.state.value.loopRange.startMs)
+
+        actions.clearLoop()
+        advanceUntilIdle()
+        assertFalse(vm.playback.state.value.loopRange.hasStart)
+    }
+
+    @Test
+    fun `queue bundle forwards repeat and shuffle to the extras`() = runTest {
+        val h = harness()
+        val vm = h.createViewModel(SiteRegistry(emptyList()))
+        val actions = playerModalActions(vm)
+
+        actions.setQueueRepeatMode(QueueRepeatMode.ONE)
+        advanceUntilIdle()
+        assertEquals(QueueRepeatMode.ONE, vm.localState.value.queueRepeatMode)
+
+        actions.setQueueShuffle(true)
+        advanceUntilIdle()
+        assertTrue(vm.localState.value.queueShuffle)
+    }
+
+    private fun sampleLaunchArgs() = PlayerLaunchArgs(
+        siteId = SiteId.R34V,
+        mediaId = "video-1",
+        url = "https://r34v.example/video/video-1",
+    )
+}
+

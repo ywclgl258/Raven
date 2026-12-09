@@ -409,7 +409,7 @@ class StorageHealthRepositoryTest {
             requireAndroidImageDecoder = false,
         )
 
-        db.settingsDataStore.setSiteHidden(SiteId.NHENTAI, true)
+        db.settingsDataStore.sites.setSiteHidden(SiteId.NHENTAI, true)
         val fakePrivateDao = object : PrivateLibraryDao {
             override fun observeHiddenLibrary(): Flow<List<PrivateLibraryIdentity>> = flowOf(emptyList())
             override suspend fun readHiddenLibrary(): List<PrivateLibraryIdentity> = emptyList()

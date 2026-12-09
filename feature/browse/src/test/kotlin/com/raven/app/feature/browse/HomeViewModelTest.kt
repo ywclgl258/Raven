@@ -541,7 +541,7 @@ class HomeViewModelTest {
             )
             vm.uiState.test {
                 advanceUntilIdle()
-                harness.preferencesRepository.setIncognitoMode(true)
+                harness.preferencesRepository.privacy.setIncognitoMode(true)
                 advanceUntilIdle()
 
                 vm.saveBrowsePosition(workId = "v3", throughPage = 3, shelfId = "latest")
@@ -574,7 +574,7 @@ class HomeViewModelTest {
                 // Save on the active R34V site, then switch to nHentai before the debounce fires.
                 vm.saveBrowsePosition(workId = "v-old", throughPage = 2, shelfId = "")
                 advanceTimeBy(50L)
-                harness.preferencesRepository.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
+                harness.preferencesRepository.sites.selectActiveSiteAndRecordOpen(SiteId.NHENTAI)
                 runCurrent()
                 vm.saveBrowsePosition(workId = "c-new", throughPage = 3)
                 advanceTimeBy(BROWSE_POSITION_DEBOUNCE_MS + 100L)

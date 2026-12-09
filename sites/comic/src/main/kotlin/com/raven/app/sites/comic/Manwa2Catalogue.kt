@@ -109,7 +109,7 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
 
 internal suspend fun Manwa2SitePlugin.searchComics(query: String, page: Int): FeedPage {
     val actualHost = resolveActualHost()
-    val url = ComicUrl.parse("https://$actualHost/api/search")!!
+    val url = ComicUrl.requireParse("https://$actualHost/api/search", siteId = SiteId.MANWA2)
         .addQueryParameter("type", "mh")
         .addQueryParameter("page", page.toString())
         .addQueryParameter("pageSize", Manwa2SitePlugin.SEARCH_PAGE_SIZE.toString())

@@ -121,7 +121,8 @@ internal object CopynovelParsers {
         val blocks: List<NovelContentBlock> = if (target.isImageGroup) {
             target.imageUrls.map { NovelContentBlock.Image(url = it, referer = "${CopynovelDescriptor.BASE_URL}/") }
         } else {
-            val textEntry = target.textEntry!!
+            val textEntry = target.textEntry
+                ?: throw SiteException.ParseError("章节条目缺少正文信息（条目 ${target.entryIndex}）", siteId = SiteId.COPYNOVEL)
             val lines = CopynovelTextDecoder.splitLinesPreservingEmpty(decodedTextProvider())
             if (textEntry.startLines < 0 || textEntry.endLines < textEntry.startLines || textEntry.endLines > lines.size) {
                 throw SiteException.ParseError("正文目录行号超出范围（条目 ${target.entryIndex}）", siteId = SiteId.COPYNOVEL)

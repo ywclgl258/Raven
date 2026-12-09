@@ -31,22 +31,22 @@ internal class BrowseSiteSelection(
         visible(policy).activeBrowseSite(preferred)
 
     fun togglePinnedSite(siteId: SiteId) {
-        scope.launch { preferences.togglePinnedSite(siteId) }
+        scope.launch { preferences.sites.togglePinnedSite(siteId) }
     }
 
     fun reorderPinnedSites(siteIds: List<SiteId>) {
         val known = all.mapTo(HashSet()) { it.id }
         val sanitized = siteIds.filter { it in known }.distinct()
         if (sanitized.isEmpty()) return
-        scope.launch { preferences.setPinnedSiteIds(sanitized) }
+        scope.launch { preferences.sites.setPinnedSiteIds(sanitized) }
     }
 
     fun setDynamicSiteSorting(enabled: Boolean) {
-        scope.launch { preferences.setDynamicSiteSorting(enabled) }
+        scope.launch { preferences.sites.setDynamicSiteSorting(enabled) }
     }
 
     fun setStartupDefaultSiteId(siteId: SiteId?) {
         if (siteId != null && registry.get(siteId) == null) return
-        scope.launch { preferences.setStartupDefaultSiteId(siteId) }
+        scope.launch { preferences.sites.setStartupDefaultSiteId(siteId) }
     }
 }

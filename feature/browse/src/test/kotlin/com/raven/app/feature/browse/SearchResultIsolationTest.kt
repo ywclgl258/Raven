@@ -103,7 +103,7 @@ class SearchResultIsolationTest {
             searchHandler = { FeedPage(listOf(sampleMediaItem(publicSite, "public", MediaKind.COMIC))) },
         )
         sessions.saveCookies(SiteId.EHENTAI, mapOf("test-session" to account))
-        harness.preferencesRepository.setActiveSiteId(publicSite)
+        harness.preferencesRepository.sites.setActiveSiteId(publicSite)
         val vm = harness.viewModel(sessions, protected, anonymous, route = RavenRoute.Search(crossSite = true))
 
         vm.uiState.test {

@@ -1,5 +1,7 @@
 package com.raven.app.core.database
 
+import com.raven.app.core.database.converter.RavenMediaTypeConverters
+import com.raven.app.core.database.converter.RavenReadingTypeConverters
 import com.raven.app.core.database.converter.RavenTypeConverters
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.AuthorRef
@@ -27,6 +29,8 @@ import org.junit.Test
 class RavenTypeConvertersTest {
 
     private val converters = RavenTypeConverters()
+    private val mediaEnums = RavenMediaTypeConverters()
+    private val readingEnums = RavenReadingTypeConverters()
 
     @Test
     fun `list and map converters round trip and recover from invalid json`() {
@@ -84,57 +88,57 @@ class RavenTypeConvertersTest {
 
     @Test
     fun `all enum converters round trip and degrade safely on unknown tokens`() {
-        MediaKind.entries.forEach { assertEquals(it, converters.toMediaKind(converters.fromMediaKind(it))) }
-        assertEquals(MediaKind.VIDEO, converters.toMediaKind("UNKNOWN"))
+        MediaKind.entries.forEach { assertEquals(it, mediaEnums.toMediaKind(mediaEnums.fromMediaKind(it))) }
+        assertEquals(MediaKind.VIDEO, mediaEnums.toMediaKind("UNKNOWN"))
 
-        FavoriteKind.entries.forEach { assertEquals(it, converters.toFavoriteKind(converters.fromFavoriteKind(it))) }
-        assertEquals(FavoriteKind.VIDEO, converters.toFavoriteKind("UNKNOWN"))
+        FavoriteKind.entries.forEach { assertEquals(it, mediaEnums.toFavoriteKind(mediaEnums.fromFavoriteKind(it))) }
+        assertEquals(FavoriteKind.VIDEO, mediaEnums.toFavoriteKind("UNKNOWN"))
 
-        SmartShelfRule.entries.forEach { assertEquals(it, converters.toSmartShelfRule(converters.fromSmartShelfRule(it))) }
-        assertEquals(SmartShelfRule.UNFINISHED, converters.toSmartShelfRule("UNKNOWN"))
+        SmartShelfRule.entries.forEach { assertEquals(it, readingEnums.toSmartShelfRule(readingEnums.fromSmartShelfRule(it))) }
+        assertEquals(SmartShelfRule.UNFINISHED, readingEnums.toSmartShelfRule("UNKNOWN"))
 
-        SearchScope.entries.forEach { assertEquals(it, converters.toSearchScope(converters.fromSearchScope(it))) }
-        assertEquals(SearchScope.ALL, converters.toSearchScope("UNKNOWN"))
+        SearchScope.entries.forEach { assertEquals(it, readingEnums.toSearchScope(readingEnums.fromSearchScope(it))) }
+        assertEquals(SearchScope.ALL, readingEnums.toSearchScope("UNKNOWN"))
 
-        FeedSort.entries.forEach { assertEquals(it, converters.toFeedSort(converters.fromFeedSort(it))) }
-        assertEquals(FeedSort.DEFAULT, converters.toFeedSort("UNKNOWN"))
+        FeedSort.entries.forEach { assertEquals(it, readingEnums.toFeedSort(readingEnums.fromFeedSort(it))) }
+        assertEquals(FeedSort.DEFAULT, readingEnums.toFeedSort("UNKNOWN"))
 
-        ComicLanguage.entries.forEach { assertEquals(it, converters.toComicLanguage(converters.fromComicLanguage(it))) }
-        assertEquals(ComicLanguage.ALL, converters.toComicLanguage("UNKNOWN"))
+        ComicLanguage.entries.forEach { assertEquals(it, readingEnums.toComicLanguage(readingEnums.fromComicLanguage(it))) }
+        assertEquals(ComicLanguage.ALL, readingEnums.toComicLanguage("UNKNOWN"))
 
-        InboxSourceKind.entries.forEach { assertEquals(it, converters.toInboxSourceKind(converters.fromInboxSourceKind(it))) }
-        assertEquals(InboxSourceKind.TAG_SUBSCRIPTION, converters.toInboxSourceKind("UNKNOWN"))
+        InboxSourceKind.entries.forEach { assertEquals(it, mediaEnums.toInboxSourceKind(mediaEnums.fromInboxSourceKind(it))) }
+        assertEquals(InboxSourceKind.TAG_SUBSCRIPTION, mediaEnums.toInboxSourceKind("UNKNOWN"))
 
-        ReaderMode.entries.forEach { assertEquals(it, converters.toReaderMode(converters.fromReaderMode(it))) }
-        assertEquals(ReaderMode.STRIP, converters.toReaderMode("UNKNOWN"))
+        ReaderMode.entries.forEach { assertEquals(it, readingEnums.toReaderMode(readingEnums.fromReaderMode(it))) }
+        assertEquals(ReaderMode.STRIP, readingEnums.toReaderMode("UNKNOWN"))
 
-        ReaderFit.entries.forEach { assertEquals(it, converters.toReaderFit(converters.fromReaderFit(it))) }
-        assertEquals(ReaderFit.WIDTH, converters.toReaderFit("UNKNOWN"))
+        ReaderFit.entries.forEach { assertEquals(it, readingEnums.toReaderFit(readingEnums.fromReaderFit(it))) }
+        assertEquals(ReaderFit.WIDTH, readingEnums.toReaderFit("UNKNOWN"))
 
         ReaderStartPosition.entries.forEach {
-            assertEquals(it, converters.toReaderStartPosition(converters.fromReaderStartPosition(it)))
+            assertEquals(it, readingEnums.toReaderStartPosition(readingEnums.fromReaderStartPosition(it)))
         }
-        assertEquals(ReaderStartPosition.RESUME, converters.toReaderStartPosition("UNKNOWN"))
+        assertEquals(ReaderStartPosition.RESUME, readingEnums.toReaderStartPosition("UNKNOWN"))
 
-        DownloadKind.entries.forEach { assertEquals(it, converters.toDownloadKind(converters.fromDownloadKind(it))) }
-        assertEquals(DownloadKind.VIDEO, converters.toDownloadKind("UNKNOWN"))
+        DownloadKind.entries.forEach { assertEquals(it, mediaEnums.toDownloadKind(mediaEnums.fromDownloadKind(it))) }
+        assertEquals(DownloadKind.VIDEO, mediaEnums.toDownloadKind("UNKNOWN"))
 
-        DownloadStatus.entries.forEach { assertEquals(it, converters.toDownloadStatus(converters.fromDownloadStatus(it))) }
-        assertEquals(DownloadStatus.QUEUED, converters.toDownloadStatus("UNKNOWN"))
+        DownloadStatus.entries.forEach { assertEquals(it, mediaEnums.toDownloadStatus(mediaEnums.fromDownloadStatus(it))) }
+        assertEquals(DownloadStatus.QUEUED, mediaEnums.toDownloadStatus("UNKNOWN"))
 
         DownloadErrorCategory.entries.forEach {
-            assertEquals(it, converters.toDownloadErrorCategory(converters.fromDownloadErrorCategory(it)))
+            assertEquals(it, mediaEnums.toDownloadErrorCategory(mediaEnums.fromDownloadErrorCategory(it)))
         }
-        assertEquals(DownloadErrorCategory.UNKNOWN, converters.toDownloadErrorCategory("UNKNOWN_ERR"))
+        assertEquals(DownloadErrorCategory.UNKNOWN, mediaEnums.toDownloadErrorCategory("UNKNOWN_ERR"))
 
         StorageLocation.entries.forEach {
-            assertEquals(it, converters.toStorageLocation(converters.fromStorageLocation(it)))
+            assertEquals(it, mediaEnums.toStorageLocation(mediaEnums.fromStorageLocation(it)))
         }
-        assertEquals(StorageLocation.PRIVATE, converters.toStorageLocation("UNKNOWN"))
+        assertEquals(StorageLocation.PRIVATE, mediaEnums.toStorageLocation("UNKNOWN"))
 
         TagTranslationSource.entries.forEach {
-            assertEquals(it, converters.toTagTranslationSource(converters.fromTagTranslationSource(it)))
+            assertEquals(it, readingEnums.toTagTranslationSource(readingEnums.fromTagTranslationSource(it)))
         }
-        assertEquals(TagTranslationSource.USER_CUSTOM, converters.toTagTranslationSource("UNKNOWN"))
+        assertEquals(TagTranslationSource.USER_CUSTOM, readingEnums.toTagTranslationSource("UNKNOWN"))
     }
 }

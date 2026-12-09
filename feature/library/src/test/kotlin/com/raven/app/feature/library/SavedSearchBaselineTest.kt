@@ -16,6 +16,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.database.repository.observeSavedSearch
+import com.raven.app.core.database.repository.recordSavedSearchResults
+import com.raven.app.core.database.repository.saveSavedSearch
 
 class SavedSearchBaselineTest {
     @get:Rule val mainRule = MainDispatcherRule()

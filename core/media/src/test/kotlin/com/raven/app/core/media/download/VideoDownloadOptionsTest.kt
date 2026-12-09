@@ -12,6 +12,9 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.media.storage.readSidecar
+import com.raven.app.core.media.storage.videoSidecarFile
+import com.raven.app.core.media.storage.writeVideoSidecar
 
 class VideoDownloadOptionsTest {
     @get:Rule

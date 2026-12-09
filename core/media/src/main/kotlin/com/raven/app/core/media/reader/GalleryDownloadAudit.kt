@@ -18,6 +18,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import com.raven.app.core.media.storage.forgetSharedGallery
+import com.raven.app.core.media.storage.galleryRemovalLayouts
+import com.raven.app.core.media.storage.noteSharedGallery
+import com.raven.app.core.media.storage.removeComicSidecar
 
 /** Audits, commits, removes, and recovers downloaded galleries. */
 internal class GalleryDownloadAudit(

@@ -746,7 +746,7 @@ class WebDavSyncClientTest {
         assertEquals(1, remote.preconditions.size)
 
         val acknowledged = db.preferencesRepository.currentSettings().webDavAutoSync
-        db.preferencesRepository.setWebDavAutoSyncState(acknowledged.copy(localFingerprint = "a".repeat(64)))
+        db.preferencesRepository.sync.setWebDavAutoSyncState(acknowledged.copy(localFingerprint = "a".repeat(64)))
         client.runAutoSync(store)
         assertEquals(1, remote.preconditions.size)
         assertEquals(acknowledged.localFingerprint, db.preferencesRepository.currentSettings().webDavAutoSync.localFingerprint)

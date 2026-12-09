@@ -45,7 +45,7 @@ class BackupRestoreViewModel(
         }
     internal val allowsOwnerAccess: Boolean get() = ownerRevision != null
 
-    private val _uiState = MutableStateFlow(BackupRestoreUiState(ownerSessionRevision = ownerRevision))
+    internal val _uiState = MutableStateFlow(BackupRestoreUiState(ownerSessionRevision = ownerRevision))
     val uiState: StateFlow<BackupRestoreUiState> = _uiState.asStateFlow()
     private var session: OwnerSession? = null
 
@@ -61,62 +61,11 @@ class BackupRestoreViewModel(
         }
     }
 
-    fun selectTab(tab: BackupRestoreTab) = withOwner { _uiState.update { it.copy(activeTab = tab) } }
-
-    fun updateExportPassword(value: String) = withOwner {
-        _uiState.update { if (it.exportPassword == value) it else it.copy(exportPassword = value, exportError = null, exportCompleted = null) }
-    }
-
-    fun updateExportPasswordConfirm(value: String) = withOwner {
-        _uiState.update { if (it.exportPasswordConfirm == value) it else it.copy(exportPasswordConfirm = value, exportError = null, exportCompleted = null) }
-    }
-
-    fun onExportPasswordRequired() = withOwner {
-        _uiState.update { it.copy(exportError = "已保留所选文件。请重新输入密码并点击导出。") }
-    }
-
-    fun onDocumentPickerUnavailable(tab: BackupRestoreTab) = withOwner {
-        val message = "系统文件选择器不可用"
-        _uiState.update { if (tab == BackupRestoreTab.IMPORT) it.copy(importError = message) else it.copy(exportError = message) }
-    }
-
-    fun exportToUri(uri: Uri?) = exportToDocument(uri?.toString())
-    fun exportToDocument(documentUri: String?) = useDocument(documentUri) { exporter.exportToDocument(it) }
-
-    fun selectImportUri(uri: Uri?) = selectImportDocument(uri?.toString())
-    fun selectImportDocument(documentUri: String?) = useDocument(documentUri) { importer.selectImportDocument(it) }
-
-    fun updateImportPassword(value: String) = withOwner {
-        _uiState.update { it.copy(importPassword = value, importError = null) }
-    }
-
-    fun decryptAndPreviewImport() = withOwner { importer.decryptAndPreviewImport() }
-    fun confirmAndRestoreImport() = withOwner { importer.confirmAndRestoreImport() }
-    fun cancelStagedImport() = withOwner { importer.cancelStagedImport() }
-
-    fun updateWebDavEndpointUrl(value: String) = withOwner { config.updateDraft { it.copy(webDavEndpointUrl = value) } }
-    fun updateWebDavUsername(value: String) = withOwner { config.updateDraft { it.copy(webDavUsername = value) } }
-    fun updateWebDavPassword(value: String) = withOwner { config.updateDraft { it.copy(webDavPassword = value) } }
-    fun updateWebDavPassphrase(value: String) = withOwner { config.updateDraft { it.copy(webDavPassphrase = value) } }
-    fun updateWebDavRemoteFileName(value: String) = withOwner { config.updateDraft { it.copy(webDavRemoteFileName = value) } }
-    fun updateWebDavAutoSyncEnabled(enabled: Boolean) = withOwner { config.updateAutoSyncEnabled(enabled) }
-    fun saveWebDavConfig() = withOwner { config.save() }
-    fun clearWebDavConfig() = withOwner { config.clear() }
-
-    fun testWebDavConnection() = withOwner { upload.testConnection() }
-    fun pushWebDavBackup() = withOwner { upload.push(forceOverwrite = false) }
-    fun forceOverwriteWebDavBackup() = withOwner { upload.push(forceOverwrite = true) }
-
-    fun smartMergeWebDavConflict() = withOwner { restore.smartMergeConflict() }
-    fun pullAndPreviewWebDavBackup() = withOwner { restore.pullAndPreview() }
-    fun confirmWebDavRestore() = withOwner { restore.confirmRestore() }
-    fun cancelWebDavPullPreview() = withOwner { restore.cancelPreview() }
-
-    private inline fun withOwner(action: OwnerSession.() -> Unit) {
+    internal inline fun withOwner(action: OwnerSession.() -> Unit) {
         currentOwnerSession()?.action()
     }
 
-    private inline fun useDocument(uri: String?, action: OwnerSession.(String) -> Unit) {
+    internal inline fun useDocument(uri: String?, action: OwnerSession.(String) -> Unit) {
         if (uri.isNullOrBlank()) return
         val owner = currentOwnerSession()
         if (owner == null) safBridge.releaseUriGrant(uri) else owner.action(uri)
@@ -145,7 +94,7 @@ class BackupRestoreViewModel(
         _uiState.value = BackupRestoreUiState(ownerSessionRevision = null)
     }
 
-    private inner class OwnerSession(val revision: Long) {
+    internal inner class OwnerSession(val revision: Long) {
         private val scope = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         val exporter = BackupExportController(
             scope, _uiState, backupDataRepository, backupCodec, backupValidator, safBridge, appInfo, dispatchers,

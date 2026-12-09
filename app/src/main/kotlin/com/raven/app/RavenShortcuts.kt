@@ -23,6 +23,7 @@ import com.raven.app.feature.settings.LauncherAppearance
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import com.raven.app.core.media.reader.clearIncognitoCache
 
 internal enum class LauncherShortcut(path: String) {
     SEARCH("search"),
@@ -126,7 +127,7 @@ internal suspend fun MainActivity.openLauncherShortcut(shortcut: LauncherShortcu
         LauncherShortcut.DOWNLOADS -> requests.prepareNavigation(RavenRoute.Downloads())
         LauncherShortcut.INCOGNITO -> {
             val enabled = !preferencesRepository.settings.first().incognitoMode
-            preferencesRepository.setIncognitoMode(enabled)
+            preferencesRepository.privacy.setIncognitoMode(enabled)
             if (!enabled) {
                 galleryPageRepository.clearIncognitoCache()
             }

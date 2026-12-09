@@ -115,7 +115,7 @@ internal suspend fun PlayerMediaLoader.prepareLaunchSettings(args: PlayerLaunchA
     val appSettings = runCatchingCancellable { preferencesRepository.currentSettings() }
         .getOrDefault(AppSettings())
     val prefs = runCatchingCancellable {
-        preferencesRepository.observeEffectivePlaybackPreferences(args.siteId).first()
+        preferencesRepository.playback.observeEffectivePlaybackPreferences(args.siteId).first()
     }.getOrDefault(
         PlaybackPreferences(
             siteId = args.siteId,

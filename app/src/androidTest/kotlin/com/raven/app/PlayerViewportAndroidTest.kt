@@ -164,13 +164,13 @@ class PlayerViewportAndroidTest {
         val preferences: PreferencesRepository = GlobalContext.get().get()
         val settings = runBlocking { preferences.currentSettings() }
         val site = SiteId.LOCAL
-        val originalSite = runBlocking { preferences.observeSitePlaybackPreferences(site).first() }
+        val originalSite = runBlocking { preferences.playback.observeSitePlaybackPreferences(site).first() }
         withImportedVideo("Viewport test") { book ->
             try {
                 runBlocking {
-                    preferences.setAutoplayVideo(true)
-                    val effective = preferences.observeEffectivePlaybackPreferences(site).first()
-                    preferences.savePlaybackPreferences(effective.copy(siteId = site, autoFullscreen = true))
+                    preferences.playback.setAutoplayVideo(true)
+                    val effective = preferences.playback.observeEffectivePlaybackPreferences(site).first()
+                    preferences.playback.savePlaybackPreferences(effective.copy(siteId = site, autoFullscreen = true))
                 }
                 val item = importer.toMediaItem(book)
                 val args = PlayerLaunchArgs(site, item.id, item.url, item.title, autoplay = true, offlineOnly = true)
@@ -181,9 +181,9 @@ class PlayerViewportAndroidTest {
                 }
             } finally {
                 runBlocking {
-                    preferences.setAutoplayVideo(settings.autoplayVideo)
-                    if (originalSite == null) preferences.resetSitePlaybackPreferences(site)
-                    else preferences.savePlaybackPreferences(originalSite)
+                    preferences.playback.setAutoplayVideo(settings.autoplayVideo)
+                    if (originalSite == null) preferences.playback.resetSitePlaybackPreferences(site)
+                    else preferences.playback.savePlaybackPreferences(originalSite)
                 }
             }
         }

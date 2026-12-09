@@ -65,11 +65,11 @@ internal class NovelReaderDisplayDelegate(
 
     fun updateFontFamily(family: NovelFontFamily) {
         applyState { state -> state.copy(display = state.display.copy(fontFamily = family)) }
-        scope.launch { preferencesRepository.setNovelFontFamily(family.id) }
+        scope.launch { preferencesRepository.reader.setNovelFontFamily(family.id) }
     }
 
     fun updatePageAnimation(animation: NovelPageAnimation) {
         applyState { state -> state.copy(display = state.display.copy(pageAnimation = animation)) }
-        scope.launch { preferencesRepository.setNovelPageAnimation(animation.id) }
+        scope.launch { preferencesRepository.reader.setNovelPageAnimation(animation.id) }
     }
 }

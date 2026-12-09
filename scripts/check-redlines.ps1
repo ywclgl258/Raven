@@ -90,6 +90,43 @@ function Write-Finding($file, [string]$rule, [int]$offset) {
 
 # \\ in a Kotlin quoted string becomes \ in the regex. Mask interpolation because its
 # runtime value is unavailable. Raw triple-quoted strings have no Kotlin escapes.
+# Detect catch blocks that neither log, rethrow, nor surface an error state.
+function Find-SilentCatchBlocks($file) {
+    $results = @()
+    foreach ($match in [regex]::Matches($file.Code, '\bcatch\s*\([^)]*\)\s*\{')) {
+        $openIndex = $match.Index + $match.Length - 1
+        $depth = 0
+        $closeIndex = -1
+        for ($i = $openIndex; $i -lt $file.Code.Length; $i++) {
+            $ch = $file.Code[$i]
+            if ($ch -eq '{') { $depth++ }
+            elseif ($ch -eq '}') {
+                $depth--
+                if ($depth -eq 0) { $closeIndex = $i; break }
+            }
+        }
+        if ($closeIndex -lt 0) { continue }
+        $body = $file.Code.Substring($openIndex + 1, $closeIndex - $openIndex - 1).Trim()
+        $line = [regex]::Matches($file.Code.Substring(0, $match.Index), '\n').Count + 1
+        if ($body.Length -eq 0) {
+            $results += [pscustomobject]@{ Rule = 'silent-catch'; Path = $file.Path; Line = $line }
+        } elseif ($body -match '^(?:return\s+)?(?:null|false|true|0|Unit|emptyList\(\)|listOf\(\))\s*;?$') {
+            $results += [pscustomobject]@{ Rule = 'silent-catch-constant'; Path = $file.Path; Line = $line }
+        }
+    }
+    return $results
+}
+
+# Kotlin non-null assertions crash on a null receiver instead of surfacing a diagnosable error.
+function Find-NonNullAssertions($file) {
+    $results = @()
+    foreach ($match in [regex]::Matches($file.Code, '!!')) {
+        $line = [regex]::Matches($file.Code.Substring(0, $match.Index), '\n').Count + 1
+        $results += [pscustomobject]@{ Rule = 'non-null-assertion'; Path = $file.Path; Line = $line }
+    }
+    return $results
+}
+
 function Convert-RegexLiteral([string]$value) {
     if ($value.StartsWith('"""')) {
         return $value.Substring(3, $value.Length - 6) -creplace '\$(?:\{[^}]*\}|\w+)', 'X'
@@ -182,6 +219,7 @@ function Find-UndersizedRavenButtons($file) {
 }
 
 $cappedHits = [System.Collections.Generic.List[object]]::new()
+$warningHits = [System.Collections.Generic.List[object]]::new()
 
 $findings = @(foreach ($file in $files) {
     if ($file.Module.StartsWith(':feature:') -or $file.Module -eq ':app') {
@@ -204,6 +242,12 @@ $findings = @(foreach ($file in $files) {
         foreach ($hit in (Find-UndersizedRavenButtons $file)) {
             $cappedHits.Add($hit)
         }
+    }
+    foreach ($hit in (Find-SilentCatchBlocks $file)) {
+        if ($hit.Rule -eq 'silent-catch') { $cappedHits.Add($hit) } else { $warningHits.Add($hit) }
+    }
+    foreach ($hit in (Find-NonNullAssertions $file)) {
+        $cappedHits.Add($hit)
     }
     foreach ($match in [regex]::Matches($file.Code, '\bThread\s*\.\s*sleep\s*\(')) {
         Write-Finding $file 'thread-sleep' $match.Index
@@ -301,6 +345,12 @@ foreach ($group in $cappedGroups) {
         $lines = ($group.Group | Sort-Object Line | ForEach-Object { $_.Line }) -join ','
         $first = $group.Group[0]
         $findings += "$($first.Rule): $($first.Path):$lines has $($group.Count) occurrences (ceiling $ceiling)"
+    }
+}
+
+if ($warningHits.Count -gt 0) {
+    $warningHits | Group-Object { "$($_.Rule)::$($_.Path)" } | Sort-Object Name | ForEach-Object {
+        Write-Host ("WARN " + $_.Name + " has " + $_.Count + " occurrence(s)")
     }
 }
 

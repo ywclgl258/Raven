@@ -133,7 +133,7 @@ class WebDavSyncClient(
             val fingerprint = webDavContentFingerprint(payload)
             if (remote.exists && matchesLocalFingerprint(config, state, fingerprint)) {
                 if (state.failureCount != 0 || fingerprint != state.localFingerprint) {
-                    preferencesRepository.setWebDavAutoSyncState(
+                    preferencesRepository.sync.setWebDavAutoSyncState(
                         state.copy(localFingerprint = fingerprint, failureCount = 0, retryAfter = 0L),
                     )
                 }
@@ -144,13 +144,13 @@ class WebDavSyncClient(
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: RemoteChangedException) {
-            preferencesRepository.setWebDavAutoSyncState(
+            preferencesRepository.sync.setWebDavAutoSyncState(
                 state.copy(hasConflict = true, failureCount = 0, retryAfter = 0L),
             )
         } catch (_: Exception) {
             val failures = state.failureCount.coerceIn(0, MAX_BACKOFF_EXPONENT) + 1
             val delayMs = FIRST_RETRY_MS shl (failures - 1)
-            preferencesRepository.setWebDavAutoSyncState(
+            preferencesRepository.sync.setWebDavAutoSyncState(
                 state.copy(failureCount = failures, retryAfter = clockMs() + delayMs),
             )
             RavenLog.w(TAG, "Automatic WebDAV sync failed")
@@ -184,7 +184,7 @@ class WebDavSyncClient(
                 val payload = backupDataRepository.exportPayload(appVersion = appInfo.versionName)
                 uploadBackup(config, payload, webDavContentFingerprint(payload), remote)
             } catch (failure: RemoteChangedException) {
-                preferencesRepository.setWebDavAutoSyncState(state.copy(hasConflict = true))
+                preferencesRepository.sync.setWebDavAutoSyncState(state.copy(hasConflict = true))
                 throw failure
             }
         } catch (ce: CancellationException) {

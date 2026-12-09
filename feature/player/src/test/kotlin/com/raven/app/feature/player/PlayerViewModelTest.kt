@@ -240,14 +240,14 @@ class PlayerViewModelTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val (registry, _) = buildRegistry()
 
-        harness.preferencesRepository.savePlaybackPreferences(
+        harness.preferencesRepository.playback.savePlaybackPreferences(
             PlaybackPreferences(
                 siteId = SiteId.R34V,
                 defaultSpeed = 1.25f,
                 longPressSpeed = 2.5f,
             ),
         )
-        harness.preferencesRepository.savePlaybackPreferences(
+        harness.preferencesRepository.playback.savePlaybackPreferences(
             PlaybackPreferences(
                 siteId = SiteId.HANIME1,
                 defaultSpeed = 1.0f,
@@ -270,7 +270,7 @@ class PlayerViewModelTest {
         assertEquals(1.75f, harness.playbackPort.state.value.playbackSpeed, 0.001f)
 
         // Updating site default speed must NOT override explicit session userSpeed
-        harness.preferencesRepository.savePlaybackPreferences(
+        harness.preferencesRepository.playback.savePlaybackPreferences(
             PlaybackPreferences(siteId = SiteId.R34V, defaultSpeed = 1.5f, longPressSpeed = 2.5f),
         )
         advanceUntilIdle()
@@ -915,8 +915,8 @@ class PlayerViewModelTest {
         assertTrue(collectedEffects.none { it is PlayerSideEffect.RequestAutoFullscreen })
 
         // 2. Even when autoFullscreen is explicitly enabled globally & per-site, autoplay = true MUST NOT auto-fullscreen
-        harness.preferencesRepository.setAutoFullscreen(true)
-        harness.preferencesRepository.savePlaybackPreferences(
+        harness.preferencesRepository.playback.setAutoFullscreen(true)
+        harness.preferencesRepository.playback.savePlaybackPreferences(
             PlaybackPreferences(siteId = SiteId.R34V, autoFullscreen = true),
         )
         vm.open(
@@ -1022,9 +1022,9 @@ class PlayerViewModelTest {
     @Test
     fun `autoplayVideo, backgroundAudioPlayback, incognito skip, track selection and shelf actions behave correctly`() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
-        harness.preferencesRepository.setAutoplayVideo(false)
-        harness.preferencesRepository.setBackgroundAudioPlayback(true)
-        harness.preferencesRepository.setIncognitoMode(true)
+        harness.preferencesRepository.playback.setAutoplayVideo(false)
+        harness.preferencesRepository.playback.setBackgroundAudioPlayback(true)
+        harness.preferencesRepository.privacy.setIncognitoMode(true)
         val (registry, _) = buildRegistry(
             r34vDetailHandler = {
                 VideoDetail(
@@ -1275,7 +1275,7 @@ class PlayerViewModelTest {
     @Test
     fun `sleep timer pauses playback while the app stays backgrounded with background audio`() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher, elapsedMs = 1_000L)
-        harness.preferencesRepository.setBackgroundAudioPlayback(true)
+        harness.preferencesRepository.playback.setBackgroundAudioPlayback(true)
         val (registry, _) = buildRegistry()
         val vm = harness.createViewModel(
             registry,
@@ -1307,7 +1307,7 @@ class PlayerViewModelTest {
     @Test
     fun `cancelling the sleep timer in the background leaves playback running`() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher, elapsedMs = 1_000L)
-        harness.preferencesRepository.setBackgroundAudioPlayback(true)
+        harness.preferencesRepository.playback.setBackgroundAudioPlayback(true)
         val (registry, _) = buildRegistry()
         val vm = harness.createViewModel(
             registry,
@@ -1330,7 +1330,7 @@ class PlayerViewModelTest {
     @Test
     fun `foreground resume disarms the background watcher so it cannot double-evaluate`() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher, elapsedMs = 1_000L)
-        harness.preferencesRepository.setBackgroundAudioPlayback(true)
+        harness.preferencesRepository.playback.setBackgroundAudioPlayback(true)
         val (registry, _) = buildRegistry()
         val vm = harness.createViewModel(
             registry,

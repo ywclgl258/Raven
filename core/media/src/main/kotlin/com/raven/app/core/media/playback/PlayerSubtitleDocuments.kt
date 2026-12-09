@@ -14,6 +14,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.C
 import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.CuesWithTiming
+import com.raven.app.core.common.log.RavenLog
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
@@ -173,8 +174,9 @@ internal class PlayerSubtitleDocuments(context: Context) {
         tryMediaOperation("PlayerSubtitle", "Could not release subtitle permission") {
             try {
                 resolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
+            } catch (error: SecurityException) {
                 // A provider can revoke a previously owned grant before the association is removed.
+                RavenLog.w("PlayerSubtitle", "Could not release persisted subtitle permission", error)
             }
         }
         preferences.edit { putStringSet(OWNED_GRANTS, owned - uri) }

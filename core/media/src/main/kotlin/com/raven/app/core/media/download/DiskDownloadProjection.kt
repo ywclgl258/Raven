@@ -8,6 +8,8 @@ import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.StorageLocation
+import com.raven.app.core.media.storage.readSidecar
+import com.raven.app.core.media.storage.videoSidecarFile
 
 internal fun shouldSkipStaleCompletedVideoSidecar(
     record: DiskSidecarRecord,

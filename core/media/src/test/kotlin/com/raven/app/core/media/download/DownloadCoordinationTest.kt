@@ -57,6 +57,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import com.raven.app.core.media.reader.clearAllReadingCaches
+import com.raven.app.core.media.reader.clearFinishedReadingCaches
+import com.raven.app.core.media.reader.readingCacheBytes
 
 class DownloadCoordinationTest {
 

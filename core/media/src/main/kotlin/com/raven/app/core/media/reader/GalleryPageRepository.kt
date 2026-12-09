@@ -55,7 +55,7 @@ class GalleryPageRepository(
         context?.applicationContext?.filesDir?.let { File(it, "gallery-cache") }
     } else null
     internal val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, requireAndroidImageDecoder)
-    private val cache = GalleryPageCache(cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito)
+    internal val cache = GalleryPageCache(cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito)
     private val imageFetcher = GalleryImageFetcher(
         imageClient, siteRegistryProvider, unscrambler, requireAndroidImageDecoder, hostPacer, errorReporter,
     )
@@ -64,7 +64,7 @@ class GalleryPageRepository(
     internal val downloads = GalleryPageDownloader(
         imageFetcher, cache, storageRootManager, offline, siteRegistryProvider, requireAndroidImageDecoder, json,
     )
-    private val downloadAudit = GalleryDownloadAudit(
+    internal val downloadAudit = GalleryDownloadAudit(
         dispatchers, storageRootManager, json, requireAndroidImageDecoder, offline::bookFolder,
         offline::resolveReadingRoot, offline::readDiskBook, ::writeBytesAtomic, downloads::mergeLinks,
     )
@@ -234,38 +234,6 @@ class GalleryPageRepository(
         detail: GalleryDetail, pageIndex: Int, layout: StorageLayout = downloadLayout(),
         preferOriginal: Boolean = false, quality: GalleryDownloadQuality? = null,
     ): Pair<GalleryPage, Long> = withContext(dispatchers.io) { downloads.download(detail, pageIndex, layout, preferOriginal, quality) }
-
-    suspend fun auditDownload(siteId: SiteId, mediaId: String, sourceRoot: String = ""): GalleryAudit =
-        downloadAudit.audit(siteId, mediaId, sourceRoot)
-
-    suspend fun auditWriteTarget(
-        siteId: SiteId, mediaId: String, layout: StorageLayout = downloadLayout(), quality: GalleryDownloadQuality? = null,
-    ): GalleryAudit? = downloadAudit.auditWriteTarget(siteId, mediaId, layout, quality)
-
-    suspend fun commitDownload(
-        siteId: SiteId, mediaId: String, layout: StorageLayout, requestedPages: Set<Int>, quality: GalleryDownloadQuality? = null,
-    ): GalleryAudit = downloadAudit.commit(siteId, mediaId, layout, requestedPages, quality)
-
-    suspend fun removeDownload(siteId: SiteId, mediaId: String, sourceRoot: String = "", knownRoot: String = "") =
-        downloadAudit.remove(siteId, mediaId, sourceRoot, knownRoot)
-
-    suspend fun importOfflineBook(
-        stagedFolder: File, siteId: SiteId, mediaId: String, kind: DownloadKind, layout: StorageLayout,
-    ): DiskSidecarRecord = downloadAudit.importBook(stagedFolder, siteId, mediaId, kind, layout)
-
-    fun inspectDiskBookForRecovery(
-        siteId: SiteId, folder: File, sourceRoot: String, checkActive: () -> Unit = {},
-    ): DiskSidecarRecord? = downloadAudit.inspectRecovery(siteId, folder, sourceRoot, checkActive)
-
-    fun duplicateBookCandidates(shouldStop: () -> Boolean = { false }): List<DuplicateBookCandidate> =
-        downloadAudit.duplicateCandidates(shouldStop)
-
-    fun readingCacheStats(siteId: SiteId): Pair<Int, Long> = cache.stats(siteId)
-    fun readingCacheBytes(): Long = cache.totalBytes()
-    fun clearReadingCache(siteId: SiteId) = cache.clearSite(siteId)
-    fun clearIncognitoCache() = cache.clearIncognito()
-    fun clearAllReadingCaches() = cache.clearAll()
-    fun clearFinishedReadingCaches(galleryUrls: Map<SiteId, Set<String>>, cutoffMs: Long) = cache.clearFinished(galleryUrls, cutoffMs)
 
     companion object {
         const val READING_CACHE_MAX_BYTES: Long = 256L * 1024L * 1024L

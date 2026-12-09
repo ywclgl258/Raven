@@ -98,13 +98,13 @@ class SiteFunctionsViewModel(
 
     private val readerPrefsFlow = if (siteId != null) {
         combine(
-            preferencesRepository.observeSiteReaderPreferences(siteId),
-            preferencesRepository.observeGlobalReaderPreferences(),
+            preferencesRepository.reader.observeSiteReaderPreferences(siteId),
+            preferencesRepository.reader.observeGlobalReaderPreferences(),
         ) { siteOverride, globalDefault ->
             siteOverride ?: globalDefault
         }
     } else {
-        preferencesRepository.observeGlobalReaderPreferences()
+        preferencesRepository.reader.observeGlobalReaderPreferences()
     }
 
     val uiState: StateFlow<SiteFunctionsUiState> = combine(
@@ -166,7 +166,7 @@ class SiteFunctionsViewModel(
         val id = siteId ?: return
         if (plugin == null) return
         viewModelScope.launch {
-            preferencesRepository.selectActiveSiteAndRecordOpen(id)
+            preferencesRepository.sites.selectActiveSiteAndRecordOpen(id)
         }
     }
 
@@ -174,36 +174,36 @@ class SiteFunctionsViewModel(
     fun setStartupDefaultSite() {
         val id = siteId ?: return
         viewModelScope.launch {
-            preferencesRepository.setStartupDefaultSiteId(id)
+            preferencesRepository.sites.setStartupDefaultSiteId(id)
         }
     }
 
     fun setComicLanguage(language: ComicLanguage) {
         val id = siteId ?: return
         viewModelScope.launch {
-            preferencesRepository.setSiteLanguage(id, language)
+            preferencesRepository.sites.setSiteLanguage(id, language)
         }
     }
 
     fun setReaderMode(mode: ReaderMode) {
         val id = siteId ?: return
         viewModelScope.launch {
-            val existing = preferencesRepository.observeSiteReaderPreferences(id).first()
-                ?: preferencesRepository.observeGlobalReaderPreferences().first().copy(siteId = id, mediaId = null)
-            preferencesRepository.saveReaderPreferences(existing.copy(siteId = id, mediaId = null, mode = mode))
+            val existing = preferencesRepository.reader.observeSiteReaderPreferences(id).first()
+                ?: preferencesRepository.reader.observeGlobalReaderPreferences().first().copy(siteId = id, mediaId = null)
+            preferencesRepository.reader.saveReaderPreferences(existing.copy(siteId = id, mediaId = null, mode = mode))
         }
     }
 
     fun setTranslateTags(enabled: Boolean) {
         viewModelScope.launch {
-            preferencesRepository.setTranslateTags(enabled)
+            preferencesRepository.sites.setTranslateTags(enabled)
         }
     }
 
     fun setSiteIncognito(enabled: Boolean) {
         val id = siteId ?: return
         viewModelScope.launch {
-            preferencesRepository.setSiteIncognito(id, enabled)
+            preferencesRepository.privacy.setSiteIncognito(id, enabled)
         }
     }
 }

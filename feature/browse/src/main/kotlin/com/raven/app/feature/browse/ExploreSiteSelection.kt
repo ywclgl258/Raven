@@ -66,7 +66,7 @@ internal class ExploreSiteSelection(
                 if (settings.isDiscoveryPrivate(site.id)) {
                     sessionScope.value = next
                 } else {
-                    preferences.selectDiscoveryScope(next)
+                    preferences.sites.selectDiscoveryScope(next)
                     sessionScope.value = null
                 }
             }

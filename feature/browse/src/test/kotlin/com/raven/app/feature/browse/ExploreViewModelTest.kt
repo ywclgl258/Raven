@@ -34,7 +34,7 @@ class ExploreViewModelTest {
     fun `persists per-site explore filters across site switches and clears cleanly`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.preferencesRepository.setActiveSiteId(SiteId.R34V)
+            harness.preferencesRepository.sites.setActiveSiteId(SiteId.R34V)
             val r34Sections = listOf(
                 SiteSectionSpec(id = "latest", title = "最新更新", defaultSort = FeedSort.NEWEST),
                 SiteSectionSpec(id = "popular", title = "热门视频", category = "hot", defaultSort = FeedSort.VIEWS),
@@ -338,7 +338,7 @@ class ExploreViewModelTest {
     fun `advanced and date filters persist, filter items, reset, and expose requested default section`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-            harness.preferencesRepository.setSiteExploreFilter(
+            harness.preferencesRepository.sites.setSiteExploreFilter(
                 SiteId.R34V,
                 ExploreFilterState(advancedFilters = AdvancedSearchFilters(excludeTags = listOf("legacy"))),
             )

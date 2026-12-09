@@ -116,14 +116,14 @@ class LibraryHubViewModel(
     fun completeLibraryTutorial() {
         val repo = preferencesRepository ?: return
         viewModelScope.launch(dispatchers.io) {
-            repo.markTutorialSeen(FeatureTutorialIds.LIBRARY_HUB)
+            repo.tutorials.markTutorialSeen(FeatureTutorialIds.LIBRARY_HUB)
         }
     }
 
     fun skipAllTutorials() {
         val repo = preferencesRepository ?: return
         viewModelScope.launch(dispatchers.io) {
-            repo.markTutorialsSeen(FeatureTutorialIds.ALL)
+            repo.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
         }
     }
 

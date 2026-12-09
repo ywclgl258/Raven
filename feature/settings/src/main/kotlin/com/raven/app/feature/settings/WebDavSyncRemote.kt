@@ -129,7 +129,7 @@ internal class TimestampWrite(
 internal suspend fun WebDavSyncClient.persistSyncTimestamp(revision: WebDavAutoSyncState): TimestampWrite {
     val now = clockMs()
     return try {
-        preferencesRepository.setWebDavSyncCompleted(now, revision)
+        preferencesRepository.sync.setWebDavSyncCompleted(now, revision)
         TimestampWrite(now, saved = true, warning = null)
     } catch (ce: CancellationException) {
         throw ce
