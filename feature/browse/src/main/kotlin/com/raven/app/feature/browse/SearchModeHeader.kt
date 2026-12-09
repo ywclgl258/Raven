@@ -55,11 +55,8 @@ internal fun SearchModeHeader(
 ) {
     val colors = LocalRavenColors.current
     Column(Modifier.fillMaxWidth()) {
-        SearchModeTabs(
-            mode = mode,
-            onSelectMode = onSelectMode,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        )
+        // Top edge belongs to the bar (or the large title), so the mode pill sits below it —
+        // same order as 鸦巢/我的（标题 → 分栏）and every detail screen（顶栏 → 内容）.
         RavenTopBar(
             applyStatusBarsPadding = false,
             showBottomHairline = false,
@@ -88,6 +85,11 @@ internal fun SearchModeHeader(
                     modifier = Modifier.testTag("search_open_link_button"), tint = colors.inkPrimary,
                 )
             },
+        )
+        SearchModeTabs(
+            mode = mode,
+            onSelectMode = onSelectMode,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         )
     }
 }

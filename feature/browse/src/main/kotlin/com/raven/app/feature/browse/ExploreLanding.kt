@@ -12,12 +12,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,24 +35,21 @@ internal fun ExploreDiscoveryPane(
     filters: ExploreFilterActions,
     overlays: ExploreOverlays,
     navigator: BrowseNavigator,
-    safeCoverMode: Boolean,
-    onToggleSafeCoverMode: (() -> Unit)?,
     expanded: Boolean,
+    showInterests: Boolean,
+    onManageInterests: () -> Unit,
+    onDismissInterests: () -> Unit,
     results: @Composable () -> Unit,
 ) {
-    var showInterests by rememberSaveable { mutableStateOf(false) }
     val landingState = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize()) {
         if (!expanded && !state.isBrowsing) ExploreKindSelector(state, actions)
-        ExploreToolbar(state, actions, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, expanded) {
-            showInterests = true
-        }
         if (state.isBrowsing) results() else landingState.SaveableStateProvider("landing") {
-            ExploreLanding(state, actions, filters, overlays, navigator) { showInterests = true }
+            ExploreLanding(state, actions, filters, overlays, navigator, onManageInterests)
         }
     }
     if (showInterests && (state.interests.canChoose || state.interests.selection != null)) {
-        ExploreInterestSheet(state, actions, onDismiss = { showInterests = false })
+        ExploreInterestSheet(state, actions, onDismiss = onDismissInterests)
     }
 }
 

@@ -3,6 +3,7 @@ package com.raven.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -43,7 +44,7 @@ internal fun NavGraphBuilder.browseDestinations(
         reselectBus.ProvideReselectEvents(RavenTopDestination.HOME) {
             HomeScreen(
                 navigator = browseNavigator,
-                modifier = rememberBrowseViewport(navController),
+                modifier = Modifier.rememberBrowseViewport(navController),
                 safeCoverMode = safeCoverMode.value,
                 onToggleSafeCoverMode = onToggleSafeCoverMode.value,
             )
@@ -53,7 +54,7 @@ internal fun NavGraphBuilder.browseDestinations(
         reselectBus.ProvideReselectEvents(RavenTopDestination.EXPLORE) {
             ExploreScreen(
                 navigator = browseNavigator,
-                modifier = rememberBrowseViewport(navController),
+                modifier = Modifier.rememberBrowseViewport(navController),
                 safeCoverMode = safeCoverMode.value,
                 onToggleSafeCoverMode = onToggleSafeCoverMode.value,
             )
@@ -64,7 +65,7 @@ internal fun NavGraphBuilder.browseDestinations(
         reselectBus.ProvideReselectEvents(destination) {
             SearchScreen(
                 navigator = browseNavigator,
-                modifier = rememberBrowseViewport(navController),
+                modifier = Modifier.rememberBrowseViewport(navController),
                 route = route,
                 onNavigateBack = if (destination == null) browseNavigator::navigateBack else null,
                 safeCoverMode = safeCoverMode.value,
@@ -78,7 +79,7 @@ internal fun NavGraphBuilder.browseDestinations(
         reselectBus.ProvideReselectEvents(destination) {
             LibraryHubScreen(
                 navigator = libraryNavigator,
-                modifier = rememberBrowseViewport(navController),
+                modifier = Modifier.rememberBrowseViewport(navController),
                 initialTab = route.initialTab,
                 siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
                 showBackButton = !isTopLevel,

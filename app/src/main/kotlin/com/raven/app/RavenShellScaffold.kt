@@ -46,12 +46,12 @@ internal fun RavenShellScaffold(
     isIncognito: Boolean,
     onExitIncognito: (() -> Unit)?,
     hostSnackbarState: SnackbarHostState?,
+    modifier: Modifier = Modifier,
     lastTopDestinationState: MutableState<RavenTopDestination> = rememberSaveable(
         saver = enumStateSaver(RavenTopDestination.entries),
     ) { mutableStateOf(RavenTopDestination.HOME) },
     railExtended: Boolean = false,
     onToggleRailExtended: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
     content: @Composable (String?) -> Unit,
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,7 +106,7 @@ fun RavenImage(
             contentDescription = contentDescription,
             contentScale = contentScale,
             safeVisualMode = safeVisualMode,
-            isSuccess = isSuccessState.value,
+            isSuccess = isSuccessState,
             onState = { state -> applyRavenImageState(state, isSuccessState, isErrorState, currentRatioCallback) },
         )
 
@@ -118,7 +119,7 @@ fun RavenImage(
             showErrorIcon = showErrorIcon,
             safeVisualMode = safeVisualMode,
             url = url,
-            isError = isErrorState.value,
+            isError = isErrorState,
             tint = colors.inkTertiary,
         )
     }
@@ -149,7 +150,7 @@ private fun RavenImageLayer(
     contentDescription: String?,
     contentScale: ContentScale,
     safeVisualMode: RavenSafeCoverVisualMode,
-    isSuccess: Boolean,
+    isSuccess: State<Boolean>,
     onState: (AsyncImagePainter.State) -> Unit,
 ) {
     if (url.isNotBlank()) {
@@ -167,7 +168,7 @@ private fun RavenImageLayer(
                 .fillMaxSize()
                 .then(imageBlurModifier)
                 .then(
-                    if (isSuccess) {
+                    if (isSuccess.value) {
                         Modifier.testTag("raven_image_ready")
                     } else {
                         Modifier
@@ -182,13 +183,13 @@ private fun BoxScope.RavenImageErrorIcon(
     showErrorIcon: Boolean,
     safeVisualMode: RavenSafeCoverVisualMode,
     url: String,
-    isError: Boolean,
+    isError: State<Boolean>,
     tint: Color,
 ) {
     if (
         showErrorIcon &&
         safeVisualMode == RavenSafeCoverVisualMode.NONE &&
-        (url.isBlank() || isError)
+        (url.isBlank() || isError.value)
     ) {
         Icon(
             imageVector = RavenIcons.Outlined.BrokenImage,

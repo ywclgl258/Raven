@@ -19,15 +19,16 @@ internal fun ExploreToolbar(
     onToggleSafeCoverMode: (() -> Unit)?,
     expanded: Boolean,
     onManageInterests: () -> Unit,
+    titleOverride: String? = null,
 ) {
     val site = state.activeSite
     RavenTopBar(
         applyStatusBarsPadding = false,
-        title = site?.displayName ?: "探索站点",
+        title = titleOverride ?: site?.displayName ?: "探索站点",
         navigationIcon = if (state.isBrowsing) {
             { RavenIconButton(icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回发现", onClick = actions.onCloseResults) }
         } else null,
-        titleContent = site?.takeUnless { expanded }?.let {
+        titleContent = site?.takeUnless { expanded || titleOverride != null }?.let {
             {
                 RavenSiteSwitcherPill(
                     shortName = it.shortName, mediaKind = state.effectiveMediaKind,

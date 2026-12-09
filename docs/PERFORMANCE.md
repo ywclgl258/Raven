@@ -72,5 +72,6 @@ Windows PowerShell 用 `$env:RAVEN_BENCHMARK="true"` 代替前缀。结果写入
   冷启动/首帧绝对值需真机验证。
 - 异步日志在进程被强杀时可能丢失最后几行时间线（崩溃路径已显式 flush，`CrashFileSink` 同步）。
 - 视口解码预算只在阅读器接线完成后生效；首帧前加载的页面仍按设备预算解码。
-- `:app:lintDebug` 当前存在一个**与本次改动无关**的既有错误：
-  `values-zh` 缺少 `shortcut_continue_reading`（HEAD 即缺），需由相关 owner 补翻译后 CI lint 才能转绿。
+- `:app:lintDebug` 已恢复绿色：`values-zh` 与 `values` 均含 `shortcut_continue_reading`（各 7 条
+  `shortcut_*` 字符串），剩余的 10 项均为 `OldTargetApi`（SDK 基线仍锁 targetSdk 36）与
+  `NewerVersionAvailable`（依赖升级建议）提示，不阻断构建。
