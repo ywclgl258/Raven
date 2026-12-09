@@ -25,8 +25,16 @@ import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** 搜索发现面板：历史、保存的搜索、热门标签与作品榜单。从 `SearchScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
+/**
+ * 标签热度排行由单个站点的作品与缓存标签统计而来（[buildTrendingTags] 的 `siteId` 维度），
+ * 跨站模式下这些「热度」没有跨站含义，因此只在单站模式展示。
+ */
+internal fun shouldShowSiteTagRanking(mode: SearchMode, hasRanking: Boolean): Boolean =
+    mode == SearchMode.SINGLE_SITE && hasRanking
+
 @Composable
 internal fun SearchDiscoveryPanel(
+    mode: SearchMode,
     activeSite: SiteDescriptor?,
     searchHistory: List<SearchHistoryEntry>,
     savedSearches: List<SavedSearch>,
@@ -46,8 +54,9 @@ internal fun SearchDiscoveryPanel(
     onLongClickMedia: (MediaItem) -> Unit,
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
+    val showRankedTags = shouldShowSiteTagRanking(mode, hotTagRanking.isNotEmpty())
     if (searchHistory.isEmpty() && savedSearches.isEmpty() && trendingTags.isEmpty() &&
-        hotTagRanking.isEmpty() && hotWorksRanking.isEmpty()
+        !showRankedTags && hotWorksRanking.isEmpty()
     ) {
         RavenEmptyState(
             title = "开始探索与检索",
@@ -97,7 +106,7 @@ internal fun SearchDiscoveryPanel(
             }
         }
 
-        if (hotTagRanking.isNotEmpty()) {
+        if (showRankedTags) {
             item(key = "search_hot_tag_ranking_block") {
                 RankedTagsSection(hotTagRanking, onSelectTagSlug)
             }

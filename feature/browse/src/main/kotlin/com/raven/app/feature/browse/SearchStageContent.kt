@@ -29,6 +29,7 @@ internal fun SearchDiscoveryStage(
     siteShortNames: Map<SiteId, String>,
 ) {
     SearchDiscoveryPanel(
+        mode = uiState.mode,
         activeSite = activeSite,
         searchHistory = uiState.searchHistory,
         siteShortNames = siteShortNames,
