@@ -17,12 +17,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.download.PlaybackQueueSession
 
@@ -79,21 +82,30 @@ private fun AudioQueueEditRow(
 ) {
     val colors = LocalRavenColors.current
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .ravenCardSurface(
+                shape = RavenShapes.ControlShape,
+                container = if (current) colors.surface2 else colors.surface1,
+                borderColor = if (current) colors.crimson.copy(alpha = 0.35f) else colors.hairline,
+            )
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = (position + 1).toString().padStart(2, '0'),
             style = MaterialTheme.typography.labelSmall.tabular(),
-            color = if (current) colors.crimson else colors.inkTertiary,
+            color = if (current) colors.crimsonText else colors.inkTertiary,
             modifier = Modifier.width(24.dp),
         )
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (current) colors.crimson else colors.inkPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (current) colors.crimsonText else colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

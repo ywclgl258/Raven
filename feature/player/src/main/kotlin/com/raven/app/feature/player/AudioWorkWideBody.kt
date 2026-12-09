@@ -32,40 +32,54 @@ import com.raven.app.core.model.TagRef
 internal fun AudioCoverAndMetadata(
     ui: AudioWorkUiState,
     ambientTint: Color?,
+    canDownloadAudio: Boolean,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
-    onOpenDlsiteDetail: (() -> Unit)?,
+    onOpenSheet: (AudioWorkSheet) -> Unit,
+    onOpenLyrics: () -> Unit,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
 ) {
+    val tags = collectAudioDisplayTags(ui)
     AudioWorkCover(
         coverUrl = ui.detail?.item?.coverUrl ?: ui.route.coverUrl,
         siteId = ui.siteId,
         title = ui.detail?.item?.title ?: ui.route.title,
         isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
         onToggle = onPrimaryPlayPause,
-        shape = RavenShapes.DialogShape,
+        shape = RavenShapes.CardShape,
         glowTint = ambientTint,
         modifier = Modifier
             .widthIn(max = 240.dp)
             .fillMaxWidth()
             .aspectRatio(1f),
     )
-    Spacer(modifier = Modifier.height(14.dp))
+    Spacer(modifier = Modifier.height(16.dp))
     AudioWorkMeta(
         ui = ui,
         onSearchQuery = onSearchQuery,
         onTagClick = onTagClick,
         centered = true,
+        showTags = false,
     )
-    Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(14.dp))
     AudioPrimaryActionBar(
         ui = ui,
         onPrimaryPlayPause = onPrimaryPlayPause,
         onRestartFromBeginning = onRestartFromBeginning,
-        onOpenDlsiteDetail = onOpenDlsiteDetail,
     )
+    Spacer(modifier = Modifier.height(12.dp))
+    AudioWorkDetailActionBar(
+        ui = ui,
+        canDownloadAudio = canDownloadAudio,
+        onOpenSheet = onOpenSheet,
+        onOpenLyrics = onOpenLyrics,
+    )
+    if (tags.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(RavenSpacing.Section))
+        ExpandableTagChips(tags = tags, onTagClick = onTagClick)
+    }
     ui.detail?.description?.takeIf { it.isNotBlank() }?.let { description ->
         Spacer(modifier = Modifier.height(RavenSpacing.Section))
         AudioWorkDescription(description)
@@ -87,9 +101,11 @@ internal fun AudioWorkWideBody(
     leftScrollState: ScrollState,
     topContentInset: Dp,
     ambientTint: Color?,
+    canDownloadAudio: Boolean,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
-    onOpenDlsiteDetail: (() -> Unit)?,
+    onOpenSheet: (AudioWorkSheet) -> Unit,
+    onOpenLyrics: () -> Unit,
     onSelectTrack: (Int) -> Unit,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
@@ -111,8 +127,8 @@ internal fun AudioWorkWideBody(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AudioCoverAndMetadata(
-                ui, ambientTint, onPrimaryPlayPause, onRestartFromBeginning, onOpenDlsiteDetail,
-                onSearchQuery, onTagClick, onOpenMedia,
+                ui, ambientTint, canDownloadAudio, onPrimaryPlayPause, onRestartFromBeginning,
+                onOpenSheet, onOpenLyrics, onSearchQuery, onTagClick, onOpenMedia,
             )
         }
         Box(

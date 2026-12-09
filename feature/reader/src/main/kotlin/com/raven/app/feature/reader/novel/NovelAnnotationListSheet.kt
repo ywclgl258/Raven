@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
@@ -37,7 +39,12 @@ internal fun NovelAnnotationListSheet(
     val grouped = remember(annotations) { annotations.groupBy { it.chapterTitle.ifBlank { it.chapterId } } }
     RavenBottomSheet(onDismissRequest = onDismiss, title = "书签与笔记", subtitle = "共 ${annotations.size} 条") {
         if (annotations.isEmpty()) {
-            Text("长按正文段落即可添加书签、高亮或笔记", color = colors.inkSecondary, modifier = Modifier.padding(vertical = 24.dp))
+            Text(
+                text = "长按正文段落即可添加书签、高亮或笔记",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
             return@RavenBottomSheet
         }
         LazyColumn(
@@ -46,7 +53,13 @@ internal fun NovelAnnotationListSheet(
         ) {
             grouped.forEach { (chapter, entries) ->
                 item(key = "chapter_$chapter") {
-                    Text(chapter, color = colors.inkSecondary, modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp))
+                    Text(
+                        text = chapter,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.inkSecondary,
+                        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
+                    )
                 }
                 items(entries, key = { it.id }) { annotation ->
                     NovelAnnotationRow(annotation, chapterUrls[annotation.chapterId], onJump, onEditNote, onDelete)

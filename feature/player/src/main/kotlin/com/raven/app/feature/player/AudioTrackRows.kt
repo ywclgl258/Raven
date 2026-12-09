@@ -1,8 +1,8 @@
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,10 +44,10 @@ internal fun AudioTrackBadges(track: AudioTrackEntry, active: Boolean, isResumeM
         Text(
             text = "上次听到",
             style = MaterialTheme.typography.labelSmall,
-            color = colors.crimson,
+            color = colors.crimsonText,
             modifier = Modifier
-                .clip(RavenShapes.PillShape)
-                .background(colors.crimson.copy(alpha = 0.12f))
+                .clip(RavenShapes.BadgeShape)
+                .background(colors.crimson.copy(alpha = 0.14f))
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         )
     }
@@ -55,9 +56,9 @@ internal fun AudioTrackBadges(track: AudioTrackEntry, active: Boolean, isResumeM
         Text(
             text = track.quality,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) colors.crimson else colors.inkTertiary,
+            color = if (active) colors.crimsonText else colors.inkTertiary,
             modifier = Modifier
-                .clip(RavenShapes.PillShape)
+                .clip(RavenShapes.BadgeShape)
                 .background(colors.surface2)
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         )
@@ -83,7 +84,7 @@ internal fun AudioPlaylistHeader(
             } else {
                 "音轨（$visibleCount / $trackCount）"
             },
-            style = MaterialTheme.typography.titleSmall.tabular(),
+            style = MaterialTheme.typography.titleMedium.tabular(),
             fontWeight = FontWeight.SemiBold,
             color = colors.inkPrimary,
         )
@@ -92,15 +93,17 @@ internal fun AudioPlaylistHeader(
             activeIndex in 0 until trackCount -> "第 ${activeIndex + 1} / $trackCount 轨"
             resumeTrackIndex != null && resumeTrackIndex in 0 until trackCount ->
                 "上次听到第 ${resumeTrackIndex + 1} 轨"
-            else -> "点击音轨开始播放"
+            else -> null
         }
-        Text(
-            text = positionLabel,
-            style = MaterialTheme.typography.labelSmall.tabular(),
-            color = colors.inkTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (positionLabel != null) {
+            Text(
+                text = positionLabel,
+                style = MaterialTheme.typography.labelSmall.tabular(),
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -120,6 +123,7 @@ internal fun AudioTrackRowItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clip(RavenShapes.ControlShape)
             .background(audioTrackContainerColor(active, isResumeMark, colors))
             .border(
@@ -128,7 +132,8 @@ internal fun AudioTrackRowItem(
                 shape = RavenShapes.ControlShape,
             )
             .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource,
+            .clickable(
+                interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onClickLabel = "播放音轨 ${track.index + 1}",
@@ -139,13 +144,23 @@ internal fun AudioTrackRowItem(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RavenShapes.PillShape)
+                    .background(colors.crimson),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
         AudioTrackLeadingIndicator(track, active, isPlaying, isResumeMark)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (active || isResumeMark) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (active) colors.crimson else colors.inkPrimary,
+                color = if (active) colors.crimsonText else colors.inkPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -187,7 +202,7 @@ private fun AudioTrackLeadingIndicator(
             Text(
                 text = (track.index + 1).toString().padStart(2, '0'),
                 style = MaterialTheme.typography.labelSmall.tabular(),
-                color = if (isResumeMark) colors.crimson else colors.inkTertiary,
+                color = if (isResumeMark) colors.crimsonText else colors.inkTertiary,
             )
         }
     }
@@ -195,14 +210,14 @@ private fun AudioTrackLeadingIndicator(
 
 private fun audioTrackContainerColor(active: Boolean, isResumeMark: Boolean, colors: RavenExtendedColors): Color =
     when {
-        active -> colors.crimson.copy(alpha = 0.12f)
-        isResumeMark -> colors.surface2
-        else -> colors.surface1
+        active -> colors.surface2
+        isResumeMark -> colors.surface1
+        else -> colors.surface1.copy(alpha = 0.72f)
     }
 
 private fun audioTrackBorderColor(active: Boolean, isResumeMark: Boolean, colors: RavenExtendedColors): Color =
     when {
-        active -> colors.crimson.copy(alpha = 0.45f)
-        isResumeMark -> colors.crimson.copy(alpha = 0.28f)
+        active -> colors.crimson.copy(alpha = 0.35f)
+        isResumeMark -> colors.crimson.copy(alpha = 0.25f)
         else -> colors.hairline
     }

@@ -1,22 +1,14 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactActionPill
-import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenDetailActionBar
+import com.raven.app.core.designsystem.component.RavenDetailActionItem
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.theme.LocalRavenColors
 
 /** 紧凑胶囊：外层 48 dp 触控热区，内层视觉胶囊保持紧凑。 */
 @Composable
@@ -28,82 +20,81 @@ internal fun AudioUtilityPill(
     onClick: () -> Unit,
 ) {
     RavenCompactActionPill(
-        text = label, onClick = onClick, leadingIcon = icon, emphasized = highlighted,
+        text = label,
+        onClick = onClick,
+        leadingIcon = icon,
+        emphasized = highlighted,
         modifier = Modifier.semantics { contentDescription = "$onClickLabel，$label" },
     )
 }
 
-/** 音声底部次要操作条：片单 / 均衡器 / 歌词 / 停止 / 下载 / DLsite 详情。 */
+/**
+ * 音声详情页统一单行操作栏（<= 5 槽）：片单 / 下载 / DLsite / 歌词 / 更多，
+ * 其余次要调节统一收敛进「更多」分组 BottomSheet，遵循 v3.2 第 8.3 节操作分级规范。
+ */
 @Composable
-internal fun AudioWorkSecondaryActions(
-    onOpenShelfPicker: () -> Unit,
-    onStopPlayback: (() -> Unit)?,
-    onOpenDownloads: (() -> Unit)? = null,
-    onOpenEqualizer: (() -> Unit)? = null,
-    onOpenLyrics: (() -> Unit)? = null,
-    onOpenDlsiteDetail: (() -> Unit)? = null,
+internal fun AudioWorkDetailActionBar(
+    ui: AudioWorkUiState,
+    canDownloadAudio: Boolean,
+    onOpenSheet: (AudioWorkSheet) -> Unit,
+    onOpenLyrics: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RavenIconButton(
-            onClick = onOpenShelfPicker,
-            contentDescription = "加入片单",
-        ) {
-            Icon(
-                imageVector = RavenIcons.Outlined.CollectionsBookmark,
-                contentDescription = null,
-                tint = colors.inkPrimary,
+    val dlsiteCode = DlsiteWorkIds.extractProductCode(ui.resolvedMediaId)
+        ?: DlsiteWorkIds.extractProductCode(ui.detail?.item?.title.orEmpty())
+    val hasSubtitles = ui.playbackStreams.any { it.subtitles.isNotEmpty() }
+    val actions = buildList {
+        add(
+            RavenDetailActionItem(
+                id = "shelf",
+                label = if (ui.containingShelfIds.isNotEmpty()) "已加片单" else "片单",
+                icon = if (ui.containingShelfIds.isNotEmpty()) {
+                    RavenIcons.Filled.CollectionsBookmark
+                } else {
+                    RavenIcons.Outlined.CollectionsBookmark
+                },
+                active = ui.containingShelfIds.isNotEmpty(),
+                onClick = { onOpenSheet(AudioWorkSheet.ShelfPicker) },
+            ),
+        )
+        if (canDownloadAudio) {
+            add(
+                RavenDetailActionItem(
+                    id = "download",
+                    label = "下载",
+                    icon = RavenIcons.Outlined.Download,
+                    onClick = { onOpenSheet(AudioWorkSheet.Downloads) },
+                ),
             )
         }
-        if (onOpenEqualizer != null) {
-            RavenIconButton(onClick = onOpenEqualizer, contentDescription = "均衡器") {
-                Icon(RavenIcons.Outlined.GraphicEq, contentDescription = null, tint = colors.inkSecondary)
-            }
+        if (dlsiteCode != null) {
+            add(
+                RavenDetailActionItem(
+                    id = "dlsite",
+                    label = "DLsite",
+                    icon = RavenIcons.Outlined.Public,
+                    onClick = { onOpenSheet(AudioWorkSheet.DlsiteDetail) },
+                ),
+            )
         }
-        if (onOpenLyrics != null) {
-            RavenIconButton(onClick = onOpenLyrics, contentDescription = "全屏歌词") {
-                Icon(RavenIcons.Outlined.Subtitles, contentDescription = null, tint = colors.inkSecondary)
-            }
+        if (hasSubtitles) {
+            add(
+                RavenDetailActionItem(
+                    id = "lyrics",
+                    label = "歌词",
+                    icon = RavenIcons.Outlined.Subtitles,
+                    onClick = onOpenLyrics,
+                ),
+            )
         }
-        if (onStopPlayback != null) {
-            RavenIconButton(
-                onClick = onStopPlayback,
-                contentDescription = "停止音声播放",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Filled.StopCircle,
-                    contentDescription = null,
-                    tint = colors.inkSecondary,
-                )
-            }
-        }
-        if (onOpenDownloads != null) {
-            RavenIconButton(
-                onClick = onOpenDownloads,
-                contentDescription = stringResource(R.string.audio_download_title),
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Download,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
-        }
-        if (onOpenDlsiteDetail != null) {
-            RavenIconButton(
-                onClick = onOpenDlsiteDetail,
-                contentDescription = "查看 DLsite 作品详情",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.Public,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
-        }
+        add(
+            RavenDetailActionItem(
+                id = "more",
+                label = "更多",
+                icon = RavenIcons.Outlined.MoreVert,
+                onClick = { onOpenSheet(AudioWorkSheet.MoreActions) },
+            ),
+        )
     }
+    RavenDetailActionBar(actions = actions, modifier = modifier)
 }

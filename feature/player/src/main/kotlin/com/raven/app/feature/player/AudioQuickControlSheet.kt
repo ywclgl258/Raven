@@ -64,11 +64,10 @@ fun AudioQuickControlSheet(
         detent = RavenSheetDetent.Fixed((windowHeight * AUDIO_QUICK_SHEET_HEIGHT_FRACTION).roundToInt().dp),
         tier = RavenMaterialTier.ULTRA_THICK,
         enableWindowBlur = true,
-        title = state.title.ifBlank { "音声播放" },
-        subtitle = quickSheetSubtitle(siteName),
     ) {
         AudioQuickSheetContent(
             state = state,
+            siteName = siteName,
             repeatMode = repeatMode,
             sleepTimer = sleepTimer,
             controller = controller,
@@ -96,6 +95,7 @@ fun AudioQuickControlSheet(
 @Composable
 private fun AudioQuickSheetContent(
     state: AudioPlaybackState,
+    siteName: String,
     repeatMode: AudioRepeatMode,
     sleepTimer: AudioSleepTimerState,
     controller: AudioPlaybackController,
@@ -104,7 +104,7 @@ private fun AudioQuickSheetContent(
     onStop: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        AudioQuickHeaderRow(state = state)
+        AudioQuickHeaderRow(state = state, siteName = siteName, onStop = onStop)
         Spacer(modifier = Modifier.height(10.dp))
         AudioProgressBar(
             active = true,
@@ -133,6 +133,7 @@ private fun AudioQuickSheetContent(
                 controller.seekToTrack((state.currentTrackIndex + 1).coerceAtMost(state.trackLabels.lastIndex))
             },
         )
+        Spacer(modifier = Modifier.height(6.dp))
         AudioPanelFooterRow(
             repeatMode = repeatMode,
             shuffleMode = state.shuffleMode,
@@ -161,14 +162,13 @@ private fun AudioQuickSheetContent(
             dlsiteCode = DlsiteWorkIds.extractProductCode(state.mediaId)
                 ?: DlsiteWorkIds.extractProductCode(state.title),
             onOpenDetail = onOpenDetail,
-            onStop = onStop,
         )
     }
 }
 
 internal fun quickSheetSubtitle(siteName: String): String = when {
-    siteName.isNotBlank() -> "来自 $siteName · 正在跨页面后台播放"
-    else -> "正在跨页面后台播放"
+    siteName.isNotBlank() -> "$siteName · 后台播放中"
+    else -> "后台播放中"
 }
 
 internal fun AudioPlaybackState.toAudioWorkRoute(): RavenRoute.AudioWork = RavenRoute.AudioWork(

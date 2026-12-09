@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +25,7 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.tabular
 
 /** 抓取失败时的兜底面板：展示封面与浏览器打开入口。 */
@@ -49,7 +49,7 @@ internal fun DlsiteErrorPane(
                 url = fallbackCoverUrl,
                 contentDescription = fallbackTitle,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(120.dp).clip(RavenShapes.ControlShape),
+                modifier = Modifier.size(120.dp).clip(RavenShapes.CardShape),
             )
         }
         Text(
@@ -73,23 +73,22 @@ internal fun DlsiteErrorPane(
     }
 }
 
-/** DLsite 详情主体：概览、版本价格、标签、样例图、作品内容、曲目与评论。 */
+/** DLsite 详情主体：概览、KPI 指标栏、版本价格、作品信息、标签、样例图、作品内容与曲目。 */
 @Composable
 internal fun DlsiteDetailContent(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
     val uriHandler = LocalUriHandler.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 620.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         DlsiteHero(detail = detail, fallbackCoverUrl = fallbackCoverUrl)
         DlsiteStatsRow(detail)
         if (detail.editions.isNotEmpty()) {
             DlsiteEditionsRow(detail.editions)
         }
-        DlsiteMetaChips(detail)
+        DlsiteMetaSection(detail)
         if (detail.genres.isNotEmpty()) {
             DlsiteGenres(detail.genres)
         }
@@ -108,6 +107,6 @@ internal fun DlsiteDetailContent(detail: DlsiteWorkDetail, fallbackCoverUrl: Str
             leadingIcon = RavenIcons.AutoMirrored.OpenInNew,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(RavenSpacing.Item))
     }
 }

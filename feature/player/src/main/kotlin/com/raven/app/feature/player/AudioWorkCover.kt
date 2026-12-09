@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,16 +64,17 @@ internal fun AudioWorkCover(
                     Modifier.shadow(
                         elevation = 22.dp,
                         shape = shape,
-                        ambientColor = glowTint.copy(alpha = 0.55f),
-                        spotColor = glowTint.copy(alpha = 0.45f),
+                        ambientColor = glowTint.copy(alpha = 0.45f),
+                        spotColor = glowTint.copy(alpha = 0.35f),
                     )
                 } else {
                     Modifier
                 },
             )
-            .ravenCardSurface(shape = shape)
+            .ravenCardSurface(shape = shape, borderColor = colors.rimHighlight)
             .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource,
+            .clickable(
+                interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
                 onClickLabel = if (isPlaying) "暂停" else "播放",
@@ -92,15 +94,16 @@ internal fun AudioWorkCover(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(if (compactBadge) 6.dp else 10.dp)
-                .size(if (compactBadge) 32.dp else 44.dp)
+                .size(if (compactBadge) 30.dp else 36.dp)
                 .clip(CircleShape)
-                .background(colors.crimsonFill.copy(alpha = 0.92f)),
+                .background(colors.badgeBackdrop)
+                .border(0.5.dp, colors.rimHighlight, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             RavenMorphIcon(
                 glyph = if (isPlaying) RavenMorphIcons.Pause else RavenMorphIcons.Play,
-                size = if (compactBadge) 15.dp else 20.dp,
-                tint = colors.inkPrimary,
+                size = if (compactBadge) 14.dp else 17.dp,
+                tint = if (isPlaying) colors.crimson else colors.inkPrimary,
             )
         }
     }
@@ -112,6 +115,7 @@ internal fun AudioWorkMeta(
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
     centered: Boolean,
+    showTags: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
     val item = ui.detail?.item
@@ -122,19 +126,19 @@ internal fun AudioWorkMeta(
     ) {
         Text(
             text = item?.title ?: ui.route.title.ifBlank { "音声作品" },
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.inkPrimary,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        AudioWorkStatsRow(ui = ui)
         Spacer(modifier = Modifier.height(8.dp))
-        AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
-        if (tags.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(10.dp))
+        AudioWorkStatsRow(ui = ui, centered = centered)
+        Spacer(modifier = Modifier.height(10.dp))
+        AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery, centered = centered)
+        if (showTags && tags.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
             ExpandableTagChips(tags = tags, onTagClick = onTagClick)
         }
     }

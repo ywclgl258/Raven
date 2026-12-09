@@ -5,9 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -98,28 +102,47 @@ private fun AudioQuickTrackRow(
 ) {
     val colors = LocalRavenColors.current
     val interactionSource = remember { MutableInteractionSource() }
+    val rowBackground = if (active) colors.surface2 else colors.surface1.copy(alpha = 0.55f)
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 44.dp)
+        .clip(RavenShapes.ControlShape)
+        .background(rowBackground)
+        .then(
+            if (active) {
+                Modifier.border(0.5.dp, colors.crimson.copy(alpha = 0.35f), RavenShapes.ControlShape)
+            } else {
+                Modifier
+            },
+        )
+        .ravenSpringPress(interactionSource = interactionSource)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Button,
+            onClickLabel = "播放第 ${index + 1} 轨",
+            onClick = onClick,
+        )
+        .padding(horizontal = 10.dp, vertical = 9.dp)
+
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RavenShapes.ControlShape)
-            .background(if (active) colors.crimson.copy(alpha = 0.12f) else colors.surface1)
-            .border(
-                width = 0.5.dp,
-                color = if (active) colors.crimson.copy(alpha = 0.45f) else colors.hairline,
-                shape = RavenShapes.ControlShape,
-            )
-            .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = "播放第 ${index + 1} 轨",
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier = rowModifier,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(modifier = Modifier.width(26.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(16.dp)
+                    .clip(RavenShapes.PillShape)
+                    .background(colors.crimson),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Box(
+            modifier = Modifier.width(24.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
             if (active) {
                 RavenMorphIcon(
                     glyph = if (isPlaying) RavenMorphIcons.VolumeOn else RavenMorphIcons.Play,
@@ -138,18 +161,11 @@ private fun AudioQuickTrackRow(
             text = label.ifBlank { "音轨 ${index + 1}" },
             style = MaterialTheme.typography.bodySmall,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (active) colors.crimson else colors.inkPrimary,
+            color = if (active) colors.crimsonText else colors.inkPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (active) {
-            RavenMorphIcon(
-                glyph = RavenMorphIcons.VolumeOn,
-                size = 14.dp,
-                tint = colors.crimson.copy(alpha = 0.65f),
-            )
-        }
     }
 }
 

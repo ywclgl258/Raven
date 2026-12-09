@@ -61,8 +61,8 @@ internal fun AudioPlaylistSheet(
         title = "播放列表（${tracks.size}）",
         subtitle = when {
             editing -> "长按拖动排序 · 右侧删除音轨"
-            activeIndex in tracks.indices -> "当前第 ${activeIndex + 1} 轨 · 点击任意音轨立即切换播放"
-            else -> "点击任意音轨开始播放"
+            activeIndex in tracks.indices -> "当前第 ${activeIndex + 1} / ${tracks.size} 轨"
+            else -> null
         },
     ) {
         Column(

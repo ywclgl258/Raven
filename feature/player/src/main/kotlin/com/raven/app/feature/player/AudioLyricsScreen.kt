@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,11 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -32,6 +39,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioLyricLine
 import com.raven.app.core.media.playback.AudioSubtitleLoader
@@ -59,9 +67,18 @@ internal fun AudioLyricsDialog(
             color = LocalRavenColors.current.canvas,
         ) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
                 AudioLyricsHeader(ui, onDismiss)
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = LocalRavenColors.current.hairline,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
                 val playback = ui.playback
                 val index = playback?.currentTrackIndex ?: ui.previewTrackIndex
                 val subtitle = ui.playbackStreams.getOrNull(index)?.subtitles?.firstOrNull()
@@ -85,10 +102,10 @@ internal fun AudioLyricsDialog(
 private fun AudioLyricsHeader(ui: AudioWorkUiState, onDismiss: () -> Unit) {
     val colors = LocalRavenColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = "歌词",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = colors.inkPrimary,
             )
             Text(
@@ -96,6 +113,7 @@ private fun AudioLyricsHeader(ui: AudioWorkUiState, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.inkTertiary,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         RavenIconButton(onClick = onDismiss, contentDescription = "关闭歌词") {
@@ -150,30 +168,34 @@ private fun AudioLyricsList(lines: List<AudioLyricLine>, positionMs: Long, onSee
     LazyColumn(
         state = state,
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 20.dp),
     ) {
         itemsIndexed(lines) { index, line ->
             val active = index == activeIndex
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RavenShapes.ControlShape)
+                    .background(if (active) colors.surface2 else Color.Transparent)
                     .clickable(onClickLabel = "跳转到 ${RavenFormatters.formatDurationMs(line.startMs)}") {
                         onSeek(line.startMs)
-                    },
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
                     text = RavenFormatters.formatDurationMs(line.startMs),
                     style = MaterialTheme.typography.labelSmall.tabular(),
-                    color = if (active) colors.crimson else colors.inkTertiary,
+                    color = if (active) colors.crimsonText else colors.inkTertiary,
                     modifier = Modifier.padding(end = 12.dp, top = 3.dp),
                 )
                 Text(
                     text = line.text,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) colors.crimson else colors.inkSecondary,
+                    color = if (active) colors.inkPrimary else colors.inkSecondary,
                 )
             }
         }

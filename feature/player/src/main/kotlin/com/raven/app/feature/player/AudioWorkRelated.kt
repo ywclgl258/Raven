@@ -1,6 +1,5 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,13 +26,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
-import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.MediaItem
 
 @Composable
@@ -109,32 +110,23 @@ internal fun AudioWorkErrorPane(
     message: String,
     onRetry: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkSecondary,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 32.dp),
             )
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
+            Spacer(modifier = Modifier.height(16.dp))
+            RavenPrimaryButton(
                 text = "重试",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.crimson,
-                modifier = Modifier
-                    .clip(RavenShapes.PillShape)
-                    .border(0.5.dp, colors.crimson.copy(alpha = 0.4f), RavenShapes.PillShape)
-                    .ravenSpringPress(interactionSource = interactionSource)
-                    .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                        onRetry()
-                    }
-                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                onClick = onRetry,
+                variant = RavenPrimaryButtonVariant.Cta,
             )
         }
     }

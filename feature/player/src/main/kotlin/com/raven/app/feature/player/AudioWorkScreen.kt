@@ -78,7 +78,6 @@ fun AudioWorkScreen(
     }
 
     val effectiveAmbientTint = rememberAudioTint(ui)
-    val dlsiteCodeState = rememberSaveable(ui.compositeKey) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collectLatest { message ->
@@ -92,7 +91,6 @@ fun AudioWorkScreen(
         scrollThresholdPx, topBarClearance, effectiveAmbientTint, density,
         activeSheetState, measuredTopBarHeightDpState,
         canDownloadAudio = downloadTracks.isNotEmpty(),
-        dlsiteCodeState = dlsiteCodeState,
     )
 
     AudioWorkSheetHost(
@@ -104,7 +102,7 @@ fun AudioWorkScreen(
         downloads = downloads,
         canDownloadToLibrary = viewModel.canDownloadAudio,
         onChooseDownloadTrack = chooseDownloadTrack,
-        onOpenQueueEdit = { activeSheet = AudioWorkSheet.QueueEdit },
+        onOpenSheet = { activeSheet = it },
         onDismiss = { activeSheet = null },
     )
 

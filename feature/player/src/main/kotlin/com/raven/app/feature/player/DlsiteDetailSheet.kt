@@ -5,16 +5,20 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSheetDetent
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.playback.AudioPlaybackController
 import org.koin.compose.koinInject
@@ -30,6 +34,8 @@ fun DlsiteDetailSheet(
 ) {
     val controller = koinInject<AudioPlaybackController>()
     val client = koinInject<DlsiteDetailClient>()
+    val uriHandler = LocalUriHandler.current
+    val colors = LocalRavenColors.current
     val playback by controller.state.collectAsStateWithLifecycle()
     val result by produceState<DlsiteLoadState>(DlsiteLoadState.Loading, productCode) {
         value = try {
@@ -44,7 +50,19 @@ fun DlsiteDetailSheet(
         detent = RavenSheetDetent.Large,
         opaque = true,
         title = "DLsite 作品详情",
-        subtitle = "$productCode · 抓取自 DLsite 商品页",
+        subtitle = "$productCode · DLsite",
+        trailingAction = {
+            RavenIconButton(
+                onClick = { uriHandler.openUri(DlsiteWorkIds.productUrl(productCode)) },
+                contentDescription = "在浏览器打开 DLsite",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.AutoMirrored.OpenInNew,
+                    contentDescription = null,
+                    tint = colors.inkPrimary,
+                )
+            }
+        },
     ) {
         when (val state = result) {
             DlsiteLoadState.Loading -> DlsiteLoadingPane()

@@ -45,25 +45,25 @@ internal fun AudioHeroHeader(
             title = item?.title ?: ui.route.title,
             isPlaying = isPlaying,
             onToggle = onPrimaryPlayPause,
-            shape = RavenShapes.DialogShape,
+            shape = RavenShapes.CardShape,
             glowTint = ambientTint ?: colors.crimson,
             modifier = Modifier
-                .widthIn(max = 300.dp)
-                .fillMaxWidth(0.72f)
+                .widthIn(max = 280.dp)
+                .fillMaxWidth(0.70f)
                 .aspectRatio(1f),
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(18.dp))
         Text(
             text = item?.title ?: ui.route.title.ifBlank { "音声作品" },
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             color = colors.inkPrimary,
             textAlign = TextAlign.Center,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.height(8.dp))
-        AudioWorkStatsRow(ui = ui)
+        Spacer(modifier = Modifier.height(10.dp))
+        AudioWorkStatsRow(ui = ui, centered = true)
     }
 }
 

@@ -38,7 +38,6 @@ internal fun AudioWorkViewport(
     activeSheetState: MutableState<AudioWorkSheet?>,
     measuredTopBarHeightDpState: MutableState<Dp>,
     canDownloadAudio: Boolean,
-    dlsiteCodeState: MutableState<String?>,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         AudioImmersiveBackdrop(tint = effectiveAmbientTint)
@@ -67,7 +66,6 @@ internal fun AudioWorkViewport(
         AudioWorkBody(
             actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
             topBarClearance, effectiveAmbientTint, isWide, activeSheetState, canDownloadAudio,
-            onOpenDlsiteDetail = { code -> dlsiteCodeState.value = code },
         )
 
         AudioWorkTopBar(
@@ -76,9 +74,5 @@ internal fun AudioWorkViewport(
         )
 
         AudioSnackbar(snackbarHostState)
-    }
-    val dlsiteCode by dlsiteCodeState
-    if (dlsiteCode != null) {
-        DlsiteDetailSheet(productCode = dlsiteCode.orEmpty(), onDismiss = { dlsiteCodeState.value = null })
     }
 }

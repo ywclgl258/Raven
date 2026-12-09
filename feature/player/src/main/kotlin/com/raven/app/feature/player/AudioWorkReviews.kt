@@ -42,23 +42,40 @@ internal fun AudioWorkDescription(description: String) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     var expanded by remember { mutableStateOf(false) }
-    Text(
-        text = description,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.inkSecondary,
-        maxLines = if (expanded) Int.MAX_VALUE else 3,
-        overflow = TextOverflow.Ellipsis,
+    var hasOverflow by remember(description) { mutableStateOf(false) }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(
                 animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
             )
             .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+            ) {
                 feedback.perform(RavenFeedbackEffect.TAP)
                 expanded = !expanded
             },
-    )
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layout -> if (!expanded) hasOverflow = layout.hasVisualOverflow },
+        )
+        if (hasOverflow || expanded) {
+            Text(
+                text = if (expanded) "收起简介" else "展开简介",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.crimsonText,
+            )
+        }
+    }
 }
 
 @Composable
@@ -104,7 +121,7 @@ internal fun AudioCommentsSection(comments: List<CommentItem>) {
                 }
                 Text(
                     text = comment.body,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkSecondary,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,

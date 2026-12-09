@@ -15,6 +15,7 @@ internal enum class AudioWorkSheet {
     ShelfPicker,
     Downloads,
     DlsiteDetail,
+    MoreActions,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,7 +29,7 @@ internal fun AudioWorkSheetHost(
     downloads: AudioWorkDownloads,
     canDownloadToLibrary: Boolean,
     onChooseDownloadTrack: (AudioDownloadTrack) -> Unit,
-    onOpenQueueEdit: () -> Unit,
+    onOpenSheet: (AudioWorkSheet) -> Unit,
     onDismiss: () -> Unit,
 ) {
     when (activeSheet) {
@@ -49,7 +50,7 @@ internal fun AudioWorkSheetHost(
                 onRemoveTrack = actions.removePlaybackTrack,
                 onDismiss = onDismiss,
                 queueCount = queue?.items?.size,
-                onOpenQueueEdit = onOpenQueueEdit,
+                onOpenQueueEdit = { onOpenSheet(AudioWorkSheet.QueueEdit) },
             )
         }
 
@@ -117,5 +118,17 @@ internal fun AudioWorkSheetHost(
                 DlsiteDetailSheet(productCode = code, onDismiss = onDismiss)
             }
         }
+
+        AudioWorkSheet.MoreActions -> AudioWorkMoreSheet(
+            ui = ui,
+            queueCount = queue?.items?.size,
+            onOpenEqualizer = { onOpenSheet(AudioWorkSheet.Equalizer) },
+            onOpenLyrics = actions.openLyrics,
+            onOpenSpeed = { onOpenSheet(AudioWorkSheet.Speed) },
+            onOpenSleepTimer = { onOpenSheet(AudioWorkSheet.SleepTimer) },
+            onOpenQueueEdit = { onOpenSheet(AudioWorkSheet.QueueEdit) },
+            onStopPlayback = actions.stopPlayback,
+            onDismiss = onDismiss,
+        )
     }
 }

@@ -24,9 +24,11 @@ internal fun AudioWorkCompactBody(
     listState: LazyListState,
     topContentInset: Dp,
     ambientTint: Color?,
+    canDownloadAudio: Boolean,
     onPrimaryPlayPause: () -> Unit,
     onRestartFromBeginning: () -> Unit,
-    onOpenDlsiteDetail: (String) -> Unit,
+    onOpenSheet: (AudioWorkSheet) -> Unit,
+    onOpenLyrics: () -> Unit,
     onSelectTrack: (Int) -> Unit,
     onSearchQuery: (String) -> Unit,
     onTagClick: (TagRef) -> Unit,
@@ -59,20 +61,21 @@ internal fun AudioWorkCompactBody(
     ) {
         audioCompactHeader(ui, onPrimaryPlayPause, ambientTint)
         item(key = "creators") {
-            AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery)
+            AudioCreatorChips(ui = ui, onSearchQuery = onSearchQuery, centered = true)
         }
         item(key = "primary_actions") {
             AudioPrimaryActionBar(
                 ui = ui,
                 onPrimaryPlayPause = onPrimaryPlayPause,
                 onRestartFromBeginning = onRestartFromBeginning,
-                onOpenDlsiteDetail = if (
-                    DlsiteWorkIds.extractProductCode(ui.resolvedMediaId) != null
-                ) {
-                    { onOpenDlsiteDetail(DlsiteWorkIds.extractProductCode(ui.resolvedMediaId).orEmpty()) }
-                } else {
-                    null
-                },
+            )
+        }
+        item(key = "detail_actions") {
+            AudioWorkDetailActionBar(
+                ui = ui,
+                canDownloadAudio = canDownloadAudio,
+                onOpenSheet = onOpenSheet,
+                onOpenLyrics = onOpenLyrics,
             )
         }
         audioCompactTrackList(

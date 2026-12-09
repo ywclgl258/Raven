@@ -1,10 +1,10 @@
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,23 +67,19 @@ internal fun AudioTrackListPane(
         lastFollowedPos = visiblePos
     }
     Column(modifier = modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            AudioFolderMenu(
+        AudioPlaylistHeader(
+            trackCount = tracks.size,
+            activeIndex = activeIndex,
+            resumeTrackIndex = resumeTrackIndex,
+            visibleCount = visibleTracks.size,
+        )
+        if (folders.size >= 2) {
+            Spacer(modifier = Modifier.height(8.dp))
+            AudioFolderFilterRow(
+                tracks = tracks,
                 folders = folders,
                 selectedFolder = selectedFolder,
-                trackCount = tracks.size,
                 onSelectFolder = { selectedFolder = it },
-            )
-            AudioPlaylistHeader(
-                trackCount = tracks.size,
-                activeIndex = activeIndex,
-                resumeTrackIndex = resumeTrackIndex,
-                visibleCount = visibleTracks.size,
-                modifier = Modifier.weight(1f),
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
@@ -138,13 +136,15 @@ internal fun AudioPanelFooterRow(
     }
     val repeatShortLabel = when (repeatMode) {
         AudioRepeatMode.SEQUENTIAL -> "顺序"
-        AudioRepeatMode.REPEAT_ALL -> "列表循环"
-        AudioRepeatMode.REPEAT_ONE -> "单轨循环"
+        AudioRepeatMode.REPEAT_ALL -> "循环"
+        AudioRepeatMode.REPEAT_ONE -> "单曲"
     }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         AudioUtilityPill(
             icon = repeatIcon,
@@ -174,7 +174,6 @@ internal fun AudioPanelFooterRow(
             onClickLabel = "设置睡眠定时",
             onClick = onOpenSleepTimerSheet,
         )
-        Spacer(modifier = Modifier.weight(1f))
         if (trackCount > 0) {
             AudioUtilityPill(
                 icon = RavenIcons.AutoMirrored.QueueMusic,
