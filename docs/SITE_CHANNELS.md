@@ -1,4 +1,4 @@
-# 36 个原生站点的频道与能力
+# 37 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
@@ -67,9 +67,9 @@
 
 [写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)
 
-## 轻小说（2 站）
+## 轻小说（3 站）
 
-Linovelib `linovelib`（最近更新、总点击榜与目录检索）与 CopyNovel `copynovel`（目录与正文阅读）由 `:sites:novel` 提供，能力与接入细节见 [站点插件指南](SITE_PLUGIN_GUIDE.md)。
+Linovelib `linovelib`（最近更新、总点击榜与目录检索）、CopyNovel `copynovel`（目录与正文阅读）与 SF轻小说 `sfacg`（列表、月票榜、站内搜索与免费章节正文）由 `:sites:novel` 提供，能力与接入细节见 [站点插件指南](SITE_PLUGIN_GUIDE.md)。
 
 ## 音声（1 站）
 

@@ -89,6 +89,7 @@ value class SiteId(val value: String) {
         // Novel sites
         val LINOVELIB = SiteId("linovelib")
         val COPYNOVEL = SiteId("copynovel")
+        val SFACG = SiteId("sfacg")
 
         private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI, COPYNOVEL to MANGACOPY)
 
@@ -132,7 +133,7 @@ value class SiteId(val value: String) {
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(ASMR100)
-        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL)
+        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL, SFACG)
 
         /** All live network sites in switcher display order. */
         val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES + NOVEL_SITES

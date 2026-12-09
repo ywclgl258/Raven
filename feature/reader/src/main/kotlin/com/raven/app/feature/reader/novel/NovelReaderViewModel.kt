@@ -54,15 +54,6 @@ class NovelReaderViewModel(
         mediaTitle = { _uiState.value.novelTitle.ifBlank { route.novelTitle } },
     )
 
-    init {
-        observeTypography()
-        displayDelegate.observe()
-        annotationDelegate.observe()
-        refreshCacheState()
-        loadCatalog()
-        loadChapter(route.chapterUrl, chapterIdHint = route.chapterId)
-    }
-
     override fun onCleared() {
         sessionRecorder.stop()
         super.onCleared()
@@ -114,6 +105,19 @@ class NovelReaderViewModel(
         siteId = siteId, mediaId = route.mediaId, state = { _uiState.value }, update = ::applyState,
         loadChapter = { url, id -> loadChapter(url, chapterIdHint = id) },
     )
+
+    /**
+     * Runs last on purpose: property initialisers execute in declaration order, so `init` must sit
+     * after every delegate it touches (notably [typographyDelegate]).
+     */
+    init {
+        observeTypography()
+        displayDelegate.observe()
+        annotationDelegate.observe()
+        refreshCacheState()
+        loadCatalog()
+        loadChapter(route.chapterUrl, chapterIdHint = route.chapterId)
+    }
 
     private fun applyState(transform: (NovelReaderUiState) -> NovelReaderUiState) {
         _uiState.update(transform)
