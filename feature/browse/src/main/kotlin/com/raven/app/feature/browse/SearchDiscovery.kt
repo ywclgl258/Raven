@@ -55,9 +55,9 @@ internal fun SearchDiscoveryPanel(
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
     val showRankedTags = shouldShowSiteTagRanking(mode, hotTagRanking.isNotEmpty())
-    if (searchHistory.isEmpty() && savedSearches.isEmpty() && trendingTags.isEmpty() &&
+    val isEmpty = searchHistory.isEmpty() && savedSearches.isEmpty() && trendingTags.isEmpty() &&
         !showRankedTags && hotWorksRanking.isEmpty()
-    ) {
+    if (isEmpty) {
         RavenEmptyState(
             title = "开始探索与检索",
             message = "输入关键词、英文或中文标签开始搜索；可随时切换单站高级筛选或跨站并发搜索。",
@@ -82,7 +82,6 @@ internal fun SearchDiscoveryPanel(
                 SavedSearchSection(savedSearches, onApplySavedSearch, onDeleteSavedSearch)
             }
         }
-
         if (searchHistory.isNotEmpty()) {
             item(key = "search_history_block") {
                 SearchHistorySection(
