@@ -4,7 +4,7 @@
 > Package: `com.raven.app`（Debug: `com.raven.app.debug`） · Kotlin `2.4.21` · Jetpack Compose · Material 3 Adaptive · Media3 `1.11.1` · Room `2.8.5` · Koin `4.2.2`
 > 当前版本：`1.0.3`（`versionCode = 33`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
-Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 36 个视频、漫画、连载漫画、写真、音声与轻小说站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与多模式阅读器体验。
+Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，将 **Dark Obsidian（纯黑曜石 OLED）× Apple HIG Precision（苹果级克制与精致）× Netflix Cinema（流媒体影院氛围）** 设计语言贯通至 37 个视频、漫画、连载漫画、写真、音声与轻小说站点，提供统一的沉浸浏览、离线下载、个人资料库、全能播放器与多模式阅读器体验。
 
 ---
 
@@ -17,8 +17,8 @@ Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的�
 | **[docs/SIGNING.md](docs/SIGNING.md)** | 正式发布签名与覆盖安装操作指南 | 签名一致性原因、外部 `RAVEN_SIGNING_HOME/signing.properties` 占位模板、密钥备份清单、多机与 GitHub Actions CI 注入、`validateReleaseSigning` + `RavenUpdater` 双重校验与 `apksigner` 验签步骤 |
 | **[docs/ONBOARDING.md](docs/ONBOARDING.md)** | 新开发者接手与日常开发指南 | 5 分钟环境配置、Windows `kotlin.incremental=false` / AGP 9 / API 37.1 红线、21 模块全景地图、常用命令速查、8 条代码红线（含 ICU `PatternNative` 正则与自动播放不自动全屏）、新增页面/Feature 7 步 SOP、Git 与 Release 签名规范 |
 | **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** | 系统架构与工程蓝图 | 21 模块依赖 DAG、Koin 装配约定、设计令牌、34 个已注册目的地、Room 34 表、DataStore 偏好、加密备份与站点协议 |
-| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 36 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
-| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 36 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
+| **[docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md)** | 37 站维护与新站接入 | 组合式 `SitePlugin` SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
+| **[docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md)** | 37 站频道与能力速查 | 各原生站点的「本站频道」、目录索引与支持能力的对应说明 |
 | **[docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md)** | 设计系统与 UI 架构手册 | 对齐 Design System v3.1 路线 B、深浅双主题与无障碍规则、自适应图标（`0.68` 安全区缩放）、`:core:designsystem` 组件目录、3-Activity 导航架构与 `testTag` 规范 |
 | **[docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md)** | 数据、网络、媒体内核与安全备份手册 | Room 迁移、OkHttp 和 Coil 3、Media3、阅读器、下载、`SessionVault`、加密备份与签名更新器 |
 | **[docs/ROADMAP_AND_OPTIMIZATION_PLAN.md](docs/ROADMAP_AND_OPTIMIZATION_PLAN.md)** | 历史路线图参考（`v0.9.6` 基线） | `v0.9.6` 全仓基线与短板盘点、12 项新功能设计（LAN 代理投屏/真后台音频/阅读器增强/后台同步闭环/FTS/镜像热更新等）及 Phase 1–4 实施状态留档 |
@@ -63,7 +63,7 @@ Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的�
 | | `:sites:comic` | 12 个漫画站点插件（普通漫画 6 + 连载漫画 6，独立多绑定 `SitePlugin`） |
 | | `:sites:gallery` | 9 个写真和图集站点插件 |
 | | `:sites:audio` | 1 个音声站点插件，提供作品和音轨列表 |
-| | `:sites:novel` | 2 个轻小说站点插件（哔哩轻小说 / 拷贝轻小说） |
+| | `:sites:novel` | 3 个轻小说站点插件（哔哩轻小说 / 拷贝轻小说 / SF轻小说） |
 | **Core Engine** | `:core:media` | Media3 播放控制器、4 级缓存、`UnwrappingMediaDataSource`、局域网投屏、图集页缓存与条带重组、统一视频/图集下载引擎、存储迁移与去重扫描 |
 | | `:core:designsystem` | Dark Obsidian × Apple HIG × Netflix Cinema 令牌、等宽数字排版、`RavenAdaptiveScaffold`（支持 `>= 1200dp` Drawer）、影院/图集卡片、分组列表与底部表单 |
 | | `:core:database` | Room 34 表（Schema v18，含片库 FTS4 索引、片头跳过规则、小说阅读偏好、划线与阅读时长）、Preferences DataStore 与领域仓储 |
@@ -76,7 +76,7 @@ Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的�
 
 ---
 
-## 支持的 36 个在线站点（+ 本地库）
+## 支持的 37 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---|---|
@@ -85,7 +85,7 @@ Raven（**渡鸦**）是一款采用 **21 模块 Clean Architecture** 构建的�
 | **连载漫画（Serial Comic）** | 6 | `拷贝漫画`（镜像 + API 列表）· `热辣漫画`（HotManga 同源 API）· `漫蛙2`（动态主机 + AES 图页）· `包子漫畫`（多镜像 + 章节分页）· `嬉皮漫畫`（双读图线路）· `瓜子漫画`（章节图页直读） |
 | **写真（Photo / Gallery）** | 9 | `4KHD` · `Everia` · `4KUP` · `GalleryEpic` · `CosplayTele`（双媒体：图集 + Cossora AES HLS）· `FoamGirl` · `XXCosplay` · `CosWives` · `CosBlay` |
 | **音声（Audio / ASMR）** | 1 | `ASMR-100`（音声专辑与在线/离线播放） |
-| **轻小说（Novel）** | 2 | `哔哩轻小说` · `拷贝轻小说`（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载） |
+| **轻小说（Novel）** | 3 | `哔哩轻小说` · `拷贝轻小说`（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载） · `SF轻小说`（站内搜索、月票榜与免费章节） |
 | **本地源（Local）** | 1 | 支持通过 SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件离线管理 |
 
 CosersLove（`coserslove.com`）的 HTML 路由受 Cloudflare 安全验证保护。首次打开图集时点击「打开安全验证」在官方页面完成一次人工验证，应用会自动保存加密会话并在有效期内复用；图床 `img.coserslove.com` 的 md/lg/xl.avif 直连读取。
@@ -128,7 +128,7 @@ pwsh -File .\scripts\check-redlines.ps1
 pwsh -File .\scripts\audit-stats.ps1 -Verify
 ```
 
-> 模块源码有 **1,800 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
+> 模块源码有 **1,806 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
 
 ---
 

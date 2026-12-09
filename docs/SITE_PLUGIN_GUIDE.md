@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、36 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、37 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -69,7 +69,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 36 个原生站点（12 视频、6 漫画、6 连载漫画、9 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 37 个原生站点（12 视频、6 漫画、6 连载漫画、9 写真、1 音声、3 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真或音声。Iwara 和 Cosplaytele 同时支持 `VIDEO` 和 `PHOTO`。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -156,7 +156,7 @@ flowchart LR
 
 ---
 
-## 3. 全部 36 个在线站点维护总表
+## 3. 全部 37 个在线站点维护总表
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 

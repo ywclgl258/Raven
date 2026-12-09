@@ -32,8 +32,8 @@ class NovelSitesModuleTest {
         }
         try {
             val plugins = koin.koin.getAll<SitePlugin>()
-            assertEquals(2, plugins.size)
-            assertEquals(setOf(SiteId.LINOVELIB, SiteId.COPYNOVEL), plugins.map { it.id }.toSet())
+            assertEquals(3, plugins.size)
+            assertEquals(setOf(SiteId.LINOVELIB, SiteId.COPYNOVEL, SiteId.SFACG), plugins.map { it.id }.toSet())
             assertEquals(plugins.size, plugins.map { it.id }.toSet().size)
             plugins.forEach { plugin ->
                 assertEquals(MediaKind.NOVEL, plugin.descriptor.primaryKind)
@@ -41,6 +41,7 @@ class NovelSitesModuleTest {
             }
             assertTrue(plugins.single { it.id == SiteId.LINOVELIB } is LinovelibSitePlugin)
             assertTrue(plugins.single { it.id == SiteId.COPYNOVEL } is CopynovelSitePlugin)
+            assertTrue(plugins.single { it.id == SiteId.SFACG } is SfacgSitePlugin)
         } finally {
             koin.close()
         }
