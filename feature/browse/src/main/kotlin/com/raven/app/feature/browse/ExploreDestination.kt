@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,12 +26,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenListDetailItem
 import com.raven.app.core.designsystem.component.RavenListDetailLayout
-import com.raven.app.core.designsystem.component.resolveListDetailExpanded
+import com.raven.app.core.designsystem.component.rememberRavenListDetailMetrics
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.state.enumStateSaver
 import com.raven.app.core.designsystem.theme.RavenSpacing
-import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import kotlinx.coroutines.awaitCancellation
 
 /** 发现页顶部双分栏：站点发现（筛选浏览）与猜你喜欢（端侧口味画像推荐）。 */
@@ -61,8 +61,6 @@ internal fun ExploreDestination(
     val overlays = rememberExploreOverlays(uiState.activeSite?.id)
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
     var showInterests by rememberSaveable { mutableStateOf(false) }
-    val windowSize = rememberRavenWindowSize()
-    val barExpanded = resolveListDetailExpanded(windowSize.widthDp, windowSize.heightDp)
     val activeSite = uiState.activeSite
     val showResults = explorePane == ExplorePane.DISCOVERY && uiState.isBrowsing
     BackHandler(enabled = showResults, onBack = discovery.onCloseResults)
@@ -70,11 +68,15 @@ internal fun ExploreDestination(
 
     Column(modifier.fillMaxSize().statusBarsPadding()) {
         // 顶栏固定在最上层（与搜索页、鸦巢一致），面板分栏与内容都在它下面。
-        ExploreToolbar(
-            uiState, discovery, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, barExpanded,
-            onManageInterests = { showInterests = true },
-            titleOverride = if (explorePane == ExplorePane.FOR_YOU) "发现" else null,
-        )
+        // 宽度取自已测量约束（与 RavenListDetailLayout 同源），平板上不会与主列表窗格的展开判断分叉。
+        BoxWithConstraints {
+            val barExpanded = rememberRavenListDetailMetrics().expanded
+            ExploreToolbar(
+                uiState, discovery, overlays, navigator, safeCoverMode, onToggleSafeCoverMode, barExpanded,
+                onManageInterests = { showInterests = true },
+                titleOverride = if (explorePane == ExplorePane.FOR_YOU) "发现" else null,
+            )
+        }
         if (!showResults) {
             RavenSegmentedTabs(
                 items = ExplorePane.entries, selectedItem = explorePane, labelProvider = ExplorePane::label,

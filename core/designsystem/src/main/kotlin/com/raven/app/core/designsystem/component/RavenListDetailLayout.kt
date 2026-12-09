@@ -13,6 +13,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.LookaheadScope
@@ -96,6 +98,35 @@ internal fun resolveListDetailAvailableWidthDp(
     fallbackWindowWidthDp.coerceAtLeast(0)
 }
 
+/** One measured list-detail decision set, shared by the layout and any chrome rendered above it. */
+@Immutable
+data class RavenListDetailMetrics(
+    val availableWidthDp: Int,
+    val expanded: Boolean,
+    val paneWidthDp: Int,
+)
+
+/**
+ * Resolves the same list-detail decisions [RavenListDetailLayout] makes, from the **caller's** own
+ * measured constraints. Chrome rendered outside the layout (e.g. a page top bar that hides the site
+ * pill while a master pane is visible) must use this instead of deriving from the raw window width,
+ * which includes the NavigationRail and therefore flips to split layout earlier than the pane does.
+ */
+@Composable
+fun BoxWithConstraintsScope.rememberRavenListDetailMetrics(): RavenListDetailMetrics {
+    val windowSize = rememberRavenWindowSize()
+    val availableWidthDp = resolveListDetailAvailableWidthDp(
+        hasBoundedWidth = constraints.hasBoundedWidth,
+        maxWidthDp = maxWidth.value,
+        fallbackWindowWidthDp = windowSize.widthDp,
+    )
+    return RavenListDetailMetrics(
+        availableWidthDp = availableWidthDp,
+        expanded = resolveListDetailExpanded(availableWidthDp, windowSize.heightDp),
+        paneWidthDp = resolveListDetailPaneWidthDp(availableWidthDp, windowSize.heightDp),
+    )
+}
+
 /**
  * Adaptive two-pane list-detail layout measuring its own available content width via
  * [BoxWithConstraints] so a surrounding NavigationRail or PermanentDrawer never causes dual panes
@@ -107,24 +138,15 @@ fun RavenListDetailLayout(
     modifier: Modifier = Modifier,
     detailPane: @Composable (expanded: Boolean) -> Unit,
 ) {
-    val windowSize = rememberRavenWindowSize()
-    val fallbackWindowWidthDp = windowSize.widthDp
-    val windowHeightDp = windowSize.heightDp
     val motionReduced = LocalMotionReduced.current
     val boundsTransform = remember(motionReduced) { ravenAdaptiveBoundsTransform(motionReduced) }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val availableWidthDp = resolveListDetailAvailableWidthDp(
-            hasBoundedWidth = constraints.hasBoundedWidth,
-            maxWidthDp = maxWidth.value,
-            fallbackWindowWidthDp = fallbackWindowWidthDp,
-        )
-        val expanded = resolveListDetailExpanded(availableWidthDp, windowHeightDp)
-        val paneWidthDp = resolveListDetailPaneWidthDp(availableWidthDp, windowHeightDp)
-        val layoutBoost = rememberRavenMotionBoost(trigger = expanded to paneWidthDp)
+        val metrics = rememberRavenListDetailMetrics()
+        val layoutBoost = rememberRavenMotionBoost(trigger = metrics.expanded to metrics.paneWidthDp)
         RavenListDetailPaneRow(
-            expanded = expanded,
-            paneWidthDp = paneWidthDp,
+            expanded = metrics.expanded,
+            paneWidthDp = metrics.paneWidthDp,
             motionReduced = motionReduced,
             layoutBoost = layoutBoost,
             boundsTransform = boundsTransform,

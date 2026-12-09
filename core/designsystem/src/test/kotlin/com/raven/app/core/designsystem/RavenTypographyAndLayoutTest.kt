@@ -11,6 +11,7 @@ import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_COMPACT_DP
 import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_EXTRA_LARGE_DP
 import com.raven.app.core.designsystem.component.RAVEN_LIST_PANE_WIDE_DP
 import com.raven.app.core.designsystem.component.ravenAdaptiveBoundsTransform
+import com.raven.app.core.designsystem.component.resolveListDetailAvailableWidthDp
 import com.raven.app.core.designsystem.component.resolveListDetailExpanded
 import com.raven.app.core.designsystem.component.resolveListDetailPaneWidthDp
 import com.raven.app.core.designsystem.component.segmentIndicatorTranslation
@@ -225,6 +226,22 @@ class RavenTypographyAndLayoutTest {
         assertTrue(computeWcagContrastRatio(lifted, RavenColors.Canvas) >= 4.45f)
         assertTrue("Expected hue preserved (blue > red), got $lifted", lifted.blue > lifted.red)
         assertEquals(darkBlue.alpha, lifted.alpha, 0.001f)
+    }
+
+    @Test
+    fun `chrome above list-detail resolves from measured width, not the raw window width`() {
+        // 864dp tablet with a NavigationRail leaves 768dp for the detail area: the master pane stays
+        // closed even though the raw window width alone already crosses the 840dp split threshold.
+        assertTrue(resolveListDetailExpanded(864))
+        val available = resolveListDetailAvailableWidthDp(
+            hasBoundedWidth = true,
+            maxWidthDp = 768f,
+            fallbackWindowWidthDp = 864,
+        )
+        assertEquals(768, available)
+        assertFalse(resolveListDetailExpanded(available))
+        // Unbounded measurement (e.g. inside a horizontal scroll) falls back to the window width.
+        assertEquals(864, resolveListDetailAvailableWidthDp(false, Float.POSITIVE_INFINITY, 864))
     }
 
     @Test
