@@ -189,7 +189,8 @@ jobs:
         run: ./gradlew :core:model:test :core:common:test :core:site-spi:test :sites:audio:test :sites:video:test :sites:comic:test :sites:gallery:test :sites:novel:test :tools:site-canary:test testDebugUnitTest --no-daemon
 
       # Ratchet floors live in build-logic/.../RavenCoveragePlugin.kt (raise only).
-      # Frozen-wave measured overall LINE is about 49% (48.96% on 2026-12-09);
+      # Latest measured overall LINE is about 51% (51.28% on 2026-12-09, after the
+      # app/library test waves; was 48.96% before them);
       # final goal >=55% overall, core database/security/network >=70%,
       # feature >=45%, app >=50%.
       # Remaining gap is Compose/UI + Robolectric/instrumentation coverage; do not fake it.

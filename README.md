@@ -128,7 +128,7 @@ pwsh -File .\scripts\check-redlines.ps1
 pwsh -File .\scripts\audit-stats.ps1 -Verify
 ```
 
-> 模块源码有 **1,800 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
+> 模块源码有 **1,914 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**。JVM 注解统计涵盖各模块的 `src/test` 和 `src/testDebug`。Roborazzi 共用测试由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。首次接手请参阅 [docs/ONBOARDING.md](docs/ONBOARDING.md)。
 
 ---
 

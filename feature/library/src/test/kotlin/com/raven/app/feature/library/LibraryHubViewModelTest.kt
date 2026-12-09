@@ -59,7 +59,11 @@ class LibraryHubViewModelTest {
     }
 }
 
-internal fun LibraryTestHarness.libraryHubViewModel(handle: SavedStateHandle = SavedStateHandle()) =
+internal fun LibraryTestHarness.libraryHubViewModel(
+    handle: SavedStateHandle = SavedStateHandle(),
+    preferencesRepository: com.raven.app.core.database.repository.PreferencesRepository? = null,
+    privateLibrary: com.raven.app.core.database.PrivateLibraryAccess? = null,
+) =
     LibraryHubViewModel(
         savedStateHandle = handle,
         shelfRepository = shelfRepository,
@@ -72,4 +76,6 @@ internal fun LibraryTestHarness.libraryHubViewModel(handle: SavedStateHandle = S
         siteRegistry = siteRegistry,
         dispatchers = dispatchers,
         clockMs = clock,
+        preferencesRepository = preferencesRepository,
+        privateLibrary = privateLibrary,
     )

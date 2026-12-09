@@ -161,6 +161,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // App-level platform logic (diagnostics, launch requests) is covered by Robolectric tests.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -286,6 +288,10 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.koin.test)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

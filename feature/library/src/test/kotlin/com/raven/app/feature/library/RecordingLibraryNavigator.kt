@@ -4,6 +4,37 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 
 internal class RecordingLibraryNavigator : LibraryNavigator {
+    data class VideoOpen(
+        val siteId: SiteId,
+        val mediaId: String,
+        val url: String,
+        val title: String,
+        val coverUrl: String,
+        val offlineOnly: Boolean,
+        val queueToken: String?,
+        val startPositionMs: Long?,
+    )
+
+    data class ReaderOpen(
+        val siteId: SiteId,
+        val mediaId: String,
+        val url: String,
+        val startPage: Int,
+        val offlineOnly: Boolean,
+        val queueToken: String?,
+    )
+
+    data class GalleryOpen(val siteId: SiteId, val mediaId: String, val url: String)
+
+    data class NovelOpen(val siteId: SiteId, val mediaId: String, val url: String, val title: String, val coverUrl: String)
+
+    val videoOpens = mutableListOf<VideoOpen>()
+    val readerOpens = mutableListOf<ReaderOpen>()
+    val galleryOpens = mutableListOf<GalleryOpen>()
+    val novelOpens = mutableListOf<NovelOpen>()
+    var settingsCount: Int = 0
+    val downloadsOpens = mutableListOf<SiteId?>()
+    var localLibraryOpens: Int = 0
     var audioRoute: RavenRoute.AudioWork? = null
     override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?) {
         audioRoute = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, queueToken)
@@ -37,7 +68,9 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
 
     override fun openShelfDetail(shelfId: String) = Unit
 
-    override fun openDownloads(siteId: SiteId?) = Unit
+    override fun openDownloads(siteId: SiteId?) {
+        downloadsOpens += siteId
+    }
 
     override fun openFavorites(siteId: SiteId?) = Unit
 
@@ -49,9 +82,13 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
 
     override fun openGlobalInbox() = Unit
 
-    override fun openLocalLibrary() = Unit
+    override fun openLocalLibrary() {
+        localLibraryOpens += 1
+    }
 
-    override fun openSettings() = Unit
+    override fun openSettings() {
+        settingsCount += 1
+    }
 
     override fun openTagDictionary() = Unit
     override fun openStorageHealth() = Unit
@@ -68,9 +105,17 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         offlineOnly: Boolean,
         queueToken: String?,
         startPositionMs: Long?,
-    ) = Unit
+    ) {
+        videoOpens += VideoOpen(siteId, mediaId, url, title, coverUrl, offlineOnly, queueToken, startPositionMs)
+    }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
+    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
+        novelOpens += NovelOpen(siteId, mediaId, url, title, coverUrl)
+    }
+
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+        galleryOpens += GalleryOpen(siteId, mediaId, url)
+    }
 
     override fun openReader(
         siteId: SiteId,
@@ -79,5 +124,7 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         startPage: Int,
         offlineOnly: Boolean,
         queueToken: String?,
-    ) = Unit
+    ) {
+        readerOpens += ReaderOpen(siteId, mediaId, url, startPage, offlineOnly, queueToken)
+    }
 }
