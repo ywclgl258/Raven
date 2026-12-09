@@ -27,6 +27,7 @@ import com.raven.app.core.media.playback.AUDIO_EQUALIZER_MAX_MB
 import com.raven.app.core.media.playback.AUDIO_EQUALIZER_MIN_MB
 import com.raven.app.core.media.playback.AUDIO_EQUALIZER_PRESETS
 import com.raven.app.core.media.playback.AudioEqualizerPreset
+import kotlinx.coroutines.flow.update
 
 /** 5-band equalizer with presets; low-band gain also drives the bass boost. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -102,4 +103,27 @@ private fun formatEqualizerDb(millibels: Int): String {
     val db = millibels / 100f
     val magnitude = if (db % 1f == 0f) db.toInt().toString() else db.toString()
     return "${if (db > 0f) "+" else ""}$magnitude dB"
+}
+
+/** Equalizer controls surfaced from the audio page's bottom sheet. */
+internal fun AudioWorkViewModel.setEqualizerEnabled(enabled: Boolean) {
+    contentState.update { it.copy(audioEqualizerEnabled = enabled) }
+    playbackPort.setAudioEqualizerEnabled(enabled)
+}
+
+internal fun AudioWorkViewModel.setEqualizerBand(index: Int, millibels: Int) {
+    val bands = uiState.value.audioEqualizerBands.toMutableList()
+    if (index !in bands.indices) return
+    bands[index] = millibels.coerceIn(AUDIO_EQUALIZER_MIN_MB, AUDIO_EQUALIZER_MAX_MB)
+    applyEqualizerBands(bands)
+}
+
+internal fun AudioWorkViewModel.applyEqualizerPreset(preset: AudioEqualizerPreset) {
+    applyEqualizerBands(preset.bands)
+    _messages.tryEmit("均衡器预设：${preset.name}")
+}
+
+private fun AudioWorkViewModel.applyEqualizerBands(bands: List<Int>) {
+    contentState.update { it.copy(audioEqualizerBands = bands) }
+    playbackPort.setAudioEqualizerBands(bands)
 }

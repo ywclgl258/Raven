@@ -6,9 +6,13 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -20,20 +24,58 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
+import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
+import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
-import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.TagRef
+
+internal fun collectAudioDisplayTags(ui: AudioWorkUiState): List<TagRef> {
+    val detail = ui.detail
+    val raw = buildList {
+        addAll(detail?.tags.orEmpty())
+        if (detail?.tags.isNullOrEmpty()) addAll(detail?.item?.tags.orEmpty())
+        addAll(detail?.characters.orEmpty())
+        addAll(detail?.categories.orEmpty())
+    }
+    return raw.distinctBy { it.label.lowercase() }
+}
+
+@Composable
+internal fun ExpandableTagChips(
+    tags: List<TagRef>,
+    onTagClick: (TagRef) -> Unit,
+) {
+    RavenCollapsibleTagSection(
+        tags = tags,
+        title = "",
+        collapsedLimit = RAVEN_DEFAULT_COLLAPSED_TAG_COUNT,
+        horizontalPadding = 0.dp,
+        key = { "${it.namespace}:${it.slug}:${it.label}" },
+    ) { tag ->
+        RavenCompactTagPill(label = tag.label, onClick = { onTagClick(tag) })
+    }
+}
 
 @Composable
 internal fun AudioWorkDescription(description: String) {
@@ -127,6 +169,101 @@ internal fun AudioCommentsSection(comments: List<CommentItem>) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun AudioRelatedRow(
+    items: List<MediaItem>,
+    onOpen: (MediaItem) -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "相关推荐",
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.inkSecondary,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        items.take(6).forEach { item ->
+            val interactionSource = remember(item.id) { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .ravenCardSurface()
+                    .ravenSpringPress(interactionSource = interactionSource)
+                    .clickable(interactionSource = interactionSource, indication = LocalIndication.current, role = Role.Button) {
+                        feedback.perform(RavenFeedbackEffect.TAP)
+                        onOpen(item)
+                    }
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RavenImage(
+                    url = item.coverUrl,
+                    siteId = item.siteId,
+                    contentDescription = item.title,
+                    modifier = Modifier
+                        .size(width = 64.dp, height = 44.dp)
+                        .clip(RavenShapes.SmallShape),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = listOfNotNull(
+                        item.author?.name?.takeIf { it.isNotBlank() },
+                        RavenFormatters.formatDuration(item.durationSeconds).takeIf { it.isNotEmpty() },
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = colors.inkTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+}
+
+@Composable
+internal fun AudioWorkErrorPane(
+    message: String,
+    onRetry: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 32.dp),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            RavenPrimaryButton(
+                text = "重试",
+                onClick = onRetry,
+                variant = RavenPrimaryButtonVariant.Cta,
+            )
         }
     }
 }

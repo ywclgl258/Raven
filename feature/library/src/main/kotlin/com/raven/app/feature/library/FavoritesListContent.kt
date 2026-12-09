@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactMediaRow
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.FavoriteItem
 
 @Composable
@@ -113,3 +114,9 @@ private fun LazyItemScope.FavoriteListItem(
         )
     }
 }
+
+// animateItem is scoped to a lazy item.
+@Suppress("ModifierFactoryExtensionFunction")
+@Composable
+internal fun LazyItemScope.libraryItemMotion(): Modifier =
+    if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null)

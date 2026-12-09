@@ -23,7 +23,6 @@ import com.raven.app.core.database.domain.LibrarySearchHit
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSearchField
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
@@ -50,20 +49,6 @@ internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
     }
 }
 
-@Composable
-internal fun LibrarySearchEntry(navigator: LibraryNavigator) {
-    var isOpen by rememberSaveable { mutableStateOf(false) }
-    RavenSecondaryButton(
-        text = "搜索资料库",
-        onClick = { isOpen = true },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-    )
-    if (isOpen) {
-        LibrarySearchHost(navigator) { isOpen = false }
-    }
-}
-
-/** Owns the search ViewModel; [LibrarySearchSheet] receives only state + callbacks. */
 @Composable
 private fun LibrarySearchHost(navigator: LibraryNavigator, onDismiss: () -> Unit) {
     val viewModel: LibrarySearchViewModel = koinViewModel()

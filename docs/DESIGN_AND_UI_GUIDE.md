@@ -569,7 +569,7 @@ Raven 严禁 Feature 模块互相依赖，也严禁向 Feature Screen 传递 `Na
 修改 `:core:designsystem` 或任何 UI 屏后，必须运行对应自动化验证：
 
 ```powershell
-# 1. 仓库静态红线扫描（文件 <= 250 行、单 @Composable <= 80 行、禁硬编码色/裸 AlertDialog 等）
+# 1. 仓库静态红线扫描（方案 B：:core:designsystem <= 350 有效行、其余模块 <= 450 有效行、单 @Composable <= 80 行、禁硬编码色/裸 AlertDialog 等）
 powershell -NoProfile -File .\scripts\check-redlines.ps1
 
 # 2. 架构静态规则单测（10 条规则：零 #FF8DB4、零组件硬编码色、纯无状态禁 StateFlow、Dialog 宿主边界、禁 Material Icons、禁 rememberInfiniteTransition、RenderEffect 门控、禁 Crimson 容器底、Feature 零互依、ControlStroke 契约）

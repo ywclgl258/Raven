@@ -8,14 +8,6 @@ import com.raven.app.core.model.FavoriteItem
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-/** A favorites folder plus the membership keys it holds. */
-data class FavoriteFolderFold(
-    val id: String,
-    val name: String,
-    val position: Int,
-    val memberKeys: Set<String>,
-)
-
 /**
  * User-defined favorites folders (many-to-many with favorites). Folders persist when empty and are
  * ordered by `position`. Deleting a folder only drops memberships, never the favorites themselves.

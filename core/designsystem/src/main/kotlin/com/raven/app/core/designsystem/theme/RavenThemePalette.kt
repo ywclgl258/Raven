@@ -83,7 +83,6 @@ internal fun ColorScheme.toRavenColors(darkTheme: Boolean): RavenExtendedColors 
         lightRimBottom = ink.copy(alpha = 0.04f),
         interactiveGlow = ink.copy(alpha = 0.18f),
         accentGlow = accent.copy(alpha = 0.22f),
-        floatingBarScrim = surface.copy(alpha = if (darkTheme) 0.88f else 0.96f),
         // Existing Raven buttons and badges use inkPrimary for both of these fills.
         crimsonFill = if (darkTheme) onPrimary else primaryContainer,
         errorFill = if (darkTheme) onError else errorContainer,

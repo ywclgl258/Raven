@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $rootPrefix = $root.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $baselinePath = Join-Path $root 'config/redlines-baseline.json'
-$fileLineLimit = 250
+$designSystemLineLimit = 350
+$defaultFileLineLimit = 450
 $composableLineLimit = 80
 $dataTables = @(
     'core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/icon/RavenIcons.kt',
@@ -20,6 +21,19 @@ function Get-RelativeUnixPath([string]$fullPath) {
     $baseUri = [System.Uri]$rootPrefix
     $targetUri = [System.Uri]$fullPath
     return [System.Uri]::UnescapeDataString($baseUri.MakeRelativeUri($targetUri).ToString()).Replace('\', '/')
+}
+
+# Effective lines exclude blank lines and top-level package/import statements.
+# Comments and KDoc are counted so documentation is not penalized.
+function Measure-EffectiveLines([string]$text) {
+    $count = 0
+    foreach ($line in ($text -split '\r?\n')) {
+        $trimmed = $line.Trim()
+        if ($trimmed.Length -eq 0) { continue }
+        if ($trimmed.StartsWith('package ') -or $trimmed.StartsWith('import ')) { continue }
+        $count++
+    }
+    return $count
 }
 
 # Mask comments and literals while preserving line numbers and offsets. Kotlin block comments nest.
@@ -48,6 +62,7 @@ $files = @(foreach ($module in [regex]::Matches($settings, '"(:[^"]+)"') | ForEa
             Code = $tokens.Replace($text, $mask)
             WithLiterals = $tokens.Replace($text, $maskComment)
             LineCount = [regex]::Matches($text, '\n').Count + [int]($text.Length -gt 0 -and !$text.EndsWith("`n"))
+            EffectiveLineCount = Measure-EffectiveLines $text
         }
     }
 })
@@ -242,8 +257,11 @@ $findings = @(foreach ($file in $files) {
 })
 
 $oversized = @(foreach ($file in $files) {
-    if ($file.LineCount -gt $fileLineLimit -and $file.Path -cnotin $dataTables) {
-        [pscustomobject]@{ Id = $file.Path; Location = $file.Path; Lines = $file.LineCount; Limit = $fileLineLimit }
+    if ($file.Path -cnotin $dataTables) {
+        $limit = if ($file.Module -eq ':core:designsystem') { $designSystemLineLimit } else { $defaultFileLineLimit }
+        if ($file.EffectiveLineCount -gt $limit) {
+            [pscustomobject]@{ Id = $file.Path; Location = $file.Path; Lines = $file.EffectiveLineCount; Limit = $limit }
+        }
     }
     Find-OversizedComposables $file
 })

@@ -3,10 +3,8 @@ package com.raven.app.feature.library
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.toSiteFeedRoute
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
@@ -131,25 +129,4 @@ fun LibraryNavigator.openFavorite(
             )
         }
     }
-}
-
-fun LibraryNavigator.openWatchProgress(progress: WatchProgress) {
-    openVideo(
-        siteId = progress.siteId,
-        mediaId = progress.mediaId,
-        url = progress.url,
-        title = progress.title,
-        coverUrl = progress.coverUrl,
-        offlineOnly = progress.siteId.isLocal,
-    )
-}
-
-fun LibraryNavigator.openReadingProgress(progress: ReadingProgress) {
-    openReader(
-        siteId = progress.siteId,
-        mediaId = progress.mediaId,
-        url = progress.url,
-        startPage = progress.currentPage.coerceAtLeast(1),
-        offlineOnly = progress.siteId.isLocal,
-    )
 }

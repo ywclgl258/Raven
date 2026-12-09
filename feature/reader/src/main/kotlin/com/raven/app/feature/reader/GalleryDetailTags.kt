@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.model.TagRef
 
 @Composable
@@ -35,4 +36,20 @@ internal fun GalleryTagBlock(
             onLongClick = { onLongPressTag(tag) },
         )
     }
+}
+
+@Composable
+internal fun GalleryTagChip(
+    label: String,
+    namespace: String,
+    isSubscribed: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    RavenCompactTagPill(
+        label = listOf(namespace, label).filter(String::isNotBlank).joinToString(" "),
+        selected = isSubscribed,
+        onClick = onClick,
+        onLongClick = onLongClick,
+    )
 }

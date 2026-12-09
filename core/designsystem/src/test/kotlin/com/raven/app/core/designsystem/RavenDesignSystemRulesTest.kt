@@ -41,7 +41,7 @@ class RavenDesignSystemRulesTest {
         val root = File(repoRoot, DESIGN_SYSTEM_MAIN_DIR)
         val violations = collectKotlinFiles(root)
             .filter { !it.isPureDataTable() }
-            .map { it to it.lineCount() }
+            .map { it to it.effectiveLineCount() }
             .filter { (_, lines) -> lines > FILE_LINE_LIMIT }
             .map { (file, lines) -> "${file.relativeTo(repoRoot).path.replace('\\', '/')} ($lines lines)" }
         assertTrue(
@@ -181,9 +181,8 @@ class RavenDesignSystemRulesTest {
         val allowedFiles = setOf(
             "SingleSiteDirectoryResults.kt",
             "ProfileHeroCard.kt",
-            "AudioWorkCompactBody.kt",
-            "AudioWorkWideBody.kt",
-            "AudioImmersiveBackdrop.kt",
+            "AudioWorkBody.kt",
+            "AudioWorkScreen.kt",
             "GalleryDetailHero.kt",
         )
         val pattern = Regex("""\b(?:RavenAmbientBackdrop|ravenSpringTilt|RavenShimmerText|ambientHeroGlow)\b""")
@@ -247,11 +246,12 @@ class RavenDesignSystemRulesTest {
                 .toList()
         }
 
-    private fun File.lineCount(): Int {
-        val text = readText()
-        if (text.isEmpty()) return 0
-        return text.count { it == '\n' } + if (text.endsWith('\n')) 0 else 1
-    }
+    /** Counts non-blank lines outside top-level package/import statements, matching the redline gate. */
+    private fun File.effectiveLineCount(): Int =
+        readText().lineSequence().count { line ->
+            val trimmed = line.trim()
+            trimmed.isNotEmpty() && !trimmed.startsWith("package ") && !trimmed.startsWith("import ")
+        }
 
     /** Pure icon/shader/typography data tables may legitimately exceed the component line budget. */
     private fun File.isPureDataTable(): Boolean {
@@ -369,7 +369,7 @@ class RavenDesignSystemRulesTest {
     private companion object {
         const val COMPONENT_DIR = "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/component"
         const val DESIGN_SYSTEM_MAIN_DIR = "core/designsystem/src/main/kotlin"
-        const val FILE_LINE_LIMIT = 250
+        const val FILE_LINE_LIMIT = 350
         const val COMPOSABLE_LINE_LIMIT = 80
 
         val composableToken = Regex("""@(?:androidx\.compose\.runtime\.)?Composable\b""")

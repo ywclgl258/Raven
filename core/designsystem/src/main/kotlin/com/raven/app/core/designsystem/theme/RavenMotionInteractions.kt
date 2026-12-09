@@ -59,19 +59,3 @@ private data class RavenInteractiveLightElement(
     }
 }
 
-/**
- * Subtle specular rim sheen & pointer-origin interactive light overlay when pressed,
- * respecting [LocalMotionReduced].
- */
-fun Modifier.ravenPressSurfaceHighlight(
-    interactionSource: InteractionSource,
-    shape: Shape = RavenShapes.CardShape,
-    enabled: Boolean = true,
-    highlightAlpha: Float = 0.08f,
-): Modifier = ravenInteractiveLight(
-    interactionSource = interactionSource,
-    shape = shape,
-    enabled = enabled,
-    glowColor = RavenColors.InteractiveGlow,
-    highlightAlpha = highlightAlpha,
-)

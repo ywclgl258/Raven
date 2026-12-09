@@ -13,6 +13,100 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal data class PlayerQueueNavigation(
+    val id: Long,
+    val effect: PlayerSideEffect.QueueNavigation,
+    val selection: PlayerQueueSelection,
+)
+
+internal data class PlayerQueueSelection(
+    val item: MediaItem,
+    val target: PlayerLaunchArgs,
+    val previous: PlaybackQueueSession,
+    val index: Int,
+    val removeCurrent: Boolean,
+)
+
+/**
+ * Pure queue-order policy shared by [PlayerQueueController] (advance) and the UI projection
+ * (`buildPlayerQueueUiState`), so the ended overlay and auto-continue countdown always agree
+ * with what "next" really means under the active repeat/shuffle settings.
+ */
+private fun canAdvanceQueue(
+    currentIndex: Int,
+    itemCount: Int,
+    repeatMode: QueueRepeatMode,
+    shuffle: Boolean,
+): Boolean = when {
+    repeatMode == QueueRepeatMode.ONE -> false
+    shuffle && itemCount > 1 -> true
+    currentIndex + 1 < itemCount -> true
+    repeatMode == QueueRepeatMode.ALL && itemCount > 1 -> true
+    else -> false
+}
+
+/** Resolves the next queue index, honoring repeat-all wrap-around and shuffle selection. */
+private fun resolveQueueAdvanceIndex(
+    currentIndex: Int,
+    itemCount: Int,
+    repeatMode: QueueRepeatMode,
+    shuffle: Boolean,
+    randomIndex: (Int) -> Int,
+): Int? = when {
+    itemCount <= 0 -> null
+    repeatMode == QueueRepeatMode.ONE -> null
+    shuffle && itemCount > 1 -> {
+        // Pick among the other `itemCount - 1` entries, then skip past the current index.
+        val offset = randomIndex(itemCount - 1).coerceIn(0, itemCount - 2)
+        if (offset >= currentIndex) offset + 1 else offset
+    }
+    currentIndex + 1 < itemCount -> currentIndex + 1
+    repeatMode == QueueRepeatMode.ALL && itemCount > 1 -> 0
+    else -> null
+}
+
+/**
+ * Projects the active [PlaybackQueueSession] into [PlayerQueueUiState], applying the session-level
+ * repeat/shuffle policy so the ended overlay and auto-continue countdown agree with what
+ * `PlayerQueueController.advance()` will actually do next.
+ */
+internal fun buildPlayerQueueUiState(
+    target: PlayerLaunchArgs?,
+    queueSession: PlaybackQueueSession?,
+    local: PlayerLocalState,
+    appSettings: AppSettings,
+): PlayerQueueUiState? {
+    if (target == null || target.queueToken.isNullOrBlank()) return null
+    val session = queueSession?.takeIf { candidate ->
+        candidate.token == target.queueToken &&
+            candidate.currentItem?.siteId == target.siteId &&
+            candidate.currentItem?.id == target.mediaId
+    } ?: return null
+    val repeatMode = local.queueRepeatMode
+    val shuffle = local.queueShuffle
+    val nextItem = when {
+        repeatMode == QueueRepeatMode.ONE -> null
+        session.nextItem != null -> session.nextItem
+        repeatMode == QueueRepeatMode.ALL && session.items.size > 1 -> session.items.first()
+        else -> null
+    }
+    return PlayerQueueUiState(
+        token = session.token,
+        title = session.title,
+        currentIndex = session.currentIndex,
+        items = session.items,
+        totalCount = session.items.size,
+        nextItem = nextItem,
+        remainingCount = session.remainingCount,
+        offlineOnly = session.offlineOnly,
+        repeatMode = repeatMode,
+        shuffle = shuffle,
+        autoContinueEnabled = appSettings.autoContinueQueue,
+        autoContinueCountdownActive = local.autoContinueDeadlineElapsedMs != null,
+        autoContinueRemainingMs = local.autoContinueRemainingMs,
+    )
+}
+
 /** Keeps a requested selection pending until its destination is ready. */
 internal class PlayerQueueController(
     private val store: PlaybackQueueStore,

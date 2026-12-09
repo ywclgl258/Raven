@@ -68,12 +68,6 @@ private fun Configuration.deviceScreenFallbackHeight(): Int = screenHeightDp
 @Composable
 fun rememberRavenWindowWidthDp(): Int = rememberRavenWindowSize().widthDp
 
-/** Remembers the active [RavenGridSpec] for the current window width. */
-@Composable
-fun rememberRavenGridSpec(): RavenGridSpec {
-    val widthDp = rememberRavenWindowWidthDp()
-    return remember(widthDp) { RavenLayout.gridSpecForWidth(widthDp) }
-}
 
 /** Remembers the active [RavenWindowClass] for the current window width. */
 @Composable

@@ -200,7 +200,7 @@ internal fun DlsiteGenres(genres: List<String>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun DlsiteChipRow(labels: List<String>, accent: Boolean = false) {
+private fun DlsiteChipRow(labels: List<String>, accent: Boolean = false) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -211,7 +211,7 @@ internal fun DlsiteChipRow(labels: List<String>, accent: Boolean = false) {
 }
 
 @Composable
-internal fun DlsiteChip(label: String, accent: Boolean = false) {
+private fun DlsiteChip(label: String, accent: Boolean = false) {
     val colors = LocalRavenColors.current
     Text(
         text = label,

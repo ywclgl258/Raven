@@ -53,7 +53,7 @@
 | | `warningContainer` / `onWarningContainer` | `#3D2E00` / `#FFD98A` | 警告容器（9.78:1） |
 | **CTA/材质** | `primaryCtaContainer` / `primaryCtaInk` | `#F5F5F7` / `#09090B` | 仅 Hero 主 CTA、重试、选中 Chip |
 | | `secondaryCtaContainer` / `secondaryCtaInk` | `#23232B @ 78%` / `#F5F5F7` | 降级为不透明 `#23232B` |
-| | `frostedSurfaceOverlay` / `frostedFallbackScrim` | `#16151A @ 78%` / `#16151A @ 92%` | 路线 B 同步基色（`floatingBarScrim` 已 `@Deprecated`） |
+| | `frostedSurfaceOverlay` / `frostedFallbackScrim` | `#16151A @ 78%` / `#16151A @ 92%` | 路线 B 同步基色 |
 | | `scrimTop` / `scrimBottom` / `badgeBackdrop` | `#09090B@0%` / `#09090B` / `#09090B@80%` | 降级时保留渐变与角标底色 |
 | | `shimmerBase` / `shimmerHighlight` | `#1A191F` / `#2A2933` | 高于 `surface1` 确保骨架可见 |
 | | `lightRimTop` / `lightRimBottom` | `#FFFFFF@18%` / `#FFFFFF@4%` | 降级时关闭 |
@@ -167,7 +167,7 @@
 ## 6. 组件家族、无障碍与核心状态机
 
 - **按钮 2 轴 × 8 组合**：`RavenButtonEmphasis(High / Medium / Low)` × `RavenButtonTone(Brand / Neutral / Inverse / Danger)`；`Medium + Neutral` 底色由容器推导；补 `loading`（锁宽 + >10s 显「取消」文字钮）、`selected` toggle、`Modifier.ravenFocusRing()`、`Modifier.ravenTouchTarget()`；原有 4 个包装函数保留薄委托并清理 4 个废弃枚举。
-- **控件与浮层**：`RavenTextField`（6 变体 × 7 态，`Surface2 + controlStroke`，错误 0 位移淡入 + `ErrorOutline` + `Assertive`）、`RavenRadioButton`（10dp 圆点 + 固定 1.5dp 外圈 + 状态层光晕）、`RavenFilterChip`（8dp 间距 + 仅垂直扩热区 + 可删除态）、`RavenSegmentedTabs`（10dp 水平内边距 + 200% 三级降级）、`RavenDownloadRow`（12 态 + 320dp 尾部折叠）、`RavenAvatar`（24/32/40/56dp）、`RavenTag`（不可点纯标签）、`RavenContinueWatchingRow`、6 类骨架屏（尺寸差 ≤2dp）、浮层四成员（`Tooltip / Popover / Menu / ContextMenu`，`<600dp` 后三者降级 `BottomSheet`）。
+- **控件与浮层**：`RavenTextField`（6 变体 × 7 态，`Surface2 + controlStroke`，错误 0 位移淡入 + `ErrorOutline` + `Assertive`）、`RavenRadioButton`（10dp 圆点 + 固定 1.5dp 外圈 + 状态层光晕）、`RavenFilterChip`（8dp 间距 + 仅垂直扩热区 + 可删除态）、`RavenSegmentedTabs`（10dp 水平内边距 + 200% 三级降级）、`RavenDownloadRow`（12 态 + 320dp 尾部折叠）、`RavenAvatar`（24/32/40/56dp）、`RavenTag`（不可点纯标签）、`RavenContinueWatchingRow`、6 类骨架屏（尺寸差 ≤2dp）、浮层成员（`Menu / ContextMenu`，`<600dp` 时降级 `BottomSheet`）。
 - **无障碍（WCAG 2.2 P0）**：10 类语义标注齐备；18 行播报策略（Polite 报状态、Assertive 仅报错误/警告、500ms 去抖）；2.4.11 焦点不被浮层遮挡；2.5.7 6 处拖拽全有单指针替代（含 `DragMultiSelect` 长按进多选 + 点击勾选）；3.3.8 PIN 允许粘贴、禁自动提交、错误不清空；Hero TalkBack 下默认暂停（手动开启 12s）。
 - **三大跨页状态机**：站点切换 4 态（`Idle/Switching/Settled/Failed` + 原子回滚 + `CancellationException` 不报错 + `site_switch_state`）、下载 12 态（计费网络暂停 `WARNING` + 失败原因分类 + 2Hz 节流）、播放器 5 姿态（`Portrait/Landscape/Fullscreen/PiP/Tabletop` + TalkBack 控制条不隐藏 + scrubber 方向判断）。
 - **自动化防线**：Detekt + `RavenDesignSystemRulesTest`（9+3 规则）+ 8 组专项单元测试 + Roborazzi 核心抽样截图基线。

@@ -2,7 +2,9 @@
 
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,23 +12,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFilterChip
@@ -34,7 +46,10 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.media.download.PlaybackQueueSession
 
 @Composable
 internal fun AudioPlaylistSheet(
@@ -232,6 +247,164 @@ internal fun AudioFolderFilterRow(
                 selected = selectedFolder == folder,
                 onClick = { onSelectFolder(folder) },
             )
+        }
+    }
+}
+
+/** Drag-reorder and remove shelf queue entries; the currently playing entry cannot be removed. */
+@Composable
+internal fun AudioQueueEditSheet(
+    queue: PlaybackQueueSession?,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    RavenBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "书架队列",
+        subtitle = "长按右侧箭头拖动排序 · 当前播放项不可移除",
+    ) {
+        if (queue == null || queue.items.isEmpty()) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 160.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "当前没有书架播放队列",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalRavenColors.current.inkTertiary,
+                )
+            }
+            return@RavenBottomSheet
+        }
+        AudioReorderList(
+            items = queue.items,
+            onMove = onMove,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+        ) { index, item, handle ->
+            AudioQueueEditRow(
+                position = index,
+                title = item.title,
+                siteLabel = item.siteId.value,
+                current = index == queue.currentIndex,
+                canRemove = index != queue.currentIndex,
+                handle = handle,
+                onRemove = { onRemove(index) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AudioQueueEditRow(
+    position: Int,
+    title: String,
+    siteLabel: String,
+    current: Boolean,
+    canRemove: Boolean,
+    handle: Modifier,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .ravenCardSurface(
+                shape = RavenShapes.ControlShape,
+                container = if (current) colors.surface2 else colors.surface1,
+                borderColor = if (current) colors.crimson.copy(alpha = 0.35f) else colors.hairline,
+            )
+            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = (position + 1).toString().padStart(2, '0'),
+            style = MaterialTheme.typography.labelSmall.tabular(),
+            color = if (current) colors.crimsonText else colors.inkTertiary,
+            modifier = Modifier.width(24.dp),
+        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (current) colors.crimsonText else colors.inkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (current) "正在播放 · $siteLabel" else siteLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            imageVector = RavenIcons.Outlined.SwapVert,
+            contentDescription = "拖动排序",
+            tint = colors.inkTertiary,
+            modifier = handle.size(28.dp),
+        )
+        RavenIconButton(
+            onClick = onRemove,
+            enabled = canRemove,
+            contentDescription = if (canRemove) "移除队列项" else "当前播放项不可移除",
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.Delete,
+                contentDescription = null,
+                tint = if (canRemove) colors.inkTertiary else colors.inkTertiary.copy(alpha = 0.35f),
+            )
+        }
+    }
+}
+
+/**
+ * Long-press drag reorder list used by the queue sheets. Drag the provided [handle] modifier; the
+ * approximate row height drives the target index and the caller applies the move to its own model.
+ */
+@Composable
+private fun <T> AudioReorderList(
+    items: List<T>,
+    onMove: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (index: Int, item: T, handle: Modifier) -> Unit,
+) {
+    var dragging by remember { mutableStateOf<Int?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var rowHeightPx by remember { mutableIntStateOf(1) }
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        items.forEachIndexed { index, item ->
+            val active = dragging == index
+            val handle = Modifier.pointerInput(items.size, index) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        dragging = index
+                        dragOffset = 0f
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragOffset += amount.y
+                    },
+                    onDragEnd = {
+                        val target = resolveAudioReorderTarget(index, dragOffset, rowHeightPx, items.size)
+                        dragging = null
+                        dragOffset = 0f
+                        if (target != index) onMove(index, target)
+                    },
+                    onDragCancel = {
+                        dragging = null
+                        dragOffset = 0f
+                    },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .zIndex(if (active) 1f else 0f)
+                    .graphicsLayer { translationY = if (active) dragOffset else 0f }
+                    .onSizeChanged { rowHeightPx = it.height },
+            ) {
+                itemContent(index, item, handle)
+            }
         }
     }
 }

@@ -1,14 +1,7 @@
 [
-  {"id":"core/media/src/main/kotlin/com/raven/app/core/media/CoreMediaModule.kt","lines":258},
-  {"id":"core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt","lines":295},
   {"id":"feature/library/src/main/kotlin/com/raven/app/feature/library/DownloadsSheets.kt::DownloadQueueActions#1","lines":87},
   {"id":"feature/library/src/main/kotlin/com/raven/app/feature/library/HistoryScreen.kt::HistoryScreen#1","lines":81},
   {"id":"feature/library/src/main/kotlin/com/raven/app/feature/library/LibraryHubScreen.kt::LibraryHubScreen#1","lines":81},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioPlaybackPanel.kt","lines":344},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioTransportControls.kt","lines":261},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkControls.kt::AudioTrackListPane#1","lines":84},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkScreen.kt::AudioWorkScreen#1","lines":84},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkSheetHost.kt::AudioWorkSheetHost#1","lines":101},
-  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkTransport.kt","lines":254},
+  {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/AudioWorkScreen.kt::AudioWorkScreen#1","lines":82},
   {"id":"feature/player/src/main/kotlin/com/raven/app/feature/player/PlayerEffectsHost.kt::PlayerEffectsHost#1","lines":88}
 ]

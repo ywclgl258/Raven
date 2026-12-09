@@ -189,21 +189,18 @@ class RavenDesignTokensTest {
         assertNull(resolveConcentricCornerRadius(outerRadius = 16.dp, padding = 20.dp))
     }
 
-    @Suppress("DEPRECATION")
     @Test
     fun `harmony optical light and material tokens stay bounded and consistent`() {
         assertEquals(Color(0x2EFFFFFF), RavenColors.LightRimTop)
         assertEquals(Color(0x0AFFFFFF), RavenColors.LightRimBottom)
         assertEquals(Color(0x2EFFFFFF), RavenColors.InteractiveGlow)
         assertEquals(Color(0x38FF4D58), RavenColors.AccentGlow)
-        assertEquals(RavenColors.Surface1.copy(alpha = 0.88f), RavenColors.FloatingBarScrim)
 
         val extended = RavenExtendedColors()
         assertEquals(RavenColors.LightRimTop, extended.lightRimTop)
         assertEquals(RavenColors.LightRimBottom, extended.lightRimBottom)
         assertEquals(RavenColors.InteractiveGlow, extended.interactiveGlow)
         assertEquals(RavenColors.AccentGlow, extended.accentGlow)
-        assertEquals(RavenColors.FloatingBarScrim, extended.floatingBarScrim)
     }
 
     @Test

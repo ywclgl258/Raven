@@ -2,11 +2,22 @@
 
 package com.raven.app.feature.player
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,13 +25,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenPrimaryButton
+import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSheetDetent
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.media.playback.AudioRepeatMode
@@ -189,4 +215,174 @@ internal fun AudioPlaybackState.toAudioWorkRoute(): RavenRoute.AudioWork = Raven
 internal fun AudioPlaybackController.selectQuickTrack(index: Int, isPlaying: Boolean) {
     if (!isPlaying) resume()
     seekToTrack(index)
+}
+
+/** 快速控制面板上叠层打开的倍速 / 睡眠定时 / 播放列表 Sheet。 */
+@Composable
+private fun AudioQuickOverlaySheets(
+    activeSheet: AudioWorkSheet?,
+    state: AudioPlaybackState,
+    sleepTimer: AudioSleepTimerState,
+    controller: AudioPlaybackController,
+    onDismiss: () -> Unit,
+) {
+    when (activeSheet) {
+        AudioWorkSheet.Speed -> AudioSpeedSheet(
+            currentSpeed = state.speed,
+            seekStepSeconds = (controller.seekStepMs / 1_000L).toInt(),
+            onDismiss = onDismiss,
+            onSelectSpeed = controller::setSpeed,
+            onSelectSeekStep = controller::setSeekStepSeconds,
+        )
+        AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
+            sleepTimer = sleepTimer,
+            onDismiss = onDismiss,
+            onSetMinutes = { minutes -> controller.setSleepTimerMinutes(minutes) },
+            onSetAfterCurrentTrack = { controller.setSleepAfterCurrentTrack() },
+            onCancelTimer = { controller.cancelSleepTimer() },
+        )
+        AudioWorkSheet.Playlist -> AudioQuickPlaylistSheet(
+            state = state,
+            onDismiss = onDismiss,
+            onSelectTrack = { index ->
+                controller.selectQuickTrack(index, isPlaying = state.isPlaying)
+            },
+        )
+        else -> Unit
+    }
+}
+
+/** 快速控制面板头部：来源状态条 + 停止按钮 + 封面 + 标题 + 当前轨状态。 */
+@Composable
+private fun AudioQuickHeaderRow(
+    state: AudioPlaybackState,
+    siteName: String,
+    onStop: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        AudioQuickSourceStrip(siteName = siteName, isPlaying = state.isPlaying, onStop = onStop)
+        Spacer(modifier = Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            RavenImage(
+                url = state.coverUrl,
+                siteId = state.siteId,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RavenShapes.ControlShape)
+                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = state.title.ifBlank { "音声作品" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.inkPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = state.quickStatusLine(),
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    color = if (state.isPlaying) colors.crimsonText else colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioQuickSourceStrip(
+    siteName: String,
+    isPlaying: Boolean,
+    onStop: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (isPlaying) colors.crimson else colors.inkTertiary),
+            )
+            Text(
+                text = quickSheetSubtitle(siteName),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        RavenIconButton(onClick = onStop, contentDescription = "停止音声播放") {
+            Icon(
+                imageVector = RavenIcons.Outlined.StopCircle,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+            )
+        }
+    }
+}
+
+private fun AudioPlaybackState.quickStatusLine(): String {
+    val trackCount = trackLabels.size
+    val statusPrefix = when {
+        isBuffering -> "缓冲中 · "
+        errorMessage != null -> "播放出错 · "
+        else -> ""
+    }
+    val trackPart = if (trackCount > 1) "第 ${currentTrackIndex + 1}/$trackCount 轨 · " else ""
+    return "$statusPrefix$trackPart$currentTrackLabel"
+}
+
+@Composable
+private fun AudioQuickSheetActions(
+    dlsiteCode: String?,
+    onOpenDetail: () -> Unit,
+) {
+    var dlsiteSheetShown by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RavenPrimaryButton(
+            text = "完整详情",
+            onClick = onOpenDetail,
+            variant = RavenPrimaryButtonVariant.Cta,
+            leadingIcon = RavenIcons.Outlined.Info,
+            modifier = Modifier.weight(1f),
+        )
+        if (dlsiteCode != null) {
+            RavenSecondaryButton(
+                text = "DLsite",
+                onClick = { dlsiteSheetShown = true },
+                variant = RavenSecondaryButtonVariant.Surface2,
+                leadingIcon = RavenIcons.Outlined.Public,
+            )
+        }
+    }
+    if (dlsiteSheetShown && dlsiteCode != null) {
+        DlsiteDetailSheet(productCode = dlsiteCode, onDismiss = { dlsiteSheetShown = false })
+    }
 }

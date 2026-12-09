@@ -5,6 +5,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
+import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -192,4 +193,12 @@ internal class CopyAppApiStrategy(
 
     private fun isCredentialHost(host: String): Boolean =
         CopyHotApiSupport.isPinnedApiHost(host, CopyHotApiSupport.COPY_API_HOSTS)
+}
+
+internal suspend fun HttpClientAdapter.logoutCopyAccount(
+    siteId: SiteId,
+    apiHosts: Iterable<String>,
+    headers: () -> Map<String, String>,
+) {
+    CopyAppProtocol.logoutCopyAccount(this, siteId, apiHosts, headers)
 }

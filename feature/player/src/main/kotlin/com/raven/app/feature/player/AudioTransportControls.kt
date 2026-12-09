@@ -5,9 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -15,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -22,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RAVEN_AMBIENT_MICRO_TARGET_FPS
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.motion.rememberRavenAmbientTime
@@ -33,9 +39,10 @@ import com.raven.app.core.designsystem.theme.ravenSpringPress
 import kotlin.math.sin
 
 private const val AUDIO_TRANSPORT_BREATHE_SPEED = 1.6f
+private val AUDIO_TRANSPORT_TOUCH_TARGET = 48.dp
 
 @Composable
-internal fun AudioPlayPauseControl(
+private fun AudioPlayPauseControl(
     active: Boolean,
     isPlaying: Boolean,
     isBuffering: Boolean,
@@ -191,6 +198,98 @@ private fun AudioPlayPauseCircle(
             },
             size = iconSize,
             tint = iconTint,
+        )
+    }
+}
+
+@Composable
+internal fun AudioTransportRow(
+    active: Boolean,
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    isEnded: Boolean,
+    hasStreams: Boolean,
+    canSeekBack: Boolean,
+    canSeekForward: Boolean,
+    multiTrack: Boolean,
+    canPrev: Boolean,
+    canNext: Boolean,
+    seekStepMs: Long,
+    onPrimaryPlayPause: () -> Unit,
+    onSeekBy: (Long) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val seekStepLabel = (seekStepMs / 1_000L).toString()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        AudioControlIcon(
+            imageVector = RavenIcons.Filled.FastRewind,
+            label = "后退${seekStepLabel}秒",
+            enabled = canSeekBack,
+            onClick = { onSeekBy(-seekStepMs) },
+        )
+        if (multiTrack) {
+            AudioControlIcon(
+                imageVector = RavenIcons.Filled.SkipPrevious,
+                label = "上一轨",
+                enabled = canPrev,
+                onClick = onPrev,
+            )
+        }
+        AudioPlayPauseControl(active, isPlaying, isBuffering, isEnded, hasStreams, onPrimaryPlayPause)
+        if (multiTrack) {
+            AudioControlIcon(
+                imageVector = RavenIcons.Filled.SkipNext,
+                label = "下一轨",
+                enabled = canNext,
+                onClick = onNext,
+            )
+        }
+        AudioControlIcon(
+            imageVector = RavenIcons.Filled.FastForward,
+            label = "前进${seekStepLabel}秒",
+            enabled = canSeekForward,
+            onClick = { onSeekBy(seekStepMs) },
+        )
+    }
+}
+
+@Composable
+internal fun AudioControlIcon(
+    imageVector: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .size(AUDIO_TRANSPORT_TOUCH_TARGET)
+            .clip(CircleShape)
+            .semantics { contentDescription = label }
+            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+            ) {
+                feedback.perform(RavenFeedbackEffect.TAP)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = imageVector,
+            contentDescription = null,
+            tint = if (enabled) colors.inkPrimary else colors.inkTertiary,
+            modifier = Modifier.size(22.dp),
         )
     }
 }

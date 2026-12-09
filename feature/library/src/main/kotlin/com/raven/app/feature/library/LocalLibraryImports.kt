@@ -84,3 +84,6 @@ internal class LocalLibraryImports(
         runImport(startMessage = "正在重试导入…", action = action)
     }
 }
+
+/** EPUB/TXT import entry point, split out to keep [LocalLibraryViewModel] within its line budget. */
+internal fun LocalLibraryViewModel.importNovel(uri: Uri) = imports.importNovel(uri)

@@ -27,10 +27,6 @@ enum class RavenPrimaryButtonVariant { Crimson, Cta }
 enum class RavenSecondaryButtonVariant {
     Surface2,
     Surface1,
-    @Deprecated("Use Surface2 or RavenTextButton(tone = RavenTextButtonTone.Neutral)", ReplaceWith("Surface2"))
-    Muted,
-    @Deprecated("Use CrimsonTint", ReplaceWith("CrimsonTint"))
-    Crimson,
     CrimsonTint,
 }
 
@@ -38,10 +34,6 @@ enum class RavenSecondaryButtonVariant {
 enum class RavenTextButtonTone {
     Accent,
     Neutral,
-    @Deprecated("Use Neutral", ReplaceWith("Neutral"))
-    Primary,
-    @Deprecated("Use Neutral", ReplaceWith("Neutral"))
-    Subtle,
     Error,
 }
 
@@ -84,14 +76,11 @@ fun RavenSecondaryButton(
     )
 }
 
-@Suppress("DEPRECATION")
 private fun mapSecondaryVariant(variant: RavenSecondaryButtonVariant): Pair<RavenButtonTone, RavenContainerSurface> =
     when (variant) {
         RavenSecondaryButtonVariant.Surface1 -> RavenButtonTone.Neutral to RavenContainerSurface.Surface2
-        RavenSecondaryButtonVariant.Surface2, RavenSecondaryButtonVariant.Muted ->
-            RavenButtonTone.Neutral to RavenContainerSurface.Canvas
-        RavenSecondaryButtonVariant.Crimson, RavenSecondaryButtonVariant.CrimsonTint ->
-            RavenButtonTone.Brand to RavenContainerSurface.Canvas
+        RavenSecondaryButtonVariant.Surface2 -> RavenButtonTone.Neutral to RavenContainerSurface.Canvas
+        RavenSecondaryButtonVariant.CrimsonTint -> RavenButtonTone.Brand to RavenContainerSurface.Canvas
     }
 
 /** Unified HarmonyOS low-emphasis text button delegating to [RavenButton]. */
@@ -130,11 +119,10 @@ fun RavenTextButton(
     )
 }
 
-@Suppress("DEPRECATION")
 private fun mapTextButtonTone(tone: RavenTextButtonTone): RavenButtonTone = when (tone) {
     RavenTextButtonTone.Accent -> RavenButtonTone.Brand
     RavenTextButtonTone.Error -> RavenButtonTone.Danger
-    RavenTextButtonTone.Neutral, RavenTextButtonTone.Primary, RavenTextButtonTone.Subtle -> RavenButtonTone.Neutral
+    RavenTextButtonTone.Neutral -> RavenButtonTone.Neutral
 }
 
 /**

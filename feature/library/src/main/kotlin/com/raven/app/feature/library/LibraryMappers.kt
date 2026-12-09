@@ -11,7 +11,6 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
@@ -143,16 +142,4 @@ fun ReadingProgress.resumeCaption(): String = when {
     totalPages > 0 -> "第 ${RavenFormatters.formatPageProgress(currentPage, totalPages)} 页"
     currentPage > 0 -> "第 $currentPage 页"
     else -> "继续阅读"
-}
-
-fun Throwable.toLibraryErrorMessage(): String = when (this) {
-    is SiteException.AuthRequired -> message.ifBlank { "该站点需要登录后才能刷新" }
-    is SiteException.RateLimited -> {
-        val retry = retryAfterSeconds
-        if (retry != null && retry > 0L) "请求受限，请 $retry 秒后重试" else "请求过于频繁，请稍后重试"
-    }
-    is SiteException.Network -> message.ifBlank { "网络连接失败，请检查网络或代理" }
-    is SiteException.NotFound -> message.ifBlank { "目标内容不存在" }
-    is SiteException.Unsupported -> message.ifBlank { "当前站点暂不支持此操作" }
-    else -> message?.takeIf { it.isNotBlank() } ?: "操作失败，请稍后重试"
 }

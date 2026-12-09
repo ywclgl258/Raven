@@ -76,8 +76,6 @@ object RavenColors {
     val LightRimBottom: Color = Color(0x0AFFFFFF) // Soft bottom edge (#FFFFFF @ 4%)
     val InteractiveGlow: Color = Color(0x2EFFFFFF) // Pointer-origin radial press light (#FFFFFF @ 18%)
     val AccentGlow: Color = Color(0x38FF4D58) // Crimson focus / active halo (#FF4D58 @ 22%)
-    @Deprecated("Use FrostedSurfaceOverlay", ReplaceWith("FrostedSurfaceOverlay"))
-    val FloatingBarScrim: Color = Surface1.copy(alpha = 0.88f) // Translucent floating nav/sheet backdrop
 
     /** Hard cap for optional Hero/Detail top ambient artwork glow. */
     const val AMBIENT_GLOW_MAX_ALPHA: Float = 0.18f
@@ -127,9 +125,6 @@ data class RavenExtendedColors(
     val lightRimBottom: Color = RavenColors.LightRimBottom,
     val interactiveGlow: Color = RavenColors.InteractiveGlow,
     val accentGlow: Color = RavenColors.AccentGlow,
-    @Suppress("DEPRECATION")
-    @Deprecated("Use frostedSurfaceOverlay", ReplaceWith("frostedSurfaceOverlay"))
-    val floatingBarScrim: Color = RavenColors.FloatingBarScrim,
     val crimsonFill: Color = RavenColors.CrimsonFill,
     val errorFill: Color = RavenColors.ErrorFill,
     /** Foreground for enabled selection marks and thumbs on [crimson]. */

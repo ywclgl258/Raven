@@ -153,7 +153,7 @@ if ($Verify) {
     $versionName = $releaseProperties.versionName.Trim()
     $versionCode = $releaseProperties.versionCode.Trim()
     $escapedVersionName = [regex]::Escape($versionName)
-    $redlineBaselineCount = @(Get-Content -Raw -Encoding UTF8 -LiteralPath "config/redlines-baseline.json" | ConvertFrom-Json).Count
+    $redlineBaselineCount = @((Get-Content -Raw -Encoding UTF8 -LiteralPath "config/redlines-baseline.json" | ConvertFrom-Json)).Count
 
     $versionFields = '`{0}`[^\r\n]*`versionCode\s*=\s*{1}`' -f $escapedVersionName, [regex]::Escape($versionCode)
     Assert-DocPattern "AGENTS.md" "当前源码为[^\r\n]*$versionFields" "AGENTS.md 版本元数据"

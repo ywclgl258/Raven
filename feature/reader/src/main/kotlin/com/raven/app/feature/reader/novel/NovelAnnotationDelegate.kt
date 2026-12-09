@@ -3,7 +3,6 @@ package com.raven.app.feature.reader.novel
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.NovelAnnotationRepository
 import com.raven.app.core.model.NovelAnnotation
-import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collectLatest
@@ -201,7 +200,3 @@ internal class NovelAnnotationDelegate(
 
     private fun post(message: String) = update { it.copy(actionMessage = message) }
 }
-
-/** Current chapter's paragraph blocks keyed by block index, for excerpt lookups. */
-internal fun NovelReaderUiState.paragraphText(blockIndex: Int): String? =
-    (content?.blocks?.getOrNull(blockIndex) as? NovelContentBlock.Paragraph)?.text

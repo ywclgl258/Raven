@@ -2,12 +2,15 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -16,6 +19,54 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class PreparedReaderChapter(
+    val item: MediaItem,
+    val snapshot: OfflineGallerySnapshot,
+    val pageLinks: Map<Int, GalleryPage>,
+    val preferOriginal: Boolean,
+    val catalog: List<MediaItem>,
+)
+
+/** Holds the prepared chapter between two consecutive Reader destinations. */
+internal class ReaderChapterHandoff {
+    private val pending = AtomicReference<PreparedReaderChapter?>()
+
+    fun offer(chapter: PreparedReaderChapter) {
+        pending.set(chapter)
+    }
+
+    fun take(route: RavenRoute.Reader): PreparedReaderChapter? = pending.getAndSet(null)?.takeIf {
+        !route.offlineOnly && route.siteId == it.item.siteId.value &&
+            route.mediaId == it.item.id && route.url == it.item.url
+    }
+
+    fun discard(chapter: PreparedReaderChapter) {
+        pending.compareAndSet(chapter, null)
+    }
+}
+
+/**
+ * Streams completed offline downloads for the active site into the reader UI state so the
+ * chapter sheet can show per-chapter download badges and the 已下载 filter without a query per
+ * chapter. Mirrors [ReaderChapterReadState]; absent when the download gateway is not wired.
+ */
+internal class ReaderChapterDownloads(
+    private val scope: CoroutineScope,
+    private val dispatchers: AppDispatchers,
+    private val siteId: SiteId,
+    private val isInvalidSiteId: Boolean,
+    private val gateway: GalleryDownloadGateway?,
+    private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
+) {
+    fun observe() {
+        val gateway = gateway ?: return
+        if (isInvalidSiteId) return
+        observeCompletedChapterDownloads(scope, dispatchers, gateway, siteId) { completed ->
+            update { it.copy(downloadedChapterIds = completed) }
+        }
+    }
+}
 
 /** Direction of a serial-chapter step; `null` means an explicit chapter was requested. */
 internal enum class SerialChapterDirection {

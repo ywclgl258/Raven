@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.ReaderBackgroundPalette
+import com.raven.app.core.designsystem.theme.ReaderSurfacePalette
 import com.raven.app.core.media.reader.ReaderGeometry
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,4 +68,17 @@ internal fun StripReaderViewport(
         stripEntries, appendedChapterMap, listState, stripAutoScrollEnabled, nextChapter,
         colorFilter, chapterPull, colors, surface.canvas,
     )
+}
+
+/**
+ * Resolves the persisted reader background palette against the live app chrome. OBSIDIAN keeps
+ * following the theme; the fixed paper surfaces ignore it. Recomputed only when the palette id or
+ * theme colors change, so per-page canvas reads stay cheap during paging.
+ */
+@Composable
+internal fun rememberReaderSurfacePalette(uiState: ReaderUiState): ReaderSurfacePalette {
+    val colors = LocalRavenColors.current
+    return remember(uiState.preferences.backgroundPalette, colors) {
+        ReaderBackgroundPalette.fromId(uiState.preferences.backgroundPalette).resolvePalette(colors)
+    }
 }

@@ -1,34 +1,26 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
-import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenTabularLargeTextStyle
 import com.raven.app.core.model.ImageFavorite
 
 @Composable
@@ -136,40 +128,6 @@ internal fun ImageFavoritesClearButton(onClick: () -> Unit, enabled: Boolean) {
             RavenIcons.Outlined.DeleteOutline,
             contentDescription = null,
             tint = if (enabled) iconColors.contentColor else iconColors.disabledContentColor,
-        )
-    }
-}
-
-@Composable
-internal fun ImageFavoritesSelectionBar(
-    selection: ImageFavoritesSelection,
-    hasVisibleImages: Boolean,
-    onSelectAll: () -> Unit,
-    onDone: () -> Unit,
-    onExport: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    val exporting = selection.exportProgress != null
-    Column(
-        modifier = Modifier.fillMaxWidth().background(colors.surface1).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "已选 ${selection.ids.size} 张",
-                modifier = Modifier.weight(1f),
-                style = RavenTabularLargeTextStyle,
-                color = colors.inkPrimary,
-            )
-            RavenTextButton("全选当前结果", onSelectAll, enabled = !exporting && hasVisibleImages, size = RavenButtonSize.Small)
-            RavenTextButton("完成", onDone, enabled = !exporting, size = RavenButtonSize.Small)
-        }
-        RavenPrimaryButton(
-            text = selection.exportProgress ?: "导出到系统相册",
-            onClick = onExport,
-            modifier = Modifier.fillMaxWidth().testTag("image_favorites_export"),
-            enabled = selection.ids.isNotEmpty(),
-            loading = exporting,
         )
     }
 }

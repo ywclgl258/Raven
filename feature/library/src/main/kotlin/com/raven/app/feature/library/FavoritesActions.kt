@@ -7,6 +7,7 @@ import com.raven.app.core.database.repository.MediaTagOverrideRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.TagRef
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -99,4 +100,13 @@ internal class FavoritesActions(
                 .onFailure { error -> feedback.showFailure(error, "创建片单失败") }
         }
     }
+}
+
+/** Keeps cancellation out of the operation's failure message and batch counters. */
+internal inline fun <T> libraryActionResult(action: () -> T): Result<T> = try {
+    Result.success(action())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (failure: Exception) {
+    Result.failure(failure)
 }

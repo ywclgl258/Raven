@@ -107,14 +107,3 @@ fun Modifier.staggeredReveal(
     }
 }
 
-/** Adds a staggered entrance to a list row or section. */
-@Composable
-fun RavenStaggeredReveal(
-    index: Int,
-    modifier: Modifier = Modifier,
-    animate: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val reveal = modifier.staggeredReveal(index = index, animate = animate)
-    Box(modifier = reveal) { content() }
-}
