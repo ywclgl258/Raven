@@ -30,7 +30,13 @@ data class ChallengeSession(
 
     companion object {
         const val COOKIE_NAME: String = "cf_clearance"
-        private const val MAX_AGE_MS = 24L * 60 * 60 * 1000
+
+        /**
+         * Cloudflare's default Challenge Passage is 30 minutes and WebView does not expose the
+         * cookie's own expiry, so the local cap mirrors that window. A longer cap advertised a
+         * session the server had already rejected; a rejected request still clears it immediately.
+         */
+        private const val MAX_AGE_MS = 30L * 60L * 1_000L
     }
 }
 

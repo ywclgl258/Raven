@@ -25,6 +25,11 @@ fun ReaderScreen(
     registerKeyboardHandler: ((AndroidKeyEvent) -> Boolean) -> (() -> Unit) = { {} },
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    ChallengeAutoOpen(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onOpen = { navigator.openSiteChallenge(it) },
+    )
     ChallengeAutoRetry(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,

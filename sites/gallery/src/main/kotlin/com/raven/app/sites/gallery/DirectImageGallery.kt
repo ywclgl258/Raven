@@ -27,11 +27,13 @@ internal object DirectImageGallery {
         canonicalUrl: String,
         images: List<String>,
         thumbs: List<String?> = emptyList(),
+        originals: List<String?> = emptyList(),
     ): List<GalleryPage> = images.mapIndexed { offset, imageUrl ->
         GalleryPage(
             index = offset + 1,
             pageUrl = pageUrl(canonicalUrl, offset + 1),
             imageUrl = imageUrl,
+            originalImageUrl = originals.getOrNull(offset)?.takeIf { it.isNotBlank() && it != imageUrl },
             thumbUrl = thumbs.getOrNull(offset)?.takeIf { it.isNotBlank() && it != imageUrl },
         )
     }

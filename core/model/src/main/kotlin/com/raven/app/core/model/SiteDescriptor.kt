@@ -17,6 +17,11 @@ data class SiteNetworkProfile(
     val requiresAuthGate: Boolean = false,
     /** Allows reusing a user-verified challenge session through a headless WebView when OkHttp is rejected. */
     val useBrowserChallengeHtml: Boolean = false,
+    /**
+     * Allows same-origin `GET`/`POST` [SiteRequestKind.API] requests (in addition to `PAGE` HTML)
+     * to reuse the verified browser challenge transport without requiring DOM expansion.
+     */
+    val useBrowserChallengeApi: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MOBILE_UA: String =

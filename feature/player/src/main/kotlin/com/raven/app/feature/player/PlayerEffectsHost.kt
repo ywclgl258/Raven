@@ -84,6 +84,7 @@ internal fun PlayerEffectsHost(
         zoom = overlayEffects.zoom,
         isFullscreen = overlayEffects.isFullscreen,
         isInPipMode = host.isInPipMode,
+        navigator = host.navigator,
         onInteractiveOverlayChanged = overlayEffects.onInteractiveOverlayChanged,
         isTabletopPosture = overlayEffects.isTabletopPosture,
     )

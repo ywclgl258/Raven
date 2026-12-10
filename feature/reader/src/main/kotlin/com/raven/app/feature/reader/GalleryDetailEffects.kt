@@ -25,6 +25,12 @@ internal fun GalleryDetailEffects(
     snackbarHostState: SnackbarHostState,
     context: Context,
 ) {
+    ChallengeAutoOpen(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onOpen = { navigator.openSiteChallenge(it, uiState.url) },
+    )
+
     ChallengeAutoRetry(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,

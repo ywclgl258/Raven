@@ -1,6 +1,6 @@
 # Raven（渡鸦）CosersLove 站点重启、一次验证全站读图与状态持久化设计方案
 
-> **文档版本**：v2（已基于 2026-12-05 实测响应头、Cloudflare `cf_clearance` 官方绑定机制、`RavenOkHttpPool` 代理/缓存架构与 `MainActivity` 回调链路全面重构）  
+> **文档版本**：v2.1（2026-12-10 增补 §1.5 三处根因落地状态；v2 基于已基于 2026-12-05 实测响应头、Cloudflare `cf_clearance` 官方绑定机制、`RavenOkHttpPool` 代理/缓存架构与 `MainActivity` 回调链路全面重构）  
 > **文档用途**：面向开发者与 AI 编码工具（Codex / AGY / Pi 等）的 `CosersLove`（`https://coserslove.com`）重启接入施工蓝图。  
 > **配套文档**：[AGENTS.md](../AGENTS.md) · [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · [全站审核与优化方案](SITE_AUDIT_AND_OPTIMIZATION_PLAN.md)  
 > **安全红线**：**绝不编写任何自动求解、点击或绕过 Cloudflare Turnstile / Managed Challenge / CAPTCHA / PoW 的脚本。** 本方案仅在用户于可见官方页面通过验证后，解决同指纹会话复用、自动捕获保存、自动重试闭环与加密持久化问题。
@@ -57,6 +57,15 @@
 | **非交互式挑战零点击自动保存并关闭** | **完全可行** | 当 Cloudflare 自动转圈 2–3 秒通过时，可见 WebView 自动检测到 `cf_clearance` 写入且脱离挑战 DOM，自动保存并关闭返回原页。 |
 | **返回原页自动重试（`challengeEpochFlow`）** | **完全可行** | 新增响应式 `challengeEpochFlow(siteId)`，Browse / Reader 监听到验证完成立即自动重试失败请求，用户零二次点击。 |
 | **跨重启状态持久化复用** | **完全可行** | 加密保存在 `SessionVault`（或同栈隔离 Profile），在 Cloudflare Challenge Passage 窗口内（典型 15–45 分钟，以服务端实际放行为准）重启 App 免重验，过期收到 403 challenge 时再懒失效。 |
+
+### 1.5 2026-12-10 复核：根因与图集枚举的落地状态
+
+| 缺口 | 复核证据 | 处理结果 |
+|---|---|---|
+| `ChallengeSession` 有效期 24 小时，与 Cloudflare 默认 30 分钟放行窗口不符，设置页会出现“假有效” | `SiteSessionStore.kt` 的 `MAX_AGE_MS` 为 `24h`；服务端 403 challenge 已由 `clearChallengeSessionIfUnchanged` 立即 CAS 清除 | 已收敛为 **30 分钟**（对齐 Cloudflare 默认 Challenge Passage），并补 `ChallengeSessionValidityTest` 覆盖 29 / 30 / 31 分钟边界 |
+| 不支持 `MULTI_PROFILE` 的旧 WebView 上，`WebViewChallengeHtmlTransport` 直接返回 `null`，回退链路等于没有 | 可见验证页在无该特性时已降级为默认 `CookieManager`（`SiteAuthBrowserData.attach`），挑战态保持 warm | 回退传输同样降级为**共享默认 Cookie 存储**，不再整体失效；`purge` 仅清理隔离 Profile，避免误删其它站点登录态 |
+| 图号能否由前几张推导 | **不能**：148/148 均为 UUID v5；对图集 / Coser / 站点域名派生 / 标准命名空间，配合序号、补零、扩展名、二进制、页号+序号、alt 文案、内容哈希、链式与两级命名空间共测试五万余组规则，零命中；前端 17 个 JS 包中无命名空间常量，页面也不暴露源站地址 | 不采用推算；必须按页 GET + 续读接口获取。若未来要推翻该结论，需要拿到服务端命名空间常量或源资源标识 |
+| 图集 148 张的完整枚举 | 逐页实测：`/album/{uuid}/2` … `/10` 均可访问，`aria-label="Last page"` 给出共 10 页；每页 HTML 含 7–8 张，`POST /api/reading/continue`（body `{"albumId","page","locale"}`）返回该页剩余 8 张；10 页并集恰好 **148**（证据：`docs/verification/coserslove/album-7efee96a-images.json`） | **可完整枚举**：按页 GET + 逐页 POST 续读接口即可，不再依赖人工点“继续阅读 / 下一页”。App 侧需要浏览器上下文的 JSON 请求能力（该接口同样受 Cloudflare 保护）与图集分页拼接 |
 
 ---
 

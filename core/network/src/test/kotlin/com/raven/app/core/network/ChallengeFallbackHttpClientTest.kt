@@ -5,6 +5,7 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.ChallengeBrowserRequest
 import com.raven.app.core.sitespi.ChallengeHtmlFetch
 import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.ChallengeSession
@@ -51,8 +52,15 @@ class ChallengeFallbackHttpClientTest {
 
     private class RecordingTransport(var fetch: ChallengeHtmlFetch?) : ChallengeHtmlTransport {
         val calls = mutableListOf<String>()
+        val requests = mutableListOf<ChallengeBrowserRequest>()
         override suspend fun fetchPage(siteId: SiteId, url: String): ChallengeHtmlFetch? {
             calls += url
+            return fetch
+        }
+
+        override suspend fun fetch(request: ChallengeBrowserRequest): ChallengeHtmlFetch? {
+            requests += request
+            calls += request.url
             return fetch
         }
     }
@@ -119,6 +127,65 @@ class ChallengeFallbackHttpClientTest {
 
         assertEquals(403, result.code)
         assertEquals(emptyList<String>(), transport.calls)
+    }
+
+    @Test
+    fun `verified browser channel is preferred on later requests`() = runTest {
+        val delegate = RecordingDelegate(challengeResponse())
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/album/a", "browser-html"))
+        val client = client(delegate, storeWithSession(), transport)
+
+        client.execute(request())
+        client.execute(request())
+
+        assertEquals(1, delegate.requests.size)
+        assertEquals(2, transport.calls.size)
+    }
+
+    @Test
+    fun `preferred browser channel returning challenge clears preference and session`() = runTest {
+        val store = storeWithSession()
+        val delegate = RecordingDelegate(challengeResponse())
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/album/a", "browser-html"))
+        val client = client(delegate, store, transport)
+        client.execute(request())
+
+        transport.fetch = ChallengeHtmlFetch(403, "https://$host/album/a", "<title>Just a moment...</title>")
+        assertEquals(403, client.execute(request()).code)
+        assertNull(store.getChallengeSession(site))
+    }
+
+    @Test
+    fun `api opt in routes post through browser without dom expansion`() = runTest {
+        val apiPlugin = object : SitePlugin {
+            override val descriptor = plugin.descriptor.copy(
+                networkProfile = plugin.descriptor.networkProfile.copy(useBrowserChallengeApi = true),
+            )
+        }
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/api/x", "{}"))
+        val client = ChallengeFallbackHttpClient(
+            delegate = RecordingDelegate(challengeResponse()),
+            sessionStore = storeWithSession(),
+            siteRegistryProvider = { SiteRegistry(listOf(apiPlugin)) },
+            transportProvider = { transport },
+        )
+        val result = client.execute(
+            SiteHttpRequest(
+                url = "https://$host/api/x",
+                siteId = site,
+                kind = SiteRequestKind.API,
+                method = SiteHttpMethod.POST,
+                body = "{\"a\":1}".toByteArray(),
+                contentType = "application/json",
+            ),
+        )
+
+        assertEquals(200, result.code)
+        val sent = transport.requests.single()
+        assertEquals(SiteHttpMethod.POST, sent.method)
+        assertEquals("{\"a\":1}", sent.body)
+        assertEquals("application/json", sent.contentType)
+        assertEquals(false, sent.expandDom)
     }
 
     @Test

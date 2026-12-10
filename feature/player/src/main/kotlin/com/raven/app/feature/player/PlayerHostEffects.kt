@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.ChallengeAutoOpenGate
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -113,6 +114,7 @@ internal fun PlayerOverlayEffects(
     zoom: PlayerViewportState,
     isFullscreen: Boolean?,
     isInPipMode: Boolean,
+    navigator: PlayerNavigator,
     onInteractiveOverlayChanged: (Boolean) -> Unit,
     isTabletopPosture: Boolean = false,
 ) {
@@ -156,12 +158,41 @@ internal fun PlayerOverlayEffects(
             clearSeekPreviewFrame()
         }
     }
+    PlayerChallengeAutoOpen(
+        siteId = uiState.siteId,
+        challengeRequired = uiState.challengeRequired,
+        onOpen = { navigator.openSiteChallenge(it, uiState.url) },
+    )
     PlayerChallengeAutoRetry(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,
         onRetry = retryLoad,
     )
     PlayerOverlayTimers(clearNotice, uiState, overlay, isInPipMode, isTabletopPosture)
+}
+
+/**
+ * Opens the visible verification page once when a challenge blocks playback and no session exists.
+ *
+ * It never solves a challenge: the real page completes it, the verification activity stores the
+ * clearance, and [PlayerChallengeAutoRetry] reloads the stream afterwards.
+ */
+@Composable
+internal fun PlayerChallengeAutoOpen(
+    siteId: SiteId?,
+    challengeRequired: Boolean,
+    onOpen: (SiteId) -> Unit,
+    sessionStore: SiteSessionStore? = GlobalContext.getOrNull()?.getOrNull(),
+    gate: ChallengeAutoOpenGate = ChallengeAutoOpenGate.shared,
+) {
+    val open by rememberUpdatedState(onOpen)
+    LaunchedEffect(siteId, challengeRequired, sessionStore, gate) {
+        val id = siteId ?: return@LaunchedEffect
+        if (!challengeRequired || sessionStore == null) return@LaunchedEffect
+        if (sessionStore.getChallengeSession(id)?.isValid() == true) return@LaunchedEffect
+        if (!gate.tryAcquire(id, System.currentTimeMillis())) return@LaunchedEffect
+        open(id)
+    }
 }
 
 @OptIn(FlowPreview::class)

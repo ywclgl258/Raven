@@ -1,4 +1,4 @@
-# 37 个原生站点的频道与能力
+# 38 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
@@ -51,7 +51,7 @@
 
 [连载漫画契约夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/NewSerialComicSitesPluginTest.kt) · [扩展能力夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/ComicSitesUpgradeTest.kt) · [排序与分页夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/SortAndPaginationSemanticsTest.kt)
 
-## 写真（9 站）
+## 写真（10 站）
 
 | 站点 | 内容频道 | 首页主列表与内容架 | 目录、搜索与详情 | 上游待核验 |
 |---|---|---|---|---|
@@ -63,6 +63,7 @@
 | FoamGirl `foamgirl` | 最新写真 | 最新写真 | 最新归档可翻页，图集文章可跨内容页；部分帖为单页预览图。当前可从频道及作品入口浏览 | 看到原站可用搜索框时，先取表单动作与第二页结果确认可用的关键词路由 |
 | XXCosplay `xxcosplay` | 最新作品 | 最新作品 | Coser、标签目录，条目可打开相应图集列表。关键词搜索分页，图片顺序沿用原站灯箱。灯箱内嵌视频：仅含视频的作品以视频作品打开视频详情页，图文混合作品在图集详情提供内嵌视频，列表分别标注「视频」「含视频」 | 核对 `/artists`、`/tags` 的次页和子列表排序字段；抽查纯视频与图文混合作品的视频详情与角标 |
 | CosWives `coswives` | 最新写真、热门写真 | 最新写真 | 关键词与标签搜索，详情读取完整 RSC `imagesArray`，展示 Coser 与标签 | 用 `?page=2` 与 `?q=`、`?tag=` 次页核对卡片和分页按钮；抽查含多 Coser 标签的详情 |
+| CosersLove `coserslove` | 最新图集、含视频 | 最新图集 | 图集详情分页（`/album/{uuid}/{page}`），页内「继续阅读」由挑战通道展开后再抓取；详情受 Cloudflare 保护，自动打开官方验证页 | 核对页面声明的张数与逐页并集是否一致；关注站点是否提供免验证的图集清单接口 |
 | CosBlay `cosblay` | 最新写真、Cosplay、欧美写真、纯美写真 | 最新写真 | 分类归档与多内容页图集。原站搜索被拒绝，不提供搜索 | 用分类 `/page/2` 与 `/<id>.html/<page>` 核对分页图源；关注原站是否恢复搜索入口 |
 
 [写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)

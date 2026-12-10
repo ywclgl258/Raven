@@ -82,6 +82,7 @@ value class SiteId(val value: String) {
         val FOAMGIRL = SiteId("foamgirl")
         val COSWIVES = SiteId("coswives")
         val COSBLAY = SiteId("cosblay")
+        val COSERSLOVE = SiteId("coserslove")
 
         // Audio sites
         val ASMR100 = SiteId("asmr100")
@@ -108,7 +109,6 @@ value class SiteId(val value: String) {
         val RETIRED_MYCOMIC = SiteId("mycomic")
         val RETIRED_VOMIC = SiteId("vomic")
         val RETIRED_NUDEBIRD = SiteId("nudebird")
-        val RETIRED_COSERSLOVE = SiteId("coserslove")
         val RETIRED_COSERTV = SiteId("cosertv")
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, JABLE, HOHOJ, JAVMENU)
@@ -129,7 +129,7 @@ value class SiteId(val value: String) {
 
         val PHOTO_SITES: List<SiteId> = listOf(
             FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, FOAMGIRL, XXCOSPLAY,
-            COSWIVES, COSBLAY,
+            COSWIVES, COSBLAY, COSERSLOVE,
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(ASMR100)
@@ -152,7 +152,6 @@ value class SiteId(val value: String) {
             RETIRED_MYCOMIC to "mycomic.com",
             RETIRED_VOMIC to "www.vomicmh.com",
             RETIRED_NUDEBIRD to "nudebird.biz",
-            RETIRED_COSERSLOVE to "coserslove.com",
             RETIRED_COSERTV to "coser.tv",
         )
 

@@ -62,9 +62,9 @@ class BackupValidatorTest {
     @Test
     fun `validates well-formed payload with live retired and local records and builds BackupSummary`() {
         val localHash = "a".repeat(64)
-        val retiredPhoto = SiteId.RETIRED_COSERSLOVE
+        val retiredPhoto = SiteId.RETIRED_COSERTV
         val albumId = "11111111-1111-4111-8111-111111111111"
-        val albumUrl = "https://coserslove.com/album/$albumId"
+        val albumUrl = "https://coser.tv/v/$albumId"
         val payload = RavenBackupPayload(
             exportedAt = 1_700_000_000_000L,
             appVersion = "1.0.0",
@@ -155,7 +155,7 @@ class BackupValidatorTest {
         assertEquals(1, summary.shelvesCount)
         assertEquals(1, summary.shelfItemsCount)
         assertEquals(1, summary.imageFavoritesCount)
-        assertEquals(setOf(SiteId.RETIRED_KBJ, SiteId.RETIRED_COSERSLOVE), summary.retiredSiteIdsPresent)
+        assertEquals(setOf(SiteId.RETIRED_KBJ, SiteId.RETIRED_COSERTV), summary.retiredSiteIdsPresent)
         assertTrue(summary.toDisplayText().contains("收藏 3 项"))
         assertTrue(summary.toDisplayText().contains("kbj"))
     }

@@ -1,7 +1,10 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.ChallengeBrowserRequest
+import com.raven.app.core.sitespi.ChallengeHtmlFetch
 import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -12,6 +15,7 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -22,10 +26,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * 1. **Lazy invalidation** — when a request that carried a stored [ChallengeSession] still receives
  *    a Cloudflare challenge from that session's issuing origin, the stale session is compare-and-
  *    cleared so the UI stops advertising a session the server already rejected.
- * 2. **Browser fallback** — for sites that opt in via `useBrowserChallengeHtml`, a rejected PAGE
- *    GET is retried through [ChallengeHtmlTransport] (a WebView sharing the user-verified profile).
- *    The fallback only runs while a valid, user-obtained challenge session exists and never solves
- *    or refreshes a challenge itself.
+ * 2. **Browser fallback** — for sites that opt in via `useBrowserChallengeHtml` /
+ *    `useBrowserChallengeApi`, a rejected PAGE/API request is retried through
+ *    [ChallengeHtmlTransport] (a WebView sharing the user-verified profile). Once the browser
+ *    channel succeeds for a `(siteId, origin)` under the current session, subsequent eligible
+ *    requests skip the failing native probe until the session changes or expires.
  */
 class ChallengeFallbackHttpClient(
     private val delegate: HttpClientAdapter,
@@ -34,46 +39,102 @@ class ChallengeFallbackHttpClient(
     private val transportProvider: () -> ChallengeHtmlTransport?,
 ) : HttpClientAdapter {
 
+    private val browserPreferredSession = ConcurrentHashMap<Pair<SiteId, String>, Long>()
+
     override fun currentRouteKey(urls: List<String>): String = delegate.currentRouteKey(urls)
 
     override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
         val siteId = request.siteId
         val carried = siteId?.let { sessionStore.getChallengeSession(it) }?.takeIf { it.isValid() }
+        val url = request.url.toHttpUrlOrNull()
+        val descriptor = siteId?.let { siteRegistryProvider().get(it)?.descriptor }
+
+        if (siteId != null && url != null && carried != null && descriptor != null &&
+            eligible(request, url, descriptor)
+        ) {
+            val prefKey = siteId to originKey(url)
+            val browserRequest = toBrowserRequest(siteId, request, descriptor)
+            if (browserPreferredSession[prefKey] == carried.updatedAt) {
+                val fetched = transportProvider()?.fetch(browserRequest)
+                if (fetched != null) {
+                    val fallback = fetched.toSiteHttpResponse()
+                    if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) return fallback
+                    clearStaleSession(siteId, prefKey, carried, url)
+                    return fallback
+                }
+            }
+
+            val response = delegate.execute(request)
+            if (!SiteHttpErrorMapper.isChallengeResponse(response)) return response
+
+            val fetched = transportProvider()?.fetch(browserRequest)
+            if (fetched != null) {
+                val fallback = fetched.toSiteHttpResponse()
+                if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) {
+                    browserPreferredSession[prefKey] = carried.updatedAt
+                    return fallback
+                }
+            }
+            clearStaleSession(siteId, prefKey, carried, url)
+            return response
+        }
+
         val response = delegate.execute(request)
         if (!SiteHttpErrorMapper.isChallengeResponse(response)) return response
-
-        val url = request.url.toHttpUrlOrNull()
-        if (eligible(request, siteId, url)) {
-            val targetSite = siteId ?: return response
-            val transport = transportProvider()
-            val fetched = transport?.fetchPage(targetSite, request.url)
-            if (fetched != null) {
-                val fallback = SiteHttpResponse(
-                    code = fetched.code,
-                    finalUrl = fetched.finalUrl,
-                    headers = fetched.headers,
-                    body = fetched.html.toByteArray(Charsets.UTF_8),
-                )
-                if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) return fallback
-            }
-        }
-        // The fallback could not help: drop a stale session so the UI stops advertising it.
         if (siteId != null && carried != null && url != null && matchesIssuingOrigin(carried, url)) {
             sessionStore.clearChallengeSessionIfUnchanged(siteId, carried.updatedAt, carried.clearanceCookie)
         }
         return response
     }
 
-    private fun eligible(request: SiteHttpRequest, siteId: SiteId?, url: HttpUrl?): Boolean {
-        if (siteId == null || url == null) return false
-        if (request.method != SiteHttpMethod.GET || request.kind != SiteRequestKind.PAGE) return false
-        if (request.sessionScope != RequestSessionScope.SITE) return false
-        val descriptor = siteRegistryProvider().get(siteId)?.descriptor ?: return false
-        if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return false
-        if (!descriptor.networkProfile.useBrowserChallengeHtml) return false
-        if (!descriptor.matchesRequestHost(url.host)) return false
-        return sessionStore.getChallengeSession(siteId)?.isValid() == true
+    private fun clearStaleSession(
+        siteId: SiteId,
+        prefKey: Pair<SiteId, String>,
+        carried: ChallengeSession,
+        url: HttpUrl,
+    ) {
+        browserPreferredSession.remove(prefKey, carried.updatedAt)
+        if (matchesIssuingOrigin(carried, url)) {
+            sessionStore.clearChallengeSessionIfUnchanged(siteId, carried.updatedAt, carried.clearanceCookie)
+        }
     }
+
+    private fun eligible(request: SiteHttpRequest, url: HttpUrl, descriptor: SiteDescriptor): Boolean {
+        if (request.sessionScope != RequestSessionScope.SITE) return false
+        if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return false
+        if (!descriptor.matchesRequestHost(url.host)) return false
+        return when (request.kind) {
+            SiteRequestKind.PAGE ->
+                request.method == SiteHttpMethod.GET && descriptor.networkProfile.useBrowserChallengeHtml
+            SiteRequestKind.API ->
+                (request.method == SiteHttpMethod.GET || request.method == SiteHttpMethod.POST) &&
+                    descriptor.networkProfile.useBrowserChallengeApi
+            else -> false
+        }
+    }
+
+    private fun toBrowserRequest(
+        siteId: SiteId,
+        request: SiteHttpRequest,
+        descriptor: SiteDescriptor,
+    ): ChallengeBrowserRequest = ChallengeBrowserRequest(
+        siteId = siteId,
+        url = request.url,
+        method = request.method,
+        headers = request.headers,
+        body = request.body?.toString(Charsets.UTF_8),
+        contentType = request.contentType,
+        expandDom = !descriptor.networkProfile.useBrowserChallengeApi && request.kind == SiteRequestKind.PAGE,
+    )
+
+    private fun originKey(url: HttpUrl): String = "${url.scheme}://${url.host}:${url.port}"
+
+    private fun ChallengeHtmlFetch.toSiteHttpResponse(): SiteHttpResponse = SiteHttpResponse(
+        code = code,
+        finalUrl = finalUrl,
+        headers = headers,
+        body = html.toByteArray(Charsets.UTF_8),
+    )
 
     private fun matchesIssuingOrigin(session: ChallengeSession, target: HttpUrl): Boolean {
         if (!target.isHttps) return false

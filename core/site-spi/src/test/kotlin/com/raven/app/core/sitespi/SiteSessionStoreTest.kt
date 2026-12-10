@@ -9,11 +9,11 @@ import org.junit.Test
 
 class SiteSessionStoreTest {
     @Test
-    fun `challenge clearance needs an issuer and expires after one day`() {
+    fun `challenge clearance needs an issuer and expires at the passage cap`() {
         val issued = 100L
         val session = ChallengeSession("clearance", "FixtureUA", issued, "https://site.example/")
-        assertTrue(session.isValid(issued + 86_399_999))
-        assertFalse(session.isValid(issued + 86_400_000))
+        assertTrue(session.isValid(issued + 29 * 60_000L))
+        assertFalse(session.isValid(issued + 30 * 60_000L))
         assertFalse(session.isValid(issued - 1))
         assertFalse(session.copy(issuingOrigin = null).isValid(issued))
     }
