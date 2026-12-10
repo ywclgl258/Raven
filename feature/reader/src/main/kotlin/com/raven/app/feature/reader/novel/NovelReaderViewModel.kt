@@ -12,8 +12,11 @@ import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.reader.NOVEL_SESSION_FLUSH_INTERVAL_MS
+import com.raven.app.feature.reader.ReadingSessionRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,9 +52,11 @@ class NovelReaderViewModel(
         loadChapter = { url, id -> loadChapter(url, chapterIdHint = id) },
     )
 
-    internal val sessionRecorder = NovelReadingSessionRecorder(
-        scope = viewModelScope, repository = sessionRepository, siteId = siteId, mediaId = route.mediaId,
+    internal val sessionRecorder = ReadingSessionRecorder(
+        scope = viewModelScope, repository = sessionRepository, siteId = siteId,
+        mediaKind = ReadingSessionKind.NOVEL, mediaId = { route.mediaId },
         mediaTitle = { _uiState.value.novelTitle.ifBlank { route.novelTitle } },
+        flushIntervalMs = NOVEL_SESSION_FLUSH_INTERVAL_MS,
     )
 
     override fun onCleared() {

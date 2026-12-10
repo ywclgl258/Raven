@@ -120,9 +120,6 @@ class LinkSpeedEstimator(
         }
 
     @Synchronized
-    fun currentRouteEpoch(): Long = syncRouteEpoch()
-
-    @Synchronized
     fun recordSample(bytes: Long, elapsedMs: Long, measuredOnEpoch: Long = syncRouteEpoch()): Boolean =
         recordSampleLocked(bytes, elapsedMs, measuredOnEpoch, clockMs())
 

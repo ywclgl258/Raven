@@ -1,21 +1,12 @@
 package com.raven.app.sites.gallery
 
-import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
-import org.jsoup.nodes.Document
 
 /**
  * 4KUp (`https://4kup.net`) photo-set archive plugin built declaratively on [WordPressPhotoEngine].
@@ -34,7 +25,7 @@ class FourKupSitePlugin(
 ) : SitePlugin {
 
     internal val engine: WordPressPhotoEngine = WordPressPhotoEngine(
-        config = createConfig(),
+        config = buildFourKupConfig(),
         httpClient = httpClient,
     )
 
@@ -44,163 +35,4 @@ class FourKupSitePlugin(
     override val searchSource: SearchSource = engine
     override val linkResolver: LinkResolver = engine
 
-    companion object {
-        private val POST_PATH_REGEX = Regex("^/([^/]+?)(?:/(\\d+))?/?$")
-        private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*4kUp(?:\\.net)?\\s*$", RegexOption.IGNORE_CASE)
-        private val RESERVED_SEGMENTS: Set<String> = PostUrlRule.DEFAULT_RESERVED_SEGMENTS + setOf(
-            "hot-of-week",
-            "hot-of-month",
-        )
-
-        val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
-            id = SiteId.FOURKUP,
-            displayName = "4KUp",
-            shortName = "4KUp",
-            primaryKind = MediaKind.PHOTO,
-            supportedKinds = setOf(MediaKind.PHOTO),
-            defaultHost = "4kup.net",
-            capabilities = setOf(
-                SiteCapability.FEED,
-                SiteCapability.EXPLORE,
-                SiteCapability.SEARCH,
-                SiteCapability.TAGS,
-                SiteCapability.RELATED,
-                SiteCapability.COMMENTS,
-                SiteCapability.LISTING_TAGS,
-            ),
-            feedSorts = listOf(FeedSort.NEWEST),
-            sections = listOf(
-                SiteSectionSpec(
-                    id = "latest",
-                    title = "最新更新",
-                    subtitle = "刚发布的写真",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "coser",
-                    title = "Cosplay",
-                    category = "coser",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "chinese",
-                    title = "国风写真",
-                    category = "chinese",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "japanese",
-                    title = "日系写真",
-                    category = "japanese",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "korean",
-                    title = "韩系写真",
-                    category = "korean",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "ai-enhanced",
-                    title = "AI 增强",
-                    category = "ai-enhanced",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "asian",
-                    title = "亚洲",
-                    category = "asian",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "european",
-                    title = "欧美",
-                    category = "european",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-                SiteSectionSpec(
-                    id = "vietnamese",
-                    title = "越南",
-                    category = "vietnamese",
-                    defaultSort = FeedSort.NEWEST,
-                    mediaKind = MediaKind.PHOTO,
-                ),
-            ),
-            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
-            networkProfile = SiteNetworkProfile(
-                referer = "https://4kup.net/",
-                mediaReferer = "https://4kup.net/",
-                mediaDomains = setOf("blogger.googleusercontent.com", "googleusercontent.com", "ggpht.com"),
-            ),
-        )
-
-        private val postRule = PostUrlRule(
-            pathRegex = POST_PATH_REGEX,
-            contentPageGroup = 2,
-            canonicalBuilder = { baseUrl, match -> "$baseUrl/${match.groupValues[1]}/" },
-            postIdExtractor = { match -> match.groupValues[1] },
-            contentPageUrlBuilder = { canonical, page ->
-                if (page <= 1) canonical else "${canonical.trimEnd('/')}/$page/"
-            },
-            reservedFirstSegments = RESERVED_SEGMENTS,
-        )
-
-        internal fun createConfig(): PhotoSiteConfig = PhotoSiteConfig(
-            descriptor = DESCRIPTOR,
-            routeScheme = PhotoRouteScheme.WordPressPath(),
-            postUrlRule = postRule,
-            cardSpec = CardSpec(
-                itemSelectors = listOf("div.generate-columns-container article"),
-                linkSelectors = listOf("h2.entry-title a[href]"),
-                thumbSelectors = listOf("div.post-thumbnail img", "img"),
-                dateSelector = "time.entry-date",
-            ),
-            imageSpec = ImageExtractionSpec.DomImages(
-                containerSelectors = listOf("div#gallery", "div.entry-content", "article"),
-                imageSelector = "a.thumb-photo[href], img",
-                allowedUrlSubstrings = setOf("googleusercontent.com", "ggpht.com"),
-                preferAnchorHref = true,
-            ),
-            metadataSpec = DetailMetadataSpec(
-                titleSuffixRegex = TITLE_SUFFIX_REGEX,
-                relatedExtractor = ::extractRelatedGalleries,
-            ),
-        )
-
-        private fun extractRelatedGalleries(
-            doc: Document,
-            baseUrl: String,
-            @Suppress("UNUSED_PARAMETER") canonicalUrl: String,
-        ): List<MediaItem> = doc.select(".related-articles .related-article").mapNotNull { card ->
-            val link = card.selectFirst("a.post-image[href], a[href]") ?: return@mapNotNull null
-            val (canonical, slug) = postRule.relatedPost(link, baseUrl, DESCRIPTOR) ?: return@mapNotNull null
-            val img = card.selectFirst("img")
-            val textLink = card.select("a[href]").firstOrNull { it.text().isNotBlank() }
-            val title = GalleryUrlUtils.cleanHtmlText(
-                textLink?.text().orEmpty()
-                    .ifBlank { link.attr("title") }
-                    .ifBlank { img?.attr("alt").orEmpty() },
-            )
-            if (title.isBlank()) return@mapNotNull null
-            val coverUrl = img?.let { GalleryUrlUtils.extractImgElementUrl(it, baseUrl) }.orEmpty()
-            MediaItem(
-                siteId = SiteId.FOURKUP,
-                id = slug,
-                url = canonical,
-                kind = MediaKind.PHOTO,
-                title = title,
-                coverUrl = coverUrl,
-                coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img),
-                pageCount = WordPressPhotoCardParser.extractPhotoCountFromTitle(title),
-            )
-        }
-    }
 }

@@ -576,7 +576,7 @@ class EhSitesPluginTest {
 
     @Test
     fun `e-hentai and exhentai expose native discovery sections and build their URLs`() {
-        val sections = EhSharedEngine.buildSections()
+        val sections = ehBuildSections()
         val ids = sections.map { it.id }.toSet()
         assertTrue("latest" in ids)
         assertTrue("popular" in ids)

@@ -62,14 +62,22 @@ class MangacopySitePlugin(
     override val seriesSource: SeriesSource = catalog
     override val searchSource: SearchSource = catalog
 
-    override val gallerySource: GallerySource = MangacopyGallerySource(
-        descriptor = descriptor,
-        catalog = catalog,
-        loadChapterImages = { pathWord, uuid, forceReload ->
-            chapterImages.load(pathWord, uuid, forceReload)
-        },
-        extractPathWord = ::extractPathWord,
-        parseChapterUuid = ::parseChapterUuid,
+    override val gallerySource: GallerySource = CopyHotGallerySource(
+        CopyHotGallerySpec(
+            siteId = SiteId.MANGACOPY,
+            label = "拷贝漫画",
+            descriptor = descriptor,
+            chapterWebUrl = { pathWord, uuid -> "${descriptor.baseUrl}/comic/$pathWord/chapter/$uuid" },
+            comicWebUrl = { pathWord -> "${descriptor.baseUrl}/comic/$pathWord" },
+            fetchComicDetailResults = { pathWord -> catalog.fetchComicDetailResults(pathWord) },
+            loadChapters = { pathWord, groups -> catalog.loadChapters(pathWord, groups) },
+            loadChapterImages = { pathWord, uuid, forceReload ->
+                chapterImages.load(pathWord, uuid, forceReload)
+            },
+            fetchComments = { comicUuid -> catalog.fetchComments(comicUuid) },
+            extractPathWord = ::extractPathWord,
+            parseChapterUuid = ::parseChapterUuid,
+        ),
     )
 
     override val linkResolver: LinkResolver = MangacopyLinkResolver(

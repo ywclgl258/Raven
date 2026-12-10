@@ -33,7 +33,7 @@ class CosplayteleSitePlugin(
 ) : SitePlugin {
 
     internal val engine: WordPressPhotoEngine = WordPressPhotoEngine(
-        config = createConfig(),
+        config = buildCosplayteleConfig(),
         httpClient = httpClient,
     )
 
@@ -62,7 +62,5 @@ class CosplayteleSitePlugin(
 
     companion object {
         val DESCRIPTOR: SiteDescriptor get() = COSPLAYTELE_DESCRIPTOR
-
-        internal fun createConfig(): PhotoSiteConfig = buildCosplayteleConfig()
     }
 }

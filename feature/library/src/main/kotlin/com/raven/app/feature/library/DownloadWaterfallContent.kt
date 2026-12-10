@@ -28,43 +28,43 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
     navigator: LibraryNavigator,
     onMenuTarget: (DownloadItem) -> Unit,
 ) {
-    if (uiState.items.isEmpty()) {
-        item(key = "dl_empty", span = StaggeredGridItemSpan.FullLine) {
-            DownloadsEmptyState(
-                uiState = uiState,
-                onSearch = navigator::openSearch,
-                onResetFilters = actions.resetExtraFilters,
-            )
-        }
-    } else {
-        uiState.sections.forEach { section ->
-            if (uiState.groupMode != DownloadGroupMode.NONE) {
-                item(key = "dl_section_header_${section.key}", span = StaggeredGridItemSpan.FullLine) {
-                    DownloadSectionHeader(
-                        section = section,
-                        onToggle = { actions.toggleSection(section.key) },
-                        horizontalPadding = 0.dp,
-                    )
-                }
+    downloadSectionRows(uiState).forEach { row ->
+        when (row) {
+            DownloadSectionRow.Empty -> item(key = "dl_empty", span = StaggeredGridItemSpan.FullLine) {
+                DownloadsEmptyState(
+                    uiState = uiState,
+                    onSearch = navigator::openSearch,
+                    onResetFilters = actions.resetExtraFilters,
+                )
             }
-            if (!section.isCollapsed) {
-                staggeredItems(
-                    items = section.items,
-                    key = { DownloadCardKey(section.key, it.id) },
-                    contentType = { "download" },
-                ) { item ->
-                    DownloadPosterCard(
-                        item = item,
-                        siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
-                        selectionMode = uiState.selectionMode,
-                        selected = item.id in uiState.selectedIds,
-                        onPrimaryClick = {
-                            if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
-                        },
-                        onLongClick = { actions.enterSelection(item.id) },
-                        onMenuClick = { onMenuTarget(item) },
-                    )
-                }
+
+            is DownloadSectionRow.Header -> item(
+                key = "dl_section_header_${row.section.key}",
+                span = StaggeredGridItemSpan.FullLine,
+            ) {
+                DownloadSectionHeader(
+                    section = row.section,
+                    onToggle = { actions.toggleSection(row.section.key) },
+                    horizontalPadding = 0.dp,
+                )
+            }
+
+            is DownloadSectionRow.Cards -> staggeredItems(
+                items = row.items,
+                key = { DownloadCardKey(row.sectionKey, it.id) },
+                contentType = { "download" },
+            ) { item ->
+                DownloadPosterCard(
+                    item = item,
+                    siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
+                    selectionMode = uiState.selectionMode,
+                    selected = item.id in uiState.selectedIds,
+                    onPrimaryClick = {
+                        if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                    },
+                    onLongClick = { actions.enterSelection(item.id) },
+                    onMenuClick = { onMenuTarget(item) },
+                )
             }
         }
     }

@@ -41,7 +41,7 @@ internal fun ehBuildDescriptor(
     accessNote = accessNote,
     nativeTagSettingsUrl = "https://$defaultHost/mytags",
     feedSorts = listOf(FeedSort.NEWEST),
-    sections = EhSharedEngine.buildSections(),
+    sections = ehBuildSections(),
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
     supportedFilters = EhSharedEngine.SUPPORTED_FILTERS,
     networkProfile = SiteNetworkProfile(

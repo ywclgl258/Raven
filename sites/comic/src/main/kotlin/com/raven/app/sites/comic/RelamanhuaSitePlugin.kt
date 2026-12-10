@@ -75,7 +75,23 @@ class RelamanhuaSitePlugin(
 
     override val searchSource: SearchSource = relamanhuaSearchSource(this)
 
-    override val gallerySource: GallerySource = relamanhuaGallerySource(this)
+    override val gallerySource: GallerySource = CopyHotGallerySource(
+        CopyHotGallerySpec(
+            siteId = SiteId.RELAMANHUA,
+            label = "热辣漫画",
+            descriptor = descriptor,
+            chapterWebUrl = { pathWord, uuid -> "${descriptor.baseUrl}/v2h5/comicContent/$pathWord/$uuid" },
+            comicWebUrl = { pathWord -> "${descriptor.baseUrl}${WEB_COMIC_PREFIX}/$pathWord" },
+            fetchComicDetailResults = { pathWord -> fetchComicDetailResults(pathWord) },
+            loadChapters = { pathWord, groups -> loadChapters(pathWord, groups) },
+            loadChapterImages = { pathWord, uuid, forceReload ->
+                loadChapterImages(pathWord, uuid, forceReload)
+            },
+            fetchComments = { comicUuid -> fetchComments(comicUuid) },
+            extractPathWord = { url -> extractPathWord(url) },
+            parseChapterUuid = { url -> parseChapterUuid(url) },
+        ),
+    )
 
     override val linkResolver: LinkResolver = relamanhuaLinkResolver(this)
 

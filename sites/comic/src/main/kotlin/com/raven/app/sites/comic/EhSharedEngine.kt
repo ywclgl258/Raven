@@ -234,8 +234,6 @@ class EhSharedEngine(
         fun isValidCookieValue(value: String): Boolean =
             value.isNotEmpty() && value.all { it.code in 33..126 && it != ';' }
 
-        fun buildSections() = ehBuildSections()
-
         fun buildDescriptor(
             id: SiteId,
             displayName: String,

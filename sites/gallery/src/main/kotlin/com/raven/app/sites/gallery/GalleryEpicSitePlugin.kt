@@ -31,7 +31,7 @@ class GalleryEpicSitePlugin(
 ) : SitePlugin {
 
     internal val engine: WordPressPhotoEngine = WordPressPhotoEngine(
-        config = createConfig(),
+        config = buildGalleryEpicConfig(),
         httpClient = httpClient,
     )
 
@@ -44,7 +44,5 @@ class GalleryEpicSitePlugin(
 
     companion object {
         val DESCRIPTOR: SiteDescriptor get() = GALLERY_EPIC_DESCRIPTOR
-
-        internal fun createConfig(): PhotoSiteConfig = buildGalleryEpicConfig()
     }
 }

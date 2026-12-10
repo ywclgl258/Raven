@@ -25,43 +25,40 @@ internal fun LazyListScope.downloadListSections(
     navigator: LibraryNavigator,
     onMenuTarget: (DownloadItem) -> Unit,
 ) {
-    if (uiState.items.isEmpty()) {
-        item(key = "dl_empty") {
-            DownloadsEmptyState(
-                uiState = uiState,
-                onSearch = navigator::openSearch,
-                onResetFilters = actions.resetExtraFilters,
-            )
-        }
-    } else {
-        uiState.sections.forEach { section ->
-            if (uiState.groupMode != DownloadGroupMode.NONE) {
-                item(key = "dl_section_header_${section.key}") {
-                    DownloadSectionHeader(
-                        section = section,
-                        onToggle = { actions.toggleSection(section.key) },
-                    )
-                }
+    downloadSectionRows(uiState).forEach { row ->
+        when (row) {
+            DownloadSectionRow.Empty -> item(key = "dl_empty") {
+                DownloadsEmptyState(
+                    uiState = uiState,
+                    onSearch = navigator::openSearch,
+                    onResetFilters = actions.resetExtraFilters,
+                )
             }
-            if (!section.isCollapsed) {
-                items(
-                    items = section.items,
-                    key = { DownloadCardKey(section.key, it.id) },
-                    contentType = { "download" },
-                ) { item ->
-                    DownloadItemCard(
-                        item = item,
-                        siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
-                        selectionMode = uiState.selectionMode,
-                        selected = item.id in uiState.selectedIds,
-                        onPrimaryClick = {
-                            if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
-                        },
-                        onLongClick = { actions.enterSelection(item.id) },
-                        onMenuClick = { onMenuTarget(item) },
-                        modifier = libraryItemMotion().padding(horizontal = 16.dp),
-                    )
-                }
+
+            is DownloadSectionRow.Header -> item(key = "dl_section_header_${row.section.key}") {
+                DownloadSectionHeader(
+                    section = row.section,
+                    onToggle = { actions.toggleSection(row.section.key) },
+                )
+            }
+
+            is DownloadSectionRow.Cards -> items(
+                items = row.items,
+                key = { DownloadCardKey(row.sectionKey, it.id) },
+                contentType = { "download" },
+            ) { item ->
+                DownloadItemCard(
+                    item = item,
+                    siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
+                    selectionMode = uiState.selectionMode,
+                    selected = item.id in uiState.selectedIds,
+                    onPrimaryClick = {
+                        if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                    },
+                    onLongClick = { actions.enterSelection(item.id) },
+                    onMenuClick = { onMenuTarget(item) },
+                    modifier = libraryItemMotion().padding(horizontal = 16.dp),
+                )
             }
         }
     }

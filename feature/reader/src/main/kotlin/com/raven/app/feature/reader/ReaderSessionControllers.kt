@@ -11,6 +11,7 @@ import com.raven.app.core.media.download.PlaybackQueueStore
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.ReadingSessionKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -113,10 +114,11 @@ internal class ReaderSessionControllers(
         state = session.uiState, update = session::update, flushProgress = progress::flush,
         emitEvent = session::tryEmitEvent, notice = session::notice,
     )
-    val sessionRecorder = ComicReadingSessionRecorder(
+    val sessionRecorder = ReadingSessionRecorder(
         scope = scope, repository = readingSessionRepository, siteId = session.siteId,
-        mediaId = { session.state.displayMediaId },
+        mediaKind = ReadingSessionKind.COMIC, mediaId = { session.state.displayMediaId },
         mediaTitle = { session.state.displayTitle },
+        flushIntervalMs = COMIC_SESSION_FLUSH_INTERVAL_MS,
     )
     val viewport = ReaderViewportController(
         session, pageBuffer, progress, queue, chapters, onPageRead = sessionRecorder::onPageRead,

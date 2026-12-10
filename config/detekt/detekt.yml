@@ -1,6 +1,7 @@
 # New findings fail the check. The baseline records findings already present at adoption.
 # Use ./gradlew detektBaseline only when intentionally updating that list.
-# Detekt 2.0.0-alpha.3 runs with its own Kotlin 2.3.21 compiler.
+# Detekt CLI runs in default `light` syntax-only mode (RequiresAnalysisApi rules such as
+# LongParameterList are skipped in `light` mode; parameter limits are enforced by scripts/check-redlines.ps1).
 
 config:
   validation: true
@@ -11,10 +12,6 @@ complexity:
   LongMethod:
     active: true
     allowedLines: 150
-  LongParameterList:
-    active: true
-    allowedFunctionParameters: 10
-    allowedConstructorParameters: 12
   CyclomaticComplexMethod:
     active: true
     allowedComplexity: 30

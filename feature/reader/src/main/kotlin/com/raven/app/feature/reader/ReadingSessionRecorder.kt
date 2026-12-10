@@ -2,7 +2,6 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.model.ReadingSession
-import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -10,21 +9,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** 45s sits inside the 30–60s batch target while keeping row counts low. */
+internal const val COMIC_SESSION_FLUSH_INTERVAL_MS: Long = 45_000L
+
+internal const val NOVEL_SESSION_FLUSH_INTERVAL_MS: Long = 60_000L
+
 /**
- * Accumulates foreground comic reading time and flushes it to [ReadingSessionRepository] in
- * batches. The incognito guard lives in the repository, so incognito sites record nothing while
- * the timer still runs.
+ * Accumulates foreground reading time for one reader session and flushes it to
+ * [ReadingSessionRepository] in batches. The incognito guard lives in the repository, so
+ * incognito sites record nothing while the timer still runs.
  *
- * - Flushes every [FLUSH_INTERVAL_MS] while the reader stays resumed.
+ * - Flushes every [flushIntervalMs] while the reader stays resumed.
  * - [stop] flushes the remaining interval (called on dispose / app background).
  * - [onPageRead] accumulates the page counter for the next batch.
  */
-internal class ComicReadingSessionRecorder(
+internal class ReadingSessionRecorder(
     private val scope: CoroutineScope,
     private val repository: ReadingSessionRepository?,
     private val siteId: SiteId,
+    private val mediaKind: String,
     private val mediaId: () -> String,
     private val mediaTitle: () -> String,
+    private val flushIntervalMs: Long,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private var startedAtMs: Long = 0L
@@ -40,7 +46,7 @@ internal class ComicReadingSessionRecorder(
         lastTickMs = startedAtMs
         ticker = scope.launch {
             while (isActive) {
-                delay(FLUSH_INTERVAL_MS)
+                delay(flushIntervalMs)
                 flush()
             }
         }
@@ -82,15 +88,10 @@ internal class ComicReadingSessionRecorder(
             siteId = siteId,
             mediaId = id,
             mediaTitle = mediaTitle().take(ReadingSession.MAX_TITLE_LENGTH),
-            mediaKind = ReadingSessionKind.COMIC,
+            mediaKind = mediaKind,
             startedAt = startedAtMs,
             durationMs = durationMs,
             pagesRead = pages,
         )
-    }
-
-    internal companion object {
-        /** 45s sits inside the 30–60s batch target while keeping row counts low. */
-        const val FLUSH_INTERVAL_MS: Long = 45_000L
     }
 }
