@@ -10,6 +10,7 @@ import com.raven.app.core.database.repository.BrowsePositionRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteFolderRepository
 import com.raven.app.core.database.repository.FavoriteRepository
+import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.LikeRepository
@@ -167,6 +168,16 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         SeriesSkipRuleRepository(
             seriesSkipRuleDao = get(),
+        )
+    }
+    single {
+        val settingsStore = get<SettingsDataStore>()
+        val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
+        FeedEventRepository(
+            dao = get(),
+            transactionRunner = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
+            flushScope = CoroutineScope(SupervisorJob() + dispatchers.io),
         )
     }
     single {

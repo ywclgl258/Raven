@@ -26,10 +26,10 @@ flowchart LR
 
 ## 1. 数据持久化层（`:core:database`）
 
-### 1.1 `RavenDatabase` 与全部 34 张表结构
+### 1.1 `RavenDatabase` 与全部 35 张表结构
 
 - **实现路径**：`core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt`
-- `raven.db` 使用 Room **Schema v18**，`build()` 注册从 v1 到 v18 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_17_18`）。
+- `raven.db` 使用 Room **Schema v19**，`build()` 注册从 v1 到 v19 的逐版确定性迁移（`MIGRATION_1_2` .. `MIGRATION_18_19`）。
 - **建库种子回调**：`watchLaterSeedCallback` 在 `onCreate` 时安装全部 14 张源表的 FTS4 触发器，并通过 `INSERT OR IGNORE` 预置内置系统片单 `id = "watch-later"`（`Shelf.WATCH_LATER_ID`，名称 `"稍后看"`，`is_system = 1`）。该片单受业务层保护，禁止重命名或删除。
 
 | # | 表名 (`tableName`) | Entity 类 | 主键 (PK) | 外键 (FK) | 索引 (Indices) | 容量上限 / 语义备注 |
@@ -68,8 +68,9 @@ flowchart LR
 | 32 | `novel_preferences` | `NovelPreferencesEntity` | `(site_id, media_id)` | 无 | `(site_id)` | 小说排版 3 级覆盖：全局 `"*"` → 按站（`media_id = ''`）→ 按书；由 `MIGRATION_15_16` 引入 |
 | 33 | `novel_annotations` | `NovelAnnotationEntity` | `id`（自增） | 无 | `(site_id, media_id, chapter_id)`, `(created_at DESC)` | 小说书签/划线/笔记；`start_offset = -1` 表示无字符范围的书签；由 `MIGRATION_17_18` 引入 |
 | 34 | `reading_sessions` | `ReadingSessionEntity` | `id`（自增） | 无 | `(media_kind ASC, started_at DESC)`, `(site_id, media_id, started_at DESC)` | 前台阅读时长区间（COMIC / SERIAL_COMIC / NOVEL），标题快照用于统计；由 `MIGRATION_17_18` 引入 |
+| 35 | `feed_events` | `FeedEventEntity` | `id`（自增） | 无 | `(site_id, media_id)`, `(occurred_at)` | 端侧推荐事件流（`event_type` 取 `IMPRESSION` 曝光 / `PASS` 滑动划过 / `SKIP` 显式划走 / `BLOCK` 屏蔽）；仅存站点与作品标识，**不进入加密备份载荷**；曝光与滑动划过往期按 30 天保留窗与 5 万行上限滚动清理，显式划走保留 7 天，屏蔽行豁免过期并单独限制 2000 行；由 `MIGRATION_18_19` 引入 |
 
-### 1.2 21 个 Domain Repository、隐私访问屏障与无痕统一写守卫
+### 1.2 22 个 Domain Repository、隐私访问屏障与无痕统一写守卫
 
 全部由 `coreDatabaseModule`（`core/database/src/main/kotlin/com/raven/app/core/database/CoreDatabaseModule.kt`）注册为单例，通过 `DatabaseTransactionRunner`（生产实现 `RoomTransactionRunner`，提供 `invoke` 与 `runWithoutFtsTriggers`）抽象事务边界，便于 JVM 单元测试注入假实现。
 
@@ -169,7 +170,7 @@ flowchart LR
 | D1 | `site_language_<siteId>` | `String`（动态前缀） | 键缺失 = `ALL` | 是（经 `siteLanguages` 字段） | 按站点语言偏好；设为 `ALL` 时移除该键 |
 | D2 | `site_explore_filter_<siteId>` | `String`（JSON，动态前缀） | 键缺失 = 空筛选 | 否 | 按站点保存 `ExploreFilterState`；无痕态仅保内存、为空时移除 |
 
-### 1.4 当前 Schema v18 与迁移链
+### 1.4 当前 Schema v19 与迁移链
 
 `RavenDatabase.build()` 为每个受支持的旧版本注册显式迁移。各版导出的表结构位于 `core/database/schemas/com.raven.app.core.database.RavenDatabase/`（`1.json` … `18.json`）。
 
@@ -192,6 +193,7 @@ flowchart LR
 | 15 → 16 | 为 `playback_preferences` 增加持久化字幕偏移；创建逐书阅读排版表 `novel_preferences`。 |
 | 16 → 17 | 为 `download_items` 增加 `(status, priority, created_at)` 索引、为 `favorites` 增加 `(site_id, kind, added_at)` 索引，使查询排序与 DAO `ORDER BY` 对齐，避免临时 B-tree 排序。 |
 | 17 → 18 | 创建 `novel_annotations`（书签/划线/笔记）与 `reading_sessions`（前台阅读时长）及对应索引；为 `reader_preferences` 增加 `background_palette`、`page_animation` 与可空 `tap_zone_actions`，NOT NULL 列带默认值。 |
+| 18 → 19 | 创建 `feed_events` 端侧推荐事件流与 `(site_id, media_id)`、`(occurred_at)` 索引。新表仅追加、无历史行需要回填，且不进入加密备份载荷。 |
 
 后续表结构变更必须延续显式迁移，不得回退到破坏性重建：
 

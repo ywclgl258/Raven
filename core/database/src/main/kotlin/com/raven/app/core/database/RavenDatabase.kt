@@ -15,6 +15,7 @@ import com.raven.app.core.database.dao.BrowsePositionDao
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.dao.FavoriteDao
 import com.raven.app.core.database.dao.FavoriteFolderDao
+import com.raven.app.core.database.dao.FeedEventDao
 import com.raven.app.core.database.dao.ImageFavoriteDao
 import com.raven.app.core.database.dao.InboxDismissedDao
 import com.raven.app.core.database.dao.LibraryFtsDao
@@ -52,6 +53,7 @@ import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.entity.FavoriteEntity
 import com.raven.app.core.database.entity.FavoriteFolderEntity
 import com.raven.app.core.database.entity.FavoriteFolderItemEntity
+import com.raven.app.core.database.entity.FeedEventEntity
 import com.raven.app.core.database.entity.ImageFavoriteEntity
 import com.raven.app.core.database.entity.InboxDismissedEntity
 import com.raven.app.core.database.entity.LibrarySearchEntity
@@ -116,6 +118,7 @@ import com.raven.app.core.database.entity.WatchProgressEntity
         NovelPreferencesEntity::class,
         NovelAnnotationEntity::class,
         ReadingSessionEntity::class,
+        FeedEventEntity::class,
     ],
     version = RavenDatabase.SCHEMA_VERSION,
     exportSchema = true,
@@ -163,17 +166,18 @@ abstract class RavenDatabase : RoomDatabase() {
     abstract fun mediaAuthorOverrideDao(): MediaAuthorOverrideDao
     abstract fun mediaTagOverrideDao(): MediaTagOverrideDao
     abstract fun localLibraryCleanupDao(): LocalLibraryCleanupDao
+    abstract fun feedEventDao(): FeedEventDao
 
     companion object {
         const val DATABASE_NAME: String = "raven.db"
-        const val SCHEMA_VERSION: Int = 18
+        const val SCHEMA_VERSION: Int = 19
         const val DEFAULT_WATCH_LATER_NAME: String = "稍后看"
 
         internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
             MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
             MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-            MIGRATION_16_17, MIGRATION_17_18,
+            MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
         )
 
         fun build(context: Context): RavenDatabase = build(context, DATABASE_NAME)

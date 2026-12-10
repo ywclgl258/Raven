@@ -42,7 +42,14 @@ fun ExploreScreen(
         onRefreshRecommendations = recommendationsViewModel::refreshRecommendations,
         onAdjustRecommendationTag = recommendationsViewModel::adjustRecommendationTag,
         onRecommendationPaneVisibility = recommendationsViewModel::setTabVisible,
-        onOpenRecommendation = { navigator.openMedia(it) },
+        onOpenRecommendation = { item ->
+            recommendationsViewModel.recordOpen(item)
+            navigator.openMedia(item)
+        },
+        onRecommendationExposed = recommendationsViewModel::recordExposure,
+        onRecommendationSkipped = { item -> recommendationsViewModel.recordSkipped(listOf(item)) },
+        onRecommendationBlocked = recommendationsViewModel::blockRecommendation,
+        onRestoreBlockedWorks = recommendationsViewModel::restoreBlockedWorks,
         discovery = ExploreDiscoveryActions(
             viewModel::selectKind, viewModel::openResults, viewModel::closeResults,
             viewModel::saveInterest, viewModel::setInterestEnabled, viewModel::clearInterest,
@@ -90,6 +97,10 @@ fun ExploreScreenContent(
     onAdjustRecommendationTag: (TagRef, LibraryTagPreference) -> Unit = { _, _ -> },
     onRecommendationPaneVisibility: (Boolean) -> Unit = {},
     onOpenRecommendation: (MediaItem) -> Unit = {},
+    onRecommendationExposed: (MediaItem) -> Unit = {},
+    onRecommendationSkipped: (MediaItem) -> Unit = {},
+    onRecommendationBlocked: (MediaItem) -> Unit = {},
+    onRestoreBlockedWorks: () -> Unit = {},
     onSelectSite: (SiteId) -> Unit,
     onTogglePinSite: (SiteId) -> Unit,
     onSelectSection: (SiteSectionSpec?) -> Unit,
@@ -137,7 +148,8 @@ fun ExploreScreenContent(
     )
     val forYou = ExploreRecommendationActions(
         onRefreshRecommendations, onAdjustRecommendationTag, onRecommendationPaneVisibility,
-        onOpenRecommendation,
+        onOpenRecommendation, onRecommendationExposed, onRecommendationSkipped,
+        onRecommendationBlocked, onRestoreBlockedWorks,
     )
     ExploreDestination(
         filters, sites, feed, media, forYou, uiState, navigator, recommendations, modifier,
@@ -183,4 +195,8 @@ internal class ExploreRecommendationActions(
     val onAdjustRecommendationTag: (TagRef, LibraryTagPreference) -> Unit,
     val onRecommendationPaneVisibility: (Boolean) -> Unit,
     val onOpenRecommendation: (MediaItem) -> Unit,
+    val onRecommendationExposed: (MediaItem) -> Unit,
+    val onRecommendationSkipped: (MediaItem) -> Unit,
+    val onRecommendationBlocked: (MediaItem) -> Unit,
+    val onRestoreBlockedWorks: () -> Unit,
 )

@@ -22,6 +22,7 @@ val browseFeatureModule: Module = module {
             likeRepository = get(),
             preferencesRepository = get(),
             mediaTagCacheRepository = get(),
+            feedEventRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),
             tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,

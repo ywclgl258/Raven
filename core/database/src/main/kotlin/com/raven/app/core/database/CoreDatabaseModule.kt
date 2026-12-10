@@ -57,6 +57,7 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().mediaAuthorOverrideDao() }
     single { get<RavenDatabase>().mediaTagOverrideDao() }
     single { get<RavenDatabase>().localLibraryCleanupDao() }
+    single { get<RavenDatabase>().feedEventDao() }
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }

@@ -22,6 +22,8 @@ data class ExploreRecommendationsUiState(
     val likedTagWeights: List<WeightedTagDisplay> = emptyList(),
     val recommendations: List<SmartRecommendationCard> = emptyList(),
     val error: String? = null,
+    /** Works the user blocked outright; they never come back until the blocks are restored. */
+    val blockedCount: Int = 0,
 )
 
 internal data class RecommendationState(
@@ -41,6 +43,7 @@ internal fun buildRecommendationUiState(
     visibility: PrivateLibraryVisibility?,
     tagDictionary: TagDictionary,
     nowMs: Long,
+    blockedCount: Int = 0,
 ): ExploreRecommendationsUiState {
     val visibleLikes = likes.filter { visibility?.allowsMedia(it.siteId, it.mediaId) != false }
     val visibleItems = if (recState.lastLikesSignature != visibleLikes.recommendationSignature()) emptyList() else {
@@ -66,7 +69,14 @@ internal fun buildRecommendationUiState(
             preference = adjustments[LikeRecommendationEngine.canonicalTagKey(tag)] ?: LibraryTagPreference.DEFAULT,
         )
     }
-    return ExploreRecommendationsUiState(recState.isLoading, visibleLikes.size, displayWeights, visibleItems, recState.error)
+    return ExploreRecommendationsUiState(
+        recState.isLoading,
+        visibleLikes.size,
+        displayWeights,
+        visibleItems,
+        recState.error,
+        blockedCount,
+    )
 }
 
 private const val CARD_LIMIT = 30

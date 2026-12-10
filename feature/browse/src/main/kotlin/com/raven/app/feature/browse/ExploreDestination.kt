@@ -87,6 +87,8 @@ internal fun ExploreDestination(
         if (explorePane == ExplorePane.FOR_YOU) {
             ExploreRecommendationSection(
                 recommendations, forYou.onOpenRecommendation, forYou.onRefreshRecommendations, forYou.onAdjustRecommendationTag,
+                forYou.onRecommendationExposed, forYou.onRecommendationSkipped,
+                forYou.onRecommendationBlocked, forYou.onRestoreBlockedWorks,
             )
         } else {
             RavenListDetailLayout(listPane = {
