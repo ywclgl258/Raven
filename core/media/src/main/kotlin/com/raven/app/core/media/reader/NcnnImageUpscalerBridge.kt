@@ -21,12 +21,25 @@ import kotlin.math.sqrt
 @Keep
 class NcnnImageUpscalerBridge(
     private val modelManager: UpscaleModelManager,
+    private val engineInstaller: UpscaleEngineInstaller? = null,
 ) {
-    private val libraryLoaded: Boolean = loadLibraries()
-    private val adapterCount: Int =
-        if (libraryLoaded) runCatching { gpuCount() }.getOrDefault(0) else 0
+    @Volatile
+    private var adapterCount: Int = ADAPTERS_UNRESOLVED
 
-    val isAvailable: Boolean get() = libraryLoaded && adapterCount > 0
+    @Volatile
+    private var lastLoadFailureAt: Long = 0L
+
+    /** Loads the downloaded engine on first use, so installing it later needs no restart. */
+    fun isReady(): Boolean = ensureLoaded() && adapterCount > 0
+
+    private fun ensureLoaded(): Boolean {
+        if (adapterCount > ADAPTERS_UNRESOLVED) return true
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastLoadFailureAt < LOAD_RETRY_COOLDOWN_MS) return false
+        val loaded = loadLibraries()
+        if (!loaded) lastLoadFailureAt = now
+        return loaded
+    }
 
     private val aiGate = Semaphore(1)
     private val cancelFlag = AtomicBoolean(false)
@@ -36,7 +49,7 @@ class NcnnImageUpscalerBridge(
     }
 
     fun upscale(source: Bitmap, mode: ImageUpscaleMode, maxOutputPixels: Long): Bitmap? {
-        if (!isAvailable || !mode.isEnabled || source.isRecycled) return null
+        if (!isReady() || !mode.isEnabled || source.isRecycled) return null
         val ready = modelManager.readyModel() ?: return null
         val model = ready.entry
         if (model.scale != mode.factor) return null
@@ -138,12 +151,19 @@ class NcnnImageUpscalerBridge(
     }
 
     private fun loadLibraries(): Boolean = try {
-        System.loadLibrary("ncnn")
+        loadNcnnEngine()
         System.loadLibrary("raven_sr")
+        adapterCount = runCatching { gpuCount() }.getOrDefault(0)
         true
     } catch (error: UnsatisfiedLinkError) {
         RavenLog.w(TAG, "AI upscaler native libraries unavailable", error)
         false
+    }
+
+    /** Prefers the downloaded engine; falls back to a bundled copy on development builds. */
+    private fun loadNcnnEngine() {
+        val downloaded = engineInstaller?.installedPath()
+        if (downloaded != null) System.load(downloaded) else System.loadLibrary("ncnn")
     }
 
     private fun isHardwareBitmap(bitmap: Bitmap): Boolean =
@@ -166,6 +186,8 @@ class NcnnImageUpscalerBridge(
 
     private companion object {
         const val TAG = "NcnnUpscaler"
+        const val ADAPTERS_UNRESOLVED: Int = -1
+        const val LOAD_RETRY_COOLDOWN_MS: Long = 10_000L
         const val MAX_SOURCE_PIXELS: Long = 4_000_000L
         const val AI_SOURCE_PIXEL_CAP: Double = 1_200_000.0
     }

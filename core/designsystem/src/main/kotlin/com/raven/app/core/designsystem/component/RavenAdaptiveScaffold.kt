@@ -176,7 +176,11 @@ fun RavenAdaptiveScaffold(
                 }
             },
         ) { navigationSpace ->
-            val contentModifier = if (immersive) Modifier.captionBarPadding() else Modifier.ravenSafeWindowFrame().imePadding()
+            val contentModifier = if (immersive) {
+                Modifier.captionBarPadding()
+            } else {
+                Modifier.ravenSafeWindowFrame(protectTopCutout = false).imePadding()
+            }
             Box(Modifier.fillMaxSize().consumeWindowInsets(navigationSpace)) {
                 Box(Modifier.fillMaxSize().then(contentModifier)) {
                     RavenScaffoldContent(isIncognito, motionReduced, onExitIncognito, bottomOverlay, content)
@@ -191,12 +195,26 @@ fun RavenAdaptiveScaffold(
     }
 }
 
-/** Protects cutouts, side navigation bars, and desktop captions. Screens own the status and bottom navigation bars. */
+/**
+ * Protects side cutouts, side navigation bars, and desktop captions; screens own the status bar.
+ *
+ * [protectTopCutout] keeps the top cutout inset too. The navigation shell passes `false` so every
+ * route can paint its own backdrop to the screen's top edge: on punch-hole phones the top cutout
+ * inset equals the status bar height, and consuming it left an opaque canvas strip above content
+ * that already pads itself through `statusBarsPadding()`. Windowed player windows keep it `true`.
+ */
 @Composable
-fun Modifier.ravenSafeWindowFrame(): Modifier = windowInsetsPadding(
-    WindowInsets.displayCutout.union(WindowInsets.captionBar)
-        .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
-)
+fun Modifier.ravenSafeWindowFrame(protectTopCutout: Boolean = true): Modifier {
+    val cutout = if (protectTopCutout) {
+        WindowInsets.displayCutout
+    } else {
+        WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    }
+    return windowInsetsPadding(
+        cutout.union(WindowInsets.captionBar)
+            .union(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+    )
+}
 
 @Composable
 private fun RavenScaffoldContent(

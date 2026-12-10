@@ -94,7 +94,7 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 34 表（Schema v18）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：1,923 处 JVM `@Test`（395 个文件）与 118 处 `androidTest` `@Test`（43 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：1,932 处 JVM `@Test`（398 个文件）与 118 处 `androidTest` `@Test`（43 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

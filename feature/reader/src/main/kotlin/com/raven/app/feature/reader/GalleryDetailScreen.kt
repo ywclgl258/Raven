@@ -131,6 +131,12 @@ private fun GalleryDetailScaffold(
             .background(colors.canvas)
             .testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
     ) {
+        GalleryDetailTopAmbilight(
+            tint = resolvedAmbientTint,
+            topInset = statusBarTop,
+            scrollFraction = scrollFrostedFraction,
+        )
+
         GalleryDetailStage(
             navigator = navigator,
             parent = parent,

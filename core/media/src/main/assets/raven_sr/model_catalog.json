@@ -1,6 +1,17 @@
 {
   "version": 1,
   "defaultModelId": "waifu2x-upconv7-anime-2x",
+  "engines": [
+    {
+      "abi": "arm64-v8a",
+      "libName": "libncnn.so",
+      "sizeBytes": 11059264,
+      "sha256": "6361033C58466C8DB3211126CBE2A4164783745F2AFF231E359B4A747BEF203A",
+      "url": "https://ywclgl258.us.ci:8443/raven/releases/assets/models/libncnn-arm64-v8a.so",
+      "fallbackUrl": "",
+      "license": "BSD-3-Clause · Tencent ncnn"
+    }
+  ],
   "models": [
     {
       "id": "realcugan-se-2x-conservative",

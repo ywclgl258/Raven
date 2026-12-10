@@ -57,7 +57,7 @@ internal val settingsViewModelsModule: Module = module {
     }
 
     viewModel {
-        UpscaleModelViewModel(manager = get())
+        UpscaleModelViewModel(manager = get(), engineInstaller = get())
     }
 
     viewModel { params ->

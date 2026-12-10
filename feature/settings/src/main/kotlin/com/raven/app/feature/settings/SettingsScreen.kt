@@ -33,9 +33,16 @@ fun SettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val upscaleViewModel: UpscaleModelViewModel = koinViewModel()
     val upscaleState by upscaleViewModel.state.collectAsStateWithLifecycle()
+    val upscaleEngineState by upscaleViewModel.engineState.collectAsStateWithLifecycle()
     val upscale = UpscaleModelRowState(
         state = upscaleState,
         model = upscaleViewModel.model,
+        engine = UpscaleEngineRowState(
+            state = upscaleEngineState,
+            entry = upscaleViewModel.engine,
+            onDownload = upscaleViewModel::downloadEngine,
+            onDelete = upscaleViewModel::deleteEngine,
+        ),
         onDownload = upscaleViewModel::download,
         onDelete = upscaleViewModel::delete,
     )

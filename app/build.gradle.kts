@@ -153,6 +153,10 @@ android {
             if (r8Smoke) isDebuggable = false
         }
         release {
+            // Emulator ABIs (x86/x86_64) only pad the published download; keep them for debug.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
             signingConfigs.findByName("release")?.let { releaseSigning ->
                 signingConfig = releaseSigning
             }

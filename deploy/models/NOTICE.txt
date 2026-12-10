@@ -1,8 +1,10 @@
 Raven AI upscaler notices
 
 ncnn (https://github.com/Tencent/ncnn) is Copyright (C) Tencent and licensed
-under the BSD 3-Clause License. The prebuilt Android Vulkan shared library in
-jniLibs is redistributed from the official ncnn release archive.
+under the BSD 3-Clause License. The prebuilt Android Vulkan shared library is
+redistributed from the official ncnn release archive and is no longer bundled
+with the APK: it is downloaded on demand from the Raven model channel and
+installed under the app's private files directory after a SHA-256 check.
 
 AI models are not bundled with the APK. They are downloaded on demand from the
 Raven model channel and stored under the app's private files directory:

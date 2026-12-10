@@ -10,8 +10,8 @@ $baseUrl = "https://ywclgl258.us.ci:8443/raven/releases/assets/models"
 if (!(Test-Path -LiteralPath $ModelDir)) {
     throw "Model directory not found: $ModelDir"
 }
-$files = Get-ChildItem -LiteralPath $ModelDir -File | Where-Object {
-    $_.Extension -in @(".zip", ".json", ".txt")
+$files = Get-ChildItem -LiteralPath $ModelDir -File -Recurse | Where-Object {
+    $_.Extension -in @(".zip", ".json", ".txt", ".so")
 }
 if ($files.Count -eq 0) { throw "No model packages to upload in $ModelDir" }
 
@@ -28,7 +28,7 @@ Write-Host "Uploading to ${VpsHost}:$remoteDir ..."
 & scp -- $files.FullName "${VpsHost}:$remoteDir/"
 if ($LASTEXITCODE -ne 0) { throw "scp failed" }
 
-& ssh -- $VpsHost "chmod 0644 $remoteDir/* && sha256sum $remoteDir/*.zip"
+& ssh -- $VpsHost "chmod 0644 $remoteDir/* && sha256sum $remoteDir/*.zip $remoteDir/*.so"
 if ($LASTEXITCODE -ne 0) { throw "remote chmod/hash failed" }
 
 Write-Host "Verifying public endpoints..."

@@ -141,7 +141,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 源码静态计数为 **1,923 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**（`:app` 76 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块。
+> 源码静态计数为 **1,932 处 JVM `@Test`** 和 **118 处 `androidTest` `@Test`**（`:app` 76 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -247,7 +247,7 @@ try {
 - `:detekt` 报告保存在 `build/reports/detekt/`。复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、函数参数 10 个、构造参数 12 个、每文件 40 个函数、每类 30 个函数。现有问题按签名记录在 `config/detekt/baseline.xml`（当前 43 条），新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
 - `check-redlines.ps1` 对 `src/main` 源码执行架构与体积红线检查（方案 B 分层有效行上限：`:core:designsystem` ≤ 350、其余模块 ≤ 450，有效行不计空行与顶层 `package`/`import`；单个 `@Composable` ≤ 80 行；禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 37 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 仅登记存量超限文件/组件行数上限与规则上限（当前 0 条，已无存量例外）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
 - Kover 覆盖率按模块设 ratchet 门槛（行覆盖，排除 Android/KSP 生成类，Room `_Impl` 已排除）：当前 ratchet 为 `:core:security` ≥ 82%、`:core:database` ≥ 74%、`:core:common` ≥ 90%、`:core:network` ≥ 73%、`:core:model` ≥ 66%、`:core:site-spi` ≥ 57%、`:core:designsystem` ≥ 49%、`:core:media` ≥ 43%；`:sites:*` ≥ 82%；`:feature:browse` ≥ 33%、`:feature:library` ≥ 26%、`:feature:player` ≥ 28%、`:feature:reader` ≥ 37%、`:feature:settings` ≥ 31%、`:feature:widget` ≥ 11%；`:app` ≥ 15%、`:tools:site-canary` ≥ 72%。最终目标：整体行覆盖 ≥ 55%、`:core:database`/`:core:security`/`:core:network` ≥ 70%、`:feature:*` ≥ 45%、`:app` ≥ 50%。冻结波次实测整体 **49.37%**（63,894/129,428），缺口主要在 Compose/UI、Robolectric 与 instrumentation 未覆盖行；不得为达标伪造覆盖。当前数值取实测基线向下取整并只升不降；补测后请同步上调 `build-logic/src/main/kotlin/RavenCoveragePlugin.kt` 与本段。仅有 `src/test`/`src/testDebug` 的模块参与校验；Android 模块校验 `debug` 变体，Kotlin/JVM 模块校验 total 报告。
-- `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`verify-native-upscaler.ps1` 用 `native/raven-upscaler/prebuilt.sha256` 固定三个 ABI 的 `.so` 与 Rust 源码哈希，并核对 JNI 导出符号；重建 `.so` 后必须运行 `-UpdateManifest` 并提交清单。
+- `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`verify-native-upscaler.ps1` 用 `native/raven-upscaler/prebuilt.sha256` 固定三个 ABI 的 `.so` 与 Rust 源码哈希，并核对 JNI 导出符号；重建 `.so` 后必须运行 `-UpdateManifest` 并提交清单。`libncnn.so`（约 10.5 MB）不再随 APK 分发：仓库副本位于 `deploy/models/engine/libncnn-arm64-v8a.so`，由 `deploy/upload-upscale-models.ps1` 上传到模型通道，客户端首次启用 AI 超分时按 `model_catalog.json` 的 `engines` 条目下载、校验 SHA-256 后 `System.load`；替换该库必须同步更新 `core/media/src/main/assets/raven_sr/model_catalog.json` 与 `deploy/models/manifest.json` 的 `sizeBytes`/`sha256`。Release 变体通过 `abiFilters` 只打包 `arm64-v8a` 与 `armeabi-v7a`，`x86`/`x86_64` 仅供调试与模拟器。
 
 ### 3.3 真机 / 模拟器安装、冒烟测试与 Logcat 排错
 

@@ -10,9 +10,33 @@ internal data class UpscaleModelCatalog(
     val version: Int = 1,
     val defaultModelId: String,
     val models: List<UpscaleModelEntry>,
+    /** Native inference engines per ABI; never bundled with the APK, downloaded on first use. */
+    val engines: List<UpscaleEngineEntry> = emptyList(),
 ) {
     fun defaultModel(): UpscaleModelEntry? =
         models.firstOrNull { it.id == defaultModelId } ?: models.firstOrNull()
+}
+
+/** Downloadable native engine artifact (e.g. `libncnn.so`) for one ABI. */
+@Serializable
+data class UpscaleEngineEntry(
+    val abi: String,
+    val libName: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val url: String,
+    val fallbackUrl: String = "",
+    val license: String = "",
+) {
+    val urls: List<String> get() = listOf(url, fallbackUrl).filter { it.isNotBlank() }
+}
+
+/** Picks the engine artifact for the most preferred supported ABI. */
+internal fun selectUpscaleEngine(
+    engines: List<UpscaleEngineEntry>,
+    supportedAbis: List<String>,
+): UpscaleEngineEntry? = supportedAbis.firstNotNullOfOrNull { abi ->
+    engines.firstOrNull { it.abi.equals(abi, ignoreCase = true) }
 }
 
 @Serializable

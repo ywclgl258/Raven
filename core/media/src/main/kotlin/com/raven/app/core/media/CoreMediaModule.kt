@@ -22,6 +22,7 @@ import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
 import com.raven.app.core.media.reader.OfflineUpscaleService
 import com.raven.app.core.media.reader.SrBitmapCache
+import com.raven.app.core.media.reader.UpscaleEngineInstaller
 import com.raven.app.core.media.reader.UpscaleModelManager
 import com.raven.app.core.media.storage.DuplicateScanner
 import com.raven.app.core.media.storage.LocalLibraryCleanup
@@ -96,6 +97,13 @@ val coreMediaModule: Module = module {
         )
     }
 
+    single {
+        UpscaleEngineInstaller(
+            context = androidContext(),
+            httpClient = get(NetworkQualifiers.IMAGE),
+        )
+    }
+
     single { SrBitmapCache(androidContext()) }
 
     single {
@@ -111,6 +119,7 @@ val coreMediaModule: Module = module {
             errorReporter = getOrNull(),
             isIncognito = { siteId -> get<PreferencesRepository>().privacy.isIncognitoForSite(siteId) },
             upscaleModelManager = get(),
+            upscaleEngineInstaller = get(),
             srCache = get(),
         )
     }

@@ -42,6 +42,7 @@ class GalleryPageRepository(
     isIncognito: (SiteId?) -> Boolean = { false },
     private val imageUpscaler: ImageUpscaler = NativeImageUpscalerBridge,
     private val upscaleModelManager: UpscaleModelManager? = null,
+    private val upscaleEngineInstaller: UpscaleEngineInstaller? = null,
     private val srCache: SrBitmapCache? = null,
 ) {
     private val json = Json {
@@ -70,7 +71,7 @@ class GalleryPageRepository(
     )
     private val isLowRamDevice by lazy { context?.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false }
     private val aiUpscaler: NcnnImageUpscalerBridge? by lazy {
-        upscaleModelManager?.let(::NcnnImageUpscalerBridge)
+        upscaleModelManager?.let { NcnnImageUpscalerBridge(it, upscaleEngineInstaller) }
     }
     private val decodePixelBudget: Long
         get() {
@@ -168,8 +169,8 @@ class GalleryPageRepository(
     }
 
     fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean =
-        mode == ImageUpscaleMode.X2 && aiUpscaler?.isAvailable == true &&
-            upscaleModelManager?.readyModel() != null
+        mode == ImageUpscaleMode.X2 && upscaleEngineInstaller?.installedPath() != null &&
+            aiUpscaler?.isReady() == true && upscaleModelManager?.readyModel() != null
 
     fun cancelAiEnhancement() {
         aiUpscaler?.cancelActive()
