@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.5</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.6</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.0.5 · 正式版</div>
+          <div class="version">v1.0.6 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 11.16 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 11.17 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.5/Raven-v1.0.5-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.5-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.6/Raven-v1.0.6-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.6-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">4adef793aad41476ef4d2f0194904c0cbacb64bf8928592a7b52f40aa2089a90</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.5/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">7a61cbce24db500985a568cb650d8013af472215b902fdb7e8b5c467f493e9bc</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.6/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -375,10 +375,22 @@
     <section id="changelog" class="section" aria-labelledby="changelog-title">
       <div class="section-head">
         <h2 id="changelog-title">更新日志</h2>
-        <p>近六个版本的更新摘要。更早的记录在 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>里。</p>
+        <p>近七个版本的更新摘要。更早的记录在 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>里。</p>
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.0.6</span><span class="label">图集视频作品、coserslove 重启与推荐负反馈</span><time datetime="2026-12-10">2026-12-10</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>图集模块把 XXCosplay 的纯视频专辑作为视频作品呈现，可从视频源打开详情；信息流卡片为视频作品加上标记，Cosplaytele 列表同样显示该标记。</li>
+              <li>重启 coserslove 站点插件（含挑战验证、自动打开与自动重试），补齐每页 md/lg/xl 图片分级并缓存图片 ID，改用直连接口与有界并发加速图集图片枚举。</li>
+              <li>「猜你喜欢」接入划走、划过与屏蔽负反馈：长按推荐卡片可划走或屏蔽，被屏蔽内容不再出现在推荐中；事件写入失败只记日志，不影响推荐加载。</li>
+              <li>质量改进：合并重复实现、抽离站点配置构建器，点赞仓储补齐无痕写守卫。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.6">查看 v1.0.6 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.0.5</span><span class="label">状态栏出血、按需超分引擎与安装包瘦身</span><time datetime="2026-12-10">2026-12-10</time></summary>
           <div class="release-content">
             <ul>
