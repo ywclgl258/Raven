@@ -31,6 +31,7 @@ class XxCosplaySitePluginTest {
         assertEquals("Forest & Light", item.title)
         assertEquals(FIRST_IMAGE, item.coverUrl)
         assertEquals(2, item.pageCount)
+        assertEquals("含视频", item.extra["badge"])
         assertEquals(0.75f, requireNotNull(item.coverAspectRatio), 0.001f)
         assertEquals(first.items, home.heroItems)
         assertTrue(home.fromCache)
@@ -76,7 +77,10 @@ class XxCosplaySitePluginTest {
         assertEquals("$ORIGIN/artists/luna", detail.authors.single().url)
         assertEquals("$ORIGIN/tags/forest", detail.tags.single().url)
         assertEquals("$ORIGIN/albums/river-walk", detail.related.single().url)
-        assertTrue(detail.embeddedVideos.isEmpty())
+        val embedded = detail.embeddedVideos.single()
+        assertEquals(MediaKind.VIDEO, embedded.kind)
+        assertEquals("$ALBUM#video-1", embedded.url)
+        assertEquals("$MEDIA/poster.webp", embedded.coverUrl)
         assertEquals(listOf(FIRST_IMAGE, SECOND_IMAGE), detail.pages.map { it.imageUrl })
         assertEquals(listOf(1, 2), detail.pages.map { it.index })
         assertEquals(600, detail.pages[0].width)
@@ -155,11 +159,61 @@ class XxCosplaySitePluginTest {
         val album = links.resolve("$ALBUM/?ref=gallery#2-1-1") as ResolvedLink.Gallery
         assertEquals(2, album.pageIndex)
         assertEquals(ALBUM, album.canonicalUrl)
+        val video = links.resolve("$ALBUM#video-2") as ResolvedLink.Video
+        assertEquals("$ALBUM#video-2", video.canonicalUrl)
+        assertEquals("$ALBUM#video-2", links.canonicalize("$ALBUM#video-2"))
         assertEquals("$ORIGIN/search?q=Forest+Light&page=3", links.canonicalize("$ORIGIN/search?q=Forest%20Light&page=3"))
         assertNull(links.resolve("$ORIGIN/albums/forest%2Flight"))
         assertNull(links.resolve("https://example.invalid/albums/forest-light"))
         assertNull(links.resolve("https://xxcosplay.com:8443/albums/forest-light"))
         assertNull(links.resolve(FIRST_IMAGE))
+    }
+
+    @Test
+    fun videoSourceResolvesInlineAlbumClipWithCdNReferer() = runTest {
+        val http = FakeHttpClientAdapter().apply { stubHtml(ALBUM, DETAIL) }
+        val plugin = XxCosplaySitePlugin(http)
+
+        val detail = plugin.videoSource.loadVideoDetail("$ALBUM#video-1")
+
+        assertEquals(MediaKind.VIDEO, detail.item.kind)
+        assertEquals("$ALBUM#video-1", detail.item.url)
+        assertEquals("Forest & Light", detail.item.title)
+        assertEquals("$MEDIA/poster.webp", detail.item.coverUrl)
+        val stream = detail.streams.single()
+        assertEquals("$MEDIA/clip.mp4", stream.url)
+        assertFalse(stream.isHls)
+        assertEquals("video/mp4", stream.mimeTypeHint)
+        assertEquals("$ORIGIN/", stream.headers["Referer"])
+    }
+
+    @Test
+    fun videoSourceReadsLiveVideoPlayerSourceAttribute() = runTest {
+        val liveAlbum = "$ORIGIN/albums/player-fixture"
+        val http = FakeHttpClientAdapter().apply { stubHtml(liveAlbum, PLAYER_DETAIL) }
+        val plugin = XxCosplaySitePlugin(http)
+
+        val detail = plugin.videoSource.loadVideoDetail("$liveAlbum#video-1")
+
+        val stream = detail.streams.single()
+        assertEquals("$MEDIA/video_0001/playlist.m3u8", stream.url)
+        assertTrue(stream.isHls)
+        assertEquals("application/vnd.apple.mpegurl", stream.mimeTypeHint)
+        assertEquals("$MEDIA/video_0001/poster.webp", detail.item.coverUrl)
+    }
+
+    @Test
+    fun videoOnlyAlbumDetailKeepsVideosWithoutPhotos() = runTest {
+        val http = FakeHttpClientAdapter().apply { stubHtml(ALBUM, VIDEO_ONLY_DETAIL) }
+        val plugin = XxCosplaySitePlugin(http)
+
+        val detail = plugin.gallerySource.loadGalleryDetail(ALBUM)
+
+        assertEquals(0, detail.pageCount)
+        assertTrue(detail.pages.isEmpty())
+        assertEquals(1, detail.embeddedVideos.size)
+        assertEquals("$ALBUM#video-1", detail.embeddedVideos.single().url)
+        assertNull(detail.item.pageCount)
     }
 
     @Test
@@ -197,6 +251,32 @@ class XxCosplaySitePluginTest {
         const val MEDIA = "https://media.xxcosplay.com/Fixture%20Set%20%5B2P-1MB%5D"
         const val FIRST_IMAGE = "$MEDIA/0001.webp"
         const val SECOND_IMAGE = "$MEDIA/0002.webp"
+        val PLAYER_DETAIL = """
+            <html><body><main><article>
+              <header><h1>Player Fixture</h1></header>
+              <div data-controller="lightbox">
+                <div class="break-inside-avoid mb-4">
+                  <div data-controller="video-player" data-video-player-src-value="$MEDIA/video_0001/playlist.m3u8" style="aspect-ratio: 404 / 720">
+                    <button><img src="$MEDIA/video_0001/poster.webp" alt="Video 1" /></button>
+                    <video class="hidden" playsinline></video>
+                  </div>
+                </div>
+              </div>
+            </article></main></body></html>
+        """.trimIndent()
+
+        val VIDEO_ONLY_DETAIL = """
+            <html><head><meta property="og:image" content="$MEDIA/poster.webp"></head><body>
+            <main><article>
+              <header><h1>Clip Only</h1></header>
+              <div data-controller="lightbox">
+                <div><video playsinline poster="$MEDIA/poster.webp"><source src="$MEDIA/clip.mp4"></video></div>
+              </div>
+              <footer><div data-controller="truncate">Video only fixture.</div></footer>
+            </article></main>
+            </body></html>
+        """.trimIndent()
+
         val DETAIL = """
             <html><head><meta property="og:image" content="$FIRST_IMAGE"></head><body>
             <main><article>

@@ -1,14 +1,14 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaKind
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class XxCosplayArchiveTest {
     @Test
-    fun feedKeepsMixedAndUnknownImageCountsButOmitsVideoOnlyCards() = runTest {
+    fun feedCountsVideoWorksAndBadgesVideoContent() = runTest {
         val plugin = XxCosplaySitePlugin(FakeHttpClientAdapter().apply {
             stubHtml("$ORIGIN/", """
                 <main>
@@ -25,12 +25,18 @@ class XxCosplayArchiveTest {
 
         val page = plugin.loadFeed(FeedRequest(plugin.id))
 
-        assertEquals(listOf("mixed", "count-unknown", "mixed-count-unknown"), page.items.map { it.id })
-        assertEquals(listOf(2, null, null), page.items.map { it.pageCount })
+        assertEquals(
+            listOf("mixed", "video-only", "count-unknown", "mixed-count-unknown"),
+            page.items.map { it.id },
+        )
+        assertEquals(listOf(MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.PHOTO, MediaKind.PHOTO), page.items.map { it.kind })
+        assertEquals(listOf(2, null, null, null), page.items.map { it.pageCount })
+        assertEquals("$ORIGIN/albums/video-only#video-1", page.items[1].url)
+        assertEquals(listOf("含视频", "视频", null, "含视频"), page.items.map { it.extra["badge"] })
     }
 
     @Test
-    fun recognizesAllVideoPageAndCanContinueToPhotoPage() = runTest {
+    fun videoOnlyWorkKeepsThePageAndStillPaginates() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$ORIGIN/", """
                 <main>
@@ -44,7 +50,7 @@ class XxCosplayArchiveTest {
 
         val first = plugin.loadFeed(FeedRequest(plugin.id))
 
-        assertTrue(first.items.isEmpty())
+        assertEquals(MediaKind.VIDEO, first.items.single().kind)
         assertEquals(2, first.nextPage)
         assertEquals("mixed", plugin.loadFeed(FeedRequest(plugin.id, page = 2)).items.single().id)
     }

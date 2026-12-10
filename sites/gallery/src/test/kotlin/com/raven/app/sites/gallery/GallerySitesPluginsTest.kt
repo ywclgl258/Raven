@@ -346,6 +346,8 @@ class GallerySitesPluginsTest {
         assertEquals(475, feed.totalPages)
         assertEquals("sample-gallery", feed.items[0].id)
         assertEquals(99, feed.items[0].pageCount)
+        assertEquals("含视频", feed.items[0].extra["badge"])
+        assertNull(feed.items[1].extra["badge"])
 
         // Gallery detail: strict #gallery-1 isolation + embeddedVideos separation + clean blockquote metadata
         val galleryDetail = plugin.gallerySource.loadGalleryDetail(articleUrl)
@@ -453,7 +455,10 @@ class GallerySitesPluginsTest {
             val order = SiteId.ALL_LIVE.withIndex().associate { (i, id) -> id to i }
             val registry = SiteRegistry(plugins.sortedBy { order[it.id] ?: Int.MAX_VALUE })
             assertEquals(SiteId.PHOTO_SITES, registry.byPrimaryKind(MediaKind.PHOTO).map { it.id })
-            assertEquals(listOf(SiteId.COSPLAYTELE), registry.supportingKind(MediaKind.VIDEO).map { it.id })
+            assertEquals(
+                listOf(SiteId.COSPLAYTELE, SiteId.XXCOSPLAY),
+                registry.supportingKind(MediaKind.VIDEO).map { it.id },
+            )
 
             // Media host routing invariants
             assertEquals(SiteId.FOURKHD, registry.findForMediaHost("i0.wp.com")?.id)
@@ -931,7 +936,8 @@ class GallerySitesPluginsTest {
             <div class="row">
               <div class="col post-item">
                 <a href="https://cosplaytele.com/sample-gallery/"><img src="https://cosplaytele.com/wp-content/uploads/2026/11/sample-101_result.webp" class="wp-post-image" width="2133" height="1600" /></a>
-                <h5 class="post-title"><a href="https://cosplaytele.com/sample-gallery/">Sample Cosplayer cosplay Sample &#8211; Series &#8220;99 photos&#8221;</a></h5>
+                <div class="overlay-icon"><i class="icon-play" aria-hidden="true"></i></div>
+                <h5 class="post-title"><a href="https://cosplaytele.com/sample-gallery/">Sample Cosplayer cosplay Sample &#8211; Series &#8220;99 photos and 1 video&#8221;</a></h5>
               </div>
               <div class="col post-item">
                 <a href="https://cosplaytele.com/sample-second/"><img src="https://cosplaytele.com/wp-content/uploads/2026/11/sample2-26_result.webp" class="wp-post-image" width="2399" height="1600" /></a>

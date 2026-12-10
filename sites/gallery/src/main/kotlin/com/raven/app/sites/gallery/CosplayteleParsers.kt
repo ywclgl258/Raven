@@ -8,6 +8,7 @@ import com.raven.app.core.model.TagRef
 import java.util.Locale
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 /** Cosplaytele embedded-video, related-gallery, and metadata parsing helpers. */
 
@@ -17,6 +18,18 @@ private val BLOCKQUOTE_KV_REGEX = Regex(
 )
 private val BLOCKQUOTE_LINE_SPLIT_REGEX = Regex("<br\\s*/?>|</p>|</li>|\\r?\\n", RegexOption.IGNORE_CASE)
 private val COSPLAYTELE_WHITESPACE_REGEX = Regex("\\s+")
+private val COSPLAYTELE_VIDEO_COUNT_REGEX = Regex("\\b\\d+\\s+videos?\\b", RegexOption.IGNORE_CASE)
+
+/**
+ * Listing cards mark video works with a Flatsome `icon-play` overlay and an
+ * `"<n> photos and <m> videos"` title/aria-label, so the badge needs no extra request.
+ */
+internal fun extractVideoBadge(card: Element, title: String): String? {
+    if (COSPLAYTELE_VIDEO_COUNT_REGEX.containsMatchIn(title)) return GALLERY_VIDEO_BADGE
+    if (card.selectFirst("i.icon-play") != null) return GALLERY_VIDEO_BADGE
+    val ariaLabels = card.select("a[aria-label]").joinToString(" ") { it.attr("aria-label") }
+    return GALLERY_VIDEO_BADGE.takeIf { COSPLAYTELE_VIDEO_COUNT_REGEX.containsMatchIn(ariaLabels) }
+}
 
 internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
     val embeds = LinkedHashMap<String, CossoraEmbed>()

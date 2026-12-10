@@ -104,6 +104,7 @@ internal class WordPressPhotoCardParser(
         val pageCount = spec.pageCountExtractor?.invoke(card, title)
             ?: extractPhotoCountFromTitle(title)
         val cardTags = extractCardListingTags(card)
+        val badge = spec.badgeExtractor?.invoke(card, title)?.takeIf { it.isNotBlank() }
 
         return MediaItem(
             siteId = siteId,
@@ -117,6 +118,7 @@ internal class WordPressPhotoCardParser(
             views = views,
             dateLabel = dateLabel,
             tags = cardTags,
+            extra = badge?.let { mapOf("badge" to it) }.orEmpty(),
         )
     }
 

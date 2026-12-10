@@ -15,6 +15,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -24,6 +25,7 @@ import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.getHtmlPage
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -36,6 +38,9 @@ class XxCosplaySitePlugin(
     override val searchSource: SearchSource = this
     override val gallerySource: GallerySource = this
     override val directorySource: DirectorySource = this
+    override val videoSource: VideoSource = object : VideoSource {
+        override suspend fun loadVideoDetail(url: String): VideoDetail = resolveXxCosplayVideo(url)
+    }
     override val linkResolver: LinkResolver = XxCosplayRoutes
 
     private val galleries = LruCache<String, GalleryDetail>(maxEntries = 16)
@@ -105,7 +110,7 @@ class XxCosplaySitePlugin(
         (linkResolver.resolve(url) as? ResolvedLink.Gallery)
             ?: throw SiteException.ParseError("无法识别 XXCosplay 图集地址", id)
 
-    private suspend fun fetchDocument(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
+    internal suspend fun fetchDocument(url: String, allowCache: Boolean = true): Pair<Document, Boolean> {
         val response = httpClient.getHtmlPage(url, descriptor, allowCache = allowCache)
         val body = response.bodyText()
         val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
@@ -132,7 +137,7 @@ class XxCosplaySitePlugin(
     }
 
     companion object {
-        private val LATEST_SECTION = SiteSectionSpec(XxCosplayRoutes.LATEST, "最新图集", mediaKind = MediaKind.PHOTO)
+        private val LATEST_SECTION = SiteSectionSpec(XxCosplayRoutes.LATEST, "最新作品", mediaKind = MediaKind.PHOTO)
         private val DIRECTORY_SECTIONS = listOf(
             SiteSectionSpec(XxCosplayRoutes.ARTISTS, "Coser 目录", mediaKind = MediaKind.PHOTO, isDirectory = true),
             SiteSectionSpec(XxCosplayRoutes.TAGS, "标签目录", mediaKind = MediaKind.PHOTO, isDirectory = true),
@@ -142,6 +147,7 @@ class XxCosplaySitePlugin(
             id = SiteId.XXCOSPLAY,
             displayName = "XXCosplay",
             primaryKind = MediaKind.PHOTO,
+            supportedKinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
             defaultHost = XxCosplayRoutes.HOST,
             capabilities = setOf(
                 SiteCapability.FEED,
@@ -151,6 +157,7 @@ class XxCosplaySitePlugin(
                 SiteCapability.AUTHORS,
                 SiteCapability.TAGS,
                 SiteCapability.RELATED,
+                SiteCapability.DUAL_MEDIA,
             ),
             sections = listOf(LATEST_SECTION) + DIRECTORY_SECTIONS,
             networkProfile = SiteNetworkProfile(

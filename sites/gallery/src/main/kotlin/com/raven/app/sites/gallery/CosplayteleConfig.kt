@@ -108,6 +108,7 @@ internal fun buildCosplayteleConfig(): PhotoSiteConfig = PhotoSiteConfig(
         thumbSelectors = listOf("img.wp-post-image", "img"),
         primaryContainerSelector = "main",
         dateSelector = "time",
+        badgeExtractor = ::extractVideoBadge,
     ),
     imageSpec = ImageExtractionSpec.DomImages(
         // Strict #gallery-1 isolation: prevents trailing .crp_related thumbnails from mixing into the set.

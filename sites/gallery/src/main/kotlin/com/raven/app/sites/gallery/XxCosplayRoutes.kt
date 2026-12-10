@@ -19,6 +19,7 @@ internal object XxCosplayRoutes : LinkResolver {
     private const val SEARCH_PATH = "/search"
 
     val collectionScopes = mapOf(ARTISTS to SearchScope.AUTHOR, TAGS to SearchScope.TAG)
+    private val VIDEO_FRAGMENT_REGEX = Regex("^video-(\\d+)$", RegexOption.IGNORE_CASE)
     private val siteId get() = SiteId.XXCOSPLAY
 
     fun feedUrl(request: FeedRequest): String? {
@@ -40,6 +41,17 @@ internal object XxCosplayRoutes : LinkResolver {
     fun collectionUrl(section: String, slug: String): String =
         "$ORIGIN/$section/${HtmlUrlCleaner.encodePathSegment(slug)}"
 
+    /** Album video fragment URL; [index] is 1-based and matches [XxCosplayParser.videoClips] order. */
+    fun videoUrl(albumUrl: String, index: Int): String =
+        "${albumUrl.substringBefore('#')}#video-$index"
+
+    fun videoIndex(url: String): Int? = GalleryUrlUtils.parseUri(url)
+        ?.rawFragment?.trim()
+        ?.let { VIDEO_FRAGMENT_REGEX.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+        ?.takeIf { it > 0 }
+
+    private fun isVideoFragment(fragment: String): Boolean = VIDEO_FRAGMENT_REGEX.matches(fragment)
+
     fun siteUri(url: String): URI? = GalleryUrlUtils.parseUri(url)?.takeIf { uri ->
         uri.scheme.equals("https", ignoreCase = true) && uri.rawUserInfo == null &&
             (uri.port == -1 || uri.port == 443) &&
@@ -50,6 +62,7 @@ internal object XxCosplayRoutes : LinkResolver {
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
+        is ResolvedLink.Video -> link.canonicalUrl
         is ResolvedLink.Directory -> link.canonicalUrl
         is ResolvedLink.Feed -> feedUrl(link.request)
         else -> null
@@ -75,6 +88,15 @@ internal object XxCosplayRoutes : LinkResolver {
         val slug = HtmlUrlCleaner.decodePathSegment(rawSlug).takeIf(::isValidSlug) ?: return null
         if (section == ALBUMS) {
             val canonicalUrl = "$ORIGIN/$ALBUMS/${HtmlUrlCleaner.encodePathSegment(slug)}"
+            val fragment = uri.rawFragment?.trim().orEmpty()
+            if (isVideoFragment(fragment)) {
+                val index = fragment.substringAfterLast('-').toIntOrNull() ?: return null
+                return ResolvedLink.Video(
+                    siteId = siteId,
+                    id = "video-$slug-$index",
+                    canonicalUrl = videoUrl(canonicalUrl, index),
+                )
+            }
             val pageIndex = PhotoPageAddress.decode(XxCosplaySitePlugin.DESCRIPTOR, url) { canonicalUrl }
                 ?.takeIf { it.contentPage == 1 && it.offset == it.flatIndex - 1 }
                 ?.flatIndex

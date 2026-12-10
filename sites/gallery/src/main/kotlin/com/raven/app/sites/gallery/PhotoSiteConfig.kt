@@ -13,6 +13,12 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
+/** Feed badge for works that embed playable video alongside photos. */
+internal const val GALLERY_VIDEO_BADGE: String = "含视频"
+
+/** Feed badge for works that contain video only. */
+internal const val GALLERY_VIDEO_ONLY_BADGE: String = "视频"
+
 /**
  * Declarative routing scheme for photo/gallery archives.
  */
@@ -150,6 +156,8 @@ data class CardSpec(
     val defaultAspectRatio: Float? = null,
     val pagerLinkSelector: String = "a[href*=page/], a[href*=query-3-page=], a.page-numbers, a.page-number, a[data-paged]",
     val totalPagesExtractor: ((Document) -> Int?)? = null,
+    /** Optional per-card badge (e.g. video marker) surfaced as `MediaItem.extra["badge"]`. */
+    val badgeExtractor: ((card: Element, title: String) -> String?)? = null,
 )
 
 /**
