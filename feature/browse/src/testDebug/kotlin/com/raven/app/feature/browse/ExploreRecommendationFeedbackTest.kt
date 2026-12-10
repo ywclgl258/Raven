@@ -3,6 +3,8 @@ package com.raven.app.feature.browse
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -69,6 +71,27 @@ class ExploreRecommendationFeedbackTest {
         compose.onNodeWithTag("explore_rec_card_work-1").performTouchInput { longClick() }
         compose.onNodeWithTag("explore_rec_restore").performClick()
         compose.runOnIdle { assertEquals(1, restored) }
+    }
+
+    @Test
+    fun theRestoreActionShowsHowManyWorksAreBlocked() {
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                ExploreRecommendationSection(
+                    uiState = ExploreRecommendationsUiState(
+                        recommendations = listOf(card),
+                        blockedCount = 3,
+                    ),
+                    onOpenMedia = {},
+                    onRefresh = {},
+                    onAdjustTag = { _, _ -> },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("explore_rec_card_work-1").performTouchInput { longClick() }
+
+        compose.onNodeWithTag("explore_rec_restore").assertTextContains("恢复已屏蔽的 3 个作品")
     }
 
     @Test

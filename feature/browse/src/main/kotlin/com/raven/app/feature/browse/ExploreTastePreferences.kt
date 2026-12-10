@@ -1,6 +1,8 @@
 package com.raven.app.feature.browse
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,15 +12,25 @@ import com.raven.app.core.model.LibraryTagPreference
 import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.TagRef
 import java.io.IOException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 /** 保留原 `library_taste` 存储名以延续已保存的推荐权重。 */
 private val Context.libraryTasteStore by preferencesDataStore("library_taste")
 
-class ExploreTastePreferences(context: Context) {
-    private val store = context.applicationContext.libraryTasteStore
-    val adjustments = store.data.catch { error ->
+/**
+ * Endpoint-side tag weight adjustments.
+ *
+ * The store is injected so tests can supply an in-memory one; the adjustments flow then emits
+ * without touching the file system, which keeps the composed recommendation state observable.
+ */
+class ExploreTastePreferences(
+    private val store: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.libraryTasteStore)
+
+    val adjustments: Flow<Map<String, LibraryTagPreference>> = store.data.catch { error ->
         if (error is IOException) emit(emptyPreferences()) else throw error
     }.map { prefs ->
         prefs.asMap().mapNotNull { (key, value) ->

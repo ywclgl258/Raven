@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
-
+import androidx.test.core.app.ApplicationProvider
 import com.raven.app.core.common.CustomAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
@@ -15,6 +15,7 @@ import com.raven.app.core.database.dao.PlaybackPreferencesDao
 import com.raven.app.core.database.dao.ReaderPreferencesDao
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.FeedEventEntity
+import com.raven.app.core.database.entity.MediaLikeEntity
 import com.raven.app.core.database.repository.FeedEventRepository
 import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
@@ -26,20 +27,19 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.Dispatchers
-
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
-
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-
-import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -70,7 +70,6 @@ class ExploreRecommendationFeedbackViewModelTest {
         val feedDao = RecordingFeedEventDao()
         val viewModel = viewModel(feedDao)
         val item = work("work-1")
-
 
         viewModel.recordExposure(item)
         viewModel.recordSkipped(listOf(item))
@@ -105,6 +104,31 @@ class ExploreRecommendationFeedbackViewModelTest {
         assertEquals(listOf(FeedEventKind.IMPRESSION, FeedEventKind.SKIP), feedDao.rows.map { it.eventType })
     }
 
+    @Test
+    fun `the blocked count reaches the presented state`() = runTest(dispatcher) {
+        val feedDao = RecordingFeedEventDao()
+        val viewModel = viewModel(feedDao)
+
+        assertEquals(0, viewModel.awaitBlockedCount(0))
+
+        viewModel.blockRecommendation(work("work-1"))
+        assertEquals(1, viewModel.awaitBlockedCount(1))
+
+        viewModel.blockRecommendation(work("work-2"))
+        assertEquals(2, viewModel.awaitBlockedCount(2))
+
+        viewModel.restoreBlockedWorks()
+        assertEquals(0, viewModel.awaitBlockedCount(0))
+    }
+
+    /**
+     * Waits for the projected blocked count.
+     *
+     * The count is awaited instead of read after a scheduler drain: advancing the virtual clock
+     * far enough restarts the shared upstream and can swallow the intermediate value.
+     */
+    private suspend fun ExploreRecommendationsViewModel.awaitBlockedCount(count: Int): Int =
+        withTimeout(5_000L) { uiState.first { it.blockedCount == count } }.blockedCount
 
     private fun viewModel(feedDao: RecordingFeedEventDao): ExploreRecommendationsViewModel {
         val transactionRunner = object : DatabaseTransactionRunner {
@@ -118,7 +142,9 @@ class ExploreRecommendationFeedbackViewModelTest {
         )
         val likes = LikeRepository(emptyLikeDao(), transactionRunner)
         val tags = MediaTagCacheRepository(noOpDao(MediaTagCacheDao::class.java), transactionRunner)
-        val tastePreferences = ExploreTastePreferences(ApplicationProvider.getApplicationContext())
+        // The in-memory store keeps the adjustments flow emitting, so the composed state is
+        // observable instead of staying on its initial value.
+        val tastePreferences = ExploreTastePreferences(InMemoryPreferencesDataStore())
         val feedEvents = FeedEventRepository(
             dao = feedDao,
             transactionRunner = transactionRunner,
@@ -182,22 +208,22 @@ class ExploreRecommendationFeedbackViewModelTest {
 
     /** Likes are empty, but the flow must still emit so the UI state can be composed. */
     private fun emptyLikeDao(): MediaLikeDao = object : MediaLikeDao {
-        private val rows = MutableStateFlow<List<com.raven.app.core.database.entity.MediaLikeEntity>>(emptyList())
+        private val rows = MutableStateFlow<List<MediaLikeEntity>>(emptyList())
 
-        override fun observeAll(): Flow<List<com.raven.app.core.database.entity.MediaLikeEntity>> = rows
+        override fun observeAll(): Flow<List<MediaLikeEntity>> = rows
 
-        override fun observeBySite(siteId: String): Flow<List<com.raven.app.core.database.entity.MediaLikeEntity>> = rows
+        override fun observeBySite(siteId: String): Flow<List<MediaLikeEntity>> = rows
 
         override fun observeExists(siteId: String, mediaId: String): Flow<Boolean> =
             MutableStateFlow(false)
 
         override suspend fun exists(siteId: String, mediaId: String): Boolean = false
 
-        override suspend fun getAll(): List<com.raven.app.core.database.entity.MediaLikeEntity> = emptyList()
+        override suspend fun getAll(): List<MediaLikeEntity> = emptyList()
 
-        override suspend fun upsert(entity: com.raven.app.core.database.entity.MediaLikeEntity) = Unit
+        override suspend fun upsert(entity: MediaLikeEntity) = Unit
 
-        override suspend fun upsertAll(entities: List<com.raven.app.core.database.entity.MediaLikeEntity>) = Unit
+        override suspend fun upsertAll(entities: List<MediaLikeEntity>) = Unit
 
         override suspend fun delete(siteId: String, mediaId: String) = Unit
 
@@ -208,9 +234,12 @@ class ExploreRecommendationFeedbackViewModelTest {
 
     /** A DAO stub that answers reads without touching Room. */
     private fun <T> noOpDao(type: Class<T>): T = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, _ ->
-        when {
-            method.returnType == Flow::class.java -> emptyFlow<Any>()
-            method.returnType == List::class.java -> emptyList<Any>()
+        when (method.returnType) {
+            Flow::class.java -> emptyFlow<Any>()
+            List::class.java -> emptyList<Any>()
+            Boolean::class.javaPrimitiveType -> false
+            Int::class.javaPrimitiveType -> 0
+            Long::class.javaPrimitiveType -> 0L
             else -> null
         }
     } as T
