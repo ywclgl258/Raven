@@ -145,6 +145,12 @@ internal fun PlayerLibraryCoordinator.toggleLike() {
     }.distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
 
     session.scope.launch {
+        if (preferences.currentSettings().isIncognitoForSite(target.siteId) ||
+            preferences.privacy.isIncognitoForSite(target.siteId)
+        ) {
+            session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("无痕模式下不记录点赞"))
+            return@launch
+        }
         val liked = repo.toggle(
             LikedMedia(
                 siteId = target.siteId,

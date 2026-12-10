@@ -76,7 +76,7 @@ flowchart LR
 
 - **无痕模式 DB / 缓存层统一写守卫**：
   - `SettingsDataStore` 维护内存镜像 `_incognitoMode` 与 `_incognitoSiteIds`，对外提供 `isIncognitoForSite(siteId)` / `isIncognitoForSiteAsync(siteId)`（合并全局无痕 `incognito_mode` 与按站自动无痕 `incognito_site_ids`）。
-  - 在 `:core:database` 层统一注入 `HistoryRepository`、`SearchHistoryRepository`、`BrowsePositionRepository` 与 `MediaTagCacheRepository` 的写入口作为最终防线（仅撤销删除等用户显式恢复操作通过 `bypassIncognito = true` 放行）；无痕态切站与探索筛选仅留存在 `SettingsDataStore` 内存叠加层，不写 `ACTIVE_SITE_ID` 与 `site_explore_filter_<siteId>`。
+  - 在 `:core:database` 层统一注入 `HistoryRepository`、`SearchHistoryRepository`、`BrowsePositionRepository`、`MediaTagCacheRepository`、`NovelAnnotationRepository`、`ReadingSessionRepository`、`FeedEventRepository` 与 `LikeRepository` 的写入口作为最终防线（仅撤销删除等用户显式恢复操作通过 `bypassIncognito = true` 放行）；无痕态切站与探索筛选仅留存在 `SettingsDataStore` 内存叠加层，不写 `ACTIVE_SITE_ID` 与 `site_explore_filter_<siteId>`。
   - 在 `:core:media` 层：`PlayerSessionController` / `PlayerMediaSourceAssembler` 强制关闭流式缓存与 Seek 缓存写盘（`streamCacheEnabled && !incognito`、`seekCacheEnabled && !incognito`）；`GalleryPageRepository` 在无痕态改走纯内存瞬态 `incognitoCache`（支持 `clearIncognitoCache()`），不向磁盘写入图集 JSON/链接/图片缓存。
 - **私密空间屏障（`PrivateLibraryAccess`）**：统一过滤隐藏站点与隐藏片单（含 `DownloadStateRepository`、`LibrarySearchRepository` 的多站智能片单二次过滤与未读连载 `HIDDEN_LIBRARY_CTE`）；`duringRestore` 具备 `try/finally` 异常复位，杜绝恢复超时永久锁死资料库。
 
@@ -92,7 +92,7 @@ flowchart LR
 | `BrowsePositionRepository` | `browse_positions` | 持久化最近 32 个列表滚动位置与页码锚点，受无痕写守卫保护 |
 | `TagDictionaryRepository` | `tag_translations` | 合并远程/用户标签翻译并维护本地词典运行时快照 |
 | `MediaTagCacheRepository` | `media_tag_cache` | 按作品读写标签 JSON 缓存，供片单条件筛选和推荐使用，受无痕写守卫保护 |
-| `LikeRepository` | `media_likes` | 本地点赞/取消点赞（原子事务）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好 |
+| `LikeRepository` | `media_likes` | 本地点赞/取消点赞（原子事务）、按站点/全库订阅点赞流，并通过 `LikeRecommendationEngine` 计算加权标签偏好；写入受无痕写守卫保护，取消点赞与清空始终放行 |
 | `SeriesSkipRuleRepository` | `series_skip_rules` | 持久化本地离线片头/片尾跳过规则（不触发外网请求） |
 | `LibrarySearchRepository` | `library_search_fts`, `smart_shelves` | 封装 FTS4 全文检索并在私密空间锁定时对多站 `smart_shelves.filter_json` 命中项做二次可见性校验 |
 | `PreferencesRepository` | `SettingsDataStore`, `playback_preferences`, `reader_preferences` | 偏好统一门面：解析 2 级播放偏好与 3 级阅读偏好合并生效值，并代理无痕/保留策略设置 |

@@ -56,10 +56,12 @@ internal val databaseRepositoriesModule: Module = module {
     single { MediaAuthorOverrideRepository(dao = get()) }
     single { MediaTagOverrideRepository(dao = get()) }
     single {
+        val settingsStore = get<SettingsDataStore>()
         LikeRepository(
             mediaLikeDao = get(),
             transactionRunner = get(),
             privateLibrary = get(),
+            isIncognito = { siteId: SiteId? -> settingsStore.privacy.isIncognitoForSiteAsync(siteId?.value) },
         )
     }
     single {

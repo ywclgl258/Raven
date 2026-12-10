@@ -67,6 +67,12 @@ internal class GalleryLibraryActions(
         val tags = detail.allWorkTags().distinctBy { LikeRecommendationEngine.canonicalTagKey(it) }
         val authorName = (detail.authors.firstOrNull() ?: item.author)?.name.orEmpty()
         scope.launch(dispatchers.io) {
+            if (preferences.currentSettings().isIncognitoForSite(item.siteId) ||
+                preferences.privacy.isIncognitoForSite(item.siteId)
+            ) {
+                snackbar("无痕模式下不记录点赞")
+                return@launch
+            }
             val liked = repository.toggle(
                 LikedMedia(
                     siteId = item.siteId,
