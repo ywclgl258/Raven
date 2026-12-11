@@ -7,11 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.ColorFilter
-import com.raven.app.core.designsystem.theme.ReaderSurfacePalette
-import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.model.ReaderFit
-import kotlinx.coroutines.flow.SharedFlow
 
 /**
  * Landscape dual-page spread sheet rendering 1 or 2 pages side-by-side inside a unified
@@ -19,46 +15,34 @@ import kotlinx.coroutines.flow.SharedFlow
  */
 @Composable
 internal fun SpreadSheetCanvas(
-    sheetKey: Any,
-    sheetPages: List<Int>,
-    pagesMap: Map<Int, LoadedReaderPage>,
-    errorsMap: Map<Int, String>,
-    cropPercent: Int,
-    colorFilter: ColorFilter?,
-    autoTrimForPage: (Int) -> NormalizedCropRect,
-    onSingleTap: () -> Unit,
-    onRetryPage: (Int) -> Unit,
-    onZoomedChanged: (Boolean) -> Unit,
+    sheet: ReaderSpreadSheet,
+    actions: ReaderSpreadActions,
+    viewport: ReaderSpreadViewport,
     modifier: Modifier = Modifier,
-    tapZoneConfig: TapZoneConfig = TapZoneConfig(),
-    tapZoneActions: TapZoneActionsMap? = null,
-    smartEdgeBackground: Boolean = false,
-    surface: ReaderSurfacePalette,
-    bookPostureSplit: BookPostureSplit? = null,
-    rtl: Boolean = false,
-    onPreviousPage: () -> Unit = {},
-    onNextPage: () -> Unit = {},
-    keyboardZoomSteps: SharedFlow<Float>? = null,
 ) {
-    if (sheetPages.size == 1) {
+    if (sheet.sheetPages.size == 1) {
         SpreadSinglePage(
-            sheetKey, sheetPages.first(), pagesMap, errorsMap, cropPercent, colorFilter, autoTrimForPage,
-            onSingleTap, onRetryPage, onZoomedChanged, modifier, tapZoneConfig, tapZoneActions,
-            smartEdgeBackground, surface, rtl, onPreviousPage, onNextPage, keyboardZoomSteps,
+            pageNum = sheet.sheetPages.first(),
+            sheet = sheet,
+            actions = actions,
+            viewport = viewport,
+            modifier = modifier,
         )
         return
     }
 
-    val transform = rememberReaderZoomState(sheetKey)
-    val sampleBitmap = sheetPages.firstNotNullOfOrNull { pagesMap[it]?.bitmap }
+    val transform = rememberReaderZoomState(sheet.sheetKey)
+    val sampleBitmap = sheet.sheetPages.firstNotNullOfOrNull { sheet.pagesMap[it]?.bitmap }
     val spreadBgColor = rememberCanvasBackground(
-        key = sheetKey,
+        key = sheet.sheetKey,
         bitmap = sampleBitmap,
-        sample = smartEdgeBackground && surface.supportsSmartEdge,
+        sample = viewport.smartEdgeBackground && viewport.surface.supportsSmartEdge,
         label = "spreadCanvasEdgeBg",
-        fallback = surface.canvas,
+        fallback = viewport.surface.canvas,
     )
-    SpreadZoomEffects(transform, sheetKey, cropPercent, keyboardZoomSteps, onZoomedChanged)
+    SpreadZoomEffects(
+        transform, sheet.sheetKey, sheet.cropPercent, viewport.keyboardZoomSteps, actions.onZoomedChanged,
+    )
 
     Box(
         modifier = modifier
@@ -66,66 +50,60 @@ internal fun SpreadSheetCanvas(
             .background(spreadBgColor)
             .clipToBounds()
             .readerCanvasGestures(
-                sheetKey, transform, ReaderCanvasGestureGeometry(ReaderFit.HEIGHT, cropPercent),
+                sheet.sheetKey, transform, ReaderCanvasGestureGeometry(ReaderFit.HEIGHT, sheet.cropPercent),
                 onTap = { tap ->
                     handleReaderCanvasTap(
-                        tap, transform.viewportSize, tapZoneConfig, rtl, onSingleTap, onPreviousPage, onNextPage,
-                        customActions = tapZoneActions,
+                        tap, transform.viewportSize, viewport.tapZoneConfig, viewport.rtl,
+                        actions.onSingleTap, actions.onPreviousPage, actions.onNextPage,
+                        customActions = viewport.tapZoneActions,
                     )
                 },
             ),
         contentAlignment = Alignment.Center,
     ) {
         ReaderSpreadPages(
-            spreadRenderPages(sheetPages, rtl), pagesMap, errorsMap, cropPercent, colorFilter, autoTrimForPage,
-            onRetryPage, bookPostureSplit, transform,
+            spreadRenderPages(sheet.sheetPages, viewport.rtl), sheet.pagesMap, sheet.errorsMap,
+            sheet.cropPercent, sheet.colorFilter, sheet.autoTrimForPage,
+            actions.onRetryPage, viewport.bookPostureSplit, transform,
         )
     }
 }
 
 @Composable
 private fun SpreadSinglePage(
-    sheetKey: Any,
     pageNum: Int,
-    pagesMap: Map<Int, LoadedReaderPage>,
-    errorsMap: Map<Int, String>,
-    cropPercent: Int,
-    colorFilter: ColorFilter?,
-    autoTrimForPage: (Int) -> NormalizedCropRect,
-    onSingleTap: () -> Unit,
-    onRetryPage: (Int) -> Unit,
-    onZoomedChanged: (Boolean) -> Unit,
+    sheet: ReaderSpreadSheet,
+    actions: ReaderSpreadActions,
+    viewport: ReaderSpreadViewport,
     modifier: Modifier,
-    tapZoneConfig: TapZoneConfig,
-    tapZoneActions: TapZoneActionsMap?,
-    smartEdgeBackground: Boolean,
-    surface: ReaderSurfacePalette,
-    rtl: Boolean,
-    onPreviousPage: () -> Unit,
-    onNextPage: () -> Unit,
-    keyboardZoomSteps: SharedFlow<Float>?,
 ) {
     PagedReaderCanvas(
-        pageKey = sheetKey,
-        pageNumber = pageNum,
-        loadedPage = pagesMap[pageNum],
-        errorMessage = errorsMap[pageNum],
-        fit = ReaderFit.HEIGHT,
-        cropPercent = cropPercent,
-        colorFilter = colorFilter,
-        autoTrim = autoTrimForPage(pageNum),
-        onSingleTap = onSingleTap,
-        onRetry = { onRetryPage(pageNum) },
-        onZoomedChanged = onZoomedChanged,
-        tapZoneConfig = tapZoneConfig,
-        tapZoneActions = tapZoneActions,
-        isRtl = rtl,
-        smartEdgeBackground = smartEdgeBackground,
-        canvasBackground = surface.canvas,
-        supportsSmartEdge = surface.supportsSmartEdge,
-        onPreviousPage = onPreviousPage,
-        onNextPage = onNextPage,
+        page = ReaderPageContent(
+            pageKey = sheet.sheetKey,
+            pageNumber = pageNum,
+            loadedPage = sheet.pagesMap[pageNum],
+            errorMessage = sheet.errorsMap[pageNum],
+            fit = ReaderFit.HEIGHT,
+            cropPercent = sheet.cropPercent,
+            colorFilter = sheet.colorFilter,
+            autoTrim = sheet.autoTrimForPage(pageNum),
+        ),
+        actions = ReaderCanvasActions(
+            onSingleTap = actions.onSingleTap,
+            onRetry = { actions.onRetryPage(pageNum) },
+            onZoomedChanged = actions.onZoomedChanged,
+            onPreviousPage = actions.onPreviousPage,
+            onNextPage = actions.onNextPage,
+        ),
+        viewport = ReaderCanvasViewport(
+            tapZoneConfig = viewport.tapZoneConfig,
+            tapZoneActions = viewport.tapZoneActions,
+            isRtl = viewport.rtl,
+            smartEdgeBackground = viewport.smartEdgeBackground,
+            supportsSmartEdge = viewport.surface.supportsSmartEdge,
+            keyboardZoomSteps = viewport.keyboardZoomSteps,
+        ),
+        canvasBackground = viewport.surface.canvas,
         modifier = modifier,
-        keyboardZoomSteps = keyboardZoomSteps,
     )
 }

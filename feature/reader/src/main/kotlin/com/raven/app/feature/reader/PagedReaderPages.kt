@@ -44,32 +44,38 @@ internal fun PagedReaderPages(
         val loaded = uiState.bufferState.pages[pageNumber]
         ComicPagedPage(pagerState = pagerState, pageIndex = idx, animation = pageAnimation) {
             PagedReaderCanvas(
-                pageKey = "${if (reverseLayout) "rtl" else "ltr"}_${entry.key}",
-                pageNumber = pageNumber,
-                loadedPage = loaded,
-                errorMessage = uiState.bufferState.errors[pageNumber],
-                fit = uiState.preferences.fit,
-                cropPercent = uiState.preferences.cropPercent,
-                colorFilter = colorFilter,
-                autoTrim = uiState.pageTrim(uiState.mediaId, pageNumber, loaded?.bitmap),
-                onSingleTap = onSingleTap,
-                onRetry = { onRetryPage(pageNumber) },
-                onZoomedChanged = { zoomed ->
-                    if (pagerState.currentPage == idx) {
-                        isZoomed = zoomed
-                        onZoomedChanged(zoomed)
-                    }
-                },
-                tapZoneConfig = uiState.tapZoneConfig,
-                tapZoneActions = uiState.tapZoneActions,
-                isRtl = reverseLayout,
-                widePageHalf = entry.half,
-                smartEdgeBackground = uiState.preferences.smartEdgeBackground,
+                page = ReaderPageContent(
+                    pageKey = "${if (reverseLayout) "rtl" else "ltr"}_${entry.key}",
+                    pageNumber = pageNumber,
+                    loadedPage = loaded,
+                    errorMessage = uiState.bufferState.errors[pageNumber],
+                    fit = uiState.preferences.fit,
+                    cropPercent = uiState.preferences.cropPercent,
+                    colorFilter = colorFilter,
+                    autoTrim = uiState.pageTrim(uiState.mediaId, pageNumber, loaded?.bitmap),
+                ),
+                actions = ReaderCanvasActions(
+                    onSingleTap = onSingleTap,
+                    onRetry = { onRetryPage(pageNumber) },
+                    onZoomedChanged = { zoomed ->
+                        if (pagerState.currentPage == idx) {
+                            isZoomed = zoomed
+                            onZoomedChanged(zoomed)
+                        }
+                    },
+                    onPreviousPage = onPreviousPage,
+                    onNextPage = onNextPage,
+                ),
+                viewport = ReaderCanvasViewport(
+                    tapZoneConfig = uiState.tapZoneConfig,
+                    tapZoneActions = uiState.tapZoneActions,
+                    isRtl = reverseLayout,
+                    widePageHalf = entry.half,
+                    smartEdgeBackground = uiState.preferences.smartEdgeBackground,
+                    supportsSmartEdge = surface.supportsSmartEdge,
+                    keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
+                ),
                 canvasBackground = surface.canvas,
-                supportsSmartEdge = surface.supportsSmartEdge,
-                onPreviousPage = onPreviousPage,
-                onNextPage = onNextPage,
-                keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
             )
         }
     }

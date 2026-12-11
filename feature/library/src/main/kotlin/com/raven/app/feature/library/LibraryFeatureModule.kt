@@ -91,18 +91,20 @@ val libraryFeatureModule: Module = module {
 
     viewModel {
         LibraryHubViewModel(
+            dependencies = LibraryHubViewModelDependencies(
+                shelfRepository = get(),
+                historyRepository = get(),
+                favoriteRepository = get(),
+                bookmarkRepository = get(),
+                subscriptionRepository = get(),
+                downloadGateway = get(),
+                localLibraryImporter = get(),
+                siteRegistry = get(),
+                dispatchers = get(),
+                preferencesRepository = get(),
+                privateLibrary = get(),
+            ),
             savedStateHandle = get(),
-            privateLibrary = get(),
-            shelfRepository = get(),
-            historyRepository = get(),
-            favoriteRepository = get(),
-            bookmarkRepository = get(),
-            subscriptionRepository = get(),
-            downloadGateway = get(),
-            localLibraryImporter = get(),
-            siteRegistry = get(),
-            dispatchers = get(),
-            preferencesRepository = get(),
         )
     }
 

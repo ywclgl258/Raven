@@ -93,11 +93,7 @@ internal fun LazyListScope.shelfDetailEntries(
 internal fun ShelfDetailList(
     uiState: ShelfDetailUiState,
     navigator: LibraryNavigator,
-    onSelectCompletion: (ShelfCompletionFilter) -> Unit,
-    onSelectMediaKind: (MediaKind?) -> Unit,
-    onSelectSite: (SiteId?) -> Unit,
-    onSelectAddedWindow: (ShelfAddedWindow) -> Unit,
-    onResetFilters: () -> Unit,
+    filterActions: ShelfDetailFilterActions,
     onMoveUp: (SiteId, String) -> Unit,
     onMoveDown: (SiteId, String) -> Unit,
     onStartOnlineQueue: () -> Unit,
@@ -137,10 +133,13 @@ internal fun ShelfDetailList(
 
     // Collapsible multi-filter bar (search moved to top bar)
     shelfFilterItem(
-        uiState, onSelectCompletion, onSelectMediaKind, onSelectSite, onSelectAddedWindow,
-        onResetFilters, controls,
+        uiState, filterActions.onSelectCompletion, filterActions.onSelectMediaKind,
+        filterActions.onSelectSite, filterActions.onSelectAddedWindow,
+        filterActions.onResetFilters, controls,
     )
 
-    shelfDetailEntries(uiState, navigator, onResetFilters, onMoveUp, onMoveDown, controls)
+    shelfDetailEntries(
+        uiState, navigator, filterActions.onResetFilters, onMoveUp, onMoveDown, controls,
+    )
     }
 }

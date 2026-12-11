@@ -19,6 +19,31 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** [ReaderGalleryLoader] 的仓储与运行时依赖。 */
+internal data class ReaderGalleryLoaderDependencies(
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val route: RavenRoute.Reader,
+    val plugin: SitePlugin?,
+    val isInvalidSiteId: Boolean,
+    val initialState: ReaderUiState,
+    val pageLoader: ReaderPageLoader,
+    val handoff: ReaderChapterHandoff,
+    val historyRepository: HistoryRepository,
+)
+
+/** [ReaderGalleryLoader] 与阅读会话协作对象之间的绑定。 */
+internal data class ReaderGalleryLoaderBindings(
+    val preferences: ReaderPreferenceController,
+    val chapters: ReaderSerialChapterController,
+    val progressStore: ReaderProgressStore,
+    val pageBuffer: ReaderPageBufferController,
+    val sharedAspectRatios: MutableMap<Int, Float>,
+    val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
+    val emitEvent: suspend (ReaderEvent) -> Unit,
+    val onRatiosSeeded: () -> Unit = {},
+)
+
 /**
  * Loads the primary gallery and restores its initial page, settings and chapter list.
  *
@@ -26,29 +51,31 @@ import kotlinx.coroutines.withContext
  * application -> failure mapping); each phase lives in its own method so no branch chain grows here.
  */
 internal class ReaderGalleryLoader(
-    private val scope: CoroutineScope,
-    private val dispatchers: AppDispatchers,
-    private val route: RavenRoute.Reader,
-    private val plugin: SitePlugin?,
-    private val isInvalidSiteId: Boolean,
-    initialState: ReaderUiState,
-    private val pageLoader: ReaderPageLoader,
-    private val handoff: ReaderChapterHandoff,
-    private val historyRepository: HistoryRepository,
-    private val preferences: ReaderPreferenceController,
-    private val chapters: ReaderSerialChapterController,
-    private val progressStore: ReaderProgressStore,
-    private val pageBuffer: ReaderPageBufferController,
-    private val sharedAspectRatios: MutableMap<Int, Float>,
-    private val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
-    private val emitEvent: suspend (ReaderEvent) -> Unit,
-    private val onRatiosSeeded: () -> Unit = {},
+    dependencies: ReaderGalleryLoaderDependencies,
+    bindings: ReaderGalleryLoaderBindings,
 ) {
-    private val siteId = initialState.siteId
-    private val mediaId = initialState.mediaId
-    private val url = initialState.url
-    private val offlineOnly = initialState.offlineOnly
-    private val supportsOriginalImages = initialState.supportsOriginalImages
+    private val scope = dependencies.scope
+    private val dispatchers = dependencies.dispatchers
+    private val route = dependencies.route
+    private val plugin = dependencies.plugin
+    private val isInvalidSiteId = dependencies.isInvalidSiteId
+    private val pageLoader = dependencies.pageLoader
+    private val handoff = dependencies.handoff
+    private val historyRepository = dependencies.historyRepository
+    private val preferences = bindings.preferences
+    private val chapters = bindings.chapters
+    private val progressStore = bindings.progressStore
+    private val pageBuffer = bindings.pageBuffer
+    private val sharedAspectRatios = bindings.sharedAspectRatios
+    private val update = bindings.update
+    private val emitEvent = bindings.emitEvent
+    private val onRatiosSeeded = bindings.onRatiosSeeded
+
+    private val siteId = dependencies.initialState.siteId
+    private val mediaId = dependencies.initialState.mediaId
+    private val url = dependencies.initialState.url
+    private val offlineOnly = dependencies.initialState.offlineOnly
+    private val supportsOriginalImages = dependencies.initialState.supportsOriginalImages
     private val descriptor = plugin?.descriptor
     private var loadJob: Job? = null
 

@@ -32,9 +32,7 @@ internal fun GalleryDetailContent(
 ) {
     val colors = LocalRavenColors.current
     val pagesByIndex = remember(detail.pages) { detail.pages.associateBy { it.index } }
-    val bookmarkedPages = remember(uiState.pageBookmarks) {
-        uiState.pageBookmarks.mapTo(hashSetOf()) { it.page }
-    }
+    val bookmarkedPages = remember(uiState.pageBookmarks) { uiState.pageBookmarks.mapTo(hashSetOf()) { it.page } }
     val totalPages = detail.pageCount.coerceAtLeast(detail.pages.size)
     val isSerialComic = !detail.chaptersUrl.isNullOrBlank()
     val previewCount = if (showAllPreviewPages) totalPages else minOf(totalPages, INITIAL_PREVIEW_PAGE_LIMIT)
@@ -80,8 +78,8 @@ internal fun GalleryDetailContent(
             )
 
             galleryPreviewItems(
-                uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader, pagesByIndex,
-                bookmarkedPages, totalPages, isSerialComic, gridColumns, previewRows,
+                uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader,
+                GalleryPreviewPageIndex(pagesByIndex, bookmarkedPages), totalPages, isSerialComic, gridColumns, previewRows,
             )
 
             galleryRelatedItems(uiState, detail, navigation::openRelated, showAllCommentsState)

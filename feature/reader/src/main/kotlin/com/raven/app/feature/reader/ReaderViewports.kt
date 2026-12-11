@@ -64,9 +64,27 @@ internal fun StripReaderViewport(
     }
 
     StripReaderFrame(
-        uiState, onSingleTap, onRetryPage, onRetryAppendChapter, transform, isZoomed,
-        stripEntries, appendedChapterMap, listState, stripAutoScrollEnabled, nextChapter,
-        colorFilter, chapterPull, colors, surface.canvas,
+        uiState = uiState,
+        content = ReaderStripContent(
+            transform = transform,
+            isZoomed = isZoomed,
+            stripEntries = stripEntries,
+            appendedChapterMap = appendedChapterMap,
+            listState = listState,
+            stripAutoScrollEnabled = stripAutoScrollEnabled,
+            nextChapter = nextChapter,
+            colorFilter = colorFilter,
+        ),
+        actions = ReaderStripActions(
+            onSingleTap = onSingleTap,
+            onRetryPage = onRetryPage,
+            onRetryAppendChapter = onRetryAppendChapter,
+        ),
+        environment = ReaderStripEnvironment(
+            chapterPull = chapterPull,
+            colors = colors,
+            canvas = surface.canvas,
+        ),
     )
 }
 

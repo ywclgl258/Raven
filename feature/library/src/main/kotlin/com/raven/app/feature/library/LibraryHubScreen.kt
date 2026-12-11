@@ -8,11 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SmartShelfFilterSpec
-import com.raven.app.core.model.SmartShelfRule
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -77,15 +73,18 @@ fun LibraryHubScreen(
         uiState = uiState,
         navigator = navigator,
         siteId = siteId,
-        downloadsTopBar = downloadsTopBar,
-        favoritesTopBar = favoritesTopBar,
-        topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
+        topBarStates = LibraryHubTopBarStates(
+            downloadsTopBar = downloadsTopBar, favoritesTopBar = favoritesTopBar,
+            topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
+        ),
         librarySearchAction = hubLibrarySearchAction(navigator, searchState, searchViewModel),
         onSelectTab = { tab -> tabChangedByUser = true; viewModel.selectTab(tab) },
-        onCreateShelf = viewModel::createShelf, onUpdateShelf = viewModel::updateShelf,
-        onToggleShelfPinned = viewModel::toggleShelfPinned, onDeleteShelf = viewModel::deleteShelf,
-        onSaveSmartShelf = viewModel::saveSmartShelf, onDeleteSmartShelf = viewModel::deleteSmartShelf,
-        onDismissMessage = viewModel::clearMessage,
+        shelfActions = LibraryHubShelfActions(
+            onCreateShelf = viewModel::createShelf, onUpdateShelf = viewModel::updateShelf,
+            onToggleShelfPinned = viewModel::toggleShelfPinned, onDeleteShelf = viewModel::deleteShelf,
+            onSaveSmartShelf = viewModel::saveSmartShelf, onDeleteSmartShelf = viewModel::deleteSmartShelf,
+            onDismissMessage = viewModel::clearMessage,
+        ),
         tutorialActions = HubTutorialActions(viewModel::completeLibraryTutorial, viewModel::skipAllTutorials),
         downloadsContent = { layout, onScroll ->
             DownloadsScreen(
@@ -109,32 +108,12 @@ fun LibraryHubScreenContent(
     navigator: LibraryNavigator,
     onSelectTab: (LibraryHubTab) -> Unit,
     modifier: Modifier = Modifier,
-    onCreateShelf: (name: String, note: String, isPinned: Boolean) -> Unit,
-    onUpdateShelf: (shelfId: String, name: String, note: String, isPinned: Boolean) -> Unit,
-    onToggleShelfPinned: (Shelf) -> Unit,
-    onDeleteShelf: (String) -> Unit,
-    onSaveSmartShelf: (
-        id: String,
-        name: String,
-        rule: SmartShelfRule,
-        mediaKindFilter: MediaKind?,
-        siteIdFilter: SiteId?,
-        isPinned: Boolean,
-        filterSpec: SmartShelfFilterSpec,
-    ) -> Unit,
-    onDeleteSmartShelf: (String) -> Unit,
-    onDismissMessage: () -> Unit,
+    shelfActions: LibraryHubShelfActions,
+    contentSlots: LibraryHubContentSlots,
+    topBarStates: LibraryHubTopBarStates,
     onCompleteTutorial: () -> Unit = {},
     onSkipAllTutorials: () -> Unit = {},
     siteId: SiteId? = null,
-    librarySearch: (@Composable () -> Unit)? = null,
-    topBarSearchAction: (@Composable () -> Unit)? = null,
-    localLibrary: @Composable () -> Unit = {},
-    downloadsContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)? = null,
-    favoritesContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)? = null,
-    downloadsTopBar: HubDownloadsTopBarState? = null,
-    favoritesTopBar: HubFavoritesTopBarState? = null,
-    topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
 ) {
     val controls = rememberShelfHubControls(siteId)
 
@@ -144,22 +123,22 @@ fun LibraryHubScreenContent(
         navigator = navigator,
         siteId = siteId,
         modifier = modifier,
-        librarySearch = librarySearch,
-        topBarSearchAction = topBarSearchAction,
-        localLibrary = localLibrary,
-        downloadsContent = downloadsContent,
-        favoritesContent = favoritesContent,
-        downloadsTopBar = downloadsTopBar,
-        favoritesTopBar = favoritesTopBar,
-        topBarConfig = topBarConfig,
+        librarySearch = contentSlots.librarySearch,
+        topBarSearchAction = contentSlots.topBarSearchAction,
+        localLibrary = contentSlots.localLibrary,
+        downloadsContent = contentSlots.downloadsContent,
+        favoritesContent = contentSlots.favoritesContent,
+        downloadsTopBar = topBarStates.downloadsTopBar,
+        favoritesTopBar = topBarStates.favoritesTopBar,
+        topBarConfig = topBarStates.topBarConfig,
         shelvesContent = {
             LibraryShelfList(
                 uiState = uiState,
                 navigator = navigator,
-                onDismissMessage = onDismissMessage,
+                onDismissMessage = shelfActions.onDismissMessage,
                 onCreateShelf = { controls.showCreateShelfSheet = true },
                 onEditShelf = { controls.editingShelfId = it.id },
-                onToggleShelfPinned = onToggleShelfPinned,
+                onToggleShelfPinned = shelfActions.onToggleShelfPinned,
                 onDeleteShelf = { controls.deletingShelfId = it.id },
                 onCreateSmartShelf = { controls.showCreateSmartShelfSheet = true },
                 onEditSmartShelf = { controls.editingSmartShelfId = it.id },
@@ -169,10 +148,22 @@ fun LibraryHubScreenContent(
     )
 
     // Create / Edit Custom Shelf Sheet
-    ShelfHubCustomDialogs(uiState, onCreateShelf, onUpdateShelf, onDeleteShelf, controls)
+    ShelfHubCustomDialogs(
+        uiState,
+        shelfActions.onCreateShelf,
+        shelfActions.onUpdateShelf,
+        shelfActions.onDeleteShelf,
+        controls,
+    )
 
     // Create / Edit Smart Shelf Sheet (single-screen)
-    ShelfHubSmartDialogs(uiState, onSaveSmartShelf, onDeleteSmartShelf, siteId, controls)
+    ShelfHubSmartDialogs(
+        uiState,
+        shelfActions.onSaveSmartShelf,
+        shelfActions.onDeleteSmartShelf,
+        siteId,
+        controls,
+    )
 
     ShelfHubTutorial(uiState, onCompleteTutorial, onSkipAllTutorials)
 }

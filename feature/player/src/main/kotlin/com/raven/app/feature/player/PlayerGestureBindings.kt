@@ -86,61 +86,67 @@ internal fun PlayerGestureBindings(
     toggleFullscreenAction: () -> Unit,
 ) {
     PlayerGestureLayer(
-        isLocked = uiState.local.isLocked,
-        durationMs = uiState.effectiveDurationMs,
-        currentPositionMs = uiState.positionMs,
-        // `uiState.positionMs` is structurally zeroed and `progressState` is a
-        // WhileSubscribed flow that freezes once the controls leave composition (4.5s auto
-        // hide). A swipe that starts from a frozen/zero value would jump wildly, so the
-        // gesture start must read the live player position instead.
-        currentPositionMsProvider = actions.currentPositionMs,
-        sensitivitySeconds = uiState.playbackPreferences.gestureSensitivitySeconds,
-        longPressBaseSpeed = uiState.playbackPreferences.longPressSpeed,
-        currentBrightnessProvider = { brightness.floatValue },
-        currentVolumeRatioProvider = { readMediaVolumeRatio(audioManager) },
-        onSingleTap = { overlay.controlsVisible = !overlay.controlsVisible },
-        onLockedTap = {
-            overlay.unlockPillVisible = true
-            overlay.unlockPillTick += 1
-        },
-        onDoubleTapZone = { zone ->
-            handlePlayerDoubleTap(actions.seekByConfiguredStep, uiState, overlay, scope, toggleFullscreenAction, zone)
-        },
-        onLongPressStart = { actions.startTemporarySpeed() },
-        onLongPressSpeedChange = { speed -> actions.updateTemporarySpeed(speed) },
-        onLongPressLock = { actions.lockTemporarySpeed() },
-        onLongPressEnd = { actions.stopTemporarySpeed() },
-        onSeekDragPreview = { targetMs, deltaMs ->
-            overlay.doubleTapHudJob?.cancel()
-            overlay.gestureHudState = PlayerGestureHudState.Seek(
-                targetMs = targetMs,
-                durationMs = uiState.effectiveDurationMs,
-                deltaMs = deltaMs,
-            )
-            actions.requestSeekPreviewFrame(targetMs)
-        },
-        onSeekDragCommit = { targetMs ->
-            overlay.gestureHudState = PlayerGestureHudState.Hidden
-            actions.clearSeekPreviewFrame()
-            actions.seekTo(targetMs)
-        },
-        onSeekDragCancel = {
-            overlay.gestureHudState = PlayerGestureHudState.Hidden
-            actions.clearSeekPreviewFrame()
-        },
-        onBrightnessChange = { fraction ->
-            overlay.doubleTapHudJob?.cancel()
-            brightness.floatValue = fraction
-            navigator.setWindowBrightness(fraction)
-            overlay.gestureHudState = PlayerGestureHudState.Brightness(fraction)
-        },
-        onVolumeChange = { fraction ->
-            overlay.doubleTapHudJob?.cancel()
-            val quantized = applyMediaVolumeRatio(audioManager, fraction)
-            overlay.gestureHudState = PlayerGestureHudState.Volume(quantized)
-        },
-        onVerticalDragEnd = {
-            overlay.gestureHudState = PlayerGestureHudState.Hidden
-        },
+        state = PlayerGestureState(
+            isLocked = uiState.local.isLocked,
+            durationMs = uiState.effectiveDurationMs,
+            currentPositionMs = uiState.positionMs,
+            // `uiState.positionMs` is structurally zeroed and `progressState` is a
+            // WhileSubscribed flow that freezes once the controls leave composition (4.5s auto
+            // hide). A swipe that starts from a frozen/zero value would jump wildly, so the
+            // gesture start must read the live player position instead.
+            currentPositionMsProvider = actions.currentPositionMs,
+            sensitivitySeconds = uiState.playbackPreferences.gestureSensitivitySeconds,
+            currentBrightnessProvider = { brightness.floatValue },
+            currentVolumeRatioProvider = { readMediaVolumeRatio(audioManager) },
+            longPressBaseSpeed = uiState.playbackPreferences.longPressSpeed,
+        ),
+        taps = PlayerGestureTapActions(
+            onSingleTap = { overlay.controlsVisible = !overlay.controlsVisible },
+            onLockedTap = {
+                overlay.unlockPillVisible = true
+                overlay.unlockPillTick += 1
+            },
+            onDoubleTapZone = { zone ->
+                handlePlayerDoubleTap(actions.seekByConfiguredStep, uiState, overlay, scope, toggleFullscreenAction, zone)
+            },
+            onLongPressStart = { actions.startTemporarySpeed() },
+            onLongPressEnd = { actions.stopTemporarySpeed() },
+            onLongPressSpeedChange = { speed -> actions.updateTemporarySpeed(speed) },
+            onLongPressLock = { actions.lockTemporarySpeed() },
+        ),
+        drags = PlayerGestureDragActions(
+            onSeekDragPreview = { targetMs, deltaMs ->
+                overlay.doubleTapHudJob?.cancel()
+                overlay.gestureHudState = PlayerGestureHudState.Seek(
+                    targetMs = targetMs,
+                    durationMs = uiState.effectiveDurationMs,
+                    deltaMs = deltaMs,
+                )
+                actions.requestSeekPreviewFrame(targetMs)
+            },
+            onSeekDragCommit = { targetMs ->
+                overlay.gestureHudState = PlayerGestureHudState.Hidden
+                actions.clearSeekPreviewFrame()
+                actions.seekTo(targetMs)
+            },
+            onSeekDragCancel = {
+                overlay.gestureHudState = PlayerGestureHudState.Hidden
+                actions.clearSeekPreviewFrame()
+            },
+            onBrightnessChange = { fraction ->
+                overlay.doubleTapHudJob?.cancel()
+                brightness.floatValue = fraction
+                navigator.setWindowBrightness(fraction)
+                overlay.gestureHudState = PlayerGestureHudState.Brightness(fraction)
+            },
+            onVolumeChange = { fraction ->
+                overlay.doubleTapHudJob?.cancel()
+                val quantized = applyMediaVolumeRatio(audioManager, fraction)
+                overlay.gestureHudState = PlayerGestureHudState.Volume(quantized)
+            },
+            onVerticalDragEnd = {
+                overlay.gestureHudState = PlayerGestureHudState.Hidden
+            },
+        ),
     )
 }

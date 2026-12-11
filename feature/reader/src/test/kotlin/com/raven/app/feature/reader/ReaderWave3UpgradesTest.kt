@@ -557,24 +557,28 @@ class ReaderWave3UpgradesTest {
             )
             val vm = GalleryDetailViewModel(
                 route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "secret-book", detail.item.url),
-                siteRegistry = SiteRegistry(
-                    listOf(FakeGallerySitePlugin(sampleSiteDescriptor(SiteId.NHENTAI), detailHandler = { detail })),
+                dependencies = GalleryDetailViewModelDependencies(
+                    siteRegistry = SiteRegistry(
+                        listOf(FakeGallerySitePlugin(sampleSiteDescriptor(SiteId.NHENTAI), detailHandler = { detail })),
+                    ),
+                    pageLoader = FakeReaderPageLoader(
+                        detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+                    ),
+                    localLibraryImporter = harness.localLibraryImporter,
+                    downloadGateway = FakeGalleryDownloadGateway(),
+                    exportGateway = harness.exportGateway,
+                    historyRepository = harness.historyRepository,
+                    favoriteRepository = harness.favoriteRepository,
+                    shelfRepository = harness.shelfRepository,
+                    bookmarkRepository = harness.bookmarkRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    preferencesRepository = harness.preferencesRepository,
+                    dispatchers = harness.dispatchers,
                 ),
-                pageLoader = FakeReaderPageLoader(
-                    detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+                options = GalleryDetailViewModelOptions(
+                    mediaTagCacheRepository = harness.mediaTagCacheRepository,
+                    clock = harness.clock,
                 ),
-                localLibraryImporter = harness.localLibraryImporter,
-                downloadGateway = FakeGalleryDownloadGateway(),
-                exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                bookmarkRepository = harness.bookmarkRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                preferencesRepository = harness.preferencesRepository,
-                dispatchers = harness.dispatchers,
-                mediaTagCacheRepository = harness.mediaTagCacheRepository,
-                clock = harness.clock,
             )
             advanceUntilIdle()
 
@@ -720,19 +724,23 @@ class ReaderWave3UpgradesTest {
                 startPage = 1,
                 parent = parent,
             ),
-            siteRegistry = registry,
-            pageLoader = loader,
-            serialChapterLoader = chapterLoader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = persistenceScope,
-            clock = harness.clock,
-            subscriptionRepository = harness.subscriptionRepository,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                serialChapterLoader = chapterLoader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = persistenceScope,
+                clock = harness.clock,
+                subscriptionRepository = harness.subscriptionRepository,
+            ),
         )
     }
 

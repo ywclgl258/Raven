@@ -1,6 +1,5 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,8 +8,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
@@ -23,27 +20,8 @@ import com.raven.app.core.designsystem.theme.RavenFrostedBox
 @Composable
 internal fun ReaderBottomChromeSurface(
     uiState: ReaderUiState,
-    onScrubPreview: (Int) -> Unit,
-    onScrubCommit: (Int) -> Unit,
-    onOpenThumbnails: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onToggleSpreadOffset: () -> Unit,
-    onToggleModePanel: () -> Unit,
-    onToggleBrightnessPanel: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onPreviousChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onOpenChapters: () -> Unit,
-    pages: List<Int>,
-    currentPage: Int,
-    totalPages: Int,
-    maxIdx: Int,
-    currentIdx: Int,
-    scrubInteractions: MutableInteractionSource,
-    displayPage: Int,
-    isScrubbingState: MutableState<Boolean>,
-    scrubIndexState: MutableIntState,
-    onJumpToPage: (Int) -> Unit = {},
+    actions: ReaderBottomChromeActions,
+    scrubState: ReaderPageScrubState,
 ) {
     val colors = LocalRavenColors.current
     val reduceTransparency = LocalReduceTransparency.current
@@ -66,20 +44,22 @@ internal fun ReaderBottomChromeSurface(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-            ReaderSerialNavigation(uiState, onPreviousChapter, onNextChapter, onOpenChapters)
+            ReaderSerialNavigation(uiState, actions.onPreviousChapter, actions.onNextChapter, actions.onOpenChapters)
 
             // Page Scrubber Row
             ReaderPageSlider(
-                onScrubPreview, onScrubCommit, pages, currentPage, totalPages, maxIdx, currentIdx,
-                scrubInteractions, displayPage, isScrubbingState, scrubIndexState,
+                actions.onScrubPreview, actions.onScrubCommit, scrubState.pages, scrubState.currentPage,
+                scrubState.totalPages, scrubState.maxIdx, scrubState.currentIdx,
+                scrubState.scrubInteractions, scrubState.displayPage, scrubState.isScrubbingState,
+                scrubState.scrubIndexState,
                 isRtl = uiState.preferences.mode == ReaderMode.RTL,
-                onJumpToPage = onJumpToPage,
+                onJumpToPage = actions.onJumpToPage,
             )
 
             // 5 Quick Action Buttons: 缩略图 / 书签 / 模式 / 亮度与自动翻页 / 更多设置
             ReaderQuickActionBar(
-                uiState, onOpenThumbnails, onOpenBookmarks, onToggleSpreadOffset,
-                onToggleModePanel, onToggleBrightnessPanel, onOpenSettings,
+                uiState, actions.onOpenThumbnails, actions.onOpenBookmarks, actions.onToggleSpreadOffset,
+                actions.onToggleModePanel, actions.onToggleBrightnessPanel, actions.onOpenSettings,
             )
             }
         }

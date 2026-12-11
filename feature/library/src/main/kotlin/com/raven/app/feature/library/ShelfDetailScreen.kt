@@ -17,10 +17,6 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SmartShelfFilterSpec
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,23 +53,31 @@ fun ShelfDetailScreen(
         navigator = navigator,
         screenTestTag = "shelf_detail_screen",
         onSearchQueryChange = viewModel::updateSearchQuery,
-        onSelectCompletion = viewModel::selectCompletionFilter,
-        onSelectMediaKind = viewModel::selectMediaKindFilter,
-        onSelectSite = viewModel::selectSiteFilter,
-        onSelectAddedWindow = viewModel::selectAddedWindow,
         onSelectViewSort = viewModel::selectViewSort,
-        onResetFilters = viewModel::resetFilters,
-        onMoveUp = viewModel::moveItemUp,
-        onMoveDown = viewModel::moveItemDown,
-        onToggleCompleted = viewModel::toggleItemCompleted,
-        onRemoveItem = viewModel::removeItem,
-        onStartOnlineQueue = { viewModel.startSequentialOnline() },
-        onStartOfflineQueue = { viewModel.startSequentialOffline() },
-        onEnqueueMissingDownloads = viewModel::enqueueMissingDownloads,
-        onCancelBatchDownload = viewModel::cancelBatchDownload,
-        onSaveCustomMetadata = viewModel::updateCustomShelfMetadata,
-        onSaveSmartMetadata = null,
-        onDeleteShelf = viewModel::deleteCurrentShelf,
+        filterActions = ShelfDetailFilterActions(
+            onSelectCompletion = viewModel::selectCompletionFilter,
+            onSelectMediaKind = viewModel::selectMediaKindFilter,
+            onSelectSite = viewModel::selectSiteFilter,
+            onSelectAddedWindow = viewModel::selectAddedWindow,
+            onResetFilters = viewModel::resetFilters,
+        ),
+        entryActions = ShelfDetailEntryActions(
+            onMoveUp = viewModel::moveItemUp,
+            onMoveDown = viewModel::moveItemDown,
+            onToggleCompleted = viewModel::toggleItemCompleted,
+            onRemoveItem = viewModel::removeItem,
+        ),
+        queueActions = ShelfDetailQueueActions(
+            onStartOnlineQueue = { viewModel.startSequentialOnline() },
+            onStartOfflineQueue = { viewModel.startSequentialOffline() },
+            onEnqueueMissingDownloads = viewModel::enqueueMissingDownloads,
+            onCancelBatchDownload = viewModel::cancelBatchDownload,
+        ),
+        metadataActions = ShelfDetailMetadataActions(
+            onSaveCustomMetadata = viewModel::updateCustomShelfMetadata,
+            onSaveSmartMetadata = null,
+            onDeleteShelf = viewModel::deleteCurrentShelf,
+        ),
         onClearMessage = viewModel::clearMessage,
         modifier = modifier,
     )
@@ -85,23 +89,11 @@ internal fun ShelfDetailScreenBody(
     navigator: LibraryNavigator,
     screenTestTag: String,
     onSearchQueryChange: (String) -> Unit,
-    onSelectCompletion: (ShelfCompletionFilter) -> Unit,
-    onSelectMediaKind: (MediaKind?) -> Unit,
-    onSelectSite: (SiteId?) -> Unit,
-    onSelectAddedWindow: (ShelfAddedWindow) -> Unit,
     onSelectViewSort: (ShelfViewSort) -> Unit,
-    onResetFilters: () -> Unit,
-    onMoveUp: (SiteId, String) -> Unit,
-    onMoveDown: (SiteId, String) -> Unit,
-    onToggleCompleted: (ShelfEntryUi) -> Unit,
-    onRemoveItem: (SiteId, String) -> Unit,
-    onStartOnlineQueue: () -> Unit,
-    onStartOfflineQueue: () -> Unit,
-    onEnqueueMissingDownloads: () -> Unit,
-    onCancelBatchDownload: () -> Unit,
-    onSaveCustomMetadata: ((name: String, note: String, isPinned: Boolean, coverKey: String?, clearCover: Boolean) -> Unit)?,
-    onSaveSmartMetadata: ((name: String, rule: com.raven.app.core.model.SmartShelfRule, kind: MediaKind?, siteId: SiteId?, isPinned: Boolean, filterSpec: SmartShelfFilterSpec) -> Unit)?,
-    onDeleteShelf: () -> Unit,
+    filterActions: ShelfDetailFilterActions,
+    entryActions: ShelfDetailEntryActions,
+    queueActions: ShelfDetailQueueActions,
+    metadataActions: ShelfDetailMetadataActions,
     onClearMessage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -119,6 +111,11 @@ internal fun ShelfDetailScreenBody(
         fallbackTopPadding
     }
     val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
+    val scrollState = ShelfDetailScrollState(
+        effectiveSearchExpanded = effectiveSearchExpanded, listState = listState, listTopPadding = listTopPadding,
+        scrollFraction = scrollFraction, topBarFrostedFraction = topBarFrostedFraction,
+        topBarHeightPx = topBarHeightPx,
+    )
 
     val availableSorts = remember(uiState.isSmartShelf) {
         if (uiState.isSmartShelf) {
@@ -129,21 +126,26 @@ internal fun ShelfDetailScreenBody(
     }
 
     ShelfDetailContent(
-        uiState, navigator, screenTestTag, onSearchQueryChange, onSelectCompletion,
-        onSelectMediaKind, onSelectSite, onSelectAddedWindow, onResetFilters, onMoveUp,
-        onMoveDown, onStartOnlineQueue, onStartOfflineQueue, onClearMessage, modifier,
-        effectiveSearchExpanded, listState, listTopPadding, scrollFraction, topBarFrostedFraction,
-        topBarHeightPx, controls,
+        uiState = uiState, navigator = navigator, screenTestTag = screenTestTag,
+        onSearchQueryChange = onSearchQueryChange, filterActions = filterActions,
+        onMoveUp = entryActions.onMoveUp, onMoveDown = entryActions.onMoveDown,
+        onStartOnlineQueue = queueActions.onStartOnlineQueue, onStartOfflineQueue = queueActions.onStartOfflineQueue,
+        onClearMessage = onClearMessage, modifier = modifier, scrollState = scrollState, controls = controls,
     )
 
     // View Sort Bottom Sheet (never overwrites manual order)
     ShelfDetailActionSheets(
-        uiState, navigator, onSelectViewSort, onToggleCompleted, onRemoveItem,
-        onEnqueueMissingDownloads, onCancelBatchDownload, availableSorts, controls,
+        uiState = uiState, navigator = navigator, onSelectViewSort = onSelectViewSort,
+        onToggleCompleted = entryActions.onToggleCompleted, onRemoveItem = entryActions.onRemoveItem,
+        onEnqueueMissingDownloads = queueActions.onEnqueueMissingDownloads,
+        onCancelBatchDownload = queueActions.onCancelBatchDownload, availableSorts = availableSorts,
+        controls = controls,
     )
     // Edit Sheet (Custom Shelf Metadata w/ Custom Cover vs Smart Shelf Editor)
     ShelfDetailEditSheets(
-        uiState, onSaveCustomMetadata, onSaveSmartMetadata, onDeleteShelf, controls,
+        uiState = uiState, onSaveCustomMetadata = metadataActions.onSaveCustomMetadata,
+        onSaveSmartMetadata = metadataActions.onSaveSmartMetadata, onDeleteShelf = metadataActions.onDeleteShelf,
+        controls = controls,
     )
 }
 

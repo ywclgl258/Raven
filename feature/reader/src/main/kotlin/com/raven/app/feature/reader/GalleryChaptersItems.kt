@@ -38,12 +38,14 @@ internal fun LazyListScope.galleryChaptersItems(
                 chapters = uiState.chapters,
                 loading = uiState.chaptersLoading,
                 error = uiState.chaptersError,
-                currentChapterId = detail.item.id,
-                currentChapterUrl = detail.item.extra["chapterUrl"].orEmpty(),
-                currentChapterHints = listOfNotNull(
-                    detail.item.extra["chapterId"],
-                    detail.item.extra["chapterUuid"],
-                    detail.item.extra["chapterHid"],
+                current = ChapterPickerCurrentTarget(
+                    currentChapterId = detail.item.id,
+                    currentChapterUrl = detail.item.extra["chapterUrl"].orEmpty(),
+                    currentChapterHints = listOfNotNull(
+                        detail.item.extra["chapterId"],
+                        detail.item.extra["chapterUuid"],
+                        detail.item.extra["chapterHid"],
+                    ),
                 ),
                 onSelect = onOpenChapter,
                 onLongSelect = onOpenChapterDetail,

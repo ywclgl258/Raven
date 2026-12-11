@@ -4,16 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
-import com.raven.app.core.database.repository.BookmarkRepository
-import com.raven.app.core.database.repository.FavoriteRepository
-import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.deleteLocalBookCompletely
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.MediaKind
@@ -23,7 +14,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SmartShelfFilterSpec
 import com.raven.app.core.model.SmartShelfRule
 import com.raven.app.core.sitespi.ResolvedLink
-import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,20 +28,22 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class LibraryHubViewModel(
-    private val shelfRepository: ShelfRepository,
-    private val historyRepository: HistoryRepository,
-    private val favoriteRepository: FavoriteRepository,
-    private val bookmarkRepository: BookmarkRepository,
-    private val subscriptionRepository: SubscriptionRepository,
-    private val downloadGateway: LibraryDownloadGateway,
-    private val localLibraryImporter: LocalLibraryImporter,
-    private val siteRegistry: SiteRegistry,
-    private val dispatchers: AppDispatchers,
-    clockMs: () -> Long = System::currentTimeMillis,
-    private val preferencesRepository: PreferencesRepository? = null,
-    private val privateLibrary: PrivateLibraryAccess? = null,
+    dependencies: LibraryHubViewModelDependencies,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
+    private val shelfRepository = dependencies.shelfRepository
+    private val historyRepository = dependencies.historyRepository
+    private val favoriteRepository = dependencies.favoriteRepository
+    private val bookmarkRepository = dependencies.bookmarkRepository
+    private val subscriptionRepository = dependencies.subscriptionRepository
+    private val downloadGateway = dependencies.downloadGateway
+    private val localLibraryImporter = dependencies.localLibraryImporter
+    private val siteRegistry = dependencies.siteRegistry
+    private val dispatchers = dependencies.dispatchers
+    private val clockMs = dependencies.clockMs
+    private val preferencesRepository = dependencies.preferencesRepository
+    private val privateLibrary = dependencies.privateLibrary
+
     private val selectedTab = savedStateHandle.getMutableStateFlow("libraryHubTab", LibraryHubTab.FAVORITES)
     private val importState = MutableStateFlow(LocalImportState())
     private val imports = LocalLibraryImports(

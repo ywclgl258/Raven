@@ -7,7 +7,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.ImageUpscaleMode
-import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.ReaderPreferences
 import kotlin.math.roundToInt
@@ -74,33 +73,19 @@ internal fun ReaderImagePreferences(
 @Composable
 internal fun ReaderPageLayoutSettings(
     uiState: ReaderUiState,
-    onSelectMode: (ReaderMode) -> Unit,
-    onSelectFit: (ReaderFit) -> Unit,
-    onCropChange: (Int) -> Unit,
-    onAutoTrimMarginsChange: (Boolean) -> Unit,
-    onCombineCoverChange: (Boolean) -> Unit,
-    onSpreadSoloWidePagesChange: (Boolean) -> Unit,
-    onToggleSpreadShift: () -> Unit,
-    onStripPageGapChange: (Int) -> Unit,
-    onSmartEdgeBackgroundChange: (Boolean) -> Unit,
-    onAutoWebtoonDetectChange: (Boolean) -> Unit,
-    onShowStatusBarChange: (Boolean) -> Unit,
-    onAutoSplitWidePagesChange: (Boolean) -> Unit,
-    onImageUpscaleModeChange: (ImageUpscaleMode) -> Unit,
-    onPreferOriginalChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
-    spreadRtl: Boolean = false,
-    onSpreadRtlChange: (Boolean) -> Unit = {},
+    layout: ReaderLayoutPreferenceActions,
+    image: ReaderImagePreferenceActions,
 ) {
     RavenGroupedSection(title = "排版与画面") {
-        ReaderModePreferences(uiState, onSelectMode, onSelectFit, onStripPageGapChange, prefs)
+        ReaderModePreferences(uiState, layout.onSelectMode, layout.onSelectFit, layout.onStripPageGapChange, prefs)
         RavenGroupedDivider()
         RavenGroupedSliderRow(
             title = "白边裁切",
             subtitle = "裁切页面四周留白（0%–20%）",
             icon = RavenIcons.Outlined.Crop,
             value = prefs.cropPercent.toFloat(),
-            onValueChange = { onCropChange(it.roundToInt()) },
+            onValueChange = { layout.onCropChange(it.roundToInt()) },
             valueLabel = "${prefs.cropPercent}%",
             valueRange = 0f..20f,
             steps = 19,
@@ -111,12 +96,16 @@ internal fun ReaderPageLayoutSettings(
             subtitle = "检测并收起扫描图中的白色或黑色页边",
             icon = RavenIcons.Outlined.Crop,
             checked = prefs.autoTrimMargins,
-            onCheckedChange = onAutoTrimMarginsChange,
+            onCheckedChange = layout.onAutoTrimMarginsChange,
         )
         ReaderSpreadPreferences(
-            onCombineCoverChange, onSpreadSoloWidePagesChange, onToggleSpreadShift, prefs,
-            spreadRtl = spreadRtl, onSpreadRtlChange = onSpreadRtlChange,
+            layout.onCombineCoverChange, layout.onSpreadSoloWidePagesChange, layout.onToggleSpreadShift, prefs,
+            spreadRtl = layout.spreadRtl, onSpreadRtlChange = layout.onSpreadRtlChange,
         )
-        ReaderImagePreferences(uiState, onSmartEdgeBackgroundChange, onAutoWebtoonDetectChange, onShowStatusBarChange, onAutoSplitWidePagesChange, onImageUpscaleModeChange, onPreferOriginalChange, prefs)
+        ReaderImagePreferences(
+            uiState, image.onSmartEdgeBackgroundChange, image.onAutoWebtoonDetectChange,
+            image.onShowStatusBarChange, image.onAutoSplitWidePagesChange,
+            image.onImageUpscaleModeChange, image.onPreferOriginalChange, prefs,
+        )
     }
 }

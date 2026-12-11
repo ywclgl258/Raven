@@ -144,11 +144,7 @@ private fun NovelDetailBody(
         val indexed = detail.volumes.mapIndexed { idx, vol -> idx to vol }
         if (uiState.isOrderReversed) indexed.reversed() else indexed
     }
-    val initialExpanded = remember(detail.item.id) {
-        val resumeId = uiState.resumeChapter?.id
-        val foundIdx = detail.volumes.indexOfFirst { vol -> vol.chapters.any { it.id == resumeId } }
-        setOf(if (foundIdx >= 0) foundIdx else 0)
-    }
+    val initialExpanded = remember(detail.item.id) { initialExpandedVolumeIndex(detail, uiState) }
     var expandedVolumes by remember(detail.item.id) { mutableStateOf(initialExpanded) }
 
     LazyColumn(
@@ -181,23 +177,34 @@ private fun NovelDetailBody(
             )
         }
         novelVolumeCatalogItems(
-            orderedVolumes = orderedVolumes,
-            expandedVolumes = expandedVolumes,
-            loadingVolumeIds = uiState.loadingVolumeIds,
-            volumeErrors = uiState.volumeErrors,
-            cachedChapterIds = uiState.cachedChapterIds,
-            chapterProgress = uiState.chapterProgress,
-            activeChapterId = uiState.resumeChapter?.id,
-            isReversed = uiState.isOrderReversed,
+            catalog = NovelCatalogData(
+                orderedVolumes = orderedVolumes,
+                expandedVolumes = expandedVolumes,
+                loadingVolumeIds = uiState.loadingVolumeIds,
+                volumeErrors = uiState.volumeErrors,
+                cachedChapterIds = uiState.cachedChapterIds,
+                chapterProgress = uiState.chapterProgress,
+                activeChapterId = uiState.resumeChapter?.id,
+                isReversed = uiState.isOrderReversed,
+            ),
+            actions = NovelCatalogActions(
+                onToggleExpand = { volIdx ->
+                    val expanding = volIdx !in expandedVolumes
+                    expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
+                    if (expanding) onEnsureVolumeLoaded(volIdx)
+                },
+                onRetryVolume = onEnsureVolumeLoaded,
+                onCacheVolume = onCacheVolume,
+                onOpenChapter = onOpenChapter,
+            ),
             keyPrefix = "detail",
-            onToggleExpand = { volIdx ->
-                val expanding = volIdx !in expandedVolumes
-                expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
-                if (expanding) onEnsureVolumeLoaded(volIdx)
-            },
-            onRetryVolume = onEnsureVolumeLoaded,
-            onCacheVolume = onCacheVolume,
-            onOpenChapter = onOpenChapter,
         )
     }
+}
+
+/** 默认展开续读章节所在分卷，没有续读记录时展开首卷。 */
+private fun initialExpandedVolumeIndex(detail: NovelDetail, uiState: NovelDetailUiState): Set<Int> {
+    val resumeId = uiState.resumeChapter?.id
+    val foundIdx = detail.volumes.indexOfFirst { vol -> vol.chapters.any { it.id == resumeId } }
+    return setOf(if (foundIdx >= 0) foundIdx else 0)
 }

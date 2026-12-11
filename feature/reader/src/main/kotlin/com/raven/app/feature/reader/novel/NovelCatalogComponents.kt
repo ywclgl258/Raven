@@ -183,52 +183,42 @@ internal fun NovelVolumeStatusRow(isLoading: Boolean, errorMessage: String?, onR
 }
 
 internal fun LazyListScope.novelVolumeCatalogItems(
-    orderedVolumes: List<Pair<Int, NovelVolume>>,
-    expandedVolumes: Set<Int>,
-    loadingVolumeIds: Set<String>,
-    volumeErrors: Map<String, String>,
-    cachedChapterIds: Set<String>,
-    chapterProgress: Map<String, NovelChapterProgress>,
-    activeChapterId: String?,
-    isReversed: Boolean,
+    catalog: NovelCatalogData,
+    actions: NovelCatalogActions,
     keyPrefix: String = "vol",
-    onToggleExpand: (Int) -> Unit,
-    onRetryVolume: (Int) -> Unit,
-    onCacheVolume: ((Int) -> Unit)? = null,
-    onOpenChapter: (NovelChapterRef) -> Unit,
 ) {
-    orderedVolumes.forEach { (volIndex, volume) ->
+    catalog.orderedVolumes.forEach { (volIndex, volume) ->
         val volKey = volume.id.ifBlank { volIndex.toString() }
-        val isExpanded = volIndex in expandedVolumes
-        val isVolLoading = volKey in loadingVolumeIds
-        val volError = volumeErrors[volKey]
-        val readCount = volume.chapters.count { (chapterProgress[it.id]?.percent ?: 0) >= 95 }
-        val cachedCount = volume.chapters.count { it.id in cachedChapterIds }
+        val isExpanded = volIndex in catalog.expandedVolumes
+        val isVolLoading = volKey in catalog.loadingVolumeIds
+        val volError = catalog.volumeErrors[volKey]
+        val readCount = volume.chapters.count { (catalog.chapterProgress[it.id]?.percent ?: 0) >= 95 }
+        val cachedCount = volume.chapters.count { it.id in catalog.cachedChapterIds }
         item(key = "${keyPrefix}_header_$volIndex") {
             NovelVolumeHeader(
                 volume = volume,
                 expanded = isExpanded,
                 readCount = readCount,
                 cachedCount = cachedCount,
-                onToggleExpand = { onToggleExpand(volIndex) },
-                onCacheVolume = onCacheVolume?.let { cb -> { cb(volIndex) } },
+                onToggleExpand = { actions.onToggleExpand(volIndex) },
+                onCacheVolume = actions.onCacheVolume?.let { cb -> { cb(volIndex) } },
                 isLoading = isVolLoading,
             )
         }
         if (isExpanded) {
             if (isVolLoading || volError != null) {
                 item(key = "${keyPrefix}_status_$volIndex") {
-                    NovelVolumeStatusRow(isLoading = isVolLoading, errorMessage = volError, onRetry = { onRetryVolume(volIndex) })
+                    NovelVolumeStatusRow(isLoading = isVolLoading, errorMessage = volError, onRetry = { actions.onRetryVolume(volIndex) })
                 }
             } else {
-                val chapters = if (isReversed) volume.chapters.reversed() else volume.chapters
+                val chapters = if (catalog.isReversed) volume.chapters.reversed() else volume.chapters
                 items(chapters, key = { "${keyPrefix}_${volIndex}_${it.id}" }) { chapter ->
                     NovelChapterRow(
                         chapter = chapter,
-                        isActive = activeChapterId == chapter.id,
-                        isCached = chapter.id in cachedChapterIds,
-                        progressPercent = chapterProgress[chapter.id]?.percent,
-                        onClick = { onOpenChapter(chapter) },
+                        isActive = catalog.activeChapterId == chapter.id,
+                        isCached = chapter.id in catalog.cachedChapterIds,
+                        progressPercent = catalog.chapterProgress[chapter.id]?.percent,
+                        onClick = { actions.onOpenChapter(chapter) },
                     )
                 }
             }

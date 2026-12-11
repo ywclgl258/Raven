@@ -38,27 +38,15 @@ internal fun NovelPagedContentView(
     content: NovelChapterContent,
     typography: NovelTypographySettings,
     palette: NovelReaderPalette,
-    initialBlockIndex: Int,
-    pageStepEvents: SharedFlow<Int>,
-    pageJumpEvents: SharedFlow<Int>,
-    onToggleChrome: () -> Unit,
-    onProgressChanged: (blockIndex: Int, percent: Int, page: Int, totalPages: Int) -> Unit,
-    onOpenImage: (String) -> Unit,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
     fontFamily: FontFamily = FontFamily.Default,
-    pageAnimation: NovelPageAnimation = NovelPageAnimation.SLIDE,
-    annotations: List<NovelAnnotation> = emptyList(),
-    annotationTarget: NovelSelection? = null,
-    jumpTarget: NovelJumpTarget? = null,
-    onLongPressParagraph: ((NovelSelection) -> Unit)? = null,
-    onConsumeJump: () -> Unit = {},
-    onPageSettled: () -> Unit = {},
+    annotationState: NovelAnnotationState,
+    pager: NovelPagerControl,
+    actions: NovelPagedActions,
 ) {
     val rtl = typography.readingDirection == NovelReadingDirection.PAGED_RTL
     val scope = rememberCoroutineScope()
     val motionReduced = LocalMotionReduced.current
-    val effectiveAnimation = if (motionReduced) NovelPageAnimation.NONE else pageAnimation
+    val effectiveAnimation = if (motionReduced) NovelPageAnimation.NONE else pager.pageAnimation
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val availWidth = (maxWidth.value - typography.horizontalMarginDp * 2f).coerceAtLeast(120f)
         val availHeight = (maxHeight.value - 92f).coerceAtLeast(180f)
@@ -69,21 +57,21 @@ internal fun NovelPagedContentView(
         val pages = remember(content.chapterId, charsPerLine, linesPerPage, typography.paragraphIndentChars, gapLines) {
             paginateNovelContent(content.title, content.blocks, charsPerLine, linesPerPage, typography.paragraphIndentChars, gapLines)
         }
-        val initialPage = remember(content.chapterId, pages.size) { findPageIndexForBlock(pages, initialBlockIndex) }
+        val initialPage = remember(content.chapterId, pages.size) { findPageIndexForBlock(pages, pager.initialBlockIndex) }
         val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pages.size })
         val stepPage: (Int) -> Unit = { step ->
             val target = pagerState.currentPage + step
             when {
-                target < 0 -> onPrevChapter()
-                target >= pages.size -> onNextChapter()
+                target < 0 -> actions.onPrevChapter()
+                target >= pages.size -> actions.onNextChapter()
                 effectiveAnimation == NovelPageAnimation.NONE ->
                     scope.launch { pagerState.scrollToPage(target) }
                 else -> scope.launch { pagerState.animateScrollToPage(target) }
             }
         }
-        NovelPagedEffects(pagerState, pages, pageStepEvents, pageJumpEvents, stepPage, onProgressChanged, onPageSettled)
-        NovelPagedJumpEffect(pagerState, pages, jumpTarget, onConsumeJump)
-        NovelPagedTapLayer(rtl = rtl, pageCount = pages.size, stepPage = stepPage, onToggleChrome = onToggleChrome) {
+        NovelPagedEffects(pagerState, pages, pager.pageStepEvents, pager.pageJumpEvents, stepPage, actions.onProgressChanged, actions.onPageSettled)
+        NovelPagedJumpEffect(pagerState, pages, annotationState.jumpTarget, actions.onConsumeJump)
+        NovelPagedTapLayer(rtl = rtl, pageCount = pages.size, stepPage = stepPage, onToggleChrome = actions.onToggleChrome) {
             NovelPagePager(
                 pagerState = pagerState,
                 rtl = rtl,
@@ -93,10 +81,10 @@ internal fun NovelPagedContentView(
                 palette = palette,
                 fontFamily = fontFamily,
                 pageAnimation = effectiveAnimation,
-                onOpenImage = onOpenImage,
-                annotations = annotations,
-                annotationTarget = annotationTarget,
-                onLongPressParagraph = onLongPressParagraph,
+                onOpenImage = actions.onOpenImage,
+                annotations = annotationState.annotations,
+                annotationTarget = annotationState.annotationTarget,
+                onLongPressParagraph = actions.onLongPressParagraph,
             )
         }
     }

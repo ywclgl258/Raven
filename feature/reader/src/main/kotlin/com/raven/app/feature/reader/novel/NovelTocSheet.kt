@@ -59,22 +59,26 @@ internal fun NovelTocBottomSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             novelVolumeCatalogItems(
-                orderedVolumes = orderedVolumes,
-                expandedVolumes = expandedVolumes,
-                loadingVolumeIds = loadingVolumeIds,
-                volumeErrors = volumeErrors,
-                cachedChapterIds = cachedChapterIds,
-                chapterProgress = chapterProgress,
-                activeChapterId = currentChapterId,
-                isReversed = isReversed,
+                catalog = NovelCatalogData(
+                    orderedVolumes = orderedVolumes,
+                    expandedVolumes = expandedVolumes,
+                    loadingVolumeIds = loadingVolumeIds,
+                    volumeErrors = volumeErrors,
+                    cachedChapterIds = cachedChapterIds,
+                    chapterProgress = chapterProgress,
+                    activeChapterId = currentChapterId,
+                    isReversed = isReversed,
+                ),
+                actions = NovelCatalogActions(
+                    onToggleExpand = { volIdx ->
+                        val expanding = volIdx !in expandedVolumes
+                        expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
+                        if (expanding) onExpandVolume(volIdx)
+                    },
+                    onRetryVolume = onExpandVolume,
+                    onOpenChapter = onSelectChapter,
+                ),
                 keyPrefix = "toc",
-                onToggleExpand = { volIdx ->
-                    val expanding = volIdx !in expandedVolumes
-                    expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
-                    if (expanding) onExpandVolume(volIdx)
-                },
-                onRetryVolume = onExpandVolume,
-                onOpenChapter = onSelectChapter,
             )
         }
     }

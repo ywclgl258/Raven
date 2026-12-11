@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryDetail
@@ -20,6 +21,31 @@ import kotlinx.coroutines.withContext
 import com.raven.app.core.database.repository.followSeries
 import com.raven.app.core.database.repository.unfollowSeries
 
+/** [GalleryChapterController] 的仓储与运行时依赖。 */
+internal data class GalleryChapterControllerDependencies(
+    val siteId: SiteId,
+    val mediaId: String,
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val siteRegistry: SiteRegistry,
+    val pageLoader: ReaderPageLoader,
+    val history: HistoryRepository,
+    val favorites: FavoriteRepository,
+    val subscriptions: SubscriptionRepository,
+    val preferences: PreferencesRepository,
+    val downloadsGateway: GalleryDownloadGateway,
+)
+
+/** [GalleryChapterController] 读取视图状态与通知宿主的回调绑定。 */
+internal data class GalleryChapterControllerBindings(
+    val plugin: () -> SitePlugin?,
+    val state: () -> GalleryDetailUiState,
+    val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
+    val snackbar: (String) -> Unit,
+    val setActiveMediaId: (String) -> Unit,
+    val onChapterResumed: (detail: GalleryDetail, resolvedId: String) -> Unit = { _, _ -> },
+)
+
 /**
  * Chapter list loading for serial comics on the gallery detail page: manual refresh, initial
  * auto-resume to the newest unfinished chapter, work-series identity, and series follow toggling.
@@ -28,24 +54,27 @@ import com.raven.app.core.database.repository.unfollowSeries
  * and call sites stay unchanged.
  */
 internal class GalleryChapterController(
-    private val siteId: SiteId,
-    private val mediaId: String,
-    private val scope: CoroutineScope,
-    private val dispatchers: AppDispatchers,
-    private val siteRegistry: SiteRegistry,
-    private val pageLoader: ReaderPageLoader,
-    private val history: HistoryRepository,
-    private val favorites: FavoriteRepository,
-    private val subscriptions: SubscriptionRepository,
-    private val preferences: com.raven.app.core.database.repository.PreferencesRepository,
-    private val downloadsGateway: GalleryDownloadGateway,
-    private val plugin: () -> SitePlugin?,
-    private val state: () -> GalleryDetailUiState,
-    private val update: ((GalleryDetailUiState) -> GalleryDetailUiState) -> Unit,
-    private val snackbar: (String) -> Unit,
-    private val setActiveMediaId: (String) -> Unit,
-    private val onChapterResumed: (detail: GalleryDetail, resolvedId: String) -> Unit = { _, _ -> },
+    dependencies: GalleryChapterControllerDependencies,
+    bindings: GalleryChapterControllerBindings,
 ) {
+    private val siteId = dependencies.siteId
+    private val mediaId = dependencies.mediaId
+    private val scope = dependencies.scope
+    private val dispatchers = dependencies.dispatchers
+    private val siteRegistry = dependencies.siteRegistry
+    private val pageLoader = dependencies.pageLoader
+    private val history = dependencies.history
+    private val favorites = dependencies.favorites
+    private val subscriptions = dependencies.subscriptions
+    private val preferences = dependencies.preferences
+    private val downloadsGateway = dependencies.downloadsGateway
+    private val plugin = bindings.plugin
+    private val state = bindings.state
+    private val update = bindings.update
+    private val snackbar = bindings.snackbar
+    private val setActiveMediaId = bindings.setActiveMediaId
+    private val onChapterResumed = bindings.onChapterResumed
+
     val batchDownloads = ChapterBatchDownloader(scope, dispatchers, downloadsGateway, state, snackbar)
 
     private var chaptersJob: Job? = null

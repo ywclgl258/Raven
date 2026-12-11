@@ -36,29 +36,10 @@ internal fun PlayerDetailBindings(
     PlayerDetailPane(
         uiState = uiState,
         compactRelatedList = compactRelated,
-        onToggleWatchLater = actions.collection.onToggleWatchLater,
-        onToggleFavorite = actions.collection.onToggleFavorite,
-        onOpenDownloadSheet = actions.queue.onOpenDownloadSheet,
-        onOpenAddBookmark = actions.queue.onOpenAddBookmark,
+        actions = actions,
         onShareClick = {
             shareVideoText(context, uiState.title, uiState.url)
         },
-        onOpenExternalPlayers = actions.metadata.onOpenExternalPlayers,
-        onConfirmQueueNext = actions.queue.onConfirmQueueNext,
-        onEndQueue = actions.queue.onEndQueue,
-        onOpenQueue = actions.queue.onOpenQueue,
-        onSeekTo = actions.metadata.onSeekTo,
-        onAuthorClick = actions.metadata.onAuthorClick,
-        onCrossSiteWorkSearch = actions.collection.onCrossSiteWorkSearch,
-        onTagClick = actions.metadata.onTagClick,
-        onTagLongClick = actions.metadata.onTagLongClick,
-        onJumpBookmark = actions.bookmarks.onJumpBookmark,
-        onEditBookmark = actions.bookmarks.onEditBookmark,
-        onDeleteBookmark = actions.bookmarks.onDeleteBookmark,
-        onRelatedClick = actions.bookmarks.onRelatedClick,
-        onToggleLike = actions.collection.onToggleLike,
-        onOpenCast = actions.collection.onOpenCast,
-        onOpenShelfPicker = actions.collection.onOpenShelfPicker,
         modifier = modifier,
     )
 }

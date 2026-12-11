@@ -28,6 +28,29 @@ internal data class ReaderPreferenceSnapshot(
     val isPerBookOverride: Boolean,
 )
 
+/** [ReaderPreferenceController] 的仓储与运行时依赖。 */
+internal data class ReaderPreferenceControllerDependencies(
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val repository: PreferencesRepository,
+    val siteId: SiteId,
+    val mediaId: String,
+    val isInvalidSiteId: Boolean,
+    val supportsOriginalImages: Boolean,
+    val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+)
+
+/** [ReaderPreferenceController] 与阅读会话协作对象之间的绑定。 */
+internal data class ReaderPreferenceControllerBindings(
+    val state: () -> ReaderUiState,
+    val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
+    val pageBuffer: ReaderPageBufferController,
+    val appendedChapters: ReaderAppendedChapterCache,
+    val resolveConcurrency: (Int) -> Int,
+    val emitEvent: (ReaderEvent) -> Unit,
+    val notice: (String) -> Unit,
+)
+
 /**
  * Resolves and edits the reader's three-level preference cascade
  * (global `*` -> per-site -> per-book) and exposes the effective snapshot to the ViewModel.
@@ -35,22 +58,25 @@ internal data class ReaderPreferenceSnapshot(
  * Also applies app-wide display settings and coordinates decoder buffer tuning.
  */
 internal class ReaderPreferenceController(
-    internal val scope: CoroutineScope,
-    internal val dispatchers: AppDispatchers,
-    internal val repository: PreferencesRepository,
-    internal val siteId: SiteId,
-    internal val mediaId: String,
-    internal val isInvalidSiteId: Boolean,
-    internal val supportsOriginalImages: Boolean,
-    internal val state: () -> ReaderUiState,
-    internal val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
-    internal val pageBuffer: ReaderPageBufferController,
-    internal val appendedChapters: ReaderAppendedChapterCache,
-    private val resolveConcurrency: (Int) -> Int,
-    internal val emitEvent: (ReaderEvent) -> Unit,
-    internal val notice: (String) -> Unit,
-    private val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+    dependencies: ReaderPreferenceControllerDependencies,
+    bindings: ReaderPreferenceControllerBindings,
 ) {
+    internal val scope = dependencies.scope
+    internal val dispatchers = dependencies.dispatchers
+    internal val repository = dependencies.repository
+    internal val siteId = dependencies.siteId
+    internal val mediaId = dependencies.mediaId
+    internal val isInvalidSiteId = dependencies.isInvalidSiteId
+    internal val supportsOriginalImages = dependencies.supportsOriginalImages
+    internal val state = bindings.state
+    internal val update = bindings.update
+    internal val pageBuffer = bindings.pageBuffer
+    internal val appendedChapters = bindings.appendedChapters
+    internal val emitEvent = bindings.emitEvent
+    internal val notice = bindings.notice
+
+    private val resolveConcurrency = bindings.resolveConcurrency
+    private val recommendedOffscreenBudgetBytes = dependencies.recommendedOffscreenBudgetBytes
     internal val writeLock = Mutex()
     internal var writeGeneration = 0L
     internal val observedGeneration = MutableStateFlow<Long?>(0L)

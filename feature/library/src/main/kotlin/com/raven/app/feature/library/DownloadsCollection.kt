@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
@@ -82,13 +81,7 @@ internal fun DownloadsContent(
     actionFeedback: Flow<String>,
     uiState: DownloadsUiState,
     activeLayout: LibraryCollectionLayout,
-    listState: LazyListState,
-    gridState: LazyStaggeredGridState,
-    contentTopPadding: Dp,
-    effectiveSearchExpanded: Boolean,
-    scrollFraction: Float,
-    topBarFrostedFraction: Float,
-    topBarHeightPx: MutableIntState,
+    scrollState: DownloadsScrollState,
     controls: DownloadsScreenControls,
 ) {
     val colors = LocalRavenColors.current
@@ -99,16 +92,32 @@ internal fun DownloadsContent(
             .testTag("downloads_screen"),
     ) {
         DownloadsCollection(
-            navigator, embedded, actions, uiState, activeLayout, listState, gridState,
-            contentTopPadding, effectiveSearchExpanded, controls,
+            navigator = navigator,
+            embedded = embedded,
+            actions = actions,
+            uiState = uiState,
+            activeLayout = activeLayout,
+            listState = scrollState.listState,
+            gridState = scrollState.gridState,
+            contentTopPadding = scrollState.contentTopPadding,
+            effectiveSearchExpanded = scrollState.effectiveSearchExpanded,
+            controls = controls,
         )
 
         DownloadsTopBar(
-            navigator, embedded, actions, uiState, activeLayout, effectiveSearchExpanded,
-            scrollFraction, topBarFrostedFraction, topBarHeightPx, controls,
+            navigator = navigator,
+            embedded = embedded,
+            actions = actions,
+            uiState = uiState,
+            activeLayout = activeLayout,
+            effectiveSearchExpanded = scrollState.effectiveSearchExpanded,
+            scrollFraction = scrollState.scrollFraction,
+            topBarFrostedFraction = scrollState.topBarFrostedFraction,
+            topBarHeightPx = scrollState.topBarHeightPx,
+            controls = controls,
         )
 
         DownloadsSelectionToolbar(actions, uiState, controls)
-        LibraryActionFeedbackHost(actionFeedback, uiState.selectionMode, scrollFraction > 0f)
+        LibraryActionFeedbackHost(actionFeedback, uiState.selectionMode, scrollState.scrollFraction > 0f)
     }
 }

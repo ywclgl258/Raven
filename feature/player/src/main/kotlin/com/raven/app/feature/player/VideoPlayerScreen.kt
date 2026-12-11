@@ -6,6 +6,7 @@ import android.view.KeyEvent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Full-featured Dark Obsidian × Apple HIG × Netflix Cinema video player screen.
@@ -84,18 +86,65 @@ fun VideoPlayerScreen(
         scope = scope,
     )
     PlayerFrame(
-        externalSubtitleFlow = viewModel.externalSubtitle,
-        subtitleOffsetMsFlow = viewModel.subtitleOffsetMs,
-        currentPlayer = viewModel::currentPlayer,
-        seekPreviewFrameFlow = viewModel.seekPreviewFrame,
-        onPickedSubtitle = viewModel::loadPickedSubtitle,
-        navigator = navigator, modifier = modifier, uiState = uiState,
-        overlay = overlay, zoom = zoom, snackbarHostState = snackbarHostState,
-        isInPipMode = isInPipMode, onVideoBoundsChanged = onVideoBoundsChanged,
-        effectiveFullscreen = effectiveFullscreen, isTabletopPosture = isTabletopPosture,
-        resizeMode = resizeMode, audioManager = audioManager, brightness = brightness,
-        scope = scope, navigation = navigation, viewportActions = viewportActions,
-        gestureActions = gestureActions, tabletopActions = tabletopActions,
-        modalActions = modalActions, detailActions = detailActions,
+        media = playerFrameMedia(viewModel, isInPipMode, onVideoBoundsChanged, resizeMode, brightness, scope),
+        surface = playerFrameSurface(uiState, overlay, zoom, snackbarHostState, effectiveFullscreen, audioManager, isTabletopPosture, navigator),
+        actions = playerFrameActions(navigation, viewportActions, gestureActions, tabletopActions, modalActions, detailActions),
+        modifier = modifier,
     )
 }
+
+private fun playerFrameMedia(
+    viewModel: PlayerViewModel,
+    isInPipMode: Boolean,
+    onVideoBoundsChanged: (android.graphics.Rect) -> Unit,
+    resizeMode: VideoResizeMode,
+    brightness: MutableFloatState,
+    scope: CoroutineScope,
+): PlayerFrameMediaState = PlayerFrameMediaState(
+    externalSubtitleFlow = viewModel.externalSubtitle,
+    subtitleOffsetMsFlow = viewModel.subtitleOffsetMs,
+    currentPlayer = viewModel::currentPlayer,
+    seekPreviewFrameFlow = viewModel.seekPreviewFrame,
+    onPickedSubtitle = viewModel::loadPickedSubtitle,
+    isInPipMode = isInPipMode,
+    onVideoBoundsChanged = onVideoBoundsChanged,
+    resizeMode = resizeMode,
+    brightness = brightness,
+    scope = scope,
+)
+
+private fun playerFrameSurface(
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    zoom: PlayerViewportState,
+    snackbarHostState: SnackbarHostState,
+    effectiveFullscreen: Boolean,
+    audioManager: AudioManager?,
+    isTabletopPosture: Boolean,
+    navigator: PlayerNavigator,
+): PlayerFrameSurfaceState = PlayerFrameSurfaceState(
+    uiState = uiState,
+    overlay = overlay,
+    zoom = zoom,
+    snackbarHostState = snackbarHostState,
+    effectiveFullscreen = effectiveFullscreen,
+    isTabletopPosture = isTabletopPosture,
+    audioManager = audioManager,
+    navigator = navigator,
+)
+
+private fun playerFrameActions(
+    navigation: PlayerNavigationActions,
+    viewportActions: PlayerViewportActions,
+    gestureActions: PlayerGestureActions,
+    tabletopActions: PlayerTabletopActions,
+    modalActions: PlayerModalActions,
+    detailActions: PlayerDetailActions,
+): PlayerFrameActions = PlayerFrameActions(
+    navigation = navigation,
+    viewportActions = viewportActions,
+    gestureActions = gestureActions,
+    tabletopActions = tabletopActions,
+    modalActions = modalActions,
+    detailActions = detailActions,
+)

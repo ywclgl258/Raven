@@ -57,32 +57,38 @@ internal fun SpreadReaderViewport(
     ) { idx ->
         val sheet = sheets[idx]
         SpreadSheetCanvas(
-            sheetKey = "spread_${sheet.joinToString("-")}",
-            sheetPages = sheet,
-            pagesMap = uiState.bufferState.pages,
-            errorsMap = uiState.bufferState.errors,
-            cropPercent = uiState.preferences.cropPercent,
-            colorFilter = colorFilter,
-            autoTrimForPage = { page ->
-                uiState.pageTrim(uiState.mediaId, page, uiState.bufferState.pages[page]?.bitmap)
-            },
-            onSingleTap = onSingleTap,
-            onRetryPage = onRetryPage,
-            onZoomedChanged = { zoomed ->
-                if (pagerState.currentPage == idx) {
-                    isZoomed = zoomed
-                    onZoomedChanged(zoomed)
-                }
-            },
-            tapZoneConfig = uiState.tapZoneConfig,
-            smartEdgeBackground = uiState.preferences.smartEdgeBackground,
-            surface = surface,
-            tapZoneActions = uiState.tapZoneActions,
-            bookPostureSplit = bookPostureSplit,
-            rtl = uiState.spreadRtl,
-            onPreviousPage = onPreviousPage,
-            onNextPage = onNextPage,
-            keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
+            sheet = ReaderSpreadSheet(
+                sheetKey = "spread_${sheet.joinToString("-")}",
+                sheetPages = sheet,
+                pagesMap = uiState.bufferState.pages,
+                errorsMap = uiState.bufferState.errors,
+                cropPercent = uiState.preferences.cropPercent,
+                colorFilter = colorFilter,
+                autoTrimForPage = { page ->
+                    uiState.pageTrim(uiState.mediaId, page, uiState.bufferState.pages[page]?.bitmap)
+                },
+            ),
+            actions = ReaderSpreadActions(
+                onSingleTap = onSingleTap,
+                onRetryPage = onRetryPage,
+                onZoomedChanged = { zoomed ->
+                    if (pagerState.currentPage == idx) {
+                        isZoomed = zoomed
+                        onZoomedChanged(zoomed)
+                    }
+                },
+                onPreviousPage = onPreviousPage,
+                onNextPage = onNextPage,
+            ),
+            viewport = ReaderSpreadViewport(
+                tapZoneConfig = uiState.tapZoneConfig,
+                tapZoneActions = uiState.tapZoneActions,
+                smartEdgeBackground = uiState.preferences.smartEdgeBackground,
+                surface = surface,
+                bookPostureSplit = bookPostureSplit,
+                rtl = uiState.spreadRtl,
+                keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
+            ),
         )
     }
 }

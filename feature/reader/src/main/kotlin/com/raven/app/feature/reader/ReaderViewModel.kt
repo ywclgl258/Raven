@@ -34,81 +34,129 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.random.Random
 
+/** [ReaderViewModel] 的仓储与运行时依赖。 */
+internal data class ReaderViewModelDependencies(
+    val siteRegistry: SiteRegistry,
+    val pageLoader: ReaderPageLoader,
+    val serialChapterLoader: SerialChapterLoader = SiteRegistrySerialChapterLoader(siteRegistry),
+    val exportGateway: GalleryExportGateway,
+    val historyRepository: HistoryRepository,
+    val bookmarkRepository: BookmarkRepository,
+    val preferencesRepository: PreferencesRepository,
+    val shelfRepository: ShelfRepository,
+    val playbackQueueStore: PlaybackQueueStore,
+    val dispatchers: AppDispatchers,
+)
+
+/** [ReaderViewModel] 的运行时选项与回调绑定。 */
+internal data class ReaderViewModelBindings(
+    val persistenceScope: CoroutineScope? = null,
+    val random: Random = Random.Default,
+    val clock: () -> Long = System::currentTimeMillis,
+    val resolveConcurrency: (Int) -> Int = { requested -> requested.coerceIn(1, ReaderBuffer.MAX_CONCURRENT_LOADS) },
+    val subscriptionRepository: SubscriptionRepository? = null,
+    val handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
+    val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+    val downloadGateway: GalleryDownloadGateway? = null,
+    val readingSessionRepository: ReadingSessionRepository? = null,
+    val activeReaderSessions: ActiveReaderSessions? = null,
+)
+
+/** [ReaderViewModel] 的仓储式依赖（Koin 装配入口，网关由仓储派生）。 */
+internal data class ReaderRepositoryViewModelDependencies(
+    val siteRegistry: SiteRegistry,
+    val galleryPageRepository: GalleryPageRepository,
+    val galleryExporter: GalleryExporter,
+    val historyRepository: HistoryRepository,
+    val bookmarkRepository: BookmarkRepository,
+    val preferencesRepository: PreferencesRepository,
+    val shelfRepository: ShelfRepository,
+    val playbackQueueStore: PlaybackQueueStore,
+    val dispatchers: AppDispatchers,
+)
+
+/** [ReaderViewModel] 仓储式入口的运行时选项与回调绑定。 */
+internal data class ReaderRepositoryViewModelBindings(
+    val applicationScope: CoroutineScope,
+    val subscriptionRepository: SubscriptionRepository,
+    val handoff: ReaderChapterHandoff,
+    val recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
+    val downloadGateway: GalleryDownloadGateway? = null,
+    val readingSessionRepository: ReadingSessionRepository? = null,
+    val activeReaderSessions: ActiveReaderSessions,
+)
+
 class ReaderViewModel internal constructor(
     route: RavenRoute.Reader,
-    siteRegistry: SiteRegistry,
-    pageLoader: ReaderPageLoader,
-    serialChapterLoader: SerialChapterLoader = SiteRegistrySerialChapterLoader(siteRegistry),
-    exportGateway: GalleryExportGateway,
-    historyRepository: HistoryRepository,
-    bookmarkRepository: BookmarkRepository,
-    preferencesRepository: PreferencesRepository,
-    shelfRepository: ShelfRepository,
-    playbackQueueStore: PlaybackQueueStore,
-    dispatchers: AppDispatchers,
-    persistenceScope: CoroutineScope? = null,
-    random: Random = Random.Default,
-    clock: () -> Long = System::currentTimeMillis,
-    resolveConcurrency: (Int) -> Int = { requested -> requested.coerceIn(1, ReaderBuffer.MAX_CONCURRENT_LOADS) },
-    subscriptionRepository: SubscriptionRepository? = null,
-    handoff: ReaderChapterHandoff = ReaderChapterHandoff(),
-    recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
-    downloadGateway: GalleryDownloadGateway? = null,
-    readingSessionRepository: ReadingSessionRepository? = null,
-    internal val activeReaderSessions: ActiveReaderSessions? = null,
+    dependencies: ReaderViewModelDependencies,
+    bindings: ReaderViewModelBindings = ReaderViewModelBindings(),
 ) : ViewModel() {
     internal constructor(
         route: RavenRoute.Reader,
-        siteRegistry: SiteRegistry,
-        galleryPageRepository: GalleryPageRepository,
-        galleryExporter: GalleryExporter,
-        historyRepository: HistoryRepository,
-        bookmarkRepository: BookmarkRepository,
-        preferencesRepository: PreferencesRepository,
-        shelfRepository: ShelfRepository,
-        playbackQueueStore: PlaybackQueueStore,
-        dispatchers: AppDispatchers,
-        applicationScope: CoroutineScope,
-        subscriptionRepository: SubscriptionRepository,
-        handoff: ReaderChapterHandoff,
-        recommendedOffscreenBudgetBytes: Long = ReaderBuffer.DEFAULT_OFFSCREEN_BUDGET_BYTES,
-        downloadGateway: GalleryDownloadGateway? = null,
-        readingSessionRepository: ReadingSessionRepository? = null,
-        activeReaderSessions: ActiveReaderSessions,
+        dependencies: ReaderRepositoryViewModelDependencies,
+        bindings: ReaderRepositoryViewModelBindings,
     ) : this(
         route = route,
-        siteRegistry = siteRegistry,
-        pageLoader = RepositoryReaderPageLoader(galleryPageRepository),
-        exportGateway = MediaGalleryExportGateway(galleryExporter),
-        historyRepository = historyRepository,
-        bookmarkRepository = bookmarkRepository,
-        preferencesRepository = preferencesRepository,
-        shelfRepository = shelfRepository,
-        playbackQueueStore = playbackQueueStore,
-        dispatchers = dispatchers,
-        persistenceScope = applicationScope,
-        subscriptionRepository = subscriptionRepository,
-        handoff = handoff,
-        recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
-        downloadGateway = downloadGateway,
-        readingSessionRepository = readingSessionRepository,
-        activeReaderSessions = activeReaderSessions,
-        resolveConcurrency = { requested ->
-            val targetSiteId = try {
-                SiteId.of(route.siteId)
-            } catch (_: Throwable) {
-                SiteId.GLOBAL
-            }
-            galleryPageRepository.recommendedImageConcurrency(targetSiteId, requested)
-        },
+        dependencies = ReaderViewModelDependencies(
+            siteRegistry = dependencies.siteRegistry,
+            pageLoader = RepositoryReaderPageLoader(dependencies.galleryPageRepository),
+            serialChapterLoader = SiteRegistrySerialChapterLoader(dependencies.siteRegistry),
+            exportGateway = MediaGalleryExportGateway(dependencies.galleryExporter),
+            historyRepository = dependencies.historyRepository,
+            bookmarkRepository = dependencies.bookmarkRepository,
+            preferencesRepository = dependencies.preferencesRepository,
+            shelfRepository = dependencies.shelfRepository,
+            playbackQueueStore = dependencies.playbackQueueStore,
+            dispatchers = dependencies.dispatchers,
+        ),
+        bindings = ReaderViewModelBindings(
+            persistenceScope = bindings.applicationScope,
+            random = Random.Default,
+            clock = System::currentTimeMillis,
+            resolveConcurrency = { requested ->
+                val targetSiteId = try {
+                    SiteId.of(route.siteId)
+                } catch (_: Throwable) {
+                    SiteId.GLOBAL
+                }
+                dependencies.galleryPageRepository.recommendedImageConcurrency(targetSiteId, requested)
+            },
+            subscriptionRepository = bindings.subscriptionRepository,
+            handoff = bindings.handoff,
+            recommendedOffscreenBudgetBytes = bindings.recommendedOffscreenBudgetBytes,
+            downloadGateway = bindings.downloadGateway,
+            readingSessionRepository = bindings.readingSessionRepository,
+            activeReaderSessions = bindings.activeReaderSessions,
+        ),
     )
 
-    internal val session = ReaderSession(route, siteRegistry, playbackQueueStore)
+    internal val session = ReaderSession(route, dependencies.siteRegistry, dependencies.playbackQueueStore)
     internal val controllers = ReaderSessionControllers(
-        session, viewModelScope, route, pageLoader, serialChapterLoader, exportGateway, historyRepository,
-        bookmarkRepository, preferencesRepository, shelfRepository, playbackQueueStore, dispatchers,
-        persistenceScope, random, clock, resolveConcurrency, subscriptionRepository, handoff, recommendedOffscreenBudgetBytes,
-        downloadGateway, readingSessionRepository,
+        dependencies = ReaderSessionControllersDependencies(
+            session = session,
+            scope = viewModelScope,
+            route = route,
+            pageLoader = dependencies.pageLoader,
+            serialChapterLoader = dependencies.serialChapterLoader,
+            exportGateway = dependencies.exportGateway,
+            historyRepository = dependencies.historyRepository,
+            bookmarkRepository = dependencies.bookmarkRepository,
+            preferencesRepository = dependencies.preferencesRepository,
+            shelfRepository = dependencies.shelfRepository,
+            playbackQueueStore = dependencies.playbackQueueStore,
+            dispatchers = dependencies.dispatchers,
+        ),
+        bindings = ReaderSessionControllersBindings(
+            persistenceScope = bindings.persistenceScope,
+            random = bindings.random,
+            clock = bindings.clock,
+            resolveConcurrency = bindings.resolveConcurrency,
+            subscriptionRepository = bindings.subscriptionRepository,
+            handoff = bindings.handoff,
+            recommendedOffscreenBudgetBytes = bindings.recommendedOffscreenBudgetBytes,
+            downloadGateway = bindings.downloadGateway,
+            readingSessionRepository = bindings.readingSessionRepository,
+        ),
     )
     internal val preferences = controllers.preferences
     internal val chapters = controllers.chapters
@@ -123,6 +171,8 @@ class ReaderViewModel internal constructor(
     internal val pendingCommands = session.commands.state
 
     internal val scrubPreviewState: StateFlow<ReaderScrubPreview?> = controllers.scrubPreviewState
+
+    internal val activeReaderSessions: ActiveReaderSessions? = bindings.activeReaderSessions
 
     init { controllers.start() }
 

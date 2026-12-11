@@ -152,12 +152,14 @@ private fun AudioQuickSheetContent(
             isBuffering = state.isBuffering,
             isEnded = state.isEnded,
             hasStreams = true,
-            canSeekBack = state.durationMs > 0L || state.positionMs > 0L,
-            canSeekForward = state.durationMs > 0L,
-            multiTrack = state.trackLabels.size > 1,
-            canPrev = state.trackLabels.size > 1 &&
-                (state.currentTrackIndex > 0 || repeatMode == AudioRepeatMode.REPEAT_ALL),
-            canNext = state.trackLabels.size > 1,
+            capabilities = AudioTransportCapabilities(
+                canSeekBack = state.durationMs > 0L || state.positionMs > 0L,
+                canSeekForward = state.durationMs > 0L,
+                multiTrack = state.trackLabels.size > 1,
+                canPrev = state.trackLabels.size > 1 &&
+                    (state.currentTrackIndex > 0 || repeatMode == AudioRepeatMode.REPEAT_ALL),
+                canNext = state.trackLabels.size > 1,
+            ),
             seekStepMs = controller.seekStepMs,
             onPrimaryPlayPause = controller::togglePlayPause,
             onSeekBy = controller::seekBy,

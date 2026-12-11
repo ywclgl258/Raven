@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -91,41 +90,43 @@ internal fun LibrarySearchRow(
     searchButtonContainer: Boolean,
     leadingContent: @Composable RowScope.() -> Unit,
     trailingActions: @Composable RowScope.() -> Unit,
-    effectiveExpanded: Boolean,
-    expandProgress: Float,
-    motionReduced: Boolean,
-    layoutDirection: LayoutDirection,
-    isAnimating: Boolean,
-    searchFocusRequester: FocusRequester,
-    keyboardController: SoftwareKeyboardController?,
-    collapseSearch: () -> Unit,
+    state: LibrarySearchRowState,
+    focus: LibrarySearchRowFocus,
 ) {
     val feedback = LocalRavenFeedback.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .ravenMotionFrameRate(active = isAnimating),
+            .ravenMotionFrameRate(active = state.isAnimating),
         contentAlignment = Alignment.Center,
     ) {
         InlineSearchCollapsedRow(
-            query, onExpandedChange, searchButtonTestTag, searchButtonContainer, leadingContent,
-            trailingActions, effectiveExpanded, expandProgress, motionReduced, layoutDirection,
+            query = query,
+            onExpandedChange = onExpandedChange,
+            searchButtonTestTag = searchButtonTestTag,
+            searchButtonContainer = searchButtonContainer,
+            leadingContent = leadingContent,
+            trailingActions = trailingActions,
+            effectiveExpanded = state.effectiveExpanded,
+            expandProgress = state.expandProgress,
+            motionReduced = state.motionReduced,
+            layoutDirection = state.layoutDirection,
         )
 
-        if (effectiveExpanded || expandProgress > 0.01f) {
+        if (state.effectiveExpanded || state.expandProgress > 0.01f) {
             InlineSearchExpandedRow(
                 query = query,
                 onQueryChange = onQueryChange,
                 placeholder = placeholder,
-                effectiveExpanded = effectiveExpanded,
-                expandProgress = { expandProgress },
-                searchFocusRequester = searchFocusRequester,
-                onSearch = { keyboardController?.hide() },
-                onCollapse = collapseSearch,
+                effectiveExpanded = state.effectiveExpanded,
+                expandProgress = { state.expandProgress },
+                searchFocusRequester = focus.searchFocusRequester,
+                onSearch = { focus.keyboardController?.hide() },
+                onCollapse = focus.collapseSearch,
                 onCancelClick = {
                     feedback.perform(RavenFeedbackEffect.TAP)
-                    collapseSearch()
+                    focus.collapseSearch()
                 },
             )
         }
@@ -202,9 +203,12 @@ internal fun LibraryExpandableInlineSearchRow(
     }
 
     LibrarySearchRow(
-        query, onQueryChange, onExpandedChange, placeholder, modifier, searchButtonTestTag,
-        searchButtonContainer, leadingContent, trailingActions, effectiveExpanded,
-        expandProgress, motionReduced, layoutDirection, isAnimating, searchFocusRequester,
-        keyboardController, collapseSearch,
+        query = query, onQueryChange = onQueryChange, onExpandedChange = onExpandedChange,
+        placeholder = placeholder, modifier = modifier, searchButtonTestTag = searchButtonTestTag,
+        searchButtonContainer = searchButtonContainer, leadingContent = leadingContent, trailingActions = trailingActions,
+        state = LibrarySearchRowState(effectiveExpanded = effectiveExpanded, expandProgress = expandProgress,
+            motionReduced = motionReduced, layoutDirection = layoutDirection, isAnimating = isAnimating),
+        focus = LibrarySearchRowFocus(searchFocusRequester = searchFocusRequester,
+            keyboardController = keyboardController, collapseSearch = collapseSearch),
     )
 }

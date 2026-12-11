@@ -116,30 +116,34 @@ internal fun PlayerTabletopLayout(
         PlayerTabletopControlDeck(
             uiState = uiState,
             progressStateFlow = actions.progressStateFlow,
-            onTogglePlayPause = { actions.togglePlayPause() },
-            onSeekByStep = { forward -> actions.seekByConfiguredStep(forward) },
-            onScrubStart = { overlay.isScrubbing = true },
-            onScrubPositionChange = { posMs -> actions.requestSeekPreviewFrame(posMs) },
-            onScrubCommit = { posMs ->
-                overlay.isScrubbing = false
-                actions.clearSeekPreviewFrame()
-                actions.seekTo(posMs)
-            },
-            onScrubCancel = {
-                overlay.isScrubbing = false
-                actions.clearSeekPreviewFrame()
-            },
-            onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
-            onOpenQualitySheet = { if (uiState.canChooseQuality) overlay.activeSheet = PlayerSheet.Quality },
-            onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
-            onOpenQueueSheet = { overlay.activeSheet = PlayerSheet.Queue },
-            onOpenAddBookmark = {
-                overlay.activeSheet = PlayerSheet.BookmarkEditor(
-                    initialPositionMs = actions.currentPlaybackPositionMs(),
-                )
-            },
-            onJumpBookmark = { bm -> actions.jumpToTimeBookmark(bm) },
-            onExecuteSkipPrompt = { actions.executeSkipPrompt() },
+            transport = PlayerTabletopTransportActions(
+                onTogglePlayPause = { actions.togglePlayPause() },
+                onSeekByStep = { forward -> actions.seekByConfiguredStep(forward) },
+                onScrubStart = { overlay.isScrubbing = true },
+                onScrubPositionChange = { posMs -> actions.requestSeekPreviewFrame(posMs) },
+                onScrubCommit = { posMs ->
+                    overlay.isScrubbing = false
+                    actions.clearSeekPreviewFrame()
+                    actions.seekTo(posMs)
+                },
+                onScrubCancel = {
+                    overlay.isScrubbing = false
+                    actions.clearSeekPreviewFrame()
+                },
+            ),
+            menu = PlayerTabletopMenuActions(
+                onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
+                onOpenQualitySheet = { if (uiState.canChooseQuality) overlay.activeSheet = PlayerSheet.Quality },
+                onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
+                onOpenQueueSheet = { overlay.activeSheet = PlayerSheet.Queue },
+                onOpenAddBookmark = {
+                    overlay.activeSheet = PlayerSheet.BookmarkEditor(
+                        initialPositionMs = actions.currentPlaybackPositionMs(),
+                    )
+                },
+                onJumpBookmark = { bm -> actions.jumpToTimeBookmark(bm) },
+                onExecuteSkipPrompt = { actions.executeSkipPrompt() },
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),

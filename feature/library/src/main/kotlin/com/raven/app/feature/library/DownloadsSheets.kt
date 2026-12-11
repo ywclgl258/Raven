@@ -179,22 +179,10 @@ internal fun DownloadFileActions(
 internal fun DownloadItemActionSheet(
     item: DownloadItem,
     siteLabel: String,
-    onOpenOffline: (() -> Unit)?,
-    onPause: (() -> Unit)?,
-    onResume: (() -> Unit)?,
-    onRetry: (() -> Unit)?,
-    onPrioritize: (() -> Unit)?,
-    onMoveUp: (() -> Unit)?,
-    onMoveDown: (() -> Unit)?,
-    onEditGroup: () -> Unit,
-    onEditMetadata: () -> Unit,
-    onInspectIntegrity: (() -> Unit)?,
-    onDelete: () -> Unit,
-    onDismiss: () -> Unit,
-    onTogglePinnedKeep: () -> Unit,
-    onCancelQueued: (() -> Unit)? = null,
-    onUpscale: (() -> Unit)? = null,
+    queueCallbacks: DownloadQueueCallbacks,
+    sheetActions: DownloadItemSheetActions,
 ) {
+    val onDismiss = sheetActions.onDismiss
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = item.title,
@@ -207,23 +195,19 @@ internal fun DownloadItemActionSheet(
         ) {
             DownloadQueueActions(
                 item = item,
-                callbacks = DownloadQueueCallbacks(
-                    onOpenOffline = onOpenOffline,
-                    onPause = onPause,
-                    onResume = onResume,
-                    onRetry = onRetry,
-                    onPrioritize = onPrioritize,
-                    onMoveUp = onMoveUp,
-                    onMoveDown = onMoveDown,
-                    onInspectIntegrity = onInspectIntegrity,
-                    onUpscale = onUpscale,
-                ),
-                onEditGroup = onEditGroup,
-                onEditMetadata = onEditMetadata,
+                callbacks = queueCallbacks,
+                onEditGroup = sheetActions.onEditGroup,
+                onEditMetadata = sheetActions.onEditMetadata,
                 onDismiss = onDismiss,
             )
 
-            DownloadFileActions(item, onDelete, onDismiss, onTogglePinnedKeep, onCancelQueued)
+            DownloadFileActions(
+                item = item,
+                onDelete = sheetActions.onDelete,
+                onDismiss = onDismiss,
+                onTogglePinnedKeep = sheetActions.onTogglePinnedKeep,
+                onCancelQueued = sheetActions.onCancelQueued,
+            )
         }
     }
 }

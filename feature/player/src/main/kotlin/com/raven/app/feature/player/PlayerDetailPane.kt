@@ -39,10 +39,6 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
 import com.raven.app.core.designsystem.theme.RavenSpacing
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.TagRef
-import com.raven.app.core.model.TimeBookmark
 
 /**
  * Clickable text rendering `HH:MM:SS` / `MM:SS` timestamps parsed by [TimestampParser] as direct
@@ -111,28 +107,9 @@ fun TimestampText(
 internal fun PlayerDetailPane(
     uiState: PlayerUiState,
     compactRelatedList: Boolean,
-    onToggleWatchLater: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onOpenDownloadSheet: () -> Unit,
-    onOpenAddBookmark: () -> Unit,
+    actions: PlayerDetailActions,
     onShareClick: () -> Unit,
-    onOpenExternalPlayers: () -> Unit,
-    onConfirmQueueNext: () -> Unit,
-    onEndQueue: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onAuthorClick: (AuthorRef) -> Unit,
-    onTagClick: (TagRef) -> Unit,
-    onTagLongClick: (PlayerTagDisplay) -> Unit,
-    onJumpBookmark: (TimeBookmark) -> Unit,
-    onEditBookmark: (TimeBookmark) -> Unit,
-    onDeleteBookmark: (TimeBookmark) -> Unit,
-    onRelatedClick: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
-    onToggleLike: () -> Unit = {},
-    onOpenCast: () -> Unit = {},
-    onOpenShelfPicker: () -> Unit = {},
-    onCrossSiteWorkSearch: (String) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -149,30 +126,33 @@ internal fun PlayerDetailPane(
     }
 
     PlayerDetailList(modifier, listState) {
-        playerDetailQueue(uiState, onConfirmQueueNext, onEndQueue, onOpenQueue)
+        playerDetailQueue(uiState, actions.queue.onConfirmQueueNext, actions.queue.onEndQueue, actions.queue.onOpenQueue)
 
-        playerDetailMetadata(uiState, onAuthorClick, colors)
+        playerDetailMetadata(uiState, actions.metadata.onAuthorClick, colors)
 
         playerDetailActions(
-            uiState, onToggleWatchLater, onToggleFavorite, onOpenDownloadSheet,
-            onOpenAddBookmark, onShareClick, onOpenExternalPlayers, onToggleLike, onOpenCast,
-            onOpenShelfPicker, onCrossSiteWorkSearch,
+            uiState = uiState,
+            collection = actions.collection,
+            onOpenDownloadSheet = actions.queue.onOpenDownloadSheet,
+            onOpenAddBookmark = actions.queue.onOpenAddBookmark,
+            onOpenExternalPlayers = actions.metadata.onOpenExternalPlayers,
+            onShareClick = onShareClick,
         )
 
         playerDetailDescription(
-            uiState, onSeekTo, colors, motionReduced, maxDurationForLinks,
+            uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks,
             descriptionExpandedState,
         )
-        playerDetailTags(onTagClick, onTagLongClick, colors, combinedTags)
+        playerDetailTags(actions.metadata.onTagClick, actions.metadata.onTagLongClick, colors, combinedTags)
 
         playerDetailBookmarks(
-            uiState, onOpenAddBookmark, onJumpBookmark, onEditBookmark, onDeleteBookmark,
-            colors,
+            uiState, actions.queue.onOpenAddBookmark, actions.bookmarks.onJumpBookmark,
+            actions.bookmarks.onEditBookmark, actions.bookmarks.onDeleteBookmark, colors,
         )
 
-        playerDetailComments(uiState, onSeekTo, colors, motionReduced, maxDurationForLinks, commentsExpandedState)
+        playerDetailComments(uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks, commentsExpandedState)
 
-        playerDetailRelated(uiState, compactRelatedList, onRelatedClick)
+        playerDetailRelated(uiState, compactRelatedList, actions.bookmarks.onRelatedClick)
     }
 }
 

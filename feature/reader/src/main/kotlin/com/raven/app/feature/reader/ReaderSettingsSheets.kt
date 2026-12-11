@@ -67,23 +67,27 @@ private fun ReaderDisplayPreferenceSections(
 
     ReaderPageLayoutSettings(
         uiState = uiState,
-        onSelectMode = actions.layoutPreferences.setReadingMode,
-        onSelectFit = actions.layoutPreferences.setReaderFit,
-        onCropChange = actions.layoutPreferences.setCropPercent,
-        onAutoTrimMarginsChange = actions.layoutPreferences.setAutoTrimMargins,
-        onCombineCoverChange = actions.layoutPreferences.setCombineCover,
-        onSpreadSoloWidePagesChange = actions.layoutPreferences.setSpreadSoloWidePages,
-        onToggleSpreadShift = actions.layoutPreferences.toggleSpreadPageShift,
-        onStripPageGapChange = actions.layoutPreferences.setStripPageGapDp,
-        onSmartEdgeBackgroundChange = actions.layoutPreferences.setSmartEdgeBackground,
-        onAutoWebtoonDetectChange = actions.layoutPreferences.setAutoWebtoonDetect,
-        onShowStatusBarChange = actions.layoutPreferences.setShowStatusBar,
-        onAutoSplitWidePagesChange = actions.pagePreferences.setAutoSplitWidePages,
-        onImageUpscaleModeChange = actions.pagePreferences.setImageUpscaleMode,
-        onPreferOriginalChange = actions.pagePreferences.setPreferOriginalImages,
         prefs = prefs,
-        spreadRtl = uiState.spreadRtl,
-        onSpreadRtlChange = actions.layoutPreferences.setSpreadRtl,
+        layout = ReaderLayoutPreferenceActions(
+            onSelectMode = actions.layoutPreferences.setReadingMode,
+            onSelectFit = actions.layoutPreferences.setReaderFit,
+            onCropChange = actions.layoutPreferences.setCropPercent,
+            onAutoTrimMarginsChange = actions.layoutPreferences.setAutoTrimMargins,
+            onCombineCoverChange = actions.layoutPreferences.setCombineCover,
+            onSpreadSoloWidePagesChange = actions.layoutPreferences.setSpreadSoloWidePages,
+            onToggleSpreadShift = actions.layoutPreferences.toggleSpreadPageShift,
+            onStripPageGapChange = actions.layoutPreferences.setStripPageGapDp,
+            spreadRtl = uiState.spreadRtl,
+            onSpreadRtlChange = actions.layoutPreferences.setSpreadRtl,
+        ),
+        image = ReaderImagePreferenceActions(
+            onSmartEdgeBackgroundChange = actions.layoutPreferences.setSmartEdgeBackground,
+            onAutoWebtoonDetectChange = actions.layoutPreferences.setAutoWebtoonDetect,
+            onShowStatusBarChange = actions.layoutPreferences.setShowStatusBar,
+            onAutoSplitWidePagesChange = actions.pagePreferences.setAutoSplitWidePages,
+            onImageUpscaleModeChange = actions.pagePreferences.setImageUpscaleMode,
+            onPreferOriginalChange = actions.pagePreferences.setPreferOriginalImages,
+        ),
     )
 
     ReaderAppearanceSettings(

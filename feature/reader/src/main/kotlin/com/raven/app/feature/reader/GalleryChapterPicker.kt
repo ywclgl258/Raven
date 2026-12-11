@@ -16,14 +16,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.model.MediaItem
 
+/** 当前选中章节的匹配标识：详情页与阅读器共用同一套提示字段。 */
+internal data class ChapterPickerCurrentTarget(
+    val currentChapterId: String,
+    val currentChapterUrl: String,
+    val currentChapterHints: List<String>,
+)
+
 @Composable
 internal fun GalleryChapterPickerSection(
     chapters: List<MediaItem>,
     loading: Boolean,
     error: String?,
-    currentChapterId: String,
-    currentChapterUrl: String,
-    currentChapterHints: List<String>,
+    current: ChapterPickerCurrentTarget,
     onSelect: (MediaItem) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -32,7 +37,7 @@ internal fun GalleryChapterPickerSection(
     readState: ChapterPickerReadState = ChapterPickerReadState(),
     onLongSelect: ((MediaItem) -> Unit)? = null,
     onOpenNextUnread: ((MediaItem) -> Unit)? = null,
-    /** Subtitle suffix for the tap gesture; the detail page reads directly, the reader switches. */
+    /** Subtitle suffix for the tap gesture; the detail page reads directly and the reader switches. */
     selectHint: String = "点击切换",
 ) {
     val ascendingState = rememberSaveable { mutableStateOf(true) }
@@ -45,9 +50,9 @@ internal fun GalleryChapterPickerSection(
     val ordered = remember(filtered, ascending) {
         if (ascending) filtered else filtered.asReversed()
     }
-    val currentIndex = remember(ordered, currentChapterId, currentChapterUrl, currentChapterHints) {
+    val currentIndex = remember(ordered, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints) {
         ordered.indexOfFirst { chapter ->
-            isMatchingSerialChapter(chapter, currentChapterId, currentChapterUrl, currentChapterHints)
+            isMatchingSerialChapter(chapter, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints)
         }.coerceAtLeast(0)
     }
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
@@ -67,7 +72,7 @@ internal fun GalleryChapterPickerSection(
         )
 
         ChapterPickerContent(
-            chapters, loading, error, currentChapterId, currentChapterUrl, currentChapterHints,
+            chapters, loading, error, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints,
             onSelect, onRefresh, fillAvailableHeight, readState, onLongSelect, ordered,
             gridState, filter,
         )

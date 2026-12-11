@@ -30,18 +30,7 @@ internal fun ReaderBottomControlBar(
     uiState: ReaderUiState,
     scrubPreview: ReaderScrubPreview?,
     onScrubCancel: () -> Unit,
-    onScrubPreview: (Int) -> Unit,
-    onScrubCommit: (Int) -> Unit,
-    onOpenThumbnails: () -> Unit,
-    onOpenBookmarks: () -> Unit,
-    onToggleSpreadOffset: () -> Unit,
-    onToggleModePanel: () -> Unit,
-    onToggleBrightnessPanel: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onPreviousChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onOpenChapters: () -> Unit,
-    onJumpToPage: (Int) -> Unit = {},
+    actions: ReaderBottomChromeActions,
 ) {
     val motionReduced = LocalMotionReduced.current
     val chapterId = uiState.displayMediaId
@@ -91,11 +80,19 @@ internal fun ReaderBottomControlBar(
         }
 
         ReaderBottomChromeSurface(
-            uiState, onScrubPreview, onScrubCommit, onOpenThumbnails, onOpenBookmarks,
-            onToggleSpreadOffset, onToggleModePanel, onToggleBrightnessPanel, onOpenSettings,
-            onPreviousChapter, onNextChapter, onOpenChapters, pages, currentPage, totalPages,
-            maxIdx, currentIdx, scrubInteractions, displayPage, isScrubbingState,
-            scrubIndexState, onJumpToPage,
+            uiState = uiState,
+            actions = actions,
+            scrubState = ReaderPageScrubState(
+                pages = pages,
+                currentPage = currentPage,
+                totalPages = totalPages,
+                maxIdx = maxIdx,
+                currentIdx = currentIdx,
+                scrubInteractions = scrubInteractions,
+                displayPage = displayPage,
+                isScrubbingState = isScrubbingState,
+                scrubIndexState = scrubIndexState,
+            ),
         )
     }
 }

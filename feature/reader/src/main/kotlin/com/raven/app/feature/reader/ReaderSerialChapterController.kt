@@ -12,41 +12,70 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** [ReaderSerialChapterController] 的仓储与运行时依赖。 */
+internal data class ReaderSerialChapterControllerDependencies(
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val route: RavenRoute.Reader,
+    val siteId: SiteId,
+    val mediaId: String,
+    val offlineOnly: Boolean,
+    val isInvalidSiteId: Boolean,
+    val serialChapterLoader: SerialChapterLoader,
+    val pageLoader: ReaderPageLoader,
+    val appendedChapters: ReaderAppendedChapterCache,
+    val progressStore: ReaderProgressStore,
+)
+
+/** [ReaderSerialChapterController] 与阅读会话之间的状态与回调绑定。 */
+internal data class ReaderSerialChapterControllerBindings(
+    val uiState: () -> ReaderUiState,
+    val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
+    val handoff: ReaderChapterHandoff,
+    val supportsOriginalImages: () -> Boolean,
+    val onVisiblePagesChanged: (anchorPage: Int, visiblePages: Set<Int>, scrollOffsetPx: Int) -> Unit,
+    val retryPage: (Int) -> Unit,
+    val dismissSheet: () -> Unit,
+    val emitEvent: suspend (ReaderEvent) -> Unit,
+    val tryEmitEvent: (ReaderEvent) -> Unit,
+    val notice: (String) -> Unit,
+)
+
 /** Owns chapter transitions, series identity and the continuous STRIP viewport. */
 internal class ReaderSerialChapterController(
-    internal val scope: CoroutineScope,
-    internal val dispatchers: AppDispatchers,
-    internal val route: RavenRoute.Reader,
-    siteId: SiteId,
-    internal val mediaId: String,
-    internal val offlineOnly: Boolean,
-    internal val isInvalidSiteId: Boolean,
-    internal val uiState: () -> ReaderUiState,
-    internal val update: ((ReaderUiState) -> ReaderUiState) -> Unit,
-    serialChapterLoader: SerialChapterLoader,
-    pageLoader: ReaderPageLoader,
-    internal val appendedChapters: ReaderAppendedChapterCache,
-    internal val progressStore: ReaderProgressStore,
-    internal val handoff: ReaderChapterHandoff,
-    internal val supportsOriginalImages: () -> Boolean,
-    internal val onVisiblePagesChanged: (anchorPage: Int, visiblePages: Set<Int>, scrollOffsetPx: Int) -> Unit,
-    internal val retryPage: (Int) -> Unit,
-    internal val dismissSheet: () -> Unit,
-    internal val emitEvent: suspend (ReaderEvent) -> Unit,
-    internal val tryEmitEvent: (ReaderEvent) -> Unit,
-    internal val notice: (String) -> Unit,
+    dependencies: ReaderSerialChapterControllerDependencies,
+    bindings: ReaderSerialChapterControllerBindings,
 ) {
+    internal val scope = dependencies.scope
+    internal val dispatchers = dependencies.dispatchers
+    internal val route = dependencies.route
+    internal val mediaId = dependencies.mediaId
+    internal val offlineOnly = dependencies.offlineOnly
+    internal val isInvalidSiteId = dependencies.isInvalidSiteId
+    internal val appendedChapters = dependencies.appendedChapters
+    internal val progressStore = dependencies.progressStore
+    internal val uiState = bindings.uiState
+    internal val update = bindings.update
+    internal val handoff = bindings.handoff
+    internal val supportsOriginalImages = bindings.supportsOriginalImages
+    internal val onVisiblePagesChanged = bindings.onVisiblePagesChanged
+    internal val retryPage = bindings.retryPage
+    internal val dismissSheet = bindings.dismissSheet
+    internal val emitEvent = bindings.emitEvent
+    internal val tryEmitEvent = bindings.tryEmitEvent
+    internal val notice = bindings.notice
+
     internal val prefetcher = ReaderChapterPrefetcher(
         scope = scope,
         dispatchers = dispatchers,
-        siteId = siteId,
+        siteId = dependencies.siteId,
         mediaId = mediaId,
         offlineOnly = offlineOnly,
         isInvalidSiteId = isInvalidSiteId,
         uiState = uiState,
         update = update,
-        serialChapterLoader = serialChapterLoader,
-        pageLoader = pageLoader,
+        serialChapterLoader = dependencies.serialChapterLoader,
+        pageLoader = dependencies.pageLoader,
         chapters = appendedChapters,
         supportsOriginalImages = supportsOriginalImages,
     )

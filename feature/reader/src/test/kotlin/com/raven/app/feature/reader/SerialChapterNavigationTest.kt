@@ -867,27 +867,31 @@ class SerialChapterNavigationTest {
                 url = detail.item.url,
                 parent = parent,
             ),
-            siteRegistry = SiteRegistry(
-                listOf(FakeGallerySitePlugin(descriptor, detailHandler = { detail })),
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = SiteRegistry(
+                    listOf(FakeGallerySitePlugin(descriptor, detailHandler = { detail })),
+                ),
+                pageLoader = pageLoader ?: FakeReaderPageLoader(
+                    detailLoader = { _, requestedMediaId, _, _ ->
+                        val resolved = extraDetails[requestedMediaId] ?: detail
+                        OfflineGallerySnapshot(resolved, emptyList(), emptyList(), "", false)
+                    },
+                ),
+                serialChapterLoader = chapterLoader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
             ),
-            pageLoader = pageLoader ?: FakeReaderPageLoader(
-                detailLoader = { _, requestedMediaId, _, _ ->
-                    val resolved = extraDetails[requestedMediaId] ?: detail
-                    OfflineGallerySnapshot(resolved, emptyList(), emptyList(), "", false)
-                },
+            bindings = ReaderViewModelBindings(
+                persistenceScope = persistenceScope,
+                clock = harness.clock,
+                subscriptionRepository = harness.subscriptionRepository,
+                handoff = handoff,
             ),
-            serialChapterLoader = chapterLoader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = persistenceScope,
-            clock = harness.clock,
-            subscriptionRepository = harness.subscriptionRepository,
-            handoff = handoff,
         )
     }
 

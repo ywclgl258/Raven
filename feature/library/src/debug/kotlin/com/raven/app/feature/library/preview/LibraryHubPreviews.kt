@@ -9,7 +9,10 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SiteId
+import com.raven.app.feature.library.LibraryHubContentSlots
 import com.raven.app.feature.library.LibraryHubScreenContent
+import com.raven.app.feature.library.LibraryHubShelfActions
+import com.raven.app.feature.library.LibraryHubTopBarStates
 import com.raven.app.feature.library.LibraryNavigator
 
 /**
@@ -23,13 +26,17 @@ private fun LibraryHubPreview() {
             uiState = previewHubState(),
             navigator = PreviewLibraryNavigator,
             onSelectTab = {},
-            onCreateShelf = { _, _, _ -> },
-            onUpdateShelf = { _, _, _, _ -> },
-            onToggleShelfPinned = {},
-            onDeleteShelf = {},
-            onSaveSmartShelf = { _, _, _, _, _, _, _ -> },
-            onDeleteSmartShelf = {},
-            onDismissMessage = {},
+            shelfActions = LibraryHubShelfActions(
+                onCreateShelf = { _, _, _ -> },
+                onUpdateShelf = { _, _, _, _ -> },
+                onToggleShelfPinned = {},
+                onDeleteShelf = {},
+                onSaveSmartShelf = { _, _, _, _, _, _, _ -> },
+                onDeleteSmartShelf = {},
+                onDismissMessage = {},
+            ),
+            contentSlots = LibraryHubContentSlots(),
+            topBarStates = LibraryHubTopBarStates(),
         )
     }
 }

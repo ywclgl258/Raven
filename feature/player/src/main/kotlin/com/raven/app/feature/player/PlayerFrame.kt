@@ -1,138 +1,104 @@
 package com.raven.app.feature.player
 
-import android.graphics.Bitmap
-import android.media.AudioManager
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.media.playback.PlayerExternalSubtitle
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.StateFlow
 
 /** Media surface, adaptive layout and modal host for the video player screen. */
 @Composable
 internal fun PlayerFrame(
-    externalSubtitleFlow: StateFlow<PlayerExternalSubtitle?>,
-    subtitleOffsetMsFlow: StateFlow<Int>,
-    currentPlayer: () -> ExoPlayer?,
-    seekPreviewFrameFlow: StateFlow<Bitmap?>,
-    onPickedSubtitle: (String, Uri) -> Unit,
-    navigator: PlayerNavigator,
-    modifier: Modifier,
-    uiState: PlayerUiState,
-    overlay: PlayerOverlayState,
-    zoom: PlayerViewportState,
-    snackbarHostState: SnackbarHostState,
-    isInPipMode: Boolean,
-    onVideoBoundsChanged: (android.graphics.Rect) -> Unit,
-    effectiveFullscreen: Boolean,
-    isTabletopPosture: Boolean,
-    resizeMode: VideoResizeMode,
-    audioManager: AudioManager?,
-    brightness: MutableFloatState,
-    scope: CoroutineScope,
-    navigation: PlayerNavigationActions,
-    viewportActions: PlayerViewportActions,
-    gestureActions: PlayerGestureActions,
-    tabletopActions: PlayerTabletopActions,
-    modalActions: PlayerModalActions,
-    detailActions: PlayerDetailActions,
+    media: PlayerFrameMediaState,
+    surface: PlayerFrameSurfaceState,
+    actions: PlayerFrameActions,
+    modifier: Modifier = Modifier,
 ) {
-    val externalSubtitle by externalSubtitleFlow.collectAsStateWithLifecycle()
-    val subtitleOffsetMs by subtitleOffsetMsFlow.collectAsStateWithLifecycle()
+    val externalSubtitle by media.externalSubtitleFlow.collectAsStateWithLifecycle()
+    val subtitleOffsetMs by media.subtitleOffsetMsFlow.collectAsStateWithLifecycle()
     val subtitleAppearance = PlayerSubtitleAppearance(
-        sizePercent = (uiState.subtitleFontScale * 100f).roundToInt().coerceIn(50, 200),
-        bottomPercent = (uiState.subtitleBottomMarginFraction * 100f).roundToInt().coerceIn(0, 30),
-        strokeAlpha = uiState.subtitleStrokeAlpha.coerceIn(0f, 1f),
+        sizePercent = (surface.uiState.subtitleFontScale * 100f).roundToInt().coerceIn(50, 200),
+        bottomPercent = (surface.uiState.subtitleBottomMarginFraction * 100f).roundToInt().coerceIn(0, 30),
+        strokeAlpha = surface.uiState.subtitleStrokeAlpha.coerceIn(0f, 1f),
     )
     val pickSubtitle = rememberSubtitlePicker(
-        onPickedSubtitle = onPickedSubtitle,
-        navigator = navigator,
-        uiState = uiState,
-        snackbarHostState = snackbarHostState,
-        scope = scope,
+        onPickedSubtitle = media.onPickedSubtitle,
+        navigator = surface.navigator,
+        uiState = surface.uiState,
+        snackbarHostState = surface.snackbarHostState,
+        scope = media.scope,
     )
     val movableMediaSurface = rememberPlayerMediaSurface(
-        currentPlayer = currentPlayer,
-        uiState = uiState,
-        zoom = zoom,
-        isInPipMode = isInPipMode,
-        resizeMode = resizeMode,
-        onVideoBoundsChanged = onVideoBoundsChanged,
+        currentPlayer = media.currentPlayer,
+        uiState = surface.uiState,
+        zoom = surface.zoom,
+        isInPipMode = media.isInPipMode,
+        resizeMode = media.resizeMode,
+        onVideoBoundsChanged = media.onVideoBoundsChanged,
         subtitleAppearance = subtitleAppearance,
         subtitleOffsetMs = subtitleOffsetMs,
         externalSubtitle = externalSubtitle,
     )
-    if (isInPipMode) {
+    if (media.isInPipMode) {
         PlayerPipViewport(modifier, movableMediaSurface)
         return
     }
     PlayerFrameLayout(
-        modifier, uiState, overlay, zoom, snackbarHostState, effectiveFullscreen, isTabletopPosture,
-        resizeMode, audioManager, brightness, scope, navigation, viewportActions, gestureActions,
-        tabletopActions, modalActions, detailActions, subtitleAppearance, subtitleOffsetMs,
-        pickSubtitle, movableMediaSurface, seekPreviewFrameFlow, navigator,
+        modifier = modifier,
+        state = PlayerFrameLayoutState(
+            uiState = surface.uiState,
+            overlay = surface.overlay,
+            zoom = surface.zoom,
+            snackbarHostState = surface.snackbarHostState,
+            effectiveFullscreen = surface.effectiveFullscreen,
+            isTabletopPosture = surface.isTabletopPosture,
+            resizeMode = media.resizeMode,
+            audioManager = surface.audioManager,
+            brightness = media.brightness,
+            scope = media.scope,
+            subtitleAppearance = subtitleAppearance,
+            subtitleOffsetMs = subtitleOffsetMs,
+            pickSubtitle = pickSubtitle,
+            movableMediaSurface = movableMediaSurface,
+            seekPreviewFrameFlow = media.seekPreviewFrameFlow,
+            navigator = surface.navigator,
+        ),
+        actions = actions,
     )
 }
 
 /** Adaptive layout + modal host for the video player screen. */
 @Composable
 private fun PlayerFrameLayout(
-    modifier: Modifier,
-    uiState: PlayerUiState,
-    overlay: PlayerOverlayState,
-    zoom: PlayerViewportState,
-    snackbarHostState: SnackbarHostState,
-    effectiveFullscreen: Boolean,
-    isTabletopPosture: Boolean,
-    resizeMode: VideoResizeMode,
-    audioManager: AudioManager?,
-    brightness: MutableFloatState,
-    scope: CoroutineScope,
-    navigation: PlayerNavigationActions,
-    viewportActions: PlayerViewportActions,
-    gestureActions: PlayerGestureActions,
-    tabletopActions: PlayerTabletopActions,
-    modalActions: PlayerModalActions,
-    detailActions: PlayerDetailActions,
-    subtitleAppearance: PlayerSubtitleAppearance,
-    subtitleOffsetMs: Int,
-    pickSubtitle: () -> Unit,
-    movableMediaSurface: @Composable () -> Unit,
-    seekPreviewFrameFlow: StateFlow<Bitmap?>,
-    navigator: PlayerNavigator,
+    state: PlayerFrameLayoutState,
+    actions: PlayerFrameActions,
+    modifier: Modifier = Modifier,
 ) {
     val playerViewportContent: @Composable (Modifier) -> Unit = { viewportModifier ->
         PlayerViewportLayout(
-            seekPreviewFrameFlow = seekPreviewFrameFlow,
-            navigator = navigator,
-            uiState = uiState,
-            overlay = overlay,
-            zoom = zoom,
-            effectiveFullscreen = effectiveFullscreen,
-            audioManager = audioManager,
-            brightness = brightness,
-            scope = scope,
-            navigation = navigation,
-            gestureActions = gestureActions,
-            viewportActions = viewportActions,
-            movableMediaSurface = movableMediaSurface,
+            seekPreviewFrameFlow = state.seekPreviewFrameFlow,
+            navigator = state.navigator,
+            uiState = state.uiState,
+            overlay = state.overlay,
+            zoom = state.zoom,
+            effectiveFullscreen = state.effectiveFullscreen,
+            audioManager = state.audioManager,
+            brightness = state.brightness,
+            scope = state.scope,
+            navigation = actions.navigation,
+            gestureActions = actions.gestureActions,
+            viewportActions = actions.viewportActions,
+            movableMediaSurface = state.movableMediaSurface,
             modifier = viewportModifier,
         )
     }
     val detailPaneContent: @Composable (Boolean, Modifier) -> Unit = { compactRelated, paneModifier ->
-        PlayerDetailBindings(detailActions, uiState, compactRelated, paneModifier)
+        PlayerDetailBindings(actions.detailActions, state.uiState, compactRelated, paneModifier)
     }
     Box(
         modifier = modifier
@@ -141,25 +107,25 @@ private fun PlayerFrameLayout(
             .testTag(PlayerTestTags.PLAYER_SCREEN),
     ) {
         PlayerAdaptiveLayout(
-            tabletopActions = tabletopActions,
-            uiState = uiState,
-            overlay = overlay,
-            effectiveFullscreen = effectiveFullscreen,
-            isTabletopPosture = isTabletopPosture,
+            tabletopActions = actions.tabletopActions,
+            uiState = state.uiState,
+            overlay = state.overlay,
+            effectiveFullscreen = state.effectiveFullscreen,
+            isTabletopPosture = state.isTabletopPosture,
             playerViewportContent = playerViewportContent,
             detailPaneContent = detailPaneContent,
         )
-        PlayerSnackbar(snackbarHostState)
+        PlayerSnackbar(state.snackbarHostState)
         PlayerModalHost(
-            actions = modalActions,
-            navigator = navigator,
-            uiState = uiState,
-            overlay = overlay,
-            zoom = zoom,
-            resizeMode = resizeMode,
-            subtitleAppearance = subtitleAppearance,
-            subtitleOffsetMs = subtitleOffsetMs,
-            pickSubtitle = pickSubtitle,
+            actions = actions.modalActions,
+            navigator = state.navigator,
+            uiState = state.uiState,
+            overlay = state.overlay,
+            zoom = state.zoom,
+            resizeMode = state.resizeMode,
+            subtitleAppearance = state.subtitleAppearance,
+            subtitleOffsetMs = state.subtitleOffsetMs,
+            pickSubtitle = state.pickSubtitle,
         )
     }
 }

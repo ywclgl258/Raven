@@ -14,23 +14,48 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** [ReaderProgressStore] 的仓储与运行时依赖。 */
+internal data class ReaderProgressStoreDependencies(
+    val siteId: SiteId,
+    val mediaId: String,
+    val routeUrl: String,
+    val isInvalidSiteId: Boolean,
+    val historyRepository: HistoryRepository,
+    val subscriptionRepository: SubscriptionRepository?,
+    val preferencesRepository: PreferencesRepository,
+    val dispatchers: AppDispatchers,
+    val viewModelScope: CoroutineScope,
+)
+
+/** [ReaderProgressStore] 读取阅读状态与写入作用域的绑定。 */
+internal data class ReaderProgressStoreBindings(
+    val persistenceScope: CoroutineScope?,
+    val clock: () -> Long,
+    val state: () -> ReaderUiState,
+    val seriesFor: (GalleryDetail) -> RavenRoute.ReaderParent?,
+)
+
 /** Captures viewport anchors and hands final writes to the application scope. */
 internal class ReaderProgressStore(
-    private val siteId: SiteId,
-    private val mediaId: String,
-    private val routeUrl: String,
-    private val isInvalidSiteId: Boolean,
-    historyRepository: HistoryRepository,
-    subscriptionRepository: SubscriptionRepository?,
-    preferencesRepository: PreferencesRepository,
-    private val dispatchers: AppDispatchers,
-    private val viewModelScope: CoroutineScope,
-    private val persistenceScope: CoroutineScope?,
-    private val clock: () -> Long,
-    private val state: () -> ReaderUiState,
-    private val seriesFor: (GalleryDetail) -> RavenRoute.ReaderParent?,
+    dependencies: ReaderProgressStoreDependencies,
+    bindings: ReaderProgressStoreBindings,
 ) {
-    private val writer = ReaderProgressWriter(historyRepository, subscriptionRepository, preferencesRepository)
+    private val siteId = dependencies.siteId
+    private val mediaId = dependencies.mediaId
+    private val routeUrl = dependencies.routeUrl
+    private val isInvalidSiteId = dependencies.isInvalidSiteId
+    private val dispatchers = dependencies.dispatchers
+    private val viewModelScope = dependencies.viewModelScope
+    private val persistenceScope = bindings.persistenceScope
+    private val clock = bindings.clock
+    private val state = bindings.state
+    private val seriesFor = bindings.seriesFor
+
+    private val writer = ReaderProgressWriter(
+        dependencies.historyRepository,
+        dependencies.subscriptionRepository,
+        dependencies.preferencesRepository,
+    )
     private var nextVersion = 0L
     private var primaryJob: Job? = null
     private var appendedJob: Job? = null

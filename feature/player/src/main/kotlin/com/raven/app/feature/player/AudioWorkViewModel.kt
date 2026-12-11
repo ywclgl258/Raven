@@ -47,16 +47,18 @@ class AudioWorkViewModel internal constructor(
     internal val siteRegistry: SiteRegistry,
     internal val playbackPort: AudioWorkPlaybackPort,
     internal val dispatchers: AppDispatchers = DefaultAppDispatchers(),
-    internal val favoriteRepository: FavoriteRepository? = null,
-    internal val shelfRepository: ShelfRepository? = null,
-    internal val historyRepository: HistoryRepository? = null,
-    internal val privateLibrary: PrivateLibraryAccess? = null,
-    internal val mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    internal val preferencesRepository: PreferencesRepository? = null,
+    internal val repositories: AudioWorkRepositories = AudioWorkRepositories(),
     internal val clockMs: () -> Long = System::currentTimeMillis,
     internal val queueStore: PlaybackQueueStore? = null,
     internal val downloadCoordinatorProvider: (() -> com.raven.app.core.media.download.DownloadCoordinator)? = null,
 ) : ViewModel() {
+
+    internal val favoriteRepository: FavoriteRepository? = repositories.favoriteRepository
+    internal val shelfRepository: ShelfRepository? = repositories.shelfRepository
+    internal val historyRepository: HistoryRepository? = repositories.historyRepository
+    internal val privateLibrary: PrivateLibraryAccess? = repositories.privateLibrary
+    internal val mediaTagCacheRepository: MediaTagCacheRepository? = repositories.mediaTagCacheRepository
+    internal val preferencesRepository: PreferencesRepository? = repositories.preferencesRepository
 
     constructor(
         route: RavenRoute.AudioWork,
@@ -77,12 +79,14 @@ class AudioWorkViewModel internal constructor(
         playbackPort = ControllerAudioWorkPlaybackPort(audioController),
         queueStore = queueStore,
         dispatchers = dispatchers,
-        favoriteRepository = favoriteRepository,
-        shelfRepository = shelfRepository,
-        historyRepository = historyRepository,
-        privateLibrary = privateLibrary,
-        mediaTagCacheRepository = mediaTagCacheRepository,
-        preferencesRepository = preferencesRepository,
+        repositories = AudioWorkRepositories(
+            favoriteRepository = favoriteRepository,
+            shelfRepository = shelfRepository,
+            historyRepository = historyRepository,
+            privateLibrary = privateLibrary,
+            mediaTagCacheRepository = mediaTagCacheRepository,
+            preferencesRepository = preferencesRepository,
+        ),
         downloadCoordinatorProvider = downloadCoordinator?.let { { it } },
     )
 

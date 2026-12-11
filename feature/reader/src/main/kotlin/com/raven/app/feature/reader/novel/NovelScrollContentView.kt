@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
-import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.NovelChapterContent
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -34,27 +33,14 @@ internal fun NovelScrollContentView(
     typography: NovelTypographySettings,
     palette: NovelReaderPalette,
     fontFamily: FontFamily,
-    initialBlockIndex: Int,
-    ttsBlockIndex: Int,
-    highlightBlockIndex: Int?,
-    annotations: List<NovelAnnotation>,
-    annotationTarget: NovelSelection?,
-    jumpTarget: NovelJumpTarget?,
-    autoScrollEnabled: Boolean,
-    autoScrollSpeedDp: Int,
-    seekPercentEvents: SharedFlow<Int>,
-    scrollDeltaEvents: SharedFlow<Int>,
-    onProgressChanged: (blockIndex: Int, percent: Int) -> Unit,
-    onOpenImage: (String) -> Unit,
-    onPrevChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onLongPressParagraph: (NovelSelection) -> Unit,
-    onConsumeJump: () -> Unit,
+    annotationState: NovelAnnotationState,
+    scroll: NovelScrollControl,
+    actions: NovelScrollActions,
 ) {
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialBlockIndex.coerceAtLeast(0))
-    NovelScrollEffects(listState, content, initialBlockIndex, seekPercentEvents, scrollDeltaEvents, onProgressChanged)
-    NovelAutoScrollEffect(listState, autoScrollEnabled, autoScrollSpeedDp)
-    NovelScrollJumpEffect(listState, jumpTarget, onConsumeJump)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = scroll.initialBlockIndex.coerceAtLeast(0))
+    NovelScrollEffects(listState, content, scroll.initialBlockIndex, scroll.seekPercentEvents, scroll.scrollDeltaEvents, actions.onProgressChanged)
+    NovelAutoScrollEffect(listState, scroll.autoScrollEnabled, scroll.autoScrollSpeedDp)
+    NovelScrollJumpEffect(listState, annotationState.jumpTarget, actions.onConsumeJump)
 
     LazyColumn(
         state = listState,
@@ -74,18 +60,18 @@ internal fun NovelScrollContentView(
         itemsIndexed(content.blocks, key = { idx, _ -> "${content.chapterId}_$idx" }) { idx, block ->
             NovelContentBlockView(
                 block, null, typography, palette,
-                isTtsActive = idx == ttsBlockIndex,
-                isHighlighted = idx == highlightBlockIndex,
-                siteId = content.siteId, onOpenImage = onOpenImage,
+                isTtsActive = idx == scroll.ttsBlockIndex,
+                isHighlighted = idx == scroll.highlightBlockIndex,
+                siteId = content.siteId, onOpenImage = actions.onOpenImage,
                 fontFamily = fontFamily,
-                annotations = annotations.forBlock(idx),
-                selection = annotationTarget?.takeIf { it.blockIndex == idx },
-                onLongPressParagraph = onLongPressParagraph,
+                annotations = annotationState.annotations.forBlock(idx),
+                selection = annotationState.annotationTarget?.takeIf { it.blockIndex == idx },
+                onLongPressParagraph = actions.onLongPressParagraph,
                 blockIndex = idx,
             )
         }
         item(key = "footer_${content.chapterId}") {
-            NovelChapterFooterNav(onPrevChapter = onPrevChapter, onNextChapter = onNextChapter)
+            NovelChapterFooterNav(onPrevChapter = actions.onPrevChapter, onNextChapter = actions.onNextChapter)
         }
     }
 }

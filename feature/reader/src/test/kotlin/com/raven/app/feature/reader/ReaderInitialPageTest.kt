@@ -80,11 +80,22 @@ class ReaderInitialPageTest {
             val harness = ReaderTestHarness(mainDispatcher.dispatcher, tempFolder.newFolder())
             harness.historyRepository.saveReadingProgress(progress.copy(url = detail.item.url))
             val reader = ReaderViewModel(
-                route = launch, siteRegistry = registry, pageLoader = loader, exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository, bookmarkRepository = harness.bookmarkRepository,
-                preferencesRepository = harness.preferencesRepository, shelfRepository = harness.shelfRepository,
-                playbackQueueStore = harness.playbackQueueStore, dispatchers = harness.dispatchers,
-                persistenceScope = backgroundScope, clock = harness.clock,
+                route = launch,
+                dependencies = ReaderViewModelDependencies(
+                    siteRegistry = registry,
+                    pageLoader = loader,
+                    exportGateway = harness.exportGateway,
+                    historyRepository = harness.historyRepository,
+                    bookmarkRepository = harness.bookmarkRepository,
+                    preferencesRepository = harness.preferencesRepository,
+                    shelfRepository = harness.shelfRepository,
+                    playbackQueueStore = harness.playbackQueueStore,
+                    dispatchers = harness.dispatchers,
+                ),
+                bindings = ReaderViewModelBindings(
+                    persistenceScope = backgroundScope,
+                    clock = harness.clock,
+                ),
             )
             advanceUntilIdle()
             assertEquals(null, reader.uiState.value.errorMessage)

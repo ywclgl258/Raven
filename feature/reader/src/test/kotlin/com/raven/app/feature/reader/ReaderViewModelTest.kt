@@ -67,17 +67,21 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.NHENTAI.value, "comic-1", detail.item.url, startPage = 1),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -199,17 +203,21 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.EXHENTAI.value, "ex-book", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -281,17 +289,21 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.NHENTAI.value, "vol-1", detail.item.url, startPage = 2),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
         assertEquals(2, viewModel.uiState.value.currentPage)
@@ -338,17 +350,21 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.JMCOMIC.value, "jm-5", detail.item.url, startPage = 2),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -394,17 +410,21 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.WNACG.value, "wn-99", detail.item.url, startPage = 1),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         // Complete initial load & initial debounced save
         advanceUntilIdle()
@@ -459,18 +479,22 @@ class ReaderViewModelTest {
 
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.NHENTAI.value, "auto-1", detail.item.url, startPage = 1),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            random = Random(42),
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                random = Random(42),
+                clock = harness.clock,
+            ),
         )
         runCurrent()
 
@@ -549,17 +573,21 @@ class ReaderViewModelTest {
                 startPage = 1,
                 queueToken = session.token,
             ),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.showQueueNextCard)
@@ -647,17 +675,21 @@ class ReaderViewModelTest {
                     offlineOnly = true,
                     queueToken = session.token,
                 ),
-                siteRegistry = SiteRegistry(emptyList()),
-                pageLoader = loader,
-                exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository,
-                bookmarkRepository = harness.bookmarkRepository,
-                preferencesRepository = harness.preferencesRepository,
-                shelfRepository = harness.shelfRepository,
-                playbackQueueStore = harness.playbackQueueStore,
-                dispatchers = harness.dispatchers,
-                persistenceScope = backgroundScope,
-                clock = harness.clock,
+                dependencies = ReaderViewModelDependencies(
+                    siteRegistry = SiteRegistry(emptyList()),
+                    pageLoader = loader,
+                    exportGateway = harness.exportGateway,
+                    historyRepository = harness.historyRepository,
+                    bookmarkRepository = harness.bookmarkRepository,
+                    preferencesRepository = harness.preferencesRepository,
+                    shelfRepository = harness.shelfRepository,
+                    playbackQueueStore = harness.playbackQueueStore,
+                    dispatchers = harness.dispatchers,
+                ),
+                bindings = ReaderViewModelBindings(
+                    persistenceScope = backgroundScope,
+                    clock = harness.clock,
+                ),
             )
             advanceUntilIdle()
             assertEquals(listOf(1, 2), viewModel.uiState.value.pageNumbers)
@@ -678,19 +710,23 @@ class ReaderViewModelTest {
 
         val invalidVm = ReaderViewModel(
             route = RavenRoute.Reader("invalid site!", "id-1", "https://example.com/1"),
-            siteRegistry = registry,
-            pageLoader = FakeReaderPageLoader(
-                detailLoader = { _, _, _, _ -> error("should not load") },
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = FakeReaderPageLoader(
+                    detailLoader = { _, _, _, _ -> error("should not load") },
+                ),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
             ),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
         assertFalse(invalidVm.uiState.value.isLoading)
@@ -703,19 +739,23 @@ class ReaderViewModelTest {
         )
         val validVm = ReaderViewModel(
             route = RavenRoute.Reader(SiteId.NHENTAI.value, "incog-1", detail.item.url),
-            siteRegistry = validRegistry,
-            pageLoader = FakeReaderPageLoader(
-                detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = validRegistry,
+                pageLoader = FakeReaderPageLoader(
+                    detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+                ),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
             ),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = backgroundScope,
-            clock = harness.clock,
+            bindings = ReaderViewModelBindings(
+                persistenceScope = backgroundScope,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 

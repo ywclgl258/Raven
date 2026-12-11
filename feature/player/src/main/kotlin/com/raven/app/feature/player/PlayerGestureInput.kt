@@ -7,7 +7,8 @@ import kotlinx.coroutines.Job
 internal class PlayerGestureState(
     val isLocked: Boolean,
     val durationMs: Long,
-    val currentPositionMsProvider: () -> Long,
+    val currentPositionMs: Long,
+    val currentPositionMsProvider: () -> Long = { currentPositionMs },
     val sensitivitySeconds: Int,
     val currentBrightnessProvider: () -> Float,
     val currentVolumeRatioProvider: () -> Float,

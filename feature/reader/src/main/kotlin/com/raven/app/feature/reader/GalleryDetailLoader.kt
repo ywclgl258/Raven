@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -46,50 +47,81 @@ internal fun initialGalleryDetailState(
     )
 }
 
+/** [GalleryDetailLoader] 的仓储与运行时依赖。 */
+internal data class GalleryDetailLoaderDependencies(
+    val parsedSiteId: SiteId?,
+    val plugin: SitePlugin?,
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val pageLoader: ReaderPageLoader,
+    val localLibraryImporter: LocalLibraryImporter,
+    val favorites: FavoriteRepository,
+    val siteRegistry: SiteRegistry,
+    val history: HistoryRepository,
+    val subscriptions: SubscriptionRepository,
+    val preferences: PreferencesRepository,
+    val downloads: GalleryDownloadGateway,
+)
+
+/** [GalleryDetailLoader] 共享的视图状态与协作对象。 */
+internal data class GalleryDetailLoaderBindings(
+    val similar: GallerySimilarController,
+    val personal: GalleryPersonalStateObserver,
+    val state: MutableStateFlow<GalleryDetailUiState>,
+    val snackbar: (String) -> Unit,
+)
+
 /** Loads the route's gallery and starts the dependent chapter and recommendation lookups. */
 internal class GalleryDetailLoader(
     private val route: RavenRoute.GalleryDetail,
-    private val parsedSiteId: SiteId?,
-    private val plugin: SitePlugin?,
-    private val scope: CoroutineScope,
-    private val dispatchers: AppDispatchers,
-    private val pageLoader: ReaderPageLoader,
-    private val localLibraryImporter: LocalLibraryImporter,
-    private val favorites: FavoriteRepository,
-    private val similar: GallerySimilarController,
-    private val personal: GalleryPersonalStateObserver,
-    private val state: MutableStateFlow<GalleryDetailUiState>,
-    siteRegistry: SiteRegistry,
-    history: HistoryRepository,
-    subscriptions: SubscriptionRepository,
-    preferences: com.raven.app.core.database.repository.PreferencesRepository,
-    downloads: GalleryDownloadGateway,
-    snackbar: (String) -> Unit,
+    dependencies: GalleryDetailLoaderDependencies,
+    bindings: GalleryDetailLoaderBindings,
 ) {
+    private val parsedSiteId = dependencies.parsedSiteId
+    private val plugin = dependencies.plugin
+    private val scope = dependencies.scope
+    private val dispatchers = dependencies.dispatchers
+    private val pageLoader = dependencies.pageLoader
+    private val localLibraryImporter = dependencies.localLibraryImporter
+    private val favorites = dependencies.favorites
+    private val siteRegistry = dependencies.siteRegistry
+    private val history = dependencies.history
+    private val subscriptions = dependencies.subscriptions
+    private val preferences = dependencies.preferences
+    private val downloads = dependencies.downloads
+    private val similar = bindings.similar
+    private val personal = bindings.personal
+    private val state = bindings.state
+    private val snackbar = bindings.snackbar
+
     private val descriptor = state.value.siteDescriptor
     private var loadJob: Job? = null
     private val chapters = GalleryChapterController(
-        siteId = state.value.siteId,
-        mediaId = route.mediaId,
-        scope = scope,
-        dispatchers = dispatchers,
-        siteRegistry = siteRegistry,
-        pageLoader = pageLoader,
-        history = history,
-        favorites = favorites,
-        subscriptions = subscriptions,
-        preferences = preferences,
-        downloadsGateway = downloads,
-        plugin = { plugin },
-        state = { state.value },
-        update = { state.update(it) },
-        snackbar = snackbar,
-        setActiveMediaId = personal::setActiveMediaId,
-        onChapterResumed = { detail, resolvedId ->
-            personal.cacheDetailTags(detail)
-            similar.resetFor(detail)
-            similar.refresh(detail, resolvedId)
-        },
+        dependencies = GalleryChapterControllerDependencies(
+            siteId = state.value.siteId,
+            mediaId = route.mediaId,
+            scope = scope,
+            dispatchers = dispatchers,
+            siteRegistry = siteRegistry,
+            pageLoader = pageLoader,
+            history = history,
+            favorites = favorites,
+            subscriptions = subscriptions,
+            preferences = preferences,
+            downloadsGateway = downloads,
+        ),
+        bindings = GalleryChapterControllerBindings(
+            plugin = { plugin },
+            state = { state.value },
+            update = { state.update(it) },
+            snackbar = snackbar,
+            setActiveMediaId = personal::setActiveMediaId,
+            onChapterResumed = { detail, resolvedId ->
+                personal.cacheDetailTags(detail)
+                similar.resetFor(detail)
+                similar.refresh(detail, resolvedId)
+            },
+        ),
     )
 
     fun downloadChapter(chapter: MediaItem) = chapters.batchDownloads.downloadChapter(chapter)

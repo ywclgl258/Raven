@@ -220,8 +220,10 @@ private fun AudioExpandedControls(
         AudioTransportRow(
             active = panel.active, isPlaying = panel.isPlaying, isBuffering = panel.isBuffering,
             isEnded = panel.isEnded, hasStreams = panel.hasStreams,
-            canSeekBack = panel.canSeekBack, canSeekForward = panel.canSeekForward,
-            multiTrack = panel.trackCount > 1, canPrev = panel.canPrev, canNext = panel.canNext,
+            capabilities = AudioTransportCapabilities(
+                canSeekBack = panel.canSeekBack, canSeekForward = panel.canSeekForward,
+                multiTrack = panel.trackCount > 1, canPrev = panel.canPrev, canNext = panel.canNext,
+            ),
             seekStepMs = ui.audioSeekStepSeconds * 1_000L,
             onPrimaryPlayPause = onPrimaryPlayPause, onSeekBy = onSeekBy,
             onPrev = onPrevTrack, onNext = onNextTrack,

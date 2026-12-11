@@ -57,22 +57,26 @@ class ReaderProgressStoreTest {
         val vmJob = Job()
         val applicationJob = Job()
         val progress = ReaderProgressStore(
-            siteId = site,
-            mediaId = primary.item.id,
-            routeUrl = primary.item.url,
-            isInvalidSiteId = false,
-            historyRepository = history,
-            subscriptionRepository = null,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            viewModelScope = CoroutineScope(vmJob + harness.dispatchers.main),
-            persistenceScope = CoroutineScope(applicationJob + harness.dispatchers.io),
-            clock = harness.clock,
-            state = {
-                ReaderUiState(siteId = site, mediaId = primary.item.id, url = primary.item.url,
-                    offlineOnly = false, detail = primary, activeStripChapterId = chapter.mediaId)
-            },
-            seriesFor = { null },
+            dependencies = ReaderProgressStoreDependencies(
+                siteId = site,
+                mediaId = primary.item.id,
+                routeUrl = primary.item.url,
+                isInvalidSiteId = false,
+                historyRepository = history,
+                subscriptionRepository = null,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+                viewModelScope = CoroutineScope(vmJob + harness.dispatchers.main),
+            ),
+            bindings = ReaderProgressStoreBindings(
+                persistenceScope = CoroutineScope(applicationJob + harness.dispatchers.io),
+                clock = harness.clock,
+                state = {
+                    ReaderUiState(siteId = site, mediaId = primary.item.id, url = primary.item.url,
+                        offlineOnly = false, detail = primary, activeStripChapterId = chapter.mediaId)
+                },
+                seriesFor = { null },
+            ),
         )
         try {
             progress.scheduleAppended(chapter, page = 2, scrollOffsetPx = 100)

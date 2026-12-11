@@ -15,42 +15,46 @@ internal fun PlayerSettingsDestination(
         uiState = uiState,
         resizeModeLabel = resizeMode.label,
         onDismiss = overlay::dismiss,
-        onOpenPicture = { overlay.show(PlayerSheet.Picture) },
-        onOpenTracks = { overlay.show(PlayerSheet.Tracks) },
-        onOpenShelfPicker = { overlay.show(PlayerSheet.ShelfPicker) },
-        onOpenCast = {
-            actions.cast.discoverCast()
-            overlay.show(PlayerSheet.Cast)
-        },
-        onOpenAbLoop = { overlay.show(PlayerSheet.AbLoop) },
-        onOpenSleepTimer = { overlay.show(PlayerSheet.SleepTimer) },
-        onOpenQueue = { overlay.show(PlayerSheet.Queue) },
-        onOpenSkipRule = { overlay.show(PlayerSheet.SkipRule) },
-        onLockScreen = {
-            overlay.dismiss()
-            actions.sheets.setLocked(true)
-            overlay.controlsVisible = false
-            overlay.unlockPillTick += 1
-        },
-        onRequestPip = {
-            overlay.dismiss()
-            navigator.requestPip(actions.sheets.pipAspectRatioPair())
-        },
-        onOpenAddBookmark = {
-            overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = actions.sheets.currentPlaybackPositionMs()))
-        },
-        onOpenDownload = { overlay.show(PlayerSheet.Download) },
-        onOpenExternalPlayers = { overlay.show(PlayerSheet.ExternalPlayers) },
-        onOpenQuality = { overlay.show(PlayerSheet.Quality) },
-        onUpdateDefaultSpeed = actions.preferences.updateDefaultSpeedPreference,
-        onUpdateLongPressSpeed = actions.preferences.updateLongPressSpeedPreference,
-        onUpdateSeekStepSeconds = actions.preferences.updateSeekStepSecondsPreference,
-        onUpdateGestureSensitivitySeconds = actions.preferences.updateGestureSensitivitySecondsPreference,
-        onUpdateAutoFullscreen = actions.preferences.updateAutoFullscreenPreference,
-        onUpdateAutoDownload = actions.preferences.updateAutoDownloadPreference,
-        onUpdateVolumeBoostPercent = actions.preferences.setVolumeBoostPercent,
-        onResetSitePreferences = actions.preferences.resetSitePlaybackPreferences,
-        onUpdateDiagnosticsHud = actions.transport.setDiagnosticsHudVisible,
+        actions = PlayerSettingsSheetActions(
+            onOpenPicture = { overlay.show(PlayerSheet.Picture) },
+            onOpenTracks = { overlay.show(PlayerSheet.Tracks) },
+            onOpenShelfPicker = { overlay.show(PlayerSheet.ShelfPicker) },
+            onOpenCast = {
+                actions.cast.discoverCast()
+                overlay.show(PlayerSheet.Cast)
+            },
+            onOpenAbLoop = { overlay.show(PlayerSheet.AbLoop) },
+            onOpenSleepTimer = { overlay.show(PlayerSheet.SleepTimer) },
+            onOpenQueue = { overlay.show(PlayerSheet.Queue) },
+            onOpenSkipRule = { overlay.show(PlayerSheet.SkipRule) },
+            onLockScreen = {
+                overlay.dismiss()
+                actions.sheets.setLocked(true)
+                overlay.controlsVisible = false
+                overlay.unlockPillTick += 1
+            },
+            onRequestPip = {
+                overlay.dismiss()
+                navigator.requestPip(actions.sheets.pipAspectRatioPair())
+            },
+            onOpenAddBookmark = {
+                overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = actions.sheets.currentPlaybackPositionMs()))
+            },
+            onOpenDownload = { overlay.show(PlayerSheet.Download) },
+            onOpenExternalPlayers = { overlay.show(PlayerSheet.ExternalPlayers) },
+            onOpenQuality = { overlay.show(PlayerSheet.Quality) },
+        ),
+        preferences = PlayerSettingsSheetPreferences(
+            onUpdateDefaultSpeed = actions.preferences.updateDefaultSpeedPreference,
+            onUpdateLongPressSpeed = actions.preferences.updateLongPressSpeedPreference,
+            onUpdateSeekStepSeconds = actions.preferences.updateSeekStepSecondsPreference,
+            onUpdateGestureSensitivitySeconds = actions.preferences.updateGestureSensitivitySecondsPreference,
+            onUpdateAutoFullscreen = actions.preferences.updateAutoFullscreenPreference,
+            onUpdateAutoDownload = actions.preferences.updateAutoDownloadPreference,
+            onUpdateVolumeBoostPercent = actions.preferences.setVolumeBoostPercent,
+            onResetSitePreferences = actions.preferences.resetSitePlaybackPreferences,
+            onUpdateDiagnosticsHud = actions.transport.setDiagnosticsHudVisible,
+        ),
     )
 }
 

@@ -24,28 +24,10 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
  */
 @Composable
 internal fun PlayerGestureLayer(
-    isLocked: Boolean,
-    durationMs: Long,
-    currentPositionMs: Long,
-    sensitivitySeconds: Int,
-    currentBrightnessProvider: () -> Float,
-    currentVolumeRatioProvider: () -> Float,
-    onSingleTap: () -> Unit,
-    onLockedTap: () -> Unit,
-    onDoubleTapZone: (PlayerTapZone) -> Unit,
-    onLongPressStart: () -> Unit,
-    onLongPressEnd: () -> Unit,
-    onSeekDragPreview: (targetMs: Long, deltaMs: Long) -> Unit,
-    onSeekDragCommit: (targetMs: Long) -> Unit,
-    onSeekDragCancel: () -> Unit,
-    onBrightnessChange: (Float) -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onVerticalDragEnd: () -> Unit,
+    state: PlayerGestureState,
+    taps: PlayerGestureTapActions,
+    drags: PlayerGestureDragActions,
     modifier: Modifier = Modifier,
-    currentPositionMsProvider: () -> Long = { currentPositionMs },
-    longPressBaseSpeed: Float = 2.0f,
-    onLongPressSpeedChange: (Float) -> Unit = {},
-    onLongPressLock: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -56,18 +38,9 @@ internal fun PlayerGestureLayer(
 
     val input = rememberUpdatedState(
         PlayerGestureInput(
-            state = PlayerGestureState(
-                isLocked, durationMs, currentPositionMsProvider, sensitivitySeconds,
-                currentBrightnessProvider, currentVolumeRatioProvider, longPressBaseSpeed,
-            ),
-            taps = PlayerGestureTapActions(
-                onSingleTap, onLockedTap, onDoubleTapZone, onLongPressStart, onLongPressEnd,
-                onLongPressSpeedChange, onLongPressLock,
-            ),
-            drags = PlayerGestureDragActions(
-                onSeekDragPreview, onSeekDragCommit, onSeekDragCancel, onBrightnessChange,
-                onVolumeChange, onVerticalDragEnd,
-            ),
+            state = state,
+            taps = taps,
+            drags = drags,
         ),
     )
 

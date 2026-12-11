@@ -8,12 +8,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.media.reader.NormalizedCropRect
 import com.raven.app.core.media.reader.ReaderGeometry
 import com.raven.app.core.model.ReaderFit
-import kotlinx.coroutines.flow.SharedFlow
 
 internal const val STRIP_MIN_ASPECT_RATIO = 0.20f
 
@@ -27,47 +24,33 @@ internal const val DEFAULT_PAGE_ASPECT_RATIO = 0.72f
  * - Double tap -> `1x / 2x` zoom toggle via [ReaderGeometry.toggleDoubleTapZoom]
  * - Pinch zoom (`1f..5f`) + strictly clamped pan via [ReaderGeometry.computePanLimit] / [ReaderGeometry.clampPan]
  * - Manual crop (`0..20%`) and [ReaderFit] (`WIDTH`, `HEIGHT`, `ORIGINAL`)
- * - Automatic zoom/pan reset when [pageKey] changes
+ * - Automatic zoom/pan reset when [ReaderPageContent.pageKey] changes
  * - Clean gesture coexistence with parent `HorizontalPager` when `zoom == 1f`.
  */
 @Composable
 internal fun PagedReaderCanvas(
-    pageKey: Any,
-    pageNumber: Int,
-    loadedPage: LoadedReaderPage?,
-    errorMessage: String?,
-    fit: ReaderFit,
-    cropPercent: Int,
-    colorFilter: ColorFilter?,
-    autoTrim: NormalizedCropRect,
-    onSingleTap: () -> Unit,
-    onRetry: () -> Unit,
-    onZoomedChanged: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    tapZoneConfig: TapZoneConfig = TapZoneConfig(),
-    tapZoneActions: TapZoneActionsMap? = null,
-    isRtl: Boolean = false,
-    widePageHalf: WidePageHalf = WidePageHalf.FULL,
-    smartEdgeBackground: Boolean = false,
+    page: ReaderPageContent,
+    actions: ReaderCanvasActions,
+    viewport: ReaderCanvasViewport,
     canvasBackground: Color = LocalRavenColors.current.canvas,
-    supportsSmartEdge: Boolean = true,
-    onPreviousPage: () -> Unit = {},
-    onNextPage: () -> Unit = {},
-    keyboardZoomSteps: SharedFlow<Float>? = null,
+    modifier: Modifier = Modifier,
 ) {
-    val transform = rememberReaderZoomState(pageKey)
+    val transform = rememberReaderZoomState(page.pageKey)
 
     val canvasBgColor = rememberCanvasBackground(
-        key = pageKey,
-        bitmap = loadedPage?.bitmap,
-        sample = smartEdgeBackground && supportsSmartEdge,
+        key = page.pageKey,
+        bitmap = page.loadedPage?.bitmap,
+        sample = viewport.smartEdgeBackground && viewport.supportsSmartEdge,
         label = "pagedCanvasEdgeBg",
         fallback = canvasBackground,
     )
 
-    val source = rememberPageSourceBounds(loadedPage, autoTrim, isRtl, widePageHalf)
+    val source = rememberPageSourceBounds(page.loadedPage, page.autoTrim, viewport.isRtl, viewport.widePageHalf)
 
-    PageZoomEffects(transform, pageKey, fit, cropPercent, source, keyboardZoomSteps, onZoomedChanged)
+    PageZoomEffects(
+        transform, page.pageKey, page.fit, page.cropPercent, source,
+        viewport.keyboardZoomSteps, actions.onZoomedChanged,
+    )
 
     Box(
         modifier = modifier
@@ -75,19 +58,21 @@ internal fun PagedReaderCanvas(
             .background(canvasBgColor)
             .clipToBounds()
             .readerCanvasGestures(
-                pageKey, transform, ReaderCanvasGestureGeometry(fit, cropPercent, source, singlePage = true),
+                page.pageKey, transform,
+                ReaderCanvasGestureGeometry(page.fit, page.cropPercent, source, singlePage = true),
                 onTap = { tap ->
                     handleReaderCanvasTap(
-                        tap, transform.viewportSize, tapZoneConfig, isRtl, onSingleTap, onPreviousPage, onNextPage,
-                        customActions = tapZoneActions,
+                        tap, transform.viewportSize, viewport.tapZoneConfig, viewport.isRtl,
+                        actions.onSingleTap, actions.onPreviousPage, actions.onNextPage,
+                        customActions = viewport.tapZoneActions,
                     )
                 },
             ),
         contentAlignment = Alignment.Center,
     ) {
         ReaderPageImage(
-            pageNumber, loadedPage, errorMessage, fit, cropPercent, colorFilter, onRetry,
-            transform, source,
+            page.pageNumber, page.loadedPage, page.errorMessage, page.fit, page.cropPercent, page.colorFilter,
+            actions.onRetry, transform, source,
         )
     }
 }

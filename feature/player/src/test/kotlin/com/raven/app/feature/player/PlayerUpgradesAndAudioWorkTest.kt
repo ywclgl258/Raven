@@ -532,11 +532,13 @@ class PlayerUpgradesAndAudioWorkTest {
             siteRegistry = SiteRegistry(listOf(plugin)),
             playbackPort = fakeAudio,
             dispatchers = harness.dispatchers,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            historyRepository = harness.historyRepository,
-            mediaTagCacheRepository = harness.mediaTagCacheRepository,
-            preferencesRepository = harness.preferencesRepository,
+            repositories = AudioWorkRepositories(
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                historyRepository = harness.historyRepository,
+                mediaTagCacheRepository = harness.mediaTagCacheRepository,
+                preferencesRepository = harness.preferencesRepository,
+            ),
             clockMs = harness.clock,
         )
 

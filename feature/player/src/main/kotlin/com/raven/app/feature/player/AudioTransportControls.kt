@@ -209,11 +209,7 @@ internal fun AudioTransportRow(
     isBuffering: Boolean,
     isEnded: Boolean,
     hasStreams: Boolean,
-    canSeekBack: Boolean,
-    canSeekForward: Boolean,
-    multiTrack: Boolean,
-    canPrev: Boolean,
-    canNext: Boolean,
+    capabilities: AudioTransportCapabilities,
     seekStepMs: Long,
     onPrimaryPlayPause: () -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -229,30 +225,30 @@ internal fun AudioTransportRow(
         AudioControlIcon(
             imageVector = RavenIcons.Filled.FastRewind,
             label = "后退${seekStepLabel}秒",
-            enabled = canSeekBack,
+            enabled = capabilities.canSeekBack,
             onClick = { onSeekBy(-seekStepMs) },
         )
-        if (multiTrack) {
+        if (capabilities.multiTrack) {
             AudioControlIcon(
                 imageVector = RavenIcons.Filled.SkipPrevious,
                 label = "上一轨",
-                enabled = canPrev,
+                enabled = capabilities.canPrev,
                 onClick = onPrev,
             )
         }
         AudioPlayPauseControl(active, isPlaying, isBuffering, isEnded, hasStreams, onPrimaryPlayPause)
-        if (multiTrack) {
+        if (capabilities.multiTrack) {
             AudioControlIcon(
                 imageVector = RavenIcons.Filled.SkipNext,
                 label = "下一轨",
-                enabled = canNext,
+                enabled = capabilities.canNext,
                 onClick = onNext,
             )
         }
         AudioControlIcon(
             imageVector = RavenIcons.Filled.FastForward,
             label = "前进${seekStepLabel}秒",
-            enabled = canSeekForward,
+            enabled = capabilities.canSeekForward,
             onClick = { onSeekBy(seekStepMs) },
         )
     }

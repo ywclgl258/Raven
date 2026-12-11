@@ -33,69 +33,95 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** [GalleryDetailViewModel] 的网关式依赖（页面加载、下载与导出网关）。 */
+data class GalleryDetailViewModelDependencies(
+    val siteRegistry: SiteRegistry,
+    val pageLoader: ReaderPageLoader,
+    val localLibraryImporter: LocalLibraryImporter,
+    val downloadGateway: GalleryDownloadGateway,
+    val exportGateway: GalleryExportGateway,
+    val historyRepository: HistoryRepository,
+    val favoriteRepository: FavoriteRepository,
+    val shelfRepository: ShelfRepository,
+    val bookmarkRepository: BookmarkRepository,
+    val subscriptionRepository: SubscriptionRepository,
+    val preferencesRepository: PreferencesRepository,
+    val dispatchers: AppDispatchers,
+)
+
+/** [GalleryDetailViewModel] 的可选运行时设置。 */
+data class GalleryDetailViewModelOptions(
+    val tagDictionary: TagDictionary = TagDictionary.default,
+    val clock: () -> Long = System::currentTimeMillis,
+    val mediaTagCacheRepository: MediaTagCacheRepository? = null,
+    val tagDictionaryRepository: TagDictionaryRepository? = null,
+    val likeRepository: LikeRepository? = null,
+    val persistenceScope: CoroutineScope? = null,
+)
+
+/** [GalleryDetailViewModel] 的仓储式依赖（Koin 装配入口，网关由仓储派生）。 */
+data class GalleryDetailRepositoryDependencies(
+    val siteRegistry: SiteRegistry,
+    val galleryPageRepository: GalleryPageRepository,
+    val localLibraryImporter: LocalLibraryImporter,
+    val downloadCoordinator: DownloadCoordinator,
+    val galleryExporter: GalleryExporter,
+    val historyRepository: HistoryRepository,
+    val favoriteRepository: FavoriteRepository,
+    val shelfRepository: ShelfRepository,
+    val bookmarkRepository: BookmarkRepository,
+    val subscriptionRepository: SubscriptionRepository,
+    val preferencesRepository: PreferencesRepository,
+    val dispatchers: AppDispatchers,
+)
+
 /** Owns the screen state and export commands for [GalleryDetailScreen]. */
 class GalleryDetailViewModel(
     route: RavenRoute.GalleryDetail,
-    siteRegistry: SiteRegistry,
-    pageLoader: ReaderPageLoader,
-    localLibraryImporter: LocalLibraryImporter,
-    downloadGateway: GalleryDownloadGateway,
-    private val exportGateway: GalleryExportGateway,
-    historyRepository: HistoryRepository,
-    favoriteRepository: FavoriteRepository,
-    shelfRepository: ShelfRepository,
-    bookmarkRepository: BookmarkRepository,
-    subscriptionRepository: SubscriptionRepository,
-    preferencesRepository: PreferencesRepository,
-    private val dispatchers: AppDispatchers,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
-    clock: () -> Long = System::currentTimeMillis,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    likeRepository: LikeRepository? = null,
-    private val persistenceScope: CoroutineScope? = null,
+    dependencies: GalleryDetailViewModelDependencies,
+    options: GalleryDetailViewModelOptions = GalleryDetailViewModelOptions(),
 ) : ViewModel() {
     constructor(
         route: RavenRoute.GalleryDetail,
-        siteRegistry: SiteRegistry,
-        galleryPageRepository: GalleryPageRepository,
-        localLibraryImporter: LocalLibraryImporter,
-        downloadCoordinator: DownloadCoordinator,
-        galleryExporter: GalleryExporter,
-        historyRepository: HistoryRepository,
-        favoriteRepository: FavoriteRepository,
-        shelfRepository: ShelfRepository,
-        bookmarkRepository: BookmarkRepository,
-        subscriptionRepository: SubscriptionRepository,
-        preferencesRepository: PreferencesRepository,
-        dispatchers: AppDispatchers,
-        tagDictionary: TagDictionary = TagDictionary.default,
-        clock: () -> Long = System::currentTimeMillis,
-        mediaTagCacheRepository: MediaTagCacheRepository? = null,
-        tagDictionaryRepository: TagDictionaryRepository? = null,
-        likeRepository: LikeRepository? = null,
-        persistenceScope: CoroutineScope? = null,
+        dependencies: GalleryDetailRepositoryDependencies,
+        options: GalleryDetailViewModelOptions = GalleryDetailViewModelOptions(),
     ) : this(
         route = route,
-        siteRegistry = siteRegistry,
-        pageLoader = RepositoryReaderPageLoader(galleryPageRepository),
-        localLibraryImporter = localLibraryImporter,
-        downloadGateway = CoordinatorGalleryDownloadGateway(downloadCoordinator),
-        exportGateway = MediaGalleryExportGateway(galleryExporter),
-        historyRepository = historyRepository,
-        favoriteRepository = favoriteRepository,
-        shelfRepository = shelfRepository,
-        bookmarkRepository = bookmarkRepository,
-        subscriptionRepository = subscriptionRepository,
-        preferencesRepository = preferencesRepository,
-        dispatchers = dispatchers,
-        tagDictionary = tagDictionary,
-        clock = clock,
-        mediaTagCacheRepository = mediaTagCacheRepository,
-        tagDictionaryRepository = tagDictionaryRepository,
-        likeRepository = likeRepository,
-        persistenceScope = persistenceScope,
+        dependencies = GalleryDetailViewModelDependencies(
+            siteRegistry = dependencies.siteRegistry,
+            pageLoader = RepositoryReaderPageLoader(dependencies.galleryPageRepository),
+            localLibraryImporter = dependencies.localLibraryImporter,
+            downloadGateway = CoordinatorGalleryDownloadGateway(dependencies.downloadCoordinator),
+            exportGateway = MediaGalleryExportGateway(dependencies.galleryExporter),
+            historyRepository = dependencies.historyRepository,
+            favoriteRepository = dependencies.favoriteRepository,
+            shelfRepository = dependencies.shelfRepository,
+            bookmarkRepository = dependencies.bookmarkRepository,
+            subscriptionRepository = dependencies.subscriptionRepository,
+            preferencesRepository = dependencies.preferencesRepository,
+            dispatchers = dependencies.dispatchers,
+        ),
+        options = options,
     )
+
+    private val siteRegistry = dependencies.siteRegistry
+    private val pageLoader = dependencies.pageLoader
+    private val localLibraryImporter = dependencies.localLibraryImporter
+    private val downloadGateway = dependencies.downloadGateway
+    private val exportGateway = dependencies.exportGateway
+    private val historyRepository = dependencies.historyRepository
+    private val favoriteRepository = dependencies.favoriteRepository
+    private val shelfRepository = dependencies.shelfRepository
+    private val bookmarkRepository = dependencies.bookmarkRepository
+    private val subscriptionRepository = dependencies.subscriptionRepository
+    private val preferencesRepository = dependencies.preferencesRepository
+    private val dispatchers = dependencies.dispatchers
+    private val tagDictionary = options.tagDictionary
+    private val clock = options.clock
+    private val mediaTagCacheRepository = options.mediaTagCacheRepository
+    private val tagDictionaryRepository = options.tagDictionaryRepository
+    private val likeRepository = options.likeRepository
+    private val persistenceScope = options.persistenceScope
 
     private val parsedSiteId = runCatching { SiteId.of(route.siteId) }.getOrNull()
     private val plugin = parsedSiteId?.let(siteRegistry::get)
@@ -119,40 +145,48 @@ class GalleryDetailViewModel(
         update = ::update,
     )
     private val personal = GalleryPersonalStateObserver(
-        scope = viewModelScope,
-        dispatchers = dispatchers,
-        state = _uiState,
-        history = historyRepository,
-        bookmarks = bookmarkRepository,
-        shelves = shelfRepository,
-        downloads = downloadGateway,
-        preferences = preferencesRepository,
-        likes = likeRepository,
-        subscriptions = subscriptionRepository,
-        favorites = favoriteRepository,
-        mediaTags = mediaTagCacheRepository,
-        translations = tagDictionaryRepository,
-        tagDictionary = tagDictionary,
-        similar = similar,
+        dependencies = GalleryPersonalStateObserverDependencies(
+            scope = viewModelScope,
+            dispatchers = dispatchers,
+            history = historyRepository,
+            bookmarks = bookmarkRepository,
+            shelves = shelfRepository,
+            downloads = downloadGateway,
+            preferences = preferencesRepository,
+            likes = likeRepository,
+            subscriptions = subscriptionRepository,
+            favorites = favoriteRepository,
+            mediaTags = mediaTagCacheRepository,
+            translations = tagDictionaryRepository,
+        ),
+        bindings = GalleryPersonalStateObserverBindings(
+            state = _uiState,
+            tagDictionary = tagDictionary,
+            similar = similar,
+        ),
     )
     internal val loader = GalleryDetailLoader(
         route = route,
-        parsedSiteId = parsedSiteId,
-        plugin = plugin,
-        scope = viewModelScope,
-        dispatchers = dispatchers,
-        pageLoader = pageLoader,
-        localLibraryImporter = localLibraryImporter,
-        favorites = favoriteRepository,
-        similar = similar,
-        personal = personal,
-        state = _uiState,
-        siteRegistry = siteRegistry,
-        history = historyRepository,
-        subscriptions = subscriptionRepository,
-        preferences = preferencesRepository,
-        downloads = downloadGateway,
-        snackbar = ::emitSnackbar,
+        dependencies = GalleryDetailLoaderDependencies(
+            parsedSiteId = parsedSiteId,
+            plugin = plugin,
+            scope = viewModelScope,
+            dispatchers = dispatchers,
+            pageLoader = pageLoader,
+            localLibraryImporter = localLibraryImporter,
+            favorites = favoriteRepository,
+            siteRegistry = siteRegistry,
+            history = historyRepository,
+            subscriptions = subscriptionRepository,
+            preferences = preferencesRepository,
+            downloads = downloadGateway,
+        ),
+        bindings = GalleryDetailLoaderBindings(
+            similar = similar,
+            personal = personal,
+            state = _uiState,
+            snackbar = ::emitSnackbar,
+        ),
     )
     internal val library = GalleryLibraryActions(
         viewModelScope, dispatchers, _uiState, favoriteRepository, shelfRepository, likeRepository,

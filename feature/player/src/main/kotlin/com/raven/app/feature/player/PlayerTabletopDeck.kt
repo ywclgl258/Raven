@@ -27,7 +27,6 @@ import com.raven.app.core.designsystem.component.RavenCompactActionPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
-import com.raven.app.core.model.TimeBookmark
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -64,19 +63,8 @@ internal fun TabletopTimeHeading(uiState: PlayerUiState, durationMs: Long, displ
 internal fun PlayerTabletopControlDeck(
     uiState: PlayerUiState,
     progressStateFlow: StateFlow<PlayerProgressSnapshot>,
-    onTogglePlayPause: () -> Unit,
-    onSeekByStep: (Boolean) -> Unit,
-    onScrubStart: () -> Unit,
-    onScrubPositionChange: (Long) -> Unit,
-    onScrubCommit: (Long) -> Unit,
-    onScrubCancel: () -> Unit,
-    onOpenSpeedSheet: () -> Unit,
-    onOpenQualitySheet: () -> Unit,
-    onOpenSettingsSheet: () -> Unit,
-    onOpenQueueSheet: () -> Unit,
-    onOpenAddBookmark: () -> Unit,
-    onJumpBookmark: (TimeBookmark) -> Unit,
-    onExecuteSkipPrompt: () -> Unit,
+    transport: PlayerTabletopTransportActions,
+    menu: PlayerTabletopMenuActions,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -105,20 +93,20 @@ internal fun PlayerTabletopControlDeck(
             onScrubStart = { targetMs ->
                 isScrubbing = true
                 scrubPosMs = targetMs
-                onScrubStart()
-                onScrubPositionChange(targetMs)
+                transport.onScrubStart()
+                transport.onScrubPositionChange(targetMs)
             },
             onScrubMove = { targetMs ->
                 scrubPosMs = targetMs
-                onScrubPositionChange(targetMs)
+                transport.onScrubPositionChange(targetMs)
             },
             onScrubEnd = { targetMs ->
                 isScrubbing = false
-                onScrubCommit(targetMs)
+                transport.onScrubCommit(targetMs)
             },
             onScrubCancel = {
                 isScrubbing = false
-                onScrubCancel()
+                transport.onScrubCancel()
             },
             timeBookmarks = uiState.timeBookmarks,
             skipRule = uiState.local.activeSkipRule,
@@ -126,15 +114,15 @@ internal fun PlayerTabletopControlDeck(
         )
 
         // Centered tactile transport controls
-        TabletopTransportRow(uiState, onTogglePlayPause, onSeekByStep)
+        TabletopTransportRow(uiState, transport.onTogglePlayPause, transport.onSeekByStep)
 
         // Quick action pills
         TabletopActions(
-            uiState, onOpenSpeedSheet, onOpenQualitySheet, onOpenSettingsSheet,
-            onOpenQueueSheet, onOpenAddBookmark, onExecuteSkipPrompt,
+            uiState, menu.onOpenSpeedSheet, menu.onOpenQualitySheet, menu.onOpenSettingsSheet,
+            menu.onOpenQueueSheet, menu.onOpenAddBookmark, menu.onExecuteSkipPrompt,
         )
 
-        TabletopBookmarks(uiState, onJumpBookmark)
+        TabletopBookmarks(uiState, menu.onJumpBookmark)
     }
 }
 

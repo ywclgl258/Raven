@@ -22,19 +22,26 @@ import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 
+/** 图集预览页的页码索引与已加书签的页码集合。 */
+internal data class GalleryPreviewPageIndex(
+    val pagesByIndex: Map<Int, GalleryPage>,
+    val bookmarkedPages: Set<Int>,
+)
+
 internal fun LazyListScope.galleryPreviewItems(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
     showAllPreviewPages: Boolean,
     onExpandAllPages: () -> Unit,
     onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    pagesByIndex: Map<Int, GalleryPage>,
-    bookmarkedPages: Set<Int>,
+    pageIndex: GalleryPreviewPageIndex,
     totalPages: Int,
     isSerialComic: Boolean,
     gridColumns: Int,
     previewRows: List<List<Int>>,
 ) {
+    val pagesByIndex = pageIndex.pagesByIndex
+    val bookmarkedPages = pageIndex.bookmarkedPages
     if (!isSerialComic && totalPages > 0) {
         item(key = "thumbs_header") {
             RavenSectionHeader(

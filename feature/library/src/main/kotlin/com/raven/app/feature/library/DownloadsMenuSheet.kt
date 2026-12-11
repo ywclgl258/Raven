@@ -24,64 +24,48 @@ internal fun DownloadMenuSheet(
         DownloadItemActionSheet(
             item = item,
             siteLabel = uiState.siteLabels[item.siteId] ?: item.siteId.value,
-            onOpenOffline = if (item.status == DownloadStatus.COMPLETED) {
-                { openDownloadedItem(navigator, item) }
-            } else {
-                null
-            },
-            onPause = if (item.status.isActiveTransfer()) {
-                { actions.item.pause(item.id) }
-            } else {
-                null
-            },
-            onResume = if (item.status == DownloadStatus.PAUSED) {
-                { actions.item.resume(item.id) }
-            } else {
-                null
-            },
-            onRetry = if (item.status.needsAttention()) {
-                { actions.item.retry(item.id) }
-            } else {
-                null
-            },
-            onPrioritize = if (canReorder) {
-                { actions.item.prioritize(item.id) }
-            } else {
-                null
-            },
-            onMoveUp = if (canReorder) {
-                { actions.item.movePriority(item.id, +1) }
-            } else {
-                null
-            },
-            onMoveDown = if (canReorder) {
-                { actions.item.movePriority(item.id, -1) }
-            } else {
-                null
-            },
-            onEditGroup = { controls.groupEditTarget = item },
-            onEditMetadata = { actions.tools.openMetadataEditor(item) },
-            onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
-                { actions.item.inspectIntegrity(item) }
-            } else {
-                null
-            },
-            onUpscale = if (item.isUpscalableGallery() && item.status == DownloadStatus.COMPLETED) {
-                {
-                    controls.activeMenuTarget = null
-                    controls.upscaleConfirmTargets = listOf(item)
-                }
-            } else {
-                null
-            },
-            onDelete = { controls.deleteConfirmTarget = item },
-            onTogglePinnedKeep = { actions.item.togglePinnedKeep(item) },
-            onCancelQueued = if (item.status.isInProgressBucket()) {
-                { actions.item.cancelQueued(item) }
-            } else {
-                null
-            },
-            onDismiss = { controls.activeMenuTarget = null },
+            queueCallbacks = DownloadQueueCallbacks(
+                onOpenOffline = if (item.status == DownloadStatus.COMPLETED) {
+                    { openDownloadedItem(navigator, item) }
+                } else null,
+                onPause = if (item.status.isActiveTransfer()) {
+                    { actions.item.pause(item.id) }
+                } else null,
+                onResume = if (item.status == DownloadStatus.PAUSED) {
+                    { actions.item.resume(item.id) }
+                } else null,
+                onRetry = if (item.status.needsAttention()) {
+                    { actions.item.retry(item.id) }
+                } else null,
+                onPrioritize = if (canReorder) {
+                    { actions.item.prioritize(item.id) }
+                } else null,
+                onMoveUp = if (canReorder) {
+                    { actions.item.movePriority(item.id, +1) }
+                } else null,
+                onMoveDown = if (canReorder) {
+                    { actions.item.movePriority(item.id, -1) }
+                } else null,
+                onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
+                    { actions.item.inspectIntegrity(item) }
+                } else null,
+                onUpscale = if (item.isUpscalableGallery() && item.status == DownloadStatus.COMPLETED) {
+                    {
+                        controls.activeMenuTarget = null
+                        controls.upscaleConfirmTargets = listOf(item)
+                    }
+                } else null,
+            ),
+            sheetActions = DownloadItemSheetActions(
+                onEditGroup = { controls.groupEditTarget = item },
+                onEditMetadata = { actions.tools.openMetadataEditor(item) },
+                onDelete = { controls.deleteConfirmTarget = item },
+                onDismiss = { controls.activeMenuTarget = null },
+                onTogglePinnedKeep = { actions.item.togglePinnedKeep(item) },
+                onCancelQueued = if (item.status.isInProgressBucket()) {
+                    { actions.item.cancelQueued(item) }
+                } else null,
+            ),
         )
     }
 }

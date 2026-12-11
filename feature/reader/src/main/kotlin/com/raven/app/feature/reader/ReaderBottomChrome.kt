@@ -74,22 +74,24 @@ internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenAc
     ReaderBottomControlBar(
         uiState = uiState,
         scrubPreview = scrubPreview,
-        onScrubPreview = actions.viewportActions.previewScrubPage,
         onScrubCancel = actions.viewportActions.endScrubPreview,
-        onScrubCommit = { targetPage ->
-            actions.viewportActions.endScrubPreview()
-            actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
-        },
-        onOpenThumbnails = { actions.panelActions.openSheet(ReaderSheet.THUMBNAILS) },
-        onOpenBookmarks = { actions.panelActions.openSheet(ReaderSheet.BOOKMARKS) },
-        onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
-        onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
-        onToggleBrightnessPanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
-        onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.SETTINGS) },
-        onPreviousChapter = actions.navigationActions.openPreviousChapter,
-        onNextChapter = actions.navigationActions.openNextChapter,
-        onOpenChapters = { actions.panelActions.openSheet(ReaderSheet.CHAPTERS) },
-        onJumpToPage = { page -> actions.navigationActions.jumpToPage(page, 0, false, uiState.displayMediaId) },
+        actions = ReaderBottomChromeActions(
+            onScrubPreview = actions.viewportActions.previewScrubPage,
+            onScrubCommit = { targetPage ->
+                actions.viewportActions.endScrubPreview()
+                actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
+            },
+            onOpenThumbnails = { actions.panelActions.openSheet(ReaderSheet.THUMBNAILS) },
+            onOpenBookmarks = { actions.panelActions.openSheet(ReaderSheet.BOOKMARKS) },
+            onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
+            onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
+            onToggleBrightnessPanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
+            onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.SETTINGS) },
+            onPreviousChapter = actions.navigationActions.openPreviousChapter,
+            onNextChapter = actions.navigationActions.openNextChapter,
+            onOpenChapters = { actions.panelActions.openSheet(ReaderSheet.CHAPTERS) },
+            onJumpToPage = { page -> actions.navigationActions.jumpToPage(page, 0, false, uiState.displayMediaId) },
+        ),
     )
 }
 

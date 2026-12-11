@@ -121,11 +121,15 @@ fun AudioWorkScreen(
     }
 
     AudioWorkViewport(
-        actions, onBack, onOpenSearch, onOpenMedia, onOpenQueueItem, ui, queue,
-        snackbarHostState, compactListState, wideLeftScrollState, compactScrollFraction,
-        scrollThresholdPx, topBarClearance, effectiveAmbientTint, density,
-        activeSheetState, measuredTopBarHeightDpState,
-        canDownloadAudio = downloadTracks.isNotEmpty(),
+        actions = actions,
+        viewportActions = audioWorkViewportActions(onBack, onOpenSearch, onOpenMedia, onOpenQueueItem),
+        viewportState = audioWorkViewportState(
+            ui, queue, snackbarHostState, compactListState, wideLeftScrollState,
+            scrollThresholdPx, topBarClearance, compactScrollFraction, effectiveAmbientTint, density,
+        ),
+        viewportChrome = audioWorkViewportChrome(
+            activeSheetState, measuredTopBarHeightDpState, downloadTracks.isNotEmpty(),
+        ),
     )
 
     AudioWorkSheetHost(
@@ -169,61 +173,98 @@ private fun AutoOpenDownloadSheetEffect(
 @Composable
 private fun AudioWorkViewport(
     actions: AudioWorkActions,
-    onBack: () -> Unit,
-    onOpenSearch: (String) -> Unit,
-    onOpenMedia: (MediaItem) -> Unit,
-    onOpenQueueItem: (MediaItem, String) -> Unit,
-    ui: AudioWorkUiState,
-    queue: PlaybackQueueSession?,
-    snackbarHostState: SnackbarHostState,
-    compactListState: LazyListState,
-    wideLeftScrollState: ScrollState,
-    compactScrollFraction: Float,
-    scrollThresholdPx: Float,
-    topBarClearance: Dp,
-    effectiveAmbientTint: Color?,
-    density: Density,
-    activeSheetState: MutableState<AudioWorkSheet?>,
-    measuredTopBarHeightDpState: MutableState<Dp>,
-    canDownloadAudio: Boolean,
+    viewportActions: AudioWorkViewportActions,
+    viewportState: AudioWorkViewportState,
+    viewportChrome: AudioWorkViewportChrome,
 ) {
+    val ui = viewportState.ui
+    val scrollThresholdPx = viewportState.scrollThresholdPx
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        AudioImmersiveBackdrop(tint = effectiveAmbientTint)
+        AudioImmersiveBackdrop(tint = viewportState.effectiveAmbientTint)
         val isWide = maxWidth >= WIDE_AUDIO_BREAKPOINT
         val hasContentBody = !ui.isLoading && !(ui.loadError != null && ui.detail == null)
         val topBarFrostedFraction by remember(
             isWide,
             hasContentBody,
-            compactListState,
-            wideLeftScrollState,
+            viewportState.compactListState,
+            viewportState.wideLeftScrollState,
             scrollThresholdPx,
         ) {
             derivedStateOf {
                 when {
                     !hasContentBody -> 0f
                     isWide -> if (scrollThresholdPx > 0f) {
-                        (wideLeftScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
+                        (viewportState.wideLeftScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
-                    else -> compactScrollFraction
+                    else -> viewportState.compactScrollFraction
                 }
             }
         }
 
         AudioWorkBody(
-            actions, onOpenSearch, onOpenMedia, ui, compactListState, wideLeftScrollState,
-            topBarClearance, effectiveAmbientTint, isWide, activeSheetState, canDownloadAudio,
+            actions, viewportActions.onOpenSearch, viewportActions.onOpenMedia, ui,
+            viewportState.compactListState, viewportState.wideLeftScrollState,
+            viewportState.topBarClearance, viewportState.effectiveAmbientTint, isWide,
+            viewportChrome.activeSheetState, viewportChrome.canDownloadAudio,
         )
 
         AudioWorkTopBar(
-            actions, onBack, onOpenQueueItem, ui, queue, effectiveAmbientTint,
-            topBarFrostedFraction, density, measuredTopBarHeightDpState,
+            actions, viewportActions.onBack, viewportActions.onOpenQueueItem, ui,
+            viewportState.queue, viewportState.effectiveAmbientTint, topBarFrostedFraction,
+            viewportState.density, viewportChrome.measuredTopBarHeightDpState,
         )
 
-        AudioSnackbar(snackbarHostState)
+        AudioSnackbar(viewportState.snackbarHostState)
     }
 }
+
+private fun audioWorkViewportActions(
+    onBack: () -> Unit,
+    onOpenSearch: (String) -> Unit,
+    onOpenMedia: (MediaItem) -> Unit,
+    onOpenQueueItem: (MediaItem, String) -> Unit,
+): AudioWorkViewportActions = AudioWorkViewportActions(
+    onBack = onBack,
+    onOpenSearch = onOpenSearch,
+    onOpenMedia = onOpenMedia,
+    onOpenQueueItem = onOpenQueueItem,
+)
+
+private fun audioWorkViewportState(
+    ui: AudioWorkUiState,
+    queue: PlaybackQueueSession?,
+    snackbarHostState: SnackbarHostState,
+    compactListState: LazyListState,
+    wideLeftScrollState: ScrollState,
+    scrollThresholdPx: Float,
+    topBarClearance: Dp,
+    compactScrollFraction: Float,
+    effectiveAmbientTint: Color?,
+    density: Density,
+): AudioWorkViewportState = AudioWorkViewportState(
+    ui = ui,
+    queue = queue,
+    snackbarHostState = snackbarHostState,
+    compactListState = compactListState,
+    wideLeftScrollState = wideLeftScrollState,
+    scrollThresholdPx = scrollThresholdPx,
+    topBarClearance = topBarClearance,
+    compactScrollFraction = compactScrollFraction,
+    effectiveAmbientTint = effectiveAmbientTint,
+    density = density,
+)
+
+private fun audioWorkViewportChrome(
+    activeSheetState: MutableState<AudioWorkSheet?>,
+    measuredTopBarHeightDpState: MutableState<Dp>,
+    canDownloadAudio: Boolean,
+): AudioWorkViewportChrome = AudioWorkViewportChrome(
+    activeSheetState = activeSheetState,
+    measuredTopBarHeightDpState = measuredTopBarHeightDpState,
+    canDownloadAudio = canDownloadAudio,
+)
 
 @Composable
 private fun rememberAudioTint(ui: AudioWorkUiState): Color? {

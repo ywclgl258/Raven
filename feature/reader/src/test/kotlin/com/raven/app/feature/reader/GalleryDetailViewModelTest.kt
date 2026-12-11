@@ -94,24 +94,28 @@ class GalleryDetailViewModelTest {
         )
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, chapterA.item.id, chapterA.item.url),
-            siteRegistry = SiteRegistry(listOf(plugin)),
-            pageLoader = FakeReaderPageLoader(
-                detailLoader = { _, _, _, _ ->
-                    OfflineGallerySnapshot(chapterA, emptyList(), emptyList(), "", false)
-                },
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                pageLoader = FakeReaderPageLoader(
+                    detailLoader = { _, _, _, _ ->
+                        OfflineGallerySnapshot(chapterA, emptyList(), emptyList(), "", false)
+                    },
+                ),
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
             ),
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            tagDictionary = TagDictionary(emptyMap()),
-            clock = harness.clock,
+            options = GalleryDetailViewModelOptions(
+                tagDictionary = TagDictionary(emptyMap()),
+                clock = harness.clock,
+            ),
         )
 
         advanceUntilIdle()
@@ -178,20 +182,24 @@ class GalleryDetailViewModelTest {
 
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "nh-42", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = downloadGateway,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            tagDictionary = dictionary,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = downloadGateway,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                tagDictionary = dictionary,
+                clock = harness.clock,
+            ),
         )
 
         advanceUntilIdle()
@@ -288,19 +296,23 @@ class GalleryDetailViewModelTest {
         val localUri = LocalLibraryImporter.buildLocalUri(importedBook.id)
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.LOCAL.value, importedBook.id, localUri),
-            siteRegistry = registry,
-            pageLoader = RepositoryReaderPageLoader(realPageRepo),
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = RepositoryReaderPageLoader(realPageRepo),
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
 
         advanceUntilIdle()
@@ -329,19 +341,23 @@ class GalleryDetailViewModelTest {
 
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.HITOMI.value, "ht-9", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = downloadGateway,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = downloadGateway,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -464,19 +480,23 @@ class GalleryDetailViewModelTest {
 
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.COSPLAYTELE.value, "ct-88", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -498,19 +518,23 @@ class GalleryDetailViewModelTest {
         )
         val zeroVm = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.COSPLAYTELE.value, "ct-video-only", zeroPageDetail.item.url),
-            siteRegistry = registry,
-            pageLoader = zeroLoader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = zeroLoader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
         zeroVm.openDownloadSheet()
@@ -545,19 +569,23 @@ class GalleryDetailViewModelTest {
 
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.EXHENTAI.value, "ex-77", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -592,19 +620,23 @@ class GalleryDetailViewModelTest {
         )
         val viewModel = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "nh-cbz", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = loader,
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 
@@ -663,22 +695,26 @@ class GalleryDetailViewModelTest {
             )
             val viewModel = GalleryDetailViewModel(
                 route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "nh-tag-edit", detail.item.url),
-                siteRegistry = registry,
-                pageLoader = loader,
-                localLibraryImporter = harness.localLibraryImporter,
-                downloadGateway = FakeGalleryDownloadGateway(),
-                exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                bookmarkRepository = harness.bookmarkRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                preferencesRepository = harness.preferencesRepository,
-                dispatchers = harness.dispatchers,
-                tagDictionary = harness.runtimeDictionary,
-                clock = harness.clock,
-                mediaTagCacheRepository = harness.mediaTagCacheRepository,
-                tagDictionaryRepository = harness.tagDictionaryRepository,
+                dependencies = GalleryDetailViewModelDependencies(
+                    siteRegistry = registry,
+                    pageLoader = loader,
+                    localLibraryImporter = harness.localLibraryImporter,
+                    downloadGateway = FakeGalleryDownloadGateway(),
+                    exportGateway = harness.exportGateway,
+                    historyRepository = harness.historyRepository,
+                    favoriteRepository = harness.favoriteRepository,
+                    shelfRepository = harness.shelfRepository,
+                    bookmarkRepository = harness.bookmarkRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    preferencesRepository = harness.preferencesRepository,
+                    dispatchers = harness.dispatchers,
+                ),
+                options = GalleryDetailViewModelOptions(
+                    tagDictionary = harness.runtimeDictionary,
+                    clock = harness.clock,
+                    mediaTagCacheRepository = harness.mediaTagCacheRepository,
+                    tagDictionaryRepository = harness.tagDictionaryRepository,
+                ),
             )
 
             advanceUntilIdle()
@@ -703,20 +739,24 @@ class GalleryDetailViewModelTest {
         val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
         val invalidVm = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail("bad site!", "g-0", "https://example.com/g-0"),
-            siteRegistry = SiteRegistry(emptyList()),
-            pageLoader = FakeReaderPageLoader(detailLoader = { _, _, _, _ -> error("should not load") }),
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            tagDictionary = harness.runtimeDictionary,
-            clock = harness.clock,
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = SiteRegistry(emptyList()),
+                pageLoader = FakeReaderPageLoader(detailLoader = { _, _, _, _ -> error("should not load") }),
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
+            ),
+            options = GalleryDetailViewModelOptions(
+                tagDictionary = harness.runtimeDictionary,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
         assertFalse(invalidVm.uiState.value.isLoading)
@@ -728,22 +768,26 @@ class GalleryDetailViewModelTest {
         )
         val vm = GalleryDetailViewModel(
             route = RavenRoute.GalleryDetail(SiteId.NHENTAI.value, "nh-shelf", detail.item.url),
-            siteRegistry = registry,
-            pageLoader = FakeReaderPageLoader(
-                detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+            dependencies = GalleryDetailViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = FakeReaderPageLoader(
+                    detailLoader = { _, _, _, _ -> OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false) },
+                ),
+                localLibraryImporter = harness.localLibraryImporter,
+                downloadGateway = FakeGalleryDownloadGateway(),
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                favoriteRepository = harness.favoriteRepository,
+                shelfRepository = harness.shelfRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                preferencesRepository = harness.preferencesRepository,
+                dispatchers = harness.dispatchers,
             ),
-            localLibraryImporter = harness.localLibraryImporter,
-            downloadGateway = FakeGalleryDownloadGateway(),
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            favoriteRepository = harness.favoriteRepository,
-            shelfRepository = harness.shelfRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            subscriptionRepository = harness.subscriptionRepository,
-            preferencesRepository = harness.preferencesRepository,
-            dispatchers = harness.dispatchers,
-            tagDictionary = harness.runtimeDictionary,
-            clock = harness.clock,
+            options = GalleryDetailViewModelOptions(
+                tagDictionary = harness.runtimeDictionary,
+                clock = harness.clock,
+            ),
         )
         advanceUntilIdle()
 

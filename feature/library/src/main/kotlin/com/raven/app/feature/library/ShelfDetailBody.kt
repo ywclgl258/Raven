@@ -7,21 +7,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableIntState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 
 @Composable
@@ -30,23 +26,14 @@ internal fun ShelfDetailContent(
     navigator: LibraryNavigator,
     screenTestTag: String,
     onSearchQueryChange: (String) -> Unit,
-    onSelectCompletion: (ShelfCompletionFilter) -> Unit,
-    onSelectMediaKind: (MediaKind?) -> Unit,
-    onSelectSite: (SiteId?) -> Unit,
-    onSelectAddedWindow: (ShelfAddedWindow) -> Unit,
-    onResetFilters: () -> Unit,
+    filterActions: ShelfDetailFilterActions,
     onMoveUp: (SiteId, String) -> Unit,
     onMoveDown: (SiteId, String) -> Unit,
     onStartOnlineQueue: () -> Unit,
     onStartOfflineQueue: () -> Unit,
     onClearMessage: () -> Unit,
     modifier: Modifier,
-    effectiveSearchExpanded: Boolean,
-    listState: LazyListState,
-    listTopPadding: Dp,
-    scrollFraction: Float,
-    topBarFrostedFraction: Float,
-    topBarHeightPx: MutableIntState,
+    scrollState: ShelfDetailScrollState,
     controls: ShelfDetailControls,
 ) {
     val colors = LocalRavenColors.current
@@ -88,14 +75,18 @@ internal fun ShelfDetailContent(
             }
         } else {
             ShelfDetailList(
-                uiState, navigator, onSelectCompletion, onSelectMediaKind, onSelectSite,
-                onSelectAddedWindow, onResetFilters, onMoveUp, onMoveDown, onStartOnlineQueue,
-                onStartOfflineQueue, onClearMessage, listState, listTopPadding, controls,
+                uiState = uiState, navigator = navigator, filterActions = filterActions,
+                onMoveUp = onMoveUp, onMoveDown = onMoveDown,
+                onStartOnlineQueue = onStartOnlineQueue, onStartOfflineQueue = onStartOfflineQueue,
+                onClearMessage = onClearMessage, listState = scrollState.listState,
+                listTopPadding = scrollState.listTopPadding, controls = controls,
             )
 
             ShelfDetailTopBar(
-                uiState, navigator, onSearchQueryChange, effectiveSearchExpanded,
-                scrollFraction, topBarFrostedFraction, topBarHeightPx, controls,
+                uiState = uiState, navigator = navigator, onSearchQueryChange = onSearchQueryChange,
+                effectiveSearchExpanded = scrollState.effectiveSearchExpanded,
+                scrollFraction = scrollState.scrollFraction, topBarFrostedFraction = scrollState.topBarFrostedFraction,
+                topBarHeightPx = scrollState.topBarHeightPx, controls = controls,
             )
         }
     }

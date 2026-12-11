@@ -47,13 +47,17 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
                 uiState = state,
                 navigator = ScreenshotLibraryNavigator,
                 onSelectTab = {},
-                onCreateShelf = { _, _, _ -> },
-                onUpdateShelf = { _, _, _, _ -> },
-                onToggleShelfPinned = {},
-                onDeleteShelf = {},
-                onSaveSmartShelf = { _, _, _, _, _, _, _ -> },
-                onDeleteSmartShelf = {},
-                onDismissMessage = {},
+                shelfActions = LibraryHubShelfActions(
+                    onCreateShelf = { _, _, _ -> },
+                    onUpdateShelf = { _, _, _, _ -> },
+                    onToggleShelfPinned = {},
+                    onDeleteShelf = {},
+                    onSaveSmartShelf = { _, _, _, _, _, _, _ -> },
+                    onDeleteSmartShelf = {},
+                    onDismissMessage = {},
+                ),
+                contentSlots = LibraryHubContentSlots(),
+                topBarStates = LibraryHubTopBarStates(),
             )
         }
     }

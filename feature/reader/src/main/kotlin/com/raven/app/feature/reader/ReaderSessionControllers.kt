@@ -16,29 +16,62 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
+/** [ReaderSessionControllers] 的仓储与运行时依赖。 */
+internal data class ReaderSessionControllersDependencies(
+    val session: ReaderSession,
+    val scope: CoroutineScope,
+    val route: RavenRoute.Reader,
+    val pageLoader: ReaderPageLoader,
+    val serialChapterLoader: SerialChapterLoader,
+    val exportGateway: GalleryExportGateway,
+    val historyRepository: HistoryRepository,
+    val bookmarkRepository: BookmarkRepository,
+    val preferencesRepository: PreferencesRepository,
+    val shelfRepository: ShelfRepository,
+    val playbackQueueStore: PlaybackQueueStore,
+    val dispatchers: AppDispatchers,
+)
+
+/** [ReaderSessionControllers] 的运行时选项与回调绑定。 */
+internal data class ReaderSessionControllersBindings(
+    val persistenceScope: CoroutineScope?,
+    val random: Random,
+    val clock: () -> Long,
+    val resolveConcurrency: (Int) -> Int,
+    val subscriptionRepository: SubscriptionRepository?,
+    val handoff: ReaderChapterHandoff,
+    val recommendedOffscreenBudgetBytes: Long,
+    val downloadGateway: GalleryDownloadGateway?,
+    val readingSessionRepository: ReadingSessionRepository?,
+)
+
 internal class ReaderSessionControllers(
-    private val session: ReaderSession,
-    private val scope: CoroutineScope,
-    route: RavenRoute.Reader,
-    pageLoader: ReaderPageLoader,
-    serialChapterLoader: SerialChapterLoader,
-    private val exportGateway: GalleryExportGateway,
-    historyRepository: HistoryRepository,
-    bookmarkRepository: BookmarkRepository,
-    preferencesRepository: PreferencesRepository,
-    shelfRepository: ShelfRepository,
-    playbackQueueStore: PlaybackQueueStore,
-    private val dispatchers: AppDispatchers,
-    private val persistenceScope: CoroutineScope?,
-    random: Random,
-    clock: () -> Long,
-    resolveConcurrency: (Int) -> Int,
-    subscriptionRepository: SubscriptionRepository?,
-    handoff: ReaderChapterHandoff,
-    recommendedOffscreenBudgetBytes: Long,
-    downloadGateway: GalleryDownloadGateway?,
-    readingSessionRepository: ReadingSessionRepository?,
+    dependencies: ReaderSessionControllersDependencies,
+    bindings: ReaderSessionControllersBindings,
 ) {
+    private val session = dependencies.session
+    private val scope = dependencies.scope
+    private val route = dependencies.route
+    private val pageLoader = dependencies.pageLoader
+    private val serialChapterLoader = dependencies.serialChapterLoader
+    private val exportGateway = dependencies.exportGateway
+    private val historyRepository = dependencies.historyRepository
+    private val bookmarkRepository = dependencies.bookmarkRepository
+    private val preferencesRepository = dependencies.preferencesRepository
+    private val shelfRepository = dependencies.shelfRepository
+    private val playbackQueueStore = dependencies.playbackQueueStore
+    private val dispatchers = dependencies.dispatchers
+
+    private val persistenceScope = bindings.persistenceScope
+    private val random = bindings.random
+    private val clock = bindings.clock
+    private val resolveConcurrency = bindings.resolveConcurrency
+    private val subscriptionRepository = bindings.subscriptionRepository
+    private val handoff = bindings.handoff
+    private val recommendedOffscreenBudgetBytes = bindings.recommendedOffscreenBudgetBytes
+    private val downloadGateway = bindings.downloadGateway
+    private val readingSessionRepository = bindings.readingSessionRepository
+
     val exporter = ReaderExportCoordinator(
         scope = scope, dispatchers = dispatchers, gateway = exportGateway, state = session.uiState,
         update = session::update, emitEvent = session::tryEmitEvent, notice = session::notice,
@@ -64,19 +97,31 @@ internal class ReaderSessionControllers(
         viewportDecodeBudget = { session.viewportDecodeBudget },
     )
     val preferences = ReaderPreferenceController(
-        scope = scope, dispatchers = dispatchers, repository = preferencesRepository,
-        siteId = session.siteId, mediaId = session.mediaId, isInvalidSiteId = session.isInvalidSiteId,
-        supportsOriginalImages = session.supportsOriginalImages, state = { session.state }, update = session::update,
-        pageBuffer = pageBuffer, appendedChapters = appendedChapters, resolveConcurrency = resolveConcurrency,
-        emitEvent = { session.tryEmitEvent(it) }, notice = session::notice,
-        recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
+        dependencies = ReaderPreferenceControllerDependencies(
+            scope = scope, dispatchers = dispatchers, repository = preferencesRepository,
+            siteId = session.siteId, mediaId = session.mediaId, isInvalidSiteId = session.isInvalidSiteId,
+            supportsOriginalImages = session.supportsOriginalImages,
+            recommendedOffscreenBudgetBytes = recommendedOffscreenBudgetBytes,
+        ),
+        bindings = ReaderPreferenceControllerBindings(
+            state = { session.state }, update = session::update,
+            pageBuffer = pageBuffer, appendedChapters = appendedChapters, resolveConcurrency = resolveConcurrency,
+            emitEvent = { session.tryEmitEvent(it) }, notice = session::notice,
+        ),
     )
     val presentation = ReaderPresentation(session, scrubPreview, preferences)
     val progress = ReaderProgressStore(
-        siteId = session.siteId, mediaId = session.mediaId, routeUrl = route.url, isInvalidSiteId = session.isInvalidSiteId,
-        historyRepository = historyRepository, subscriptionRepository = subscriptionRepository,
-        dispatchers = dispatchers, viewModelScope = scope, persistenceScope = persistenceScope, clock = clock,
-        state = { session.state }, preferencesRepository = preferencesRepository, seriesFor = ::seriesForProgress,
+        dependencies = ReaderProgressStoreDependencies(
+            siteId = session.siteId, mediaId = session.mediaId, routeUrl = route.url,
+            isInvalidSiteId = session.isInvalidSiteId,
+            historyRepository = historyRepository, subscriptionRepository = subscriptionRepository,
+            preferencesRepository = preferencesRepository,
+            dispatchers = dispatchers, viewModelScope = scope,
+        ),
+        bindings = ReaderProgressStoreBindings(
+            persistenceScope = persistenceScope, clock = clock,
+            state = { session.state }, seriesFor = ::seriesForProgress,
+        ),
     )
     private val chapterReadState = ReaderChapterReadState(
         scope = scope, siteId = session.siteId, isInvalidSiteId = session.isInvalidSiteId,
@@ -87,21 +132,31 @@ internal class ReaderSessionControllers(
         isInvalidSiteId = session.isInvalidSiteId, gateway = downloadGateway, update = session::update,
     )
     val chapters = ReaderSerialChapterController(
-        scope = scope, dispatchers = dispatchers, route = route, siteId = session.siteId, mediaId = session.mediaId,
-        offlineOnly = session.offlineOnly, isInvalidSiteId = session.isInvalidSiteId,
-        uiState = { session.state }, update = session::update, serialChapterLoader = serialChapterLoader,
-        pageLoader = pageLoader, appendedChapters = appendedChapters, progressStore = progress, handoff = handoff,
-        supportsOriginalImages = { session.supportsOriginalImages },
-        onVisiblePagesChanged = ::onVisiblePagesChanged, retryPage = { page -> pageBuffer.current()?.retry(page) },
-        dismissSheet = presentation::dismissSheet, emitEvent = session::emitEvent,
-        tryEmitEvent = { session.tryEmitEvent(it) }, notice = session::notice,
+        dependencies = ReaderSerialChapterControllerDependencies(
+            scope = scope, dispatchers = dispatchers, route = route, siteId = session.siteId,
+            mediaId = session.mediaId, offlineOnly = session.offlineOnly, isInvalidSiteId = session.isInvalidSiteId,
+            serialChapterLoader = serialChapterLoader, pageLoader = pageLoader,
+            appendedChapters = appendedChapters, progressStore = progress,
+        ),
+        bindings = ReaderSerialChapterControllerBindings(
+            uiState = { session.state }, update = session::update, handoff = handoff,
+            supportsOriginalImages = { session.supportsOriginalImages },
+            onVisiblePagesChanged = ::onVisiblePagesChanged, retryPage = { page -> pageBuffer.current()?.retry(page) },
+            dismissSheet = presentation::dismissSheet, emitEvent = session::emitEvent,
+            tryEmitEvent = { session.tryEmitEvent(it) }, notice = session::notice,
+        ),
     )
     private val galleryLoader = ReaderGalleryLoader(
-        scope = scope, dispatchers = dispatchers, route = route, plugin = session.plugin,
-        isInvalidSiteId = session.isInvalidSiteId, initialState = session.state, pageLoader = pageLoader,
-        handoff = handoff, historyRepository = historyRepository, preferences = preferences, chapters = chapters,
-        progressStore = progress, pageBuffer = pageBuffer, sharedAspectRatios = session.sharedAspectRatios,
-        update = session::update, emitEvent = session::emitEvent, onRatiosSeeded = ::maybeEvaluateAutoWebtoon,
+        dependencies = ReaderGalleryLoaderDependencies(
+            scope = scope, dispatchers = dispatchers, route = route, plugin = session.plugin,
+            isInvalidSiteId = session.isInvalidSiteId, initialState = session.state, pageLoader = pageLoader,
+            handoff = handoff, historyRepository = historyRepository,
+        ),
+        bindings = ReaderGalleryLoaderBindings(
+            preferences = preferences, chapters = chapters, progressStore = progress, pageBuffer = pageBuffer,
+            sharedAspectRatios = session.sharedAspectRatios,
+            update = session::update, emitEvent = session::emitEvent, onRatiosSeeded = ::maybeEvaluateAutoWebtoon,
+        ),
     )
     val bookmarks = ReaderBookmarkController(
         scope = scope, dispatchers = dispatchers, repository = bookmarkRepository,

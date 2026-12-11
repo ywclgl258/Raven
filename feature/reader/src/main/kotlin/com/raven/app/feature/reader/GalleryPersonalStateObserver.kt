@@ -34,25 +34,51 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.raven.app.core.database.repository.observeSeriesFollows
 
+/** [GalleryPersonalStateObserver] 的仓储依赖。 */
+internal data class GalleryPersonalStateObserverDependencies(
+    val scope: CoroutineScope,
+    val dispatchers: AppDispatchers,
+    val history: HistoryRepository,
+    val bookmarks: BookmarkRepository,
+    val shelves: ShelfRepository,
+    val downloads: GalleryDownloadGateway,
+    val preferences: PreferencesRepository,
+    val likes: LikeRepository?,
+    val subscriptions: SubscriptionRepository,
+    val favorites: FavoriteRepository,
+    val mediaTags: MediaTagCacheRepository?,
+    val translations: TagDictionaryRepository?,
+)
+
+/** [GalleryPersonalStateObserver] 写入的视图状态与协作对象。 */
+internal data class GalleryPersonalStateObserverBindings(
+    val state: MutableStateFlow<GalleryDetailUiState>,
+    val tagDictionary: TagDictionary,
+    val similar: GallerySimilarController,
+)
+
 /** Keeps gallery and chapter personal state in sync with the repositories for this destination. */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class GalleryPersonalStateObserver(
-    private val scope: CoroutineScope,
-    private val dispatchers: AppDispatchers,
-    private val state: MutableStateFlow<GalleryDetailUiState>,
-    private val history: HistoryRepository,
-    private val bookmarks: BookmarkRepository,
-    private val shelves: ShelfRepository,
-    private val downloads: GalleryDownloadGateway,
-    private val preferences: PreferencesRepository,
-    private val likes: LikeRepository?,
-    private val subscriptions: SubscriptionRepository,
-    private val favorites: FavoriteRepository,
-    private val mediaTags: MediaTagCacheRepository?,
-    private val translations: TagDictionaryRepository?,
-    private val tagDictionary: TagDictionary,
-    private val similar: GallerySimilarController,
+    dependencies: GalleryPersonalStateObserverDependencies,
+    bindings: GalleryPersonalStateObserverBindings,
 ) {
+    private val scope = dependencies.scope
+    private val dispatchers = dependencies.dispatchers
+    private val history = dependencies.history
+    private val bookmarks = dependencies.bookmarks
+    private val shelves = dependencies.shelves
+    private val downloads = dependencies.downloads
+    private val preferences = dependencies.preferences
+    private val likes = dependencies.likes
+    private val subscriptions = dependencies.subscriptions
+    private val favorites = dependencies.favorites
+    private val mediaTags = dependencies.mediaTags
+    private val translations = dependencies.translations
+    private val state = bindings.state
+    private val tagDictionary = bindings.tagDictionary
+    private val similar = bindings.similar
+
     private val siteId = state.value.siteId
     private val routeMediaId = state.value.mediaId
     private val activeMediaId = MutableStateFlow(routeMediaId)

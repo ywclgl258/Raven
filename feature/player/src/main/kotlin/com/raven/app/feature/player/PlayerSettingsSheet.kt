@@ -18,29 +18,8 @@ internal fun PlayerSettingsSheet(
     uiState: PlayerUiState,
     resizeModeLabel: String,
     onDismiss: () -> Unit,
-    onOpenPicture: () -> Unit,
-    onOpenTracks: () -> Unit,
-    onOpenShelfPicker: () -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenAbLoop: () -> Unit,
-    onOpenSleepTimer: () -> Unit,
-    onOpenQueue: () -> Unit,
-    onOpenSkipRule: () -> Unit,
-    onLockScreen: () -> Unit,
-    onRequestPip: () -> Unit,
-    onOpenAddBookmark: () -> Unit,
-    onOpenDownload: () -> Unit,
-    onOpenExternalPlayers: () -> Unit,
-    onOpenQuality: () -> Unit,
-    onUpdateDefaultSpeed: (Float) -> Unit,
-    onUpdateLongPressSpeed: (Float) -> Unit,
-    onUpdateSeekStepSeconds: (Int) -> Unit,
-    onUpdateGestureSensitivitySeconds: (Int) -> Unit,
-    onUpdateAutoFullscreen: (Boolean) -> Unit,
-    onUpdateAutoDownload: (Boolean) -> Unit,
-    onUpdateVolumeBoostPercent: (Int) -> Unit,
-    onResetSitePreferences: () -> Unit,
-    onUpdateDiagnosticsHud: (Boolean) -> Unit,
+    actions: PlayerSettingsSheetActions,
+    preferences: PlayerSettingsSheetPreferences,
 ) {
     val prefs = uiState.playbackPreferences
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -54,20 +33,34 @@ internal fun PlayerSettingsSheet(
     ) {
         RavenSheetContentColumn(spacing = 16.dp) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayerPlaybackActions(uiState, onOpenAbLoop, onOpenSleepTimer, onLockScreen, onRequestPip, supportsPip)
+                PlayerPlaybackActions(
+                    uiState, actions.onOpenAbLoop, actions.onOpenSleepTimer,
+                    actions.onLockScreen, actions.onRequestPip, supportsPip,
+                )
 
-                PlayerMediaActions(uiState, onOpenAddBookmark, onOpenDownload, onOpenExternalPlayers, onOpenQuality, hasExternal)
+                PlayerMediaActions(
+                    uiState, actions.onOpenAddBookmark, actions.onOpenDownload,
+                    actions.onOpenExternalPlayers, actions.onOpenQuality, hasExternal,
+                )
 
-                PlayerPresentationActions(uiState, resizeModeLabel, onOpenPicture, onOpenTracks, onOpenShelfPicker, onOpenCast)
+                PlayerPresentationActions(
+                    uiState, resizeModeLabel, actions.onOpenPicture, actions.onOpenTracks,
+                    actions.onOpenShelfPicker, actions.onOpenCast,
+                )
 
-                PlayerQueueActions(uiState, onOpenQueue, onOpenSkipRule)
+                PlayerQueueActions(uiState, actions.onOpenQueue, actions.onOpenSkipRule)
             }
 
-            PlayerVolumePreference(uiState, onUpdateVolumeBoostPercent)
+            PlayerVolumePreference(uiState, preferences.onUpdateVolumeBoostPercent)
 
-            PlayerDiagnosticsPreference(uiState, onUpdateDiagnosticsHud)
+            PlayerDiagnosticsPreference(uiState, preferences.onUpdateDiagnosticsHud)
 
-            PlayerSitePreferences(uiState, onUpdateDefaultSpeed, onUpdateLongPressSpeed, onUpdateSeekStepSeconds, onUpdateGestureSensitivitySeconds, onUpdateAutoFullscreen, onUpdateAutoDownload, onResetSitePreferences, prefs)
+            PlayerSitePreferences(
+                uiState, preferences.onUpdateDefaultSpeed, preferences.onUpdateLongPressSpeed,
+                preferences.onUpdateSeekStepSeconds, preferences.onUpdateGestureSensitivitySeconds,
+                preferences.onUpdateAutoFullscreen, preferences.onUpdateAutoDownload,
+                preferences.onResetSitePreferences, prefs,
+            )
         }
     }
 }

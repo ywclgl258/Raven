@@ -60,17 +60,21 @@ class ReaderScreenshotTest : RavenScreenshotTest() {
         val persistenceScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
         val viewModel = ReaderViewModel(
             route = RavenRoute.Reader(siteId.value, detail.item.id, detail.item.url, startPage = 1),
-            siteRegistry = registry,
-            pageLoader = loader,
-            exportGateway = harness.exportGateway,
-            historyRepository = harness.historyRepository,
-            bookmarkRepository = harness.bookmarkRepository,
-            preferencesRepository = harness.preferencesRepository,
-            shelfRepository = harness.shelfRepository,
-            playbackQueueStore = harness.playbackQueueStore,
-            dispatchers = harness.dispatchers,
-            persistenceScope = persistenceScope,
-            clock = harness.clock,
+            dependencies = ReaderViewModelDependencies(
+                siteRegistry = registry,
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+            bindings = ReaderViewModelBindings(
+                persistenceScope = persistenceScope,
+                clock = harness.clock,
+            ),
         )
         try {
             mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()

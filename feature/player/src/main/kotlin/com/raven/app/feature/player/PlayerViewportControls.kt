@@ -29,74 +29,125 @@ internal fun PlayerViewportControls(
     backAction: () -> Unit,
 ) {
     PlayerControlsOverlay(
-        uiState = uiState.copy(local = uiState.local.copy(isFullscreen = effectiveFullscreen)),
-        progressStateFlow = actions.snapshot.progressStateFlow,
-        controlsVisible = overlay.controlsVisible,
-        unlockPillVisible = overlay.unlockPillVisible,
-        scrubbingPreviewFrame = if (overlay.isScrubbing) seekPreviewFrame else null,
-        onBackClick = backAction,
-        onTogglePlayPause = {
-            actions.transport.togglePlayPause()
-            overlay.controlsVisible = true
-        },
-        onScrubStart = {
-            overlay.isScrubbing = true
-            overlay.controlsVisible = true
-        },
-        onScrubPositionChange = { posMs ->
-            actions.transport.requestSeekPreviewFrame(posMs)
-        },
-        onScrubCommit = { posMs ->
-            overlay.isScrubbing = false
-            actions.transport.clearSeekPreviewFrame()
-            actions.transport.seekTo(posMs)
-        },
-        onScrubCancel = {
-            overlay.isScrubbing = false
-            actions.transport.clearSeekPreviewFrame()
-        },
-        onOpenAbLoopSheet = { overlay.activeSheet = PlayerSheet.AbLoop },
-        onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
-        onOpenQualitySheet = {
-            if (uiState.canChooseQuality) {
-                overlay.activeSheet = PlayerSheet.Quality
-            }
-        },
-        onToggleFullscreen = toggleFullscreenAction,
-        onToggleLock = {
-            actions.transport.toggleLock()
-            if (!uiState.local.isLocked) {
-                overlay.controlsVisible = false
-                overlay.unlockPillTick += 1
-            } else {
-                overlay.controlsVisible = true
-            }
-        },
-        onRequestPip = {
-            navigator.requestPip(actions.transport.pipAspectRatioPair())
-        },
-        onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
-        onRetry = { actions.transport.retryLoad() },
-        onOpenLocalLibrary = navigator::openLocalLibrary,
-        onOpenSiteAccount = {
-            uiState.siteId?.let(navigator::openSiteAccount)
-        },
-        onOpenSiteChallenge = {
-            uiState.siteId?.let { navigator.openSiteChallenge(it, uiState.url) }
-        },
-        onOpenExternalPlayers = { overlay.activeSheet = PlayerSheet.ExternalPlayers },
-        onConfirmQueueNext = { actions.transport.confirmAdvanceQueue() },
-        onEndQueue = { actions.transport.endQueue() },
-        onOpenQueue = { overlay.activeSheet = PlayerSheet.Queue },
-        onCancelAutoContinue = { actions.transport.cancelAutoContinueCountdown() },
-        onDismissNotice = { actions.prompts.clearNotice() },
-        onUnlockTempSpeed = { actions.prompts.unlockTemporarySpeed() },
-        onExecuteSkipPrompt = { actions.prompts.executeSkipPrompt() },
-        onDismissSkipPrompt = { actions.prompts.dismissSkipPrompt() },
-        onStopCast = { actions.prompts.stopCast() },
-        onCycleOrientationLock = { actions.prompts.cycleOrientationLock() },
+        state = playerOverlayState(actions, uiState, overlay, effectiveFullscreen, seekPreviewFrame),
+        transport = playerOverlayTransport(actions, uiState, overlay, toggleFullscreenAction),
+        chrome = playerOverlayChrome(actions, navigator, uiState, overlay, backAction),
+        errors = playerOverlayErrors(actions, navigator, uiState, overlay),
+        queue = playerOverlayQueue(actions, overlay),
+        prompts = playerOverlayPrompts(actions),
     )
 }
+
+private fun playerOverlayState(
+    actions: PlayerViewportActions,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    effectiveFullscreen: Boolean,
+    seekPreviewFrame: Bitmap?,
+): PlayerControlsOverlayState = PlayerControlsOverlayState(
+    uiState = uiState.copy(local = uiState.local.copy(isFullscreen = effectiveFullscreen)),
+    progressStateFlow = actions.snapshot.progressStateFlow,
+    controlsVisible = overlay.controlsVisible,
+    unlockPillVisible = overlay.unlockPillVisible,
+    scrubbingPreviewFrame = if (overlay.isScrubbing) seekPreviewFrame else null,
+)
+
+private fun playerOverlayTransport(
+    actions: PlayerViewportActions,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    toggleFullscreenAction: () -> Unit,
+): PlayerControlsOverlayTransportActions = PlayerControlsOverlayTransportActions(
+    onTogglePlayPause = {
+        actions.transport.togglePlayPause()
+        overlay.controlsVisible = true
+    },
+    onScrubStart = {
+        overlay.isScrubbing = true
+        overlay.controlsVisible = true
+    },
+    onScrubPositionChange = { posMs ->
+        actions.transport.requestSeekPreviewFrame(posMs)
+    },
+    onScrubCommit = { posMs ->
+        overlay.isScrubbing = false
+        actions.transport.clearSeekPreviewFrame()
+        actions.transport.seekTo(posMs)
+    },
+    onScrubCancel = {
+        overlay.isScrubbing = false
+        actions.transport.clearSeekPreviewFrame()
+    },
+    onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
+    onOpenQualitySheet = {
+        if (uiState.canChooseQuality) {
+            overlay.activeSheet = PlayerSheet.Quality
+        }
+    },
+    onToggleFullscreen = toggleFullscreenAction,
+    onOpenAbLoopSheet = { overlay.activeSheet = PlayerSheet.AbLoop },
+)
+
+private fun playerOverlayChrome(
+    actions: PlayerViewportActions,
+    navigator: PlayerNavigator,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+    backAction: () -> Unit,
+): PlayerControlsOverlayChromeActions = PlayerControlsOverlayChromeActions(
+    onBackClick = backAction,
+    onToggleLock = {
+        actions.transport.toggleLock()
+        if (!uiState.local.isLocked) {
+            overlay.controlsVisible = false
+            overlay.unlockPillTick += 1
+        } else {
+            overlay.controlsVisible = true
+        }
+    },
+    onRequestPip = {
+        navigator.requestPip(actions.transport.pipAspectRatioPair())
+    },
+    onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
+    onUnlockTempSpeed = { actions.prompts.unlockTemporarySpeed() },
+    onCycleOrientationLock = { actions.prompts.cycleOrientationLock() },
+)
+
+private fun playerOverlayErrors(
+    actions: PlayerViewportActions,
+    navigator: PlayerNavigator,
+    uiState: PlayerUiState,
+    overlay: PlayerOverlayState,
+): PlayerControlsOverlayErrorActions = PlayerControlsOverlayErrorActions(
+    onRetry = { actions.transport.retryLoad() },
+    onOpenLocalLibrary = navigator::openLocalLibrary,
+    onOpenSiteAccount = {
+        uiState.siteId?.let(navigator::openSiteAccount)
+    },
+    onOpenSiteChallenge = {
+        uiState.siteId?.let { navigator.openSiteChallenge(it, uiState.url) }
+    },
+    onOpenExternalPlayers = { overlay.activeSheet = PlayerSheet.ExternalPlayers },
+)
+
+private fun playerOverlayQueue(
+    actions: PlayerViewportActions,
+    overlay: PlayerOverlayState,
+): PlayerControlsOverlayQueueActions = PlayerControlsOverlayQueueActions(
+    onConfirmQueueNext = { actions.transport.confirmAdvanceQueue() },
+    onEndQueue = { actions.transport.endQueue() },
+    onOpenQueue = { overlay.activeSheet = PlayerSheet.Queue },
+    onCancelAutoContinue = { actions.transport.cancelAutoContinueCountdown() },
+)
+
+private fun playerOverlayPrompts(
+    actions: PlayerViewportActions,
+): PlayerControlsOverlayPromptActions = PlayerControlsOverlayPromptActions(
+    onDismissNotice = { actions.prompts.clearNotice() },
+    onExecuteSkipPrompt = { actions.prompts.executeSkipPrompt() },
+    onDismissSkipPrompt = { actions.prompts.dismissSkipPrompt() },
+    onStopCast = { actions.prompts.stopCast() },
+)
 
 @Composable
 internal fun BoxScope.PlayerViewportIndicators(
