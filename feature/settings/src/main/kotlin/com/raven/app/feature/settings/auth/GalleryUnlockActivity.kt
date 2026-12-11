@@ -31,6 +31,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.UnlockedGallery
+import com.raven.app.feature.settings.R
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.koin.android.ext.android.getKoin
@@ -50,6 +51,8 @@ class GalleryUnlockActivity : ComponentActivity() {
     private var albumUrl: String = ""
     private var albumId: String = ""
     private var unlockHosts: Set<String> = emptySet()
+    private var mediaHosts: List<String> = emptyList()
+    private var albumTitle: String = ""
     private var totalPages: Int = 1
     private var currentPage: Int = 1
     private val collected = LinkedHashMap<Int, Pair<String, String?>>()
@@ -60,6 +63,9 @@ class GalleryUnlockActivity : ComponentActivity() {
     private val advancing = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A per-page unlock is a short, user-solved check, so it floats as a compact card instead
+        // of replacing the whole screen.
+        setTheme(R.style.Theme_Raven_ChallengeWindow)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
         if (!readIntent()) {
@@ -67,8 +73,9 @@ class GalleryUnlockActivity : ComponentActivity() {
             return
         }
         setContent {
-            RavenTheme { UnlockContent() }
+            RavenTheme { ChallengeWindowFrame { UnlockContent() } }
         }
+        applyChallengeWindowSize()
     }
 
     @Composable
@@ -116,15 +123,21 @@ class GalleryUnlockActivity : ComponentActivity() {
             addAll(descriptor.allHosts)
             add(CHALLENGE_HOST)
         }
+        mediaHosts = descriptor.networkProfile.mediaDomains.toList()
         albumId = albumUrl.albumIdLowercase()
         return albumId.isNotBlank()
     }
 
     private fun onLoaded(url: String) {
         if (currentPage == 1 && totalPages == 1) {
-            evaluate(GalleryUnlockScripts.DISCOVER_PAGES) { json ->
-                totalPages = runCatching { JSONObject(json ?: "{}").optInt("pages", 1) }
-                    .getOrDefault(1).coerceAtLeast(1)
+            evaluate(GalleryUnlockScripts.discoverPages()) { json ->
+                val probe = runCatching { JSONObject(json ?: "{}") }.getOrDefault(JSONObject())
+                if (probe.optBoolean("challenge", false)) {
+                    statusText = "请在本页完成安全验证，通过后会自动继续…"
+                    return@evaluate
+                }
+                albumTitle = probe.optString("title").trim()
+                totalPages = probe.optInt("pages", 1).coerceAtLeast(1)
                 statusText = "第 1/$totalPages 页：展开图片中…"
                 revealCurrent()
             }
@@ -134,21 +147,31 @@ class GalleryUnlockActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Clicks the site's expand control, then polls [GalleryUnlockScripts.collect] until the image
+     * count stops growing. Android's `evaluateJavascript` never awaits a Promise, so expansion and
+     * collection are driven from Kotlin instead of resolving inside the page.
+     */
     private fun revealCurrent() {
         if (!advancing.compareAndSet(false, true)) return
-        evaluate(GalleryUnlockScripts.revealCurrent()) { json ->
+        evaluate(GalleryUnlockScripts.clickExpand()) {
+            pollCollected(previous = 0, stable = 0, waitedMs = 0L)
+        }
+    }
+
+    private fun pollCollected(previous: Int, stable: Int, waitedMs: Long) {
+        evaluate(GalleryUnlockScripts.collect(mediaHosts)) { json ->
             val items = runCatching { JSONObject(json ?: "{}").optJSONArray("items") }.getOrNull()
-            var index = lastIndexBase
-            if (items != null) {
-                for (i in 0 until items.length()) {
-                    val item = items.optJSONObject(i) ?: continue
-                    val standard = item.optString("url").takeIf { it.startsWith("https://") } ?: continue
-                    val full = item.optString("full").takeIf { it.startsWith("https://") }
-                    collected.putIfAbsent(index, standard to full)
-                    index += 1
-                }
+            val count = items?.length() ?: 0
+            val grown = count > previous
+            val nextStable = if (grown) 0 else stable + 1
+            val settled = count > 0 && !grown && nextStable >= STABLE_POLLS
+            val timedOut = waitedMs >= MAX_WAIT_MS
+            if (!settled && !timedOut) {
+                webView?.postDelayed({ pollCollected(count, nextStable, waitedMs + POLL_INTERVAL_MS) }, POLL_INTERVAL_MS)
+                return@evaluate
             }
-            lastIndexBase = index
+            commitItems(items)
             progress = if (totalPages <= 1) 1f else currentPage.toFloat() / totalPages
             if (currentPage >= totalPages) {
                 finishWithResult()
@@ -159,6 +182,20 @@ class GalleryUnlockActivity : ComponentActivity() {
                 webView?.loadUrl("$albumUrl/$currentPage")
             }
         }
+    }
+
+    private fun commitItems(items: org.json.JSONArray?) {
+        var index = lastIndexBase
+        if (items != null) {
+            for (i in 0 until items.length()) {
+                val item = items.optJSONObject(i) ?: continue
+                val standard = item.optString("url").takeIf { it.startsWith("https://") } ?: continue
+                val full = item.optString("full").takeIf { it.startsWith("https://") }
+                collected.putIfAbsent(index, standard to full)
+                index += 1
+            }
+        }
+        lastIndexBase = index
     }
 
     private fun evaluate(script: String, callback: (String?) -> Unit) {
@@ -177,6 +214,7 @@ class GalleryUnlockActivity : ComponentActivity() {
             UnlockedGallery(
                 siteId = siteId,
                 albumId = albumId,
+                title = albumTitle,
                 imageUrls = urls,
                 originalUrls = collected.values.map { it.second },
             ),
@@ -210,6 +248,9 @@ class GalleryUnlockActivity : ComponentActivity() {
         private const val TAG = "GalleryUnlock"
         private const val EXTRA_SITE_ID = "com.raven.app.extra.UNLOCK_SITE_ID"
         private const val EXTRA_ALBUM_URL = "com.raven.app.extra.UNLOCK_ALBUM_URL"
+        private const val POLL_INTERVAL_MS = 700L
+        private const val STABLE_POLLS = 3
+        private const val MAX_WAIT_MS = 20_000L
 
         fun createIntent(context: Context, siteId: SiteId, albumUrl: String): Intent =
             Intent(context, GalleryUnlockActivity::class.java)

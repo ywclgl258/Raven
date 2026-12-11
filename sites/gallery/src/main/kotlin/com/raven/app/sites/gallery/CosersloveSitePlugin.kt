@@ -13,6 +13,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
@@ -45,6 +46,16 @@ class CosersloveSitePlugin(
     override val gallerySource: GallerySource = this
     override val linkResolver: LinkResolver = this
 
+    /**
+     * CosersLove image ids are UUID v5 and cannot be derived from the album, and every enumeration
+     * sits behind a Cloudflare challenge, so a saved page table is never expired by us: whatever the
+     * user has opened stays reopenable. Only an explicit refresh re-enumerates.
+     */
+    override val cachedDetailTtlMs: Long = Long.MAX_VALUE
+
+    /** Read pages stay on disk; re-crawling this site needs another human challenge. */
+    override val keepsReadingCacheForever: Boolean = true
+
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val request = FeedRequest(siteId = id, section = COSERSLOVE_LATEST_SECTION)
         return HomeFeed(siteId = id, primaryFeedPage = loadFeed(request), primaryFeedRequest = request)
@@ -75,6 +86,7 @@ class CosersloveSitePlugin(
         val albumId = CosersloveParsers.albumId(url) ?: resolveVideoAlbum(url)
             ?: throw SiteException.ParseError("无法识别 CosersLove 图集地址", id)
         val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
+        unlockedDetail(albumId, canonical)?.let { return it }
         val firstHtml = withRetry { fetchHtml(canonical) }
         val firstDoc = Jsoup.parse(firstHtml, COSERSLOVE_BASE_URL)
         val meta = CosersloveParsers.parseAlbum(firstDoc, albumId)
@@ -106,6 +118,43 @@ class CosersloveSitePlugin(
             pages = pages,
             tags = meta.tags,
             authors = listOfNotNull(meta.author),
+        )
+    }
+
+    /**
+     * Builds the detail from a completed visible unlock instead of re-fetching a challenge-gated
+     * album. Image ids are recovered from the collected URLs so every md/lg/xl tier stays consistent.
+     */
+    private fun unlockedDetail(albumId: String, canonical: String): GalleryDetail? {
+        val unlocked = GalleryUnlockCache.peek(id, albumId) ?: return null
+        val imageIds = unlocked.imageUrls
+            .mapNotNull { CosersloveParsers.parseImageUrl(it)?.second }
+            .filter { it.isNotBlank() }
+            .distinct()
+        // Keep the pending unlock when nothing parsed so a later attempt can still consume it.
+        if (imageIds.isEmpty()) return null
+        GalleryUnlockCache.take(id, albumId)
+        albumImageCache.put(albumId, imageIds)
+        val pages = DirectImageGallery.pages(
+            canonical,
+            images = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "lg") },
+            thumbs = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "md") },
+            originals = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "xl") },
+        )
+        val images = pages.map { it.imageUrl }
+        val item = MediaItem(
+            siteId = id,
+            id = albumId,
+            url = canonical,
+            kind = MediaKind.PHOTO,
+            title = unlocked.title.ifBlank { albumId },
+            coverUrl = images.firstOrNull().orEmpty(),
+            pageCount = images.size,
+        )
+        return GalleryDetail(
+            item = item,
+            pageCount = images.size,
+            pages = pages,
         )
     }
 

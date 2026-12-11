@@ -37,6 +37,21 @@ interface VideoSource {
 interface GallerySource {
     /** Whether online detail loading may reuse a saved gallery from a different session. */
     val allowsSharedDetailCache: Boolean get() = true
+
+    /**
+     * When greater than zero, an online detail younger than this may be reused before any network
+     * call, so a challenge-protected gallery reopens without re-enumerating its pages.
+     * Zero keeps the historical network-first behaviour; [Long.MAX_VALUE] keeps every viewed
+     * gallery reusable forever.
+     */
+    val cachedDetailTtlMs: Long get() = 0L
+
+    /**
+     * When true, pages already read for this site are exempt from the shared reading-cache size and
+     * age sweeps, so everything viewed stays on disk for a site whose pages are expensive to
+     * rebuild. Explicit cache clearing still removes them.
+     */
+    val keepsReadingCacheForever: Boolean get() = false
     val originalImageSource: SiteOriginalImageSource? get() = null
 
     suspend fun loadGalleryDetail(url: String): GalleryDetail

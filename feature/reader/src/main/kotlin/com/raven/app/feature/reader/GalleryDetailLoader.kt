@@ -115,7 +115,7 @@ internal class GalleryDetailLoader(
                 state.update { it.copy(isLoading = false, errorMessage = "无效的站点标识：${route.siteId}") }
                 return@launch
             }
-            if (!showAuthGateIfRequired(siteId)) loadFromSource(siteId)
+            if (!showAuthGateIfRequired(siteId)) loadFromSource(siteId, forceRefresh)
         }
     }
 
@@ -142,9 +142,9 @@ internal class GalleryDetailLoader(
         return true
     }
 
-    private suspend fun loadFromSource(siteId: SiteId) {
+    private suspend fun loadFromSource(siteId: SiteId, forceRefresh: Boolean) {
         try {
-            val loaded = withContext(dispatchers.io) { fetchDetail(siteId) }
+            val loaded = withContext(dispatchers.io) { fetchDetail(siteId, forceRefresh) }
             currentCoroutineContext().ensureActive()
             applyDetail(loaded)
         } catch (cancelled: CancellationException) {
@@ -156,9 +156,15 @@ internal class GalleryDetailLoader(
         }
     }
 
-    private suspend fun fetchDetail(siteId: SiteId): LoadedDetail {
+    private suspend fun fetchDetail(siteId: SiteId, forceRefresh: Boolean): LoadedDetail {
         val sizeLabel = localSizeLabel(siteId)
-        val snapshot = pageLoader.loadDetail(siteId, route.mediaId, route.url, offlineOnly = route.offlineOnly)
+        val snapshot = pageLoader.loadDetail(
+            siteId = siteId,
+            mediaId = route.mediaId,
+            url = route.url,
+            offlineOnly = route.offlineOnly,
+            forceRefresh = forceRefresh,
+        )
         val resolvedId = snapshot.detail.item.id.ifBlank { route.mediaId }
         val kind = favoriteKindOf(snapshot.detail.item.kind)
         val isFavorite = readerResult { favorites.isFavorite(siteId, kind, resolvedId) }

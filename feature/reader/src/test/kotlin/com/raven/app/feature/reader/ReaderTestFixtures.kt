@@ -362,6 +362,7 @@ internal class FakeReaderPageLoader(
         mediaId: String,
         url: String,
         offlineOnly: Boolean,
+        forceRefresh: Boolean,
     ): OfflineGallerySnapshot = detailLoader(siteId, mediaId, url, offlineOnly)
 
     override suspend fun loadRenderedPage(

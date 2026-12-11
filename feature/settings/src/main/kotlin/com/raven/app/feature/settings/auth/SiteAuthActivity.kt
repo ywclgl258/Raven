@@ -11,6 +11,7 @@ import androidx.core.view.WindowCompat
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.feature.settings.R
 import com.raven.app.feature.settings.RavenPrivacyGate
 
 /**
@@ -31,6 +32,10 @@ class SiteAuthActivity : ComponentActivity() {
     private val session by lazy(LazyThreadSafetyMode.NONE) { SiteAuthSession(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // A challenge is a short, user-solved check: present it as a compact floating window so it
+        // reads as an overlay over the app instead of a full-screen takeover. Login stays full size.
+        val floatingChallenge = intent.getStringExtra(EXTRA_VERIFICATION_MODE) == VerificationMode.CHALLENGE.name
+        if (floatingChallenge) setTheme(R.style.Theme_Raven_ChallengeWindow)
         // Hard security invariant: enforce FLAG_SECURE BEFORE any content view is attached.
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         super.onCreate(savedInstanceState)
@@ -39,16 +44,26 @@ class SiteAuthActivity : ComponentActivity() {
             finish()
             return
         }
-        WindowCompat.enableEdgeToEdge(window)
-        // The auth content and privacy gate both draw RavenTheme's dark canvas under the bars.
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+        if (floatingChallenge) {
+            applyChallengeWindowSize()
+        } else {
+            WindowCompat.enableEdgeToEdge(window)
+            // The auth content and privacy gate both draw RavenTheme's dark canvas under the bars.
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
         }
 
         setContent {
             RavenTheme {
-                RavenPrivacyGate(session.lockCoordinator) { session.AuthContent() }
+                if (floatingChallenge) {
+                    ChallengeWindowFrame {
+                        RavenPrivacyGate(session.lockCoordinator) { session.AuthContent() }
+                    }
+                } else {
+                    RavenPrivacyGate(session.lockCoordinator) { session.AuthContent() }
+                }
             }
         }
 

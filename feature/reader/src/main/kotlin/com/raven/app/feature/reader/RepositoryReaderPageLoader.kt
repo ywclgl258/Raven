@@ -19,11 +19,13 @@ class RepositoryReaderPageLoader(
         mediaId: String,
         url: String,
         offlineOnly: Boolean,
+        forceRefresh: Boolean,
     ): OfflineGallerySnapshot = repository.loadDetail(
         siteId = siteId,
         mediaId = mediaId,
         url = url,
         offlineOnly = offlineOnly,
+        forceRefresh = forceRefresh,
     )
 
     override suspend fun loadRenderedPage(

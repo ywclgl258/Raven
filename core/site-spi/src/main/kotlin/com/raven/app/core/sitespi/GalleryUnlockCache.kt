@@ -12,6 +12,8 @@ import com.raven.app.core.model.SiteId
 data class UnlockedGallery(
     val siteId: SiteId,
     val albumId: String,
+    /** Human-readable album title captured from the unlocked page; may be blank. */
+    val title: String = "",
     /** Full ordered image URLs (standard variant), one per photo. */
     val imageUrls: List<String>,
     /** Optional higher-quality originals aligned by index with [imageUrls]. */
@@ -32,9 +34,18 @@ object GalleryUnlockCache {
         if (gallery.imageUrls.isNotEmpty()) entry = gallery
     }
 
-    fun take(siteId: SiteId, albumId: String): UnlockedGallery? {
+    /** Returns the pending unlock without consuming it; the loader uses this to decide on a reload. */
+    fun peek(siteId: SiteId, albumId: String): UnlockedGallery? {
         val current = entry ?: return null
         return current.takeIf { it.siteId == siteId && it.albumId == albumId }
+    }
+
+    /** Consumes the pending unlock so a plugin builds the detail exactly once from it. */
+    fun take(siteId: SiteId, albumId: String): UnlockedGallery? {
+        val current = entry ?: return null
+        if (current.siteId != siteId || current.albumId != albumId) return null
+        entry = null
+        return current
     }
 
     fun clear() {

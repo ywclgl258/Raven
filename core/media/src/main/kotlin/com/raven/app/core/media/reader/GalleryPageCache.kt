@@ -18,15 +18,34 @@ internal class GalleryPageCache(
     private val json: Json,
     private val requireAndroidDecoder: Boolean,
     private val isIncognito: (SiteId?) -> Boolean,
+    keepsReadingCache: (String) -> Boolean = { false },
 ) {
     private val memory = GalleryIncognitoCache()
-    private val disk = GalleryReadingCacheStore(baseDir, legacyBaseDir, ::siteDir)
+    private val disk = GalleryReadingCacheStore(baseDir, legacyBaseDir, ::siteDir, keepsReadingCache)
 
     fun isPrivate(siteId: SiteId): Boolean = isIncognito(siteId)
 
     fun readDetail(siteId: SiteId, url: String, incognitoAtStart: Boolean): GalleryDetail? =
         if (incognitoAtStart || isIncognito(siteId)) memory.getDetail(siteId, url)
         else readJsonFile(detailFile(siteId, url), GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES, json)
+
+    /**
+     * Reads a saved detail only while it is younger than [ttlMs]. Incognito sites never touch disk,
+     * so their in-memory entry is always usable within the process.
+     */
+    fun readDetailIfFresh(
+        siteId: SiteId,
+        url: String,
+        incognitoAtStart: Boolean,
+        ttlMs: Long,
+    ): GalleryDetail? {
+        if (ttlMs <= 0L) return null
+        if (incognitoAtStart || isIncognito(siteId)) return memory.getDetail(siteId, url)
+        val file = detailFile(siteId, url)
+        val modified = if (file.isFile) file.lastModified() else 0L
+        if (!isCachedDetailFresh(modified, System.currentTimeMillis(), ttlMs)) return null
+        return readJsonFile(file, GalleryDetail.serializer(), MAX_BOOK_JSON_BYTES, json)
+    }
 
     fun storeDetail(siteId: SiteId, url: String, detail: GalleryDetail, incognitoAtStart: Boolean) {
         if (incognitoAtStart || isIncognito(siteId)) {
@@ -146,3 +165,10 @@ internal class GalleryPageCache(
         suspendRunCatching(write).onFailure { RavenLog.w("GalleryPageCache", message, it) }
     }
 }
+
+/**
+ * A saved gallery detail is reusable only inside its TTL window. A zero/future timestamp is
+ * treated as stale so a clock rollback never pins an old page table forever.
+ */
+internal fun isCachedDetailFresh(modifiedAtMs: Long, nowMs: Long, ttlMs: Long): Boolean =
+    ttlMs > 0L && modifiedAtMs > 0L && modifiedAtMs <= nowMs && nowMs - modifiedAtMs <= ttlMs

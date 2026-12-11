@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.first
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.raven.app.core.sitespi.GalleryUnlockCache
 import kotlinx.coroutines.launch
 
 @Composable
@@ -36,6 +38,12 @@ internal fun GalleryDetailEffects(
         challengeRequired = uiState.challengeRequired,
         onRetry = actions.loadDetail,
     )
+
+    // A visible per-page unlock may have just finished while this screen was paused; reload once
+    // the plugin can consume it so the user lands on the images instead of the error card.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (GalleryUnlockCache.peek(uiState.siteId, uiState.mediaId) != null) actions.loadDetail()
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage

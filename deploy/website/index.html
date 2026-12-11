@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.6</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.7</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.0.6 · 正式版</div>
+          <div class="version">v1.0.7 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 11.17 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 11.19 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.6/Raven-v1.0.6-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.6-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.7/Raven-v1.0.7-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.7-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">7a61cbce24db500985a568cb650d8013af472215b902fdb7e8b5c467f493e9bc</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.6/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">710aa67124e0cf887f6533282b88f0499b024296e950d3f7632063e3e4f8b396</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.7/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -379,6 +379,18 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.0.7</span><span class="label">解锁修复、浮动验证小窗与图集永久缓存</span><time datetime="2026-12-11">2026-12-11</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>修复 coserslove「解锁完整图集」报「未能读取图片」：采集脚本改为同步返回 JSON，由原生侧轮询等待图片加载完成，解锁结果自动回灌详情页。</li>
+              <li>人工安全验证改为浮动小窗自动弹出：圆角卡片居中、背景压暗、四周留边，不再全屏接管；登录流程仍保持全屏。</li>
+              <li>看过的图集永久留在本地：详情页表不再过期，重新打开直接显示，不必再次通过验证；该站点已读图片页也不参与共享阅读缓存的容量与时段清理。</li>
+              <li>刷新按钮仍会强制重新枚举页表，可手动获取最新内容。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.7">查看 v1.0.7 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.0.6</span><span class="label">图集视频作品、coserslove 重启与推荐负反馈</span><time datetime="2026-12-10">2026-12-10</time></summary>
           <div class="release-content">
             <ul>
@@ -446,17 +458,6 @@
               <li>图片与漫画阅读器新增 Rust 原生超分能力，可在阅读界面或设置中按需开启 2x / 4x / 8x。</li>
               <li>跨站搜索选源升级：来源面板顶部大分类一键勾选，搜索控制区新增大分类快捷条。</li>
               <li>实现 Coser.tv 视频流解析与原生播放，完成下线站点清理。</li>
-            </ul>
-          </div>
-        </details>
-        <details class="release">
-          <summary><span class="version release-version">v1.0.0</span><span class="label">设计系统 v3.1 与全链路收口</span><time datetime="2026-12-06">2026-12-06</time></summary>
-          <div class="release-content">
-            <ul>
-              <li>落地 Raven Design System v3.1：深色表面阶梯、深/浅/跟随系统双主题、ControlStroke 描边、双轴按钮与五档宽度自适应布局。</li>
-              <li>完善无障碍与体验选项：减弱动效、降低透明度、震动反馈、可选动态取色，WCAG 2.2 双通道提示与 200% 大字体折行防截断。</li>
-              <li>资料库与下载增强（Room Schema v15）：作品级标签覆写、下载项元数据编辑与更多排序维度。</li>
-              <li>修复 Hanime1 安全验证与登录流程，补齐播放器与 JavMenu 的验证衔接。</li>
             </ul>
           </div>
         </details>

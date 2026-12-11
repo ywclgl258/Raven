@@ -51,6 +51,7 @@ interface ReaderPageLoader {
         mediaId: String,
         url: String,
         offlineOnly: Boolean = false,
+        forceRefresh: Boolean = false,
     ): OfflineGallerySnapshot
 
     suspend fun loadRenderedPage(

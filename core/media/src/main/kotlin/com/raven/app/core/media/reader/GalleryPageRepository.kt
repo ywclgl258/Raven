@@ -56,7 +56,9 @@ class GalleryPageRepository(
         context?.applicationContext?.filesDir?.let { File(it, "gallery-cache") }
     } else null
     internal val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, requireAndroidImageDecoder)
-    internal val cache = GalleryPageCache(cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito)
+    internal val cache = GalleryPageCache(
+        cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito, ::siteKeepsReadingCache,
+    )
     private val imageFetcher = GalleryImageFetcher(
         imageClient, siteRegistryProvider, unscrambler, requireAndroidImageDecoder, hostPacer, errorReporter,
     )
@@ -96,11 +98,23 @@ class GalleryPageRepository(
         offline.isDownloaded(siteId, mediaId, sourceRoot, quality)
     fun isDownloadedDeep(siteId: SiteId, mediaId: String, sourceRoot: String = ""): Boolean =
         offline.isDownloadedDeep(siteId, mediaId, sourceRoot)
+    /** Reads the per-site retention flag from the registry; absent or unknown sites keep the default. */
+    private fun siteKeepsReadingCache(siteValue: String): Boolean = runCatching {
+        siteRegistryProvider().get(SiteId.of(siteValue))?.gallerySource?.keepsReadingCacheForever == true
+    }.getOrDefault(false)
+
     fun isCompleteBookDirectory(folder: File): Boolean = offline.readDiskBook(folder)?.isComplete() == true
 
     suspend fun loadDetail(
-        siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean = false, sourceRoot: String = "",
-    ): OfflineGallerySnapshot = withContext(dispatchers.io) { details.load(siteId, mediaId, url, offlineOnly, sourceRoot) }
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        offlineOnly: Boolean = false,
+        sourceRoot: String = "",
+        forceRefresh: Boolean = false,
+    ): OfflineGallerySnapshot = withContext(dispatchers.io) {
+        details.load(siteId, mediaId, url, offlineOnly, sourceRoot, forceRefresh)
+    }
 
     fun cachedPageUrl(siteId: SiteId, mediaId: String, galleryUrl: String, pageIndex: Int, sourceRoot: String = ""): String? =
         pages.cachedPageUrl(siteId, mediaId, galleryUrl, pageIndex, sourceRoot)
