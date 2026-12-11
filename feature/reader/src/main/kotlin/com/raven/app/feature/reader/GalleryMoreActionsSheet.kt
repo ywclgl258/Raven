@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -42,7 +41,6 @@ internal fun GalleryMoreActionsSheet(
     exportInPrimaryBar: Boolean,
     hasCrossSiteCandidate: Boolean,
     onToggleWatchLater: () -> Unit,
-    onToggleLike: () -> Unit,
     onOpenShelfPicker: () -> Unit,
     onFindSameWork: () -> Unit,
     onExportCbz: () -> Unit,
@@ -68,7 +66,6 @@ internal fun GalleryMoreActionsSheet(
                 shelfInPrimaryBar = shelfInPrimaryBar,
                 watchLaterInPrimaryBar = watchLaterInPrimaryBar,
                 onToggleWatchLater = onToggleWatchLater,
-                onToggleLike = onToggleLike,
                 onOpenShelfPicker = onOpenShelfPicker,
                 onDismiss = onDismiss,
             )
@@ -112,14 +109,15 @@ private fun GalleryMoreOrganizeSection(
     shelfInPrimaryBar: Boolean,
     watchLaterInPrimaryBar: Boolean,
     onToggleWatchLater: () -> Unit,
-    onToggleLike: () -> Unit,
     onOpenShelfPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val showShelfRow = !shelfInPrimaryBar
+    val showWatchLaterRow = item.kind.isVideo && !watchLaterInPrimaryBar
+    if (!showShelfRow && !showWatchLaterRow) return
     val colors = LocalRavenColors.current
-    RavenGroupedSection(title = "整理与互动") {
-        var needsDivider = false
-        if (!shelfInPrimaryBar) {
+    RavenGroupedSection(title = "加入与整理") {
+        if (showShelfRow) {
             RavenGroupedRow(
                 title = if (inCustomShelf) "已入片单" else "加入片单",
                 icon = if (inCustomShelf) RavenIcons.AutoMirrored.PlaylistAddCheck else RavenIcons.AutoMirrored.PlaylistAdd,
@@ -127,29 +125,16 @@ private fun GalleryMoreOrganizeSection(
                 onClick = { onDismiss(); onOpenShelfPicker() },
                 modifier = Modifier.testTag(ReaderTestTags.GALLERY_ACTION_SHELF_PICKER),
             )
-            needsDivider = true
         }
-        if (item.kind.isVideo && !watchLaterInPrimaryBar) {
-            if (needsDivider) RavenGroupedDivider(insetWithIcon = true)
+        if (showWatchLaterRow) {
+            if (showShelfRow) RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = if (uiState.isInWatchLater) "已加入稍后看" else "稍后看",
                 icon = if (uiState.isInWatchLater) RavenIcons.Outlined.Check else RavenIcons.Outlined.WatchLater,
                 iconTint = if (uiState.isInWatchLater) colors.crimson else colors.inkPrimary,
                 onClick = { onDismiss(); onToggleWatchLater() },
             )
-            needsDivider = true
         }
-        if (needsDivider) RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedRow(
-            title = if (uiState.isLiked) "已点赞" else "点赞",
-            icon = if (uiState.isLiked) RavenIcons.Filled.ThumbUp else RavenIcons.Outlined.ThumbUp,
-            iconTint = if (uiState.isLiked) colors.crimson else colors.inkPrimary,
-            trailingContent = if (uiState.isLiked) {
-                { Icon(RavenIcons.Outlined.Check, contentDescription = null, tint = colors.crimson) }
-            } else null,
-            onClick = { onDismiss(); onToggleLike() },
-            modifier = Modifier.testTag("gallery_action_like"),
-        )
     }
 }
 

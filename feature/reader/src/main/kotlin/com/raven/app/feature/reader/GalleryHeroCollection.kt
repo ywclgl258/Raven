@@ -18,6 +18,7 @@ internal fun buildGalleryPrimaryActionItems(
     inCustomShelf: Boolean,
     onToggleWatchLater: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onToggleLike: () -> Unit,
     onToggleSeriesFollow: () -> Unit,
     onOpenShelfPicker: () -> Unit,
     onOpenDownloadSheet: () -> Unit,
@@ -36,6 +37,7 @@ internal fun buildGalleryPrimaryActionItems(
         ),
     )
     add(offlineActionItem(uiState, onOpenDownloadSheet, onExportCbz))
+    add(likeActionItem(uiState.isLiked, onToggleLike))
     add(
         RavenDetailActionItem(
             id = "more",
@@ -121,6 +123,18 @@ private fun secondaryCollectionActionItem(
         onClick = onOpenShelfPicker,
     )
 }
+
+private fun likeActionItem(
+    isLiked: Boolean,
+    onToggleLike: () -> Unit,
+): RavenDetailActionItem = RavenDetailActionItem(
+    id = "like",
+    label = if (isLiked) "已点赞" else "点赞",
+    icon = if (isLiked) RavenIcons.Filled.ThumbUp else RavenIcons.Outlined.ThumbUp,
+    active = isLiked,
+    testTag = "gallery_action_like",
+    onClick = onToggleLike,
+)
 
 private fun offlineActionItem(
     uiState: GalleryDetailUiState,
