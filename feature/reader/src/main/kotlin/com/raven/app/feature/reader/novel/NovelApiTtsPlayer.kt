@@ -27,6 +27,8 @@ internal class NovelApiTtsPlayer(
     private var player: MediaPlayer? = null
     private var currentFile: File? = null
     private var prefetchJob: Job? = null
+    /** 递增后旧的一次播放（含尚未落盘的缓存段）即作废，避免 stop 后仍起播。 */
+    private val playbackToken = AtomicInteger(0)
     @Volatile private var prefetchedBytes: ByteArray? = null
     @Volatile private var prefetchedText: String? = null
 
@@ -50,8 +52,10 @@ internal class NovelApiTtsPlayer(
         prefetchJob?.cancel()
         prefetchedBytes = null
         prefetchedText = null
+        val token = playbackToken.incrementAndGet()
         if (cached != null) {
-            playBytes(cached, onDone, onFailed)
+            // 缓存命中同样要写盘并启动解码器，不能在调用方（阅读页主线程）同步执行。
+            scope.launch { playBytes(cached, token, onDone, onFailed) }
             return true
         }
         val active = config ?: return false
@@ -61,8 +65,9 @@ internal class NovelApiTtsPlayer(
         }
         scope.launch {
             when (val result = synthesizer.synthesize(active, apiKey, text)) {
-                is NovelTtsSynthesisResult.Failure -> onFailed(result.reason)
-                is NovelTtsSynthesisResult.Audio -> playBytes(result.bytes, onDone, onFailed)
+                is NovelTtsSynthesisResult.Failure ->
+                    if (token == playbackToken.get()) onFailed(result.reason)
+                is NovelTtsSynthesisResult.Audio -> playBytes(result.bytes, token, onDone, onFailed)
             }
         }
         return true
@@ -83,7 +88,13 @@ internal class NovelApiTtsPlayer(
         }
     }
 
-    private fun playBytes(bytes: ByteArray, onDone: () -> Unit, onFailed: (String) -> Unit) {
+    private fun playBytes(
+        bytes: ByteArray,
+        token: Int,
+        onDone: () -> Unit,
+        onFailed: (String) -> Unit,
+    ) {
+        if (token != playbackToken.get()) return
         val file = File(cacheDir, "novel_tts_${fileSeq.incrementAndGet()}.mp3").also { it.writeBytes(bytes) }
         val mediaPlayer = MediaPlayer()
         try {
@@ -106,15 +117,21 @@ internal class NovelApiTtsPlayer(
             mediaPlayer.prepare()
             currentFile = file
             player = mediaPlayer
+            // 落盘与 prepare 期间可能已被 stop 或新一段作废；赋值后再校验，避免 stop 后仍起播。
+            if (token != playbackToken.get()) {
+                cleanup()
+                return
+            }
             mediaPlayer.start()
         } catch (e: Exception) {
             mediaPlayer.release()
             file.delete()
-            onFailed("音频播放失败: ${e.message ?: "未知错误"}")
+            if (token == playbackToken.get()) onFailed("音频播放失败: ${e.message ?: "未知错误"}")
         }
     }
 
     fun stop() {
+        playbackToken.incrementAndGet()
         prefetchJob?.cancel()
         prefetchJob = null
         player?.let { p ->
