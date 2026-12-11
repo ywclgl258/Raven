@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ImageFavorite
@@ -56,7 +57,8 @@ internal fun ImageAlbumSlide(
             media.loadSlide(favorite).asImageBitmap()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            RavenLog.w("ImageAlbumSlideshow", "cover load failed (${error.javaClass.simpleName})")
             null
         } finally {
             loading = false

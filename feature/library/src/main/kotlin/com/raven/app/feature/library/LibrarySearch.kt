@@ -30,7 +30,12 @@ import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
 @Composable
-internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
+internal fun LibrarySearchIconButton(
+    state: LibrarySearchState,
+    onQueryChange: (String) -> Unit,
+    onOpenImported: suspend (MediaItem) -> Unit,
+    onOpenIndexed: suspend (LibrarySearchHit) -> Unit,
+) {
     val colors = LocalRavenColors.current
     var isOpen by rememberSaveable { mutableStateOf(false) }
     RavenIconButton(
@@ -45,21 +50,14 @@ internal fun LibrarySearchIconButton(navigator: LibraryNavigator) {
         )
     }
     if (isOpen) {
-        LibrarySearchHost(navigator) { isOpen = false }
+        LibrarySearchSheet(
+            state = state,
+            onQueryChange = onQueryChange,
+            onOpenImported = onOpenImported,
+            onOpenIndexed = onOpenIndexed,
+            onDismiss = { isOpen = false },
+        )
     }
-}
-
-@Composable
-private fun LibrarySearchHost(navigator: LibraryNavigator, onDismiss: () -> Unit) {
-    val viewModel: LibrarySearchViewModel = koinViewModel()
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    LibrarySearchSheet(
-        state = state,
-        onQueryChange = viewModel::search,
-        onOpenImported = { viewModel.openImportedResult(navigator, it) },
-        onOpenIndexed = { viewModel.openResult(navigator, it) },
-        onDismiss = onDismiss,
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

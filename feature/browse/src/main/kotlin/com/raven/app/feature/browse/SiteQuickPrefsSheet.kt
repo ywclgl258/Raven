@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,43 +34,46 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 /**
- * 站点快捷偏好底部弹窗的独立宿主：自带 [SiteFunctionsViewModel] 绑定，
- * 供首页 / 发现页顶栏按钮原位唤起，无需整页导航。
+ * 站点快捷偏好的无状态输入：状态 + 回调。ViewModel 只在 Screen 层持有，
+ * 弹窗本身只消费状态与回调，既不持有也不接收 ViewModel。
  */
+@Immutable
+data class SiteQuickPrefsModel(
+    val uiState: SiteFunctionsUiState,
+    val onActivateSite: () -> Unit,
+    val onSelectLanguage: (ComicLanguage) -> Unit,
+    val onSelectReaderMode: (ReaderMode) -> Unit,
+    val onToggleTranslateTags: (Boolean) -> Unit,
+    val onSetStartupDefaultSite: () -> Unit,
+    val onToggleSiteIncognito: (Boolean) -> Unit,
+    val onOpenSiteAccount: () -> Unit,
+    val onOpenDiagnostics: () -> Unit,
+    val onOpenChannels: () -> Unit,
+)
+
+/**
+ * Screen 层注入的站点快捷偏好模型工厂；只在弹窗真正打开时求值，
+ * 因此 SiteFunctionsViewModel 仍然按需创建，首页进入速度不受影响。
+ */
+val LocalSiteQuickPrefsProvider = compositionLocalOf<(@Composable () -> SiteQuickPrefsModel?)?> { null }
+
+/** 站点快捷偏好底部弹窗的独立宿主：只接收状态与回调。 */
 @Composable
 fun SiteQuickPrefsSheetHost(
-    siteId: SiteId,
-    navigator: BrowseNavigator,
+    model: SiteQuickPrefsModel,
     onDismiss: () -> Unit,
 ) {
-    val viewModel: SiteFunctionsViewModel = koinViewModel(
-        key = "site_functions_${siteId.value}",
-        parameters = { parametersOf(RavenRoute.SiteFunctions(siteId.value)) },
-    )
-    LaunchedEffect(siteId) {
-        viewModel.refreshAuthState()
-    }
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     SiteQuickPrefsSheet(
-        uiState = uiState,
-        onActivateSite = viewModel::activateSite,
-        onSelectLanguage = viewModel::setComicLanguage,
-        onSelectReaderMode = viewModel::setReaderMode,
-        onToggleTranslateTags = viewModel::setTranslateTags,
-        onToggleSiteIncognito = viewModel::setSiteIncognito,
-        onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
-        onOpenChannels = {
-            onDismiss()
-            navigator.openSiteFunctions(siteId)
-        },
-        onOpenSiteAccount = {
-            onDismiss()
-            navigator.openSiteAccount(siteId)
-        },
-        onOpenDiagnostics = {
-            onDismiss()
-            navigator.openNetworkDiagnostics(siteId)
-        },
+        uiState = model.uiState,
+        onActivateSite = model.onActivateSite,
+        onSelectLanguage = model.onSelectLanguage,
+        onSelectReaderMode = model.onSelectReaderMode,
+        onToggleTranslateTags = model.onToggleTranslateTags,
+        onSetStartupDefaultSite = model.onSetStartupDefaultSite,
+        onToggleSiteIncognito = model.onToggleSiteIncognito,
+        onOpenSiteAccount = model.onOpenSiteAccount,
+        onOpenDiagnostics = model.onOpenDiagnostics,
+        onOpenChannels = model.onOpenChannels,
         onDismiss = onDismiss,
     )
 }

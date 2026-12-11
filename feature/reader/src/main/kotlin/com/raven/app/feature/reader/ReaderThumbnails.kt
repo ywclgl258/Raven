@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-
+import com.raven.app.core.common.log.RavenLog
 internal class ReaderThumbnails(
     private val session: ReaderSession,
     private val pageLoader: ReaderPageLoader,
@@ -33,7 +33,8 @@ internal class ReaderThumbnails(
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            RavenLog.d("ReaderThumbnails", "thumbnail unavailable (${error.javaClass.simpleName})")
             null
         }
     }

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.media.playback.DownloadCaches
@@ -106,7 +107,8 @@ class SettingsViewModel(
             storageRootManager.statusAsync()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            RavenLog.w("Settings", "storage status unavailable (${error.javaClass.simpleName})")
             null
         }
         auxState.update { it.copy(storageStatus = status) }

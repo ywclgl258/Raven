@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -77,6 +76,7 @@ internal fun AudioPlaybackPanel(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val panel = resolveAudioPanelState(ui)
+    val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     var expanded by rememberSaveable { mutableStateOf(false) }
 
@@ -88,8 +88,8 @@ internal fun AudioPlaybackPanel(
             .shadow(
                 elevation = 12.dp,
                 shape = RavenShapes.ButtonShape,
-                ambientColor = Color.Black.copy(alpha = 0.35f),
-                spotColor = Color.Black.copy(alpha = 0.40f),
+                ambientColor = colors.canvas.copy(alpha = 0.35f),
+                spotColor = colors.canvas.copy(alpha = 0.40f),
             ),
         shape = RavenShapes.ButtonShape,
         tier = RavenMaterialTier.THICK,

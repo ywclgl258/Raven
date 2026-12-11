@@ -56,7 +56,21 @@ fun SiteFunctionsScreen(
     SiteChannelsContent(uiState, navigator, { showPreferences = true }, modifier)
     if (showPreferences) {
         uiState.site?.id?.let { siteId ->
-            SiteQuickPrefsSheetHost(siteId, navigator, onDismiss = { showPreferences = false })
+            SiteQuickPrefsSheetHost(
+                model = SiteQuickPrefsModel(
+                    uiState = uiState,
+                    onActivateSite = viewModel::activateSite,
+                    onSelectLanguage = viewModel::setComicLanguage,
+                    onSelectReaderMode = viewModel::setReaderMode,
+                    onToggleTranslateTags = viewModel::setTranslateTags,
+                    onToggleSiteIncognito = viewModel::setSiteIncognito,
+                    onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
+                    onOpenSiteAccount = { showPreferences = false; navigator.openSiteAccount(siteId) },
+                    onOpenDiagnostics = { showPreferences = false; navigator.openNetworkDiagnostics(siteId) },
+                    onOpenChannels = { showPreferences = false; navigator.openSiteFunctions(siteId) },
+                ),
+                onDismiss = { showPreferences = false },
+            )
         }
     }
 }

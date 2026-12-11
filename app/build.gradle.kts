@@ -10,6 +10,8 @@ plugins {
     alias(libs.plugins.android.application)
     id("raven.compose.compiler")
     alias(libs.plugins.kotlin.serialization)
+    // Compose screenshot verification (Roborazzi) for the app shell and top-level surfaces.
+    id("raven.screenshots")
 }
 
 val releaseMetadataFile: File = rootProject.file("release.properties")
@@ -304,4 +306,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.espresso.core)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // Compose Preview tooling: only in the debug variant, previews live in src/debug.
+    debugImplementation(libs.androidx.compose.ui.tooling)
 }

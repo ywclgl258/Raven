@@ -1,6 +1,7 @@
 package com.raven.app.feature.settings
 
 import com.raven.app.core.database.model.WebDavAutoSyncState
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.security.WebDavConfig
 import java.io.IOException
@@ -92,7 +93,8 @@ internal suspend fun WebDavSyncClient.verifyUploadedRevision(config: WebDavConfi
         }
     } catch (ce: CancellationException) {
         throw ce
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        RavenLog.w("WebDavSync", "remote fetch failed (${error.javaClass.simpleName})")
         null
     }
 }

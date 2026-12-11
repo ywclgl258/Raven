@@ -51,8 +51,24 @@ fun LibraryHubScreen(
     val uiState = if (cachedState.visibility == visibility && visibility == viewModel.currentVisibility()) cachedState
     else LibraryHubUiState(selectedTab = cachedState.selectedTab)
 
-    val downloadsTopBar = downloadsTopBarState(uiState.selectedTab, downloadsViewModel)
-    val favoritesTopBar = favoritesTopBarState(uiState.selectedTab, favoritesViewModel)
+    // 顶栏状态在 Screen 层投影：非当前 Tab 不订阅，避免无谓的列表状态收集。
+    val downloadsTopBar = downloadsTopBarState(
+        selectedTab = uiState.selectedTab,
+        collectState = { downloadsViewModel.uiState.collectAsStateWithLifecycle().value },
+        onToggleSelection = { state ->
+            if (state.selectionMode) downloadsViewModel.clearSelection() else downloadsViewModel.selectAllVisible()
+        },
+        onSync = downloadsViewModel::syncFromDisk,
+    )
+    val favoritesTopBar = favoritesTopBarState(
+        selectedTab = uiState.selectedTab,
+        collectState = { favoritesViewModel.uiState.collectAsStateWithLifecycle().value },
+        collectVisibility = { favoritesViewModel.visibility.collectAsStateWithLifecycle(favoritesViewModel.currentVisibility()).value },
+        currentVisibility = favoritesViewModel::currentVisibility,
+        onToggleSelectionMode = favoritesViewModel::toggleSelectionMode,
+    )
+    val searchViewModel: LibrarySearchViewModel = koinViewModel()
+    val searchState by searchViewModel.state.collectAsStateWithLifecycle()
 
     val initialRequestKey = initialTab?.let { "${it.lowercase()}|${siteId?.value.orEmpty()}" }
     var tabChangedByUser by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
@@ -64,12 +80,13 @@ fun LibraryHubScreen(
         downloadsTopBar = downloadsTopBar,
         favoritesTopBar = favoritesTopBar,
         topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
+        librarySearchAction = hubLibrarySearchAction(navigator, searchState, searchViewModel),
         onSelectTab = { tab -> tabChangedByUser = true; viewModel.selectTab(tab) },
         onCreateShelf = viewModel::createShelf, onUpdateShelf = viewModel::updateShelf,
         onToggleShelfPinned = viewModel::toggleShelfPinned, onDeleteShelf = viewModel::deleteShelf,
         onSaveSmartShelf = viewModel::saveSmartShelf, onDeleteSmartShelf = viewModel::deleteSmartShelf,
-        onDismissMessage = viewModel::clearMessage, onCompleteTutorial = viewModel::completeLibraryTutorial,
-        onSkipAllTutorials = viewModel::skipAllTutorials,
+        onDismissMessage = viewModel::clearMessage,
+        tutorialActions = HubTutorialActions(viewModel::completeLibraryTutorial, viewModel::skipAllTutorials),
         downloadsContent = { layout, onScroll ->
             DownloadsScreen(
                 navigator, siteId = siteId, embedded = true, collectionLayout = layout,
@@ -158,40 +175,4 @@ fun LibraryHubScreenContent(
     ShelfHubSmartDialogs(uiState, onSaveSmartShelf, onDeleteSmartShelf, siteId, controls)
 
     ShelfHubTutorial(uiState, onCompleteTutorial, onSkipAllTutorials)
-}
-
-/** 下载 Tab 的顶栏状态；非下载 Tab 不订阅下载列表状态。 */
-@Composable
-private fun downloadsTopBarState(
-    selectedTab: LibraryHubTab,
-    viewModel: DownloadsViewModel,
-): HubDownloadsTopBarState? {
-    if (selectedTab != LibraryHubTab.DOWNLOADS) return null
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    return HubDownloadsTopBarState(
-        isSyncingDisk = state.isSyncingDisk, selectionMode = state.selectionMode,
-        hasItems = state.items.isNotEmpty(),
-        onToggleSelection = {
-            if (state.selectionMode) viewModel.clearSelection() else viewModel.selectAllVisible()
-        },
-        onSync = viewModel::syncFromDisk,
-    )
-}
-
-/** 收藏 Tab 的顶栏状态；非收藏 Tab 不订阅收藏可见性。 */
-@Composable
-private fun favoritesTopBarState(
-    selectedTab: LibraryHubTab,
-    viewModel: FavoritesViewModel,
-): HubFavoritesTopBarState? {
-    if (selectedTab != LibraryHubTab.FAVORITES) return null
-    val cached by viewModel.uiState.collectAsStateWithLifecycle()
-    val visibility by viewModel.visibility.collectAsStateWithLifecycle(
-        initialValue = viewModel.currentVisibility(),
-    )
-    val state = resolveVisibleFavoritesState(cached, visibility, viewModel.currentVisibility())
-    return HubFavoritesTopBarState(
-        selectionMode = state.selectionMode,
-        onToggleSelection = { viewModel.toggleSelectionMode() },
-    )
 }

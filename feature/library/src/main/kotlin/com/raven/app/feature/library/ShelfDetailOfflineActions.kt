@@ -2,6 +2,7 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.download.PlaybackQueueStore
+import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -97,7 +98,8 @@ internal class ShelfDetailOfflineActions(
                 navigator.deliverQueueLaunch(item, event.offlineOnly, event.queueToken)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            RavenLog.w("ShelfDetailOfflineActions", "queue launch delivery failed (${error.javaClass.simpleName})")
             false
         }
         if (delivered) {

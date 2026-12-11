@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -113,7 +114,8 @@ internal class ReaderScrubPreviewController(
         thumbnailLoad.withLock { withContext(dispatchers.io) { load() } }
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        RavenLog.d("ReaderScrubPreview", "thumbnail preview unavailable (${error.javaClass.simpleName})")
         null
     }
 

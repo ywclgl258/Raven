@@ -104,11 +104,13 @@ internal fun GalleryMasonryHome(
     }
 
     if (showQuickPrefsSheet.value) {
-        SiteQuickPrefsSheetHost(
-            siteId = activeSite.id,
-            navigator = navigator,
-            onDismiss = { showQuickPrefsSheet.value = false },
-        )
+        val quickPrefsModel = LocalSiteQuickPrefsProvider.current?.invoke()
+        if (quickPrefsModel != null) {
+            SiteQuickPrefsSheetHost(
+                model = quickPrefsModel,
+                onDismiss = { showQuickPrefsSheet.value = false },
+            )
+        }
     }
 }
 

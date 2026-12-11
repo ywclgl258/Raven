@@ -2,6 +2,7 @@ package com.raven.app.feature.settings
 
 import android.os.Build
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.storage.DuplicateSource
@@ -42,6 +43,7 @@ internal val settingsServicesModule: Module = module {
                 try {
                     assets.open("mirror-signing-public.der").use { it.readBytes() }
                 } catch (_: java.io.FileNotFoundException) {
+                    RavenLog.i("SettingsServices", "mirror signing public key asset is not bundled")
                     null
                 }
             },

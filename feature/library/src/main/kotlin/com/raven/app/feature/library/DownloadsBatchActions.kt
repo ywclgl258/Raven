@@ -2,6 +2,7 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.sitespi.SiteRegistry
@@ -183,7 +184,8 @@ internal class DownloadsBatchActions(
         action()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Throwable) {
+    } catch (error: Throwable) {
+        RavenLog.w("DownloadsBatchActions", "cleanup attempt failed (${error.javaClass.simpleName})")
         false
     }
 }

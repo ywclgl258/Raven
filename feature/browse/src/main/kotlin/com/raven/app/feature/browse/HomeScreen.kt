@@ -2,6 +2,8 @@ package com.raven.app.feature.browse
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -12,8 +14,10 @@ import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 /**
  * Primary Home destination adapting between Netflix Cinema Home (video sites) and
@@ -35,38 +39,40 @@ fun HomeScreen(
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val siteId = uiState.activeSite?.id
 
-    HomeScreenContent(
-        uiState = uiState,
-        navigator = navigator,
-        onSelectSite = viewModel::selectSite,
-        onTogglePinSite = viewModel::togglePinnedSite,
-        onReorderPinnedSites = viewModel::reorderPinnedSites,
-        onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
-        onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
-        onSelectLanguage = { language -> viewModel.selectComicLanguage(language, siteId) },
-        onRefresh = viewModel::refresh,
-        onLoadNextPage = viewModel::loadNextPage,
-        onToggleWatchLater = viewModel::toggleWatchLater,
-        onDismissTutorial = viewModel::dismissSiteSwitchTutorial,
-        onCompleteHomeTutorial = viewModel::completeHomeTutorial,
-        onSkipAllTutorials = viewModel::skipAllTutorials,
-        onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf, uiState) },
-        onDismissRestoredPosition = { viewModel.dismissRestoredPosition(uiState) },
-        shelves = shelves,
-        selectedShelfIds = inspectedShelfIds,
-        onInspectShelfTarget = viewModel::inspectShelfTarget,
-        onToggleShelfMembership = viewModel::setShelfMembership,
-        onCreateShelfAndAdd = viewModel::createShelfAndAdd,
-        favoriteKeys = favoriteKeys,
-        downloadStates = downloadStates,
-        onToggleFavorite = viewModel::toggleFavorite,
-        onDownloadMedia = viewModel::downloadMedia,
-        actionMessage = actionMessage,
-        onDismissActionMessage = viewModel::clearActionMessage,
-        safeCoverMode = safeCoverMode,
-        onToggleSafeCoverMode = onToggleSafeCoverMode,
-        modifier = modifier,
-    )
+    CompositionLocalProvider(LocalSiteQuickPrefsProvider provides { siteQuickPrefsModel(navigator, siteId) }) {
+        HomeScreenContent(
+            uiState = uiState,
+            navigator = navigator,
+            onSelectSite = viewModel::selectSite,
+            onTogglePinSite = viewModel::togglePinnedSite,
+            onReorderPinnedSites = viewModel::reorderPinnedSites,
+            onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
+            onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
+            onSelectLanguage = { language -> viewModel.selectComicLanguage(language, siteId) },
+            onRefresh = viewModel::refresh,
+            onLoadNextPage = viewModel::loadNextPage,
+            onToggleWatchLater = viewModel::toggleWatchLater,
+            onDismissTutorial = viewModel::dismissSiteSwitchTutorial,
+            onCompleteHomeTutorial = viewModel::completeHomeTutorial,
+            onSkipAllTutorials = viewModel::skipAllTutorials,
+            onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf, uiState) },
+            onDismissRestoredPosition = { viewModel.dismissRestoredPosition(uiState) },
+            shelves = shelves,
+            selectedShelfIds = inspectedShelfIds,
+            onInspectShelfTarget = viewModel::inspectShelfTarget,
+            onToggleShelfMembership = viewModel::setShelfMembership,
+            onCreateShelfAndAdd = viewModel::createShelfAndAdd,
+            favoriteKeys = favoriteKeys,
+            downloadStates = downloadStates,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadMedia = viewModel::downloadMedia,
+            actionMessage = actionMessage,
+            onDismissActionMessage = viewModel::clearActionMessage,
+            safeCoverMode = safeCoverMode,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -138,4 +144,33 @@ fun HomeScreenContent(
     HomeMediaSheet(uiState, navigator, media, actionTargetItem)
 
     HomeTutorial(uiState, feed, onCompleteHomeTutorial, onSkipAllTutorials)
+}
+/**
+ * 站点快捷偏好模型：ViewModel 只在 Screen 层持有，向下只传状态与回调。
+ * 仅在弹窗打开时被求值，保持 SiteFunctionsViewModel 的按需创建。
+ */
+@Composable
+private fun siteQuickPrefsModel(
+    navigator: BrowseNavigator,
+    siteId: SiteId?,
+): SiteQuickPrefsModel? {
+    if (siteId == null) return null
+    val viewModel: SiteFunctionsViewModel = koinViewModel(
+        key = "site_functions_${siteId.value}",
+        parameters = { parametersOf(RavenRoute.SiteFunctions(siteId.value)) },
+    )
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(siteId.value) { viewModel.refreshAuthState() }
+    return SiteQuickPrefsModel(
+        uiState = uiState,
+        onActivateSite = viewModel::activateSite,
+        onSelectLanguage = viewModel::setComicLanguage,
+        onSelectReaderMode = viewModel::setReaderMode,
+        onToggleTranslateTags = viewModel::setTranslateTags,
+        onToggleSiteIncognito = viewModel::setSiteIncognito,
+        onSetStartupDefaultSite = viewModel::setStartupDefaultSite,
+        onOpenSiteAccount = { navigator.openSiteAccount(siteId) },
+        onOpenDiagnostics = { navigator.openNetworkDiagnostics(siteId) },
+        onOpenChannels = { navigator.openSiteFunctions(siteId) },
+    )
 }

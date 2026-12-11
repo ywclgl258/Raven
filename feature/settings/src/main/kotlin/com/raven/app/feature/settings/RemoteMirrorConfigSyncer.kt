@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.security.SignedMirrorManifest
 import com.raven.app.core.sitespi.MirrorHostGroup
@@ -79,7 +80,8 @@ class RemoteMirrorConfigSyncer internal constructor(
         if (digest(bytes) != state[DIGEST]) return null
         return try {
             verify(bytes, signature, key).takeIf { it.publishedAt == state[PUBLISHED] }
-        } catch (_: IllegalArgumentException) {
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w("RemoteMirrorConfigSyncer", "manifest signature rejected (${error.message})")
             null
         }
     }

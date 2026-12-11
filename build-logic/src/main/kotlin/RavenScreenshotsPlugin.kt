@@ -1,11 +1,13 @@
+import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.LibraryExtension
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import io.github.takahirom.roborazzi.RoborazziExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.artifacts.VersionCatalogsExtension
 import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
 
@@ -16,10 +18,21 @@ class RavenScreenshotsPlugin : Plugin<Project> {
 
         val catalog = target.extensions.getByType<VersionCatalogsExtension>().named("libs")
         val sharedTests = target.rootProject.layout.projectDirectory.dir("feature/screenshot-test/src/test/kotlin")
-        target.extensions.configure<LibraryExtension> {
-            testOptions.unitTests.isIncludeAndroidResources = true
-            sourceSets.maybeCreate("testDebug").kotlin.directories.add(sharedTests.asFile.absolutePath)
+
+        // Library and application modules expose the same source-set and unit-test knobs; configure
+        // whichever variant of the Android plugin this module applied.
+        val library = target.extensions.findByType<LibraryExtension>()
+        val application = target.extensions.findByType<ApplicationExtension>()
+        if (library != null) {
+            library.testOptions.unitTests.isIncludeAndroidResources = true
+            library.sourceSets.maybeCreate("testDebug").kotlin.directories.add(sharedTests.asFile.absolutePath)
+        } else if (application != null) {
+            application.testOptions.unitTests.isIncludeAndroidResources = true
+            application.sourceSets.maybeCreate("testDebug").kotlin.directories.add(sharedTests.asFile.absolutePath)
+        } else {
+            error("raven.screenshots requires the Android Gradle plugin (library or application).")
         }
+
         target.dependencies.apply {
             add("testImplementation", catalog.findLibrary("androidx-activity-compose").get())
             add("testImplementation", catalog.findLibrary("androidx-test-core").get())
