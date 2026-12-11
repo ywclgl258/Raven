@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.0.7`（`versionCode = 37`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.0.8`（`versionCode = 38`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
