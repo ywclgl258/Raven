@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -30,17 +31,10 @@ internal fun LanSyncTopBar(
         title = "局域网多设备同步",
         subtitle = "同一 Wi-Fi 自动发现 · 端到端加密",
         navigationIcon = {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("lan_sync_back_button"),
-                contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         },
         actions = {
             RavenIconButton(

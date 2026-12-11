@@ -10,6 +10,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -47,13 +48,7 @@ internal fun BoxScope.FavoritesTopBar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            RavenIconButton(onClick = onBack, contentDescription = "返回") {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            RavenBackAction(onClick = onBack)
         },
         actions = {
             LibraryCollectionLayoutButton(

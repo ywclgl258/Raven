@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
@@ -50,13 +51,7 @@ fun StorageHealthScreen(
         RavenTopBar(
             title = "存储空间体检",
             navigationIcon = {
-                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
+                RavenBackAction(onClick = navigator::navigateBack)
             },
             actions = {
                 RavenIconButton(

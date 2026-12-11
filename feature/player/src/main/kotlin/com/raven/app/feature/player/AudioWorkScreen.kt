@@ -42,6 +42,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
@@ -303,13 +304,7 @@ private fun BoxScope.AudioWorkTopBar(
         ambientTint = effectiveAmbientTint,
         ambientGlowAlpha = 0.12f,
         navigationIcon = {
-            RavenIconButton(onClick = onBack, contentDescription = "返回") {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            RavenBackAction(onClick = onBack)
         },
         actions = {
             if (queue?.hasNext == true) {

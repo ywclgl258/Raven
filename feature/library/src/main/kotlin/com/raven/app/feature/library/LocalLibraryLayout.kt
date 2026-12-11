@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -122,13 +123,7 @@ private fun LocalLibraryStandaloneTopBar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            RavenBackAction(onClick = navigator::navigateBack)
         },
         actions = {
             RavenIconButton(

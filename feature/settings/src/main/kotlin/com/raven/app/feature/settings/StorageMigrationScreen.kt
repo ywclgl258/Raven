@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -42,17 +43,10 @@ internal fun StorageMigrationToolbar(
         title = "存储位置管理",
         subtitle = "私有沙盒与公共目录 SHA-256 校验迁移",
         navigationIcon = {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("storage_migration_back_button"),
-                contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         },
         actions = {
             RavenIconButton(

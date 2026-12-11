@@ -22,6 +22,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopBar
@@ -123,13 +124,7 @@ internal fun BoxScope.GalleryDetailTopBar(
         ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
         ambientGlowAlpha = 0.12f,
         navigationIcon = {
-            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            RavenBackAction(onClick = navigator::navigateBack)
         },
         actions = {
             if (!uiState.isLocal) {

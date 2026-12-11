@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -40,13 +41,7 @@ internal fun BoxScope.ShelfDetailTopBar(
         ambientTint = colors.crimson,
         ambientGlowAlpha = 0.08f,
         navigationIcon = {
-            RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            RavenBackAction(onClick = navigator::navigateBack)
         },
         actions = {
             RavenIconButton(

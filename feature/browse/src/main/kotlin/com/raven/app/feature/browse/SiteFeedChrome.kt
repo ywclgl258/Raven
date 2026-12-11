@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLanguageBar
@@ -34,17 +35,10 @@ internal fun SiteFeedTopBar(
         subtitle = uiState.subtitle,
         showBottomHairline = !uiState.supportsLanguageFilter && uiState.availableSorts.size <= 1,
         navigationIcon = {
-            RavenIconButton(
+            RavenBackAction(
                 onClick = navigator::navigateBack,
                 modifier = Modifier.testTag("site_feed_back_button"),
-                contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
+            )
         },
         actions = {
             if (uiState.canSubscribe) {

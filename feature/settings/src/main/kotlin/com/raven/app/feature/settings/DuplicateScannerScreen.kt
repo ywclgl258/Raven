@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
@@ -115,17 +116,10 @@ fun DuplicateScannerScreenContent(
             title = "重复漫画检查",
             subtitle = "逐页 SHA-256 精确指纹比对",
             navigationIcon = {
-                RavenIconButton(
+                RavenBackAction(
                     onClick = navigator::navigateBack,
                     modifier = Modifier.testTag("duplicate_scanner_back_button"),
-                    contentDescription = "返回",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
+                )
             },
             actions = {
                 RavenIconButton(

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
@@ -124,13 +125,7 @@ internal fun BoxScope.ReaderTopChrome(
             subtitle = subtitle,
             frosted = true,
             navigationIcon = {
-                RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
+                RavenBackAction(onClick = navigator::navigateBack)
             },
             actions = {
                 ReaderTopBarActions(uiState, actions, openWorkDetail)
