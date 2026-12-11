@@ -59,11 +59,12 @@ internal class NovelApiTtsPlayer(
             return true
         }
         val active = config ?: return false
-        val apiKey = sourceStore.apiKey() ?: run {
-            onFailed("API Key 读取失败")
-            return false
-        }
         scope.launch {
+            // AndroidKeyStore 解密不能在主线程做：缓存未命中时每段朗读都会走到这里。
+            val apiKey = sourceStore.apiKey() ?: run {
+                if (token == playbackToken.get()) onFailed("API Key 读取失败")
+                return@launch
+            }
             when (val result = synthesizer.synthesize(active, apiKey, text)) {
                 is NovelTtsSynthesisResult.Failure ->
                     if (token == playbackToken.get()) onFailed(result.reason)
@@ -76,10 +77,11 @@ internal class NovelApiTtsPlayer(
     /** 预取下一段音频字节到内存。 */
     fun prefetch(text: String) {
         val active = config?.takeIf(NovelTtsSourceConfig::isConfigured) ?: return
-        val apiKey = sourceStore.apiKey() ?: return
         if (text.isBlank()) return
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
+            // 同上：凭据解密放到 IO，避免每段预取都卡主线程。
+            val apiKey = sourceStore.apiKey() ?: return@launch
             val result = synthesizer.synthesize(active, apiKey, text)
             if (result is NovelTtsSynthesisResult.Audio) {
                 prefetchedBytes = result.bytes
