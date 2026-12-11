@@ -3,12 +3,14 @@ package com.raven.app.feature.browse
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.MediaAuthorOverrideRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteId
@@ -27,28 +29,49 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
-import com.raven.app.core.database.repository.observeSavedSearches
+
+/**
+ * [SearchScreenStateFlow] 的依赖集合。
+ *
+ * 依赖数量远超仓库「构造器参数 ≤ 12」红线，因此收敛进一个 `data class`：
+ * `data class` 的构造器被红线脚本显式豁免。
+ */
+internal data class SearchScreenStateDependencies(
+    val registry: SiteRegistry,
+    val preferences: PreferencesRepository,
+    val searchHistory: SearchHistoryRepository,
+    val subscriptions: SubscriptionRepository,
+    val history: HistoryRepository,
+    val shelves: ShelfRepository,
+    val tagDictionary: TagDictionary,
+    val cache: MediaTagCacheRepository?,
+    val overrides: MediaAuthorOverrideRepository?,
+    val dictionary: TagDictionaryRepository?,
+    val hasPrivateLibrary: Boolean,
+    val sessionStore: SiteSessionStore?,
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SearchScreenStateFlow(
     route: RavenRoute.Search,
     scope: CoroutineScope,
     dispatchers: AppDispatchers,
-    registry: SiteRegistry,
-    preferences: PreferencesRepository,
-    searchHistory: SearchHistoryRepository,
-    subscriptions: SubscriptionRepository,
-    history: HistoryRepository,
-    shelves: ShelfRepository,
-    tagDictionary: TagDictionary,
-    cache: MediaTagCacheRepository?,
-    overrides: com.raven.app.core.database.repository.MediaAuthorOverrideRepository?,
-    dictionary: TagDictionaryRepository?,
     sites: SearchSites,
     session: SearchSession,
-    hasPrivateLibrary: Boolean,
-    sessionStore: SiteSessionStore?,
+    dependencies: SearchScreenStateDependencies,
 ) {
+    private val registry = dependencies.registry
+    private val preferences = dependencies.preferences
+    private val searchHistory = dependencies.searchHistory
+    private val subscriptions = dependencies.subscriptions
+    private val history = dependencies.history
+    private val shelves = dependencies.shelves
+    private val tagDictionary = dependencies.tagDictionary
+    private val cache = dependencies.cache
+    private val overrides = dependencies.overrides
+    private val dictionary = dependencies.dictionary
+    private val sessionStore = dependencies.sessionStore
+
     val discovery = SearchDiscoveryController(
         dispatchers, registry, sites.activeSiteId, sites.browse.visibility, sessionStore,
     )
@@ -131,18 +154,20 @@ internal class SearchScreenStateFlow(
             single = single,
             cross = cross,
             db = local,
-            activeSiteId = activeSiteId,
-            activePlugin = registry.get(activeSiteId),
-            allDescriptors = descriptors,
-            searchableDescriptors = searchable,
-            searchableIdSet = searchable.mapTo(HashSet()) { it.id },
+            siteContext = SearchSiteContext(
+                activeSiteId = activeSiteId,
+                activePlugin = registry.get(activeSiteId),
+                allDescriptors = descriptors,
+                searchableDescriptors = searchable,
+                searchableIdSet = searchable.mapTo(HashSet()) { it.id },
+            ),
             tagDictionary = tagDictionary,
             credentialEpoch = credentialEpoch,
         )
     }.flowOn(dispatchers.default).buffer(0).stateIn(
         scope,
         SharingStarted.WhileSubscribed(5_000L),
-        initialValue = if (hasPrivateLibrary) {
+        initialValue = if (dependencies.hasPrivateLibrary) {
             SearchUiState(mode = session.input.value.mode)
         } else {
             SearchUiState(

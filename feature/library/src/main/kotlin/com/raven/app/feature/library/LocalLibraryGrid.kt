@@ -50,7 +50,7 @@ internal fun LocalLibraryContents(
                         staggeredGridState = gridState,
                         orderedKeys = orderedBookIds,
                         keyResolver = { key -> (key as? String)?.removePrefix("book:")?.takeIf { key.startsWith("book:") } },
-                        onSelectKeys = actions.selectRange,
+                        onSelectKeys = actions.selection.selectRange,
                     ),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -81,7 +81,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = actions.clearMessage,
+                onDismiss = actions.imports.clearMessage,
             )
         }
     }
@@ -93,9 +93,9 @@ private fun LazyStaggeredGridScope.localGridHeader(
             onImportFolder = pickers.folder,
             onImportVideo = pickers.video,
             onImportNovel = pickers.novel,
-            onDismissStatus = actions.clearImportStatus,
-            onCancelImport = actions.cancelImport,
-            onRetryImport = actions.retryImport,
+            onDismissStatus = actions.imports.clearImportStatus,
+            onCancelImport = actions.imports.cancelImport,
+            onRetryImport = actions.imports.retryImport,
         )
     }
 
@@ -105,7 +105,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
                 items = LocalLibraryKindFilter.entries,
                 selectedItem = uiState.kindFilter,
                 labelProvider = { it.label },
-                onItemSelected = actions.selectKindFilter,
+                onItemSelected = actions.filters.selectKindFilter,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = 0.dp),
             )
@@ -113,7 +113,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
                 items = LocalLibrarySort.entries,
                 selectedItem = uiState.sort,
                 labelProvider = { it.label },
-                onItemSelected = actions.selectSort,
+                onItemSelected = actions.filters.selectSort,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = 0.dp),
             )
@@ -159,12 +159,12 @@ private fun LazyStaggeredGridScope.localGridBooks(
                 selected = isSelected,
                 onClick = {
                     if (uiState.selectionMode) {
-                        actions.toggleSelectBook(book.id)
+                        actions.selection.toggleSelectBook(book.id)
                     } else if (mediaItem != null) {
                         navigator.openMedia(mediaItem, offlineOnly = true)
                     }
                 },
-                onLongClick = { actions.toggleSelectBook(book.id) },
+                onLongClick = { actions.selection.toggleSelectBook(book.id) },
                 onRemoveClick = { onBookActions(book) },
             )
         }

@@ -43,7 +43,7 @@ internal fun FavoritesWaterfallContent(
             columns = StaggeredGridCells.Fixed(columns),
             modifier = Modifier
                 .fillMaxSize()
-                .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = actions.selectRange)
+                .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = actions.selection.selectRange)
                 .testTag("favorites_waterfall_grid"),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -72,7 +72,7 @@ internal fun FavoritesWaterfallContent(
                             items = section.items,
                             key = { favoriteItemKey(section, it, uiState.groupMode) },
                         ) { fav ->
-                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, actions.toggleSelectItem, onAddToShelf, actions.removeFavorite)
+                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, actions.selection.toggleSelectItem, onAddToShelf, actions.item.removeFavorite)
                         }
                     }
                 }

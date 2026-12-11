@@ -80,48 +80,48 @@ class FavoritesScreenActionsTest {
             advanceUntilIdle()
             assertEquals(2, expectMostRecentItem().totalCount)
 
-            actions.updateSearchQuery("clip")
+            actions.filters.updateSearchQuery("clip")
             advanceUntilIdle()
             assertEquals(listOf("v1"), expectMostRecentItem().items.map { it.targetId })
 
-            actions.updateSearchQuery("")
-            actions.selectGroupMode(FavoriteGroupMode.SITE)
+            actions.filters.updateSearchQuery("")
+            actions.filters.selectGroupMode(FavoriteGroupMode.SITE)
             advanceUntilIdle()
             val grouped = expectMostRecentItem()
             assertEquals(FavoriteGroupMode.SITE, grouped.groupMode)
             assertEquals(2, grouped.sections.size)
 
-            actions.selectGroupMode(FavoriteGroupMode.NONE)
+            actions.filters.selectGroupMode(FavoriteGroupMode.NONE)
             advanceUntilIdle()
-            actions.toggleSection("NONE:all")
+            actions.filters.toggleSection("NONE:all")
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().sections.single().isCollapsed)
 
-            actions.toggleSection("NONE:all")
+            actions.filters.toggleSection("NONE:all")
             advanceUntilIdle()
             assertFalse(expectMostRecentItem().sections.single().isCollapsed)
 
-            actions.toggleSelectionMode()
+            actions.selection.toggleSelectionMode()
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().selectionMode)
 
-            actions.toggleSelectItem(videoFavorite)
+            actions.selection.toggleSelectItem(videoFavorite)
             advanceUntilIdle()
             assertEquals(setOf(videoFavorite.compositeKey), expectMostRecentItem().selectedKeys)
 
-            actions.selectRange(emptyList())
+            actions.selection.selectRange(emptyList())
             advanceUntilIdle()
             assertEquals(setOf(videoFavorite.compositeKey), vm.uiState.value.selectedKeys)
 
-            actions.selectRange(listOf(comicFavorite.compositeKey))
+            actions.selection.selectRange(listOf(comicFavorite.compositeKey))
             advanceUntilIdle()
             assertEquals(2, expectMostRecentItem().selectedKeys.size)
 
-            actions.selectAllVisible()
+            actions.selection.selectAllVisible()
             advanceUntilIdle()
             assertEquals(2, vm.uiState.value.selectedKeys.size)
 
-            actions.clearSelection()
+            actions.selection.clearSelection()
             advanceUntilIdle()
             val cleared = expectMostRecentItem()
             assertFalse(cleared.selectionMode)
@@ -140,14 +140,14 @@ class FavoritesScreenActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.removeFavorite(videoFavorite)
+            actions.item.removeFavorite(videoFavorite)
             advanceUntilIdle()
             assertEquals(listOf("c1"), expectMostRecentItem().items.map { it.targetId })
             assertEquals("已取消收藏", messages.last())
 
-            actions.toggleSelectItem(comicFavorite)
+            actions.selection.toggleSelectItem(comicFavorite)
             advanceUntilIdle()
-            actions.removeSelected()
+            actions.item.removeSelected()
             advanceUntilIdle()
             val emptied = expectMostRecentItem()
             assertEquals(0, emptied.totalCount)
@@ -172,7 +172,7 @@ class FavoritesScreenActionsTest {
             advanceUntilIdle()
             assertEquals(3, expectMostRecentItem().totalCount)
 
-            actions.clearSiteFavorites(SiteId.NHENTAI)
+            actions.item.clearSiteFavorites(SiteId.NHENTAI)
             advanceUntilIdle()
             val remaining = expectMostRecentItem()
             assertEquals(listOf("v1"), remaining.items.map { it.targetId })
@@ -192,46 +192,46 @@ class FavoritesScreenActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.createFolder("稍后整理")
+            actions.folders.createFolder("稍后整理")
             advanceUntilIdle()
-            actions.createFolder("精选")
+            actions.folders.createFolder("精选")
             advanceUntilIdle()
             val created = expectMostRecentItem().folders
             assertEquals(listOf("稍后整理", "精选"), created.map { it.name })
             val firstId = created.first().id
             val secondId = created.last().id
 
-            actions.renameFolder(firstId, "重新整理")
+            actions.folders.renameFolder(firstId, "重新整理")
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().folders.any { it.name == "重新整理" })
 
-            actions.reorderFolders(listOf(secondId, firstId))
+            actions.folders.reorderFolders(listOf(secondId, firstId))
             advanceUntilIdle()
             assertEquals(listOf(secondId, firstId), expectMostRecentItem().folders.map { it.id })
 
-            actions.setFoldersForItems(listOf(videoFavorite), setOf(firstId))
+            actions.folders.setFoldersForItems(listOf(videoFavorite), setOf(firstId))
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().foldersByKey.values.any { firstId in it })
 
-            actions.deleteFolder(firstId)
+            actions.folders.deleteFolder(firstId)
             advanceUntilIdle()
             assertEquals(listOf(secondId), expectMostRecentItem().folders.map { it.id })
 
-            actions.setAuthorOverride(videoFavorite, "作者甲")
+            actions.metadata.setAuthorOverride(videoFavorite, "作者甲")
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().effectiveAuthors.values.any { "作者甲" in it })
 
-            actions.setTagOverride(videoFavorite, listOf("触手"))
+            actions.metadata.setTagOverride(videoFavorite, listOf("触手"))
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().tagsByKey.values.any { tags -> tags.isNotEmpty() })
 
             val shelf = harness.shelfRepository.createShelf("收藏片单")
-            actions.addFavoritesToShelf(shelf.id, listOf(videoFavorite, comicFavorite))
+            actions.item.addFavoritesToShelf(shelf.id, listOf(videoFavorite, comicFavorite))
             advanceUntilIdle()
             assertEquals(2, harness.shelfRepository.observeShelfItems(shelf.id).first().size)
 
             val shelvesBefore = harness.shelfRepository.observeShelvesWithSummary().first().size
-            actions.createShelfAndAddFavorites("新收藏片单", listOf(videoFavorite))
+            actions.item.createShelfAndAddFavorites("新收藏片单", listOf(videoFavorite))
             advanceUntilIdle()
             assertEquals("已创建「新收藏片单」并加入 1 项作品", messages.last())
             assertEquals(shelvesBefore + 1, harness.shelfRepository.observeShelvesWithSummary().first().size)

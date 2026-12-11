@@ -3,7 +3,6 @@ package com.raven.app.feature.browse
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.sitespi.SitePlugin
 
@@ -13,16 +12,7 @@ internal fun SiteFeedCardActions(
     uiState: SiteFeedUiState,
     plugin: SitePlugin?,
     navigator: BrowseNavigator,
-    onToggleWatchLater: (MediaItem) -> Unit,
-    favoriteKeys: Set<String>,
-    downloadStates: Map<String, MediaCardDownloadState>,
-    onToggleFavorite: ((MediaItem) -> Unit)?,
-    onDownloadMedia: ((MediaItem) -> Unit)?,
-    shelves: List<ShelfWithSummary>,
-    selectedShelfIds: Set<String>,
-    onInspectShelfTarget: (MediaItem?) -> Unit,
-    onToggleShelfMembership: (shelfId: String, item: MediaItem, add: Boolean) -> Unit,
-    onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit,
+    cards: BrowseCardBundle,
     actionTargetItem: MutableState<MediaItem?>,
 ) {
     MediaCardActionAndShelfHost(
@@ -30,14 +20,16 @@ internal fun SiteFeedCardActions(
         site = plugin?.descriptor,
         navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
-        shelves = shelves,
-        selectedShelfIds = selectedShelfIds,
-        onInspectShelfTarget = onInspectShelfTarget,
+        shelfActions = MediaCardShelfActions(
+            shelves = cards.shelves,
+            selectedShelfIds = cards.selectedShelfIds,
+            onInspectShelfTarget = cards.onInspectShelfTarget,
+            onToggleShelfMembership = cards.onToggleShelfMembership,
+            onCreateShelfAndAdd = cards.onCreateShelfAndAdd,
+        ),
         onDismiss = { actionTargetItem.value = null },
         onOpen = { navigator.openSearchResultItem(plugin, it) },
-        onToggleWatchLater = onToggleWatchLater,
-        onToggleShelfMembership = onToggleShelfMembership,
-        onCreateShelfAndAdd = onCreateShelfAndAdd,
+        onToggleWatchLater = cards.onToggleWatchLater,
         onSearchSimilar = { slug ->
             navigator.openSearch(
                 initialQuery = slug,
@@ -45,9 +37,9 @@ internal fun SiteFeedCardActions(
                 sourceSiteId = uiState.site?.id,
             )
         },
-        favoriteKeys = favoriteKeys,
-        onToggleFavorite = onToggleFavorite,
-        downloadStateByKey = downloadStates,
-        onDownload = onDownloadMedia,
+        favoriteKeys = cards.favoriteKeys,
+        onToggleFavorite = cards.onToggleFavorite,
+        downloadStateByKey = cards.downloadStates,
+        onDownload = cards.onDownloadMedia,
     )
 }

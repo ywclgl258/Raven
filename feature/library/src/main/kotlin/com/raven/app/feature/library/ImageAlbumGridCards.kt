@@ -55,10 +55,10 @@ internal fun ImageFavoritesAlbumControls(
                     leadingIcon = RavenIcons.Outlined.PlayArrow,
                 )
             }
-            item { RavenTextButton("多选", actions.enterSelection, enabled = uiState.items.isNotEmpty()) }
+            item { RavenTextButton("多选", actions.selection.enterSelection, enabled = uiState.items.isNotEmpty()) }
         }
         items(ImageFavoritesGrouping.entries, key = { it.name }) { grouping ->
-            RavenFilterChip(grouping.label, uiState.grouping == grouping, { actions.selectGrouping(grouping) })
+            RavenFilterChip(grouping.label, uiState.grouping == grouping, { actions.filters.selectGrouping(grouping) })
         }
         if (uiState.tagOptions.isNotEmpty()) {
             item {

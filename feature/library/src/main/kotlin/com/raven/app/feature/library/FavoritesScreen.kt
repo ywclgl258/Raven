@@ -74,7 +74,7 @@ fun FavoritesScreen(
     }
     LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
     LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
-    BackHandler(enabled = uiState.selectionMode, onBack = actions.clearSelection)
+    BackHandler(enabled = uiState.selectionMode, onBack = actions.selection.clearSelection)
 
     val (contentTopPadding, topBarHeightPx) = rememberFavoritesTopMetrics(embedded)
     val onFavoriteClick: (FavoriteItem) -> Unit = { favorite ->
@@ -149,7 +149,7 @@ internal fun FavoriteConfirmationDialogs(
             destructive = true,
             onConfirm = {
                 onDismissRemove()
-                actions.removeSelected()
+                actions.item.removeSelected()
             },
         )
     }
@@ -159,8 +159,8 @@ internal fun FavoriteConfirmationDialogs(
         ShelfPickerBottomSheet(
             shelves = uiState.shelves,
             itemCount = mediaTargets.size,
-            onSelectShelf = { shelfId -> actions.addFavoritesToShelf(shelfId, mediaTargets) },
-            onCreateAndAdd = { name -> actions.createShelfAndAddFavorites(name, mediaTargets) },
+            onSelectShelf = { shelfId -> actions.item.addFavoritesToShelf(shelfId, mediaTargets) },
+            onCreateAndAdd = { name -> actions.item.createShelfAndAddFavorites(name, mediaTargets) },
             onDismiss = { onDismissShelves() },
         )
     }
@@ -176,7 +176,7 @@ internal fun FavoriteConfirmationDialogs(
             destructive = true,
             onConfirm = {
                 onDismissClear()
-                actions.clearSiteFavorites(siteId)
+                actions.item.clearSiteFavorites(siteId)
             },
         )
     }

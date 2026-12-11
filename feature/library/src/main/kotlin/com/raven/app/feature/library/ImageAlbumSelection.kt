@@ -34,14 +34,14 @@ internal fun BoxScope.ImageAlbumSelection(
         val exporting = uiState.selection.exportProgress != null
         RavenFloatingToolbar(
             selectedCount = uiState.selection.ids.size,
-            onClearSelection = if (!exporting) actions.exitSelection else null,
+            onClearSelection = if (!exporting) actions.selection.exitSelection else null,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = !exporting && uiState.items.isNotEmpty(),
-                    onClick = actions.selectAllVisible,
+                    onClick = actions.selection.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "export",

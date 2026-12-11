@@ -1,5 +1,8 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import com.raven.app.core.model.MediaItem
@@ -57,15 +60,21 @@ class HomeScreenshotTest : RavenScreenshotTest() {
             HomeScreenContent(
                 uiState = state,
                 navigator = ScreenshotBrowseNavigator,
-                onSelectSite = {},
-                onTogglePinSite = {},
-                onSelectLanguage = {},
-                onRefresh = {},
-                onLoadNextPage = {},
-                onToggleWatchLater = {},
-                onDismissTutorial = {},
-                onSaveBrowsePosition = { _, _, _ -> },
-                onDismissRestoredPosition = {},
+                switcher = SiteSwitcherActions(),
+                cards = BrowseCardBundle(),
+                feed = HomeFeedActions(
+                    onOpenSiteSwitcher = {},
+                    onRefresh = {},
+                    onLoadNextPage = {},
+                    onDismissTutorial = {},
+                    onDismissRestoredPosition = {},
+                    onItemLongClick = {},
+                    onSaveBrowsePosition = { _, _, _ -> },
+                    onSelectLanguage = {},
+                    onToggleWatchLater = {},
+                ),
+                showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
+                actionTargetItem = remember { mutableStateOf<MediaItem?>(null) },
             )
         }
     }

@@ -58,20 +58,24 @@ internal fun ExploreSiteSwitcher(
         SiteSwitcherSheet(
             scopeDescription = "发现 · ${uiState.effectiveMediaKind.displayLabel()}站点",
             scopeSelector = { ExploreKindSelector(uiState, discovery) },
-            sites = uiState.allSites.filter { uiState.effectiveMediaKind in uiState.browsableKinds[it.id].orEmpty() },
-            activeSiteId = activeSite.id,
-            pinnedSiteIds = uiState.pinnedSiteIds,
-            siteOpenCounts = uiState.siteOpenCounts,
-            startupDefaultSiteId = uiState.startupDefaultSiteId,
-            dynamicSiteSorting = uiState.dynamicSiteSorting,
-            onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
-            onReorderPinnedSites = sites.onReorderPinnedSites,
-            onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
-            onSelectSite = sites.onSelectSite,
-            onTogglePinSite = sites.onTogglePinSite,
+            state = SiteSwitcherState(
+                sites = uiState.allSites.filter { uiState.effectiveMediaKind in uiState.browsableKinds[it.id].orEmpty() },
+                activeSiteId = activeSite.id,
+                pinnedSiteIds = uiState.pinnedSiteIds,
+                siteOpenCounts = uiState.siteOpenCounts,
+                startupDefaultSiteId = uiState.startupDefaultSiteId,
+                dynamicSiteSorting = uiState.dynamicSiteSorting,
+                safeCoverMode = safeCoverMode,
+            ),
+            actions = SiteSwitcherActions(
+                onSelectSite = sites.onSelectSite,
+                onTogglePinSite = sites.onTogglePinSite,
+                onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
+                onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
+                onReorderPinnedSites = sites.onReorderPinnedSites,
+                onToggleSafeCoverMode = onToggleSafeCoverMode,
+            ),
             onDismissRequest = { overlays.showSiteSwitcher = false },
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
         )
     }
 }

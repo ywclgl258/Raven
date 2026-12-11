@@ -38,7 +38,7 @@ internal fun BoxScope.DownloadsTopBar(
             title = "离线下载",
             subtitle = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}",
             searchQuery = uiState.searchQuery,
-            onSearchQueryChange = actions.updateSearchQuery,
+            onSearchQueryChange = actions.filters.updateSearchQuery,
             searchExpanded = effectiveSearchExpanded,
             onSearchExpandedChange = { controls.searchExpanded = it },
             searchPlaceholder = "搜索标题、标签、站点或分组…",
@@ -59,9 +59,9 @@ internal fun BoxScope.DownloadsTopBar(
                     RavenIconButton(
                         onClick = {
                             if (uiState.selectionMode) {
-                                actions.clearSelection()
+                                actions.selection.clearSelection()
                             } else {
-                                actions.selectAllVisible()
+                                actions.selection.selectAllVisible()
                             }
                         },
                         modifier = Modifier.testTag("downloads_multi_select_button"),
@@ -74,7 +74,7 @@ internal fun BoxScope.DownloadsTopBar(
                         )
                     }
                 }
-                DownloadsSyncButton(uiState.isSyncingDisk, actions.syncFromDisk)
+                DownloadsSyncButton(uiState.isSyncingDisk, actions.batch.syncFromDisk)
             },
             searchButtonTestTag = "downloads_search_button",
             modifier = Modifier

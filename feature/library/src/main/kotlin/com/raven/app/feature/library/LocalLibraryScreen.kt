@@ -42,7 +42,7 @@ fun LocalLibraryScreen(
         }
     }
     LibraryReselectScrollEffect(gridState, enabled = embedded)
-    BackHandler(enabled = uiState.selectionMode, onBack = actions.clearSelection)
+    BackHandler(enabled = uiState.selectionMode, onBack = actions.selection.clearSelection)
     val pickers = rememberImportPickers(actions)
     LocalLibraryLayout(uiState, actions, navigator, embedded, scrollFraction, modifier) { topPadding, gridModifier ->
         LocalLibraryContents(
@@ -87,22 +87,22 @@ internal fun rememberImportPickers(actions: LocalLibraryActions): LocalImportPic
     val archiveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) actions.importArchive(uri)
+        if (uri != null) actions.imports.importArchive(uri)
     }
     val folderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
-        if (uri != null) actions.importDirectory(uri)
+        if (uri != null) actions.imports.importDirectory(uri)
     }
     val videoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) actions.importVideo(uri)
+        if (uri != null) actions.imports.importVideo(uri)
     }
     val novelLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) actions.importNovel(uri)
+        if (uri != null) actions.imports.importNovel(uri)
     }
     val launchArchivePicker = {
         archiveLauncher.launch(

@@ -123,19 +123,23 @@ internal fun SearchSiteSwitcher(
     if (SearchOverlay.Sites in overlays && activeSite != null) {
         SiteSwitcherSheet(
             scopeDescription = "仅切换当前单站搜索的站点",
-            sites = uiState.allSites,
-            activeSiteId = activeSite.id,
-            pinnedSiteIds = uiState.pinnedSiteIds,
-            siteOpenCounts = uiState.siteOpenCounts,
-            startupDefaultSiteId = uiState.startupDefaultSiteId,
-            dynamicSiteSorting = uiState.dynamicSiteSorting,
-            onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
-            onReorderPinnedSites = sites.onReorderPinnedSites,
-            onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
-            onSelectSite = sites.onSelectActiveSite,
-            onTogglePinSite = sites.onTogglePinSite,
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
+            state = SiteSwitcherState(
+                sites = uiState.allSites,
+                activeSiteId = activeSite.id,
+                pinnedSiteIds = uiState.pinnedSiteIds,
+                siteOpenCounts = uiState.siteOpenCounts,
+                startupDefaultSiteId = uiState.startupDefaultSiteId,
+                dynamicSiteSorting = uiState.dynamicSiteSorting,
+                safeCoverMode = safeCoverMode,
+            ),
+            actions = SiteSwitcherActions(
+                onSelectSite = sites.onSelectActiveSite,
+                onTogglePinSite = sites.onTogglePinSite,
+                onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
+                onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
+                onReorderPinnedSites = sites.onReorderPinnedSites,
+                onToggleSafeCoverMode = onToggleSafeCoverMode,
+            ),
             onDismissRequest = { overlays.close(SearchOverlay.Sites) },
         )
     }

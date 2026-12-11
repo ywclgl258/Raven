@@ -19,31 +19,16 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
-import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
 
 private enum class SiteSwitcherMode { Browse, Manage, Startup }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SiteSwitcherSheet(
-    sites: List<SiteDescriptor>,
-    activeSiteId: SiteId,
-    pinnedSiteIds: List<SiteId>,
-    onSelectSite: (SiteId) -> Unit,
-    onTogglePinSite: (SiteId) -> Unit,
+    state: SiteSwitcherState,
+    actions: SiteSwitcherActions,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    siteOpenCounts: Map<SiteId, Int> = emptyMap(),
-    startupDefaultSiteId: SiteId? = null,
-    onSelectStartupDefaultSite: (SiteId?) -> Unit = {},
-    dynamicSiteSorting: Boolean = true,
-    onDynamicSiteSortingChange: (Boolean) -> Unit = {},
-    onReorderPinnedSites: (List<SiteId>) -> Unit = {},
-    authenticatedSiteIds: Set<SiteId> = emptySet(),
-    unhealthySiteIds: Set<SiteId> = emptySet(),
-    safeCoverMode: Boolean = false,
-    onToggleSafeCoverMode: (() -> Unit)? = null,
     scopeDescription: String? = null,
     scopeSelector: (@Composable () -> Unit)? = null,
 ) {
@@ -70,22 +55,22 @@ fun SiteSwitcherSheet(
         Column(modifier = Modifier.fillMaxWidth().testTag(RAVEN_SITE_SWITCH_STATE_TAG)) {
             if (mode == SiteSwitcherMode.Browse) scopeSelector?.invoke()
             SiteSwitcherDrawerContent(
-                sites = sites, activeSiteId = activeSiteId, pinnedSiteIds = pinnedSiteIds,
-                siteOpenCounts = siteOpenCounts, startupDefaultSiteId = startupDefaultSiteId,
-                editPinsMode = mode == SiteSwitcherMode.Manage, startupSiteMode = mode == SiteSwitcherMode.Startup,
-                dynamicSiteSorting = dynamicSiteSorting, onDynamicSiteSortingChange = onDynamicSiteSortingChange,
-                onReorderPinnedSites = onReorderPinnedSites,
+                state = state,
+                actions = actions.copy(
+                    onSelectSite = { siteId ->
+                        actions.onSelectSite(siteId)
+                        onDismissRequest()
+                    },
+                    onSelectStartupDefaultSite = { siteId ->
+                        actions.onSelectStartupDefaultSite(siteId)
+                        mode = SiteSwitcherMode.Manage
+                    },
+                ),
+                editPinsMode = mode == SiteSwitcherMode.Manage,
+                startupSiteMode = mode == SiteSwitcherMode.Startup,
                 onToggleStartupSiteMode = {
                     mode = if (mode == SiteSwitcherMode.Startup) SiteSwitcherMode.Manage else SiteSwitcherMode.Startup
                 },
-                onSelectStartupDefaultSite = { siteId ->
-                    onSelectStartupDefaultSite(siteId)
-                    mode = SiteSwitcherMode.Manage
-                },
-                onSelectSite = { siteId -> onSelectSite(siteId); onDismissRequest() },
-                onTogglePinSite = onTogglePinSite, authenticatedSiteIds = authenticatedSiteIds,
-                unhealthySiteIds = unhealthySiteIds, safeCoverMode = safeCoverMode,
-                onToggleSafeCoverMode = onToggleSafeCoverMode,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
             )
         }

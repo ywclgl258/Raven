@@ -21,10 +21,7 @@ internal fun BrowseGridEffects(
     gridState: Any,
     scrollResetKey: Any?,
     items: List<MediaItem>,
-    currentPage: Int,
-    hasMore: Boolean,
-    isLoadingMore: Boolean,
-    paginationError: String?,
+    paging: BrowseGridPaging,
     onLoadNextPage: () -> Unit,
     onAtTopChange: ((Boolean) -> Unit)?,
     onSaveBrowsePosition: ((String, Int) -> Unit)?,
@@ -47,14 +44,14 @@ internal fun BrowseGridEffects(
         }
     }
     val loadNextPage by rememberUpdatedState(onLoadNextPage)
-    LaunchedEffect(gridState, hasMore, isLoadingMore, paginationError, items.size) {
+    LaunchedEffect(gridState, paging.hasMore, paging.isLoadingMore, paging.paginationError, items.size) {
         snapshotFlow(nearEnd).distinctUntilChanged().filter { it }.collect {
-            if (hasMore && !isLoadingMore && paginationError == null) loadNextPage()
+            if (paging.hasMore && !paging.isLoadingMore && paging.paginationError == null) loadNextPage()
         }
     }
     if (onSaveBrowsePosition != null) {
         val currentItems by rememberUpdatedState(items)
-        val currentPageNum by rememberUpdatedState(currentPage)
+        val currentPageNum by rememberUpdatedState(paging.currentPage)
         val savePosition by rememberUpdatedState(onSaveBrowsePosition)
         LaunchedEffect(gridState) {
             snapshotFlow(firstVisibleKey).distinctUntilChanged().collect { key ->

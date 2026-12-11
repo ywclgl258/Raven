@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
 import com.raven.app.core.model.MediaItem
@@ -47,14 +46,10 @@ internal fun MediaCardActionAndShelfHost(
     site: SiteDescriptor?,
     navigator: BrowseNavigator,
     watchLaterKeys: Set<String>,
-    shelves: List<ShelfWithSummary>,
-    selectedShelfIds: Set<String>,
-    onInspectShelfTarget: (MediaItem?) -> Unit,
+    shelfActions: MediaCardShelfActions,
     onDismiss: () -> Unit,
     onOpen: (MediaItem) -> Unit,
     onToggleWatchLater: (MediaItem) -> Unit,
-    onToggleShelfMembership: (shelfId: String, item: MediaItem, add: Boolean) -> Unit,
-    onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit,
     onSearchSimilar: ((String) -> Unit)? = null,
     favoriteKeys: Set<String> = emptySet(),
     onToggleFavorite: ((MediaItem) -> Unit)? = null,
@@ -76,9 +71,11 @@ internal fun MediaCardActionAndShelfHost(
                 onDismiss = onDismiss,
                 onOpen = { onOpen(actionItem) },
                 onToggleWatchLater = { onToggleWatchLater(actionItem) },
-                onAddToShelf = if (shelves.isNotEmpty() || onCreateShelfAndAdd != NOOP_CREATE_SHELF) {
+                onAddToShelf = if (
+                    shelfActions.shelves.isNotEmpty() || shelfActions.onCreateShelfAndAdd != NOOP_CREATE_SHELF
+                ) {
                     {
-                        onInspectShelfTarget(actionItem)
+                        shelfActions.onInspectShelfTarget(actionItem)
                         shelfPickerItem = actionItem
                     }
                 } else {
@@ -95,25 +92,25 @@ internal fun MediaCardActionAndShelfHost(
         MediaCardSheetLayer.SHELF_PICKER -> shelfPickerItem?.let { pickerItem ->
             RavenShelfPickerSheet(
                 title = pickerItem.title,
-                shelves = shelves.map { summary ->
+                shelves = shelfActions.shelves.map { summary ->
                     RavenShelfOption(
                         id = summary.shelf.id,
                         name = summary.shelf.name,
                         itemCount = summary.itemCount,
-                        selected = summary.shelf.id in selectedShelfIds ||
+                        selected = summary.shelf.id in shelfActions.selectedShelfIds ||
                             (summary.shelf.id == Shelf.WATCH_LATER_ID && pickerItem.compositeKey in watchLaterKeys),
                         isSystem = summary.shelf.isSystem,
                     )
                 },
                 onToggleShelf = { shelfId, add ->
-                    onToggleShelfMembership(shelfId, pickerItem, add)
+                    shelfActions.onToggleShelfMembership(shelfId, pickerItem, add)
                 },
                 onCreateShelf = { name ->
-                    onCreateShelfAndAdd(name, pickerItem)
+                    shelfActions.onCreateShelfAndAdd(name, pickerItem)
                 },
                 onDismiss = {
                     shelfPickerItem = null
-                    onInspectShelfTarget(null)
+                    shelfActions.onInspectShelfTarget(null)
                     onDismiss()
                 },
             )

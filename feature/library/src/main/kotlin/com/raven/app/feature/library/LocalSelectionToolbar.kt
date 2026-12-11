@@ -19,14 +19,14 @@ internal fun LocalSelectionToolbar(
 ) {
     RavenFloatingToolbar(
         selectedCount = uiState.selectedIds.size,
-        onClearSelection = actions.clearSelection,
+        onClearSelection = actions.selection.clearSelection,
         actions = listOf(
             RavenToolbarAction(
                 id = "select_all",
                 label = "全选",
                 icon = RavenIcons.Outlined.SelectAll,
                 enabled = uiState.books.isNotEmpty(),
-                onClick = actions.selectAllVisible,
+                onClick = actions.selection.selectAllVisible,
             ),
             RavenToolbarAction(
                 id = "add_to_shelf",

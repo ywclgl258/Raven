@@ -44,7 +44,7 @@ internal fun DownloadsTagAndGroupFilters(
             items = groupOptions,
             selectedItem = uiState.groupFilter,
             labelProvider = { it ?: "全部分组" },
-            onItemSelected = actions.selectGroupFilter,
+            onItemSelected = actions.filters.selectGroupFilter,
             keyProvider = { it ?: "_all_groups" },
             contentPadding = PaddingValues(horizontal = horizontalPadding),
         )
@@ -64,10 +64,10 @@ internal fun DownloadsTagAndGroupFilters(
         selectedTagKeys = uiState.selectedTagKeys,
         selectedTags = uiState.availableTags.filter { it.key in uiState.selectedTagKeys },
         matchAll = uiState.tagMatchAll,
-        onToggleTag = actions.toggleTag,
-        onSelectNamespace = actions.selectTagNamespace,
-        onToggleMatchAll = actions.toggleTagMatchAll,
-        onClearTags = actions.clearTagFilters,
+        onToggleTag = actions.filters.toggleTag,
+        onSelectNamespace = actions.filters.selectTagNamespace,
+        onToggleMatchAll = actions.filters.toggleTagMatchAll,
+        onClearTags = actions.filters.clearTagFilters,
         horizontalPadding = horizontalPadding,
     )
 }
@@ -87,7 +87,7 @@ internal fun DownloadsResetFilters(
         ) {
             RavenTextButton(
                 text = "清除筛选",
-                onClick = actions.resetExtraFilters,
+                onClick = actions.filters.resetExtraFilters,
                 size = RavenButtonSize.Small,
             )
         }
@@ -116,14 +116,14 @@ internal fun DownloadsExtraFiltersPanel(
                 items = DownloadKindFilter.entries,
                 selectedItem = uiState.kindFilter,
                 labelProvider = { it.label },
-                onItemSelected = actions.selectKindFilter,
+                onItemSelected = actions.filters.selectKindFilter,
                 keyProvider = { it.name },
                 contentPadding = PaddingValues(horizontal = horizontalPadding),
             )
             LibrarySiteFilterChips(
                 options = uiState.siteOptions,
                 selectedSiteId = uiState.siteFilter,
-                onSelectSite = actions.selectSiteFilter,
+                onSelectSite = actions.filters.selectSiteFilter,
                 contentPadding = PaddingValues(horizontal = horizontalPadding),
             )
             Row(

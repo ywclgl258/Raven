@@ -17,8 +17,8 @@ internal fun DownloadOrganizationSheets(
             selectedSort = uiState.sort,
             selectedGroupMode = uiState.groupMode,
             customGroupCount = uiState.groupSummaries.size,
-            onSelectSort = actions.selectSort,
-            onSelectGroupMode = actions.selectGroupMode,
+            onSelectSort = actions.view.selectSort,
+            onSelectGroupMode = actions.view.selectGroupMode,
             onManageGroups = {
                 controls.showLayoutSheet = false
                 controls.showGroupManager = true
@@ -50,7 +50,7 @@ internal fun DownloadOrganizationSheets(
         DownloadGroupCreateSheet(
             items = uiState.allItems,
             siteLabels = uiState.siteLabels,
-            onSave = actions.createGroup,
+            onSave = actions.groups.createGroup,
             onDismiss = { controls.showGroupCreator = false },
         )
     }
@@ -58,7 +58,7 @@ internal fun DownloadOrganizationSheets(
     controls.renameGroupTarget?.let { group ->
         DownloadGroupRenameSheet(
             group = group,
-            onSave = { actions.renameGroup(group.name, it) },
+            onSave = { actions.groups.renameGroup(group.name, it) },
             onDismiss = { controls.renameGroupTarget = null },
         )
     }
@@ -69,7 +69,7 @@ internal fun DownloadOrganizationSheets(
             message = "${group.itemCount} 个下载项将变为未分组，已有下载记录和缓存文件都会保留。",
             confirmLabel = "移除分组",
             destructive = false,
-            onConfirm = { actions.clearGroup(group.name) },
+            onConfirm = { actions.groups.clearGroup(group.name) },
             onDismiss = { controls.clearGroupTarget = null },
         )
     }

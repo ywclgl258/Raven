@@ -38,7 +38,7 @@ internal fun FavoritesListContent(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = actions.selectRange),
+                .libraryListDragSelect(listState = listState, orderedKeys = orderedKeys, onSelectKeys = actions.selection.selectRange),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -55,7 +55,7 @@ internal fun FavoritesListContent(
                     if (!section.isCollapsed) {
                         section.items.forEach { fav ->
                             item(key = favoriteItemKey(section, fav, uiState.groupMode)) {
-                                FavoriteListItem(fav, section, uiState, onFavoriteClick, actions.toggleSelectItem, onAddToShelf, actions.removeFavorite, onOrganize)
+                                FavoriteListItem(fav, section, uiState, onFavoriteClick, actions.selection.toggleSelectItem, onAddToShelf, actions.item.removeFavorite, onOrganize)
                             }
                         }
                     }

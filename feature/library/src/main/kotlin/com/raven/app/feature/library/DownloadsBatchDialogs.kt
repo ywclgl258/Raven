@@ -38,7 +38,7 @@ internal fun DownloadBatchDialogs(
         DownloadBatchGroupEditorSheet(
             selectedCount = uiState.selectedIds.size,
             existingGroups = uiState.availableGroups,
-            onSave = actions.batchSetGroup,
+            onSave = actions.groups.batchSetGroup,
             onDismiss = { controls.showBatchGroupSheet = false },
         )
     }
@@ -62,7 +62,7 @@ internal fun DownloadBatchDialogs(
             confirmEnabled = deletableCount > 0,
             onConfirm = {
                 controls.showBatchDeleteConfirm = false
-                actions.batchDeleteSelected(controls.includePinnedInBatchDelete)
+                actions.groups.batchDeleteSelected(controls.includePinnedInBatchDelete)
             },
             extraContent = if (pinnedCount > 0) {
                 {
@@ -111,7 +111,7 @@ internal fun DownloadCleanDialog(
             confirmEnabled = targetCount > 0,
             onConfirm = {
                 controls.showCleanCompletedConfirm = false
-                actions.deleteCompletedDownloads(controls.includePinnedInClean)
+                actions.groups.deleteCompletedDownloads(controls.includePinnedInClean)
             },
             extraContent = if (uiState.pinnedCompletedCount > 0) {
                 {

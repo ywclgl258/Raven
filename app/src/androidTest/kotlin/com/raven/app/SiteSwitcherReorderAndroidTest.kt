@@ -11,7 +11,9 @@ import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.feature.browse.SiteSwitcherActions
 import com.raven.app.feature.browse.SiteSwitcherDrawerContent
+import com.raven.app.feature.browse.SiteSwitcherState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -29,9 +31,15 @@ class SiteSwitcherReorderAndroidTest {
         compose.setContent {
             RavenTheme {
                 SiteSwitcherDrawerContent(
-                    sites = listOf(first, second), activeSiteId = first.id, pinnedSiteIds = order,
-                    dynamicSiteSorting = false, onReorderPinnedSites = { order = it },
-                    onSelectSite = {}, onTogglePinSite = {},
+                    state = SiteSwitcherState(
+                        sites = listOf(first, second),
+                        activeSiteId = first.id,
+                        pinnedSiteIds = order,
+                        dynamicSiteSorting = false,
+                    ),
+                    actions = SiteSwitcherActions(
+                        onSelectSite = {}, onTogglePinSite = {}, onReorderPinnedSites = { order = it },
+                    ),
                 )
             }
         }

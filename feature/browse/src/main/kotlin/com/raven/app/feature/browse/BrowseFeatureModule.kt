@@ -40,14 +40,16 @@ val browseFeatureModule: Module = module {
             shelfRepository = get(),
             browsePositionRepository = get(),
             dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            tagDictionaryRepository = get(),
-            downloadStateRepository = get(),
+            dependencies = HomeViewModelDependencies(
+                tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+                tagDictionaryRepository = get(),
+                downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
-            privateLibrary = getOrNull(),
-            sessionStore = get(),
-            discoveryHome = get(),
-            networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
+                privateLibrary = getOrNull(),
+                sessionStore = get(),
+                discoveryHome = get(),
+                networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
+            )
         )
     }
 
@@ -58,14 +60,16 @@ val browseFeatureModule: Module = module {
             historyRepository = get(),
             shelfRepository = get(),
             dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            tagDictionaryRepository = get(),
-            favoriteRepository = get(),
-            downloadStateRepository = get(),
+            dependencies = ExploreViewModelDependencies(
+                tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+                tagDictionaryRepository = get(),
+                favoriteRepository = get(),
+                downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
-            privateLibrary = getOrNull(),
-            sessionStore = get(),
-            discoveryHome = get(),
+                privateLibrary = getOrNull(),
+                sessionStore = get(),
+                discoveryHome = get(),
+            )
         )
     }
 
@@ -78,12 +82,14 @@ val browseFeatureModule: Module = module {
             shelfRepository = get(),
             subscriptionRepository = get(),
             dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            tagDictionaryRepository = get(),
-            favoriteRepository = get(),
-            downloadStateRepository = get(),
+            dependencies = SiteFeedViewModelDependencies(
+                tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+                tagDictionaryRepository = get(),
+                favoriteRepository = get(),
+                downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
-            sessionStore = get(),
+                sessionStore = get(),
+            )
         )
     }
 
@@ -113,23 +119,25 @@ val browseFeatureModule: Module = module {
     viewModel { params ->
         SearchViewModel(
             initialRoute = params.getOrNull<RavenRoute.Search>() ?: RavenRoute.Search(),
-            siteRegistry = get(),
-            preferencesRepository = get(),
-            searchHistoryRepository = get(),
-            subscriptionRepository = get(),
-            historyRepository = get(),
-            shelfRepository = get(),
-            dispatchers = get(),
-            tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
-            mediaTagCacheRepository = get(),
-            mediaAuthorOverrideRepository = get(),
-            tagDictionaryRepository = get(),
-            favoriteRepository = get(),
-            downloadStateRepository = get(),
+            dependencies = SearchViewModelDependencies(
+                siteRegistry = get(),
+                preferencesRepository = get(),
+                searchHistoryRepository = get(),
+                subscriptionRepository = get(),
+                historyRepository = get(),
+                shelfRepository = get(),
+                dispatchers = get(),
+                tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
+                mediaTagCacheRepository = get(),
+                mediaAuthorOverrideRepository = get(),
+                tagDictionaryRepository = get(),
+                favoriteRepository = get(),
+                downloadStateRepository = get(),
             downloadEnqueuer = CoordinatorBrowseDownloadEnqueuer(coordinator = get<com.raven.app.core.media.download.DownloadCoordinator>()),
-            privateLibrary = getOrNull(),
-            sessionStore = get(),
-            networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
+                privateLibrary = getOrNull(),
+                sessionStore = get(),
+                networkConnected = getOrNull<NetworkMonitor>()?.isConnected,
+            )
         )
     }
 }

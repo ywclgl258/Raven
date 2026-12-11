@@ -3,15 +3,11 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.DownloadStateRepository
-import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
@@ -24,7 +20,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -67,13 +62,10 @@ class SiteFeedViewModel(
     shelfRepository: ShelfRepository,
     private val subscriptionRepository: SubscriptionRepository,
     dispatchers: AppDispatchers,
-    private val tagDictionary: TagDictionary = TagDictionary.default,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    favoriteRepository: FavoriteRepository? = null,
-    downloadStateRepository: DownloadStateRepository? = null,
-    downloadEnqueuer: BrowseDownloadEnqueuer? = null,
-    sessionStore: SiteSessionStore? = null,
+    dependencies: SiteFeedViewModelDependencies = SiteFeedViewModelDependencies(),
 ) : ViewModel() {
+    private val tagDictionary = dependencies.tagDictionary
+    private val sessionStore = dependencies.sessionStore
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
     private val scope = SearchScope.entries.firstOrNull { it.name.equals(route.scope, ignoreCase = true) } ?: SearchScope.ALL
@@ -90,7 +82,8 @@ class SiteFeedViewModel(
         sessionStore = sessionStore,
     )
     private val cards = BrowseCardController(
-        viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
+        viewModelScope, dispatchers.io, shelfRepository, dependencies.favoriteRepository,
+        dependencies.downloadStateRepository, dependencies.downloadEnqueuer,
         fixedSiteId = siteId,
     )
 
@@ -110,7 +103,7 @@ class SiteFeedViewModel(
     val uiState = SiteFeedStateFlow(route, siteId, plugin, scope, querySlug, canSubscribe, supportsLanguage, requests, tagDictionary)
         .observe(
             preferencesRepository.settings, loadKey, loader.state, historyRepository,
-            shelfRepository, subscriptionRepository, tagDictionaryRepository,
+            shelfRepository, subscriptionRepository, dependencies.tagDictionaryRepository,
         ).observeFeedRequests(
             loadKey,
             loader::loadIfNeeded, loader::stop,

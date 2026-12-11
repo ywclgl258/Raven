@@ -44,10 +44,7 @@ import com.raven.app.core.model.SiteId
 internal fun ExploreVideoGrid(
     items: List<MediaItem>,
     watchProgressMap: Map<String, Float>,
-    isLoadingMore: Boolean,
-    paginationError: String?,
-    hasMore: Boolean,
-    currentPage: Int,
+    paging: BrowseGridPaging,
     onItemClick: (MediaItem) -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     onLoadNextPage: () -> Unit,
@@ -60,7 +57,7 @@ internal fun ExploreVideoGrid(
 ) {
     RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
-        gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
+        gridState, scrollResetKey, items, paging,
         onLoadNextPage, onAtTopChange, onSaveBrowsePosition,
         scrollToTop = { gridState.scrollToItem(0) },
         isAtTop = { SearchControlsVisibility.isAtAbsoluteTop(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) },
@@ -68,7 +65,7 @@ internal fun ExploreVideoGrid(
         firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
     )
     ExploreGridFrame(
-        isLoadingMore, paginationError, hasMore, onLoadNextPage,
+        paging.isLoadingMore, paging.paginationError, paging.hasMore, onLoadNextPage,
         scrollToTop = { RavenScrollToTopButton(gridState = gridState, modifier = it) },
     ) { footer ->
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
@@ -107,10 +104,7 @@ internal fun ExploreGalleryGrid(
     siteId: SiteId,
     items: List<MediaItem>,
     readingProgressMap: Map<String, Float>,
-    isLoadingMore: Boolean,
-    paginationError: String?,
-    hasMore: Boolean,
-    currentPage: Int,
+    paging: BrowseGridPaging,
     onItemClick: (MediaItem) -> Unit,
     onItemLongClick: (MediaItem) -> Unit,
     onLoadNextPage: () -> Unit,
@@ -124,7 +118,7 @@ internal fun ExploreGalleryGrid(
     val aspectRatioCache = remember(siteId) { mutableStateMapOf<String, Float>() }
     RavenReselectScrollEffect(gridState)
     BrowseGridEffects(
-        gridState, scrollResetKey, items, currentPage, hasMore, isLoadingMore, paginationError,
+        gridState, scrollResetKey, items, paging,
         onLoadNextPage, onAtTopChange, onSaveBrowsePosition,
         scrollToTop = { gridState.scrollToItem(0) },
         isAtTop = { SearchControlsVisibility.isAtAbsoluteTop(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) },
@@ -132,7 +126,7 @@ internal fun ExploreGalleryGrid(
         firstVisibleKey = { gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { mediaKey(it.key) } },
     )
     ExploreGridFrame(
-        isLoadingMore, paginationError, hasMore, onLoadNextPage,
+        paging.isLoadingMore, paging.paginationError, paging.hasMore, onLoadNextPage,
         scrollToTop = { RavenScrollToTopButton(staggeredGridState = gridState, modifier = it) },
     ) { footer ->
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())

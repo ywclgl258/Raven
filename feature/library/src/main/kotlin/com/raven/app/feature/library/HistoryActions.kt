@@ -32,8 +32,8 @@ internal fun HistoryUndoEffect(
             duration = SnackbarDuration.Long,
         )
         when (result) {
-            SnackbarResult.ActionPerformed -> actions.undoLastRemoval(token)
-            SnackbarResult.Dismissed -> actions.dismissUndo(token)
+            SnackbarResult.ActionPerformed -> actions.items.undoLastRemoval(token)
+            SnackbarResult.Dismissed -> actions.items.dismissUndo(token)
         }
     }
 }
@@ -52,7 +52,7 @@ internal fun ConfirmHistoryRemoval(
         destructive = true,
         onConfirm = {
             onDismiss()
-            actions.removeSelected()
+            actions.items.removeSelected()
         },
     )
 }
@@ -70,14 +70,14 @@ internal fun BoxScope.HistorySelectionToolbar(
         }
         RavenFloatingToolbar(
             selectedCount = selectedItems.size,
-            onClearSelection = actions.clearSelection,
+            onClearSelection = actions.selection.clearSelection,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = uiState.entries.isNotEmpty(),
-                    onClick = actions.selectAllVisible,
+                    onClick = actions.selection.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "add_to_shelf",
@@ -116,8 +116,8 @@ internal fun HistoryShelfPicker(
     ShelfPickerBottomSheet(
         shelves = uiState.shelves,
         itemCount = targets.size,
-        onSelectShelf = { shelfId -> actions.addEntriesToShelf(shelfId, targets) },
-        onCreateAndAdd = { name -> actions.createShelfAndAddEntries(name, targets) },
+        onSelectShelf = { shelfId -> actions.items.addEntriesToShelf(shelfId, targets) },
+        onCreateAndAdd = { name -> actions.items.createShelfAndAddEntries(name, targets) },
         onDismiss = { onDismiss() },
     )
 }
@@ -140,7 +140,7 @@ internal fun ConfirmClearHistory(
         destructive = true,
         onConfirm = {
             onDismiss()
-            actions.clearHistory(targetSite)
+            actions.items.clearHistory(targetSite)
         },
     )
 }

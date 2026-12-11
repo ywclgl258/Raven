@@ -34,7 +34,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
                 DownloadsEmptyState(
                     uiState = uiState,
                     onSearch = navigator::openSearch,
-                    onResetFilters = actions.resetExtraFilters,
+                    onResetFilters = actions.filters.resetExtraFilters,
                 )
             }
 
@@ -44,7 +44,7 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
             ) {
                 DownloadSectionHeader(
                     section = row.section,
-                    onToggle = { actions.toggleSection(row.section.key) },
+                    onToggle = { actions.view.toggleSection(row.section.key) },
                     horizontalPadding = 0.dp,
                 )
             }
@@ -60,9 +60,9 @@ internal fun LazyStaggeredGridScope.downloadGridSections(
                     selectionMode = uiState.selectionMode,
                     selected = item.id in uiState.selectedIds,
                     onPrimaryClick = {
-                        if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                        if (uiState.selectionMode) actions.selection.toggleSelection(item.id) else actions.item.openPrimary(item)
                     },
-                    onLongClick = { actions.enterSelection(item.id) },
+                    onLongClick = { actions.selection.enterSelection(item.id) },
                     onMenuClick = { onMenuTarget(item) },
                 )
             }
@@ -104,7 +104,7 @@ internal fun DownloadsWaterfallContent(
                     staggeredGridState = gridState,
                     orderedKeys = orderedItemIds,
                     keyResolver = ::downloadIdForCardKey,
-                    onSelectKeys = actions.selectRange,
+                    onSelectKeys = actions.selection.selectRange,
                 )
                 .testTag("downloads_waterfall_grid"),
             contentPadding = PaddingValues(

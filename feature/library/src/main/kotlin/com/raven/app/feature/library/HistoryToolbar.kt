@@ -31,7 +31,7 @@ internal fun BoxScope.HistoryToolbar(
         title = "观看与阅读历史",
         subtitle = "共 ${uiState.entries.size} / ${uiState.totalCount} 条",
         searchQuery = uiState.searchQuery,
-        onSearchQueryChange = actions.updateSearchQuery,
+        onSearchQueryChange = actions.filters.updateSearchQuery,
         searchExpanded = effectiveSearchExpanded,
         onSearchExpandedChange = onExpand,
         searchPlaceholder = "搜索历史记录标题或站点…",
@@ -45,7 +45,7 @@ internal fun BoxScope.HistoryToolbar(
         },
         actions = {
             RavenIconButton(
-                onClick = actions.toggleSelectionMode,
+                onClick = actions.selection.toggleSelectionMode,
                 modifier = Modifier.testTag("history_multiselect_button"),
                 contentDescription = "批量管理",
             ) {

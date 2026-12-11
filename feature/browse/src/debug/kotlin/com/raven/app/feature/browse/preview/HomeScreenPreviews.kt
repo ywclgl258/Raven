@@ -1,6 +1,9 @@
 package com.raven.app.feature.browse.preview
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.tooling.preview.Preview
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaItem
@@ -10,8 +13,11 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
-import com.raven.app.feature.browse.HomeScreenContent
+import com.raven.app.feature.browse.BrowseCardBundle
 import com.raven.app.feature.browse.BrowseNavigator
+import com.raven.app.feature.browse.HomeFeedActions
+import com.raven.app.feature.browse.HomeScreenContent
+import com.raven.app.feature.browse.SiteSwitcherActions
 
 /**
  * Home screen preview. Debug variant only, so it never ships and never counts against the
@@ -21,19 +27,7 @@ import com.raven.app.feature.browse.BrowseNavigator
 @Composable
 private fun HomeScreenPreview() {
     RavenTheme(uiSoundEffectsEnabled = false) {
-        HomeScreenContent(
-            uiState = previewHomeState(),
-            navigator = PreviewBrowseNavigator,
-            onSelectSite = {},
-            onTogglePinSite = {},
-            onSelectLanguage = {},
-            onRefresh = {},
-            onLoadNextPage = {},
-            onToggleWatchLater = {},
-            onDismissTutorial = {},
-            onSaveBrowsePosition = { _, _, _ -> },
-            onDismissRestoredPosition = {},
-        )
+        PreviewHomeContent()
     }
 }
 
@@ -41,20 +35,31 @@ private fun HomeScreenPreview() {
 @Composable
 private fun HomeScreenLargeFontPreview() {
     RavenTheme(uiSoundEffectsEnabled = false) {
-        HomeScreenContent(
-            uiState = previewHomeState(),
-            navigator = PreviewBrowseNavigator,
-            onSelectSite = {},
-            onTogglePinSite = {},
-            onSelectLanguage = {},
+        PreviewHomeContent()
+    }
+}
+
+@Composable
+private fun PreviewHomeContent() {
+    HomeScreenContent(
+        uiState = previewHomeState(),
+        navigator = PreviewBrowseNavigator,
+        switcher = SiteSwitcherActions(),
+        cards = BrowseCardBundle(),
+        feed = HomeFeedActions(
+            onOpenSiteSwitcher = {},
             onRefresh = {},
             onLoadNextPage = {},
-            onToggleWatchLater = {},
             onDismissTutorial = {},
-            onSaveBrowsePosition = { _, _, _ -> },
             onDismissRestoredPosition = {},
-        )
-    }
+            onItemLongClick = {},
+            onSaveBrowsePosition = { _, _, _ -> },
+            onSelectLanguage = {},
+            onToggleWatchLater = {},
+        ),
+        showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
+        actionTargetItem = remember { mutableStateOf<MediaItem?>(null) },
+    )
 }
 
 private fun previewHomeState() = com.raven.app.feature.browse.HomeUiState(

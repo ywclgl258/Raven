@@ -28,7 +28,7 @@ internal fun FavoritesSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable { actions.toggleSection(section.key) }
+            .clickable { actions.filters.toggleSection(section.key) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

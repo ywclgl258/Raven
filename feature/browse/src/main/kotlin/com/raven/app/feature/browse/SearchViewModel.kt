@@ -3,77 +3,62 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.common.TagSuggestion
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.DownloadStateRepository
-import com.raven.app.core.database.repository.FavoriteRepository
-import com.raven.app.core.database.repository.HistoryRepository
-import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.SearchHistoryRepository
-import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.model.AdvancedSearchFilters
-import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.database.repository.observeSavedSearch
 import com.raven.app.core.model.FeedSort
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
-import com.raven.app.core.model.SavedSearch
-import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import com.raven.app.core.database.repository.observeSavedSearch
 
 class SearchViewModel(
     initialRoute: RavenRoute.Search = RavenRoute.Search(),
-    internal val siteRegistry: SiteRegistry,
-    internal val preferencesRepository: PreferencesRepository,
-    searchHistoryRepository: SearchHistoryRepository,
-    subscriptionRepository: SubscriptionRepository,
-    historyRepository: HistoryRepository,
-    shelfRepository: ShelfRepository,
-    internal val dispatchers: AppDispatchers,
-    tagDictionary: TagDictionary = TagDictionary.default,
-    mediaTagCacheRepository: MediaTagCacheRepository? = null,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    mediaAuthorOverrideRepository: com.raven.app.core.database.repository.MediaAuthorOverrideRepository? = null,
-    favoriteRepository: FavoriteRepository? = null,
-    downloadStateRepository: DownloadStateRepository? = null,
-    downloadEnqueuer: BrowseDownloadEnqueuer? = null,
-    internal val privateLibrary: PrivateLibraryAccess? = null,
-    sessionStore: SiteSessionStore? = null,
-    networkConnected: StateFlow<Boolean>? = null,
+    dependencies: SearchViewModelDependencies,
 ) : ViewModel() {
+    internal val siteRegistry: SiteRegistry = dependencies.siteRegistry
+    internal val preferencesRepository: PreferencesRepository = dependencies.preferencesRepository
+    internal val dispatchers: AppDispatchers = dependencies.dispatchers
+    internal val privateLibrary: PrivateLibraryAccess? = dependencies.privateLibrary
+
     internal val browseSites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     internal val sites = SearchSites(initialRoute, siteRegistry, browseSites, preferencesRepository, viewModelScope)
     internal val session = SearchSession(
-        initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        privateLibrary, sites, sessionStore, networkConnected,
+        initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository,
+        dependencies.searchHistoryRepository, privateLibrary, sites, dependencies.sessionStore,
+        dependencies.networkConnected,
     )
     internal val input = SearchInputEditor(session, siteRegistry, preferencesRepository, sites, viewModelScope)
     internal val history = SearchHistoryActions(
-        viewModelScope, session, sites, siteRegistry, preferencesRepository, searchHistoryRepository, subscriptionRepository,
+        viewModelScope, session, sites, siteRegistry, preferencesRepository,
+        dependencies.searchHistoryRepository, dependencies.subscriptionRepository,
     )
     internal val cards = BrowseCardController(
-        viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
+        viewModelScope, dispatchers.io, dependencies.shelfRepository, dependencies.favoriteRepository,
+        dependencies.downloadStateRepository, dependencies.downloadEnqueuer,
         // Cross-site results need download state across all sites.
     )
     internal val screen = SearchScreenStateFlow(
-        initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository, searchHistoryRepository,
-        subscriptionRepository, historyRepository, shelfRepository, tagDictionary,
-        mediaTagCacheRepository, mediaAuthorOverrideRepository, tagDictionaryRepository, sites, session, hasPrivateLibrary = privateLibrary != null,
-        sessionStore = sessionStore,
+        initialRoute, viewModelScope, dispatchers, sites, session,
+        SearchScreenStateDependencies(
+            registry = siteRegistry,
+            preferences = preferencesRepository,
+            searchHistory = dependencies.searchHistoryRepository,
+            subscriptions = dependencies.subscriptionRepository,
+            history = dependencies.historyRepository,
+            shelves = dependencies.shelfRepository,
+            tagDictionary = dependencies.tagDictionary,
+            cache = dependencies.mediaTagCacheRepository,
+            overrides = dependencies.mediaAuthorOverrideRepository,
+            dictionary = dependencies.tagDictionaryRepository,
+            hasPrivateLibrary = privateLibrary != null,
+            sessionStore = dependencies.sessionStore,
+        ),
     )
 
     val uiState: StateFlow<SearchUiState> = screen.state
@@ -87,7 +72,7 @@ class SearchViewModel(
         val savedSearchId = initialRoute.savedSearchId
         if (!savedSearchId.isNullOrBlank()) {
             viewModelScope.launch {
-                subscriptionRepository.observeSavedSearch(savedSearchId).first()?.let { saved ->
+                dependencies.subscriptionRepository.observeSavedSearch(savedSearchId).first()?.let { saved ->
                     history.applySavedSearch(
                         saved,
                         fromMode = if (initialRoute.crossSite) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE,

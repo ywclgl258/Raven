@@ -45,28 +45,28 @@ class LocalLibraryImportActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.importArchive(Uri.parse("content://raven.test/incoming.cbz"))
+            actions.imports.importArchive(Uri.parse("content://raven.test/incoming.cbz"))
             advanceUntilIdle()
             val archive = expectMostRecentItem().importState
             assertFalse(archive.isImporting)
             assertNotNull(archive.lastMessage)
 
-            actions.clearImportStatus()
+            actions.imports.clearImportStatus()
             advanceUntilIdle()
             val cleared = expectMostRecentItem().importState
             assertNull(cleared.lastMessage)
             assertFalse(cleared.isError)
 
-            actions.importDirectory(Uri.parse("content://raven.test/tree"))
+            actions.imports.importDirectory(Uri.parse("content://raven.test/tree"))
             advanceUntilIdle()
             assertNotNull(expectMostRecentItem().importState.lastMessage)
 
-            actions.importVideo(Uri.parse("content://raven.test/clip.mp4"))
+            actions.imports.importVideo(Uri.parse("content://raven.test/clip.mp4"))
             advanceUntilIdle()
             assertNotNull(expectMostRecentItem().importState.lastMessage)
 
-            actions.cancelImport()
-            actions.retryImport()
+            actions.imports.cancelImport()
+            actions.imports.retryImport()
             advanceUntilIdle()
             assertFalse(expectMostRecentItem().importState.isImporting)
             cancelAndIgnoreRemainingEvents()

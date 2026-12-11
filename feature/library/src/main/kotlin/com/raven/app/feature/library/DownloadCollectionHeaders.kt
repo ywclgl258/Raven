@@ -32,8 +32,8 @@ internal fun downloadHeaders(
         header("dl_batch_banner") {
             DownloadsBatchProgressBanner(
                 progress = uiState.batchProgress,
-                onCancel = actions.cancelBatchEnqueue,
-                onDismiss = actions.dismissBatchErrors,
+                onCancel = actions.batch.cancelBatchEnqueue,
+                onDismiss = actions.batch.dismissBatchErrors,
                 horizontalPadding = horizontalPadding,
             )
         }
@@ -43,7 +43,7 @@ internal fun downloadHeaders(
         header("dl_upscale_banner") {
             DownloadsUpscaleProgressBanner(
                 progress = uiState.upscaleProgress,
-                onCancel = actions.cancelUpscale,
+                onCancel = actions.tools.cancelUpscale,
                 horizontalPadding = horizontalPadding,
             )
         }
@@ -52,8 +52,8 @@ internal fun downloadHeaders(
     header("dl_search_and_view") {
         DownloadsSearchAndPresentationRow(
             uiState = uiState,
-            onQueryChange = actions.updateSearchQuery,
-            onToggleFilters = actions.toggleFiltersExpanded,
+            onQueryChange = actions.filters.updateSearchQuery,
+            onToggleFilters = actions.filters.toggleFiltersExpanded,
             onOpenLayoutSheet = onOpenLayoutSheet,
             horizontalPadding = horizontalPadding,
             showInlineSearch = showInlineSearch,
@@ -65,7 +65,7 @@ internal fun downloadHeaders(
     header("dl_status_tabs") {
         DownloadsStatusFilterTabs(
             uiState = uiState,
-            onSelectTab = actions.selectTab,
+            onSelectTab = actions.filters.selectTab,
             modifier = Modifier.testTag("downloads_status_tabs"),
             horizontalPadding = horizontalPadding,
         )
@@ -75,9 +75,9 @@ internal fun downloadHeaders(
         header("dl_batch_controls") {
             DownloadsBatchControls(
                 uiState = uiState,
-                onPauseAll = actions.pauseAll,
-                onResumeAll = actions.resumeAll,
-                onRetryAll = actions.retryAllFailed,
+                onPauseAll = actions.batch.pauseAll,
+                onResumeAll = actions.batch.resumeAll,
+                onRetryAll = actions.batch.retryAllFailed,
                 onCleanCompleted = onCleanCompleted,
                 horizontalPadding = horizontalPadding,
             )

@@ -164,13 +164,15 @@ class SearchResultIsolationTest {
         route: RavenRoute.Search = RavenRoute.Search(),
     ) = SearchViewModel(
         initialRoute = route,
-        siteRegistry = SiteRegistry(plugins.asList()),
-        preferencesRepository = preferencesRepository,
-        searchHistoryRepository = searchHistoryRepository,
-        subscriptionRepository = subscriptionRepository,
-        historyRepository = historyRepository,
-        shelfRepository = shelfRepository,
-        dispatchers = dispatchers,
-        sessionStore = sessions,
+        dependencies = SearchViewModelDependencies(
+            siteRegistry = SiteRegistry(plugins.asList()),
+            preferencesRepository = preferencesRepository,
+            searchHistoryRepository = searchHistoryRepository,
+            subscriptionRepository = subscriptionRepository,
+            historyRepository = historyRepository,
+            shelfRepository = shelfRepository,
+            dispatchers = dispatchers,
+            sessionStore = sessions,
+        ),
     )
 }

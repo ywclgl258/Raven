@@ -10,41 +10,71 @@ import androidx.compose.runtime.setValue
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 
+/** 包含 / 排除标签组的输入状态。 */
+@Stable
+internal class AdvancedFilterTagState(
+    val includeTags: MutableState<List<String>>,
+    val includeInput: MutableState<String>,
+    val excludeTags: MutableState<List<String>>,
+    val excludeInput: MutableState<String>,
+)
+
+/** 分类、品牌与发行年月组的输入状态。 */
+@Stable
+internal class AdvancedFilterCategoryState(
+    val selectedCategory: MutableState<String?>,
+    val brandInput: MutableState<String>,
+    val yearInput: MutableState<String>,
+    val monthInput: MutableState<String>,
+)
+
+/** 时长与页数区间组的输入状态。 */
+@Stable
+internal class AdvancedFilterNumericState(
+    val minDurInput: MutableState<String>,
+    val maxDurInput: MutableState<String>,
+    val minPagesInput: MutableState<String>,
+    val maxPagesInput: MutableState<String>,
+)
+
+/** 评分、发布日期与语言组的输入状态。 */
+@Stable
+internal class AdvancedFilterRatingState(
+    val minRating: MutableState<Int?>,
+    val publishedFromInput: MutableState<String>,
+    val publishedToInput: MutableState<String>,
+    val selectedLanguage: MutableState<ComicLanguage>,
+)
+
+/**
+ * 高级筛选草稿。
+ *
+ * 16 个 `MutableState` 分组进四个子状态类后，构造器参数降到 4 个；对外的属性名保持不变，
+ * `AdvancedFilterChoices` / `AdvancedFilterRanges` / `AdvancedSearchFilterSheet` 里的扩展函数无需改动。
+ */
 @Stable
 internal class AdvancedFilterDraft(
-    includeTags: MutableState<List<String>>,
-    includeInput: MutableState<String>,
-    excludeTags: MutableState<List<String>>,
-    excludeInput: MutableState<String>,
-    selectedCategory: MutableState<String?>,
-    brandInput: MutableState<String>,
-    yearInput: MutableState<String>,
-    monthInput: MutableState<String>,
-    minDurInput: MutableState<String>,
-    maxDurInput: MutableState<String>,
-    minPagesInput: MutableState<String>,
-    maxPagesInput: MutableState<String>,
-    minRating: MutableState<Int?>,
-    publishedFromInput: MutableState<String>,
-    publishedToInput: MutableState<String>,
-    selectedLanguage: MutableState<ComicLanguage>,
+    tags: AdvancedFilterTagState,
+    category: AdvancedFilterCategoryState,
+    numeric: AdvancedFilterNumericState,
+    rating: AdvancedFilterRatingState,
 ) {
-    var includeTags by includeTags
-    var includeInput by includeInput
-    var excludeTags by excludeTags
-    var excludeInput by excludeInput
-    var selectedCategory by selectedCategory
-    var brandInput by brandInput
-    var yearInput by yearInput
-    var monthInput by monthInput
-    var minDurInput by minDurInput
-    var maxDurInput by maxDurInput
-    var minPagesInput by minPagesInput
-    var maxPagesInput by maxPagesInput
-    var minRating by minRating
-    var publishedFromInput by publishedFromInput
-    var publishedToInput by publishedToInput
-    var selectedLanguage by selectedLanguage
+    var includeTags by tags.includeTags
+    var includeInput by tags.includeInput
+    var excludeTags by tags.excludeTags
+    var excludeInput by tags.excludeInput
+    var selectedCategory by category.selectedCategory
+    var brandInput by category.brandInput
+    var yearInput by category.yearInput
+    var monthInput by category.monthInput
+    var minDurInput by numeric.minDurInput
+    var maxDurInput by numeric.maxDurInput
+    var minPagesInput by numeric.minPagesInput
+    var maxPagesInput by numeric.maxPagesInput
+    var minRating by rating.minRating
+    var publishedFromInput by rating.publishedFromInput
+    var publishedToInput by rating.publishedToInput
+    var selectedLanguage by rating.selectedLanguage
 
     fun reset() {
         includeTags = emptyList()
@@ -111,20 +141,28 @@ internal class AdvancedFilterDraft(
 @Composable
 internal fun rememberAdvancedFilterDraft(initialFilters: AdvancedSearchFilters, initialLanguage: ComicLanguage): AdvancedFilterDraft =
     AdvancedFilterDraft(
-        includeTags = remember(initialFilters) { mutableStateOf(initialFilters.includeTags) },
-        includeInput = remember { mutableStateOf("") },
-        excludeTags = remember(initialFilters) { mutableStateOf(initialFilters.excludeTags) },
-        excludeInput = remember { mutableStateOf("") },
-        selectedCategory = remember(initialFilters) { mutableStateOf(initialFilters.category) },
-        brandInput = remember(initialFilters) { mutableStateOf(initialFilters.brand.orEmpty()) },
-        yearInput = remember(initialFilters) { mutableStateOf(initialFilters.year?.toString().orEmpty()) },
-        monthInput = remember(initialFilters) { mutableStateOf(initialFilters.month?.toString().orEmpty()) },
-        minDurInput = remember(initialFilters) { mutableStateOf(initialFilters.minDurationMinutes?.toString().orEmpty()) },
-        maxDurInput = remember(initialFilters) { mutableStateOf(initialFilters.maxDurationMinutes?.toString().orEmpty()) },
-        minPagesInput = remember(initialFilters) { mutableStateOf(initialFilters.minPages?.toString().orEmpty()) },
-        maxPagesInput = remember(initialFilters) { mutableStateOf(initialFilters.maxPages?.toString().orEmpty()) },
-        minRating = remember(initialFilters) { mutableStateOf(initialFilters.minRating) },
-        publishedFromInput = remember(initialFilters) { mutableStateOf(initialFilters.publishedFrom.orEmpty()) },
-        publishedToInput = remember(initialFilters) { mutableStateOf(initialFilters.publishedTo.orEmpty()) },
-        selectedLanguage = remember(initialLanguage) { mutableStateOf(initialLanguage) },
+        tags = AdvancedFilterTagState(
+            includeTags = remember(initialFilters) { mutableStateOf(initialFilters.includeTags) },
+            includeInput = remember { mutableStateOf("") },
+            excludeTags = remember(initialFilters) { mutableStateOf(initialFilters.excludeTags) },
+            excludeInput = remember { mutableStateOf("") },
+        ),
+        category = AdvancedFilterCategoryState(
+            selectedCategory = remember(initialFilters) { mutableStateOf(initialFilters.category) },
+            brandInput = remember(initialFilters) { mutableStateOf(initialFilters.brand.orEmpty()) },
+            yearInput = remember(initialFilters) { mutableStateOf(initialFilters.year?.toString().orEmpty()) },
+            monthInput = remember(initialFilters) { mutableStateOf(initialFilters.month?.toString().orEmpty()) },
+        ),
+        numeric = AdvancedFilterNumericState(
+            minDurInput = remember(initialFilters) { mutableStateOf(initialFilters.minDurationMinutes?.toString().orEmpty()) },
+            maxDurInput = remember(initialFilters) { mutableStateOf(initialFilters.maxDurationMinutes?.toString().orEmpty()) },
+            minPagesInput = remember(initialFilters) { mutableStateOf(initialFilters.minPages?.toString().orEmpty()) },
+            maxPagesInput = remember(initialFilters) { mutableStateOf(initialFilters.maxPages?.toString().orEmpty()) },
+        ),
+        rating = AdvancedFilterRatingState(
+            minRating = remember(initialFilters) { mutableStateOf(initialFilters.minRating) },
+            publishedFromInput = remember(initialFilters) { mutableStateOf(initialFilters.publishedFrom.orEmpty()) },
+            publishedToInput = remember(initialFilters) { mutableStateOf(initialFilters.publishedTo.orEmpty()) },
+            selectedLanguage = remember(initialLanguage) { mutableStateOf(initialLanguage) },
+        ),
     )

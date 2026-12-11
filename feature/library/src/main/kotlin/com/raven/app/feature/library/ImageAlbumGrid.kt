@@ -38,14 +38,14 @@ internal fun LazyGridScope.imageAlbumHeaders(
 ) {
     uiState.message?.let { message ->
         item(key = "message", span = { GridItemSpan(maxLineSpan) }) {
-            LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = actions.clearMessage)
+            LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = actions.items.clearMessage)
         }
     }
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             RavenSearchField(
                 query = uiState.searchQuery,
-                onQueryChange = actions.updateSearchQuery,
+                onQueryChange = actions.filters.updateSearchQuery,
                 placeholder = "按作品标题或站点筛选单图…",
                 modifier = Modifier.weight(1f),
             )
@@ -57,7 +57,7 @@ internal fun LazyGridScope.imageAlbumHeaders(
             LibrarySiteFilterChips(
                 uiState.siteOptions,
                 uiState.siteFilter,
-                actions.selectSiteFilter,
+                actions.filters.selectSiteFilter,
                 contentPadding = PaddingValues(0.dp),
             )
         }
@@ -98,7 +98,7 @@ internal fun LazyGridScope.imageAlbumEntries(
                 siteLabel = uiState.siteLabels[favorite.siteId] ?: favorite.siteId.value,
                 selection = selection,
                 onOpen = { onPreview(favorite) },
-                onSelect = { actions.toggleSelection(favorite.id) },
+                onSelect = { actions.selection.toggleSelection(favorite.id) },
             )
         }
     }
@@ -145,7 +145,7 @@ internal fun ImageFavoritesGrid(
                         if (str.startsWith("favorite:")) str.removePrefix("favorite:") else null
                     },
                     enabled = selection.exportProgress == null,
-                    onSelectKeys = actions.selectRange,
+                    onSelectKeys = actions.selection.selectRange,
                 ),
             contentPadding = PaddingValues(
                 start = 16.dp,

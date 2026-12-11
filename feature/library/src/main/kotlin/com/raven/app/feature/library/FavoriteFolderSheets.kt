@@ -136,9 +136,9 @@ internal fun FavoritesOverlays(
             foldersByKey = uiState.foldersByKey,
             currentAuthor = uiState.effectiveAuthors[favoriteKey(targets.first())].orEmpty().joinToString(" / "),
             currentTags = uiState.tagsByKey[favoriteKey(targets.first())].orEmpty(),
-            onApplyFolders = { actions.setFoldersForItems(targets, it) },
-            onApplyAuthor = { actions.setAuthorOverride(targets.first(), it) },
-            onApplyTags = { actions.setTagOverride(targets.first(), it) },
+            onApplyFolders = { actions.folders.setFoldersForItems(targets, it) },
+            onApplyAuthor = { actions.metadata.setAuthorOverride(targets.first(), it) },
+            onApplyTags = { actions.metadata.setTagOverride(targets.first(), it) },
             onManageFolders = onOpenFolderManager,
             onDismiss = onDismissOrganize,
         )
@@ -146,10 +146,10 @@ internal fun FavoritesOverlays(
     if (showFolderManager) {
         FavoriteFolderManagerSheet(
             folders = uiState.folders,
-            onCreate = actions.createFolder,
-            onRename = actions.renameFolder,
-            onDelete = actions.deleteFolder,
-            onReorder = actions.reorderFolders,
+            onCreate = actions.folders.createFolder,
+            onRename = actions.folders.renameFolder,
+            onDelete = actions.folders.deleteFolder,
+            onReorder = actions.folders.reorderFolders,
             onDismiss = onDismissFolderManager,
         )
     }

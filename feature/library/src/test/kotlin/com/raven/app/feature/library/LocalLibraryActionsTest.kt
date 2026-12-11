@@ -53,45 +53,45 @@ class LocalLibraryActionsTest {
             advanceUntilIdle()
             assertEquals(2, expectMostRecentItem().totalCount)
 
-            fixture.actions.updateSearchQuery("alpha")
+            fixture.actions.filters.updateSearchQuery("alpha")
             advanceUntilIdle()
             assertEquals(listOf("Alpha Book"), expectMostRecentItem().books.map { it.title })
 
-            fixture.actions.updateSearchQuery("")
-            fixture.actions.selectKindFilter(LocalLibraryKindFilter.VIDEO)
+            fixture.actions.filters.updateSearchQuery("")
+            fixture.actions.filters.selectKindFilter(LocalLibraryKindFilter.VIDEO)
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().books.isEmpty())
 
-            fixture.actions.selectKindFilter(LocalLibraryKindFilter.ALL)
-            fixture.actions.selectSort(LocalLibrarySort.TITLE)
+            fixture.actions.filters.selectKindFilter(LocalLibraryKindFilter.ALL)
+            fixture.actions.filters.selectSort(LocalLibrarySort.TITLE)
             advanceUntilIdle()
             assertEquals(listOf("Alpha Book", "Beta Book"), expectMostRecentItem().books.map { it.title })
 
-            fixture.actions.toggleSelectionMode()
+            fixture.actions.selection.toggleSelectionMode()
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().selectionMode)
 
-            fixture.actions.toggleSelectBook(fixture.firstId)
+            fixture.actions.selection.toggleSelectBook(fixture.firstId)
             advanceUntilIdle()
             assertEquals(setOf(fixture.firstId), expectMostRecentItem().selectedIds)
 
-            fixture.actions.toggleSelectBook(fixture.firstId)
+            fixture.actions.selection.toggleSelectBook(fixture.firstId)
             advanceUntilIdle()
             assertTrue(expectMostRecentItem().selectedIds.isEmpty())
 
-            fixture.actions.selectRange(emptyList())
+            fixture.actions.selection.selectRange(emptyList())
             advanceUntilIdle()
             assertTrue(fixture.viewModel.uiState.value.selectedIds.isEmpty())
 
-            fixture.actions.selectRange(listOf(fixture.secondId))
+            fixture.actions.selection.selectRange(listOf(fixture.secondId))
             advanceUntilIdle()
             assertEquals(setOf(fixture.secondId), expectMostRecentItem().selectedIds)
 
-            fixture.actions.selectAllVisible()
+            fixture.actions.selection.selectAllVisible()
             advanceUntilIdle()
             assertEquals(setOf(fixture.firstId, fixture.secondId), expectMostRecentItem().selectedIds)
 
-            fixture.actions.clearSelection()
+            fixture.actions.selection.clearSelection()
             advanceUntilIdle()
             val cleared = expectMostRecentItem()
             assertFalse(cleared.selectionMode)
@@ -109,23 +109,23 @@ class LocalLibraryActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            fixture.actions.selectAllVisible()
+            fixture.actions.selection.selectAllVisible()
             advanceUntilIdle()
-            fixture.actions.addSelectedToShelf(shelf.id)
+            fixture.actions.item.addSelectedToShelf(shelf.id)
             advanceUntilIdle()
             assertEquals(2, fixture.harness.shelfRepository.observeShelfItems(shelf.id).first().size)
             assertEquals("已将 2 项本地内容加入片单", expectMostRecentItem().message)
 
-            fixture.actions.selectAllVisible()
+            fixture.actions.selection.selectAllVisible()
             advanceUntilIdle()
-            fixture.actions.addSelectedToShelf(shelf.id)
+            fixture.actions.item.addSelectedToShelf(shelf.id)
             advanceUntilIdle()
             assertEquals("所选内容已在目标片单中", expectMostRecentItem().message)
 
             val shelvesBefore = fixture.harness.shelfRepository.observeShelvesWithSummary().first().size
-            fixture.actions.selectAllVisible()
+            fixture.actions.selection.selectAllVisible()
             advanceUntilIdle()
-            fixture.actions.createShelfAndAddSelected("新片单")
+            fixture.actions.item.createShelfAndAddSelected("新片单")
             advanceUntilIdle()
             val created = expectMostRecentItem()
             assertEquals("已创建「新片单」并加入 2 项内容", created.message)
@@ -142,19 +142,19 @@ class LocalLibraryActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            fixture.actions.removeBook(fixture.firstId)
+            fixture.actions.item.removeBook(fixture.firstId)
             advanceUntilIdle()
             val afterSingle = expectMostRecentItem()
             assertEquals(1, afterSingle.totalCount)
             assertEquals("已删除本地内容，并清理关联片单、收藏、书签与历史记录", afterSingle.message)
 
-            fixture.actions.clearMessage()
+            fixture.actions.imports.clearMessage()
             advanceUntilIdle()
             assertNull(expectMostRecentItem().message)
 
-            fixture.actions.selectAllVisible()
+            fixture.actions.selection.selectAllVisible()
             advanceUntilIdle()
-            fixture.actions.removeSelectedBooks()
+            fixture.actions.item.removeSelectedBooks()
             advanceUntilIdle()
             val afterBatch = expectMostRecentItem()
             assertEquals(0, afterBatch.totalCount)
@@ -173,7 +173,7 @@ class LocalLibraryActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            fixture.actions.saveMetadata(LocalMediaMetadata(localId = fixture.firstId, title = "改名")) {
+            fixture.actions.item.saveMetadata(LocalMediaMetadata(localId = fixture.firstId, title = "改名")) {
                 savedCallbacks += 1
             }
             advanceUntilIdle()
@@ -182,7 +182,7 @@ class LocalLibraryActionsTest {
             assertEquals(1, savedCallbacks)
             assertEquals("改名", saved.books.first { it.id == fixture.firstId }.metadata?.title)
 
-            fixture.actions.saveMetadata(LocalMediaMetadata(localId = "missing", title = "无效")) {
+            fixture.actions.item.saveMetadata(LocalMediaMetadata(localId = "missing", title = "无效")) {
                 savedCallbacks += 1
             }
             advanceUntilIdle()

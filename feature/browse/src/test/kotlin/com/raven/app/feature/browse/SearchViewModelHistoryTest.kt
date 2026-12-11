@@ -227,13 +227,15 @@ class SearchViewModelHistoryTest {
         searchHistory: SearchHistoryRepository = searchHistoryRepository,
     ) = SearchViewModel(
         initialRoute = route,
-        siteRegistry = SiteRegistry(plugins.asList()),
-        preferencesRepository = preferencesRepository,
-        searchHistoryRepository = searchHistory,
-        subscriptionRepository = subscriptionRepository,
-        historyRepository = historyRepository,
-        shelfRepository = shelfRepository,
-        dispatchers = dispatchers,
+        dependencies = SearchViewModelDependencies(
+            siteRegistry = SiteRegistry(plugins.asList()),
+            preferencesRepository = preferencesRepository,
+            searchHistoryRepository = searchHistory,
+            subscriptionRepository = subscriptionRepository,
+            historyRepository = historyRepository,
+            shelfRepository = shelfRepository,
+            dispatchers = dispatchers,
+        ),
     )
 
     private fun searchableSite(siteId: SiteId, kind: MediaKind = MediaKind.VIDEO) = FakeSitePlugin(

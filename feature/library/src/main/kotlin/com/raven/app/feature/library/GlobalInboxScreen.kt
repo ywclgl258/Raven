@@ -57,7 +57,7 @@ internal fun InboxToolbar(
             modifier = Modifier.weight(1f),
         )
         RavenIconButton(
-            onClick = actions.refreshAllUpdates,
+            onClick = actions.groups.refreshAllUpdates,
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("inbox_refresh_all_button"),
             contentDescription = if (uiState.refreshProgress.isRefreshing) null else "检查订阅更新",
@@ -78,7 +78,7 @@ internal fun InboxToolbar(
         }
         if (uiState.inboxItems.any { !it.isRead }) {
             RavenIconButton(
-                onClick = actions.markAllRead,
+                onClick = actions.inbox.markAllRead,
                 modifier = Modifier.testTag("inbox_mark_all_read_button"),
                 contentDescription = "全部标为已读",
             ) {

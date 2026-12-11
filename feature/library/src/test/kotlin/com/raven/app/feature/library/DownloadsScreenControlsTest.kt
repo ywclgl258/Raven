@@ -41,22 +41,30 @@ class DownloadsScreenControlsTest {
     }
 
     private fun controls(states: States = States()) = DownloadsScreenControls(
-        states.activeMenuTarget,
-        states.groupEditTarget,
-        states.deleteConfirmTarget,
-        states.upscaleConfirmTargets,
-        states.showCleanCompletedConfirm,
-        states.includePinnedInClean,
-        states.showBatchGroupSheet,
-        states.showBatchDeleteConfirm,
-        states.includePinnedInBatchDelete,
-        states.showLayoutSheet,
-        states.showGroupManager,
-        states.showGroupCreator,
-        states.renameGroupTarget,
-        states.clearGroupTarget,
-        states.standaloneLayout,
-        states.searchExpanded,
+        itemDialogs = DownloadsItemDialogState(
+            states.groupEditTarget,
+            states.deleteConfirmTarget,
+            states.upscaleConfirmTargets,
+        ),
+        organization = DownloadsOrganizationState(
+            states.showLayoutSheet,
+            states.showGroupManager,
+            states.showGroupCreator,
+            states.renameGroupTarget,
+            states.clearGroupTarget,
+        ),
+        batch = DownloadsBatchState(
+            states.showBatchGroupSheet,
+            states.showBatchDeleteConfirm,
+            states.includePinnedInBatchDelete,
+        ),
+        list = DownloadsListState(
+            states.activeMenuTarget,
+            states.showCleanCompletedConfirm,
+            states.includePinnedInClean,
+            states.standaloneLayout,
+            states.searchExpanded,
+        ),
     )
 
     @Test

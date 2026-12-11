@@ -84,7 +84,7 @@ internal fun ImageAlbumOverlays(
             destructive = true,
             onConfirm = {
                 controls.showBatchDeleteConfirm = false
-                actions.deleteSelected()
+                actions.selection.deleteSelected()
             },
         )
     }
@@ -100,7 +100,7 @@ internal fun ImageAlbumOverlays(
             },
             onDelete = {
                 controls.previewTarget = null
-                actions.deleteImageFavorite(favorite.id)
+                actions.items.deleteImageFavorite(favorite.id)
             },
             onOpenReader = {
                 controls.previewTarget = null
@@ -120,7 +120,7 @@ internal fun ImageAlbumOverlays(
             tags = uiState.tagOptions,
             selectedTag = uiState.selectedTag,
             onSelect = {
-                actions.selectTag(it)
+                actions.filters.selectTag(it)
                 controls.showTagFilter = false
             },
             onDismiss = { controls.showTagFilter = false },
@@ -153,7 +153,7 @@ internal fun ImageAlbumClearDialog(
             confirmEnabled = targetCount > 0,
             onConfirm = {
                 controls.showClearConfirm = false
-                if (clearingAll) actions.clearAll() else actions.clearVisibleScope()
+                if (clearingAll) actions.items.clearAll() else actions.items.clearVisibleScope()
             },
             extraContent = if (hasActiveFilter) {
                 {

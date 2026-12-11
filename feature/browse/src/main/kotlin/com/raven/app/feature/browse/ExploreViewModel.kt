@@ -3,19 +3,14 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.datastore.DiscoveryInterest
 import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.ShelfWithSummary
-import com.raven.app.core.database.repository.DownloadStateRepository
-import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.designsystem.component.displayLabel
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -28,7 +23,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,15 +97,16 @@ class ExploreViewModel(
     historyRepository: HistoryRepository,
     shelfRepository: ShelfRepository,
     dispatchers: AppDispatchers,
-    tagDictionary: TagDictionary = TagDictionary.default,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    favoriteRepository: FavoriteRepository? = null,
-    downloadStateRepository: DownloadStateRepository? = null,
-    downloadEnqueuer: BrowseDownloadEnqueuer? = null,
-    private val privateLibrary: PrivateLibraryAccess? = null,
-    private val sessionStore: SiteSessionStore? = null,
-    discoveryHome: DiscoveryHomeFeed? = null,
+    dependencies: ExploreViewModelDependencies = ExploreViewModelDependencies(),
 ) : ViewModel() {
+    private val tagDictionary = dependencies.tagDictionary
+    private val tagDictionaryRepository = dependencies.tagDictionaryRepository
+    private val favoriteRepository = dependencies.favoriteRepository
+    private val downloadStateRepository = dependencies.downloadStateRepository
+    private val downloadEnqueuer = dependencies.downloadEnqueuer
+    private val privateLibrary = dependencies.privateLibrary
+    private val sessionStore = dependencies.sessionStore
+    private val discoveryHome = dependencies.discoveryHome
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val selection = ExploreSiteSelection(sites, siteRegistry, preferencesRepository, viewModelScope)
     private val requests = ExploreFeedRequests()

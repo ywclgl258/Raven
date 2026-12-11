@@ -70,13 +70,15 @@ class SearchViewModelTest {
 
             val vm = SearchViewModel(
                 initialRoute = RavenRoute.Search(),
-                siteRegistry = SiteRegistry(listOf(r34Plugin)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(r34Plugin)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {
@@ -157,13 +159,15 @@ class SearchViewModelTest {
 
             val vm = SearchViewModel(
                 initialRoute = RavenRoute.Search(crossSite = true),
-                siteRegistry = SiteRegistry(listOf(p1, p2)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(p1, p2)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {
@@ -312,13 +316,15 @@ class SearchViewModelTest {
 
             val vm = SearchViewModel(
                 initialRoute = RavenRoute.Search(initialQuery = "cosplay", crossSite = true),
-                siteRegistry = SiteRegistry(listOf(siteA, siteB, siteC, siteD, siteE, authSite, dirOnlySite)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(siteA, siteB, siteC, siteD, siteE, authSite, dirOnlySite)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {
@@ -419,13 +425,15 @@ class SearchViewModelTest {
 
             val vm = SearchViewModel(
                 initialRoute = RavenRoute.Search(),
-                siteRegistry = SiteRegistry(listOf(r34Plugin)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(r34Plugin)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {
@@ -530,13 +538,15 @@ class SearchViewModelTest {
 
             val vm = SearchViewModel(
                 initialRoute = RavenRoute.Search(crossSite = true),
-                siteRegistry = SiteRegistry(listOf(siteA, siteB)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(siteA, siteB)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {
@@ -662,16 +672,18 @@ class SearchViewModelTest {
             )
             harness.preferencesRepository.sites.setActiveSiteId(SiteId.NHENTAI)
             val vm = SearchViewModel(
-                siteRegistry = SiteRegistry(listOf(scopeLimited, other)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
-                tagDictionary = harness.runtimeDictionary,
-                mediaTagCacheRepository = harness.mediaTagCacheRepository,
-                tagDictionaryRepository = harness.tagDictionaryRepository,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(scopeLimited, other)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                    tagDictionary = harness.runtimeDictionary,
+                    mediaTagCacheRepository = harness.mediaTagCacheRepository,
+                    tagDictionaryRepository = harness.tagDictionaryRepository,
+                ),
             )
             val positiveQuery = "elf-mage \"phrase -literal\""
             val query = "$positiveQuery -\"red armor\" -tag:\"eye mask\""
@@ -756,13 +768,15 @@ class SearchViewModelTest {
             )
             harness.preferencesRepository.privacy.setIncognitoMode(true)
             val vm = SearchViewModel(
-                siteRegistry = SiteRegistry(listOf(plugin)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(plugin)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.updateQuery("secret query")
@@ -806,13 +820,15 @@ class SearchViewModelTest {
                 },
             )
             val vm = SearchViewModel(
-                siteRegistry = SiteRegistry(listOf(r34Plugin, nhPlugin)),
-                preferencesRepository = harness.preferencesRepository,
-                searchHistoryRepository = harness.searchHistoryRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                historyRepository = harness.historyRepository,
-                shelfRepository = harness.shelfRepository,
-                dispatchers = harness.dispatchers,
+                dependencies = SearchViewModelDependencies(
+                    siteRegistry = SiteRegistry(listOf(r34Plugin, nhPlugin)),
+                    preferencesRepository = harness.preferencesRepository,
+                    searchHistoryRepository = harness.searchHistoryRepository,
+                    subscriptionRepository = harness.subscriptionRepository,
+                    historyRepository = harness.historyRepository,
+                    shelfRepository = harness.shelfRepository,
+                    dispatchers = harness.dispatchers,
+                ),
             )
 
             vm.uiState.test {

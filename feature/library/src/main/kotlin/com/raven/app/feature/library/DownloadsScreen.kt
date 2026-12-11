@@ -98,7 +98,7 @@ fun DownloadsScreen(
         DownloadsOverlayLayer.ORGANIZATION -> DownloadOrganizationSheets(actions, uiState, controls)
         DownloadsOverlayLayer.ITEM_MENU -> DownloadMenuSheet(navigator, actions, uiState, controls)
         DownloadsOverlayLayer.METADATA -> metadataEditor?.let { state ->
-            DownloadMetadataEditorSheet(state, actions.saveMetadata, actions.dismissMetadataEditor)
+            DownloadMetadataEditorSheet(state, actions.tools.saveMetadata, actions.tools.dismissMetadataEditor)
         }
         DownloadsOverlayLayer.BATCH -> DownloadBatchDialogs(actions, uiState, controls)
         DownloadsOverlayLayer.ITEM_DIALOGS -> DownloadItemDialogs(actions, uiState, controls)

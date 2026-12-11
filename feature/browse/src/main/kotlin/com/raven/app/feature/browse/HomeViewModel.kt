@@ -3,17 +3,13 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.TagDictionary
-import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.BrowsePositionRepository
-import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.FeedRequest
@@ -26,7 +22,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -93,23 +88,20 @@ class HomeViewModel(
     shelfRepository: ShelfRepository,
     browsePositionRepository: BrowsePositionRepository,
     private val dispatchers: AppDispatchers,
-    tagDictionary: TagDictionary = TagDictionary.default,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    downloadStateRepository: DownloadStateRepository? = null,
-    downloadEnqueuer: BrowseDownloadEnqueuer? = null,
-    privateLibrary: PrivateLibraryAccess? = null,
-    private val sessionStore: SiteSessionStore? = null,
-    discoveryHome: DiscoveryHomeFeed? = null,
-    networkConnected: StateFlow<Boolean>? = null,
+    dependencies: HomeViewModelDependencies = HomeViewModelDependencies(),
 ) : ViewModel() {
+    private val tagDictionary = dependencies.tagDictionary
+    private val sessionStore = dependencies.sessionStore
+    private val privateLibrary = dependencies.privateLibrary
     private val sites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
     private val loader = HomeFeedLoader(
-        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore, networkConnected,
+        viewModelScope, dispatchers, siteRegistry, sites, preferencesRepository, sessionStore, dependencies.networkConnected,
     )
     private val positions = HomeBrowsePosition(viewModelScope, browsePositionRepository)
     private val showSiteSwitchTutorial = MutableStateFlow(false)
     private val cards = BrowseCardController(
-        viewModelScope, dispatchers.io, shelfRepository, favoriteRepository, downloadStateRepository, downloadEnqueuer,
+        viewModelScope, dispatchers.io, shelfRepository, favoriteRepository,
+        dependencies.downloadStateRepository, dependencies.downloadEnqueuer,
         downloadSiteIds = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
             sites.resolve(settings.activeSiteId, policy)
         }.distinctUntilChanged(),
@@ -132,11 +124,11 @@ class HomeViewModel(
     val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore)
         .observe(
             preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKeys,
-            historyRepository, shelfRepository, browsePositionRepository, tagDictionaryRepository,
+            historyRepository, shelfRepository, browsePositionRepository, dependencies.tagDictionaryRepository,
         ).observeFeedRequests(siteKeyFlow, loader::loadIfNeeded, loader::stop)
         .onEach { state ->
             val publicVisibility = privateLibrary?.snapshot(includeUnlocked = false)
-            if (privateLibrary == null || publicVisibility != null) discoveryHome?.publish(state, publicVisibility)
+            if (privateLibrary == null || publicVisibility != null) dependencies.discoveryHome?.publish(state, publicVisibility)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), HomeUiState())
 

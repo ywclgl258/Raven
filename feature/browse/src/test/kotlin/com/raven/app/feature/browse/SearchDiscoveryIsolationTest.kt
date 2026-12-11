@@ -162,14 +162,16 @@ class SearchDiscoveryIsolationTest {
 
     private fun BrowseTestHarness.viewModel(sessions: InMemorySiteSessionStore, vararg plugins: SitePlugin) =
         SearchViewModel(
-            siteRegistry = SiteRegistry(plugins.asList()),
-            preferencesRepository = preferencesRepository,
-            searchHistoryRepository = searchHistoryRepository,
-            subscriptionRepository = subscriptionRepository,
-            historyRepository = historyRepository,
-            shelfRepository = shelfRepository,
-            dispatchers = dispatchers,
-            sessionStore = sessions,
+            dependencies = SearchViewModelDependencies(
+                siteRegistry = SiteRegistry(plugins.asList()),
+                preferencesRepository = preferencesRepository,
+                searchHistoryRepository = searchHistoryRepository,
+                subscriptionRepository = subscriptionRepository,
+                historyRepository = historyRepository,
+                shelfRepository = shelfRepository,
+                dispatchers = dispatchers,
+                sessionStore = sessions,
+            ),
         )
 
     private fun homeWithWork(siteId: SiteId, workId: String) = HomeFeed(

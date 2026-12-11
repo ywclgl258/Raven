@@ -32,48 +32,36 @@ import com.raven.app.core.model.SiteId
 
 @Composable
 fun SiteSwitcherDrawerContent(
-    sites: List<SiteDescriptor>,
-    activeSiteId: SiteId,
-    pinnedSiteIds: List<SiteId>,
-    onSelectSite: (SiteId) -> Unit,
-    onTogglePinSite: (SiteId) -> Unit,
+    state: SiteSwitcherState,
+    actions: SiteSwitcherActions,
     modifier: Modifier = Modifier,
     editPinsMode: Boolean = false,
-    siteOpenCounts: Map<SiteId, Int> = emptyMap(),
-    startupDefaultSiteId: SiteId? = null,
     startupSiteMode: Boolean = false,
-    dynamicSiteSorting: Boolean = true,
-    onDynamicSiteSortingChange: (Boolean) -> Unit = {},
-    onReorderPinnedSites: (List<SiteId>) -> Unit = {},
     onToggleStartupSiteMode: () -> Unit = {},
-    onSelectStartupDefaultSite: (SiteId?) -> Unit = {},
-    authenticatedSiteIds: Set<SiteId> = emptySet(),
-    unhealthySiteIds: Set<SiteId> = emptySet(),
-    safeCoverMode: Boolean = false,
-    onToggleSafeCoverMode: (() -> Unit)? = null,
 ) {
     var selectedCategory by rememberSaveable { mutableStateOf(SiteSwitcherCategory.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
-    val categories = remember(sites) {
-        SiteSwitcherCategory.entries.filter { category -> sites.any(category::includes) }
+    val categories = remember(state.sites) {
+        SiteSwitcherCategory.entries.filter { category -> state.sites.any(category::includes) }
     }
     val category = selectedCategory.takeIf { categories.size > 2 && it in categories } ?: SiteSwitcherCategory.ALL
     val tiles = SiteTileOptions(
-        activeSiteId, startupDefaultSiteId, remember(pinnedSiteIds) { pinnedSiteIds.toSet() }, editPinsMode, startupSiteMode,
-        authenticatedSiteIds, unhealthySiteIds, onSelectSite, onSelectStartupDefaultSite, onTogglePinSite,
+        state.activeSiteId, state.startupDefaultSiteId, remember(state.pinnedSiteIds) { state.pinnedSiteIds.toSet() },
+        editPinsMode, startupSiteMode, state.authenticatedSiteIds, state.unhealthySiteIds,
+        actions.onSelectSite, actions.onSelectStartupDefaultSite, actions.onTogglePinSite,
     )
-    val showSearch = shouldShowSiteSwitcherSearch(sites.size)
+    val showSearch = shouldShowSiteSwitcherSearch(state.sites.size)
     val effectiveQuery = if (showSearch) query.trim() else ""
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SiteSwitcherFilters(showSearch, query, { query = it }, categories, category, { selectedCategory = it })
         SiteSwitcherResults(
-            sites, pinnedSiteIds, siteOpenCounts, dynamicSiteSorting, category, effectiveQuery, tiles,
-            onReorderPinnedSites, Modifier.weight(1f),
+            state.sites, state.pinnedSiteIds, state.siteOpenCounts, state.dynamicSiteSorting, category, effectiveQuery, tiles,
+            actions.onReorderPinnedSites, Modifier.weight(1f),
             management = { defaultName ->
                 SiteSwitcherManagement(
-                    defaultName, startupSiteMode, dynamicSiteSorting, pinnedSiteIds.size, safeCoverMode,
-                    onToggleStartupSiteMode, { onSelectStartupDefaultSite(null) },
-                    onDynamicSiteSortingChange, onToggleSafeCoverMode,
+                    defaultName, startupSiteMode, state.dynamicSiteSorting, state.pinnedSiteIds.size, state.safeCoverMode,
+                    onToggleStartupSiteMode, { actions.onSelectStartupDefaultSite(null) },
+                    actions.onDynamicSiteSortingChange, actions.onToggleSafeCoverMode,
                 )
             },
         )

@@ -14,7 +14,7 @@ internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = actions.clearMessage,
+                onDismiss = actions.items.clearMessage,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -23,7 +23,7 @@ internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState
     item(key = "hist_media_chips") {
         LibraryMediaFilterChips(
             selected = uiState.mediaFilter,
-            onSelect = actions.selectMediaFilter,
+            onSelect = actions.filters.selectMediaFilter,
         )
     }
 
@@ -32,7 +32,7 @@ internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState
             items = ShelfCompletionFilter.entries,
             selectedItem = uiState.completionFilter,
             labelProvider = { it.label },
-            onItemSelected = actions.selectCompletionFilter,
+            onItemSelected = actions.filters.selectCompletionFilter,
             keyProvider = { it.name },
         )
     }
@@ -42,7 +42,7 @@ internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState
             LibrarySiteFilterChips(
                 options = uiState.siteOptions,
                 selectedSiteId = uiState.siteFilter,
-                onSelectSite = actions.selectSiteFilter,
+                onSelectSite = actions.filters.selectSiteFilter,
             )
         }
     }

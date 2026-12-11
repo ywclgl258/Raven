@@ -52,12 +52,12 @@ internal fun LazyListScope.historyEntries(
                 item = entry.mediaItem,
                 onClick = {
                     if (uiState.selectionMode) {
-                        actions.toggleSelectEntry(entry)
+                        actions.selection.toggleSelectEntry(entry)
                     } else {
                         navigator.openHistoryEntry(entry)
                     }
                 },
-                onLongClick = { actions.toggleSelectEntry(entry) },
+                onLongClick = { actions.selection.toggleSelectEntry(entry) },
                 subtitle = "${entry.siteLabel} · ${entry.statusCaption} · ${formatRelativeTime(entry.updatedAt)}",
                 progressFraction = entry.progressFraction.takeIf { it > 0f },
                 statusContent = {
@@ -70,7 +70,7 @@ internal fun LazyListScope.historyEntries(
                         selectionMode = uiState.selectionMode,
                         selected = selected,
                         onAddToShelf = { onPickShelf(listOf(entry)) },
-                        onRemove = { actions.removeEntry(entry) },
+                        onRemove = { actions.items.removeEntry(entry) },
                     )
                 },
                 modifier = libraryItemMotion().padding(horizontal = 16.dp),

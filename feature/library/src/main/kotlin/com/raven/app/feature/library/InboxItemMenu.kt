@@ -31,7 +31,7 @@ internal fun InboxItemMenu(
             icon = RavenIcons.Outlined.PlayArrow,
             showChevron = true,
             onClick = {
-                if (!target.isRead) actions.markRead(target.id)
+                if (!target.isRead) actions.inbox.markRead(target.id)
                 onDismiss()
                 navigator.openInboxItem(target)
             },
@@ -41,7 +41,7 @@ internal fun InboxItemMenu(
             title = if (target.isRead) "标为未读" else "标为已读",
             glyph = if (target.isRead) RavenMorphIcons.MailUnread else RavenMorphIcons.MailRead,
             onClick = {
-                if (target.isRead) actions.markUnread(target.id) else actions.markRead(target.id)
+                if (target.isRead) actions.inbox.markUnread(target.id) else actions.inbox.markRead(target.id)
                 onDismiss()
             },
         )
@@ -51,7 +51,7 @@ internal fun InboxItemMenu(
             icon = RavenIcons.Outlined.DeleteOutline,
             destructive = true,
             onClick = {
-                actions.deleteInboxItem(target)
+                actions.inbox.deleteInboxItem(target)
                 onDismiss()
             },
         )

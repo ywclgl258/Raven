@@ -91,7 +91,8 @@ internal fun HomeDestination(
     }
 }
 
-internal class HomeFeedActions(
+/** Home 信息流与教学动作集合。 */
+data class HomeFeedActions(
     val onOpenSiteSwitcher: () -> Unit,
     val onRefresh: () -> Unit,
     val onLoadNextPage: () -> Unit,
@@ -101,33 +102,31 @@ internal class HomeFeedActions(
     val onSaveBrowsePosition: (workId: String, throughPage: Int, shelfId: String) -> Unit,
     val onSelectLanguage: (ComicLanguage) -> Unit,
     val onToggleWatchLater: (MediaItem) -> Unit,
+    val onCompleteHomeTutorial: () -> Unit = {},
+    val onSkipAllTutorials: () -> Unit = {},
 )
 
 @Composable
 internal fun HomeSiteSwitcher(
     uiState: HomeUiState,
-    sites: BrowseSiteActions,
+    actions: SiteSwitcherActions,
     showSiteSwitcher: MutableState<Boolean>,
     activeSite: SiteDescriptor?,
     safeCoverMode: Boolean,
-    onToggleSafeCoverMode: (() -> Unit)?,
 ) {
     if (showSiteSwitcher.value && activeSite != null) {
         SiteSwitcherSheet(
-            sites = uiState.allSites,
-            activeSiteId = activeSite.id,
-            pinnedSiteIds = uiState.pinnedSiteIds,
-            siteOpenCounts = uiState.siteOpenCounts,
-            startupDefaultSiteId = uiState.startupDefaultSiteId,
-            dynamicSiteSorting = uiState.dynamicSiteSorting,
-            onDynamicSiteSortingChange = sites.onSetDynamicSiteSorting,
-            onReorderPinnedSites = sites.onReorderPinnedSites,
-            onSelectStartupDefaultSite = sites.onSelectStartupDefaultSite,
-            onSelectSite = sites.onSelectSite,
-            onTogglePinSite = sites.onTogglePinSite,
+            state = SiteSwitcherState(
+                sites = uiState.allSites,
+                activeSiteId = activeSite.id,
+                pinnedSiteIds = uiState.pinnedSiteIds,
+                siteOpenCounts = uiState.siteOpenCounts,
+                startupDefaultSiteId = uiState.startupDefaultSiteId,
+                dynamicSiteSorting = uiState.dynamicSiteSorting,
+                safeCoverMode = safeCoverMode,
+            ),
+            actions = actions,
             onDismissRequest = { showSiteSwitcher.value = false },
-            safeCoverMode = safeCoverMode,
-            onToggleSafeCoverMode = onToggleSafeCoverMode,
         )
     }
 }
@@ -158,8 +157,6 @@ internal fun HomeMediaSheet(
 internal fun HomeTutorial(
     uiState: HomeUiState,
     feed: HomeFeedActions,
-    onCompleteHomeTutorial: () -> Unit,
-    onSkipAllTutorials: () -> Unit,
 ) {
     if (uiState.showHomeTutorial && !uiState.isLoading) {
         val siteCount = uiState.allSites.size
@@ -181,11 +178,11 @@ internal fun HomeTutorial(
             ),
             onComplete = {
                 feed.onDismissTutorial()
-                onCompleteHomeTutorial()
+                feed.onCompleteHomeTutorial()
             },
             onSkipAll = {
                 feed.onDismissTutorial()
-                onSkipAllTutorials()
+                feed.onSkipAllTutorials()
             },
         )
     }

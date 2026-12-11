@@ -57,7 +57,7 @@ fun HistoryScreen(
     val onExpand: (Boolean) -> Unit = { searchExpanded = it }
     val onMeasure: (Int) -> Unit = { topBarHeightPx = it }
     val onClear = { showClearConfirm = true }
-    BackHandler(enabled = uiState.selectionMode, onBack = actions.clearSelection)
+    BackHandler(enabled = uiState.selectionMode, onBack = actions.selection.clearSelection)
     var confirmBulkRemove by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
     Box(

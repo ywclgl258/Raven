@@ -114,7 +114,7 @@ class BrowseErrorFormattingTest {
                 shelfRepository = harness.shelfRepository,
                 browsePositionRepository = harness.browsePositionRepository,
                 dispatchers = harness.dispatchers,
-                networkConnected = connected,
+                dependencies = HomeViewModelDependencies(networkConnected = connected),
             )
 
             vm.uiState.test {

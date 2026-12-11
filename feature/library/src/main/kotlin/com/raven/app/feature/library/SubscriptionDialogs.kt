@@ -23,15 +23,15 @@ internal fun SubscriptionGroupEditor(
         onDismiss = {
             if (!uiState.isSavingGroup) {
                 onClose()
-                actions.clearGroupEditorError()
+                actions.groups.clearGroupEditorError()
             }
         },
         onSave = { slug, label, coverage, siteIds ->
             val group = editingGroup
             if (group == null) {
-                actions.createSubscriptionGroup(slug, label, coverage, siteIds)
+                actions.groups.createSubscriptionGroup(slug, label, coverage, siteIds)
             } else {
-                actions.updateSubscriptionGroup(group, label, coverage, siteIds)
+                actions.groups.updateSubscriptionGroup(group, label, coverage, siteIds)
             }
         },
     )
@@ -51,7 +51,7 @@ internal fun ConfirmGroupDelete(
         destructive = true,
         onConfirm = {
             onCloseGroup()
-            actions.deleteSubscriptionGroup(group)
+            actions.groups.deleteSubscriptionGroup(group)
         },
     )
 }
@@ -70,7 +70,7 @@ internal fun ConfirmSavedSearchDelete(
         destructive = true,
         onConfirm = {
             onCloseSearch()
-            actions.deleteSavedSearch(saved)
+            actions.groups.deleteSavedSearch(saved)
         },
     )
 }
@@ -94,8 +94,8 @@ internal fun SubscriptionsTutorial(uiState: SubscriptionsUiState, actions: Subsc
                     icon = RavenIcons.Outlined.NotificationsActive,
                 ),
             ),
-            onComplete = actions.completeSubscriptionsTutorial,
-            onSkipAll = actions.skipAllTutorials,
+            onComplete = actions.ui.completeSubscriptionsTutorial,
+            onSkipAll = actions.ui.skipAllTutorials,
         )
     }
 }

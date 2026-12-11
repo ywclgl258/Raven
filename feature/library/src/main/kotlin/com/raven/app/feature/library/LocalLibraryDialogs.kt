@@ -38,7 +38,7 @@ internal fun LocalLibraryBookDialogs(
     editingBook?.let { book ->
         LocalMetadataEditor(
             book = book,
-            onSave = { value -> actions.saveMetadata(value) { onEditingBookChange(null) } },
+            onSave = { value -> actions.item.saveMetadata(value) { onEditingBookChange(null) } },
             onDismiss = { onEditingBookChange(null) },
         )
     }
@@ -51,7 +51,7 @@ internal fun LocalLibraryBookDialogs(
             destructive = true,
             onConfirm = {
                 onRemovingBookChange(null)
-                actions.removeBook(book.id)
+                actions.item.removeBook(book.id)
             },
             onDismissRequest = { onRemovingBookChange(null) },
         )
@@ -78,7 +78,7 @@ internal fun LocalLibraryBatchDialogs(
             destructive = true,
             onConfirm = {
                 onDismissBatchDelete()
-                actions.removeSelectedBooks()
+                actions.item.removeSelectedBooks()
             },
             onDismissRequest = onDismissBatchDelete,
         )
@@ -87,8 +87,8 @@ internal fun LocalLibraryBatchDialogs(
         ShelfPickerBottomSheet(
             shelves = uiState.shelves,
             itemCount = uiState.selectedIds.size,
-            onSelectShelf = { shelfId -> actions.addSelectedToShelf(shelfId) },
-            onCreateAndAdd = { name -> actions.createShelfAndAddSelected(name) },
+            onSelectShelf = { shelfId -> actions.item.addSelectedToShelf(shelfId) },
+            onCreateAndAdd = { name -> actions.item.createShelfAndAddSelected(name) },
             onDismiss = onDismissShelfPicker,
         )
     }

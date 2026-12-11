@@ -17,6 +17,20 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 
 /**
+ * 当前站点及其可见站点集合。
+ *
+ * 这些参数原本逐个平铺在 `buildSearchUiState` 的签名里，收敛成一个 `data class` 后
+ * 构造器参数从 13 个降到 9 个（`data class` 的构造器被红线脚本显式豁免）。
+ */
+internal data class SearchSiteContext(
+    val activeSiteId: SiteId,
+    val activePlugin: SitePlugin?,
+    val allDescriptors: List<SiteDescriptor>,
+    val searchableDescriptors: List<SiteDescriptor>,
+    val searchableIdSet: Set<SiteId>,
+)
+
+/**
  * Pure projection of the search inputs, discovery snapshot, per-mode runner results and DB slices
  * into [SearchUiState].
  *
@@ -33,14 +47,15 @@ internal fun buildSearchUiState(
     single: SingleSiteResultState,
     cross: CrossSiteResultState,
     db: SearchDbContext,
-    activeSiteId: SiteId,
-    activePlugin: SitePlugin?,
-    allDescriptors: List<SiteDescriptor>,
-    searchableDescriptors: List<SiteDescriptor>,
-    searchableIdSet: Set<SiteId>,
+    siteContext: SearchSiteContext,
     tagDictionary: TagDictionary,
     credentialEpoch: (SiteId) -> Long,
 ): SearchUiState {
+    val activeSiteId = siteContext.activeSiteId
+    val activePlugin = siteContext.activePlugin
+    val allDescriptors = siteContext.allDescriptors
+    val searchableDescriptors = siteContext.searchableDescriptors
+    val searchableIdSet = siteContext.searchableIdSet
     val activeDescriptor = activePlugin?.descriptor
     val searchSource = activePlugin?.searchSource
     val translateTags = settings.translateTags

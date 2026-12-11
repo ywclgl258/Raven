@@ -140,7 +140,8 @@ class ExploreInterestsTest {
         val home = DiscoveryHomeFeed().apply { publish(HomeUiState(activeSite = site, isLoading = false, heroItems = works.take(1)), null) }
         val vm = ExploreViewModel(
             SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
-            harness.shelfRepository, harness.dispatchers, discoveryHome = home,
+            harness.shelfRepository, harness.dispatchers,
+            dependencies = ExploreViewModelDependencies(discoveryHome = home),
         )
         vm.uiState.test {
             advanceUntilIdle()

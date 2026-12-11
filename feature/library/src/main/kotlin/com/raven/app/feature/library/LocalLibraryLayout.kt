@@ -88,8 +88,8 @@ internal fun LocalLibraryLayout(
                 uiState = uiState,
                 searchExpanded = effectiveSearchExpanded,
                 onSearchExpandedChange = { searchExpanded = it },
-                onSearchQueryChange = actions.updateSearchQuery,
-                onToggleSelectionMode = actions.toggleSelectionMode,
+                onSearchQueryChange = actions.filters.updateSearchQuery,
+                onToggleSelectionMode = actions.selection.toggleSelectionMode,
             )
             content(4.dp, Modifier.weight(1f).fillMaxWidth())
         }
@@ -113,7 +113,7 @@ private fun LocalLibraryStandaloneTopBar(
         title = "本地库管理",
         subtitle = capacitySummary,
         searchQuery = uiState.searchQuery,
-        onSearchQueryChange = actions.updateSearchQuery,
+        onSearchQueryChange = actions.filters.updateSearchQuery,
         searchExpanded = searchExpanded,
         onSearchExpandedChange = onSearchExpandedChange,
         searchPlaceholder = "搜索本地漫画或视频…",
@@ -127,7 +127,7 @@ private fun LocalLibraryStandaloneTopBar(
         },
         actions = {
             RavenIconButton(
-                onClick = actions.toggleSelectionMode,
+                onClick = actions.selection.toggleSelectionMode,
                 modifier = Modifier.testTag("local_library_multiselect_button"),
                 contentDescription = "批量管理",
             ) {

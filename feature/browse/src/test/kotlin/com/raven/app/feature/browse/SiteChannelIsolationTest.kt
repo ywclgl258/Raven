@@ -104,7 +104,8 @@ class SiteChannelIsolationTest {
         val vm = SiteFeedViewModel(
             RavenRoute.SiteFeed(siteId.value, section = "following"), SiteRegistry(listOf(plugin)),
             harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
-            harness.subscriptionRepository, harness.dispatchers, sessionStore = sessions,
+            harness.subscriptionRepository, harness.dispatchers,
+            dependencies = SiteFeedViewModelDependencies(sessionStore = sessions),
         )
         vm.uiState.test {
             advanceUntilIdle()

@@ -18,10 +18,6 @@ import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SavedSearch
-import com.raven.app.core.model.SearchHistoryEntry
-import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** 搜索发现面板：历史、保存的搜索、热门标签与作品榜单。从 `SearchScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
@@ -34,29 +30,16 @@ internal fun shouldShowSiteTagRanking(mode: SearchMode, hasRanking: Boolean): Bo
 
 @Composable
 internal fun SearchDiscoveryPanel(
-    mode: SearchMode,
-    activeSite: SiteDescriptor?,
-    searchHistory: List<SearchHistoryEntry>,
-    savedSearches: List<SavedSearch>,
-    siteShortNames: Map<SiteId, String>,
-    trendingTags: List<SearchTrendingTag>,
-    hotTagRanking: List<SearchTrendingTag>,
-    hotWorksRanking: List<MediaItem>,
-    watchProgressMap: Map<String, Float>,
-    readingProgressMap: Map<String, Float>,
-    onSelectHistory: (SearchHistoryEntry) -> Unit,
-    onRemoveHistory: (SearchHistoryEntry) -> Unit,
-    onClearHistory: () -> Unit,
-    onApplySavedSearch: (SavedSearch) -> Unit,
-    onDeleteSavedSearch: (String) -> Unit,
+    data: SearchDiscoveryData,
+    saved: SavedSearchActions,
     onSelectTagSlug: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onLongClickMedia: (MediaItem) -> Unit,
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
-    val showRankedTags = shouldShowSiteTagRanking(mode, hotTagRanking.isNotEmpty())
-    val isEmpty = searchHistory.isEmpty() && savedSearches.isEmpty() && trendingTags.isEmpty() &&
-        !showRankedTags && hotWorksRanking.isEmpty()
+    val showRankedTags = shouldShowSiteTagRanking(data.mode, data.hotTagRanking.isNotEmpty())
+    val isEmpty = data.searchHistory.isEmpty() && data.savedSearches.isEmpty() && data.trendingTags.isEmpty() &&
+        !showRankedTags && data.hotWorksRanking.isEmpty()
     if (isEmpty) {
         RavenEmptyState(
             title = "开始探索与检索",
@@ -77,37 +60,38 @@ internal fun SearchDiscoveryPanel(
             .fillMaxSize()
             .testTag("search_discovery_panel"),
     ) {
-        if (savedSearches.isNotEmpty()) {
+        if (data.savedSearches.isNotEmpty()) {
             item(key = "saved_searches_block") {
-                SavedSearchSection(savedSearches, onApplySavedSearch, onDeleteSavedSearch)
+                SavedSearchSection(data.savedSearches, saved.onApplySavedSearch, saved.onDeleteSavedSearch)
             }
         }
-        if (searchHistory.isNotEmpty()) {
+        if (data.searchHistory.isNotEmpty()) {
             item(key = "search_history_block") {
                 SearchHistorySection(
-                    searchHistory, siteShortNames, onSelectHistory, onRemoveHistory, onClearHistory,
+                    data.searchHistory, data.siteShortNames,
+                    saved.onSelectHistory, saved.onRemoveHistory, saved.onClearHistory,
                 )
             }
         }
 
-        if (trendingTags.isNotEmpty()) {
+        if (data.trendingTags.isNotEmpty()) {
             item(key = "search_trending_tags_block") {
-                TrendingTagSection(activeSite, trendingTags, onSelectTagSlug)
+                TrendingTagSection(data.activeSite, data.trendingTags, onSelectTagSlug)
             }
         }
 
-        if (hotWorksRanking.isNotEmpty()) {
+        if (data.hotWorksRanking.isNotEmpty()) {
             item(key = "search_hot_works_ranking_block") {
                 HotWorksShelf(
-                    activeSite, hotWorksRanking, watchProgressMap, readingProgressMap, onOpenMedia,
-                    onLongClickMedia,
+                    data.activeSite, data.hotWorksRanking, data.watchProgressMap, data.readingProgressMap,
+                    onOpenMedia, onLongClickMedia,
                 )
             }
         }
 
         if (showRankedTags) {
             item(key = "search_hot_tag_ranking_block") {
-                RankedTagsSection(hotTagRanking, onSelectTagSlug)
+                RankedTagsSection(data.hotTagRanking, onSelectTagSlug)
             }
         }
     }

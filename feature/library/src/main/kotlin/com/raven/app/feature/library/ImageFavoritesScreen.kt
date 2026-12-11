@@ -71,7 +71,7 @@ fun ImageFavoritesScreen(
             permissionRequest.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
-    BackHandler(enabled = uiState.selection.active && !isExporting, onBack = actions.exitSelection)
+    BackHandler(enabled = uiState.selection.active && !isExporting, onBack = actions.selection.exitSelection)
     ImageAlbumContent(
         navigator, modifier, embedded, actions, onScrollFractionChange, uiState, sections,
         isExporting, confirmClear, startSlideshow, onExport, controls,

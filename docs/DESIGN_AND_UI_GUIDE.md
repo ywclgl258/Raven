@@ -640,6 +640,24 @@ powershell -NoProfile -File .\scripts\check-redlines.ps1
 
 ---
 
+### 6.2 参数承载对象约定（红线参数上限的落地形态）
+
+`scripts/check-redlines.ps1` 对参数数量设硬上限（`@Composable` ≤ 14、普通函数 ≤ 10、非 `data class` 构造 ≤ 12）。当一个 Screen 入口需要承载大量回调与状态时，按下表收敛，而不是继续追加参数：
+
+| 承载类型 | 形态 | 职责 | 已落地示例 |
+|---|---|---|---|
+| `XxxActions` | `internal class`（字段 ≤ 12）或 `internal data class` | 一组同类回调（查询 / 选择 / 批量 / 条目 / 分组）；字段过多时再拆子包 | `DownloadsScreenActions` 的 `filters`/`selection`/`item`/`tools`/`batch`/`groups` 子包、`SearchQueryActions`、`BrowseSiteActions` |
+| `XxxCallbacks` / `XxxChrome` | `internal data class` | 一次性回调与呈现态（操作提示条、安全封面、返回、教程） | `SearchScreenCallbacks`、`SearchScreenChrome` |
+| `XxxState` / `XxxBundle` | `internal data class` | 跨层传递的只读状态（站点切换器、卡片集合、分页） | `SiteSwitcherState`、`BrowseCardBundle`、`BrowseGridPaging` |
+| `XxxDependencies` | `data class` | ViewModel 的构造依赖；`data class` 构造器被门禁显式豁免 | `SearchViewModelDependencies`、`ExploreViewModelDependencies`、`HomeViewModelDependencies` |
+
+硬性规则：
+
+1. **入口装配、内容层只收**：动作对象在 Screen 入口（`XxxScreen`）构建，`XxxScreenContent` 与其下游只接收承载对象，不再逐个透传 lambda。
+2. **只搬不改**：拆分只搬运参数与回调归属；渲染分支、回调执行顺序、默认值语义必须逐条保持不变，`@Stable` 标注范围不得缩小。
+3. **可见性与命名**：承载类型一律 `internal`（ViewModel 依赖包因 `ViewModel` 为 `public` 而随之为 `public`）；纯值集合用 `data class`，需要独立持有 `MutableState` 的用 `internal class` + `@Stable`。
+4. **红线只降不升**：新增参数前先确认能否归入既有承载对象；存量条目在 `config/redlines-baseline.json` 中只允许减少（`-UpdateBaseline` 后核对差异只删不增）。
+
 ## 7. 媒体详情页 Hero 契约对比
 
 Raven 有 4 套媒体首屏视觉实现，分别服务不同媒体形态与页面层级。本节记录它们当前的契约边界，供新增媒体形态时对齐；**当前结论是不合并**（依据见 7.2）。

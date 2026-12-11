@@ -119,13 +119,15 @@ class SearchSavedShortcutsTest {
         route: RavenRoute.Search = RavenRoute.Search(),
     ) = SearchViewModel(
         initialRoute = route,
-        siteRegistry = SiteRegistry(plugins),
-        preferencesRepository = preferencesRepository,
-        searchHistoryRepository = searchHistoryRepository,
-        subscriptionRepository = subscriptionRepository,
-        historyRepository = historyRepository,
-        shelfRepository = shelfRepository,
-        dispatchers = dispatchers,
+        dependencies = SearchViewModelDependencies(
+            siteRegistry = SiteRegistry(plugins),
+            preferencesRepository = preferencesRepository,
+            searchHistoryRepository = searchHistoryRepository,
+            subscriptionRepository = subscriptionRepository,
+            historyRepository = historyRepository,
+            shelfRepository = shelfRepository,
+            dispatchers = dispatchers,
+        ),
     )
 
     private fun searchableSite(siteId: SiteId) = FakeSitePlugin(

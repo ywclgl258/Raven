@@ -38,7 +38,72 @@ fun ExploreScreen(
     ExploreScreenContent(
         uiState = uiState,
         navigator = navigator,
+        modifier = modifier,
+        actions = exploreScreenActions(
+            viewModel = viewModel,
+            recommendationsViewModel = recommendationsViewModel,
+            navigator = navigator,
+            siteId = siteId,
+            shelves = shelves,
+            selectedShelfIds = inspectedShelfIds,
+            favoriteKeys = favoriteKeys,
+            downloadStates = downloadStates,
+        ),
         recommendations = recommendations,
+        actionMessage = actionMessage,
+        onDismissActionMessage = viewModel::clearActionMessage,
+        safeCoverMode = safeCoverMode,
+        onToggleSafeCoverMode = onToggleSafeCoverMode,
+    )
+}
+
+/** 在屏幕入口一次性构建发现页的动作集合，内容层只负责分发。 */
+private fun exploreScreenActions(
+    viewModel: ExploreViewModel,
+    recommendationsViewModel: ExploreRecommendationsViewModel,
+    navigator: BrowseNavigator,
+    siteId: SiteId?,
+    shelves: List<ShelfWithSummary>,
+    selectedShelfIds: Set<String>,
+    favoriteKeys: Set<String>,
+    downloadStates: Map<String, MediaCardDownloadState>,
+): ExploreScreenActions = ExploreScreenActions(
+    filters = ExploreFilterActions(
+        onSelectSection = { viewModel.selectSection(it, siteId) },
+        onSelectSort = { viewModel.selectSort(it, siteId) },
+        onSelectLanguage = { viewModel.selectLanguage(it, siteId) },
+        onClearFilters = { viewModel.clearFilters(siteId) },
+        onApplyAdvancedFilters = { filters, language ->
+            viewModel.applyAdvancedFilters(filters, language, siteId)
+        },
+        onResetAdvancedFilters = { viewModel.resetAdvancedFilters(siteId) },
+        onApplyDateRange = { from, to -> viewModel.setDateRange(from, to, siteId) },
+    ),
+    sites = BrowseSiteActions(
+        onSelectSite = viewModel::selectSite,
+        onTogglePinSite = viewModel::togglePinnedSite,
+        onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
+        onReorderPinnedSites = viewModel::reorderPinnedSites,
+        onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
+    ),
+    feed = ExploreFeedActions(
+        onRefresh = viewModel::refresh,
+        onLoadNextPage = viewModel::loadNextPage,
+        onSaveBrowsePosition = viewModel::saveBrowsePosition,
+    ),
+    media = BrowseCardActions(
+        onToggleWatchLater = viewModel::toggleWatchLater,
+        favoriteKeys = favoriteKeys,
+        downloadStates = downloadStates,
+        onToggleFavorite = viewModel::toggleFavorite,
+        onDownloadMedia = viewModel::downloadMedia,
+        shelves = shelves,
+        selectedShelfIds = selectedShelfIds,
+        onInspectShelfTarget = viewModel::inspectShelfTarget,
+        onToggleShelfMembership = viewModel::setShelfMembership,
+        onCreateShelfAndAdd = viewModel::createShelfAndAdd,
+    ),
+    forYou = ExploreRecommendationActions(
         onRefreshRecommendations = recommendationsViewModel::refreshRecommendations,
         onAdjustRecommendationTag = recommendationsViewModel::adjustRecommendationTag,
         onRecommendationPaneVisibility = recommendationsViewModel::setTabVisible,
@@ -50,110 +115,33 @@ fun ExploreScreen(
         onRecommendationSkipped = { item -> recommendationsViewModel.recordSkipped(listOf(item)) },
         onRecommendationBlocked = recommendationsViewModel::blockRecommendation,
         onRestoreBlockedWorks = recommendationsViewModel::restoreBlockedWorks,
-        discovery = ExploreDiscoveryActions(
-            viewModel::selectKind, viewModel::openResults, viewModel::closeResults,
-            viewModel::saveInterest, viewModel::setInterestEnabled, viewModel::clearInterest,
-        ),
-        onSelectSite = viewModel::selectSite,
-        onTogglePinSite = viewModel::togglePinnedSite,
-        onReorderPinnedSites = viewModel::reorderPinnedSites,
-        onSetDynamicSiteSorting = viewModel::setDynamicSiteSorting,
-        onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
-        onSelectSection = { viewModel.selectSection(it, siteId) },
-        onSelectSort = { viewModel.selectSort(it, siteId) },
-        onSelectLanguage = { viewModel.selectLanguage(it, siteId) },
-        onClearFilters = { viewModel.clearFilters(siteId) },
-        onApplyAdvancedFilters = { filters, language -> viewModel.applyAdvancedFilters(filters, language, siteId) },
-        onResetAdvancedFilters = { viewModel.resetAdvancedFilters(siteId) },
-        onApplyDateRange = { from, to -> viewModel.setDateRange(from, to, siteId) },
-        onRefresh = viewModel::refresh,
-        onLoadNextPage = viewModel::loadNextPage,
-        onToggleWatchLater = viewModel::toggleWatchLater,
-        onSaveBrowsePosition = viewModel::saveBrowsePosition,
-        shelves = shelves,
-        selectedShelfIds = inspectedShelfIds,
-        onInspectShelfTarget = viewModel::inspectShelfTarget,
-        onToggleShelfMembership = viewModel::setShelfMembership,
-        onCreateShelfAndAdd = viewModel::createShelfAndAdd,
-        favoriteKeys = favoriteKeys,
-        downloadStates = downloadStates,
-        onToggleFavorite = viewModel::toggleFavorite,
-        onDownloadMedia = viewModel::downloadMedia,
-        actionMessage = actionMessage,
-        onDismissActionMessage = viewModel::clearActionMessage,
-        safeCoverMode = safeCoverMode,
-        onToggleSafeCoverMode = onToggleSafeCoverMode,
-        modifier = modifier,
-    )
-}
+    ),
+    discovery = ExploreDiscoveryActions(
+        onSelectKind = viewModel::selectKind,
+        onOpenResults = viewModel::openResults,
+        onCloseResults = viewModel::closeResults,
+        onSaveInterest = viewModel::saveInterest,
+        onSetInterestEnabled = viewModel::setInterestEnabled,
+        onClearInterest = viewModel::clearInterest,
+    ),
+)
 
 @Composable
-fun ExploreScreenContent(
+internal fun ExploreScreenContent(
     uiState: ExploreUiState,
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
+    actions: ExploreScreenActions,
     recommendations: ExploreRecommendationsUiState = ExploreRecommendationsUiState(),
-    onRefreshRecommendations: () -> Unit = {},
-    onAdjustRecommendationTag: (TagRef, LibraryTagPreference) -> Unit = { _, _ -> },
-    onRecommendationPaneVisibility: (Boolean) -> Unit = {},
-    onOpenRecommendation: (MediaItem) -> Unit = {},
-    onRecommendationExposed: (MediaItem) -> Unit = {},
-    onRecommendationSkipped: (MediaItem) -> Unit = {},
-    onRecommendationBlocked: (MediaItem) -> Unit = {},
-    onRestoreBlockedWorks: () -> Unit = {},
-    onSelectSite: (SiteId) -> Unit,
-    onTogglePinSite: (SiteId) -> Unit,
-    onSelectSection: (SiteSectionSpec?) -> Unit,
-    onSelectSort: (FeedSort) -> Unit,
-    onSelectLanguage: (ComicLanguage) -> Unit,
-    onClearFilters: () -> Unit,
-    onApplyAdvancedFilters: (AdvancedSearchFilters, ComicLanguage) -> Unit,
-    onResetAdvancedFilters: () -> Unit,
-    onApplyDateRange: (String?, String?) -> Unit,
-    onRefresh: () -> Unit,
-    onLoadNextPage: () -> Unit,
-    onToggleWatchLater: (MediaItem) -> Unit,
-    onSaveBrowsePosition: (workId: String, throughPage: Int) -> Unit,
-    onSelectStartupDefaultSite: (SiteId?) -> Unit = {},
-    onReorderPinnedSites: (List<SiteId>) -> Unit = {},
-    onSetDynamicSiteSorting: (Boolean) -> Unit = {},
-    favoriteKeys: Set<String> = emptySet(),
-    downloadStates: Map<String, MediaCardDownloadState> = emptyMap(),
-    onToggleFavorite: ((MediaItem) -> Unit)? = null,
-    onDownloadMedia: ((MediaItem) -> Unit)? = null,
     actionMessage: BrowseActionMessage? = null,
     onDismissActionMessage: (Long) -> Unit = {},
-    shelves: List<ShelfWithSummary> = emptyList(),
-    selectedShelfIds: Set<String> = emptySet(),
-    onInspectShelfTarget: (MediaItem?) -> Unit = {},
-    onToggleShelfMembership: (shelfId: String, item: MediaItem, add: Boolean) -> Unit = { _, _, _ -> },
-    onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,
-    discovery: ExploreDiscoveryActions = ExploreDiscoveryActions(),
 ) {
-    val filters = ExploreFilterActions(
-        onSelectSection, onSelectSort, onSelectLanguage, onClearFilters,
-        onApplyAdvancedFilters, onResetAdvancedFilters, onApplyDateRange,
-    )
-    val sites = BrowseSiteActions(
-        onSelectSite, onTogglePinSite, onSelectStartupDefaultSite, onReorderPinnedSites,
-        onSetDynamicSiteSorting,
-    )
-    val feed = ExploreFeedActions(onRefresh, onLoadNextPage, onSaveBrowsePosition)
-    val media = BrowseCardActions(
-        onToggleWatchLater, favoriteKeys, downloadStates, onToggleFavorite, onDownloadMedia,
-        shelves, selectedShelfIds, onInspectShelfTarget, onToggleShelfMembership,
-        onCreateShelfAndAdd,
-    )
-    val forYou = ExploreRecommendationActions(
-        onRefreshRecommendations, onAdjustRecommendationTag, onRecommendationPaneVisibility,
-        onOpenRecommendation, onRecommendationExposed, onRecommendationSkipped,
-        onRecommendationBlocked, onRestoreBlockedWorks,
-    )
     ExploreDestination(
-        filters, sites, feed, media, forYou, uiState, navigator, recommendations, modifier,
-        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, discovery,
+        actions.filters, actions.sites, actions.feed, actions.media, actions.forYou,
+        uiState, navigator, recommendations, modifier,
+        actionMessage, onDismissActionMessage, safeCoverMode, onToggleSafeCoverMode, actions.discovery,
     )
 }
 

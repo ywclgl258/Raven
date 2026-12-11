@@ -11,10 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SitePlugin
@@ -42,22 +39,26 @@ fun SiteFeedScreen(
         uiState = uiState,
         plugin = viewModel.plugin,
         navigator = navigator,
-        onSelectSort = viewModel::selectSort,
-        onSelectLanguage = viewModel::selectLanguage,
-        onToggleSubscribe = viewModel::toggleSubscription,
-        onRefresh = viewModel::refresh,
-        onLoadNextPage = viewModel::loadNextPage,
-        onToggleWatchLater = viewModel::toggleWatchLater,
-        onSaveBrowsePosition = viewModel::saveBrowsePosition,
-        shelves = shelves,
-        selectedShelfIds = inspectedShelfIds,
-        onInspectShelfTarget = viewModel::inspectShelfTarget,
-        onToggleShelfMembership = viewModel::setShelfMembership,
-        onCreateShelfAndAdd = viewModel::createShelfAndAdd,
-        favoriteKeys = favoriteKeys,
-        downloadStates = downloadStates,
-        onToggleFavorite = viewModel::toggleFavorite,
-        onDownloadMedia = viewModel::downloadMedia,
+        actions = SiteFeedActions(
+            onSelectSort = viewModel::selectSort,
+            onSelectLanguage = viewModel::selectLanguage,
+            onToggleSubscribe = viewModel::toggleSubscription,
+            onRefresh = viewModel::refresh,
+            onLoadNextPage = viewModel::loadNextPage,
+            onSaveBrowsePosition = viewModel::saveBrowsePosition,
+        ),
+        cards = BrowseCardBundle(
+            favoriteKeys = favoriteKeys,
+            downloadStates = downloadStates,
+            shelves = shelves,
+            selectedShelfIds = inspectedShelfIds,
+            onToggleWatchLater = viewModel::toggleWatchLater,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadMedia = viewModel::downloadMedia,
+            onInspectShelfTarget = viewModel::inspectShelfTarget,
+            onToggleShelfMembership = viewModel::setShelfMembership,
+            onCreateShelfAndAdd = viewModel::createShelfAndAdd,
+        ),
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,
         modifier = modifier,
@@ -70,25 +71,11 @@ fun SiteFeedScreenContent(
     uiState: SiteFeedUiState,
     plugin: SitePlugin?,
     navigator: BrowseNavigator,
-    onSelectSort: (FeedSort) -> Unit,
-    onSelectLanguage: (ComicLanguage) -> Unit,
-    onToggleSubscribe: () -> Unit,
-    onRefresh: () -> Unit,
-    onLoadNextPage: () -> Unit,
-    onToggleWatchLater: (MediaItem) -> Unit,
-    onSaveBrowsePosition: (workId: String, throughPage: Int) -> Unit,
+    actions: SiteFeedActions,
+    cards: BrowseCardBundle,
+    actionMessage: BrowseActionMessage?,
+    onDismissActionMessage: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    favoriteKeys: Set<String> = emptySet(),
-    downloadStates: Map<String, MediaCardDownloadState> = emptyMap(),
-    onToggleFavorite: ((MediaItem) -> Unit)? = null,
-    onDownloadMedia: ((MediaItem) -> Unit)? = null,
-    actionMessage: BrowseActionMessage? = null,
-    onDismissActionMessage: (Long) -> Unit = {},
-    shelves: List<ShelfWithSummary> = emptyList(),
-    selectedShelfIds: Set<String> = emptySet(),
-    onInspectShelfTarget: (MediaItem?) -> Unit = {},
-    onToggleShelfMembership: (shelfId: String, item: MediaItem, add: Boolean) -> Unit = { _, _, _ -> },
-    onCreateShelfAndAdd: (name: String, item: MediaItem) -> Unit = { _, _ -> },
 ) {
     val colors = LocalRavenColors.current
     val actionTargetItem = remember(uiState.site?.id) { mutableStateOf<MediaItem?>(null) }
@@ -105,20 +92,16 @@ fun SiteFeedScreenContent(
                 onDismiss = onDismissActionMessage,
             )
         }
-        SiteFeedTopBar(uiState, navigator, onToggleSubscribe)
+        SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe)
 
-        SiteFeedFilters(uiState, onSelectSort, onSelectLanguage)
+        SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage)
 
         SiteFeedStream(
-            uiState, plugin, navigator, onRefresh, onLoadNextPage, onSaveBrowsePosition,
+            uiState, plugin, navigator, actions.onRefresh, actions.onLoadNextPage, actions.onSaveBrowsePosition,
             actionTargetItem,
         )
     }
 
 
-    SiteFeedCardActions(
-        uiState, plugin, navigator, onToggleWatchLater, favoriteKeys, downloadStates,
-        onToggleFavorite, onDownloadMedia, shelves, selectedShelfIds, onInspectShelfTarget,
-        onToggleShelfMembership, onCreateShelfAndAdd, actionTargetItem,
-    )
+    SiteFeedCardActions(uiState, plugin, navigator, cards, actionTargetItem)
 }

@@ -63,35 +63,35 @@ class DownloadsScreenActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.enterSelection("q1")
+            actions.selection.enterSelection("q1")
             advanceUntilIdle()
             assertEquals(setOf("q1"), expectMostRecentItem().selectedIds)
 
-            actions.toggleSelection("c1")
+            actions.selection.toggleSelection("c1")
             advanceUntilIdle()
             assertEquals(setOf("q1", "c1"), expectMostRecentItem().selectedIds)
 
-            actions.toggleSelection("q1")
+            actions.selection.toggleSelection("q1")
             advanceUntilIdle()
             assertEquals(setOf("c1"), expectMostRecentItem().selectedIds)
 
-            actions.selectAllVisible()
+            actions.selection.selectAllVisible()
             advanceUntilIdle()
             assertEquals(setOf("q1", "c1"), expectMostRecentItem().selectedIds)
 
-            actions.clearSelection()
+            actions.selection.clearSelection()
             advanceUntilIdle()
             val cleared = expectMostRecentItem()
             assertFalse(cleared.selectionMode)
             assertTrue(cleared.selectedIds.isEmpty())
 
-            actions.selectTab(DownloadStatusTab.COMPLETED)
-            actions.updateSearchQuery("c1")
-            actions.toggleFiltersExpanded()
-            actions.selectKindFilter(DownloadKindFilter.COMIC)
-            actions.selectSiteFilter(SiteId.NHENTAI)
-            actions.selectSort(DownloadSort.OLDEST)
-            actions.selectGroupMode(DownloadGroupMode.SITE)
+            actions.filters.selectTab(DownloadStatusTab.COMPLETED)
+            actions.filters.updateSearchQuery("c1")
+            actions.filters.toggleFiltersExpanded()
+            actions.filters.selectKindFilter(DownloadKindFilter.COMIC)
+            actions.filters.selectSiteFilter(SiteId.NHENTAI)
+            actions.view.selectSort(DownloadSort.OLDEST)
+            actions.view.selectGroupMode(DownloadGroupMode.SITE)
             advanceUntilIdle()
 
             val filtered = expectMostRecentItem()
@@ -123,19 +123,19 @@ class DownloadsScreenActionsTest {
                 kind = DownloadKind.COMIC,
                 status = DownloadStatus.COMPLETED,
             )
-            actions.openPrimary(completed)
+            actions.item.openPrimary(completed)
             assertEquals("c1", navigator.readerOpens.single().mediaId)
             assertTrue(navigator.readerOpens.single().offlineOnly)
 
-            actions.openPrimary(sampleDownload(id = "q1", status = DownloadStatus.QUEUED))
+            actions.item.openPrimary(sampleDownload(id = "q1", status = DownloadStatus.QUEUED))
             advanceUntilIdle()
             assertEquals(listOf("q1"), harness.downloadGateway.pausedIds)
 
-            actions.openPrimary(sampleDownload(id = "p1", status = DownloadStatus.PAUSED))
+            actions.item.openPrimary(sampleDownload(id = "p1", status = DownloadStatus.PAUSED))
             advanceUntilIdle()
             assertEquals(listOf("p1"), harness.downloadGateway.resumedIds)
 
-            actions.openPrimary(sampleDownload(id = "f1", status = DownloadStatus.FAILED))
+            actions.item.openPrimary(sampleDownload(id = "f1", status = DownloadStatus.FAILED))
             advanceUntilIdle()
             assertEquals(listOf("f1"), harness.downloadGateway.retriedIds)
             cancelAndIgnoreRemainingEvents()
@@ -157,27 +157,27 @@ class DownloadsScreenActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.pauseAll()
+            actions.batch.pauseAll()
             advanceUntilIdle()
             assertTrue(harness.downloadGateway.pausedIds.contains("a1"))
 
-            actions.resumeAll()
+            actions.batch.resumeAll()
             advanceUntilIdle()
             assertTrue(harness.downloadGateway.resumedIds.contains("p2"))
 
-            actions.syncFromDisk()
+            actions.batch.syncFromDisk()
             advanceUntilIdle()
             assertEquals(1, harness.downloadGateway.syncFromDiskCount)
 
-            actions.prioritize("q1")
+            actions.item.prioritize("q1")
             advanceUntilIdle()
             assertEquals(listOf("q1"), harness.downloadGateway.prioritizedIds)
 
-            actions.createGroup("新分组", setOf("q1"))
+            actions.groups.createGroup("新分组", setOf("q1"))
             advanceUntilIdle()
             assertEquals("新分组", harness.downloadStateRepository.getById("q1")?.groupName)
 
-            actions.delete(sampleDownload(id = "c1"))
+            actions.item.delete(sampleDownload(id = "c1"))
             advanceUntilIdle()
             assertEquals(listOf("c1"), harness.downloadGateway.deletedIds)
             cancelAndIgnoreRemainingEvents()
@@ -193,11 +193,11 @@ class DownloadsScreenActionsTest {
             awaitItem()
             advanceUntilIdle()
 
-            actions.inspectIntegrity(sampleDownload(id = "c1", status = DownloadStatus.COMPLETED))
+            actions.item.inspectIntegrity(sampleDownload(id = "c1", status = DownloadStatus.COMPLETED))
             advanceUntilIdle()
             assertEquals(listOf("c1"), harness.downloadGateway.inspectedIds)
 
-            actions.dismissIntegritySheet()
+            actions.item.dismissIntegritySheet()
             advanceUntilIdle()
             assertEquals(null, expectMostRecentItem().integrityState)
             cancelAndIgnoreRemainingEvents()

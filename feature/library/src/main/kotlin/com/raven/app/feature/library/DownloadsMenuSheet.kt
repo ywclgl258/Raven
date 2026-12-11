@@ -30,39 +30,39 @@ internal fun DownloadMenuSheet(
                 null
             },
             onPause = if (item.status.isActiveTransfer()) {
-                { actions.pause(item.id) }
+                { actions.item.pause(item.id) }
             } else {
                 null
             },
             onResume = if (item.status == DownloadStatus.PAUSED) {
-                { actions.resume(item.id) }
+                { actions.item.resume(item.id) }
             } else {
                 null
             },
             onRetry = if (item.status.needsAttention()) {
-                { actions.retry(item.id) }
+                { actions.item.retry(item.id) }
             } else {
                 null
             },
             onPrioritize = if (canReorder) {
-                { actions.prioritize(item.id) }
+                { actions.item.prioritize(item.id) }
             } else {
                 null
             },
             onMoveUp = if (canReorder) {
-                { actions.movePriority(item.id, +1) }
+                { actions.item.movePriority(item.id, +1) }
             } else {
                 null
             },
             onMoveDown = if (canReorder) {
-                { actions.movePriority(item.id, -1) }
+                { actions.item.movePriority(item.id, -1) }
             } else {
                 null
             },
             onEditGroup = { controls.groupEditTarget = item },
-            onEditMetadata = { actions.openMetadataEditor(item) },
+            onEditMetadata = { actions.tools.openMetadataEditor(item) },
             onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
-                { actions.inspectIntegrity(item) }
+                { actions.item.inspectIntegrity(item) }
             } else {
                 null
             },
@@ -75,9 +75,9 @@ internal fun DownloadMenuSheet(
                 null
             },
             onDelete = { controls.deleteConfirmTarget = item },
-            onTogglePinnedKeep = { actions.togglePinnedKeep(item) },
+            onTogglePinnedKeep = { actions.item.togglePinnedKeep(item) },
             onCancelQueued = if (item.status.isInProgressBucket()) {
-                { actions.cancelQueued(item) }
+                { actions.item.cancelQueued(item) }
             } else {
                 null
             },
@@ -97,7 +97,7 @@ internal fun DownloadItemDialogs(
         DownloadGroupEditorSheet(
             item = item,
             existingGroups = uiState.availableGroups,
-            onSave = { group -> actions.setGroup(item.id, group) },
+            onSave = { group -> actions.groups.setGroup(item.id, group) },
             onDismiss = { controls.groupEditTarget = null },
         )
     }
@@ -106,8 +106,8 @@ internal fun DownloadItemDialogs(
     uiState.integrityState?.let { state ->
         GalleryIntegrityAuditSheet(
             state = state,
-            onRepair = { actions.repairGallery(state.item) },
-            onDismiss = actions.dismissIntegritySheet,
+            onRepair = { actions.item.repairGallery(state.item) },
+            onDismiss = actions.item.dismissIntegritySheet,
         )
     }
 
@@ -125,7 +125,7 @@ internal fun DownloadItemDialogs(
             destructive = true,
             onConfirm = {
                 controls.deleteConfirmTarget = null
-                actions.delete(item)
+                actions.item.delete(item)
             },
         )
     }
@@ -144,8 +144,8 @@ internal fun DownloadItemDialogs(
             onConfirm = {
                 val batch = targets
                 controls.upscaleConfirmTargets = null
-                actions.clearSelection()
-                actions.startUpscale(batch)
+                actions.selection.clearSelection()
+                actions.tools.startUpscale(batch)
             },
         )
     }

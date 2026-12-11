@@ -75,7 +75,7 @@ internal fun LazyListScope.subscriptionManagementItems(
             LibraryFeedbackBanner(
                 message = uiState.message.orEmpty(),
                 tone = RavenStatusTone.ACCENT,
-                onDismiss = actions.clearMessage,
+                onDismiss = actions.ui.clearMessage,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -86,7 +86,7 @@ internal fun LazyListScope.subscriptionManagementItems(
             LibrarySiteFilterChips(
                 options = uiState.subscriptionSiteOptions,
                 selectedSiteId = uiState.selectedSiteId,
-                onSelectSite = actions.selectSubscriptionSite,
+                onSelectSite = actions.groups.selectSubscriptionSite,
             )
         }
     }
@@ -123,7 +123,7 @@ internal fun LazyListScope.subscriptionManagementItems(
                     group = group,
                     siteLabels = uiState.siteLabels,
                     isChecking = isChecking,
-                    onCheck = { actions.checkSubscriptionGroup(group) },
+                    onCheck = { actions.groups.checkSubscriptionGroup(group) },
                     onEdit = { onEdit(group) },
                     onDelete = { onDelete(group) },
                     modifier = libraryItemMotion().padding(horizontal = 16.dp),
@@ -157,7 +157,7 @@ internal fun SubscriptionsToolbar(
             Icon(RavenIcons.Outlined.Add, contentDescription = null, tint = colors.inkPrimary)
         }
         RavenIconButton(
-            onClick = actions.refreshAllUpdates,
+            onClick = actions.groups.refreshAllUpdates,
             enabled = !uiState.refreshProgress.isRefreshing,
             modifier = Modifier.testTag("subscriptions_refresh_button"),
             contentDescription = "检查更新",

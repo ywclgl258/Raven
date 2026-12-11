@@ -26,12 +26,12 @@ internal fun ExploreFeedLayout(
     exploreStage: ExploreStage,
     motionReduced: Boolean,
     reduceTransparency: Boolean,
-    hasActiveSummary: Boolean,
     scroll: ExploreFeedScroll,
     chrome: ExploreFeedChromeState,
     filterLabels: ExploreFilterLabels,
 ) {
     val colors = LocalRavenColors.current
+    val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
     Column(
         modifier = Modifier
             .fillMaxSize()

@@ -33,14 +33,14 @@ internal fun BoxScope.DownloadsSelectionToolbar(
         }
         RavenFloatingToolbar(
             selectedCount = uiState.selectedIds.size,
-            onClearSelection = actions.clearSelection,
+            onClearSelection = actions.selection.clearSelection,
             actions = listOf(
                 RavenToolbarAction(
                     id = "select_all",
                     label = "全选",
                     icon = RavenIcons.Outlined.SelectAll,
                     enabled = uiState.items.isNotEmpty(),
-                    onClick = actions.selectAllVisible,
+                    onClick = actions.selection.selectAllVisible,
                 ),
                 RavenToolbarAction(
                     id = "upscale",
@@ -61,7 +61,7 @@ internal fun BoxScope.DownloadsSelectionToolbar(
                     label = if (allSelectedPinned) "取消保留" else "保留",
                     icon = if (allSelectedPinned) RavenIcons.Filled.Lock else RavenIcons.Outlined.Lock,
                     enabled = uiState.selectedIds.isNotEmpty(),
-                    onClick = { actions.batchSetPinnedKeep(!allSelectedPinned) },
+                    onClick = { actions.groups.batchSetPinnedKeep(!allSelectedPinned) },
                 ),
                 RavenToolbarAction(
                     id = "delete",

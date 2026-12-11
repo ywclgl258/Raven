@@ -1,8 +1,11 @@
 package com.raven.app
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -24,10 +27,13 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.directorySections
 import com.raven.app.core.sitespi.feedSections
+import com.raven.app.feature.browse.BrowseCardBundle
 import com.raven.app.feature.browse.BrowseNavigator
+import com.raven.app.feature.browse.HomeFeedActions
 import com.raven.app.feature.browse.HomeScreenContent
 import com.raven.app.feature.browse.HomeUiState
 import com.raven.app.feature.browse.SiteFunctionsScreen
+import com.raven.app.feature.browse.SiteSwitcherActions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -115,11 +121,9 @@ class SiteChannelsAndroidTest {
         val navigator = ChannelNavigator()
         compose.setContent {
             RavenTheme {
-                HomeScreenContent(
+                homeContent(
                     uiState = HomeUiState(activeSite = site, allSites = listOf(site), primaryItems = listOf(work), isLoading = false),
                     navigator = navigator,
-                    onSelectSite = {}, onTogglePinSite = {}, onSelectLanguage = {}, onRefresh = {}, onLoadNextPage = {},
-                    onToggleWatchLater = {}, onDismissTutorial = {}, onSaveBrowsePosition = { _, _, _ -> }, onDismissRestoredPosition = {},
                 )
             }
         }
@@ -137,10 +141,9 @@ class SiteChannelsAndroidTest {
         val navigator = ChannelNavigator()
         compose.setContent {
             RavenTheme {
-                HomeScreenContent(
-                    uiState = state, navigator = navigator, onSelectSite = {}, onTogglePinSite = {},
-                    onSelectLanguage = {}, onRefresh = {}, onLoadNextPage = {}, onToggleWatchLater = {},
-                    onDismissTutorial = {}, onSaveBrowsePosition = { _, _, _ -> }, onDismissRestoredPosition = {},
+                homeContent(
+                    uiState = state,
+                    navigator = navigator,
                 )
             }
         }
@@ -161,6 +164,32 @@ class SiteChannelsAndroidTest {
         }
         compose.onNodeWithText("打开安全验证").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(site.id, navigator.challengeSite) }
+    }
+
+    @Composable
+    private fun homeContent(
+        uiState: HomeUiState,
+        navigator: BrowseNavigator,
+    ) {
+        HomeScreenContent(
+            uiState = uiState,
+            navigator = navigator,
+            switcher = SiteSwitcherActions(),
+            cards = BrowseCardBundle(),
+            feed = HomeFeedActions(
+                onOpenSiteSwitcher = {},
+                onRefresh = {},
+                onLoadNextPage = {},
+                onDismissTutorial = {},
+                onDismissRestoredPosition = {},
+                onItemLongClick = {},
+                onSaveBrowsePosition = { _, _, _ -> },
+                onSelectLanguage = {},
+                onToggleWatchLater = {},
+            ),
+            showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
+            actionTargetItem = remember { mutableStateOf<MediaItem?>(null) },
+        )
     }
 
     private class ChannelNavigator : BrowseNavigator {

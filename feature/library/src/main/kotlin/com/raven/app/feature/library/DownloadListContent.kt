@@ -31,14 +31,14 @@ internal fun LazyListScope.downloadListSections(
                 DownloadsEmptyState(
                     uiState = uiState,
                     onSearch = navigator::openSearch,
-                    onResetFilters = actions.resetExtraFilters,
+                    onResetFilters = actions.filters.resetExtraFilters,
                 )
             }
 
             is DownloadSectionRow.Header -> item(key = "dl_section_header_${row.section.key}") {
                 DownloadSectionHeader(
                     section = row.section,
-                    onToggle = { actions.toggleSection(row.section.key) },
+                    onToggle = { actions.view.toggleSection(row.section.key) },
                 )
             }
 
@@ -53,9 +53,9 @@ internal fun LazyListScope.downloadListSections(
                     selectionMode = uiState.selectionMode,
                     selected = item.id in uiState.selectedIds,
                     onPrimaryClick = {
-                        if (uiState.selectionMode) actions.toggleSelection(item.id) else actions.openPrimary(item)
+                        if (uiState.selectionMode) actions.selection.toggleSelection(item.id) else actions.item.openPrimary(item)
                     },
-                    onLongClick = { actions.enterSelection(item.id) },
+                    onLongClick = { actions.selection.enterSelection(item.id) },
                     onMenuClick = { onMenuTarget(item) },
                     modifier = libraryItemMotion().padding(horizontal = 16.dp),
                 )
@@ -95,7 +95,7 @@ internal fun DownloadsListContent(
                     listState = listState,
                     orderedKeys = orderedItemIds,
                     keyResolver = ::downloadIdForCardKey,
-                    onSelectKeys = actions.selectRange,
+                    onSelectKeys = actions.selection.selectRange,
                 )
                 .testTag("downloads_list"),
             contentPadding = PaddingValues(top = contentTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),

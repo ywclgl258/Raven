@@ -23,7 +23,7 @@ internal fun FavoritesGroupingBar(
             items = FavoriteGroupMode.entries,
             selectedItem = uiState.groupMode,
             labelProvider = { it.label },
-            onItemSelected = actions.selectGroupMode,
+            onItemSelected = actions.filters.selectGroupMode,
             keyProvider = { it.name },
             iconProvider = { mode -> mode.icon() },
             contentPadding = padding,
@@ -33,7 +33,7 @@ internal fun FavoritesGroupingBar(
     if (showInlineSearch) {
         LibraryExpandableInlineSearchRow(
             query = uiState.searchQuery,
-            onQueryChange = actions.updateSearchQuery,
+            onQueryChange = actions.filters.updateSearchQuery,
             expanded = searchExpanded,
             onExpandedChange = onSearchExpandedChange,
             placeholder = "搜索收藏的作品、标签或作者…",

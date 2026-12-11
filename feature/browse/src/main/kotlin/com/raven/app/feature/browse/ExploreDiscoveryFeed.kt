@@ -51,13 +51,13 @@ internal fun ExploreDiscoveryFeed(
 
     val filterBarVisible = rememberExploreFilterBarVisible(uiState, activeSite, exploreStage, videoGridState, galleryGridState)
 
-    val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
     // The grid must restore with the same insets even when the collapsed filters are not measured.
     val measuredFilterRowHeightPx = rememberSaveable(density.density, density.fontScale) { mutableIntStateOf(0) }
     val measuredSummaryRowHeightPx = rememberSaveable(density.density, density.fontScale) { mutableIntStateOf(0) }
     fun measuredHeight(px: Int, fallback: Dp) = if (px > 0) with(density) { px.toDp() } else fallback
     val filterRowHeightDp = measuredHeight(measuredFilterRowHeightPx.intValue, 52.dp)
     val summaryRowHeightDp = measuredHeight(measuredSummaryRowHeightPx.intValue, 56.dp)
+    val hasActiveSummary = uiState.activeFilterSummary.isNotEmpty()
     val filterBarReservedHeightDp = if (activeSite == null) {
         0.dp
     } else {
@@ -74,7 +74,7 @@ internal fun ExploreDiscoveryFeed(
     ExploreFeedLayout(
         filters, feed, uiState, navigator, actionMessage, onDismissActionMessage,
         overlays, activeSite, exploreStage,
-        motionReduced, reduceTransparency, hasActiveSummary, scroll, chrome, filterLabels,
+        motionReduced, reduceTransparency, scroll, chrome, filterLabels,
     )
 }
 
