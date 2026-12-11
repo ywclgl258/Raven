@@ -80,8 +80,6 @@ internal fun ReaderViewModel.advanceQueue(): Boolean = queue.advanceQueue()
 
 internal fun ReaderViewModel.flushProgress() = controllers.progress.flush()
 
-internal suspend fun ReaderViewModel.flushProgressNow() = controllers.progress.flushNow()
-
     /** Foreground reading-time tracking; the repository drops incognito sites. */
 internal fun ReaderViewModel.startReadingSession() = controllers.sessionRecorder.start()
 

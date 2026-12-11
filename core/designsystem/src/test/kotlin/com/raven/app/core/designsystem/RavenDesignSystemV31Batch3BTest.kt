@@ -1,6 +1,5 @@
 package com.raven.app.core.designsystem
 
-import com.raven.app.core.designsystem.component.NumericSegment
 import com.raven.app.core.designsystem.component.RavenDownloadRowState
 import com.raven.app.core.designsystem.component.RavenErrorCategory
 import com.raven.app.core.designsystem.component.RavenMenuAction
@@ -13,7 +12,6 @@ import com.raven.app.core.designsystem.component.resolveErrorCategorySpec
 import com.raven.app.core.designsystem.component.resolveSnackbarDurationMs
 import com.raven.app.core.designsystem.component.shouldDegradeOverlayToSheet
 import com.raven.app.core.designsystem.component.shouldEmitDownloadBytesUpdate
-import com.raven.app.core.designsystem.component.splitNumericSegments
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -101,31 +99,6 @@ class RavenDesignSystemV31Batch3BTest {
         assertFalse(shouldEmitDownloadBytesUpdate(lastUpdateMs = 1_000L, nowMs = 1_499L))
         assertTrue(shouldEmitDownloadBytesUpdate(lastUpdateMs = 1_000L, nowMs = 1_500L))
         assertTrue(shouldEmitDownloadBytesUpdate(lastUpdateMs = 1_000L, nowMs = 2_200L))
-    }
-
-    @Test
-    fun `numeric text splitter preserves decimal numbers without breaking decimal points`() {
-        assertEquals(
-            listOf(
-                NumericSegment("1.5", isNumeric = true),
-                NumericSegment(" MB / ", isNumeric = false),
-                NumericSegment("2.4", isNumeric = true),
-                NumericSegment(" GB", isNumeric = false),
-            ),
-            splitNumericSegments("1.5 MB / 2.4 GB"),
-        )
-        assertEquals(emptyList<NumericSegment>(), splitNumericSegments(""))
-        assertEquals(listOf(NumericSegment("完成", isNumeric = false)), splitNumericSegments("完成"))
-        assertEquals(
-            listOf(
-                NumericSegment("第 ", isNumeric = false),
-                NumericSegment("12", isNumeric = true),
-                NumericSegment(" / ", isNumeric = false),
-                NumericSegment("48", isNumeric = true),
-                NumericSegment(" 页", isNumeric = false),
-            ),
-            splitNumericSegments("第 12 / 48 页"),
-        )
     }
 
     @Test

@@ -485,7 +485,7 @@ class PlayerUpgradesAndAudioWorkTest {
         vm.saveSkipRule(introStartSeconds = 0, introEndSeconds = 90, outroDurationSeconds = 20, autoSkip = true)
         advanceUntilIdle()
         harness.playbackPort.simulatePosition(10_000L)
-        vm.evaluateSkipRuleTick()
+        vm.skipPrompts.evaluateSkipRuleTick()
         advanceUntilIdle()
 
         assertEquals(90_000L, harness.playbackPort.state.value.positionMs)

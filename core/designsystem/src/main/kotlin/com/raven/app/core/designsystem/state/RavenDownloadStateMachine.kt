@@ -5,9 +5,6 @@ import com.raven.app.core.designsystem.component.RavenDownloadRowState
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.resolveDownloadRowTone
 
-/** Maximum number of concurrently running downloads before new tasks enter the queue. */
-const val RAVEN_MAX_CONCURRENT_DOWNLOADS: Int = 3
-
 /**
  * Recovery action specification for a single [RavenDownloadRowState].
  *
@@ -95,6 +92,3 @@ private val DownloadRecoverySpecs: Map<RavenDownloadRowState, RavenDownloadRecov
 fun resolveDownloadRecoverySpec(state: RavenDownloadRowState): RavenDownloadRecoverySpec =
     DownloadRecoverySpecs.getValue(state)
 
-/** Returns `true` when [activeDownloadCount] has reached [RAVEN_MAX_CONCURRENT_DOWNLOADS] (`>= 3`). */
-fun shouldQueueNewDownload(activeDownloadCount: Int): Boolean =
-    activeDownloadCount >= RAVEN_MAX_CONCURRENT_DOWNLOADS

@@ -14,19 +14,13 @@ import com.raven.app.core.designsystem.component.resolveDownloadRowTone
 import com.raven.app.core.designsystem.component.resolveLanguageBarVisibility
 import com.raven.app.core.designsystem.component.resolveNavigationRailWidthDp
 import com.raven.app.core.designsystem.component.shouldShowCollapsedLanguageFilterStrip
-import com.raven.app.core.designsystem.state.RAVEN_MAX_CONCURRENT_DOWNLOADS
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SEARCH_THRESHOLD
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
 import com.raven.app.core.designsystem.state.RavenPlayerPosture
 import com.raven.app.core.designsystem.state.RavenPlayerPreservedState
-import com.raven.app.core.designsystem.state.RavenSiteSwitchEvent
-import com.raven.app.core.designsystem.state.RavenSiteSwitchPhase
-import com.raven.app.core.designsystem.state.RavenSiteSwitchState
-import com.raven.app.core.designsystem.state.reduceSiteSwitch
 import com.raven.app.core.designsystem.state.resolveDownloadRecoverySpec
 import com.raven.app.core.designsystem.state.resolvePlayerPostureTransition
 import com.raven.app.core.designsystem.state.shouldAutoHidePlayerControls
-import com.raven.app.core.designsystem.state.shouldQueueNewDownload
 import com.raven.app.core.designsystem.state.shouldShowSiteSwitcherSearch
 import com.raven.app.core.designsystem.state.shouldTreatScrubberGestureAsSeek
 import com.raven.app.core.designsystem.theme.RavenHeightClass
@@ -40,47 +34,13 @@ import org.junit.Test
 class RavenStateMachineTest {
 
     @Test
-    fun `site switch reducer guards re-entry, commits on success, rolls back on failure, and silences cancel`() {
+    fun `site switcher exposes its state tag and search threshold helper`() {
         assertEquals("site_switch_state", RAVEN_SITE_SWITCH_STATE_TAG)
         assertEquals(8, RAVEN_SITE_SEARCH_THRESHOLD)
         assertFalse(shouldShowSiteSwitcherSearch(0))
         assertFalse(shouldShowSiteSwitcherSearch(8))
         assertTrue(shouldShowSiteSwitcherSearch(9))
         assertTrue(shouldShowSiteSwitcherSearch(37))
-
-        val idle = RavenSiteSwitchState(activeSiteId = "r34v")
-        assertEquals(idle, reduceSiteSwitch(idle, RavenSiteSwitchEvent.RequestSwitch("r34v")))
-
-        val switching = reduceSiteSwitch(idle, RavenSiteSwitchEvent.RequestSwitch("nhentai"))
-        assertEquals("r34v", switching.activeSiteId)
-        assertEquals("nhentai", switching.pendingSiteId)
-        assertEquals(RavenSiteSwitchPhase.SWITCHING, switching.phase)
-        assertNull(switching.errorMessage)
-
-        assertEquals(switching, reduceSiteSwitch(switching, RavenSiteSwitchEvent.RequestSwitch("hanime1")))
-        assertEquals(switching, reduceSiteSwitch(switching, RavenSiteSwitchEvent.SwitchSucceeded("hanime1")))
-
-        val failed = reduceSiteSwitch(switching, RavenSiteSwitchEvent.SwitchFailed("网络超时"))
-        assertEquals("r34v", failed.activeSiteId)
-        assertNull(failed.pendingSiteId)
-        assertEquals(RavenSiteSwitchPhase.FAILED, failed.phase)
-        assertEquals("网络超时", failed.errorMessage)
-
-        val cancelled = reduceSiteSwitch(switching, RavenSiteSwitchEvent.SwitchCancelled)
-        assertEquals("r34v", cancelled.activeSiteId)
-        assertNull(cancelled.pendingSiteId)
-        assertEquals(RavenSiteSwitchPhase.IDLE, cancelled.phase)
-        assertNull(cancelled.errorMessage)
-
-        val settled = reduceSiteSwitch(switching, RavenSiteSwitchEvent.SwitchSucceeded("nhentai"))
-        assertEquals("nhentai", settled.activeSiteId)
-        assertNull(settled.pendingSiteId)
-        assertEquals(RavenSiteSwitchPhase.SETTLED, settled.phase)
-        assertNull(settled.errorMessage)
-
-        val ack = reduceSiteSwitch(settled, RavenSiteSwitchEvent.AcknowledgeSettled)
-        assertEquals("nhentai", ack.activeSiteId)
-        assertEquals(RavenSiteSwitchPhase.IDLE, ack.phase)
     }
 
     @Test
@@ -136,13 +96,7 @@ class RavenStateMachineTest {
     }
 
     @Test
-    fun `download state machine maps all 13 recovery specs and enforces concurrency cap of 3`() {
-        assertEquals(3, RAVEN_MAX_CONCURRENT_DOWNLOADS)
-        assertFalse(shouldQueueNewDownload(0))
-        assertFalse(shouldQueueNewDownload(2))
-        assertTrue(shouldQueueNewDownload(3))
-        assertTrue(shouldQueueNewDownload(5))
-
+    fun `download state machine maps all 13 recovery specs`() {
         assertEquals(13, RavenDownloadRowState.entries.size)
         for (state in RavenDownloadRowState.entries) {
             assertEquals(resolveDownloadRowTone(state), resolveDownloadRecoverySpec(state).tone)

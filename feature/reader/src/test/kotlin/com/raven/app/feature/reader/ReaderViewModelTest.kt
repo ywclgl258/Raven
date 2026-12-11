@@ -720,7 +720,7 @@ class ReaderViewModelTest {
         advanceUntilIdle()
 
         validVm.onVisiblePagesChanged(anchorPage = 3, visiblePages = setOf(3))
-        validVm.flushProgressNow()
+        validVm.controllers.progress.flushNow()
         advanceUntilIdle()
         assertNull(harness.historyRepository.getReadingProgress(SiteId.NHENTAI, "incog-1"))
 

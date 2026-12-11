@@ -18,14 +18,6 @@ internal fun Module.registerPlaybackBindings() {
     }
 
     single {
-        MediaBandwidthProber(
-            mediaClient = get(NetworkQualifiers.MEDIA),
-            siteRegistryProvider = { get<SiteRegistry>() },
-            dispatchers = get(),
-        )
-    }
-
-    single {
         MediaTransportDataSourceFactory(
             mediaClient = get(NetworkQualifiers.MEDIA),
             siteRegistryProvider = { get<SiteRegistry>() },

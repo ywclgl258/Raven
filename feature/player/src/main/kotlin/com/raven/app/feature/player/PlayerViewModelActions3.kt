@@ -39,8 +39,6 @@ internal fun PlayerViewModel.confirmAdvanceQueue(): Boolean = queueController.ad
 
 internal fun PlayerViewModel.cancelAutoContinueCountdown() = queueController.cancelCountdown()
 
-internal fun PlayerViewModel.evaluateAutoContinueTick(nowElapsedMs: Long = session.elapsedRealtimeMs()): Boolean = queueController.evaluateTick(nowElapsedMs)
-
 internal fun PlayerViewModel.endQueue() = queueController.end()
 
 internal suspend fun PlayerViewModel.flushWatchProgress() { activeTarget.value?.let { progressPolicy.flush(it) } }
@@ -56,4 +54,3 @@ internal fun PlayerViewModel.executeSkipPrompt() = skipPrompts.executeSkipPrompt
 
 internal fun PlayerViewModel.dismissSkipPrompt() = skipPrompts.dismissSkipPrompt()
 
-internal fun PlayerViewModel.evaluateSkipRuleTick(): ActiveSkipPrompt? = skipPrompts.evaluateSkipRuleTick()

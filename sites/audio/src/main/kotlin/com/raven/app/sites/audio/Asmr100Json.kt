@@ -35,9 +35,6 @@ internal fun JsonObject.booleanField(name: String): Boolean? =
 internal fun JsonObject.arrayField(name: String): JsonArray? =
     this[name] as? JsonArray
 
-internal fun JsonObject.jsonArrayField(name: String): JsonArray? =
-    this[name] as? JsonArray
-
 internal fun JsonObject.jsonObjectField(name: String): JsonObject? =
     this[name] as? JsonObject
 

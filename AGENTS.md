@@ -133,7 +133,7 @@ apksigner verify --verbose --print-certs --min-sdk-version 23 --max-sdk-version 
 
 ## 4. 文档导航
 
-- 视觉语言与设计系统总规范（v3.1，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
+- 视觉语言与设计系统总规范（v3.2，根目录唯一权威入口）：[DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)
 - 签名配置、备份、CI 注入与验签实操：[docs/SIGNING.md](docs/SIGNING.md)
 - 新开发者接手、环境红线与日常开发命令：[docs/ONBOARDING.md](docs/ONBOARDING.md)
 - 21 模块系统架构与工程契约：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

@@ -216,7 +216,7 @@ flowchart LR
 | `NetworkQualifiers.PAGE` (`"page"`) | `pageClient` | `5s / 12s / 25s` | `SiteCookieJar` | `32 MiB` | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `credentialGuard` | 站点 HTML 列表/详情页解析 (`SiteHttpClient`) |
 | `NetworkQualifiers.API` (`"api"`) | `apiClient` | `5s / 15s / 25s` | `SiteCookieJar` | `32 MiB` | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `credentialGuard` | 站点 JSON/REST API |
 | `NetworkQualifiers.IMAGE` (`"image"`) | `imageClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | `cookieEpochGuard` → `SiteRequestHeaderInterceptor` → `SiteImageTransportUnwrapInterceptor` → `credentialGuard` | Coil 3 单例 `ImageLoader`、`GalleryPageRepository` |
-| `NetworkQualifiers.MEDIA` (`"media"`) | `mediaClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | `cookieEpochGuard` → **`SiteRequestHeaderInterceptor` 先于 `MediaRedirectCache`（应用 + 网络双拦截器）** → `credentialGuard` | Media3 `MediaTransportDataSourceFactory`、`MediaBandwidthProber` |
+| `NetworkQualifiers.MEDIA` (`"media"`) | `mediaClient` | `5s / 30s / 无限制 (0)` | `SiteCookieJar` | 无 | `cookieEpochGuard` → **`SiteRequestHeaderInterceptor` 先于 `MediaRedirectCache`（应用 + 网络双拦截器）** → `credentialGuard` | Media3 `MediaTransportDataSourceFactory` |
 | `NetworkQualifiers.PROBE` (`"probe"`) | `probeClient` | `3s / 4s / 5s` | `CookieJar.NO_COOKIES` | 无 | `followRedirects(false)`、`retryOnConnectionFailure(false)` | `NetworkDiagnostics` 探活、镜像健康检测 |
 | `NetworkQualifiers.LAN` (`"lan"`) | `lanClient` | `3s / 5s / 8s` | `CookieJar.NO_COOKIES` | 无 | `Proxy.NO_PROXY`、`followRedirects(false)`、零站点请求头装饰 | `LanCastManager` 局域网 DLNA/UPnP 投屏（复用主连接池） |
 | `RavenOkHttpPool.externalApiClient` | `externalApiClient` | `5s / 15s / 25s` | `CookieJar.NO_COOKIES` | 无 | `followSslRedirects(false)`、零站点 Cookie/拦截器 | `RavenUpdater` 元数据、`WebDavSyncClient`、`FeedbackClient`、词典/镜像清单同步 |
@@ -328,7 +328,6 @@ flowchart TB
 | 组件 | 路径 (`core/media/.../playback/`) | 核心参数与决策规则 |
 | :--- | :--- | :--- |
 | `LinkSpeedEstimator` | `LinkSpeedEstimator.kt` | 封装 `DefaultBandwidthMeter`，**纯进程内、不落盘**；`NetworkMonitor.routeEpoch` 变化或超过 `ESTIMATE_TTL_MS = 5 分钟` 自动失效；自动忽略 `.m3u8` 播放列表与 `< 16 KiB` 小样本 |
-| `MediaBandwidthProber` | `MediaBandwidthProber.kt` | 基于 `NetworkQualifiers.MEDIA` 发起短预算测速：`BUDGETED` 首播探测（上限 `128 KiB` / `2s`）与 `BASELINE` 基准探测（`1 MiB`） |
 | `StreamSelector` | `StreamSelection.kt` | `HEADROOM = 0.7`、`DEFAULT_CEILING_HEIGHT = 720`、参考码率阶梯 `144p = 200 kbps .. 2160p = 18000 kbps`。明确选择的清晰度不因瞬时测速而降低；`auto` 按偏好上限选择。过期地址刷新优先保持同一清晰度，不自动降档 |
 | `BufferPlanner` | `BufferPlanner.kt` | 3 档预定义缓冲方案：<br>• `HIGH_BITRATE_PLAN`（`>= 4200 kbps`）：min `8s` / max `40s` / play `500ms` / rebuffer `800ms`<br>• `STANDARD_720P_PLAN`（`>= 2000 kbps`）：min `4s` / max `15s` / play `500ms` / rebuffer `1s`<br>• `LOW_NET_PLAN`（`< 2000 kbps` 或弱网受压）：min `2.5s` / max `12s` / play `500ms` / rebuffer `1s` |
 | `StallPolicy` / `StallTracker` | `StallTracker.kt` | 保留卡顿诊断与计数。`evaluateStallTick()` 等待当前流恢复，无法恢复时显示真实播放错误。 |

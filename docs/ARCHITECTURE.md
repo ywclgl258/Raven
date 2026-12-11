@@ -177,7 +177,7 @@ Notice how `SiteRegistry` sorts all injected `SitePlugin`s deterministically acc
 
 ---
 
-## 4. Raven Design System v3.1 — Dark Obsidian × Apple HIG Precision × Netflix Cinema
+## 4. Raven Design System v3.2 — Dark Obsidian × Apple HIG Precision × Netflix Cinema
 
 All visual tokens live exclusively in `:core:designsystem` (`package com.raven.app.core.designsystem`); the authoritative specification is [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md). Feature modules **must never** hardcode `Color(0x...)` or duplicate theme branches.
 

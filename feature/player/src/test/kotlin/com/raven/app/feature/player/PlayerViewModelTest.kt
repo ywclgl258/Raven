@@ -559,7 +559,7 @@ class PlayerViewModelTest {
                     harness.playbackPort.simulateEnded()
                     advanceUntilIdle()
                     harness.elapsedMs += PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS
-                    assertTrue(vm.evaluateAutoContinueTick())
+                    assertTrue(vm.queueController.evaluateTick())
                 } else {
                     assertTrue(vm.selectQueueItem(1))
                 }
@@ -673,7 +673,7 @@ class PlayerViewModelTest {
             assertEquals(5, ended.queue?.autoContinueRemainingSeconds)
 
             harness.elapsedMs += 2_000L
-            assertFalse(vm.evaluateAutoContinueTick())
+            assertFalse(vm.queueController.evaluateTick())
             advanceUntilIdle()
             assertEquals(3_000L, expectMostRecentItem().queue?.autoContinueRemainingMs)
 
@@ -681,7 +681,7 @@ class PlayerViewModelTest {
             advanceUntilIdle()
             assertFalse(expectMostRecentItem().queue?.autoContinueCountdownActive == true)
             harness.elapsedMs += 10_000L
-            assertFalse(vm.evaluateAutoContinueTick())
+            assertFalse(vm.queueController.evaluateTick())
             advanceUntilIdle()
             assertEquals("q-auto-1", vm.uiState.value.mediaId)
             assertEquals(0, harness.playbackQueueStore.snapshot()?.currentIndex)
@@ -692,8 +692,8 @@ class PlayerViewModelTest {
             assertTrue(expectMostRecentItem().queue?.autoContinueCountdownActive == true)
             harness.elapsedMs += PlayerViewModel.AUTO_CONTINUE_COUNTDOWN_MS
             val loadsBeforeAdvance = harness.playbackPort.onlineLoads.size
-            assertTrue(vm.evaluateAutoContinueTick())
-            assertFalse(vm.evaluateAutoContinueTick())
+            assertTrue(vm.queueController.evaluateTick())
+            assertFalse(vm.queueController.evaluateTick())
             assertFalse(vm.confirmAdvanceQueue())
             advanceUntilIdle()
             val advanced = expectMostRecentItem()

@@ -400,7 +400,7 @@ class SerialChapterNavigationTest {
                 scrollOffsetPx = 640,
                 remainingItemsToBottom = 8,
             )
-            viewModel.flushProgressNow()
+            viewModel.controllers.progress.flushNow()
 
             val progress = harness.historyRepository
                 .observeReadingProgress(SiteId.MANGACOPY, chapters[1].id)
@@ -507,7 +507,7 @@ class SerialChapterNavigationTest {
                 scrollOffsetPx = 0,
                 remainingItemsToBottom = 8,
             )
-            viewModel.flushProgressNow()
+            viewModel.controllers.progress.flushNow()
             assertNull(
                 "reverse scroll must discard the stale appended anchor",
                 harness.historyRepository.getReadingProgress(SiteId.MANGACOPY, chapters[1].id),
@@ -732,7 +732,7 @@ class SerialChapterNavigationTest {
                     reader.onStripChapterPullReleased()
                     expectNoEvents()
                 }
-                reader.flushProgressNow()
+                reader.controllers.progress.flushNow()
                 val progress = harness.historyRepository.getReadingProgress(siteId, current.id)
                 assertEquals(8, progress?.currentPage)
                 assertEquals(true, progress?.completed)

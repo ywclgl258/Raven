@@ -57,7 +57,7 @@ internal suspend fun Asmr100SitePlugin.loadRelatedWorks(
     val responseText = suspendRunCatching {
         this.postApiJson("/api/search/", body, allowCache = true)
     }.getOrNull() ?: return emptyList()
-    val works = runCatching { this.parseJsonObject(responseText).jsonArrayField("works") }.getOrNull()
+    val works = runCatching { this.parseJsonObject(responseText).arrayField("works") }.getOrNull()
         ?: return emptyList()
     return works.mapNotNull { it as? JsonObject }
         .mapNotNull { node ->
@@ -114,7 +114,7 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
             }
             anySuccessful = true
             val root = Json.parseToJsonElement(text).jsonObject
-            val works = root.jsonArrayField("works") ?: continue
+            val works = root.arrayField("works") ?: continue
             val nodes = works.mapNotNull { it as? JsonObject }
             val match = nodes.firstOrNull { node ->
                 node.stringField("source_id")?.equals(normalizedId, ignoreCase = true) == true

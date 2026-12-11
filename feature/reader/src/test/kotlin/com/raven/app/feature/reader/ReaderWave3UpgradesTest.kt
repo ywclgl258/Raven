@@ -284,7 +284,7 @@ class ReaderWave3UpgradesTest {
 
             // Advance to final page (page 2 of 2) and flush progress
             vm.onVisiblePagesChanged(anchorPage = 2, visiblePages = setOf(2))
-            vm.flushProgressNow()
+            vm.controllers.progress.flushNow()
             advanceUntilIdle()
 
             val follow = harness.seriesFollowDao.getOne(SiteId.MANGACOPY.value, parent.seriesId)

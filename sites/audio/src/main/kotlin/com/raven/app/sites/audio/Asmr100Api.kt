@@ -69,7 +69,7 @@ internal suspend fun Asmr100SitePlugin.executeSearchPlan(
     if (fallbackBody == null || page != 1) return primaryText
 
     val primaryRoot = this.parseJsonObject(primaryText)
-    val primaryWorks = primaryRoot.jsonArrayField("works")
+    val primaryWorks = primaryRoot.arrayField("works")
     val primaryCount = primaryRoot.jsonObjectField("pagination")?.longField("totalCount") ?: 0L
     if (primaryWorks != null && primaryWorks.isEmpty() && primaryCount == 0L) {
         val fallbackText = suspendRunCatching {
@@ -77,7 +77,7 @@ internal suspend fun Asmr100SitePlugin.executeSearchPlan(
         }.getOrNull()
         if (fallbackText != null) {
             val fallbackRoot = runCatching { this.parseJsonObject(fallbackText) }.getOrNull()
-            val fallbackWorks = fallbackRoot?.jsonArrayField("works")
+            val fallbackWorks = fallbackRoot?.arrayField("works")
             if (fallbackWorks != null && fallbackWorks.isNotEmpty()) {
                 authorCircleFallbackCache.put(cacheKey, true)
                 return fallbackText
@@ -97,7 +97,7 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
     isUnfilteredCatalog: Boolean,
 ): FeedPage {
     val root = this.parseJsonObject(responseText)
-    val works = root.jsonArrayField("works")
+    val works = root.arrayField("works")
         ?: throw SiteException.ParseError("音声列表缺少 works 数组，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
     val rawItems = works.mapNotNull { node -> node as? JsonObject }
         .mapNotNull { node ->

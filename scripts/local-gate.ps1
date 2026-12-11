@@ -6,7 +6,7 @@
     若未配置 ANDROID_HOME 环境变量，会自动从仓库根目录 local.properties 读取 sdk.dir 并注入当前进程环境。
 .PARAMETER Mode
     Quick       （默认）push 前快检：audit-stats -Verify -> check-redlines -> detekt（可叠加 -IncludeUnitTests）。
-    Full        Quick + 全量 19 模块 JVM 单测 + lintDebug + :app:assembleDebug。
+    Full        Quick + 全量 21 模块 JVM 单测 + lintDebug + :app:assembleDebug。
     Release     Full + verifyRoborazziDebug + 无签名 R8 预检（临时隔离 RAVEN_SIGNING_HOME，绝不接触真实密钥）。
     Screenshots 仅运行 Roborazzi 截图校验（配合 -RecordScreenshots 改为录制基线）。
 .PARAMETER IncludeUnitTests
@@ -229,6 +229,7 @@ $pureJvmTestTasks = @(
     ':sites:video:test',
     ':sites:comic:test',
     ':sites:gallery:test',
+    ':sites:novel:test',
     ':tools:site-canary:test'
 )
 
@@ -261,7 +262,7 @@ try {
             $steps.Add(@{ Name = 'Docs & source baseline (audit-stats -Verify)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-stats.ps1' @('-Verify') } })
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
-            $steps.Add(@{ Name = 'Full 19-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
+            $steps.Add(@{ Name = 'Full 21-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
             $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
@@ -270,7 +271,7 @@ try {
             $steps.Add(@{ Name = 'Docs & source baseline (audit-stats -Verify)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-stats.ps1' @('-Verify') } })
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
-            $steps.Add(@{ Name = 'Full 19-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
+            $steps.Add(@{ Name = 'Full 21-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
             $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
