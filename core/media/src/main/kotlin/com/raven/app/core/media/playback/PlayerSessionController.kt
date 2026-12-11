@@ -65,22 +65,8 @@ class PlayerSessionController(
 
     fun stopForAudio() = engine.stopForAudio()
 
-    fun loadOnline(
-        siteId: SiteId,
-        mediaId: String,
-        sourceUrl: String,
-        streams: List<VideoStream>,
-        preferredQuality: String,
-        startPositionMs: Long = 0L,
-        autoPlay: Boolean = true,
-        streamCacheEnabled: Boolean = false,
-        seekCacheEnabled: Boolean = true,
-        bandwidthKbps: Int = linkSpeedEstimator.estimateKbps(),
-        title: String = "",
-        artworkUrl: String = "",
-    ): VideoStream = media.loadOnline(
-        siteId, mediaId, sourceUrl, streams, preferredQuality, startPositionMs, autoPlay,
-        streamCacheEnabled, seekCacheEnabled, bandwidthKbps, title, artworkUrl,
+    fun loadOnline(request: OnlineMediaRequest): VideoStream = media.loadOnline(
+        request.copy(bandwidthKbps = request.bandwidthKbps ?: linkSpeedEstimator.estimateKbps()),
     )
 
     /** Attaches a site-declared subtitle once the stream is playing (best-effort, no-op if none). */
@@ -102,7 +88,19 @@ class PlayerSessionController(
         val hlsUri = withContext(dispatchers.io) { downloadCaches.hlsUri(cacheKey, sourceRoot) }
         withContext(dispatchers.main) {
             media.loadOffline(
-                siteId, mediaId, sourceUrl, cacheKey, sourceRoot, qualityLabel, startPositionMs, autoPlay, title, artworkUrl, hlsUri,
+                OfflineMediaRequest(
+                    siteId = siteId,
+                    mediaId = mediaId,
+                    sourceUrl = sourceUrl,
+                    cacheKey = cacheKey,
+                    sourceRoot = sourceRoot,
+                    qualityLabel = qualityLabel,
+                    startPositionMs = startPositionMs,
+                    autoPlay = autoPlay,
+                    title = title,
+                    artworkUrl = artworkUrl,
+                    hlsUri = hlsUri,
+                ),
             )
         }
     }
@@ -119,8 +117,19 @@ class PlayerSessionController(
         title: String = "",
         artworkUrl: String = "",
     ) = media.loadOffline(
-        siteId, mediaId, sourceUrl, cacheKey, sourceRoot, qualityLabel, startPositionMs, autoPlay, title, artworkUrl,
-        downloadCaches.hlsUri(cacheKey, sourceRoot),
+        OfflineMediaRequest(
+            siteId = siteId,
+            mediaId = mediaId,
+            sourceUrl = sourceUrl,
+            cacheKey = cacheKey,
+            sourceRoot = sourceRoot,
+            qualityLabel = qualityLabel,
+            startPositionMs = startPositionMs,
+            autoPlay = autoPlay,
+            title = title,
+            artworkUrl = artworkUrl,
+            hlsUri = downloadCaches.hlsUri(cacheKey, sourceRoot),
+        ),
     )
 
     fun loadLocalFile(

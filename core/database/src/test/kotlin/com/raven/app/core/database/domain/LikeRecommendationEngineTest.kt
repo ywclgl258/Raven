@@ -108,16 +108,18 @@ class LikeRecommendationEngineTest {
         )
 
         val ranked = LikeRecommendationEngine.rankSimilarWorks(
-            sourceTitle = "(C108) [Circle] Starlight Chronicles 第1话 [Chinese]",
-            sourceAuthors = listOf("Sensei Tanaka"),
-            sourceTags = listOf(
-                TagRef(label = "mecha", slug = "mecha", namespace = "tag"),
-                TagRef(label = "translated", slug = "translated", namespace = "language"),
+            query = SimilarWorkQuery(
+                sourceTitle = "(C108) [Circle] Starlight Chronicles 第1话 [Chinese]",
+                sourceAuthors = listOf("Sensei Tanaka"),
+                sourceTags = listOf(
+                    TagRef(label = "mecha", slug = "mecha", namespace = "tag"),
+                    TagRef(label = "translated", slug = "translated", namespace = "language"),
+                ),
+                sourceCompositeKey = "nhentai:source",
+                sourceMediaId = "source",
+                candidates = listOf(lowTagWork, highWeightTagWork, sameTitleWork, sameAuthorWork),
             ),
-            sourceCompositeKey = "nhentai:source",
-            sourceMediaId = "source",
-            candidates = listOf(lowTagWork, highWeightTagWork, sameTitleWork, sameAuthorWork),
-            likedTagWeights = likedWeights,
+            signals = SimilarWorkSignals(likedTagWeights = likedWeights),
         )
 
         assertEquals(

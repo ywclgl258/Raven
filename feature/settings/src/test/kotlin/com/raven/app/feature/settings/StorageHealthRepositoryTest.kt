@@ -7,7 +7,9 @@ import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
@@ -218,13 +220,15 @@ class StorageHealthRepositoryTest {
             transactionRunner = ImmediateTransactionRunner,
         )
         val shelfRepo = ShelfRepository(
-            shelfDao = db.shelfDao,
-            shelfItemDao = db.shelfItemDao,
-            smartShelfDao = db.smartShelfDao,
-            watchProgressDao = db.watchProgressDao,
-            readingProgressDao = db.readingProgressDao,
-            favoriteDao = db.favoriteDao,
-            downloadItemDao = downloadDao,
+            daos = ShelfDaos(
+                shelfDao = db.shelfDao,
+                shelfItemDao = db.shelfItemDao,
+                smartShelfDao = db.smartShelfDao,
+                watchProgressDao = db.watchProgressDao,
+                readingProgressDao = db.readingProgressDao,
+                favoriteDao = db.favoriteDao,
+                downloadItemDao = downloadDao,
+            ),
             transactionRunner = ImmediateTransactionRunner,
         )
         val registry = createTestSiteRegistry()
@@ -254,8 +258,10 @@ class StorageHealthRepositoryTest {
             localLibraryImporter = localImporter,
             siteRegistryProvider = { registry },
             dispatchers = mainDispatcherRule.appDispatchers,
-            cacheRootOverride = cacheDir,
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = cacheDir,
+                requireAndroidImageDecoder = false,
+            ),
         )
 
         downloadDao.upsert(
@@ -371,13 +377,15 @@ class StorageHealthRepositoryTest {
             transactionRunner = ImmediateTransactionRunner,
         )
         val shelfRepo = ShelfRepository(
-            shelfDao = db.shelfDao,
-            shelfItemDao = db.shelfItemDao,
-            smartShelfDao = db.smartShelfDao,
-            watchProgressDao = db.watchProgressDao,
-            readingProgressDao = db.readingProgressDao,
-            favoriteDao = db.favoriteDao,
-            downloadItemDao = downloadDao,
+            daos = ShelfDaos(
+                shelfDao = db.shelfDao,
+                shelfItemDao = db.shelfItemDao,
+                smartShelfDao = db.smartShelfDao,
+                watchProgressDao = db.watchProgressDao,
+                readingProgressDao = db.readingProgressDao,
+                favoriteDao = db.favoriteDao,
+                downloadItemDao = downloadDao,
+            ),
             transactionRunner = ImmediateTransactionRunner,
         )
         val registry = createTestSiteRegistry()
@@ -407,8 +415,10 @@ class StorageHealthRepositoryTest {
             localLibraryImporter = localImporter,
             siteRegistryProvider = { registry },
             dispatchers = mainDispatcherRule.appDispatchers,
-            cacheRootOverride = cacheDir,
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = cacheDir,
+                requireAndroidImageDecoder = false,
+            ),
         )
 
         db.settingsDataStore.sites.setSiteHidden(SiteId.NHENTAI, true)

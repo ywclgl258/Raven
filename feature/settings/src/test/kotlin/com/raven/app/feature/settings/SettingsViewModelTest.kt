@@ -8,6 +8,7 @@ import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
@@ -135,8 +136,10 @@ class SettingsViewModelTest {
             localLibraryImporter = localImporter,
             siteRegistryProvider = { siteRegistry },
             dispatchers = mainDispatcherRule.appDispatchers,
-            cacheRootOverride = readingCacheRoot,
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = readingCacheRoot,
+                requireAndroidImageDecoder = false,
+            ),
         )
 
         val proxySelector = SystemProxySelector()

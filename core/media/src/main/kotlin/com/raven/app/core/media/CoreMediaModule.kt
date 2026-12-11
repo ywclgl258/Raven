@@ -6,6 +6,8 @@ import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.download.ActiveReaderSessions
 import com.raven.app.core.media.download.DownloadCoordinator
+import com.raven.app.core.media.download.DownloadEngines
+import com.raven.app.core.media.download.DownloadInfrastructure
 import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.download.DownloadNotificationPrivacy
 import com.raven.app.core.media.download.DownloadPolicyController
@@ -18,7 +20,9 @@ import com.raven.app.core.media.download.file.FileDownloadEngine
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.playback.registerPlaybackBindings
 import com.raven.app.core.media.reader.GalleryExporter
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
+import com.raven.app.core.media.reader.GalleryUpscaleSupport
 import com.raven.app.core.media.reader.JmcomicBitmapUnscrambler
 import com.raven.app.core.media.reader.OfflineUpscaleService
 import com.raven.app.core.media.reader.SrBitmapCache
@@ -115,12 +119,16 @@ val coreMediaModule: Module = module {
             siteRegistryProvider = { get<SiteRegistry>() },
             unscrambler = get(),
             dispatchers = get(),
-            hostPacer = get<HostPacer>(),
-            errorReporter = getOrNull(),
-            isIncognito = { siteId -> get<PreferencesRepository>().privacy.isIncognitoForSite(siteId) },
-            upscaleModelManager = get(),
-            upscaleEngineInstaller = get(),
-            srCache = get(),
+            options = GalleryPageOptions(
+                hostPacer = get<HostPacer>(),
+                errorReporter = getOrNull(),
+                isIncognito = { siteId -> get<PreferencesRepository>().privacy.isIncognitoForSite(siteId) },
+            ),
+            upscale = GalleryUpscaleSupport(
+                upscaleModelManager = get(),
+                upscaleEngineInstaller = get(),
+                srCache = get(),
+            ),
         )
     }
 
@@ -240,16 +248,20 @@ val coreMediaModule: Module = module {
     }
     single {
         DownloadCoordinator(
-            videoDownloadEngine = get(),
-            galleryDownloadEngine = get(),
-            fileDownloadEngine = get(),
+            engines = DownloadEngines(
+                video = get(),
+                gallery = get(),
+                file = get(),
+            ),
             downloadPolicyController = get(),
             downloadStateRepository = get(),
-            storageRootManager = get(),
-            downloadCaches = get(),
-            galleryPageRepository = get(),
-            localLibraryImporter = get(),
-            settingsDataStore = get(),
+            infrastructure = DownloadInfrastructure(
+                storageRootManager = get(),
+                downloadCaches = get(),
+                galleryPageRepository = get(),
+                localLibraryImporter = get(),
+                settingsDataStore = get(),
+            ),
             siteRegistryProvider = { get<SiteRegistry>() },
             applicationScope = get(NetworkQualifiers.APPLICATION_SCOPE),
             dispatchers = get(),

@@ -86,31 +86,11 @@ object LikeRecommendationEngine {
      * 3. High-weight shared tags (guided by local likes + source tag overlap)
      */
     fun rankSimilarWorks(
-        sourceTitle: String,
-        sourceAuthors: Collection<String>,
-        sourceTags: List<TagRef>,
-        sourceCompositeKey: String,
-        sourceMediaId: String,
-        candidates: List<MediaItem>,
-        likedTagWeights: List<LikedTagWeight> = emptyList(),
-        cachedTagsByKey: Map<String, List<TagRef>> = emptyMap(),
-        tagHintKeysByItem: Map<String, Set<String>> = emptyMap(),
-        authorCandidateKeys: Set<String> = emptySet(),
-        titleCandidateKeys: Set<String> = emptySet(),
-        limit: Int = 18,
+        query: SimilarWorkQuery,
+        signals: SimilarWorkSignals = SimilarWorkSignals(),
     ): List<MediaItem> = rankSimilarWorksInternal(
-        sourceTitle = sourceTitle,
-        sourceAuthors = sourceAuthors,
-        sourceTags = sourceTags,
-        sourceCompositeKey = sourceCompositeKey,
-        sourceMediaId = sourceMediaId,
-        candidates = candidates,
-        likedTagWeights = likedTagWeights,
-        cachedTagsByKey = cachedTagsByKey,
-        tagHintKeysByItem = tagHintKeysByItem,
-        authorCandidateKeys = authorCandidateKeys,
-        titleCandidateKeys = titleCandidateKeys,
-        limit = limit,
+        query = query,
+        signals = signals,
     )
 
     /**

@@ -7,37 +7,29 @@ import com.raven.app.core.model.TagRef
 import java.util.Locale
 
 internal fun rankSimilarWorksInternal(
-    sourceTitle: String,
-    sourceAuthors: Collection<String>,
-    sourceTags: List<TagRef>,
-    sourceCompositeKey: String,
-    sourceMediaId: String,
-    candidates: List<MediaItem>,
-    likedTagWeights: List<LikedTagWeight>,
-    cachedTagsByKey: Map<String, List<TagRef>>,
-    tagHintKeysByItem: Map<String, Set<String>>,
-    authorCandidateKeys: Set<String>,
-    titleCandidateKeys: Set<String>,
-    limit: Int,
+    query: SimilarWorkQuery,
+    signals: SimilarWorkSignals,
 ): List<MediaItem> {
-    if (candidates.isEmpty()) return emptyList()
+    if (query.candidates.isEmpty()) return emptyList()
 
-    val normalizedAuthors = sourceAuthors
+    val normalizedAuthors = query.sourceAuthors
         .map(::normalizeToken)
         .filter { it.length >= 2 }
         .toSet()
-    val normalizedSourceTitle = normalizeTitleForSimilarity(sourceTitle)
+    val normalizedSourceTitle = normalizeTitleForSimilarity(query.sourceTitle)
     val sourceTitleTokens = titleTokens(normalizedSourceTitle)
 
-    val likedWeightMap = likedTagWeights.associate { (LikeRecommendationEngine.canonicalTagKey(it.tag) ?: "") to it.weight }
-    val sourceTagKeys = sourceTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toSet()
+    val likedWeightMap = signals.likedTagWeights.associate {
+        (LikeRecommendationEngine.canonicalTagKey(it.tag) ?: "") to it.weight
+    }
+    val sourceTagKeys = query.sourceTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toSet()
 
-    val sourceSitePrefix = sourceCompositeKey.substringBefore(':', "")
-    val ranked = candidates
+    val sourceSitePrefix = query.sourceCompositeKey.substringBefore(':', "")
+    val ranked = query.candidates
         .asSequence()
         .filterNot {
-            it.compositeKey == sourceCompositeKey ||
-                (it.id == sourceMediaId && (sourceSitePrefix.isEmpty() || it.siteId.value == sourceSitePrefix))
+            it.compositeKey == query.sourceCompositeKey ||
+                (it.id == query.sourceMediaId && (sourceSitePrefix.isEmpty() || it.siteId.value == sourceSitePrefix))
         }
         .distinctBy { it.compositeKey }
         .map { item ->
@@ -45,7 +37,7 @@ internal fun rankSimilarWorksInternal(
             val itemTitleNorm = normalizeTitleForSimilarity(item.title)
             val itemTitleTokens = titleTokens(itemTitleNorm)
 
-            val isSameAuthor = item.compositeKey in authorCandidateKeys ||
+            val isSameAuthor = item.compositeKey in signals.authorCandidateKeys ||
                 (itemAuthorNorm.length >= 2 && itemAuthorNorm in normalizedAuthors) ||
                 (normalizedAuthors.any { author -> author.length >= 3 && item.title.lowercase(Locale.ROOT).contains(author) })
 
@@ -55,14 +47,14 @@ internal fun rankSimilarWorksInternal(
                 targetNorm = itemTitleNorm,
                 targetTokens = itemTitleTokens,
             )
-            val isSameTitle = item.compositeKey in titleCandidateKeys && titleSim >= 0.35 || titleSim >= 0.55
+            val isSameTitle = item.compositeKey in signals.titleCandidateKeys && titleSim >= 0.35 || titleSim >= 0.55
 
             val combinedTags = buildList {
                 addAll(item.tags)
-                cachedTagsByKey[item.compositeKey]?.let(::addAll)
+                signals.cachedTagsByKey[item.compositeKey]?.let(::addAll)
             }
             val itemTagKeys = combinedTags.mapNotNull(LikeRecommendationEngine::canonicalTagKey).toMutableSet()
-            tagHintKeysByItem[item.compositeKey]?.let(itemTagKeys::addAll)
+            signals.tagHintKeysByItem[item.compositeKey]?.let(itemTagKeys::addAll)
 
             var tagScore = 0.0
             for (key in itemTagKeys) {
@@ -89,7 +81,7 @@ internal fun rankSimilarWorksInternal(
             compareByDescending<LikeRecommendationEngine.RankedRecommendation> { it.tier.priority }
                 .thenByDescending { it.score },
         )
-        .take(limit)
+        .take(query.limit)
         .map { it.item }
         .toList()
 

@@ -5,6 +5,8 @@ import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.database.domain.SimilarWorkQuery
+import com.raven.app.core.database.domain.SimilarWorkSignals
 
 /** Inputs the ViewModel tracks for similar-work ranking. */
 internal data class SimilarRankingInputs(
@@ -25,17 +27,21 @@ internal fun rankSimilarRelated(
             detail.item.author?.name?.let(::add)
         }
         return LikeRecommendationEngine.rankSimilarWorks(
-            sourceTitle = detail.item.title,
-            sourceAuthors = authors,
-            sourceTags = detail.allWorkTags(),
-            sourceCompositeKey = detail.item.compositeKey,
-            sourceMediaId = detail.item.id,
-            candidates = candidates,
-            likedTagWeights = inputs.likedTagWeights,
-            cachedTagsByKey = cachedTagsByKey,
-            tagHintKeysByItem = inputs.tagHintKeysByItem,
-            authorCandidateKeys = inputs.authorCandidateKeys,
-            titleCandidateKeys = inputs.titleCandidateKeys,
-            limit = 18,
+            query = SimilarWorkQuery(
+                sourceTitle = detail.item.title,
+                sourceAuthors = authors,
+                sourceTags = detail.allWorkTags(),
+                sourceCompositeKey = detail.item.compositeKey,
+                sourceMediaId = detail.item.id,
+                candidates = candidates,
+                limit = 18,
+            ),
+            signals = SimilarWorkSignals(
+                likedTagWeights = inputs.likedTagWeights,
+                cachedTagsByKey = cachedTagsByKey,
+                tagHintKeysByItem = inputs.tagHintKeysByItem,
+                authorCandidateKeys = inputs.authorCandidateKeys,
+                titleCandidateKeys = inputs.titleCandidateKeys,
+            ),
         )
     }

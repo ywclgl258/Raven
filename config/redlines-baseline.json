@@ -1,17 +1,3 @@
 [
-  {"id":"params::app/src/main/kotlin/com/raven/app/RavenBackgroundMaintenanceWorker.kt::ctor::RavenBackgroundMaintenanceWorker#1","params":14},
-  {"id":"params::app/src/main/kotlin/com/raven/app/RavenNavHost.kt::composable::RavenAppShell#1","params":17},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/domain/LikeRecommendationEngine.kt::fun::rankSimilarWorks#1","params":12},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/domain/LikeRecommendationEngineRanking.kt::fun::rankSimilarWorksInternal#1","params":12},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/repository/BackupDataRepository.kt::ctor::BackupDataRepository#1","params":26},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/repository/BackupPayloadWriter.kt::ctor::BackupPayloadWriter#1","params":20},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/repository/BackupSnapshotReader.kt::ctor::BackupSnapshotReader#1","params":20},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/repository/ShelfCatalogFlow.kt::ctor::ShelfCatalogFlow#1","params":13},
-  {"id":"params::core/database/src/main/kotlin/com/raven/app/core/database/repository/ShelfRepository.kt::ctor::ShelfRepository#1","params":15},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/download/DownloadCoordinator.kt::ctor::DownloadCoordinator#1","params":14},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/download/VideoDownloadRetry.kt::ctor::VideoDownloadRetry#1","params":13},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/playback/PlayerSessionController.kt::fun::loadOnline#1","params":12},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/playback/PlayerSessionMedia.kt::fun::loadOffline#1","params":11},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/playback/PlayerSessionMedia.kt::fun::loadOnline#1","params":12},
-  {"id":"params::core/media/src/main/kotlin/com/raven/app/core/media/reader/GalleryPageRepository.kt::ctor::GalleryPageRepository#1","params":16}
+
 ]

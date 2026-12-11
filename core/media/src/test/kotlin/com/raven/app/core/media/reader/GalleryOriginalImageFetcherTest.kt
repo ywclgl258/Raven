@@ -159,8 +159,10 @@ class GalleryOriginalImageFetcherTest {
             localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder()),
             siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
             dispatchers = dispatchers,
-            cacheRootOverride = tempFolder.newFolder(),
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = tempFolder.newFolder(),
+                requireAndroidImageDecoder = false,
+            ),
         )
 
         val failure = runCatching { repo.loadOriginalPage(detail, 1, preferOriginal = true) }.exceptionOrNull()

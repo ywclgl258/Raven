@@ -54,6 +54,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.media.download.BatchEnqueueProgress
@@ -437,13 +438,15 @@ internal class LibraryTestHarness(
     val mediaTagOverrideRepository =
         com.raven.app.core.database.repository.MediaTagOverrideRepository(mediaTagOverrideDao, clock)
     val shelfRepository = ShelfRepository(
-        shelfDao = shelfDao,
-        shelfItemDao = shelfItemDao,
-        smartShelfDao = smartShelfDao,
-        watchProgressDao = watchDao,
-        readingProgressDao = readingDao,
-        favoriteDao = favoriteDao,
-        downloadItemDao = downloadDao,
+        daos = ShelfDaos(
+            shelfDao = shelfDao,
+            shelfItemDao = shelfItemDao,
+            smartShelfDao = smartShelfDao,
+            watchProgressDao = watchDao,
+            readingProgressDao = readingDao,
+            favoriteDao = favoriteDao,
+            downloadItemDao = downloadDao,
+        ),
         transactionRunner = transactionRunner,
         clock = clock,
         dispatchers = dispatchers,

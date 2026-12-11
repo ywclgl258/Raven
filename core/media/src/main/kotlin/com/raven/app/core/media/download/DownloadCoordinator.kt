@@ -2,16 +2,10 @@ package com.raven.app.core.media.download
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
-import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.repository.DownloadStateRepository
-import com.raven.app.core.media.download.file.FileDownloadEngine
 import com.raven.app.core.media.download.file.FileDownloadSpec
-import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.reader.GalleryAudit
-import com.raven.app.core.media.reader.GalleryPageRepository
-import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageMigrationResult
-import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -29,16 +23,10 @@ import kotlinx.coroutines.withContext
 
 /** Unified download entry point backed by the reactive Room download records. */
 class DownloadCoordinator(
-    private val videoDownloadEngine: VideoDownloadEngine,
-    private val galleryDownloadEngine: GalleryDownloadEngine,
-    private val fileDownloadEngine: FileDownloadEngine,
+    private val engines: DownloadEngines,
     private val downloadPolicyController: DownloadPolicyController,
     private val downloadStateRepository: DownloadStateRepository,
-    private val storageRootManager: StorageRootManager,
-    private val downloadCaches: DownloadCaches,
-    private val galleryPageRepository: GalleryPageRepository,
-    private val localLibraryImporter: LocalLibraryImporter,
-    private val settingsDataStore: SettingsDataStore,
+    private val infrastructure: DownloadInfrastructure,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val applicationScope: CoroutineScope,
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
@@ -48,13 +36,13 @@ class DownloadCoordinator(
     val completedCount: Flow<Int> = downloadStateRepository.observeCompletedCount()
     val networkPolicy: StateFlow<DownloadNetworkPolicy> = downloadPolicyController.policy
 
-    internal val downloadRemoval = DownloadRemoval(downloadStateRepository, videoDownloadEngine, galleryDownloadEngine, fileDownloadEngine, dispatchers)
+    internal val downloadRemoval = DownloadRemoval(downloadStateRepository, engines.video, engines.gallery, engines.file, dispatchers)
     private val diskReconciliation = DownloadDiskReconciliation(
-        videoDownloadEngine, downloadStateRepository, storageRootManager, downloadCaches,
-        galleryPageRepository, downloadRemoval.galleryGuard, clockMs,
+        engines.video, downloadStateRepository, infrastructure.storageRootManager, infrastructure.downloadCaches,
+        infrastructure.galleryPageRepository, downloadRemoval.galleryGuard, clockMs,
     )
     private val offlineResolver = OfflineMediaResolver(
-        downloadStateRepository, storageRootManager, downloadCaches, galleryPageRepository, localLibraryImporter,
+        downloadStateRepository, infrastructure.storageRootManager, infrastructure.downloadCaches, infrastructure.galleryPageRepository, infrastructure.localLibraryImporter,
     )
     private val batchEnqueue = BatchDownloadEnqueue(
         scope = applicationScope,
@@ -65,7 +53,7 @@ class DownloadCoordinator(
     }
     val batchProgress: StateFlow<BatchEnqueueProgress> = batchEnqueue.progress
     private val storageMigration =
-        DownloadStorageMigration(storageRootManager, videoDownloadEngine, galleryDownloadEngine, downloadCaches, galleryPageRepository)
+        DownloadStorageMigration(infrastructure.storageRootManager, engines.video, engines.gallery, infrastructure.downloadCaches, infrastructure.galleryPageRepository)
 
     fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> = downloadStateRepository.observeBySite(siteId)
 
@@ -78,13 +66,13 @@ class DownloadCoordinator(
         downloadPolicyController.start()
         applicationScope.launch(dispatchers.io) {
             withDownloadFallback("DownloadCoordinator", "Unable to reclaim import staging", Unit) {
-                localLibraryImporter.reclaimOrphanedImportStaging()
+                infrastructure.localLibraryImporter.reclaimOrphanedImportStaging()
             }
             withDownloadFallback("DownloadCoordinator", "Unable to hydrate local metadata", Unit) {
-                localLibraryImporter.hydrateMetadata()
+                infrastructure.localLibraryImporter.hydrateMetadata()
             }
             withDownloadFallback("DownloadCoordinator", "Unable to refresh local books", Unit) {
-                localLibraryImporter.refreshBooksSnapshot()
+                infrastructure.localLibraryImporter.refreshBooksSnapshot()
             }
             withDownloadFallback("DownloadCoordinator", "Unable to reconcile offline downloads", Unit) {
                 syncFromDisk()
@@ -95,24 +83,24 @@ class DownloadCoordinator(
             }
             if (policy?.isAllowed == true) {
                 withDownloadFallback("DownloadCoordinator", "Unable to resume gallery downloads", false) {
-                    galleryDownloadEngine.resumePending()
+                    engines.gallery.resumePending()
                 }
                 withDownloadFallback("DownloadCoordinator", "Unable to resume file downloads", false) {
-                    fileDownloadEngine.resumePending()
+                    engines.file.resumePending()
                 }
             }
         }
     }
 
     fun enqueueVideo(item: MediaItem, stream: VideoStream, groupName: String = "", priority: Int = 0): String =
-        videoDownloadEngine.enqueue(item, stream, groupName = groupName, priority = priority)
+        engines.video.enqueue(item, stream, groupName = groupName, priority = priority)
 
     suspend fun enqueueVideoWithPreferredQuality(item: MediaItem, groupName: String = ""): String = withContext(dispatchers.io) {
         require(item.kind.isVideo) { "仅支持视频加入离线下载队列" }
         val source = siteRegistryProvider().require(item.siteId).videoSource
             ?: error("站点 ${item.siteId.value} 不支持视频下载")
         val candidates = videoDownloadOptions(source.refreshDownloadStreams(item.url))
-        val preferred = settingsDataStore.currentSettings().preferredQuality
+        val preferred = infrastructure.settingsDataStore.currentSettings().preferredQuality
         val chosen = preferredVideoDownloadOption(candidates, preferred) ?: error("没有可下载的视频流")
         enqueueVideo(item, chosen, groupName = groupName)
     }
@@ -124,7 +112,7 @@ class DownloadCoordinator(
         recheckSavedPages: Boolean = false,
         keepQueuedOnFailure: Boolean = false,
         preferOriginal: Boolean? = null,
-    ): DownloadItem = galleryDownloadEngine.enqueue(
+    ): DownloadItem = engines.gallery.enqueue(
         item = item,
         selectedPages = selectedPages,
         groupName = groupName,
@@ -138,47 +126,47 @@ class DownloadCoordinator(
     fun cancelBatch() = batchEnqueue.cancel()
 
     /** Enqueues an audio/novel download into the shared file download system. */
-    suspend fun enqueueFile(spec: FileDownloadSpec): DownloadItem = fileDownloadEngine.enqueue(spec)
+    suspend fun enqueueFile(spec: FileDownloadSpec): DownloadItem = engines.file.enqueue(spec)
 
     suspend fun pause(id: String) = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext
         when (item.kind) {
-            DownloadKind.VIDEO -> videoDownloadEngine.setPaused(id, paused = true)
-            DownloadKind.AUDIO, DownloadKind.NOVEL -> fileDownloadEngine.pause(id)
-            else -> galleryDownloadEngine.pause(id)
+            DownloadKind.VIDEO -> engines.video.setPaused(id, paused = true)
+            DownloadKind.AUDIO, DownloadKind.NOVEL -> engines.file.pause(id)
+            else -> engines.gallery.pause(id)
         }
     }
 
     suspend fun resume(id: String) = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext
         when (item.kind) {
-            DownloadKind.VIDEO -> videoDownloadEngine.setPaused(id, paused = false)
-            DownloadKind.AUDIO, DownloadKind.NOVEL -> fileDownloadEngine.resume(id)
-            else -> galleryDownloadEngine.resume(id)
+            DownloadKind.VIDEO -> engines.video.setPaused(id, paused = false)
+            DownloadKind.AUDIO, DownloadKind.NOVEL -> engines.file.resume(id)
+            else -> engines.gallery.resume(id)
         }
     }
 
     suspend fun pauseAll() = withContext(dispatchers.io) {
-        videoDownloadEngine.pauseAll()
-        fileDownloadEngine.pauseAll()
-        galleryDownloadEngine.allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }
-            .forEach { galleryDownloadEngine.pause(it.id) }
+        engines.video.pauseAll()
+        engines.file.pauseAll()
+        engines.gallery.allTasks().filter { it.status in ACTIVE_GALLERY_DOWNLOAD_STATUSES }
+            .forEach { engines.gallery.pause(it.id) }
     }
 
     suspend fun resumeAll() = withContext(dispatchers.io) {
-        storageRootManager.checkDownloadsAllowed()
-        videoDownloadEngine.resumeAll()
-        fileDownloadEngine.resumeAll()
-        galleryDownloadEngine.allTasks().filter { it.status == DownloadStatus.PAUSED }
-            .forEach { galleryDownloadEngine.resume(it.id) }
+        infrastructure.storageRootManager.checkDownloadsAllowed()
+        engines.video.resumeAll()
+        engines.file.resumeAll()
+        engines.gallery.allTasks().filter { it.status == DownloadStatus.PAUSED }
+            .forEach { engines.gallery.resume(it.id) }
     }
 
     suspend fun retryFailed(id: String): Boolean = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext false
         when (item.kind) {
-            DownloadKind.VIDEO -> videoDownloadEngine.retryFailed(id)
-            DownloadKind.AUDIO, DownloadKind.NOVEL -> fileDownloadEngine.retryFailed(id)
-            else -> galleryDownloadEngine.retryFailed(id)
+            DownloadKind.VIDEO -> engines.video.retryFailed(id)
+            DownloadKind.AUDIO, DownloadKind.NOVEL -> engines.file.retryFailed(id)
+            else -> engines.gallery.retryFailed(id)
         }
     }
 
@@ -197,17 +185,17 @@ class DownloadCoordinator(
 
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
         if (downloadStateRepository.getById(id)?.kind == DownloadKind.VIDEO) {
-            videoDownloadEngine.movePriority(id, delta)
+            engines.video.movePriority(id, delta)
         } else {
-            galleryDownloadEngine.movePriority(id, delta)
+            engines.gallery.movePriority(id, delta)
         }
     }
 
     suspend fun prioritize(id: String) = withContext(dispatchers.io) {
         if (downloadStateRepository.getById(id)?.kind == DownloadKind.VIDEO) {
-            videoDownloadEngine.prioritize(id)
+            engines.video.prioritize(id)
         } else {
-            galleryDownloadEngine.prioritize(id)
+            engines.gallery.prioritize(id)
         }
     }
 
@@ -223,13 +211,13 @@ class DownloadCoordinator(
 
     suspend fun inspectIntegrity(id: String): GalleryAudit? = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext null
-        if (item.kind == DownloadKind.VIDEO) null else galleryDownloadEngine.inspect(id)
+        if (item.kind == DownloadKind.VIDEO) null else engines.gallery.inspect(id)
     }
 
     suspend fun repair(id: String): DownloadItem? = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext null
-        if (item.kind != DownloadKind.VIDEO) return@withContext galleryDownloadEngine.repair(id)
-        if (item.status == DownloadStatus.FAILED) videoDownloadEngine.retryFailed(id)
+        if (item.kind != DownloadKind.VIDEO) return@withContext engines.gallery.repair(id)
+        if (item.status == DownloadStatus.FAILED) engines.video.retryFailed(id)
         downloadStateRepository.getById(id)
     }
 

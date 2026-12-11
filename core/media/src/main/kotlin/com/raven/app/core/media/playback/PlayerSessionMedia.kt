@@ -27,48 +27,36 @@ internal class PlayerSessionMedia(
     var generation: Long = 0L
         private set
 
-    fun loadOnline(
-        siteId: SiteId,
-        mediaId: String,
-        sourceUrl: String,
-        streams: List<VideoStream>,
-        preferredQuality: String,
-        startPositionMs: Long,
-        autoPlay: Boolean,
-        streamCacheEnabled: Boolean,
-        seekCacheEnabled: Boolean,
-        bandwidthKbps: Int,
-        title: String,
-        artworkUrl: String,
-    ): VideoStream {
-        require(streams.isNotEmpty()) { "没有可播放的视频流" }
+    fun loadOnline(request: OnlineMediaRequest): VideoStream {
+        require(request.streams.isNotEmpty()) { "没有可播放的视频流" }
         invalidateLoads()
-        val chosen = StreamSelector.pick(streams, preferredQuality, bandwidthKbps)
-        val isNewMedia = state.value.siteId != siteId || state.value.mediaId != mediaId
+        val bandwidthKbps = request.bandwidthKbps ?: linkSpeedEstimator.estimateKbps()
+        val chosen = StreamSelector.pick(request.streams, request.preferredQuality, bandwidthKbps)
+        val isNewMedia = state.value.siteId != request.siteId || state.value.mediaId != request.mediaId
         if (isNewMedia) resetForNewMedia()
         subtitles.allowMerge()
         recovery.recordSelection(chosen)
 
-        val incognito = isIncognito(siteId)
+        val incognito = isIncognito(request.siteId)
         val selected = PlayerSourceSelection(
-            siteId, mediaId, chosen, title, artworkUrl,
-            streamCacheEnabled = streamCacheEnabled && !incognito,
-            seekCacheEnabled = seekCacheEnabled && !incognito,
+            request.siteId, request.mediaId, chosen, request.title, request.artworkUrl,
+            streamCacheEnabled = request.streamCacheEnabled && !incognito,
+            seekCacheEnabled = request.seekCacheEnabled && !incognito,
         )
         selection = selected
         val plan = BufferPlanner.planFor(chosen, bandwidthKbps)
         val exo = engine.ensurePlayer(state.value.playbackSpeed)
-        replace(exo, selected, startPositionMs, autoPlay && engine.backgroundPlayback.hostVisible, incognito)
+        replace(exo, selected, request.startPositionMs, request.autoPlay && engine.backgroundPlayback.hostVisible, incognito)
         val refreshWasUsed = recovery.invalidateRefresh()
         state.update {
             it.copy(
                 isInitialized = true,
-                siteId = siteId,
-                mediaId = mediaId,
-                title = title.ifBlank { if (isNewMedia) "" else it.title },
-                sourceUrl = sourceUrl,
+                siteId = request.siteId,
+                mediaId = request.mediaId,
+                title = request.title.ifBlank { if (isNewMedia) "" else it.title },
+                sourceUrl = request.sourceUrl,
                 currentStream = chosen,
-                availableStreams = streams,
+                availableStreams = request.streams,
                 videoWidth = if (isNewMedia) 0 else it.videoWidth,
                 videoHeight = if (isNewMedia) 0 else it.videoHeight,
                 audioTracks = if (isNewMedia) emptyList() else it.audioTracks,
@@ -89,29 +77,18 @@ internal class PlayerSessionMedia(
         return chosen
     }
 
-    fun loadOffline(
-        siteId: SiteId,
-        mediaId: String,
-        sourceUrl: String,
-        cacheKey: String,
-        sourceRoot: String,
-        qualityLabel: String,
-        startPositionMs: Long,
-        autoPlay: Boolean,
-        title: String,
-        artworkUrl: String,
-        hlsUri: String?,
-    ) {
+    fun loadOffline(request: OfflineMediaRequest) {
         invalidateLoads()
         resetForNewMedia()
-        val effectiveUri = hlsUri ?: sourceUrl.takeIf { it.startsWith("http", ignoreCase = true) }
+        val effectiveUri = request.hlsUri ?: request.sourceUrl.takeIf { it.startsWith("http", ignoreCase = true) }
             ?: "https://raven.local/offline"
-        val label = qualityLabel.ifBlank { cacheKey.substringAfterLast(':') }
-        val stream = VideoStream(quality = label, label = label, url = effectiveUri, isHls = hlsUri != null)
+        val label = request.qualityLabel.ifBlank { request.cacheKey.substringAfterLast(':') }
+        val stream = VideoStream(quality = label, label = label, url = effectiveUri, isHls = request.hlsUri != null)
         val selected = PlayerSourceSelection(
-            siteId, mediaId, stream, title, artworkUrl, download = PlayerSourceSelection.Download(cacheKey, sourceRoot),
+            request.siteId, request.mediaId, stream, request.title, request.artworkUrl,
+            download = PlayerSourceSelection.Download(request.cacheKey, request.sourceRoot),
         )
-        playFromDisk(selected, sourceUrl, startPositionMs, autoPlay)
+        playFromDisk(selected, request.sourceUrl, request.startPositionMs, request.autoPlay)
     }
 
     fun loadLocalFile(

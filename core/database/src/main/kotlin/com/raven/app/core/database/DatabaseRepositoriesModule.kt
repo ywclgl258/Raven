@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
@@ -23,7 +24,9 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.ReadingSessionRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.database.repository.SmartShelfCatalogRuntime
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.SiteId
@@ -67,20 +70,24 @@ internal val databaseRepositoriesModule: Module = module {
     single {
         val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         ShelfRepository(
-            shelfDao = get(),
-            shelfItemDao = get(),
-            smartShelfDao = get(),
-            watchProgressDao = get(),
-            readingProgressDao = get(),
-            favoriteDao = get(),
-            downloadItemDao = get(),
+            daos = ShelfDaos(
+                shelfDao = get(),
+                shelfItemDao = get(),
+                smartShelfDao = get(),
+                watchProgressDao = get(),
+                readingProgressDao = get(),
+                favoriteDao = get(),
+                downloadItemDao = get(),
+                libraryQueryDao = get(),
+            ),
             transactionRunner = get(),
             mediaTagCacheRepository = get(),
             privateLibrary = get(),
-            libraryQueryDao = get(),
             dispatchers = dispatchers,
-            catalogScope = CoroutineScope(SupervisorJob() + dispatchers.default),
-            catalogDebounceMs = ShelfRepository.DEFAULT_CATALOG_DEBOUNCE_MS,
+            catalogRuntime = SmartShelfCatalogRuntime(
+                scope = CoroutineScope(SupervisorJob() + dispatchers.default),
+                debounceMs = ShelfRepository.DEFAULT_CATALOG_DEBOUNCE_MS,
+            ),
         )
     }
     single {
@@ -190,33 +197,35 @@ internal val databaseRepositoriesModule: Module = module {
     }
     single {
         BackupDataRepository(
-            watchProgressDao = get(),
-            readingProgressDao = get(),
-            favoriteDao = get(),
-            shelfDao = get(),
-            shelfItemDao = get(),
-            smartShelfDao = get(),
-            pageBookmarkDao = get(),
-            timeBookmarkDao = get(),
-            imageFavoriteDao = get(),
-            tagSubscriptionDao = get(),
-            savedSearchDao = get(),
-            updateInboxDao = get(),
-            blockedTermDao = get(),
-            searchHistoryDao = get(),
-            playbackPreferencesDao = get(),
-            readerPreferencesDao = get(),
+            daos = BackupDaos(
+                watchProgressDao = get(),
+                readingProgressDao = get(),
+                favoriteDao = get(),
+                shelfDao = get(),
+                shelfItemDao = get(),
+                smartShelfDao = get(),
+                pageBookmarkDao = get(),
+                timeBookmarkDao = get(),
+                imageFavoriteDao = get(),
+                tagSubscriptionDao = get(),
+                savedSearchDao = get(),
+                updateInboxDao = get(),
+                blockedTermDao = get(),
+                searchHistoryDao = get(),
+                playbackPreferencesDao = get(),
+                readerPreferencesDao = get(),
+                tagTranslationDao = get(),
+                seriesFollowDao = get(),
+                novelAnnotationDao = get(),
+                readingSessionDao = get(),
+            ),
             settingsDataStore = get(),
             transactionRunner = get(),
-            tagTranslationDao = get(),
             // Optional: lets applyBackup refresh the in-memory TagDictionary custom layer so
             // restored translations take effect without a process restart.
             tagDictionaryRepository = getOrNull<TagDictionaryRepository>(),
             backupRestoreJournalDao = get(),
-            seriesFollowDao = get(),
             privateLibrary = get(),
-            novelAnnotationDao = get(),
-            readingSessionDao = get(),
         )
     }
 }

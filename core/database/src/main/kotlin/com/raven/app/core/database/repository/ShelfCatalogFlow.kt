@@ -3,12 +3,6 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.DownloadCatalogRow
-import com.raven.app.core.database.dao.DownloadItemDao
-import com.raven.app.core.database.dao.FavoriteDao
-import com.raven.app.core.database.dao.LibraryQueryDao
-import com.raven.app.core.database.dao.ReadingProgressDao
-import com.raven.app.core.database.dao.ShelfItemDao
-import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.domain.SmartShelfEvaluator
 import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.mapper.toDomain
@@ -21,7 +15,6 @@ import com.raven.app.core.model.ShelfItem
 import com.raven.app.core.model.SmartShelf
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WatchProgress
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -41,31 +34,25 @@ private const val CATALOG_SHARE_STOP_TIMEOUT_MS: Long = 5_000L
  * Catalog flow assembly and smart-shelf evaluation extracted from [ShelfRepository].
  */
 internal class ShelfCatalogFlow(
-    private val watchProgressDao: WatchProgressDao,
-    private val readingProgressDao: ReadingProgressDao,
-    private val favoriteDao: FavoriteDao,
-    private val shelfItemDao: ShelfItemDao,
-    private val downloadItemDao: DownloadItemDao,
-    private val libraryQueryDao: LibraryQueryDao?,
+    private val daos: ShelfDaos,
     private val mediaTagCacheRepository: MediaTagCacheRepository?,
     private val privateLibrary: PrivateLibraryAccess?,
     private val dispatchers: AppDispatchers,
-    private val catalogScope: CoroutineScope?,
-    private val catalogDebounceMs: Long,
+    private val catalogRuntime: SmartShelfCatalogRuntime,
     private val smartShelves: SmartShelfStore,
     private val clock: () -> Long,
 ) {
     @OptIn(FlowPreview::class)
     private fun buildCatalogFlow(): Flow<List<SmartShelfEntry>> {
         val progressAndFavs = combine(
-            watchProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-            readingProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
-            favoriteDao.observeMediaFavorites().map { rows -> rows.map { it.toDomain() } },
+            daos.watchProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            daos.readingProgressDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            daos.favoriteDao.observeMediaFavorites().map { rows -> rows.map { it.toDomain() } },
         ) { watches, readings, favs -> Triple(watches, readings, favs) }
 
         val catalogDownloads = (
-            libraryQueryDao?.observeDownloadCatalogRows()
-                ?: downloadItemDao.observeAll().map { rows ->
+            daos.libraryQueryDao?.observeDownloadCatalogRows()
+                ?: daos.downloadItemDao.observeAll().map { rows ->
                     rows.map { row ->
                         DownloadCatalogRow(
                             id = row.id,
@@ -85,7 +72,7 @@ internal class ShelfCatalogFlow(
             .map { rows -> rows.map(DownloadCatalogRow::toCatalogDownloadItem) }
 
         val shelvesAndDownloads = combine(
-            shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
+            daos.shelfItemDao.observeAll().map { rows -> rows.map { it.toDomain() } },
             catalogDownloads,
         ) { shelfItems, downloads -> shelfItems to downloads }
 
@@ -105,7 +92,8 @@ internal class ShelfCatalogFlow(
                 cachedTags = tags,
             )
         }
-        val debounced = if (catalogDebounceMs > 0L) rawCombined.debounce(catalogDebounceMs) else rawCombined
+        val debounceMs = catalogRuntime.debounceMs
+        val debounced = if (debounceMs > 0L) rawCombined.debounce(debounceMs) else rawCombined
         return debounced
             .map { input ->
                 SmartShelfEvaluator.buildCatalog(
@@ -121,7 +109,7 @@ internal class ShelfCatalogFlow(
             .flowOn(dispatchers.default)
     }
 
-    private val sharedCatalog: Flow<List<SmartShelfEntry>>? = catalogScope?.let { scope ->
+    private val sharedCatalog: Flow<List<SmartShelfEntry>>? = catalogRuntime.scope?.let { scope ->
         buildCatalogFlow().shareIn(
             scope = scope,
             started = SharingStarted.WhileSubscribed(CATALOG_SHARE_STOP_TIMEOUT_MS),

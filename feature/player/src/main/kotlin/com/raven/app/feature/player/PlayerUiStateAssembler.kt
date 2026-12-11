@@ -2,6 +2,8 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.domain.LikeRecommendationEngine
+import com.raven.app.core.database.domain.SimilarWorkQuery
+import com.raven.app.core.database.domain.SimilarWorkSignals
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.PlaybackQueueSession
 import com.raven.app.core.media.playback.PlayerEngineState
@@ -162,15 +164,19 @@ private fun rankPlayerRelatedVideos(
     if (detail == null) return emptyList()
     return if (detail.related.size > 1) {
         LikeRecommendationEngine.rankSimilarWorks(
-            sourceTitle = title,
-            sourceAuthors = authors.map { it.name },
-            sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
-            sourceCompositeKey = detail.item.compositeKey,
-            sourceMediaId = detail.item.id,
-            candidates = detail.related,
-            cachedTagsByKey = cachedTagsByKey,
-            likedTagWeights = likedTagWeights,
-            limit = 20,
+            query = SimilarWorkQuery(
+                sourceTitle = title,
+                sourceAuthors = authors.map { it.name },
+                sourceTags = detail.tags + detail.characters + detail.categories + detail.item.tags,
+                sourceCompositeKey = detail.item.compositeKey,
+                sourceMediaId = detail.item.id,
+                candidates = detail.related,
+                limit = 20,
+            ),
+            signals = SimilarWorkSignals(
+                cachedTagsByKey = cachedTagsByKey,
+                likedTagWeights = likedTagWeights,
+            ),
         )
     } else {
         detail.related

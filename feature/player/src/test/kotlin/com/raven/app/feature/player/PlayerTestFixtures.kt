@@ -54,6 +54,7 @@ import com.raven.app.core.database.repository.LikeRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -595,13 +596,15 @@ internal class PlayerTestHarness(
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
     val shelfRepository = ShelfRepository(
-        shelfDao = shelfDao,
-        shelfItemDao = shelfItemDao,
-        smartShelfDao = smartShelfDao,
-        watchProgressDao = watchDao,
-        readingProgressDao = readingDao,
-        favoriteDao = favoriteDao,
-        downloadItemDao = downloadDao,
+        daos = ShelfDaos(
+            shelfDao = shelfDao,
+            shelfItemDao = shelfItemDao,
+            smartShelfDao = smartShelfDao,
+            watchProgressDao = watchDao,
+            readingProgressDao = readingDao,
+            favoriteDao = favoriteDao,
+            downloadItemDao = downloadDao,
+        ),
         transactionRunner = transactionRunner,
         clock = clock,
     )

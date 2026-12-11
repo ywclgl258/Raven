@@ -46,6 +46,7 @@ import com.raven.app.core.database.entity.TagTranslationEntity
 import com.raven.app.core.database.entity.TimeBookmarkEntity
 import com.raven.app.core.database.entity.UpdateInboxEntity
 import com.raven.app.core.database.entity.WatchProgressEntity
+import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -692,25 +693,27 @@ internal class FakeDatabaseBundle(
     )
 
     val backupDataRepository = BackupDataRepository(
-        watchProgressDao = watchProgressDao,
-        readingProgressDao = readingProgressDao,
-        favoriteDao = favoriteDao,
-        shelfDao = shelfDao,
-        shelfItemDao = shelfItemDao,
-        smartShelfDao = smartShelfDao,
-        pageBookmarkDao = pageBookmarkDao,
-        timeBookmarkDao = timeBookmarkDao,
-        imageFavoriteDao = imageFavoriteDao,
-        tagSubscriptionDao = tagSubscriptionDao,
-        savedSearchDao = savedSearchDao,
-        updateInboxDao = updateInboxDao,
-        blockedTermDao = blockedTermDao,
-        searchHistoryDao = searchHistoryDao,
-        playbackPreferencesDao = playbackPreferencesDao,
-        readerPreferencesDao = readerPreferencesDao,
+        daos = BackupDaos(
+            watchProgressDao = watchProgressDao,
+            readingProgressDao = readingProgressDao,
+            favoriteDao = favoriteDao,
+            shelfDao = shelfDao,
+            shelfItemDao = shelfItemDao,
+            smartShelfDao = smartShelfDao,
+            pageBookmarkDao = pageBookmarkDao,
+            timeBookmarkDao = timeBookmarkDao,
+            imageFavoriteDao = imageFavoriteDao,
+            tagSubscriptionDao = tagSubscriptionDao,
+            savedSearchDao = savedSearchDao,
+            updateInboxDao = updateInboxDao,
+            blockedTermDao = blockedTermDao,
+            searchHistoryDao = searchHistoryDao,
+            playbackPreferencesDao = playbackPreferencesDao,
+            readerPreferencesDao = readerPreferencesDao,
+            tagTranslationDao = tagTranslationDao,
+        ),
         settingsDataStore = settingsDataStore,
         transactionRunner = ImmediateTransactionRunner,
-        tagTranslationDao = tagTranslationDao,
         tagDictionaryRepository = tagDictionaryRepository,
         backupRestoreJournalDao = backupRestoreJournalDao,
         clock = { 1_730_000_000_000L },

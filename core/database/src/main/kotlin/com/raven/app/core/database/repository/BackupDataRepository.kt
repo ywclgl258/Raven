@@ -3,26 +3,6 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.BackupRestoreJournalDao
-import com.raven.app.core.database.dao.BlockedTermDao
-import com.raven.app.core.database.dao.FavoriteDao
-import com.raven.app.core.database.dao.ImageFavoriteDao
-import com.raven.app.core.database.dao.NovelAnnotationDao
-import com.raven.app.core.database.dao.PageBookmarkDao
-import com.raven.app.core.database.dao.PlaybackPreferencesDao
-import com.raven.app.core.database.dao.ReaderPreferencesDao
-import com.raven.app.core.database.dao.ReadingProgressDao
-import com.raven.app.core.database.dao.ReadingSessionDao
-import com.raven.app.core.database.dao.SavedSearchDao
-import com.raven.app.core.database.dao.SearchHistoryDao
-import com.raven.app.core.database.dao.ShelfDao
-import com.raven.app.core.database.dao.ShelfItemDao
-import com.raven.app.core.database.dao.SmartShelfDao
-import com.raven.app.core.database.dao.TagSubscriptionDao
-import com.raven.app.core.database.dao.SeriesFollowDao
-import com.raven.app.core.database.dao.TagTranslationDao
-import com.raven.app.core.database.dao.TimeBookmarkDao
-import com.raven.app.core.database.dao.UpdateInboxDao
-import com.raven.app.core.database.dao.WatchProgressDao
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.domain.BackupMerger
 import com.raven.app.core.database.model.BackupSummary
@@ -33,7 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
- /**
+/**
  * Raised when the Room transaction committed but the follow-up Preferences DataStore commit of
  * restore settings failed. The settings journal survives and is replayed on the next startup,
  * export, or restore, so the restore completes without user action.
@@ -45,7 +25,6 @@ class BackupPartialRestoreException(
     cause: Throwable? = null,
 ) : IllegalStateException(message, cause)
 
-
 /**
  * Exports [RavenBackupPayload] snapshots and atomically merges/applies incoming backups
  * inside a single Room transaction per `ARCHITECTURE.md` §7.2.
@@ -54,48 +33,19 @@ class BackupPartialRestoreException(
  * and media files.
  */
 class BackupDataRepository(
-    private val watchProgressDao: WatchProgressDao,
-    private val readingProgressDao: ReadingProgressDao,
-    private val favoriteDao: FavoriteDao,
-    private val shelfDao: ShelfDao,
-    private val shelfItemDao: ShelfItemDao,
-    private val smartShelfDao: SmartShelfDao,
-    private val pageBookmarkDao: PageBookmarkDao,
-    private val timeBookmarkDao: TimeBookmarkDao,
-    private val imageFavoriteDao: ImageFavoriteDao,
-    private val tagSubscriptionDao: TagSubscriptionDao,
-    private val seriesFollowDao: SeriesFollowDao? = null,
-    private val savedSearchDao: SavedSearchDao,
-    private val updateInboxDao: UpdateInboxDao,
-    private val blockedTermDao: BlockedTermDao,
-    private val searchHistoryDao: SearchHistoryDao,
-    private val playbackPreferencesDao: PlaybackPreferencesDao,
-    private val readerPreferencesDao: ReaderPreferencesDao,
+    private val daos: BackupDaos,
     private val settingsDataStore: SettingsDataStore,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val tagTranslationDao: TagTranslationDao? = null,
-    private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val backupRestoreJournalDao: BackupRestoreJournalDao? = null,
+    private val tagDictionaryRepository: TagDictionaryRepository? = null,
     private val privateLibrary: PrivateLibraryAccess? = null,
-    private val novelAnnotationDao: NovelAnnotationDao? = null,
-    private val readingSessionDao: ReadingSessionDao? = null,
 ) {
     private val backupMutex = Mutex()
 
-    private val snapshotReader = BackupSnapshotReader(
-        watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
-        pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
-        savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
-        readerPreferencesDao, tagTranslationDao, novelAnnotationDao, readingSessionDao,
-    )
+    private val snapshotReader = BackupSnapshotReader(daos)
 
-    private val payloadWriter = BackupPayloadWriter(
-        watchProgressDao, readingProgressDao, favoriteDao, shelfDao, shelfItemDao, smartShelfDao,
-        pageBookmarkDao, timeBookmarkDao, imageFavoriteDao, tagSubscriptionDao, seriesFollowDao,
-        savedSearchDao, updateInboxDao, blockedTermDao, searchHistoryDao, playbackPreferencesDao,
-        readerPreferencesDao, tagTranslationDao, novelAnnotationDao, readingSessionDao,
-    )
+    private val payloadWriter = BackupPayloadWriter(daos)
 
     private val journalStore = BackupRestoreJournalStore(backupRestoreJournalDao)
 

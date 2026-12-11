@@ -8,20 +8,10 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
-import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.SubscriptionRepository
-import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineAutoCleanup
-import com.raven.app.core.media.storage.StorageRootManager
-import com.raven.app.core.security.WebDavCredentialStore
-import com.raven.app.feature.library.SeriesFollowSyncRunner
-import com.raven.app.feature.library.SubscriptionSyncRunner
-import com.raven.app.feature.settings.WebDavSyncClient
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -32,28 +22,18 @@ import kotlinx.coroutines.withContext
 class RavenBackgroundMaintenanceWorker(
     appContext: Context,
     params: WorkerParameters,
-    private val preferencesRepository: PreferencesRepository,
-    private val subscriptionSyncRunner: SubscriptionSyncRunner,
-    private val updateInboxDao: UpdateInboxDao,
-    private val seriesFollowSyncRunner: SeriesFollowSyncRunner,
-    private val subscriptions: SubscriptionRepository,
-    private val downloads: DownloadCoordinator,
-    private val offlineCleanup: OfflineAutoCleanup,
-    private val storage: StorageRootManager,
-    private val privateLibrary: PrivateLibraryAccess,
-    private val webDavSyncClient: WebDavSyncClient,
-    private val webDavCredentialStore: WebDavCredentialStore,
-    private val dispatchers: AppDispatchers,
+    private val sources: BackgroundMaintenanceSources,
+    private val targets: BackgroundMaintenanceTargets,
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result = withContext(dispatchers.io) {
-        val settings = runStep("Settings read") { preferencesRepository.currentSettings() }
+    override suspend fun doWork(): Result = withContext(targets.dispatchers.io) {
+        val settings = runStep("Settings read") { sources.preferencesRepository.currentSettings() }
         val plan = planBackgroundMaintenance(settings)
         val discovered = if (plan.runSubscriptionSync && settings != null) {
-            val subscriptionSync = runStep("Subscription sync") { subscriptionSyncRunner.syncAll() }
-            val series = runStep("Series follow sync") { seriesFollowSyncRunner.syncAll() }
+            val subscriptionSync = runStep("Subscription sync") { sources.subscriptionSyncRunner.syncAll() }
+            val series = runStep("Series follow sync") { sources.seriesFollowSyncRunner.syncAll() }
             runStep("Series auto-cache") {
-                SeriesAutoCache(applicationContext, subscriptions, downloads, storage, privateLibrary)
+                SeriesAutoCache(applicationContext, sources.subscriptions, targets.downloads, targets.storage, targets.privateLibrary)
                     .enqueueUnread(settings.seriesAutoCacheCount)
             }
             (subscriptionSync?.newlyDiscoveredCount ?: 0) + (series?.newlyDiscoveredCount ?: 0)
@@ -62,11 +42,11 @@ class RavenBackgroundMaintenanceWorker(
         }
 
         if (plan.runWebDavSync) {
-            runStep("WebDAV auto-sync") { webDavSyncClient.runAutoSync(webDavCredentialStore) }
+            runStep("WebDAV auto-sync") { targets.webDavSyncClient.runAutoSync(targets.webDavCredentialStore) }
         }
         if (plan.runLocalCleanup) {
-            runStep("Update inbox prune") { updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
-            runStep("Offline auto-cleanup") { offlineCleanup.run() }
+            runStep("Update inbox prune") { sources.updateInboxDao.prune(UpdateInboxDao.MAX_INBOX_ITEMS) }
+            runStep("Offline auto-cleanup") { targets.offlineCleanup.run() }
             runStep("Temp cache trim") { pruneAppTempCaches(applicationContext) }
         }
         if (discovered > 0 && plan.runSubscriptionSync) {
@@ -76,9 +56,9 @@ class RavenBackgroundMaintenanceWorker(
     }
 
     private suspend fun notifyAboutUpdates() {
-        val settings = preferencesRepository.currentSettings()
+        val settings = sources.preferencesRepository.currentSettings()
         if (!settings.updateNotificationsEnabled) return
-        val unread = subscriptions.observeUnreadCount(includeUnlocked = false).first()
+        val unread = sources.subscriptions.observeUnreadCount(includeUnlocked = false).first()
         if (unread > 0) {
             RavenUpdateNotifications.post(
                 context = applicationContext,

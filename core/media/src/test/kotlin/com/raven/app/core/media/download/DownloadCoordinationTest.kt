@@ -5,6 +5,7 @@ import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.TestMediaFixtures
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.GalleryStorageException
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -228,8 +229,10 @@ class DownloadCoordinationTest {
                     localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("conc-dl-lib"), appDispatchers),
                     siteRegistryProvider = { SiteRegistry(listOf(plugin, strictPlugin)) },
                     dispatchers = appDispatchers,
-                    cacheRootOverride = tempFolder.newFolder("conc-dl-cache"),
-                    requireAndroidImageDecoder = false,
+                    options = GalleryPageOptions(
+                        cacheRootOverride = tempFolder.newFolder("conc-dl-cache"),
+                        requireAndroidImageDecoder = false,
+                    ),
                 )
                 assertEquals(2, pageRepo.recommendedImageConcurrency(SiteId.EHENTAI, 3))
                 assertEquals(3, pageRepo.recommendedImageConcurrency(SiteId.NHENTAI, 3))
@@ -496,8 +499,10 @@ class DownloadCoordinationTest {
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(fakePlugin)) },
                     dispatchers = appDispatchers,
-                    cacheRootOverride = tempFolder.newFolder("dl-cache"),
-                    requireAndroidImageDecoder = false,
+                    options = GalleryPageOptions(
+                        cacheRootOverride = tempFolder.newFolder("dl-cache"),
+                        requireAndroidImageDecoder = false,
+                    ),
                 )
                 val stateRepo = DownloadStateRepository(FakeDownloadItemDao())
                 val engine = GalleryDownloadEngine(
@@ -626,8 +631,10 @@ class DownloadCoordinationTest {
                 localLibraryImporter = localImporter,
                 siteRegistryProvider = { SiteRegistry(listOf(ehPlugin)) },
                 dispatchers = appDispatchers,
-                cacheRootOverride = tempFolder.newFolder("eh-cache"),
-                requireAndroidImageDecoder = false,
+                options = GalleryPageOptions(
+                    cacheRootOverride = tempFolder.newFolder("eh-cache"),
+                    requireAndroidImageDecoder = false,
+                ),
             )
 
             val detail = ehPlugin.gallerySource.loadGalleryDetail(item.url)
@@ -722,8 +729,10 @@ class DownloadCoordinationTest {
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(ehPlugin)) },
                     dispatchers = appDispatchers,
-                    cacheRootOverride = tempFolder.newFolder("eh2-cache"),
-                    requireAndroidImageDecoder = false,
+                    options = GalleryPageOptions(
+                        cacheRootOverride = tempFolder.newFolder("eh2-cache"),
+                        requireAndroidImageDecoder = false,
+                    ),
                 )
 
                 val detail = ehPlugin.gallerySource.loadGalleryDetail(item.url)
@@ -762,8 +771,10 @@ class DownloadCoordinationTest {
             storageRootManager = storage,
             localLibraryImporter = LocalLibraryImporter(context = null, rootDir = tempFolder.newFolder("imports")),
             siteRegistryProvider = { SiteRegistry(emptyList()) },
-            cacheRootOverride = cacheRoot,
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = cacheRoot,
+                requireAndroidImageDecoder = false,
+            ),
         )
         val dir = File(cacheRoot, SiteId.EHENTAI.value).apply { mkdirs() }
         val galleryUrl = "https://e-hentai.org/g/778/token/"
@@ -851,8 +862,10 @@ class DownloadCoordinationTest {
                     localLibraryImporter = localImporter,
                     siteRegistryProvider = { SiteRegistry(listOf(rateLimitedPlugin)) },
                     dispatchers = appDispatchers,
-                    cacheRootOverride = tempFolder.newFolder("rl-cache"),
-                    requireAndroidImageDecoder = false,
+                    options = GalleryPageOptions(
+                        cacheRootOverride = tempFolder.newFolder("rl-cache"),
+                        requireAndroidImageDecoder = false,
+                    ),
                 )
                 val now = 10_000L
                 val engine = GalleryDownloadEngine(

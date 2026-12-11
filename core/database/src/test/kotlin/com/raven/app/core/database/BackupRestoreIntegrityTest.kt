@@ -7,6 +7,7 @@ import com.raven.app.core.database.dao.PrivateLibraryDao
 import com.raven.app.core.database.dao.PrivateLibraryIdentity
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BackupPartialRestoreException
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -61,27 +62,29 @@ class BackupRestoreIntegrityTest {
         clock: () -> Long = { 42_000L },
         privateLibrary: PrivateLibraryAccess? = null,
     ): BackupDataRepository = BackupDataRepository(
-        watchProgressDao = db.watchProgress,
-        readingProgressDao = db.readingProgress,
-        favoriteDao = db.favorites,
-        shelfDao = db.shelves,
-        shelfItemDao = db.shelfItems,
-        smartShelfDao = db.smartShelves,
-        pageBookmarkDao = db.pageBookmarks,
-        timeBookmarkDao = db.timeBookmarks,
-        imageFavoriteDao = db.imageFavorites,
-        tagSubscriptionDao = db.tagSubscriptions,
-        seriesFollowDao = db.seriesFollows,
-        savedSearchDao = db.savedSearches,
-        updateInboxDao = db.updateInbox,
-        blockedTermDao = db.blockedTerms,
-        searchHistoryDao = db.searchHistory,
-        playbackPreferencesDao = db.playbackPreferences,
-        readerPreferencesDao = db.readerPreferences,
+        daos = BackupDaos(
+            watchProgressDao = db.watchProgress,
+            readingProgressDao = db.readingProgress,
+            favoriteDao = db.favorites,
+            shelfDao = db.shelves,
+            shelfItemDao = db.shelfItems,
+            smartShelfDao = db.smartShelves,
+            pageBookmarkDao = db.pageBookmarks,
+            timeBookmarkDao = db.timeBookmarks,
+            imageFavoriteDao = db.imageFavorites,
+            tagSubscriptionDao = db.tagSubscriptions,
+            seriesFollowDao = db.seriesFollows,
+            savedSearchDao = db.savedSearches,
+            updateInboxDao = db.updateInbox,
+            blockedTermDao = db.blockedTerms,
+            searchHistoryDao = db.searchHistory,
+            playbackPreferencesDao = db.playbackPreferences,
+            readerPreferencesDao = db.readerPreferences,
+            tagTranslationDao = db.tagTranslations,
+        ),
         settingsDataStore = settingsStore,
         transactionRunner = transactionRunner,
         clock = clock,
-        tagTranslationDao = db.tagTranslations,
         tagDictionaryRepository = tagDictionaryRepository,
         backupRestoreJournalDao = db.backupRestoreJournal,
         privateLibrary = privateLibrary,

@@ -37,6 +37,7 @@ import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.media.TestMediaFixtures
 import com.raven.app.core.media.storage.DiskSidecarRecord
@@ -424,13 +425,15 @@ class CleanupAndStorageFixesTest {
             val favoriteDao = InMemoryFavoriteDao()
             val downloadDao = InMemoryDownloadDao(emptyList(), emptyList())
             val shelves = ShelfRepository(
-                shelfDao = shelfDao,
-                shelfItemDao = shelfItemDao,
-                smartShelfDao = smartShelfDao,
-                watchProgressDao = watchDao,
-                readingProgressDao = readingDao,
-                favoriteDao = favoriteDao,
-                downloadItemDao = downloadDao,
+                daos = ShelfDaos(
+                    shelfDao = shelfDao,
+                    shelfItemDao = shelfItemDao,
+                    smartShelfDao = smartShelfDao,
+                    watchProgressDao = watchDao,
+                    readingProgressDao = readingDao,
+                    favoriteDao = favoriteDao,
+                    downloadItemDao = downloadDao,
+                ),
                 transactionRunner = tx,
             )
             val history = HistoryRepository(watchDao, readingDao, tx)

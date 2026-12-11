@@ -66,9 +66,21 @@ class VideoDownloadEngine(
         generationGuard, projectionLock, applicationScope, dispatchers,
     )
     private val retry = VideoDownloadRetry(
-        appContext, { manager }, storageRootManager, downloadCaches, downloadStateRepository,
-        metadata, requests, generationGuard, siteRegistryProvider, applicationScope,
-        dispatchers, clockMs, notificationPrivacyProvider,
+        context = appContext,
+        manager = { manager },
+        siteRegistryProvider = siteRegistryProvider,
+        notificationPrivacyProvider = notificationPrivacyProvider,
+        deps = VideoDownloadRetryDeps(
+            storage = storageRootManager,
+            caches = downloadCaches,
+            repository = downloadStateRepository,
+            metadata = metadata,
+            requests = requests,
+            generationGuard = generationGuard,
+            scope = applicationScope,
+            dispatchers = dispatchers,
+            clockMs = clockMs,
+        ),
     )
     private val removal = VideoDownloadRemoval(
         appContext, { manager }, downloadStateRepository, storageRootManager, downloadCaches,

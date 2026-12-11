@@ -16,7 +16,6 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
 import com.raven.app.core.designsystem.component.RavenTopDestination
 import com.raven.app.core.designsystem.state.enumStateSaver
-import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.sitespi.SiteRegistry
 
 /**
@@ -28,18 +27,10 @@ fun RavenAppShell(
     siteRegistry: SiteRegistry,
     hostActions: MainActivityHostActions,
     unreadInboxCount: Int,
-    pendingNavigationRoute: RavenRoute?,
-    onConsumeNavigationRoute: () -> Unit,
-    pendingSharedLink: SharedLinkPrompt?,
-    onDismissSharedLink: () -> Unit,
+    pending: RavenAppShellPending,
     privateLibrary: PrivateLibraryAccess,
     modifier: Modifier = Modifier,
-    isIncognito: Boolean = false,
-    onExitIncognito: (() -> Unit)? = null,
-    safeCoverMode: Boolean = false,
-    onToggleSafeCoverMode: (() -> Unit)? = null,
-    railExtended: Boolean = false,
-    onToggleRailExtended: (() -> Unit)? = null,
+    modes: RavenAppShellModes = RavenAppShellModes(),
     navController: NavHostController = rememberNavController(),
     hostSnackbarState: SnackbarHostState? = null,
 ) {
@@ -58,12 +49,12 @@ fun RavenAppShell(
     val openSearchRoute = rememberOpenSearchRoute(navController, selectTopDestination)
     val navigateReaderRoute = rememberNavigateReaderRoute(navController)
     PendingNavigationEffects(
-        navController, visibility, navigateReaderRoute, pendingNavigationRoute,
-        onConsumeNavigationRoute, pendingSharedLink, onDismissSharedLink,
+        navController, visibility, navigateReaderRoute, pending.route,
+        pending.onConsumeRoute, pending.sharedLink, pending.onDismissSharedLink,
     )
     // Destinations read these states without replacing the navigation graph builder.
-    val latestSafeCoverMode = rememberUpdatedState(safeCoverMode)
-    val latestToggleSafeCoverMode = rememberUpdatedState(onToggleSafeCoverMode)
+    val latestSafeCoverMode = rememberUpdatedState(modes.safeCoverMode)
+    val latestToggleSafeCoverMode = rememberUpdatedState(modes.onToggleSafeCoverMode)
     val browseNavigator = rememberRavenBrowseNavigator(
         navController, hostActions, openSearchRoute, navigateReaderRoute, latestToggleSafeCoverMode,
     )
@@ -77,12 +68,12 @@ fun RavenAppShell(
         navController = navController,
         selectTopDestination = selectTopDestination,
         unreadInboxCount = unreadInboxCount,
-        isIncognito = isIncognito,
-        onExitIncognito = onExitIncognito,
+        isIncognito = modes.isIncognito,
+        onExitIncognito = modes.onExitIncognito,
         hostSnackbarState = hostSnackbarState,
         lastTopDestinationState = lastTopDestinationState,
-        railExtended = railExtended,
-        onToggleRailExtended = onToggleRailExtended,
+        railExtended = modes.railExtended,
+        onToggleRailExtended = modes.onToggleRailExtended,
         modifier = modifier,
     ) { routeKey ->
         RavenRouteHost(navController, routeKey) {
@@ -95,6 +86,6 @@ fun RavenAppShell(
             settingsDestinations(navController, visibilityState, settingsNavigator)
         }
     }
-    val visibleSharedLink = pendingSharedLink?.takeIf { visibility?.allows(it) == true }
-    SharedLinkNavigation(visibleSharedLink, onDismissSharedLink, navController, hostActions, navigateReaderRoute)
+    val visibleSharedLink = pending.sharedLink?.takeIf { visibility?.allows(it) == true }
+    SharedLinkNavigation(visibleSharedLink, pending.onDismissSharedLink, navController, hostActions, navigateReaderRoute)
 }

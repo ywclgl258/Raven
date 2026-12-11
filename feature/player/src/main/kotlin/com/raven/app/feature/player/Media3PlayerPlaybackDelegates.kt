@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.media.cast.LanCastSource
+import com.raven.app.core.media.playback.OnlineMediaRequest
 import com.raven.app.core.media.playback.PlayerEngineState
 import com.raven.app.core.media.playback.PlayerPlaybackDiagnostics
 import com.raven.app.core.media.playback.PlayerSessionController
@@ -51,15 +52,17 @@ internal class Media3PlayerPlaybackSession(
         streamCacheEnabled: Boolean,
         seekCacheEnabled: Boolean,
     ): VideoStream = controller.loadOnline(
-        siteId = siteId,
-        mediaId = mediaId,
-        sourceUrl = sourceUrl,
-        streams = streams,
-        preferredQuality = preferredQuality,
-        startPositionMs = startPositionMs,
-        autoPlay = autoPlay,
-        streamCacheEnabled = streamCacheEnabled,
-        seekCacheEnabled = seekCacheEnabled,
+        OnlineMediaRequest(
+            siteId = siteId,
+            mediaId = mediaId,
+            sourceUrl = sourceUrl,
+            streams = streams,
+            preferredQuality = preferredQuality,
+            startPositionMs = startPositionMs,
+            autoPlay = autoPlay,
+            streamCacheEnabled = streamCacheEnabled,
+            seekCacheEnabled = seekCacheEnabled,
+        ),
     )
 
     override fun loadOffline(

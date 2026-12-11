@@ -345,9 +345,11 @@ class ReaderWave2CapabilitiesTest {
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("incog-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
                 dispatchers = dispatchers,
-                cacheRootOverride = cacheDir,
-                requireAndroidImageDecoder = false,
-                isIncognito = { siteId -> incognito && siteId == SiteId.NHENTAI },
+                options = GalleryPageOptions(
+                    cacheRootOverride = cacheDir,
+                    requireAndroidImageDecoder = false,
+                    isIncognito = { siteId -> incognito && siteId == SiteId.NHENTAI },
+                ),
             )
 
             repo.loadDetail(SiteId.NHENTAI, item.id, item.url)
@@ -432,8 +434,10 @@ class ReaderWave2CapabilitiesTest {
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("fast-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
                 dispatchers = dispatchers,
-                cacheRootOverride = tempFolder.newFolder("fast-cache"),
-                requireAndroidImageDecoder = false,
+                options = GalleryPageOptions(
+                    cacheRootOverride = tempFolder.newFolder("fast-cache"),
+                    requireAndroidImageDecoder = false,
+                ),
             )
 
             val layout = storage.layout()
@@ -530,8 +534,10 @@ class ReaderWave2CapabilitiesTest {
                 localLibraryImporter = LocalLibraryImporter(null, tempFolder.newFolder("thumb-local"), dispatchers, requireAndroidImageDecoder = false),
                 siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
                 dispatchers = dispatchers,
-                cacheRootOverride = tempFolder.newFolder("thumb-cache"),
-                requireAndroidImageDecoder = false,
+                options = GalleryPageOptions(
+                    cacheRootOverride = tempFolder.newFolder("thumb-cache"),
+                    requireAndroidImageDecoder = false,
+                ),
             )
 
             // Launch 6 concurrent thumbnail fetches; semaphore must cap peak concurrency at 3

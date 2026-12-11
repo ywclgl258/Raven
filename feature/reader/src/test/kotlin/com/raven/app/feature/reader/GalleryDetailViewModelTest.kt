@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -289,8 +290,10 @@ class GalleryDetailViewModelTest {
             localLibraryImporter = harness.localLibraryImporter,
             siteRegistryProvider = { registry },
             dispatchers = harness.dispatchers,
-            cacheRootOverride = File(root, "reading-cache").apply { mkdirs() },
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = File(root, "reading-cache").apply { mkdirs() },
+                requireAndroidImageDecoder = false,
+            ),
         )
 
         val localUri = LocalLibraryImporter.buildLocalUri(importedBook.id)

@@ -13,6 +13,7 @@ import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.model.ExploreFilterState
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
+import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.BrowsePositionRepository
@@ -22,7 +23,9 @@ import com.raven.app.core.database.repository.LibrarySearchRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
 import com.raven.app.core.database.repository.SeriesSkipRuleRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
+import com.raven.app.core.database.repository.SmartShelfCatalogRuntime
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -252,23 +255,25 @@ class CoreDataWave1FixesTest {
             }
         }
         val backupRepo = BackupDataRepository(
-            watchProgressDao = db.watchProgress,
-            readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites,
-            shelfDao = db.shelves,
-            shelfItemDao = db.shelfItems,
-            smartShelfDao = db.smartShelves,
-            pageBookmarkDao = db.pageBookmarks,
-            timeBookmarkDao = db.timeBookmarks,
-            imageFavoriteDao = db.imageFavorites,
-            tagSubscriptionDao = db.tagSubscriptions,
-            seriesFollowDao = db.seriesFollows,
-            savedSearchDao = db.savedSearches,
-            updateInboxDao = db.updateInbox,
-            blockedTermDao = db.blockedTerms,
-            searchHistoryDao = db.searchHistory,
-            playbackPreferencesDao = db.playbackPreferences,
-            readerPreferencesDao = db.readerPreferences,
+            daos = BackupDaos(
+                watchProgressDao = db.watchProgress,
+                readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites,
+                shelfDao = db.shelves,
+                shelfItemDao = db.shelfItems,
+                smartShelfDao = db.smartShelves,
+                pageBookmarkDao = db.pageBookmarks,
+                timeBookmarkDao = db.timeBookmarks,
+                imageFavoriteDao = db.imageFavorites,
+                tagSubscriptionDao = db.tagSubscriptions,
+                seriesFollowDao = db.seriesFollows,
+                savedSearchDao = db.savedSearches,
+                updateInboxDao = db.updateInbox,
+                blockedTermDao = db.blockedTerms,
+                searchHistoryDao = db.searchHistory,
+                playbackPreferencesDao = db.playbackPreferences,
+                readerPreferencesDao = db.readerPreferences,
+            ),
             settingsDataStore = settings,
             transactionRunner = failingRunner,
         )
@@ -333,17 +338,18 @@ class CoreDataWave1FixesTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val db = FakeRavenDb()
         val repo = ShelfRepository(
-            shelfDao = db.shelves,
-            shelfItemDao = db.shelfItems,
-            smartShelfDao = db.smartShelves,
-            watchProgressDao = db.watchProgress,
-            readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites,
-            downloadItemDao = db.downloadItems,
+            daos = ShelfDaos(
+                shelfDao = db.shelves,
+                shelfItemDao = db.shelfItems,
+                smartShelfDao = db.smartShelves,
+                watchProgressDao = db.watchProgress,
+                readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites,
+                downloadItemDao = db.downloadItems,
+            ),
             transactionRunner = db.transactionRunner,
             dispatchers = CustomAppDispatchers(dispatcher),
-            catalogScope = backgroundScope,
-            catalogDebounceMs = 150L,
+            catalogRuntime = SmartShelfCatalogRuntime(scope = backgroundScope, debounceMs = 150L),
         )
         val downloadRepo = DownloadStateRepository(db.downloadItems)
 
@@ -403,11 +409,14 @@ class CoreDataWave1FixesTest {
         }
         val access = PrivateLibraryAccess(settings, dao, backgroundScope)
         val repo = ShelfRepository(
-            shelfDao = db.shelves, shelfItemDao = db.shelfItems, smartShelfDao = db.smartShelves,
-            watchProgressDao = db.watchProgress, readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites, downloadItemDao = db.downloadItems,
+            daos = ShelfDaos(
+                shelfDao = db.shelves, shelfItemDao = db.shelfItems, smartShelfDao = db.smartShelves,
+                watchProgressDao = db.watchProgress, readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites, downloadItemDao = db.downloadItems,
+            ),
             transactionRunner = db.transactionRunner, privateLibrary = access,
-            dispatchers = CustomAppDispatchers(dispatcher), catalogScope = backgroundScope, catalogDebounceMs = 150L,
+            dispatchers = CustomAppDispatchers(dispatcher),
+            catalogRuntime = SmartShelfCatalogRuntime(scope = backgroundScope, debounceMs = 150L),
         )
         db.favorites.upsert(FavoriteItem(
             SiteId.EHENTAI, "g1", FavoriteKind.COMIC, "Private", "https://e-hentai.org/g/1/abc/", addedAt = 1L,

@@ -5,6 +5,7 @@ import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.TestMediaFixtures
+import com.raven.app.core.media.reader.GalleryPageOptions
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.reader.KnownPageLinks
 import com.raven.app.core.media.reader.OriginalImageDownloadFailure
@@ -170,8 +171,10 @@ class GalleryOfflineStorageTest {
             ),
             siteRegistryProvider = { SiteRegistry(listOf(plugin)) },
             dispatchers = dispatchers,
-            cacheRootOverride = root("$name-cache"),
-            requireAndroidImageDecoder = false,
+            options = GalleryPageOptions(
+                cacheRootOverride = root("$name-cache"),
+                requireAndroidImageDecoder = false,
+            ),
         )
         return Env(repo, storage, DownloadStateRepository(FakeDownloadItemDao()), plugin, item)
     }

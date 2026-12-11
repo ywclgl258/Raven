@@ -3,6 +3,7 @@ package com.raven.app.core.database
 import app.cash.turbine.test
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.database.repository.BackupDaos
 import com.raven.app.core.database.repository.BackupDataRepository
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -11,6 +12,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.MediaTagCacheRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SearchHistoryRepository
+import com.raven.app.core.database.repository.ShelfDaos
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
@@ -142,13 +144,15 @@ class RepositoriesBehaviorTest {
             val db = FakeRavenDb()
             var now = 1_000L
             val repo = ShelfRepository(
-                shelfDao = db.shelves,
-                shelfItemDao = db.shelfItems,
-                smartShelfDao = db.smartShelves,
-                watchProgressDao = db.watchProgress,
-                readingProgressDao = db.readingProgress,
-                favoriteDao = db.favorites,
-                downloadItemDao = db.downloadItems,
+                daos = ShelfDaos(
+                    shelfDao = db.shelves,
+                    shelfItemDao = db.shelfItems,
+                    smartShelfDao = db.smartShelves,
+                    watchProgressDao = db.watchProgress,
+                    readingProgressDao = db.readingProgress,
+                    favoriteDao = db.favorites,
+                    downloadItemDao = db.downloadItems,
+                ),
                 transactionRunner = db.transactionRunner,
                 clock = { now++ },
             )
@@ -341,22 +345,24 @@ class RepositoriesBehaviorTest {
         val db = FakeRavenDb()
         val settingsStore = SettingsDataStore(InMemoryPreferencesDataStore())
         val repo = BackupDataRepository(
-            watchProgressDao = db.watchProgress,
-            readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites,
-            shelfDao = db.shelves,
-            shelfItemDao = db.shelfItems,
-            smartShelfDao = db.smartShelves,
-            pageBookmarkDao = db.pageBookmarks,
-            timeBookmarkDao = db.timeBookmarks,
-            imageFavoriteDao = db.imageFavorites,
-            tagSubscriptionDao = db.tagSubscriptions,
-            savedSearchDao = db.savedSearches,
-            updateInboxDao = db.updateInbox,
-            blockedTermDao = db.blockedTerms,
-            searchHistoryDao = db.searchHistory,
-            playbackPreferencesDao = db.playbackPreferences,
-            readerPreferencesDao = db.readerPreferences,
+            daos = BackupDaos(
+                watchProgressDao = db.watchProgress,
+                readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites,
+                shelfDao = db.shelves,
+                shelfItemDao = db.shelfItems,
+                smartShelfDao = db.smartShelves,
+                pageBookmarkDao = db.pageBookmarks,
+                timeBookmarkDao = db.timeBookmarks,
+                imageFavoriteDao = db.imageFavorites,
+                tagSubscriptionDao = db.tagSubscriptions,
+                savedSearchDao = db.savedSearches,
+                updateInboxDao = db.updateInbox,
+                blockedTermDao = db.blockedTerms,
+                searchHistoryDao = db.searchHistory,
+                playbackPreferencesDao = db.playbackPreferences,
+                readerPreferencesDao = db.readerPreferences,
+            ),
             settingsDataStore = settingsStore,
             transactionRunner = db.transactionRunner,
             backupRestoreJournalDao = db.backupRestoreJournal,
@@ -393,22 +399,24 @@ class RepositoriesBehaviorTest {
 
         // Verify rollback leaves both Room & DataStore unchanged if transaction throws
         val failingRepo = BackupDataRepository(
-            watchProgressDao = db.watchProgress,
-            readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites,
-            shelfDao = db.shelves,
-            shelfItemDao = db.shelfItems,
-            smartShelfDao = db.smartShelves,
-            pageBookmarkDao = db.pageBookmarks,
-            timeBookmarkDao = db.timeBookmarks,
-            imageFavoriteDao = db.imageFavorites,
-            tagSubscriptionDao = db.tagSubscriptions,
-            savedSearchDao = db.savedSearches,
-            updateInboxDao = db.updateInbox,
-            blockedTermDao = db.blockedTerms,
-            searchHistoryDao = db.searchHistory,
-            playbackPreferencesDao = db.playbackPreferences,
-            readerPreferencesDao = db.readerPreferences,
+            daos = BackupDaos(
+                watchProgressDao = db.watchProgress,
+                readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites,
+                shelfDao = db.shelves,
+                shelfItemDao = db.shelfItems,
+                smartShelfDao = db.smartShelves,
+                pageBookmarkDao = db.pageBookmarks,
+                timeBookmarkDao = db.timeBookmarks,
+                imageFavoriteDao = db.imageFavorites,
+                tagSubscriptionDao = db.tagSubscriptions,
+                savedSearchDao = db.savedSearches,
+                updateInboxDao = db.updateInbox,
+                blockedTermDao = db.blockedTerms,
+                searchHistoryDao = db.searchHistory,
+                playbackPreferencesDao = db.playbackPreferences,
+                readerPreferencesDao = db.readerPreferences,
+            ),
             settingsDataStore = settingsStore,
             transactionRunner = object : DatabaseTransactionRunner {
                 override suspend fun <R> invoke(block: suspend () -> R): R =
@@ -455,22 +463,24 @@ class RepositoriesBehaviorTest {
             }
         }
         val repo = BackupDataRepository(
-            watchProgressDao = db.watchProgress,
-            readingProgressDao = db.readingProgress,
-            favoriteDao = db.favorites,
-            shelfDao = db.shelves,
-            shelfItemDao = db.shelfItems,
-            smartShelfDao = db.smartShelves,
-            pageBookmarkDao = db.pageBookmarks,
-            timeBookmarkDao = db.timeBookmarks,
-            imageFavoriteDao = db.imageFavorites,
-            tagSubscriptionDao = db.tagSubscriptions,
-            savedSearchDao = db.savedSearches,
-            updateInboxDao = db.updateInbox,
-            blockedTermDao = db.blockedTerms,
-            searchHistoryDao = db.searchHistory,
-            playbackPreferencesDao = db.playbackPreferences,
-            readerPreferencesDao = db.readerPreferences,
+            daos = BackupDaos(
+                watchProgressDao = db.watchProgress,
+                readingProgressDao = db.readingProgress,
+                favoriteDao = db.favorites,
+                shelfDao = db.shelves,
+                shelfItemDao = db.shelfItems,
+                smartShelfDao = db.smartShelves,
+                pageBookmarkDao = db.pageBookmarks,
+                timeBookmarkDao = db.timeBookmarks,
+                imageFavoriteDao = db.imageFavorites,
+                tagSubscriptionDao = db.tagSubscriptions,
+                savedSearchDao = db.savedSearches,
+                updateInboxDao = db.updateInbox,
+                blockedTermDao = db.blockedTerms,
+                searchHistoryDao = db.searchHistory,
+                playbackPreferencesDao = db.playbackPreferences,
+                readerPreferencesDao = db.readerPreferences,
+            ),
             settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore()),
             transactionRunner = gatedTransactionRunner,
             backupRestoreJournalDao = db.backupRestoreJournal,
@@ -549,26 +559,28 @@ class RepositoriesBehaviorTest {
             // BackupDataRepository exports & restores customTagTranslations without wiping COMMUNITY_EHTAG
             val settingsStore = SettingsDataStore(InMemoryPreferencesDataStore())
             val backupRepo = BackupDataRepository(
-                watchProgressDao = db.watchProgress,
-                readingProgressDao = db.readingProgress,
-                favoriteDao = db.favorites,
-                shelfDao = db.shelves,
-                shelfItemDao = db.shelfItems,
-                smartShelfDao = db.smartShelves,
-                pageBookmarkDao = db.pageBookmarks,
-                timeBookmarkDao = db.timeBookmarks,
-                imageFavoriteDao = db.imageFavorites,
-                tagSubscriptionDao = db.tagSubscriptions,
-                savedSearchDao = db.savedSearches,
-                updateInboxDao = db.updateInbox,
-                blockedTermDao = db.blockedTerms,
-                searchHistoryDao = db.searchHistory,
-                playbackPreferencesDao = db.playbackPreferences,
-                readerPreferencesDao = db.readerPreferences,
+                daos = BackupDaos(
+                    watchProgressDao = db.watchProgress,
+                    readingProgressDao = db.readingProgress,
+                    favoriteDao = db.favorites,
+                    shelfDao = db.shelves,
+                    shelfItemDao = db.shelfItems,
+                    smartShelfDao = db.smartShelves,
+                    pageBookmarkDao = db.pageBookmarks,
+                    timeBookmarkDao = db.timeBookmarks,
+                    imageFavoriteDao = db.imageFavorites,
+                    tagSubscriptionDao = db.tagSubscriptions,
+                    savedSearchDao = db.savedSearches,
+                    updateInboxDao = db.updateInbox,
+                    blockedTermDao = db.blockedTerms,
+                    searchHistoryDao = db.searchHistory,
+                    playbackPreferencesDao = db.playbackPreferences,
+                    readerPreferencesDao = db.readerPreferences,
+                    tagTranslationDao = db.tagTranslations,
+                ),
                 settingsDataStore = settingsStore,
                 transactionRunner = db.transactionRunner,
                 clock = clock,
-                tagTranslationDao = db.tagTranslations,
                 tagDictionaryRepository = tagDictRepo,
                 backupRestoreJournalDao = db.backupRestoreJournal,
             )

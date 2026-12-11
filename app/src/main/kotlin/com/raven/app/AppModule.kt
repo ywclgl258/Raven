@@ -72,6 +72,27 @@ val appModule: Module = module {
         )
     }
 
+    single {
+        BackgroundMaintenanceSources(
+            preferencesRepository = get(),
+            subscriptionSyncRunner = get(),
+            updateInboxDao = get(),
+            seriesFollowSyncRunner = get(),
+            subscriptions = get(),
+        )
+    }
+    single {
+        BackgroundMaintenanceTargets(
+            downloads = get(),
+            offlineCleanup = get(),
+            storage = get(),
+            privateLibrary = get(),
+            webDavSyncClient = get(),
+            webDavCredentialStore = get(),
+            dispatchers = get(),
+        )
+    }
+
     workerOf(::RavenBackgroundMaintenanceWorker)
 }
 

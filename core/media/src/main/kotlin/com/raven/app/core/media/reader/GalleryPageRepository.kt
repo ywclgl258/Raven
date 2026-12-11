@@ -17,8 +17,6 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.network.HostPacer
-import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import kotlinx.coroutines.withContext
@@ -35,45 +33,38 @@ class GalleryPageRepository(
     private val siteRegistryProvider: () -> SiteRegistry,
     unscrambler: JmcomicBitmapUnscrambler = JmcomicBitmapUnscrambler(),
     private val dispatchers: AppDispatchers = DefaultAppDispatchers(),
-    cacheRootOverride: File? = null,
-    requireAndroidImageDecoder: Boolean = true,
-    hostPacer: HostPacer? = null,
-    errorReporter: SiteErrorReporter? = null,
-    isIncognito: (SiteId?) -> Boolean = { false },
-    private val imageUpscaler: ImageUpscaler = NativeImageUpscalerBridge,
-    private val upscaleModelManager: UpscaleModelManager? = null,
-    private val upscaleEngineInstaller: UpscaleEngineInstaller? = null,
-    private val srCache: SrBitmapCache? = null,
+    private val options: GalleryPageOptions = GalleryPageOptions(),
+    private val upscale: GalleryUpscaleSupport = GalleryUpscaleSupport(),
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-    private val cacheBase = cacheRootOverride ?: File(
+    private val cacheBase = options.cacheRootOverride ?: File(
         checkNotNull(context?.applicationContext?.cacheDir) { "Context or cacheRootOverride required" }, "gallery-cache",
     )
-    private val legacyCacheBase = if (cacheRootOverride == null) {
+    private val legacyCacheBase = if (options.cacheRootOverride == null) {
         context?.applicationContext?.filesDir?.let { File(it, "gallery-cache") }
     } else null
-    internal val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, requireAndroidImageDecoder)
+    internal val offline = GalleryOfflineBooks(storageRootManager, localLibraryImporter, json, options.requireAndroidImageDecoder)
     internal val cache = GalleryPageCache(
-        cacheBase, legacyCacheBase, json, requireAndroidImageDecoder, isIncognito, ::siteKeepsReadingCache,
+        cacheBase, legacyCacheBase, json, options.requireAndroidImageDecoder, options.isIncognito, ::siteKeepsReadingCache,
     )
     private val imageFetcher = GalleryImageFetcher(
-        imageClient, siteRegistryProvider, unscrambler, requireAndroidImageDecoder, hostPacer, errorReporter,
+        imageClient, siteRegistryProvider, unscrambler, options.requireAndroidImageDecoder, options.hostPacer, options.errorReporter,
     )
     private val details = GalleryDetailLoader(siteRegistryProvider, offline, cache)
     private val pages = GalleryPageLoader(siteRegistryProvider, offline, cache, imageFetcher)
     internal val downloads = GalleryPageDownloader(
-        imageFetcher, cache, storageRootManager, offline, siteRegistryProvider, requireAndroidImageDecoder, json,
+        imageFetcher, cache, storageRootManager, offline, siteRegistryProvider, options.requireAndroidImageDecoder, json,
     )
     internal val downloadAudit = GalleryDownloadAudit(
-        dispatchers, storageRootManager, json, requireAndroidImageDecoder, offline::bookFolder,
+        dispatchers, storageRootManager, json, options.requireAndroidImageDecoder, offline::bookFolder,
         offline::resolveReadingRoot, offline::readDiskBook, ::writeBytesAtomic, downloads::mergeLinks,
     )
     private val isLowRamDevice by lazy { context?.getSystemService(ActivityManager::class.java)?.isLowRamDevice ?: false }
     private val aiUpscaler: NcnnImageUpscalerBridge? by lazy {
-        upscaleModelManager?.let { NcnnImageUpscalerBridge(it, upscaleEngineInstaller) }
+        upscale.upscaleModelManager?.let { NcnnImageUpscalerBridge(it, upscale.upscaleEngineInstaller) }
     }
     private val decodePixelBudget: Long
         get() {
@@ -135,7 +126,7 @@ class GalleryPageRepository(
     ): RenderedGalleryPage = withContext(dispatchers.io) {
         val cacheKey = if (upscaleMode == ImageUpscaleMode.X2) srCacheKey(detail, pageIndex, preferOriginal) else null
         if (cacheKey != null) {
-            srCache?.get(cacheKey)?.let { cached ->
+            upscale.srCache?.get(cacheKey)?.let { cached ->
                 val page = detail.pages.firstOrNull { it.index == pageIndex } ?: preparedPage
                 if (page != null) {
                     return@withContext RenderedGalleryPage(
@@ -156,8 +147,8 @@ class GalleryPageRepository(
                 val maxOut = upscaleOutputPixelBudget(budget, upscaleMode, isLowRamDevice)
                 val ai = if (allowAi) aiUpscaler?.upscale(decoded, upscaleMode, maxOut) else null
                 aiEnhanced = ai != null
-                if (ai != null && cacheKey != null) srCache?.put(cacheKey, ai)
-                val upscaled = ai ?: imageUpscaler.upscale(decoded, upscaleMode, maxOut)
+                if (ai != null && cacheKey != null) upscale.srCache?.put(cacheKey, ai)
+                val upscaled = ai ?: upscale.imageUpscaler.upscale(decoded, upscaleMode, maxOut)
                 if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
                 upscaled
             }
@@ -170,9 +161,9 @@ class GalleryPageRepository(
         pageIndex: Int,
         preferOriginal: Boolean,
     ): String? {
-        val entry = upscaleModelManager?.model ?: return null
+        val entry = upscale.upscaleModelManager?.model ?: return null
         if (!aiUpscaleReady(ImageUpscaleMode.X2)) return null
-        return srCache?.key(
+        return upscale.srCache?.key(
             siteId = detail.item.siteId.value,
             mediaId = detail.item.id,
             pageIndex = pageIndex,
@@ -183,8 +174,8 @@ class GalleryPageRepository(
     }
 
     fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean =
-        mode == ImageUpscaleMode.X2 && upscaleEngineInstaller?.installedPath() != null &&
-            aiUpscaler?.isReady() == true && upscaleModelManager?.readyModel() != null
+        mode == ImageUpscaleMode.X2 && upscale.upscaleEngineInstaller?.installedPath() != null &&
+            aiUpscaler?.isReady() == true && upscale.upscaleModelManager?.readyModel() != null
 
     fun cancelAiEnhancement() {
         aiUpscaler?.cancelActive()
