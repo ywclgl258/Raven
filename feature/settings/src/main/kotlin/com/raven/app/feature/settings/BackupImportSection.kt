@@ -41,20 +41,22 @@ internal fun LazyListScope.importPassword(
                 SettingsTextField(
                     value = uiState.importPassword,
                     onValueChange = importActions.onImportPasswordChange,
-                    label = "备份解密密码",
-                    placeholder = "输入导出此备份时设置的密码",
-                    isPassword = true,
-                    passwordVisible = form.importPwdVisible,
-                    onTogglePasswordVisibility = { form.importPwdVisible = !form.importPwdVisible },
-                    enabled = !uiState.isDecrypting,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { if (uiState.canDecryptImport) importActions.onDecryptImport() },
-                    ),
                     modifier = Modifier.testTag("backup_import_password_field"),
+                    options = SettingsTextFieldOptions(
+                        label = "备份解密密码",
+                        placeholder = "输入导出此备份时设置的密码",
+                        isPassword = true,
+                        passwordVisible = form.importPwdVisible,
+                        onTogglePasswordVisibility = { form.importPwdVisible = !form.importPwdVisible },
+                        enabled = !uiState.isDecrypting,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { if (uiState.canDecryptImport) importActions.onDecryptImport() },
+                        ),
+                    ),
                 )
 
                 Row(

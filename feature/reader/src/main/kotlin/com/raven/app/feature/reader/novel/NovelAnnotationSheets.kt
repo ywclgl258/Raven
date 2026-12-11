@@ -43,6 +43,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -190,9 +191,11 @@ private fun NovelNoteEditorSheet(
                 value = draft.text,
                 onValueChange = onTextChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("写下你的想法…") },
-                maxLines = 8,
-                minLines = 3,
+                options = RavenTextFieldOptions(
+                    placeholder = { Text("写下你的想法…") },
+                    maxLines = 8,
+                    minLines = 3,
+                ),
             )
             NovelHighlightColorRow(selectedColor = draft.color, onSelect = onColorChange)
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

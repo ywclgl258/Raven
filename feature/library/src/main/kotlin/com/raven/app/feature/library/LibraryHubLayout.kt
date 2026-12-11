@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.SiteId
@@ -74,11 +75,6 @@ internal fun LibraryHubTopBar(
     }
     RavenTopBar(
         title = resolvedTitle,
-        frostedFraction = activeScrollFraction,
-        collapseFraction = activeScrollFraction,
-        showBottomHairline = activeScrollFraction > 0.05f,
-        ambientTint = colors.crimson,
-        ambientGlowAlpha = 0.08f,
         navigationIcon = backIcon,
         actions = {
             LibraryHubTopBarActions(
@@ -89,6 +85,13 @@ internal fun LibraryHubTopBar(
                 collectionLayout = collectionLayout,
             )
         },
+        style = RavenTopBarStyle(
+            frostedFraction = activeScrollFraction,
+            collapseFraction = activeScrollFraction,
+            showBottomHairline = activeScrollFraction > 0.05f,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.08f,
+        ),
     )
 }
 

@@ -20,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 
 @Composable
 internal fun PlayerTagTranslationEditor(
@@ -39,12 +40,14 @@ internal fun PlayerTagTranslationEditor(
             RavenTextField(
                 value = editedChineseName,
                 onValueChange = { editedChineseName = it },
-                label = { Text("中文译名") },
-                placeholder = { Text("输入该标签的中文译名") },
-                singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("player_tag_edit_translation_field"),
+                options = RavenTextFieldOptions(
+                    label = { Text("中文译名") },
+                    placeholder = { Text("输入该标签的中文译名") },
+                    singleLine = true,
+                ),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

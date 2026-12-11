@@ -136,18 +136,20 @@ private fun ShelfCreateRow(
         RavenTextField(
             value = name,
             onValueChange = onNameChange,
-            singleLine = true,
-            placeholder = {
-                Text(
-                    text = "新建片单 / 书架名称",
-                    color = colors.inkQuaternary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onCreate() }),
             modifier = Modifier.weight(1f),
+            options = RavenTextFieldOptions(
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "新建片单 / 书架名称",
+                        color = colors.inkQuaternary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onCreate() }),
+            ),
         )
         val createInteraction = remember { MutableInteractionSource() }
         Button(

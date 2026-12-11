@@ -26,60 +26,70 @@ internal fun WebDavCredentials(
     SettingsTextField(
         value = uiState.webDavEndpointUrl,
         onValueChange = webDavActions.onWebDavEndpointChange,
-        label = "WebDAV 服务器目录 URL",
-        placeholder = "https://dav.example.com/raven",
-        enabled = !uiState.isWebDavBusy,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Uri,
-            imeAction = ImeAction.Next,
-        ),
         modifier = Modifier.testTag("webdav_endpoint_field"),
+        options = SettingsTextFieldOptions(
+            label = "WebDAV 服务器目录 URL",
+            placeholder = "https://dav.example.com/raven",
+            enabled = !uiState.isWebDavBusy,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+            ),
+        ),
     )
     SettingsTextField(
         value = uiState.webDavUsername,
         onValueChange = webDavActions.onWebDavUsernameChange,
-        label = "账号 / 用户名",
-        placeholder = "your-account",
-        enabled = !uiState.isWebDavBusy,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         modifier = Modifier.testTag("webdav_username_field"),
+        options = SettingsTextFieldOptions(
+            label = "账号 / 用户名",
+            placeholder = "your-account",
+            enabled = !uiState.isWebDavBusy,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        ),
     )
     SettingsTextField(
         value = uiState.webDavPassword,
         onValueChange = webDavActions.onWebDavPasswordChange,
-        label = "WebDAV 密码 / 应用专用密码",
-        isPassword = true,
-        passwordVisible = form.webDavPwdVisible,
-        onTogglePasswordVisibility = { form.webDavPwdVisible = !form.webDavPwdVisible },
-        enabled = !uiState.isWebDavBusy,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Next,
-        ),
         modifier = Modifier.testTag("webdav_password_field"),
+        options = SettingsTextFieldOptions(
+            label = "WebDAV 密码 / 应用专用密码",
+            isPassword = true,
+            passwordVisible = form.webDavPwdVisible,
+            onTogglePasswordVisibility = { form.webDavPwdVisible = !form.webDavPwdVisible },
+            enabled = !uiState.isWebDavBusy,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Next,
+            ),
+        ),
     )
     SettingsTextField(
         value = uiState.webDavPassphrase,
         onValueChange = webDavActions.onWebDavPassphraseChange,
-        label = "备份文件加密口令（新备份至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符）",
-        isPassword = true,
-        passwordVisible = form.webDavPassphraseVisible,
-        onTogglePasswordVisibility = { form.webDavPassphraseVisible = !form.webDavPassphraseVisible },
-        enabled = !uiState.isWebDavBusy,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Next,
-        ),
         modifier = Modifier.testTag("webdav_passphrase_field"),
+        options = SettingsTextFieldOptions(
+            label = "备份文件加密口令（新备份至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符）",
+            isPassword = true,
+            passwordVisible = form.webDavPassphraseVisible,
+            onTogglePasswordVisibility = { form.webDavPassphraseVisible = !form.webDavPassphraseVisible },
+            enabled = !uiState.isWebDavBusy,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Next,
+            ),
+        ),
     )
     SettingsTextField(
         value = uiState.webDavRemoteFileName,
         onValueChange = webDavActions.onWebDavFileNameChange,
-        label = "远端文件名",
-        placeholder = "raven-sync.rvnbk",
-        enabled = !uiState.isWebDavBusy,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         modifier = Modifier.testTag("webdav_filename_field"),
+        options = SettingsTextFieldOptions(
+            label = "远端文件名",
+            placeholder = "raven-sync.rvnbk",
+            enabled = !uiState.isWebDavBusy,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        ),
     )
 
 }

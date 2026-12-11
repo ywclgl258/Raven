@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsTextField
+import com.raven.app.feature.settings.SettingsTextFieldOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,14 +67,16 @@ private fun LanQrImportForm(
             SettingsTextField(
                 value = qrUriInput,
                 onValueChange = onQrInput,
-                label = "或粘贴配对链接",
-                placeholder = "raven-lan://v2?…",
-                enabled = !isDecodingQrImage && !uiState.isBusy,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Done,
-                ),
                 modifier = Modifier.testTag("lan_sync_qr_uri_input"),
+                options = SettingsTextFieldOptions(
+                    label = "或粘贴配对链接",
+                    placeholder = "raven-lan://v2?…",
+                    enabled = !isDecodingQrImage && !uiState.isBusy,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Done,
+                    ),
+                ),
             )
             RavenGroupedSection {
                 RavenGroupedSwitchRow(

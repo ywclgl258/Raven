@@ -46,33 +46,49 @@ fun BackupRestoreScreen(
     BackupRestoreScreenContent(
         uiState = uiState,
         navigator = navigator,
-        onSelectTab = viewModel::selectTab,
+        modifier = modifier,
+        actions = backupRestoreActions(viewModel, documents),
+    )
+}
+
+/** 归组备份、恢复与 WebDAV 回调，保持 [BackupRestoreScreenContent] 的参数预算。 */
+private fun backupRestoreActions(
+    viewModel: BackupRestoreViewModel,
+    documents: BackupDocumentActions,
+): BackupRestoreScreenActions = BackupRestoreScreenActions(
+    onSelectTab = viewModel::selectTab,
+    export = BackupExportActions(
         onExportPasswordChange = viewModel::updateExportPassword,
         onExportPasswordConfirmChange = viewModel::updateExportPasswordConfirm,
         onStartExportPicker = documents.startExport,
+    ),
+    import = BackupImportActions(
         onStartImportPicker = documents.startImport,
         onImportPasswordChange = viewModel::updateImportPassword,
         onDecryptImport = viewModel::decryptAndPreviewImport,
         onConfirmRestore = viewModel::confirmAndRestoreImport,
         onCancelImport = viewModel::cancelStagedImport,
+    ),
+    webDavConfig = WebDavBackupConfigActions(
         onWebDavEndpointChange = viewModel::updateWebDavEndpointUrl,
         onWebDavUsernameChange = viewModel::updateWebDavUsername,
         onWebDavPasswordChange = viewModel::updateWebDavPassword,
         onWebDavPassphraseChange = viewModel::updateWebDavPassphrase,
         onWebDavFileNameChange = viewModel::updateWebDavRemoteFileName,
-        onToggleWebDavAutoSync = viewModel::updateWebDavAutoSyncEnabled,
         onSaveWebDavConfig = viewModel::saveWebDavConfig,
         onClearWebDavConfig = viewModel::clearWebDavConfig,
+    ),
+    webDavTransfer = WebDavBackupTransferActions(
         onTestWebDavConnection = viewModel::testWebDavConnection,
         onPushWebDavBackup = viewModel::pushWebDavBackup,
         onPullWebDavBackup = viewModel::pullAndPreviewWebDavBackup,
         onConfirmWebDavRestore = viewModel::confirmWebDavRestore,
         onCancelWebDavPreview = viewModel::cancelWebDavPullPreview,
+        onToggleWebDavAutoSync = viewModel::updateWebDavAutoSyncEnabled,
         onSmartMergeWebDavConflict = viewModel::smartMergeWebDavConflict,
         onForceOverwriteWebDavBackup = viewModel::forceOverwriteWebDavBackup,
-        modifier = modifier,
-    )
-}
+    ),
+)
 
 private class BackupDocumentActions(val startExport: () -> Unit, val startImport: () -> Unit)
 
@@ -144,52 +160,25 @@ private fun BackupOwnerRequired(navigator: SettingsNavigator, modifier: Modifier
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BackupRestoreScreenContent(
+internal fun BackupRestoreScreenContent(
     uiState: BackupRestoreUiState,
     navigator: SettingsNavigator,
-    onSelectTab: (BackupRestoreTab) -> Unit,
     modifier: Modifier = Modifier,
-    onExportPasswordChange: (String) -> Unit,
-    onExportPasswordConfirmChange: (String) -> Unit,
-    onStartExportPicker: () -> Unit,
-    onStartImportPicker: () -> Unit,
-    onImportPasswordChange: (String) -> Unit,
-    onDecryptImport: () -> Unit,
-    onConfirmRestore: () -> Unit,
-    onCancelImport: () -> Unit,
-    onWebDavEndpointChange: (String) -> Unit = {},
-    onWebDavUsernameChange: (String) -> Unit = {},
-    onWebDavPasswordChange: (String) -> Unit = {},
-    onWebDavPassphraseChange: (String) -> Unit = {},
-    onWebDavFileNameChange: (String) -> Unit = {},
-    onSaveWebDavConfig: () -> Unit = {},
-    onClearWebDavConfig: () -> Unit = {},
-    onTestWebDavConnection: () -> Unit = {},
-    onPushWebDavBackup: () -> Unit = {},
-    onPullWebDavBackup: () -> Unit = {},
-    onConfirmWebDavRestore: () -> Unit = {},
-    onCancelWebDavPreview: () -> Unit = {},
-    onToggleWebDavAutoSync: (Boolean) -> Unit = {},
-    onSmartMergeWebDavConflict: () -> Unit = {},
-    onForceOverwriteWebDavBackup: () -> Unit = {},
+    actions: BackupRestoreScreenActions,
 ) {
     val colors = LocalRavenColors.current
     val form = remember(uiState.ownerSessionRevision) { BackupFormState() }
     SecureWindowEffect(enabled = true)
-    val exportActions = BackupExportActions(
-        onExportPasswordChange, onExportPasswordConfirmChange, onStartExportPicker,
+    BackupRestoreLayout(
+        uiState = uiState,
+        navigator = navigator,
+        onSelectTab = actions.onSelectTab,
+        modifier = modifier,
+        exportActions = actions.export,
+        importActions = actions.import,
+        webDavActions = WebDavBackupActions(actions.webDavConfig, actions.webDavTransfer),
+        form = form,
+        colors = colors,
     )
-    val importActions = BackupImportActions(
-        onStartImportPicker, onImportPasswordChange, onDecryptImport,
-        onConfirmRestore, onCancelImport,
-    )
-    val webDavActions = WebDavBackupActions(
-        onWebDavEndpointChange, onWebDavUsernameChange, onWebDavPasswordChange,
-        onWebDavPassphraseChange, onWebDavFileNameChange, onSaveWebDavConfig,
-        onClearWebDavConfig, onTestWebDavConnection, onPushWebDavBackup,
-        onPullWebDavBackup, onConfirmWebDavRestore, onCancelWebDavPreview,
-        onToggleWebDavAutoSync, onSmartMergeWebDavConflict, onForceOverwriteWebDavBackup,
-    )
-    BackupRestoreLayout(uiState, navigator, onSelectTab, modifier, exportActions, importActions, webDavActions, form, colors)
-    BackupConfirmations(webDavActions, form)
+    BackupConfirmations(actions.webDavConfig, actions.webDavTransfer, form)
 }

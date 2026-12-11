@@ -16,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.ravenLikeBurst
 import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -123,7 +124,7 @@ internal fun BoxScope.ReaderTopChrome(
         RavenTopBar(
             title = uiState.displayTitle,
             subtitle = subtitle,
-            frosted = true,
+            style = RavenTopBarStyle(frosted = true),
             navigationIcon = {
                 RavenBackAction(onClick = navigator::navigateBack)
             },

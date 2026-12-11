@@ -39,7 +39,6 @@ fun RavenGroupedSwitchRow(
     subtitle: String? = null,
     icon: ImageVector? = null,
     iconTint: Color = LocalRavenColors.current.inkPrimary,
-    iconContainerColor: Color = LocalRavenColors.current.surface2,
     enabled: Boolean = true,
 ) {
     val feedback = LocalRavenFeedback.current
@@ -50,7 +49,6 @@ fun RavenGroupedSwitchRow(
         subtitle = subtitle,
         icon = icon,
         iconTint = iconTint,
-        iconContainerColor = iconContainerColor,
         enabled = enabled,
         interactionSource = interactionSource,
         interactive = true,

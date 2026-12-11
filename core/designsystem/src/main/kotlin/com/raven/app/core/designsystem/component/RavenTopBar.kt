@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -62,22 +61,12 @@ fun RavenTopBar(
     modifier: Modifier = Modifier,
     title: String? = null,
     subtitle: String? = null,
-    frosted: Boolean = false,
-    showBottomHairline: Boolean = true,
-    applyStatusBarsPadding: Boolean = true,
     navigationIcon: (@Composable () -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
-    collapseFraction: Float = 0f,
-    frostedFraction: Float? = null,
-    ambientTint: Color? = null,
-    ambientGlowAlpha: Float = 0.12f,
-    titleAlpha: Float = 1f,
-    exposeTitleSemantics: Boolean = !titleAlpha.isFinite() || titleAlpha >= 0.5f,
-    frostedFractionProvider: (() -> Float)? = null,
-    titleAlphaProvider: (() -> Float)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    style: RavenTopBarStyle = RavenTopBarStyle(),
 ) {
-    val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
+    val clampedCollapse = if (style.collapseFraction.isFinite()) style.collapseFraction.coerceIn(0f, 1f) else 0f
     val windowSize = rememberRavenWindowSize()
     val barMinHeight = resolveTopBarMinHeight(
         heightClass = resolveRavenHeightClass(windowSize.heightDp),
@@ -92,18 +81,18 @@ fun RavenTopBar(
     )
     RavenTopBarContainer(
         modifier = modifier,
-        frosted = frosted,
-        frostedFraction = frostedFraction,
-        frostedFractionProvider = frostedFractionProvider,
-        showBottomHairline = showBottomHairline,
-        applyStatusBarsPadding = applyStatusBarsPadding,
-        ambientTint = ambientTint,
-        ambientGlowAlpha = ambientGlowAlpha,
+        frosted = style.frosted,
+        frostedFraction = style.frostedFraction,
+        frostedFractionProvider = style.frostedFractionProvider,
+        showBottomHairline = style.showBottomHairline,
+        applyStatusBarsPadding = style.applyStatusBarsPadding,
+        ambientTint = style.ambientTint,
+        ambientGlowAlpha = style.ambientGlowAlpha,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
+                .then(if (style.applyStatusBarsPadding) Modifier.statusBarsPadding() else Modifier)
                 .heightIn(min = barMinHeight)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -116,7 +105,8 @@ fun RavenTopBar(
                 when {
                     titleContent != null -> titleContent()
                     !title.isNullOrBlank() -> RavenTopBarTitle(
-                        title, subtitle, resolvedTitleStyle, titleAlpha, titleAlphaProvider, exposeTitleSemantics,
+                        title, subtitle, resolvedTitleStyle,
+                        style.titleAlpha, style.titleAlphaProvider, style.exposeTitleSemantics,
                     )
                 }
             }

@@ -160,21 +160,23 @@ fun RavenCollapsingLargeTitleTopBar(
         modifier = modifier,
         title = title,
         subtitle = subtitle,
-        collapseFraction = if (collapseFractionProvider != null) 1f else readCollapse(),
-        frostedFraction = if (collapseFractionProvider != null) null else readCollapse(),
-        frostedFractionProvider = if (collapseFractionProvider != null) readCollapse else null,
-        showBottomHairline = showHairline,
-        applyStatusBarsPadding = applyStatusBarsPadding,
-        ambientTint = ambientTint,
-        ambientGlowAlpha = ambientGlowAlpha,
-        titleAlpha = if (collapseFractionProvider != null) 1f else computeCollapsedTopBarTitleAlpha(readCollapse()),
-        titleAlphaProvider = if (collapseFractionProvider != null) {
-            { computeCollapsedTopBarTitleAlpha(readCollapse()) }
-        } else {
-            null
-        },
-        exposeTitleSemantics = exposeTitleSemantics,
         navigationIcon = navigationIcon,
         actions = actions,
+        style = RavenTopBarStyle(
+            collapseFraction = if (collapseFractionProvider != null) 1f else readCollapse(),
+            frostedFraction = if (collapseFractionProvider != null) null else readCollapse(),
+            frostedFractionProvider = if (collapseFractionProvider != null) readCollapse else null,
+            showBottomHairline = showHairline,
+            applyStatusBarsPadding = applyStatusBarsPadding,
+            ambientTint = ambientTint,
+            ambientGlowAlpha = ambientGlowAlpha,
+            titleAlpha = if (collapseFractionProvider != null) 1f else computeCollapsedTopBarTitleAlpha(readCollapse()),
+            titleAlphaProvider = if (collapseFractionProvider != null) {
+                { computeCollapsedTopBarTitleAlpha(readCollapse()) }
+            } else {
+                null
+            },
+            exposeTitleSemantics = exposeTitleSemantics,
+        ),
     )
 }

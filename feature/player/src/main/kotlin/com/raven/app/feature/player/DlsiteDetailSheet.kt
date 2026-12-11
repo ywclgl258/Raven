@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -75,7 +76,7 @@ fun DlsiteDetailSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         detent = RavenSheetDetent.Large,
-        opaque = true,
+        style = RavenBottomSheetStyle(opaque = true),
         title = "DLsite 作品详情",
         subtitle = "$productCode · DLsite",
         trailingAction = {

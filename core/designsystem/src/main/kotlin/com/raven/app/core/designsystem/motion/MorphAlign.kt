@@ -49,12 +49,14 @@ internal object MorphAlign {
         if (normASq < 1e-8 || normBSq < 1e-8) {
             return AlignedMorphPair(
                 sampleCount = n,
-                caX = caX,
-                caY = caY,
-                cbX = cbX,
-                cbY = cbY,
-                theta = 0f,
-                lnSigma = 0f,
+                curve = MorphCurveParams(
+                    caX = caX,
+                    caY = caY,
+                    cbX = cbX,
+                    cbY = cbY,
+                    theta = 0f,
+                    lnSigma = 0f,
+                ),
                 aC = aC,
                 bT = bC,
                 fromClosed = a.closed,
@@ -125,12 +127,14 @@ internal object MorphAlign {
 
         return AlignedMorphPair(
             sampleCount = n,
-            caX = caX,
-            caY = caY,
-            cbX = cbX,
-            cbY = cbY,
-            theta = bestTheta,
-            lnSigma = lnSigma,
+            curve = MorphCurveParams(
+                caX = caX,
+                caY = caY,
+                cbX = cbX,
+                cbY = cbY,
+                theta = bestTheta,
+                lnSigma = lnSigma,
+            ),
             aC = aC,
             bT = bT,
             fromClosed = a.closed,

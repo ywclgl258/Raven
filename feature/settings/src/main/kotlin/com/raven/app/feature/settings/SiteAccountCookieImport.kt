@@ -36,13 +36,15 @@ internal fun CookieImportFields(uiState: SiteAccountUiState, onCookieInputChange
     SettingsTextField(
         value = uiState.cookieInput,
         onValueChange = onCookieInputChange,
-        label = "Cookie 内容",
-        placeholder = cookiePlaceholder,
-        singleLine = false,
-        minLines = 3,
-        maxLines = 6,
-        enabled = !uiState.isSubmitting,
         modifier = Modifier.testTag("site_account_cookie_text_field"),
+        options = SettingsTextFieldOptions(
+            label = "Cookie 内容",
+            placeholder = cookiePlaceholder,
+            singleLine = false,
+            minLines = 3,
+            maxLines = 6,
+            enabled = !uiState.isSubmitting,
+        ),
     )
 
     val sheetError = uiState.errorMessage

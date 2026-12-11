@@ -74,41 +74,29 @@ internal fun AuthToolbar(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SiteAuthContent(
-    siteDisplayName: String,
-    verificationMode: VerificationMode,
-    phase: SiteAuthPhase,
-    phaseLabel: String,
-    statusMessage: String,
-    statusIsError: Boolean,
-    pageProgress: Int,
-    webSessionNonce: Int,
-    browserAvailable: Boolean,
-    onClose: () -> Unit,
-    onPrimaryAction: () -> Unit,
-    onRestart: () -> Unit,
-    onOpenExternalBrowser: () -> Unit,
-    createWebView: () -> WebView?,
-    onReleaseWebView: (WebView) -> Unit,
+    state: SiteAuthContentState,
+    actions: SiteAuthContentActions,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .imePadding()
             .testTag("site_auth_activity_root"),
     ) {
-        AuthToolbar(colors, siteDisplayName, verificationMode, phase, phaseLabel, onClose)
+        AuthToolbar(colors, state.siteDisplayName, state.verificationMode, state.phase, state.phaseLabel, actions.onClose)
 
         AuthStatus(
-            colors, siteDisplayName, verificationMode, phase, statusMessage, statusIsError,
-            browserAvailable, onPrimaryAction, onRestart, onOpenExternalBrowser,
+            colors, state.siteDisplayName, state.verificationMode, state.phase, state.statusMessage, state.statusIsError,
+            state.browserAvailable, actions.onPrimaryAction, actions.onRestart, actions.onOpenExternalBrowser,
         )
 
-        if (pageProgress in 1..99) {
+        if (state.pageProgress in 1..99) {
             RavenLinearProgress(
-                progress = { pageProgress / 100f },
+                progress = { state.pageProgress / 100f },
                 color = colors.crimson,
                 trackColor = colors.surface3,
                 height = 2.dp,
@@ -120,11 +108,11 @@ internal fun SiteAuthContent(
             HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
         }
 
-        key(webSessionNonce) {
+        key(state.webSessionNonce) {
             AndroidView(
                 factory = { ctx ->
                     FrameLayout(ctx).apply {
-                        createWebView()?.let { web ->
+                        actions.createWebView()?.let { web ->
                             addView(
                                 web,
                                 FrameLayout.LayoutParams(
@@ -139,7 +127,7 @@ internal fun SiteAuthContent(
                     .fillMaxWidth()
                     .weight(1f),
                 onRelease = { container ->
-                    (container.getChildAt(0) as? WebView)?.let(onReleaseWebView)
+                    (container.getChildAt(0) as? WebView)?.let(actions.onReleaseWebView)
                 },
             )
         }

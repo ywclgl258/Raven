@@ -57,33 +57,39 @@ internal fun FeedbackIssueFields(
             SettingsTextField(
                 value = uiState.title,
                 onValueChange = onTitleChange,
-                label = "标题",
-                placeholder = "一句话说明发生了什么",
-                supportingText = "${uiState.title.length} / $FEEDBACK_TITLE_LIMIT 字 · 至少 $FEEDBACK_MIN_TITLE_LENGTH 字",
-                enabled = !uiState.isSubmitting,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.testTag("feedback_title"),
+                options = SettingsTextFieldOptions(
+                    label = "标题",
+                    placeholder = "一句话说明发生了什么",
+                    supportingText = "${uiState.title.length} / $FEEDBACK_TITLE_LIMIT 字 · 至少 $FEEDBACK_MIN_TITLE_LENGTH 字",
+                    enabled = !uiState.isSubmitting,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                ),
             )
             SettingsTextField(
                 value = uiState.body,
                 onValueChange = onBodyChange,
-                label = "复现步骤或建议",
-                placeholder = "站点、操作、预期结果和实际结果",
-                supportingText = "${uiState.body.length} / $FEEDBACK_BODY_LIMIT 字 · 至少 $FEEDBACK_MIN_BODY_LENGTH 字",
-                enabled = !uiState.isSubmitting,
-                singleLine = false,
-                minLines = 5,
-                maxLines = 10,
                 modifier = Modifier.testTag("feedback_body"),
+                options = SettingsTextFieldOptions(
+                    label = "复现步骤或建议",
+                    placeholder = "站点、操作、预期结果和实际结果",
+                    supportingText = "${uiState.body.length} / $FEEDBACK_BODY_LIMIT 字 · 至少 $FEEDBACK_MIN_BODY_LENGTH 字",
+                    enabled = !uiState.isSubmitting,
+                    singleLine = false,
+                    minLines = 5,
+                    maxLines = 10,
+                ),
             )
             SettingsTextField(
                 value = uiState.contact,
                 onValueChange = onContactChange,
-                label = "联系方式（可选）",
-                enabled = !uiState.isSubmitting,
-                placeholder = "邮箱或其他方便回复的方式",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.testTag("feedback_contact"),
+                options = SettingsTextFieldOptions(
+                    label = "联系方式（可选）",
+                    enabled = !uiState.isSubmitting,
+                    placeholder = "邮箱或其他方便回复的方式",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                ),
             )
         }
     }

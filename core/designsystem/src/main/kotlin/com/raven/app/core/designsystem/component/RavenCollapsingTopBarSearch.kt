@@ -3,7 +3,6 @@ package com.raven.app.core.designsystem.component
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -148,9 +146,9 @@ private fun rememberExpandableSearchBarMetrics(
  * Top app bar with right-anchored, spring-expanding inline search built on [RavenTopBar] chrome
  * and [RavenSearchField] tokens.
  *
- * - At rest (`searchExpanded == false`), displays a restrained `>= 48dp` search icon button at the
- *   trailing edge (tagged with [searchButtonTestTag]).
- * - When `searchExpanded == true`, anchors the pill's trailing edge and expands its leading edge
+ * - At rest (`state.searchExpanded == false`), displays a restrained `>= 48dp` search icon button at the
+ *   trailing edge (tagged with [RavenSearchTopBarState.searchButtonTestTag]).
+ * - When `state.searchExpanded == true`, anchors the pill's trailing edge and expands its leading edge
  *   with [RavenMotion.responsiveSpringSpec] (`snap()` under [LocalMotionReduced]), fades out the
  *   resting chrome, reveals a `>= 48dp` 「取消」 action, requests focus automatically, and supports
  *   system back ([BackHandler]) and Escape key dismissal.
@@ -159,56 +157,38 @@ private fun rememberExpandableSearchBarMetrics(
  */
 @Composable
 fun RavenExpandableSearchTopBar(
-    title: String?,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    searchExpanded: Boolean,
-    onSearchExpandedChange: (Boolean) -> Unit,
-    searchPlaceholder: String = "搜索...",
-    frosted: Boolean = false,
-    frostedFraction: Float? = null,
-    showBottomHairline: Boolean = true,
-    applyStatusBarsPadding: Boolean = true,
-    collapseFraction: Float = 0f,
-    ambientTint: Color? = null,
-    navigationIcon: (@Composable () -> Unit)? = null,
-    titleContent: (@Composable () -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
-    searchButtonTestTag: String = "topbar_search_button",
-    onSearch: ((String) -> Unit)? = null,
-    titleAlpha: Float = 1f,
-    ambientGlowAlpha: Float = 0.12f,
+    state: RavenSearchTopBarState,
+    style: RavenSearchTopBarStyle = RavenSearchTopBarStyle(),
 ) {
     val ui = rememberExpandableSearchState(
-        searchQuery = searchQuery,
-        onSearchQueryChange = onSearchQueryChange,
-        searchExpanded = searchExpanded,
-        onSearchExpandedChange = onSearchExpandedChange,
-        collapseFraction = collapseFraction,
-        titleAlpha = titleAlpha,
+        searchQuery = state.searchQuery,
+        onSearchQueryChange = state.onSearchQueryChange,
+        searchExpanded = state.searchExpanded,
+        onSearchExpandedChange = state.onSearchExpandedChange,
+        collapseFraction = style.collapseFraction,
+        titleAlpha = style.titleAlpha,
     )
     RavenTopBarContainer(
-        modifier = modifier, frosted = frosted, frostedFraction = frostedFraction,
-        showBottomHairline = showBottomHairline, applyStatusBarsPadding = applyStatusBarsPadding,
-        ambientTint = ambientTint, ambientGlowAlpha = ambientGlowAlpha,
+        modifier = modifier, frosted = style.frosted, frostedFraction = style.frostedFraction,
+        showBottomHairline = style.showBottomHairline, applyStatusBarsPadding = style.applyStatusBarsPadding,
+        ambientTint = style.ambientTint, ambientGlowAlpha = style.ambientGlowAlpha,
     ) {
         ExpandableSearchContent(
             ui = ui,
-            title = title,
-            subtitle = subtitle,
-            titleContent = titleContent,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            searchQuery = searchQuery,
-            onSearchQueryChange = onSearchQueryChange,
-            searchExpanded = searchExpanded,
-            applyStatusBarsPadding = applyStatusBarsPadding,
-            searchPlaceholder = searchPlaceholder,
-            onSearch = onSearch,
-            onSearchExpandedChange = onSearchExpandedChange,
-            searchButtonTestTag = searchButtonTestTag,
+            title = state.title,
+            subtitle = state.subtitle,
+            titleContent = style.titleContent,
+            navigationIcon = style.navigationIcon,
+            actions = style.actions,
+            searchQuery = state.searchQuery,
+            onSearchQueryChange = state.onSearchQueryChange,
+            searchExpanded = state.searchExpanded,
+            applyStatusBarsPadding = style.applyStatusBarsPadding,
+            searchPlaceholder = state.searchPlaceholder,
+            onSearch = state.onSearch,
+            onSearchExpandedChange = state.onSearchExpandedChange,
+            searchButtonTestTag = state.searchButtonTestTag,
         )
     }
 }

@@ -126,30 +126,34 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
     @Composable
     fun AuthContent() {
         SiteAuthContent(
-            siteDisplayName = plugin.descriptor.displayName,
-            verificationMode = verificationMode,
-            phase = phase,
-            phaseLabel = phaseLabel(phase),
-            statusMessage = statusMessage,
-            statusIsError = statusIsError,
-            pageProgress = pageProgress,
-            webSessionNonce = webSessionNonce,
-            browserAvailable = browserAvailable,
-            onClose = {
-                activity.setResult(Activity.RESULT_CANCELED)
-                activity.finish()
-            },
-            onPrimaryAction = {
-                if (verificationMode == VerificationMode.CHALLENGE) {
-                    completeChallenge()
-                } else {
-                    completeLogin()
-                }
-            },
-            onRestart = ::restartFlow,
-            onOpenExternalBrowser = ::openInExternalBrowser,
-            createWebView = ::createSecureWebView,
-            onReleaseWebView = { releaseBrowser(it) },
+            state = SiteAuthContentState(
+                siteDisplayName = plugin.descriptor.displayName,
+                verificationMode = verificationMode,
+                phase = phase,
+                phaseLabel = phaseLabel(phase),
+                statusMessage = statusMessage,
+                statusIsError = statusIsError,
+                pageProgress = pageProgress,
+                webSessionNonce = webSessionNonce,
+                browserAvailable = browserAvailable,
+            ),
+            actions = SiteAuthContentActions(
+                onClose = {
+                    activity.setResult(Activity.RESULT_CANCELED)
+                    activity.finish()
+                },
+                onPrimaryAction = {
+                    if (verificationMode == VerificationMode.CHALLENGE) {
+                        completeChallenge()
+                    } else {
+                        completeLogin()
+                    }
+                },
+                onRestart = ::restartFlow,
+                onOpenExternalBrowser = ::openInExternalBrowser,
+                createWebView = ::createSecureWebView,
+                onReleaseWebView = { releaseBrowser(it) },
+            ),
         )
     }
 

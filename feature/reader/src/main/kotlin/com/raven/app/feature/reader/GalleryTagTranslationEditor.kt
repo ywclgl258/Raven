@@ -20,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.theme.RavenShapes
 
 @Composable
@@ -40,13 +41,15 @@ internal fun GalleryTagTranslationEditor(
             RavenTextField(
                 value = editedChineseName,
                 onValueChange = { editedChineseName = it },
-                label = { Text("中文译名") },
-                placeholder = { Text("输入该标签的中文译名") },
-                singleLine = true,
-                shape = RavenShapes.ControlShape,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("gallery_tag_edit_translation_field"),
+                options = RavenTextFieldOptions(
+                    label = { Text("中文译名") },
+                    placeholder = { Text("输入该标签的中文译名") },
+                    singleLine = true,
+                    shape = RavenShapes.ControlShape,
+                ),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -77,12 +77,19 @@ fun TagDictionaryScreenContent(
     }
     val onDelete: (TagTranslationEntry) -> Unit = { pendingDeleteEntry = it }
     SettingsSearchList(
-        title = "标签中文词典", subtitle = summarySubtitle,
-        query = uiState.searchQuery, onQueryChange = onSearchQueryChange, placeholder = "筛选自定义英文标签或中文译名",
-        onBack = navigator::navigateBack, backTag = "tag_dictionary_back_button", modifier = modifier,
-        containerModifier = Modifier.testTag("tag_dictionary_screen"),
-        listModifier = Modifier.testTag("tag_dictionary_list"), spacing = 18.dp, bottomPadding = navBarBottom + 14.dp,
-        searchModifier = Modifier.testTag("tag_dictionary_search_field"),
+        state = SettingsSearchListState(
+            title = "标签中文词典", subtitle = summarySubtitle,
+            query = uiState.searchQuery, onQueryChange = onSearchQueryChange,
+            placeholder = "筛选自定义英文标签或中文译名",
+        ),
+        onBack = navigator::navigateBack,
+        modifier = modifier,
+        appearance = SettingsSearchListAppearance(
+            backTag = "tag_dictionary_back_button", spacing = 18.dp, bottomPadding = navBarBottom + 14.dp,
+            containerModifier = Modifier.testTag("tag_dictionary_screen"),
+            listModifier = Modifier.testTag("tag_dictionary_list"),
+            searchModifier = Modifier.testTag("tag_dictionary_search_field"),
+        ),
     ) {
         dictionaryFeedback(uiState, onDismissFeedback)
         // 1. 社区词库自动补充 (EhTagTranslation)

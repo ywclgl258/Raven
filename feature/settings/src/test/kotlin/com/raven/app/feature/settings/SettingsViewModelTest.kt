@@ -220,18 +220,20 @@ class SettingsViewModelTest {
         appLockCoordinator.onSettingsLoaded(AppSettings())
 
         val vm = SettingsViewModel(
-            preferencesRepository = db.preferencesRepository,
-            siteRegistry = siteRegistry,
-            galleryPageRepository = galleryPageRepo,
-            storageRootManager = storageRootManager,
-            networkDiagnostics = diagnostics,
-            networkMonitor = networkMonitor,
-            ravenUpdater = updater,
-            appInfo = appInfo,
-            dispatchers = mainDispatcherRule.appDispatchers,
-            imageLoader = imageLoader,
-            privacyLockStore = privacyLockStore,
-            appLockCoordinator = appLockCoordinator,
+            dependencies = SettingsViewModelDependencies(
+                preferencesRepository = db.preferencesRepository,
+                siteRegistry = siteRegistry,
+                galleryPageRepository = galleryPageRepo,
+                storageRootManager = storageRootManager,
+                networkDiagnostics = diagnostics,
+                networkMonitor = networkMonitor,
+                ravenUpdater = updater,
+                appInfo = appInfo,
+                dispatchers = mainDispatcherRule.appDispatchers,
+                imageLoader = imageLoader,
+                privacyLockStore = privacyLockStore,
+                appLockCoordinator = appLockCoordinator,
+            ),
         )
         return vm to db
     }

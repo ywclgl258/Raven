@@ -46,44 +46,36 @@ fun LanSyncScreen(
     LanSyncScreenContent(
         uiState = uiState,
         navigator = navigator,
-        onToggleDiscoverable = viewModel::setDiscoverable,
-        onRefreshDiscovery = viewModel::refreshDiscovery,
-        onRegeneratePin = viewModel::regeneratePairingPin,
-        onUpdateDeviceName = viewModel::updateLocalDeviceName,
-        onSelectSyncMode = viewModel::selectSyncMode,
-        onSyncWithPeer = viewModel::syncWithPeer,
-        onManualSync = viewModel::syncWithManualEndpoint,
-        onQrPairSync = viewModel::syncWithQrPairingUri,
-        onReportQrError = viewModel::reportQrDecodeError,
-        onConfirmPullPreview = viewModel::confirmPullPreview,
-        onCancelPullPreview = viewModel::cancelPullPreview,
-        onRemoveTrustedPeer = viewModel::removeTrustedPeer,
-        onConfirmMediaSelection = viewModel::confirmMediaSelection,
-        onCancelMediaSelection = viewModel::cancelMediaSelection,
         modifier = modifier,
+        actions = lanSyncActions(viewModel),
     )
 }
+
+/** 归组设备发现、配对与传输回调，保持 [LanSyncScreenContent] 的参数预算。 */
+private fun lanSyncActions(viewModel: LanSyncViewModel): LanSyncScreenActions = LanSyncScreenActions(
+    onToggleDiscoverable = viewModel::setDiscoverable,
+    onRefreshDiscovery = viewModel::refreshDiscovery,
+    onRegeneratePin = viewModel::regeneratePairingPin,
+    onUpdateDeviceName = viewModel::updateLocalDeviceName,
+    onSelectSyncMode = viewModel::selectSyncMode,
+    onSyncWithPeer = viewModel::syncWithPeer,
+    onManualSync = viewModel::syncWithManualEndpoint,
+    onQrPairSync = viewModel::syncWithQrPairingUri,
+    onReportQrError = viewModel::reportQrDecodeError,
+    onConfirmPullPreview = viewModel::confirmPullPreview,
+    onCancelPullPreview = viewModel::cancelPullPreview,
+    onRemoveTrustedPeer = viewModel::removeTrustedPeer,
+    onConfirmMediaSelection = viewModel::confirmMediaSelection,
+    onCancelMediaSelection = viewModel::cancelMediaSelection,
+)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun LanSyncScreenContent(
     uiState: LanSyncUiState,
     navigator: SettingsNavigator,
-    onToggleDiscoverable: (Boolean) -> Unit,
-    onRefreshDiscovery: () -> Unit,
-    onRegeneratePin: () -> Unit,
-    onUpdateDeviceName: (String) -> Unit,
-    onSelectSyncMode: (LanSyncMode) -> Unit,
-    onSyncWithPeer: (DiscoveredLanPeer, String?, Boolean) -> Unit,
-    onManualSync: (String, String, Boolean) -> Unit,
-    onConfirmPullPreview: () -> Unit,
-    onCancelPullPreview: () -> Unit,
-    onRemoveTrustedPeer: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onConfirmMediaSelection: (Set<String>) -> Unit = {},
-    onCancelMediaSelection: () -> Unit = {},
-    onQrPairSync: (String, Boolean) -> Boolean = { _, _ -> false },
-    onReportQrError: (String) -> Unit = {},
+    actions: LanSyncScreenActions,
 ) {
     SecureWindowEffect(enabled = true)
     val colors = LocalRavenColors.current
@@ -100,11 +92,11 @@ fun LanSyncScreenContent(
     LanSyncScreenLayout(
         uiState = uiState,
         navigator = navigator,
-        onToggleDiscoverable = onToggleDiscoverable,
-        onRefreshDiscovery = onRefreshDiscovery,
-        onRegeneratePin = onRegeneratePin,
-        onSelectSyncMode = onSelectSyncMode,
-        onSyncWithPeer = onSyncWithPeer,
+        onToggleDiscoverable = actions.onToggleDiscoverable,
+        onRefreshDiscovery = actions.onRefreshDiscovery,
+        onRegeneratePin = actions.onRegeneratePin,
+        onSelectSyncMode = actions.onSelectSyncMode,
+        onSyncWithPeer = actions.onSyncWithPeer,
         modifier = modifier,
         colors = colors,
         onOpen = { localDialog = it },
@@ -122,14 +114,14 @@ fun LanSyncScreenContent(
             (it == LanSyncDialog.REMOVE && target == null) || (it == LanSyncDialog.QR_DISPLAY && localQrUri == null)
     }
     when (visibleLanSyncDialog(local, uiState.mediaSelectionPending, pullPreview != null)) {
-        LanSyncDialog.PEER_PIN -> pinTargetPeer?.let { LanPeerPinSheet(uiState, onSyncWithPeer, onDismiss, it) }
-        LanSyncDialog.MANUAL -> LanManualConnectSheet(uiState, onManualSync, onDismiss, endpoint)
-        LanSyncDialog.RENAME -> LanRenameSheet(uiState, onUpdateDeviceName, onDismiss)
-        LanSyncDialog.MEDIA -> LanMediaSelectionSheet(uiState, onConfirmMediaSelection, onCancelMediaSelection, colors, selection)
-        LanSyncDialog.PREVIEW -> pullPreview?.let { LanPullPreviewSheet(uiState, onConfirmPullPreview, onCancelPullPreview, it) }
-        LanSyncDialog.QR_DISPLAY -> localQrUri?.let { LanQrDisplaySheet(uiState, onRegeneratePin, colors, onDismiss, it) }
-        LanSyncDialog.QR_IMPORT -> LanQrImportSheet(uiState, onQrPairSync, onReportQrError, onDismiss)
-        LanSyncDialog.REMOVE -> target?.let { LanRemoveTrustedDialog(onRemoveTrustedPeer, onDismiss, it) }
+        LanSyncDialog.PEER_PIN -> pinTargetPeer?.let { LanPeerPinSheet(uiState, actions.onSyncWithPeer, onDismiss, it) }
+        LanSyncDialog.MANUAL -> LanManualConnectSheet(uiState, actions.onManualSync, onDismiss, endpoint)
+        LanSyncDialog.RENAME -> LanRenameSheet(uiState, actions.onUpdateDeviceName, onDismiss)
+        LanSyncDialog.MEDIA -> LanMediaSelectionSheet(uiState, actions.onConfirmMediaSelection, actions.onCancelMediaSelection, colors, selection)
+        LanSyncDialog.PREVIEW -> pullPreview?.let { LanPullPreviewSheet(uiState, actions.onConfirmPullPreview, actions.onCancelPullPreview, it) }
+        LanSyncDialog.QR_DISPLAY -> localQrUri?.let { LanQrDisplaySheet(uiState, actions.onRegeneratePin, colors, onDismiss, it) }
+        LanSyncDialog.QR_IMPORT -> LanQrImportSheet(uiState, actions.onQrPairSync, actions.onReportQrError, onDismiss)
+        LanSyncDialog.REMOVE -> target?.let { LanRemoveTrustedDialog(actions.onRemoveTrustedPeer, onDismiss, it) }
         null -> Unit
     }
 }

@@ -14,6 +14,8 @@ import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFloatingToolbar
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSearchTopBarState
+import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.component.RavenToolbarAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -35,52 +37,56 @@ internal fun BoxScope.FavoritesTopBar(
     val colors = LocalRavenColors.current
     val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
     RavenExpandableSearchTopBar(
-        title = "我的收藏",
-        subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
-        searchQuery = uiState.searchQuery,
-        onSearchQueryChange = actions.filters.updateSearchQuery,
-        searchExpanded = effectiveSearchExpanded,
-        onSearchExpandedChange = onSearchExpandedChange,
-        searchPlaceholder = "搜索收藏的作品或站点…",
-        frostedFraction = topBarFrostedFraction,
-        showBottomHairline = topBarFrostedFraction > 0.05f,
-        collapseFraction = scrollFraction,
-        ambientTint = colors.crimson,
-        ambientGlowAlpha = 0.08f,
-        navigationIcon = {
-            RavenBackAction(onClick = onBack)
-        },
-        actions = {
-            LibraryCollectionLayoutButton(
-                layout = activeLayout,
-                onToggle = onToggleLayout,
-            )
-            RavenIconButton(
-                onClick = actions.selection.toggleSelectionMode,
-                modifier = Modifier.testTag("favorites_multiselect_button"),
-                contentDescription = "批量管理",
-            ) {
-                Icon(
-                    imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = null,
-                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+        state = RavenSearchTopBarState(
+            title = "我的收藏",
+            subtitle = "共 ${uiState.items.size} / ${uiState.totalCount} 项",
+            searchQuery = uiState.searchQuery,
+            onSearchQueryChange = actions.filters.updateSearchQuery,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = onSearchExpandedChange,
+            searchPlaceholder = "搜索收藏的作品或站点…",
+            searchButtonTestTag = "favorites_search_button",
+        ),
+        style = RavenSearchTopBarStyle(
+            frostedFraction = topBarFrostedFraction,
+            showBottomHairline = topBarFrostedFraction > 0.05f,
+            collapseFraction = scrollFraction,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.08f,
+            navigationIcon = {
+                RavenBackAction(onClick = onBack)
+            },
+            actions = {
+                LibraryCollectionLayoutButton(
+                    layout = activeLayout,
+                    onToggle = onToggleLayout,
                 )
-            }
-            if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
                 RavenIconButton(
-                    onClick = onClearSite,
-                    modifier = Modifier.testTag("favorites_clear_site_button"),
-                    contentDescription = "清空当前站点收藏",
+                    onClick = actions.selection.toggleSelectionMode,
+                    modifier = Modifier.testTag("favorites_multiselect_button"),
+                    contentDescription = "批量管理",
                 ) {
                     Icon(
-                        imageVector = RavenIcons.Outlined.DeleteOutline,
+                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
                         contentDescription = null,
-                        tint = colors.inkSecondary,
+                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
                     )
                 }
-            }
-        },
-        searchButtonTestTag = "favorites_search_button",
+                if (uiState.siteFilter != null && uiState.items.isNotEmpty()) {
+                    RavenIconButton(
+                        onClick = onClearSite,
+                        modifier = Modifier.testTag("favorites_clear_site_button"),
+                        contentDescription = "清空当前站点收藏",
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                        )
+                    }
+                }
+            },
+        ),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .onSizeChanged(onSizeChanged),

@@ -23,6 +23,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.model.TimeBookmark
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -52,20 +53,24 @@ internal fun PlayerBookmarkEditorSheet(
             RavenTextField(
                 value = label,
                 onValueChange = { label = it },
-                label = { Text("书签备注（可选）") },
-                placeholder = { Text("例如：精彩片段、高能节点") },
-                singleLine = false,
-                maxLines = 3,
                 modifier = Modifier.fillMaxWidth(),
+                options = RavenTextFieldOptions(
+                    label = { Text("书签备注（可选）") },
+                    placeholder = { Text("例如：精彩片段、高能节点") },
+                    singleLine = false,
+                    maxLines = 3,
+                ),
             )
 
             RavenTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
-                label = { Text("分组名称（可选）") },
-                placeholder = { Text("例如：章节、名场面") },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+                options = RavenTextFieldOptions(
+                    label = { Text("分组名称（可选）") },
+                    placeholder = { Text("例如：章节、名场面") },
+                    singleLine = true,
+                ),
             )
 
             if (existingGroups.isNotEmpty()) {

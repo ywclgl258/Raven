@@ -31,6 +31,8 @@ import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenSearchTopBarState
+import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.tabular
@@ -110,35 +112,39 @@ private fun LocalLibraryStandaloneTopBar(
 ) {
     val colors = LocalRavenColors.current
     RavenExpandableSearchTopBar(
-        title = "本地库管理",
-        subtitle = capacitySummary,
-        searchQuery = uiState.searchQuery,
-        onSearchQueryChange = actions.filters.updateSearchQuery,
-        searchExpanded = searchExpanded,
-        onSearchExpandedChange = onSearchExpandedChange,
-        searchPlaceholder = "搜索本地漫画或视频…",
-        frostedFraction = frostedFraction,
-        showBottomHairline = frostedFraction > 0.05f,
-        collapseFraction = collapseFraction,
-        ambientTint = colors.crimson,
-        ambientGlowAlpha = 0.08f,
-        navigationIcon = {
-            RavenBackAction(onClick = navigator::navigateBack)
-        },
-        actions = {
-            RavenIconButton(
-                onClick = actions.selection.toggleSelectionMode,
-                modifier = Modifier.testTag("local_library_multiselect_button"),
-                contentDescription = "批量管理",
-            ) {
-                Icon(
-                    imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
-                    contentDescription = null,
-                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
-                )
-            }
-        },
-        searchButtonTestTag = "local_library_search_button",
+        state = RavenSearchTopBarState(
+            title = "本地库管理",
+            subtitle = capacitySummary,
+            searchQuery = uiState.searchQuery,
+            onSearchQueryChange = actions.filters.updateSearchQuery,
+            searchExpanded = searchExpanded,
+            onSearchExpandedChange = onSearchExpandedChange,
+            searchPlaceholder = "搜索本地漫画或视频…",
+            searchButtonTestTag = "local_library_search_button",
+        ),
+        style = RavenSearchTopBarStyle(
+            frostedFraction = frostedFraction,
+            showBottomHairline = frostedFraction > 0.05f,
+            collapseFraction = collapseFraction,
+            ambientTint = colors.crimson,
+            ambientGlowAlpha = 0.08f,
+            navigationIcon = {
+                RavenBackAction(onClick = navigator::navigateBack)
+            },
+            actions = {
+                RavenIconButton(
+                    onClick = actions.selection.toggleSelectionMode,
+                    modifier = Modifier.testTag("local_library_multiselect_button"),
+                    contentDescription = "批量管理",
+                ) {
+                    Icon(
+                        imageVector = if (uiState.selectionMode) RavenIcons.Filled.CheckBox else RavenIcons.Outlined.CheckBox,
+                        contentDescription = null,
+                        tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                    )
+                }
+            },
+        ),
         modifier = modifier,
     )
 }

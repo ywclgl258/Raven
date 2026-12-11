@@ -29,21 +29,23 @@ internal val settingsViewModelsModule: Module = module {
     viewModel {
         val info = getOrNull<RavenAppInfo>() ?: RavenAppInfo.fromContext(androidContext())
         SettingsViewModel(
-            preferencesRepository = get(),
-            siteRegistry = get(),
-            galleryPageRepository = get(),
-            storageRootManager = get(),
-            networkDiagnostics = get(),
-            networkMonitor = get(),
-            ravenUpdater = get(),
-            appInfo = info,
-            dispatchers = get(),
-            tagDictionaryRepository = get(),
-            downloadCaches = getOrNull(),
-            imageLoader = getOrNull(),
-            privacyLockStore = getOrNull(),
-            privateLibrary = getOrNull(),
-            appLockCoordinator = get(),
+            dependencies = SettingsViewModelDependencies(
+                preferencesRepository = get(),
+                siteRegistry = get(),
+                galleryPageRepository = get(),
+                storageRootManager = get(),
+                networkDiagnostics = get(),
+                networkMonitor = get(),
+                ravenUpdater = get(),
+                appInfo = info,
+                dispatchers = get(),
+                tagDictionaryRepository = get(),
+                downloadCaches = getOrNull(),
+                imageLoader = getOrNull(),
+                privacyLockStore = getOrNull(),
+                privateLibrary = getOrNull(),
+                appLockCoordinator = get(),
+            ),
         )
     }
 

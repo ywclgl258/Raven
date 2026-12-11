@@ -11,13 +11,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.VideoStream
 
@@ -56,9 +57,11 @@ internal fun PlayerDownloadSheet(
             RavenTextField(
                 value = groupName,
                 onValueChange = { groupName = it },
-                label = { Text(stringResource(R.string.player_video_download_group)) },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
+                options = RavenTextFieldOptions(
+                    label = { Text(stringResource(R.string.player_video_download_group)) },
+                    singleLine = true,
+                ),
             )
 
             if (siteFiles.isEmpty() && offlineStreams.isEmpty()) {

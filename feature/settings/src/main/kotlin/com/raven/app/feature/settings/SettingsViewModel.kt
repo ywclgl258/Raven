@@ -2,18 +2,10 @@ package com.raven.app.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import coil3.ImageLoader
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.PreferencesRepository
-import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.media.playback.DownloadCaches
-import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.StorageRootManager
-import com.raven.app.core.network.NetworkDiagnostics
-import com.raven.app.core.network.NetworkMonitor
-import com.raven.app.core.security.PrivacyLockStore
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -33,47 +25,38 @@ import kotlinx.coroutines.withContext
  * Preference writes live in `SettingsViewModelWrites.kt`; app-lock, cache, diagnostics and updater
  * actions live in `SettingsViewModelActions.kt` (same-package extensions, so call sites are unchanged).
  */
-class SettingsViewModel(
-    private val preferencesRepository: PreferencesRepository,
-    internal val siteRegistry: SiteRegistry,
-    galleryPageRepository: GalleryPageRepository,
-    private val storageRootManager: StorageRootManager,
-    networkDiagnostics: NetworkDiagnostics,
-    networkMonitor: NetworkMonitor,
-    ravenUpdater: RavenUpdater,
-    appInfo: RavenAppInfo,
-    private val dispatchers: AppDispatchers,
-    tagDictionaryRepository: TagDictionaryRepository? = null,
-    downloadCaches: DownloadCaches? = null,
-    imageLoader: ImageLoader? = null,
-    privacyLockStore: PrivacyLockStore? = null,
-    privateLibrary: PrivateLibraryAccess? = null,
-    internal val appLockCoordinator: AppLockSessionCoordinator? = null,
+class SettingsViewModel internal constructor(
+    dependencies: SettingsViewModelDependencies,
 ) : ViewModel() {
+    private val preferencesRepository: PreferencesRepository = dependencies.preferencesRepository
+    internal val siteRegistry: SiteRegistry = dependencies.siteRegistry
+    private val storageRootManager: StorageRootManager = dependencies.storageRootManager
+    private val dispatchers: AppDispatchers = dependencies.dispatchers
+    internal val appLockCoordinator: AppLockSessionCoordinator? = dependencies.appLockCoordinator
     internal val auxState = MutableStateFlow(SettingsAuxState(authSites = initialAuthSiteItems(siteRegistry)))
     internal val caches = SettingsCacheController(
         scope = viewModelScope,
         dispatchers = dispatchers,
         state = auxState,
         sites = siteRegistry,
-        gallery = galleryPageRepository,
-        playback = downloadCaches,
-        images = imageLoader,
+        gallery = dependencies.galleryPageRepository,
+        playback = dependencies.downloadCaches,
+        images = dependencies.imageLoader,
     )
     internal val pins = SettingsPinController(
-        viewModelScope, dispatchers, auxState, preferencesRepository, privacyLockStore, appLockCoordinator,
+        viewModelScope, dispatchers, auxState, preferencesRepository, dependencies.privacyLockStore, appLockCoordinator,
     )
-    internal val diagnostics = SettingsDiagnosticsController(viewModelScope, dispatchers, auxState, siteRegistry, networkDiagnostics)
-    internal val updater = SettingsUpdateController(viewModelScope, auxState, ravenUpdater)
+    internal val diagnostics = SettingsDiagnosticsController(viewModelScope, dispatchers, auxState, siteRegistry, dependencies.networkDiagnostics)
+    internal val updater = SettingsUpdateController(viewModelScope, auxState, dependencies.ravenUpdater)
 
     val uiState: StateFlow<SettingsUiState> = settingsUiState(
         scope = viewModelScope,
         preferences = preferencesRepository,
         sites = siteRegistry,
-        networkMonitor = networkMonitor,
-        appInfo = appInfo,
-        tagDictionary = tagDictionaryRepository,
-        privateLibrary = privateLibrary,
+        networkMonitor = dependencies.networkMonitor,
+        appInfo = dependencies.appInfo,
+        tagDictionary = dependencies.tagDictionaryRepository,
+        privateLibrary = dependencies.privateLibrary,
         appLockCoordinator = appLockCoordinator,
         auxState = auxState,
     )

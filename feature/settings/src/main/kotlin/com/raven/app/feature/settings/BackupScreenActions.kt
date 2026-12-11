@@ -23,24 +23,6 @@ internal class BackupImportActions(
     val onCancelImport: () -> Unit,
 )
 
-internal class WebDavBackupActions(
-    val onWebDavEndpointChange: (String) -> Unit,
-    val onWebDavUsernameChange: (String) -> Unit,
-    val onWebDavPasswordChange: (String) -> Unit,
-    val onWebDavPassphraseChange: (String) -> Unit,
-    val onWebDavFileNameChange: (String) -> Unit,
-    val onSaveWebDavConfig: () -> Unit,
-    val onClearWebDavConfig: () -> Unit,
-    val onTestWebDavConnection: () -> Unit,
-    val onPushWebDavBackup: () -> Unit,
-    val onPullWebDavBackup: () -> Unit,
-    val onConfirmWebDavRestore: () -> Unit,
-    val onCancelWebDavPreview: () -> Unit,
-    val onToggleWebDavAutoSync: (Boolean) -> Unit,
-    val onSmartMergeWebDavConflict: () -> Unit,
-    val onForceOverwriteWebDavBackup: () -> Unit,
-)
-
 @Stable
 internal class BackupFormState {
     var exportPwdVisible by mutableStateOf(false)
@@ -52,7 +34,11 @@ internal class BackupFormState {
 }
 
 @Composable
-internal fun BackupConfirmations(webDavActions: WebDavBackupActions, form: BackupFormState) {
+internal fun BackupConfirmations(
+    config: WebDavBackupConfigActions,
+    transfer: WebDavBackupTransferActions,
+    form: BackupFormState,
+) {
     if (form.showClearWebDavConfirm) {
         RavenConfirmDialog(
             onDismissRequest = { form.showClearWebDavConfirm = false },
@@ -62,7 +48,7 @@ internal fun BackupConfirmations(webDavActions: WebDavBackupActions, form: Backu
             destructive = true,
             onConfirm = {
                 form.showClearWebDavConfirm = false
-                webDavActions.onClearWebDavConfig()
+                config.onClearWebDavConfig()
             },
             modifier = Modifier.testTag("webdav_clear_confirm_dialog"),
         )
@@ -77,7 +63,7 @@ internal fun BackupConfirmations(webDavActions: WebDavBackupActions, form: Backu
             destructive = true,
             onConfirm = {
                 form.showOverwriteRemoteConfirm = false
-                webDavActions.onForceOverwriteWebDavBackup()
+                transfer.onForceOverwriteWebDavBackup()
             },
             modifier = Modifier.testTag("webdav_overwrite_confirm_dialog"),
         )

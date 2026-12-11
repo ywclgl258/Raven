@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
@@ -95,8 +96,10 @@ fun AudioQuickControlSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         detent = RavenSheetDetent.Fixed((windowHeight * AUDIO_QUICK_SHEET_HEIGHT_FRACTION).roundToInt().dp),
-        tier = RavenMaterialTier.ULTRA_THICK,
-        enableWindowBlur = true,
+        style = RavenBottomSheetStyle(
+            tier = RavenMaterialTier.ULTRA_THICK,
+            enableWindowBlur = true,
+        ),
     ) {
         AudioQuickSheetContent(
             state = state,

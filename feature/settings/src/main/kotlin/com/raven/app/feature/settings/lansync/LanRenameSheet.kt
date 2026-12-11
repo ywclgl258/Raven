@@ -22,6 +22,7 @@ import com.raven.app.core.security.LanSyncTrustStore
 import com.raven.app.core.security.TrustedLanPeer
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsTextField
+import com.raven.app.feature.settings.SettingsTextFieldOptions
 
 @Composable
 internal fun LanRenameSheet(
@@ -42,10 +43,12 @@ internal fun LanRenameSheet(
             SettingsTextField(
                 value = renameInput,
                 onValueChange = { renameInput = it.take(LanSyncTrustStore.MAX_DEVICE_NAME_LENGTH) },
-                label = "设备名称",
-                placeholder = LanSyncTrustStore.DEFAULT_DEVICE_NAME,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 modifier = Modifier.testTag("lan_sync_rename_input"),
+                options = SettingsTextFieldOptions(
+                    label = "设备名称",
+                    placeholder = LanSyncTrustStore.DEFAULT_DEVICE_NAME,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                ),
             )
             SettingsPrimaryButton(
                 text = "保存名称",

@@ -5,6 +5,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.BloubMood
@@ -145,19 +146,15 @@ internal fun Modifier.drawBloubPresence(
         )
 
         // 4. Expressive Raven bean-eyes (豆豆眼) & mood/wink mouth
-        drawBeanEyes(
-            mood = motion.currentMood,
+        drawBloubEyes(
+            motion = motion,
+            colors = colors,
+            resolvedAccent = resolvedAccent,
+            faceCenterX = faceCenterX,
+            faceCenterY = faceCenterY,
+            baseRadius = baseRadius,
             t = t,
             motionReduced = motionReduced,
-            winkAmount = motion.winkProgress.value.coerceIn(0f, 1f),
-            centerX = faceCenterX,
-            centerY = faceCenterY,
-            baseRadius = baseRadius,
-            bodyRotRad = motion.blendedSilhouette.rot,
-            inkColor = colors.inkPrimary,
-            accentColor = if (motion.currentMood == BloubMood.ERROR) colors.error else resolvedAccent,
-            errorColor = colors.error,
-            mouthPath = motion.mouthPath,
         )
 
         // 5. Depth-sorted front orbital rings
@@ -190,6 +187,36 @@ internal fun Modifier.drawBloubPresence(
     }
 }
 
+/** 4. Expressive Raven bean-eyes (豆豆眼) & mood/wink mouth。 */
+private fun DrawScope.drawBloubEyes(
+    motion: BloubMotion,
+    colors: RavenExtendedColors,
+    resolvedAccent: Color,
+    faceCenterX: Float,
+    faceCenterY: Float,
+    baseRadius: Float,
+    t: Float,
+    motionReduced: Boolean,
+) {
+    drawBeanEyes(
+        mood = motion.currentMood,
+        t = t,
+        motionReduced = motionReduced,
+        winkAmount = motion.winkProgress.value.coerceIn(0f, 1f),
+        geometry = BeanEyesGeometry(
+            centerX = faceCenterX,
+            centerY = faceCenterY,
+            baseRadius = baseRadius,
+            bodyRotRad = motion.blendedSilhouette.rot,
+        ),
+        palette = BeanEyesPalette(
+            inkColor = colors.inkPrimary,
+            accentColor = if (motion.currentMood == BloubMood.ERROR) colors.error else resolvedAccent,
+            errorColor = colors.error,
+        ),
+        mouthPath = motion.mouthPath,
+    )
+}
 private fun presenceHalo(
     mood: BloubMood,
     colors: RavenExtendedColors,

@@ -86,33 +86,39 @@ internal fun CustomTagTranslationEditorSheet(
             SettingsTextField(
                 value = rawSlug,
                 onValueChange = { rawSlug = it },
-                label = "英文标签（必填）",
-                placeholder = "例如：stockings 或 big breasts",
-                supportingText = "支持空格、下划线或连字符，自动归一化匹配",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.testTag("tag_dictionary_input_slug"),
+                options = SettingsTextFieldOptions(
+                    label = "英文标签（必填）",
+                    placeholder = "例如：stockings 或 big breasts",
+                    supportingText = "支持空格、下划线或连字符，自动归一化匹配",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                ),
             )
             SettingsTextField(
                 value = namespace,
                 onValueChange = { namespace = it },
-                label = "命名空间（可选）",
-                placeholder = "例如：female、male、parody、artist",
-                supportingText = "留空则对所有命名空间的同名标签生效",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.testTag("tag_dictionary_input_namespace"),
+                options = SettingsTextFieldOptions(
+                    label = "命名空间（可选）",
+                    placeholder = "例如：female、male、parody、artist",
+                    supportingText = "留空则对所有命名空间的同名标签生效",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                ),
             )
             SettingsTextField(
                 value = chineseName,
                 onValueChange = { chineseName = it },
-                label = "中文译名（必填）",
-                placeholder = "例如：丝袜",
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (canSave) onSave(rawSlug, namespace, chineseName)
-                    },
-                ),
                 modifier = Modifier.testTag("tag_dictionary_input_chinese"),
+                options = SettingsTextFieldOptions(
+                    label = "中文译名（必填）",
+                    placeholder = "例如：丝袜",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (canSave) onSave(rawSlug, namespace, chineseName)
+                        },
+                    ),
+                ),
             )
 
             TranslationEditorActions(onDelete, onDismiss, onSave, rawSlug, namespace, chineseName, canSave)

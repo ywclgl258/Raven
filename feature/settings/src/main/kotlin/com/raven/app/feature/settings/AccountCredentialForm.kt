@@ -38,31 +38,35 @@ internal fun AccountCredentialForm(
             SettingsTextField(
                 value = uiState.usernameInput,
                 onValueChange = onUsernameChange,
-                label = "用户名或邮箱",
-                placeholder = "输入站点账号",
-                enabled = !uiState.isSubmitting,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
-                    imeAction = ImeAction.Next,
-                ),
                 modifier = Modifier.testTag("site_account_username_field"),
+                options = SettingsTextFieldOptions(
+                    label = "用户名或邮箱",
+                    placeholder = "输入站点账号",
+                    enabled = !uiState.isSubmitting,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                ),
             )
 
             SettingsTextField(
                 value = uiState.passwordInput,
                 onValueChange = onPasswordChange,
-                label = "密码",
-                placeholder = "输入账号密码",
-                enabled = !uiState.isSubmitting,
-                isPassword = true,
-                passwordVisible = passwordVisible,
-                onTogglePasswordVisibility = onTogglePassword,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { onLogin() }),
                 modifier = Modifier.testTag("site_account_password_field"),
+                options = SettingsTextFieldOptions(
+                    label = "密码",
+                    placeholder = "输入账号密码",
+                    enabled = !uiState.isSubmitting,
+                    isPassword = true,
+                    passwordVisible = passwordVisible,
+                    onTogglePasswordVisibility = onTogglePassword,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { onLogin() }),
+                ),
             )
 
             SettingsPrimaryButton(

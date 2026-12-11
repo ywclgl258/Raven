@@ -7,6 +7,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 @Composable
@@ -23,7 +24,6 @@ internal fun ExploreToolbar(
 ) {
     val site = state.activeSite
     RavenTopBar(
-        applyStatusBarsPadding = false,
         title = titleOverride ?: site?.displayName ?: "探索站点",
         navigationIcon = if (state.isBrowsing) {
             { RavenIconButton(icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回发现", onClick = actions.onCloseResults) }
@@ -43,5 +43,8 @@ internal fun ExploreToolbar(
             if (onToggleSafeCoverMode != null) BossKeyTopBarButton(safeCoverMode, onToggleSafeCoverMode)
             if (!state.isBrowsing && site != null) AllSiteChannelsButton(site.id, navigator)
         },
+        style = RavenTopBarStyle(
+            applyStatusBarsPadding = false,
+        ),
     )
 }

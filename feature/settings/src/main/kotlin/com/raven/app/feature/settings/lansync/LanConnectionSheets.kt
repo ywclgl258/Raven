@@ -25,6 +25,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.security.LanSyncCrypto
 import com.raven.app.feature.settings.SettingsPrimaryButton
 import com.raven.app.feature.settings.SettingsTextField
+import com.raven.app.feature.settings.SettingsTextFieldOptions
 import androidx.compose.runtime.MutableState
 
 @Composable
@@ -50,24 +51,26 @@ internal fun LanPeerPinSheet(
                 onValueChange = { raw ->
                     pinInput = raw.filter { it in '0'..'9' }.take(LanSyncCrypto.PIN_LENGTH)
                 },
-                label = "对端设备 6 位配对码",
-                placeholder = "例如 482910",
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.NumberPassword,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (LanSyncCrypto.isPairingPin(pinInput) && !uiState.isBusy) {
-                            val target = pinTargetPeer
-                            val code = pinInput
-                            val remember = rememberPeerChecked
-                            onDismiss()
-                            onSyncWithPeer(target, code, remember)
-                        }
-                    },
-                ),
                 modifier = Modifier.testTag("lan_sync_peer_pin_input"),
+                options = SettingsTextFieldOptions(
+                    label = "对端设备 6 位配对码",
+                    placeholder = "例如 482910",
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (LanSyncCrypto.isPairingPin(pinInput) && !uiState.isBusy) {
+                                val target = pinTargetPeer
+                                val code = pinInput
+                                val remember = rememberPeerChecked
+                                onDismiss()
+                                onSyncWithPeer(target, code, remember)
+                            }
+                        },
+                    ),
+                ),
             )
 
             RavenGroupedSection {
@@ -120,26 +123,30 @@ internal fun LanManualConnectSheet(
             SettingsTextField(
                 value = manualEndpointInput,
                 onValueChange = { manualEndpointInput = it },
-                label = "对端 IP:端口",
-                placeholder = "192.168.1.20:${LanSyncConstants.DEFAULT_TCP_PORT}",
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                ),
                 modifier = Modifier.testTag("lan_sync_manual_endpoint_input"),
+                options = SettingsTextFieldOptions(
+                    label = "对端 IP:端口",
+                    placeholder = "192.168.1.20:${LanSyncConstants.DEFAULT_TCP_PORT}",
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                ),
             )
             SettingsTextField(
                 value = manualPinInput,
                 onValueChange = { raw ->
                     manualPinInput = raw.filter { it in '0'..'9' }.take(LanSyncCrypto.PIN_LENGTH)
                 },
-                label = "6 位配对码",
-                placeholder = "输入对端显示的 6 位数字",
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.NumberPassword,
-                    imeAction = ImeAction.Done,
-                ),
                 modifier = Modifier.testTag("lan_sync_manual_pin_input"),
+                options = SettingsTextFieldOptions(
+                    label = "6 位配对码",
+                    placeholder = "输入对端显示的 6 位数字",
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done,
+                    ),
+                ),
             )
             RavenGroupedSection {
                 RavenGroupedSwitchRow(

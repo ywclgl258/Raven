@@ -47,17 +47,21 @@ internal fun PrivateSpacePinForm(
     SettingsTextField(
         value = pin,
         onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) pin = it },
-        label = if (changingPin) "新 PIN（4–8 位数字）" else "独立 PIN",
-        isPassword = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        options = SettingsTextFieldOptions(
+            label = if (changingPin) "新 PIN（4–8 位数字）" else "独立 PIN",
+            isPassword = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        ),
     )
     if (changingPin) {
         SettingsTextField(
             value = confirmation,
             onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) confirmation = it },
-            label = "确认新 PIN",
-            isPassword = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            options = SettingsTextFieldOptions(
+                label = "确认新 PIN",
+                isPassword = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            ),
         )
     }
     SettingsPrimaryButton(

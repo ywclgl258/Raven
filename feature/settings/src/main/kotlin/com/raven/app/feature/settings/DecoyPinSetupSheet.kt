@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
@@ -49,12 +50,12 @@ internal fun DecoyPinSetupSheet(
         return
     }
     RavenBottomSheet(
-        secure = true,
         onDismissRequest = handleDismiss,
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = if (hasDecoyPin) "管理访客 / 伪装 PIN" else "设置访客 / 伪装 PIN",
         subtitle = "Decoy Vault · 与主 PIN 隔离存储，绝不纳入加密备份",
         modifier = Modifier.testTag("settings_decoy_pin_sheet"),
+        style = RavenBottomSheetStyle(secure = true),
     ) {
         RavenSheetContentColumn {
             SettingsNoticeBanner(

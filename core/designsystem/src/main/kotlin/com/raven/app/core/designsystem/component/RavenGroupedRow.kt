@@ -43,7 +43,6 @@ fun RavenGroupedRow(
     value: String? = null,
     icon: ImageVector? = null,
     iconTint: Color = LocalRavenColors.current.inkPrimary,
-    iconContainerColor: Color = LocalRavenColors.current.surface2,
     showChevron: Boolean = false,
     destructive: Boolean = false,
     enabled: Boolean = true,
@@ -72,7 +71,7 @@ fun RavenGroupedRow(
 
     val resolvedTitleColor = if (!enabled) colors.inkQuaternary else if (destructive) colors.error else colors.inkPrimary
     val resolvedIconTint = if (!enabled) colors.inkQuaternary else if (destructive) colors.error else iconTint
-    val resolvedIconBg = if (destructive) colors.error.copy(alpha = 0.14f) else iconContainerColor
+    val resolvedIconBg = if (destructive) colors.error.copy(alpha = 0.14f) else colors.surface2
     val disabledSemantics = if (!enabled && !subtitle.isNullOrBlank()) {
         Modifier.semantics { disabled(); stateDescription = subtitle }
     } else {

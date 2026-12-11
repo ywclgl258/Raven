@@ -29,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.ravenSquashPress
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
@@ -58,8 +59,6 @@ internal fun SearchModeHeader(
         // Top edge belongs to the bar (or the large title), so the mode pill sits below it —
         // same order as 鸦巢/我的（标题 → 分栏）and every detail screen（顶栏 → 内容）.
         RavenTopBar(
-            applyStatusBarsPadding = false,
-            showBottomHairline = false,
             navigationIcon = onNavigateBack?.let { { SearchBackButton(it) } },
             titleContent = {
                 if (mode == SearchMode.CROSS_SITE) {
@@ -85,6 +84,10 @@ internal fun SearchModeHeader(
                     modifier = Modifier.testTag("search_open_link_button"), tint = colors.inkPrimary,
                 )
             },
+            style = RavenTopBarStyle(
+                applyStatusBarsPadding = false,
+                showBottomHairline = false,
+            ),
         )
         SearchModeTabs(
             mode = mode,

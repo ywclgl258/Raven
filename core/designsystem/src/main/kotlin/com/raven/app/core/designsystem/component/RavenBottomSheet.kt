@@ -86,14 +86,7 @@ fun RavenBottomSheet(
     subtitle: String? = null,
     trailingAction: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-    dismissOnScrimClick: Boolean = true,
-    confirmValueChange: (SheetValue) -> Boolean = { true },
-    dismissOnBackPress: Boolean = dismissOnScrimClick,
-    secure: Boolean = false,
-    tier: RavenMaterialTier = RavenMaterialTier.REGULAR,
-    opaque: Boolean = false,
-    /** Opt-in API 31+ cross-window backdrop blur; off by default (costly on draggable sheets). */
-    enableWindowBlur: Boolean = false,
+    style: RavenBottomSheetStyle = RavenBottomSheetStyle(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val windowSize = rememberRavenWindowSize()
@@ -116,9 +109,9 @@ fun RavenBottomSheet(
             modifier = modifier,
             viewportHeightDp = heightDp,
             detent = detent,
-            dismissOnScrimClick = dismissOnScrimClick,
-            dismissOnBackPress = dismissOnBackPress,
-            secure = secure,
+            dismissOnScrimClick = style.dismissOnScrimClick,
+            dismissOnBackPress = style.dismissOnBackPress,
+            secure = style.secure,
         ) { sheetContent(Modifier, false) }
     } else {
         val landscapePhone = widthDp > heightDp && heightDp < RavenLayout.SHEET_CENTER_MIN_VIEWPORT_HEIGHT_DP
@@ -128,12 +121,12 @@ fun RavenBottomSheet(
             sheetState = sheetState,
             detent = detent,
             maxWidth = if (landscapePhone) RavenLayout.SheetLandscapeMaxWidth else RavenLayout.SheetCenterMaxWidth,
-            dismissOnScrimClick = dismissOnScrimClick,
-            confirmValueChange = confirmValueChange,
-            dismissOnBackPress = dismissOnBackPress,
-            secure = secure,
-            tier = tier, opaque = opaque,
-            enableWindowBlur = enableWindowBlur,
+            dismissOnScrimClick = style.dismissOnScrimClick,
+            confirmValueChange = style.confirmValueChange,
+            dismissOnBackPress = style.dismissOnBackPress,
+            secure = style.secure,
+            tier = style.tier, opaque = style.opaque,
+            enableWindowBlur = style.enableWindowBlur,
         ) { sheetContent(it, true) }
     }
 }

@@ -26,6 +26,7 @@ import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
@@ -120,9 +121,11 @@ internal fun BoxScope.GalleryDetailTopBar(
     RavenTopBar(
         title = uiState.detail?.item?.title ?: uiState.siteDisplayName,
         subtitle = if (uiState.detail != null) uiState.siteDisplayName else null,
-        frostedFraction = if (stageKey == 3) scrollFrostedFraction else 0f,
-        ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
-        ambientGlowAlpha = 0.12f,
+        style = RavenTopBarStyle(
+            frostedFraction = if (stageKey == 3) scrollFrostedFraction else 0f,
+            ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
+            ambientGlowAlpha = 0.12f,
+        ),
         navigationIcon = {
             RavenBackAction(onClick = navigator::navigateBack)
         },

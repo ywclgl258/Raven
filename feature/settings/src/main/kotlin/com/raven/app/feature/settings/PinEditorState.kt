@@ -59,10 +59,12 @@ internal fun PinNumberField(
     SettingsTextField(
         value = value,
         onValueChange = { if (it.length <= 8 && it.all(Char::isDigit)) onChange(it) },
-        label = label,
-        isPassword = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = imeAction),
         modifier = Modifier.testTag(tag),
+        options = SettingsTextFieldOptions(
+            label = label,
+            isPassword = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = imeAction),
+        ),
     )
 }
 

@@ -21,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -31,86 +30,69 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 
 /**
  * Unified Dark Obsidian precision text field (`Surface2` default, `ControlStroke` border,
  * `ErrorFill` error ring, `InkPrimary` error text with `ErrorOutline` + `Assertive` live region).
  */
-@Suppress("LongParameterList")
 @Composable
 fun RavenTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    readOnly: Boolean = false,
-    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
-    label: (@Composable () -> Unit)? = null,
-    placeholder: (@Composable () -> Unit)? = null,
-    leadingIcon: (@Composable () -> Unit)? = null,
-    trailingIcon: (@Composable () -> Unit)? = null,
-    supportingText: (@Composable () -> Unit)? = null,
-    isError: Boolean = false,
-    maskInput: Boolean = false,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    singleLine: Boolean = false,
-    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
-    minLines: Int = 1,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    shape: Shape = RavenShapes.ControlShape,
-    containerColor: Color = LocalRavenColors.current.surface2,
+    options: RavenTextFieldOptions = RavenTextFieldOptions(),
 ) {
     val colors = LocalRavenColors.current
-    val resolvedColors = resolveRavenTextFieldColors(colors, containerColor, readOnly)
-    val resolvedTrailing: (@Composable () -> Unit)? = trailingIcon ?: if (isError) {
+    val textStyle: TextStyle = options.textStyle ?: MaterialTheme.typography.bodyMedium
+    val containerColor: Color = options.containerColor ?: colors.surface2
+    val resolvedColors = resolveRavenTextFieldColors(colors, containerColor, options.readOnly)
+    val resolvedTrailing: (@Composable () -> Unit)? = options.trailingIcon ?: if (options.isError) {
         { Icon(RavenIcons.Outlined.ErrorOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(16.dp)) }
     } else {
         null
     }
-    val resolvedSupporting: (@Composable () -> Unit)? = supportingText?.let { slot ->
-        { Box(modifier = if (isError) Modifier.semantics { liveRegion = LiveRegionMode.Assertive } else Modifier) { slot() } }
+    val resolvedSupporting: (@Composable () -> Unit)? = options.supportingText?.let { slot ->
+        { Box(modifier = if (options.isError) Modifier.semantics { liveRegion = LiveRegionMode.Assertive } else Modifier) { slot() } }
     }
-    if (maskInput) {
+    if (options.maskInput) {
         RavenSecureTextField(
-            value, onValueChange, modifier, enabled, readOnly, textStyle, label, placeholder,
-            leadingIcon, resolvedTrailing, resolvedSupporting, isError, keyboardOptions,
-            keyboardActions, interactionSource, shape, resolvedColors,
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            options = options,
+            resolvedTrailing = resolvedTrailing,
+            resolvedSupporting = resolvedSupporting,
+            fieldColors = resolvedColors,
         )
     } else {
+        val interactionSource = options.interactionSource ?: remember { MutableInteractionSource() }
         OutlinedTextField(
-            value = value, onValueChange = onValueChange, modifier = modifier, enabled = enabled, readOnly = readOnly,
-            textStyle = textStyle, label = label, placeholder = placeholder, leadingIcon = leadingIcon,
-            trailingIcon = resolvedTrailing, supportingText = resolvedSupporting, isError = isError,
-            keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, singleLine = singleLine,
-            maxLines = maxLines, minLines = minLines, interactionSource = interactionSource,
-            shape = shape, colors = resolvedColors,
+            value = value, onValueChange = onValueChange, modifier = modifier,
+            enabled = options.enabled, readOnly = options.readOnly,
+            textStyle = textStyle, label = options.label, placeholder = options.placeholder,
+            leadingIcon = options.leadingIcon, trailingIcon = resolvedTrailing,
+            supportingText = resolvedSupporting, isError = options.isError,
+            keyboardOptions = options.keyboardOptions, keyboardActions = options.keyboardActions,
+            singleLine = options.singleLine, maxLines = options.maxLines, minLines = options.minLines,
+            interactionSource = interactionSource, shape = options.shape, colors = resolvedColors,
         )
     }
 }
 
-@Suppress("LongParameterList")
 @Composable
 private fun RavenSecureTextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier,
-    enabled: Boolean,
-    readOnly: Boolean,
-    textStyle: TextStyle,
-    label: (@Composable () -> Unit)?,
-    placeholder: (@Composable () -> Unit)?,
-    leadingIcon: (@Composable () -> Unit)?,
-    trailingIcon: (@Composable () -> Unit)?,
-    supportingText: (@Composable () -> Unit)?,
-    isError: Boolean,
-    keyboardOptions: KeyboardOptions,
-    keyboardActions: KeyboardActions,
-    interactionSource: MutableInteractionSource,
-    shape: Shape,
+    options: RavenTextFieldOptions,
+    resolvedTrailing: (@Composable () -> Unit)?,
+    resolvedSupporting: (@Composable () -> Unit)?,
     fieldColors: TextFieldColors,
 ) {
+    val textStyle: TextStyle = options.textStyle ?: MaterialTheme.typography.bodyMedium
+    val keyboardOptions: KeyboardOptions = options.keyboardOptions
+    val keyboardActions: KeyboardActions = options.keyboardActions
+    val interactionSource = options.interactionSource ?: remember { MutableInteractionSource() }
     val state = rememberSyncedTextFieldState(value, onValueChange)
     val latestActions by rememberUpdatedState(keyboardActions)
     val actionHandler = remember(keyboardOptions.imeAction) {
@@ -131,12 +113,13 @@ private fun RavenSecureTextField(
         }
     }
     OutlinedSecureTextField(
-        state = state, modifier = modifier, enabled = enabled, textStyle = textStyle,
-        label = label?.let { slot -> { slot() } }, placeholder = placeholder,
-        leadingIcon = leadingIcon, trailingIcon = trailingIcon, supportingText = supportingText,
-        isError = isError, inputTransformation = if (readOnly) InputTransformation { revertAllChanges() } else null,
+        state = state, modifier = modifier, enabled = options.enabled, textStyle = textStyle,
+        label = options.label?.let { slot -> { slot() } }, placeholder = options.placeholder,
+        leadingIcon = options.leadingIcon, trailingIcon = resolvedTrailing, supportingText = resolvedSupporting,
+        isError = options.isError, inputTransformation = if (options.readOnly) InputTransformation { revertAllChanges() } else null,
         textObfuscationMode = TextObfuscationMode.Hidden, keyboardOptions = keyboardOptions,
-        onKeyboardAction = actionHandler, shape = shape, colors = fieldColors, interactionSource = interactionSource,
+        onKeyboardAction = actionHandler, shape = options.shape, colors = fieldColors,
+        interactionSource = interactionSource,
     )
 }
 

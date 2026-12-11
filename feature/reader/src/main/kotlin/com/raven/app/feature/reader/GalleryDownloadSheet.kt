@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
@@ -60,27 +61,29 @@ internal fun GalleryDownloadRange(
             RavenTextField(
                 value = sheetState.rangeInput,
                 onValueChange = onRangeChange,
-                enabled = !sheetState.isSubmitting,
-                label = { Text("页码范围") },
-                placeholder = { Text("例如：1, 3, 5-8") },
-                singleLine = true,
-                isError = sheetState.validationError != null,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { onConfirm() }),
-                supportingText = {
-                    val err = sheetState.validationError
-                    if (err != null) {
-                        Text(text = err, color = colors.error)
-                    } else {
-                        Text(
-                            text = "已解析 ${sheetState.parsedPages.size} 页（范围 1..$totalPages）",
-                            style = MaterialTheme.typography.bodySmall.tabular(),
-                            color = colors.success,
-                        )
-                    }
-                },
-                shape = RavenShapes.ControlShape,
                 modifier = Modifier.fillMaxWidth(),
+                options = RavenTextFieldOptions(
+                    enabled = !sheetState.isSubmitting,
+                    label = { Text("页码范围") },
+                    placeholder = { Text("例如：1, 3, 5-8") },
+                    singleLine = true,
+                    isError = sheetState.validationError != null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+                    supportingText = {
+                        val err = sheetState.validationError
+                        if (err != null) {
+                            Text(text = err, color = colors.error)
+                        } else {
+                            Text(
+                                text = "已解析 ${sheetState.parsedPages.size} 页（范围 1..$totalPages）",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = colors.success,
+                            )
+                        }
+                    },
+                    shape = RavenShapes.ControlShape,
+                ),
             )
 
             // Quick range presets

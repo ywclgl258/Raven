@@ -42,19 +42,21 @@ class SampledStroke(
  */
 class AlignedMorphPair(
     val sampleCount: Int,
-    val caX: Float,
-    val caY: Float,
-    val cbX: Float,
-    val cbY: Float,
-    val theta: Float,
-    val lnSigma: Float,
+    val curve: MorphCurveParams,
     val aC: FloatArray,
     val bT: FloatArray,
     val fromClosed: Boolean,
     val toClosed: Boolean,
     val fromFill: Boolean,
     val toFill: Boolean,
-)
+) {
+    val caX: Float get() = curve.caX
+    val caY: Float get() = curve.caY
+    val cbX: Float get() = curve.cbX
+    val cbY: Float get() = curve.cbY
+    val theta: Float get() = curve.theta
+    val lnSigma: Float get() = curve.lnSigma
+}
 
 /**
  * Compiled morph plan between two [RavenMorphGlyph]s ready for zero-allocation frame interpolation.

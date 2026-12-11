@@ -47,6 +47,7 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.ravenLikeBurst
 import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.component.rememberRavenLikeBurst
@@ -341,9 +342,11 @@ private fun BoxScope.AudioWorkTopBar(
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
     RavenTopBar(
         title = ui.detail?.item?.title ?: ui.route.title.ifBlank { "音声" },
-        frostedFraction = topBarFrostedFraction,
-        ambientTint = effectiveAmbientTint,
-        ambientGlowAlpha = 0.12f,
+        style = RavenTopBarStyle(
+            frostedFraction = topBarFrostedFraction,
+            ambientTint = effectiveAmbientTint,
+            ambientGlowAlpha = 0.12f,
+        ),
         navigationIcon = {
             RavenBackAction(onClick = onBack)
         },

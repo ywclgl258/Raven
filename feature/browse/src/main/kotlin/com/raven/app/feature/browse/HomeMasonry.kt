@@ -34,6 +34,7 @@ import com.raven.app.core.designsystem.component.RavenLanguageBar
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -172,8 +173,6 @@ internal fun BoxScope.GalleryTopBar(
             .align(Alignment.TopCenter),
     ) {
         RavenTopBar(
-            frostedFractionProvider = effectiveScrollFractionProvider,
-            showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
             titleContent = {
                 Box(modifier = Modifier.testTag("site_switcher_pill")) {
                     RavenSiteSwitcherPill(
@@ -191,6 +190,10 @@ internal fun BoxScope.GalleryTopBar(
                     chrome.measuredTopBarHeightPx.intValue = size.height
                 }
             },
+            style = RavenTopBarStyle(
+                frostedFractionProvider = effectiveScrollFractionProvider,
+                showBottomHairline = !uiState.supportsLanguageFilter || !languageBarVisible,
+            ),
         )
 
         if (uiState.supportsLanguageFilter) {

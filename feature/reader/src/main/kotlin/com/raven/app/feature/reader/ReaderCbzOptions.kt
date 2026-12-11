@@ -15,6 +15,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -62,15 +63,17 @@ internal fun ReaderCbzOptions(
             RavenTextField(
                 value = cbzRangeInput,
                 onValueChange = onRangeInput,
-                label = { Text("页码范围") },
-                placeholder = { Text("例如：1, 3, 5-8") },
-                singleLine = true,
-                isError = cbzValidationError != null,
-                supportingText = cbzValidationError?.let { err ->
-                    { Text(text = err, color = colors.error) }
-                },
-                shape = RavenShapes.ControlShape,
                 modifier = Modifier.fillMaxWidth(),
+                options = RavenTextFieldOptions(
+                    label = { Text("页码范围") },
+                    placeholder = { Text("例如：1, 3, 5-8") },
+                    singleLine = true,
+                    isError = cbzValidationError != null,
+                    supportingText = cbzValidationError?.let { err ->
+                        { Text(text = err, color = colors.error) }
+                    },
+                    shape = RavenShapes.ControlShape,
+                ),
             )
         }
         RavenPrimaryButton(

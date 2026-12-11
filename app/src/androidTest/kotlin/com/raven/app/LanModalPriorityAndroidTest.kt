@@ -17,6 +17,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.BackupSummary
 import com.raven.app.feature.settings.SettingsNavigator
 import com.raven.app.feature.settings.lansync.LanSyncPullPreviewUi
+import com.raven.app.feature.settings.lansync.LanSyncScreenActions
 import com.raven.app.feature.settings.lansync.LanSyncScreenContent
 import com.raven.app.feature.settings.lansync.LanSyncUiState
 import java.io.File
@@ -46,16 +47,18 @@ class LanModalPriorityAndroidTest {
                 LanSyncScreenContent(
                     uiState = state.value,
                     navigator = TestNavigator,
-                    onToggleDiscoverable = {},
-                    onRefreshDiscovery = {},
-                    onRegeneratePin = {},
-                    onUpdateDeviceName = { state.value = state.value.copy(localDeviceName = it) },
-                    onSelectSyncMode = {},
-                    onSyncWithPeer = { _, _, _ -> },
-                    onManualSync = { _, _, _ -> },
-                    onConfirmPullPreview = { finishPreview(true) },
-                    onCancelPullPreview = { finishPreview(false) },
-                    onRemoveTrustedPeer = {},
+                    actions = LanSyncScreenActions(
+                        onToggleDiscoverable = {},
+                        onRefreshDiscovery = {},
+                        onRegeneratePin = {},
+                        onUpdateDeviceName = { state.value = state.value.copy(localDeviceName = it) },
+                        onSelectSyncMode = {},
+                        onSyncWithPeer = { _, _, _ -> },
+                        onManualSync = { _, _, _ -> },
+                        onConfirmPullPreview = { finishPreview(true) },
+                        onCancelPullPreview = { finishPreview(false) },
+                        onRemoveTrustedPeer = {},
+                    ),
                 )
             }
         }

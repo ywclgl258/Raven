@@ -318,29 +318,31 @@ class StorageHealthRepositoryTest {
 
         val deletedCalls = mutableListOf<Pair<String, String>>()
         val repo = StorageHealthRepository(
-            storage = storage,
-            downloads = null,
-            downloadState = downloadStateRepo,
-            localLibrary = localImporter,
-            history = historyRepo,
-            shelves = shelfRepo,
-            reader = reader,
-            playback = null,
-            imageLoader = null,
-            siteRegistry = registry,
-            diagnostics = EmptyFeedbackDiagnosticSource(),
-            clearDiagnosticLogs = {},
-            dispatchers = mainDispatcherRule.appDispatchers,
-            syncDownloadsFromDisk = {},
-            deleteDownloadForCleanup = { id ->
-                if (id == "r34v:active-vid:720p") {
-                    false
-                } else {
-                    deletedCalls += id to checkNotNull(downloadDao.getById(id)).localPath.orEmpty()
-                    downloadDao.deleteById(id)
-                    true
-                }
-            },
+            dependencies = StorageHealthDependencies(
+                storage = storage,
+                downloads = null,
+                downloadState = downloadStateRepo,
+                localLibrary = localImporter,
+                history = historyRepo,
+                shelves = shelfRepo,
+                reader = reader,
+                playback = null,
+                imageLoader = null,
+                siteRegistry = registry,
+                diagnostics = EmptyFeedbackDiagnosticSource(),
+                clearDiagnosticLogs = {},
+                dispatchers = mainDispatcherRule.appDispatchers,
+                syncDownloadsFromDisk = {},
+                deleteDownloadForCleanup = { id ->
+                    if (id == "r34v:active-vid:720p") {
+                        false
+                    } else {
+                        deletedCalls += id to checkNotNull(downloadDao.getById(id)).localPath.orEmpty()
+                        downloadDao.deleteById(id)
+                        true
+                    }
+                },
+            ),
         )
 
         val snapshot = repo.measureSnapshot()
@@ -454,21 +456,23 @@ class StorageHealthRepositoryTest {
         )
 
         val repo = StorageHealthRepository(
-            storage = storage,
-            downloads = null,
-            downloadState = downloadStateRepo,
-            localLibrary = localImporter,
-            history = historyRepo,
-            shelves = shelfRepo,
-            reader = reader,
-            playback = null,
-            imageLoader = null,
-            siteRegistry = registry,
-            diagnostics = EmptyFeedbackDiagnosticSource(),
-            clearDiagnosticLogs = {},
-            dispatchers = mainDispatcherRule.appDispatchers,
-            deleteDownloadForCleanup = { error("Measurement cannot delete downloads") },
-            privateLibrary = privateAccess,
+            dependencies = StorageHealthDependencies(
+                storage = storage,
+                downloads = null,
+                downloadState = downloadStateRepo,
+                localLibrary = localImporter,
+                history = historyRepo,
+                shelves = shelfRepo,
+                reader = reader,
+                playback = null,
+                imageLoader = null,
+                siteRegistry = registry,
+                diagnostics = EmptyFeedbackDiagnosticSource(),
+                clearDiagnosticLogs = {},
+                dispatchers = mainDispatcherRule.appDispatchers,
+                deleteDownloadForCleanup = { error("Measurement cannot delete downloads") },
+                privateLibrary = privateAccess,
+            ),
         )
 
         // While locked, hidden NHENTAI bytes (100_000) must NOT leak into GALLERY_DOWNLOADS

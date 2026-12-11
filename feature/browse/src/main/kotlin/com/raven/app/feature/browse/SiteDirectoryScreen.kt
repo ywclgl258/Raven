@@ -29,6 +29,8 @@ import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
+import com.raven.app.core.designsystem.component.RavenSearchTopBarState
+import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -52,29 +54,33 @@ internal fun SiteDirectoryHeader(
 ) {
     val colors = LocalRavenColors.current
     RavenExpandableSearchTopBar(
-        title = activeSectionTitle,
-        subtitle = uiState.site?.displayName,
-        searchQuery = uiState.filterQuery,
-        onSearchQueryChange = onFilterQueryChange,
-        searchExpanded = effectiveSearchExpanded,
-        onSearchExpandedChange = { userExpanded.value = it },
-        searchPlaceholder = "在已加载的目录中筛选（支持中文标签）…",
-        frostedFraction = topBarScrollFraction,
-        showBottomHairline = false,
-        onSearch = { onSubmitRemoteFilter() },
-        navigationIcon = {
-            RavenIconButton(
-                onClick = navigator::navigateBack,
-                modifier = Modifier.testTag("site_directory_back_button"),
-                contentDescription = "返回",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.AutoMirrored.ArrowBack,
-                    contentDescription = null,
-                    tint = colors.inkPrimary,
-                )
-            }
-        },
+        state = RavenSearchTopBarState(
+            title = activeSectionTitle,
+            subtitle = uiState.site?.displayName,
+            searchQuery = uiState.filterQuery,
+            onSearchQueryChange = onFilterQueryChange,
+            searchExpanded = effectiveSearchExpanded,
+            onSearchExpandedChange = { userExpanded.value = it },
+            searchPlaceholder = "在已加载的目录中筛选（支持中文标签）…",
+            onSearch = { onSubmitRemoteFilter() },
+        ),
+        style = RavenSearchTopBarStyle(
+            frostedFraction = topBarScrollFraction,
+            showBottomHairline = false,
+            navigationIcon = {
+                RavenIconButton(
+                    onClick = navigator::navigateBack,
+                    modifier = Modifier.testTag("site_directory_back_button"),
+                    contentDescription = "返回",
+                ) {
+                    Icon(
+                        imageVector = RavenIcons.AutoMirrored.ArrowBack,
+                        contentDescription = null,
+                        tint = colors.inkPrimary,
+                    )
+                }
+            },
+        ),
     )
 
     if (uiState.sections.size > 1) {

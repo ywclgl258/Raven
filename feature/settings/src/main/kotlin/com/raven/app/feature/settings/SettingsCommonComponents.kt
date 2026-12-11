@@ -1,8 +1,6 @@
 package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,6 +12,7 @@ import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -97,73 +96,64 @@ internal fun SettingsSecondaryButton(
 internal fun SettingsTextField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
     modifier: Modifier = Modifier,
-    placeholder: String? = null,
-    supportingText: String? = null,
-    isError: Boolean = false,
-    enabled: Boolean = true,
-    singleLine: Boolean = true,
-    minLines: Int = 1,
-    maxLines: Int = if (singleLine) 1 else 6,
-    isPassword: Boolean = false,
-    passwordVisible: Boolean = false,
-    onTogglePasswordVisibility: (() -> Unit)? = null,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    options: SettingsTextFieldOptions,
 ) {
     val colors = LocalRavenColors.current
+    val togglePasswordVisibility = options.onTogglePasswordVisibility
 
     RavenTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        isError = isError,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        },
-        placeholder = placeholder?.let { hint ->
-            {
+        options = RavenTextFieldOptions(
+            enabled = options.enabled,
+            singleLine = options.singleLine,
+            minLines = options.minLines,
+            maxLines = options.maxLines,
+            isError = options.isError,
+            label = {
                 Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkTertiary,
-                )
-            }
-        },
-        supportingText = supportingText?.let { support ->
-            {
-                Text(
-                    text = support,
+                    text = options.label,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (isError) colors.error else colors.inkTertiary,
                 )
-            }
-        },
-        maskInput = isPassword && !passwordVisible,
-        trailingIcon = if (isPassword && onTogglePasswordVisibility != null) {
-            {
-                RavenMorphIconButton(
-                    glyph = if (passwordVisible) RavenMorphIcons.VisibilityOff else RavenMorphIcons.VisibilityOn,
-                    contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
-                    onClick = onTogglePasswordVisibility,
-                    tint = colors.inkSecondary,
-                    springPreset = MorphSpringPreset.SNAPPY,
-                )
-            }
-        } else {
-            null
-        },
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        shape = RavenShapes.ControlShape,
-        containerColor = colors.surface2,
+            },
+            placeholder = options.placeholder?.let { hint ->
+                {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkTertiary,
+                    )
+                }
+            },
+            supportingText = options.supportingText?.let { support ->
+                {
+                    Text(
+                        text = support,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (options.isError) colors.error else colors.inkTertiary,
+                    )
+                }
+            },
+            maskInput = options.isPassword && !options.passwordVisible,
+            trailingIcon = if (options.isPassword && togglePasswordVisibility != null) {
+                {
+                    RavenMorphIconButton(
+                        glyph = if (options.passwordVisible) RavenMorphIcons.VisibilityOff else RavenMorphIcons.VisibilityOn,
+                        contentDescription = if (options.passwordVisible) "隐藏密码" else "显示密码",
+                        onClick = togglePasswordVisibility,
+                        tint = colors.inkSecondary,
+                        springPreset = MorphSpringPreset.SNAPPY,
+                    )
+                }
+            } else {
+                null
+            },
+            keyboardOptions = options.keyboardOptions,
+            keyboardActions = options.keyboardActions,
+            shape = RavenShapes.ControlShape,
+            containerColor = colors.surface2,
+        ),
     )
 }

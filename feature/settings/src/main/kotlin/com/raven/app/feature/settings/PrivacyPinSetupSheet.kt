@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.component.RavenStatusTone
 
@@ -51,12 +52,12 @@ internal fun PrivacyPinSetupSheet(
         return
     }
     RavenBottomSheet(
-        secure = true,
         onDismissRequest = handleDismiss,
         presentation = com.raven.app.core.designsystem.component.RavenSheetPresentation.Center,
         title = if (hasExistingPin) "管理应用解锁 PIN" else "设置应用解锁 PIN",
         subtitle = "4 至 8 位数字，经加盐 PBKDF2 与 AndroidKeyStore 加密保存",
         modifier = Modifier.testTag("settings_pin_setup_sheet"),
+        style = RavenBottomSheetStyle(secure = true),
     ) {
         RavenSheetContentColumn {
             MainPinIdentity(hasExistingPin, form)

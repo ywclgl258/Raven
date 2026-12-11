@@ -8,7 +8,6 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
-import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.LocalLibraryImporter
@@ -28,26 +27,27 @@ import com.raven.app.core.media.reader.clearAllReadingCaches
 import com.raven.app.core.media.reader.clearFinishedReadingCaches
 import com.raven.app.core.media.reader.readingCacheBytes
 
-internal class StorageHealthRepository(
-    internal val storage: StorageRootManager,
-    private val downloads: DownloadCoordinator?,
-    private val downloadState: DownloadStateRepository,
-    internal val localLibrary: LocalLibraryImporter,
-    private val history: HistoryRepository,
-    private val shelves: ShelfRepository,
-    private val reader: GalleryPageRepository,
-    private val playback: DownloadCaches?,
-    private val imageLoader: ImageLoader?,
-    private val siteRegistry: SiteRegistry,
-    private val diagnostics: FeedbackDiagnosticSource,
-    private val clearDiagnosticLogs: () -> Unit,
-    private val dispatchers: AppDispatchers,
-    private val deleteDownloadForCleanup: suspend (id: String) -> Boolean,
-    private val privateLibrary: PrivateLibraryAccess? = null,
-    private val favorites: FavoriteRepository? = null,
-    private val bookmarks: BookmarkRepository? = null,
-    private val syncDownloadsFromDisk: suspend () -> Unit = { downloads?.syncFromDisk() },
+internal class StorageHealthRepository internal constructor(
+    dependencies: StorageHealthDependencies,
 ) {
+    internal val storage: StorageRootManager = dependencies.storage
+    internal val localLibrary: LocalLibraryImporter = dependencies.localLibrary
+    private val downloadState: DownloadStateRepository = dependencies.downloadState
+    private val history: HistoryRepository = dependencies.history
+    private val shelves: ShelfRepository = dependencies.shelves
+    private val reader: GalleryPageRepository = dependencies.reader
+    private val playback: DownloadCaches? = dependencies.playback
+    private val imageLoader: ImageLoader? = dependencies.imageLoader
+    private val siteRegistry: SiteRegistry = dependencies.siteRegistry
+    private val diagnostics: FeedbackDiagnosticSource = dependencies.diagnostics
+    private val clearDiagnosticLogs: () -> Unit = dependencies.clearDiagnosticLogs
+    private val dispatchers: AppDispatchers = dependencies.dispatchers
+    private val deleteDownloadForCleanup: suspend (id: String) -> Boolean = dependencies.deleteDownloadForCleanup
+    private val privateLibrary: PrivateLibraryAccess? = dependencies.privateLibrary
+    private val favorites: FavoriteRepository? = dependencies.favorites
+    private val bookmarks: BookmarkRepository? = dependencies.bookmarks
+    private val syncDownloadsFromDisk: suspend () -> Unit = dependencies.syncDownloadsFromDisk
+
     suspend fun measureSnapshot(): StorageHealthMeasurement = withContext(dispatchers.io) {
         val policy = privateLibrary?.current(includeUnlocked = true)
         val hidePrivate = policy != null && policy.hasPrivateData && !policy.revealPrivate

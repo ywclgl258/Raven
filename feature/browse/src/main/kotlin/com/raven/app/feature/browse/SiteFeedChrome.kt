@@ -17,6 +17,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLanguageBar
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
@@ -33,7 +34,6 @@ internal fun SiteFeedTopBar(
     RavenTopBar(
         title = uiState.title,
         subtitle = uiState.subtitle,
-        showBottomHairline = !uiState.supportsLanguageFilter && uiState.availableSorts.size <= 1,
         navigationIcon = {
             RavenBackAction(
                 onClick = navigator::navigateBack,
@@ -60,6 +60,9 @@ internal fun SiteFeedTopBar(
                 }
             }
         },
+        style = RavenTopBarStyle(
+            showBottomHairline = !uiState.supportsLanguageFilter && uiState.availableSorts.size <= 1,
+        ),
     )
 }
 

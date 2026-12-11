@@ -28,48 +28,52 @@ internal fun ExportPasswordFields(
     SettingsTextField(
         value = uiState.exportPassword,
         onValueChange = exportActions.onExportPasswordChange,
-        label = "备份密码（至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 位）",
-        placeholder = "输入强密码",
-        isPassword = true,
-        passwordVisible = form.exportPwdVisible,
-        onTogglePasswordVisibility = { form.exportPwdVisible = !form.exportPwdVisible },
-        enabled = !uiState.isExporting,
-        isError = uiState.exportPassword.isNotEmpty() &&
-            uiState.exportPassword.length < BackupCodec.MIN_PASSWORD_LENGTH,
-        supportingText = if (uiState.exportPassword.isNotEmpty() &&
-            uiState.exportPassword.length < BackupCodec.MIN_PASSWORD_LENGTH
-        ) {
-            "密码长度至少需要 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符"
-        } else {
-            "输出格式：Raven 原生加密包 (RVNBK02)"
-        },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Next,
-        ),
         modifier = Modifier.testTag("backup_export_password_field"),
+        options = SettingsTextFieldOptions(
+            label = "备份密码（至少 ${BackupCodec.MIN_PASSWORD_LENGTH} 位）",
+            placeholder = "输入强密码",
+            isPassword = true,
+            passwordVisible = form.exportPwdVisible,
+            onTogglePasswordVisibility = { form.exportPwdVisible = !form.exportPwdVisible },
+            enabled = !uiState.isExporting,
+            isError = uiState.exportPassword.isNotEmpty() &&
+                uiState.exportPassword.length < BackupCodec.MIN_PASSWORD_LENGTH,
+            supportingText = if (uiState.exportPassword.isNotEmpty() &&
+                uiState.exportPassword.length < BackupCodec.MIN_PASSWORD_LENGTH
+            ) {
+                "密码长度至少需要 ${BackupCodec.MIN_PASSWORD_LENGTH} 个字符"
+            } else {
+                "输出格式：Raven 原生加密包 (RVNBK02)"
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Next,
+            ),
+        ),
     )
 
     SettingsTextField(
         value = uiState.exportPasswordConfirm,
         onValueChange = exportActions.onExportPasswordConfirmChange,
-        label = "确认备份密码",
-        placeholder = "再次输入相同密码",
-        isPassword = true,
-        passwordVisible = form.exportPwdVisible,
-        onTogglePasswordVisibility = { form.exportPwdVisible = !form.exportPwdVisible },
-        enabled = !uiState.isExporting,
-        isError = uiState.exportPasswordConfirm.isNotEmpty() &&
-            uiState.exportPassword != uiState.exportPasswordConfirm,
-        supportingText = uiState.exportPasswordValidationError,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            imeAction = ImeAction.Done,
-        ),
-        keyboardActions = KeyboardActions(
-            onDone = { if (uiState.canStartExport) exportActions.onStartExportPicker() },
-        ),
         modifier = Modifier.testTag("backup_export_confirm_field"),
+        options = SettingsTextFieldOptions(
+            label = "确认备份密码",
+            placeholder = "再次输入相同密码",
+            isPassword = true,
+            passwordVisible = form.exportPwdVisible,
+            onTogglePasswordVisibility = { form.exportPwdVisible = !form.exportPwdVisible },
+            enabled = !uiState.isExporting,
+            isError = uiState.exportPasswordConfirm.isNotEmpty() &&
+                uiState.exportPassword != uiState.exportPasswordConfirm,
+            supportingText = uiState.exportPasswordValidationError,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (uiState.canStartExport) exportActions.onStartExportPicker() },
+            ),
+        ),
     )
 }
 

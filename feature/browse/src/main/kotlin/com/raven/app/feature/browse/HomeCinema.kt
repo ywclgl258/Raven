@@ -29,6 +29,7 @@ import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.RavenSiteSwitcherPill
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -132,10 +133,6 @@ internal fun BoxScope.CinemaTopBar(
         derivedStateOf { hasHero && scrollFractionProvider() < 0.35f }
     }
     RavenTopBar(
-        frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
-        showBottomHairline = showBottomHairline,
-        ambientTint = heroAmbientTint,
-        ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
         titleContent = {
             Box(modifier = Modifier.testTag("site_switcher_pill")) {
                 RavenSiteSwitcherPill(
@@ -149,6 +146,12 @@ internal fun BoxScope.CinemaTopBar(
             HomeTopBarActions(activeSite, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
         },
         modifier = Modifier.align(Alignment.TopCenter),
+        style = RavenTopBarStyle(
+            frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
+            showBottomHairline = showBottomHairline,
+            ambientTint = heroAmbientTint,
+            ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
+        ),
     )
 }
 

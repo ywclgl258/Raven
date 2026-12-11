@@ -111,26 +111,21 @@ internal fun DrawScope.drawBeanEyes(
     t: Float,
     motionReduced: Boolean,
     winkAmount: Float,
-    centerX: Float,
-    centerY: Float,
-    baseRadius: Float,
-    bodyRotRad: Float,
-    inkColor: Color,
-    accentColor: Color,
-    errorColor: Color,
+    geometry: BeanEyesGeometry,
+    palette: BeanEyesPalette,
     mouthPath: Path,
 ) {
     val gazeX = if (motionReduced) {
-        if (mood == BloubMood.EMPTY) baseRadius * 0.06f else 0f
+        if (mood == BloubMood.EMPTY) geometry.baseRadius * 0.06f else 0f
     } else {
         val period = if (mood == BloubMood.SEARCHING) 2.2f else 4.4f
-        loopNoise(t, period = period, seed = 1.7f) * baseRadius * 0.12f
+        loopNoise(t, period = period, seed = 1.7f) * geometry.baseRadius * 0.12f
     }
     val gazeY = if (motionReduced) {
-        if (mood == BloubMood.EMPTY) -baseRadius * 0.04f else 0f
+        if (mood == BloubMood.EMPTY) -geometry.baseRadius * 0.04f else 0f
     } else {
         val period = if (mood == BloubMood.SEARCHING) 2.7f else 5.3f
-        loopNoise(t, period = period, seed = 3.9f) * baseRadius * 0.07f
+        loopNoise(t, period = period, seed = 3.9f) * geometry.baseRadius * 0.07f
     }
 
     // Periodic natural blink every ~3.8s
@@ -141,26 +136,26 @@ internal fun DrawScope.drawBeanEyes(
         0f
     }
 
-    val eyeSpacing = baseRadius * 0.34f
-    val eyeWidth = baseRadius * 0.145f
+    val eyeSpacing = geometry.baseRadius * 0.34f
+    val eyeWidth = geometry.baseRadius * 0.145f
     val baseEyeHeight = when (mood) {
-        BloubMood.ORBIT -> baseRadius * 0.18f
-        BloubMood.ERROR -> baseRadius * 0.21f
-        BloubMood.SUCCESS -> baseRadius * 0.19f
-        else -> baseRadius * 0.23f
+        BloubMood.ORBIT -> geometry.baseRadius * 0.18f
+        BloubMood.ERROR -> geometry.baseRadius * 0.21f
+        BloubMood.SUCCESS -> geometry.baseRadius * 0.19f
+        else -> geometry.baseRadius * 0.23f
     }
 
-    val rotDegrees = (bodyRotRad * 180f / PI.toFloat())
-    val eyeColor = if (mood == BloubMood.ERROR) accentColor else inkColor
+    val rotDegrees = (geometry.bodyRotRad * 180f / PI.toFloat())
+    val eyeColor = if (mood == BloubMood.ERROR) palette.accentColor else palette.inkColor
 
-    rotate(degrees = rotDegrees, pivot = Offset(centerX, centerY)) {
+    rotate(degrees = rotDegrees, pivot = Offset(geometry.centerX, geometry.centerY)) {
         for (side in -1..1 step 2) {
             val isRightEye = side > 0
             val blinkScale = (1f - autoBlink * 0.88f) *
                 if (isRightEye) (1f - winkAmount * 0.85f) else 1f
-            val h = (baseEyeHeight * blinkScale).coerceAtLeast(baseRadius * 0.04f)
-            val ex = centerX + side * eyeSpacing * 0.5f + gazeX
-            val ey = centerY - baseRadius * 0.04f + gazeY
+            val h = (baseEyeHeight * blinkScale).coerceAtLeast(geometry.baseRadius * 0.04f)
+            val ex = geometry.centerX + side * eyeSpacing * 0.5f + gazeX
+            val ey = geometry.centerY - geometry.baseRadius * 0.04f + gazeY
             val tiltDeg = when (mood) {
                 BloubMood.ERROR -> side * -16f
                 BloubMood.SUCCESS -> side * 10f
@@ -178,10 +173,10 @@ internal fun DrawScope.drawBeanEyes(
             }
         }
 
-        val mouthStrokePx = (baseRadius * 0.075f).coerceAtLeast(1.2.dp.toPx())
-        val mouthX = centerX + gazeX * 0.7f
-        val mouthY = centerY + baseRadius * 0.24f + gazeY * 0.6f
-        val mouthHalfW = baseRadius * 0.16f
+        val mouthStrokePx = (geometry.baseRadius * 0.075f).coerceAtLeast(1.2.dp.toPx())
+        val mouthX = geometry.centerX + gazeX * 0.7f
+        val mouthY = geometry.centerY + geometry.baseRadius * 0.24f + gazeY * 0.6f
+        val mouthHalfW = geometry.baseRadius * 0.16f
 
         if (winkAmount > 0.1f || mood == BloubMood.SUCCESS) {
             val smileAlpha = if (mood == BloubMood.SUCCESS) {
@@ -190,21 +185,21 @@ internal fun DrawScope.drawBeanEyes(
                 ((winkAmount - 0.1f) / 0.25f).coerceIn(0f, 1f)
             }
             mouthPath.reset()
-            mouthPath.moveTo(mouthX - mouthHalfW, mouthY - baseRadius * 0.02f)
+            mouthPath.moveTo(mouthX - mouthHalfW, mouthY - geometry.baseRadius * 0.02f)
             mouthPath.quadraticTo(
                 mouthX,
-                mouthY + baseRadius * 0.10f,
+                mouthY + geometry.baseRadius * 0.10f,
                 mouthX + mouthHalfW,
-                mouthY - baseRadius * 0.02f,
+                mouthY - geometry.baseRadius * 0.02f,
             )
             drawPath(
                 path = mouthPath,
-                color = inkColor.copy(alpha = smileAlpha),
+                color = palette.inkColor.copy(alpha = smileAlpha),
                 style = Stroke(width = mouthStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         } else if (mood == BloubMood.ERROR) {
             val waveW = mouthHalfW * 1.1f
-            val waveAmp = baseRadius * 0.045f
+            val waveAmp = geometry.baseRadius * 0.045f
             mouthPath.reset()
             mouthPath.moveTo(mouthX - waveW, mouthY + waveAmp * 0.3f)
             mouthPath.cubicTo(
@@ -225,7 +220,7 @@ internal fun DrawScope.drawBeanEyes(
             )
             drawPath(
                 path = mouthPath,
-                color = errorColor,
+                color = palette.errorColor,
                 style = Stroke(width = mouthStrokePx, cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }

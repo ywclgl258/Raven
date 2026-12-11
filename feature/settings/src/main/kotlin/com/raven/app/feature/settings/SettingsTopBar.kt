@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import com.raven.app.core.designsystem.component.RavenCollapsingLargeTitleTopBar
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTopBar
+import com.raven.app.core.designsystem.component.RavenTopBarStyle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
@@ -48,9 +49,9 @@ internal fun BoxScope.SettingsTopBar(
         RavenTopBar(
             title = "设置",
             subtitle = "渡鸦 Raven 偏好与安全中心",
-            frosted = true,
             navigationIcon = topBarBackButton,
             modifier = topBarMeasureModifier,
+            style = RavenTopBarStyle(frosted = true),
         )
     } else {
         RavenCollapsingLargeTitleTopBar(

@@ -16,6 +16,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -29,30 +30,34 @@ internal fun SubscriptionEditorFields(
     RavenTextField(
         value = draft.slug,
         onValueChange = draft::updateSlug,
-        label = { Text("标签 Slug") },
-        placeholder = { Text("例如 cyberpunk") },
-        singleLine = true,
-        enabled = initialGroup == null,
-        readOnly = initialGroup != null,
-        supportingText = if (initialGroup != null) {
-            { Text("Slug 创建后不可修改") }
-        } else {
-            null
-        },
         modifier = Modifier
             .fillMaxWidth()
             .testTag("subscription_slug_field"),
+        options = RavenTextFieldOptions(
+            label = { Text("标签 Slug") },
+            placeholder = { Text("例如 cyberpunk") },
+            singleLine = true,
+            enabled = initialGroup == null,
+            readOnly = initialGroup != null,
+            supportingText = if (initialGroup != null) {
+                { Text("Slug 创建后不可修改") }
+            } else {
+                null
+            },
+        ),
     )
 
     RavenTextField(
         value = draft.label,
         onValueChange = draft::updateLabel,
-        label = { Text("显示名称") },
-        placeholder = { Text("留空则使用 Slug") },
-        singleLine = true,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("subscription_label_field"),
+        options = RavenTextFieldOptions(
+            label = { Text("显示名称") },
+            placeholder = { Text("留空则使用 Slug") },
+            singleLine = true,
+        ),
     )
 
     Text(
