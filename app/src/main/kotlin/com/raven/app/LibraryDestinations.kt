@@ -17,29 +17,19 @@ import com.raven.app.feature.library.StatsScreen
 import com.raven.app.feature.library.SubscriptionsUpdatesPane
 import com.raven.app.feature.library.SubscriptionsUpdatesScreen
 
-internal fun librarySubpageTitleForInitialTab(initialTab: String?): String = when (initialTab?.lowercase()) {
-    "downloads" -> "离线下载"
-    "favorites" -> "全部收藏"
-    "local" -> "本地导入"
-    "images" -> "单图收藏"
-    "shelves" -> "片单"
-    else -> "收藏"
-}
-
 internal fun NavGraphBuilder.libraryDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
     libraryNavigator: LibraryNavigator,
 ) {
     privateDestination<RavenRoute.Downloads>(navController, visibilityState) { route ->
-        val tab = if (route.initialTab.equals("favorites", ignoreCase = true)) "favorites" else "downloads"
         LibraryHubScreen(
             navigator = libraryNavigator,
-            initialTab = tab,
+            initialTab = "downloads",
             siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
             showBackButton = true,
             onBack = libraryNavigator::navigateBack,
-            title = librarySubpageTitleForInitialTab(tab),
+            title = "离线下载",
         )
     }
     privateDestination<RavenRoute.ShelfDetail>(navController, visibilityState) { route ->

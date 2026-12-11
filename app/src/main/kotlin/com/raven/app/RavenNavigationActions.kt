@@ -24,19 +24,16 @@ internal fun isPureTopLevelSearch(route: RavenRoute.Search): Boolean =
         route.initialMediaKind.isNullOrBlank() &&
         route.savedSearchId.isNullOrBlank()
 
-internal fun isPureTopLevelLibrary(route: RavenRoute.Library): Boolean =
-    route.siteId.isNullOrBlank() && route.initialTab.isNullOrBlank()
-
 /**
  * Pure route-level classification shared between compact bottom-bar visibility and transition
- * selection. Parameterized Search/Library pushes and library sub-routes remain associated with
+ * selection. Parameterized Search pushes and library sub-routes remain associated with
  * the previous top-level entry in the wide shell.
  */
 internal fun resolveTopLevelDestination(route: RavenRoute): RavenTopDestination? = when (route) {
     RavenRoute.Home -> RavenTopDestination.HOME
     RavenRoute.Explore -> RavenTopDestination.EXPLORE
     is RavenRoute.Search -> if (isPureTopLevelSearch(route)) RavenTopDestination.SEARCH else null
-    is RavenRoute.Library -> if (isPureTopLevelLibrary(route)) RavenTopDestination.LIBRARY else null
+    RavenRoute.Library -> RavenTopDestination.LIBRARY
     RavenRoute.Profile -> RavenTopDestination.PROFILE
     else -> null
 }
@@ -51,7 +48,7 @@ internal fun NavBackStackEntry.resolveTopLevelDestination(): RavenTopDestination
         resolveTopLevelDestination(route)
     }
     destination.hasRoute<RavenRoute.Library>() -> {
-        val route = runCatching { toRoute<RavenRoute.Library>() }.getOrElse { RavenRoute.Library() }
+        val route = runCatching { toRoute<RavenRoute.Library>() }.getOrElse { RavenRoute.Library }
         resolveTopLevelDestination(route)
     }
     destination.hasRoute<RavenRoute.Profile>() -> RavenTopDestination.PROFILE

@@ -55,7 +55,6 @@ class ProfileViewModelTest {
 
             val loaded = expectMostRecentItem()
             assertFalse(loaded.isLoading)
-            assertEquals(LibraryMediaFilter.ALL, loaded.selectedFilter)
             assertEquals("R34V", loaded.activeSite?.shortName)
             assertFalse(loaded.activeSiteSupportsAccount)
             cancelAndIgnoreRemainingEvents()
@@ -115,28 +114,51 @@ class ProfileViewModelTest {
             }
 
             assertFalse(state.isLoading)
-            // ALL filter skips v-done and selects c-wip from Continue activity
+            // Completed work is skipped and the unfinished comic becomes the hero
             assertEquals("c-wip", state.heroItem.mediaId)
             assertEquals(ProfileHeroSource.CONTINUE_ACTIVITY, state.heroItem.source)
             assertEquals(1, state.continueItems.size)
             assertEquals("第 10 / 30 页", state.continueItems.single().resumeLabel)
             assertEquals(10, state.continueItems.single().resumePage)
+            assertEquals(1, state.watchLaterItems.size)
+            cancelAndIgnoreRemainingEvents()
+        }
 
-            // Switching to VIDEO filter skips v-done (completed) and falls back to Watch Later v-wl
-            vm.selectFilter(LibraryMediaFilter.VIDEO)
+        // With no unfinished activity left, the hero falls back to Watch Later.
+        val fallbackHarness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("prof1-fallback"))
+        fallbackHarness.historyRepository.saveWatchProgress(
+            WatchProgress(
+                siteId = SiteId.R34V,
+                mediaId = "v-done",
+                url = "https://rule34video.com/video/v-done/",
+                title = "Finished Clip",
+                positionMs = 590_000L,
+                durationMs = 600_000L,
+                updatedAt = 2_000L,
+            ),
+        )
+        fallbackHarness.shelfRepository.addItem(
+            Shelf.WATCH_LATER_ID,
+            ShelfItem(
+                shelfId = Shelf.WATCH_LATER_ID,
+                siteId = SiteId.R34V,
+                mediaId = "v-wl",
+                url = "https://rule34video.com/video/v-wl/",
+                kind = MediaKind.VIDEO,
+                title = "Queued Video",
+                addedAt = 1_000L,
+            ),
+        )
+        fallbackHarness.profileViewModel().uiState.test {
+            var fb = awaitItem()
             advanceUntilIdle()
-            val videoState = expectMostRecentItem()
-            assertEquals(LibraryMediaFilter.VIDEO, videoState.selectedFilter)
-            assertEquals("v-wl", videoState.heroItem?.mediaId)
-            assertEquals(ProfileHeroSource.WATCH_LATER_FALLBACK, videoState.heroItem?.source)
-            assertEquals(0, videoState.continueItems.size)
-            assertEquals(1, videoState.watchLaterItems.size)
-
-            // PHOTO filter has neither activity nor watch later -> null hero
-            vm.selectFilter(LibraryMediaFilter.PHOTO)
-            advanceUntilIdle()
-            val photoState = expectMostRecentItem()
-            assertNull(photoState.heroItem)
+            while (fb.heroItem == null) {
+                fb = awaitItem()
+            }
+            assertEquals("v-wl", fb.heroItem.mediaId)
+            assertEquals(ProfileHeroSource.WATCH_LATER_FALLBACK, fb.heroItem.source)
+            assertTrue(fb.continueItems.isEmpty())
+            assertEquals(1, fb.watchLaterItems.size)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -292,13 +314,7 @@ class ProfileViewModelTest {
             assertEquals(listOf("a-second"), allState.shelfContinueItems.map { it.mediaId })
             assertEquals(MediaKind.AUDIO, allState.shelfContinueItems.single().kind)
 
-            // Filtering by AUDIO surfaces only the audio work as Hero, with empty shelfContinueItems
-            vm.selectFilter(LibraryMediaFilter.AUDIO)
-            advanceUntilIdle()
-            val audioState = expectMostRecentItem()
-            assertEquals("a-second", audioState.heroItem?.mediaId)
-            assertEquals(MediaKind.AUDIO, audioState.heroItem?.kind)
-            assertTrue(audioState.shelfContinueItems.isEmpty())
+
             cancelAndIgnoreRemainingEvents()
         }
     }

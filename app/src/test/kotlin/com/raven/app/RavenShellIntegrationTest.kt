@@ -101,8 +101,8 @@ class RavenShellIntegrationTest {
         assertEquals(RavenTopDestination.SEARCH, resolveTopLevelDestination(RavenRoute.Search()))
         assertEquals(2, topLevelTabIndexForRoute(RavenRoute.Search()))
 
-        assertEquals(RavenTopDestination.LIBRARY, resolveTopLevelDestination(RavenRoute.Library()))
-        assertEquals(3, topLevelTabIndexForRoute(RavenRoute.Library()))
+        assertEquals(RavenTopDestination.LIBRARY, resolveTopLevelDestination(RavenRoute.Library))
+        assertEquals(3, topLevelTabIndexForRoute(RavenRoute.Library))
 
         assertEquals(RavenTopDestination.PROFILE, resolveTopLevelDestination(RavenRoute.Profile))
         assertEquals(4, topLevelTabIndexForRoute(RavenRoute.Profile))
@@ -113,8 +113,6 @@ class RavenShellIntegrationTest {
             RavenRoute.Search(crossSite = true),
             RavenRoute.Search(sourceSiteId = SiteId.R34V.value),
             RavenRoute.Search(initialMediaKind = MediaKind.VIDEO.name),
-            RavenRoute.Library(siteId = SiteId.NHENTAI.value),
-            RavenRoute.Library(initialTab = "downloads"),
             RavenRoute.Downloads(),
             RavenRoute.Downloads(siteId = SiteId.HANIME1.value),
             RavenRoute.Favorites(),
@@ -206,13 +204,4 @@ class RavenShellIntegrationTest {
         )
     }
 
-    @Test
-    fun librarySubpageTitlesMatchNonTopLevelDestinations() {
-        assertEquals("离线下载", librarySubpageTitleForInitialTab("downloads"))
-        assertEquals("全部收藏", librarySubpageTitleForInitialTab("favorites"))
-        assertEquals("本地导入", librarySubpageTitleForInitialTab("local"))
-        assertEquals("单图收藏", librarySubpageTitleForInitialTab("images"))
-        assertEquals("片单", librarySubpageTitleForInitialTab("shelves"))
-        assertEquals("收藏", librarySubpageTitleForInitialTab(null))
-    }
 }

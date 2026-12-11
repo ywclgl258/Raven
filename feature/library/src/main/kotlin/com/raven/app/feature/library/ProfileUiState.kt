@@ -53,7 +53,6 @@ data class ProfileHeroItem(
 
 data class ProfileUiState(
     val isLoading: Boolean = false,
-    val selectedFilter: LibraryMediaFilter = LibraryMediaFilter.ALL,
     val activeSite: SiteDescriptor? = null,
     val activeSiteSupportsAccount: Boolean = false,
     val isIncognito: Boolean = false,
@@ -68,7 +67,4 @@ data class ProfileUiState(
     val totalHistoryCount: Int = 0,
     val tagSubscriptionCount: Int = 0,
     val siteLabels: Map<SiteId, String> = emptyMap(),
-) {
-    val hasAnyContent: Boolean
-        get() = heroItem != null || continueItems.isNotEmpty() || watchLaterItems.isNotEmpty()
-}
+)

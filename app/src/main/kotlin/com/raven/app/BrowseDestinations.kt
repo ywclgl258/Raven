@@ -73,18 +73,11 @@ internal fun NavGraphBuilder.browseDestinations(
             )
         }
     }
-    privateDestination<RavenRoute.Library>(navController, visibilityState) { route ->
-        val destination = resolveTopLevelDestination(route)
-        val isTopLevel = destination != null
-        reselectBus.ProvideReselectEvents(destination) {
+    privateDestination<RavenRoute.Library>(navController, visibilityState) {
+        reselectBus.ProvideReselectEvents(RavenTopDestination.LIBRARY) {
             LibraryHubScreen(
                 navigator = libraryNavigator,
                 modifier = Modifier.rememberBrowseViewport(navController),
-                initialTab = route.initialTab,
-                siteId = route.siteId?.takeIf(String::isNotBlank)?.let(SiteId::of),
-                showBackButton = !isTopLevel,
-                onBack = if (isTopLevel) null else libraryNavigator::navigateBack,
-                title = if (isTopLevel) null else librarySubpageTitleForInitialTab(route.initialTab),
             )
         }
     }

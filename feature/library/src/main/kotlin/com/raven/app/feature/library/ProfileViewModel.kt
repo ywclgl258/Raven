@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.database.PrivateLibraryAccess
-import com.raven.app.core.database.filterLibraryMedia
 import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.database.repository.BookmarkRepository
 import com.raven.app.core.database.repository.FavoriteRepository
@@ -26,7 +25,6 @@ import com.raven.app.core.model.workId
 import com.raven.app.core.model.workTitle
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.SiteRegistry
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -61,8 +59,6 @@ class ProfileViewModel(
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
 
-    private val selectedFilter = MutableStateFlow(LibraryMediaFilter.ALL)
-
     private val activityFlow = combine(
         historyRepository.observeAllWatchProgress(),
         historyRepository.observeReadingHistory(),
@@ -93,13 +89,11 @@ class ProfileViewModel(
     }
 
     val uiState: StateFlow<ProfileUiState> = combine(
-        selectedFilter,
         activityFlow,
         metaFlow,
         preferencesRepository.settings,
-    ) { filter, activity, meta, settings ->
+    ) { activity, meta, settings ->
         buildUiState(
-            filter = filter,
             activity = activity,
             meta = meta,
             activeSiteId = settings.activeSiteId,
@@ -112,10 +106,6 @@ class ProfileViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = ProfileUiState(isLoading = true),
     )
-
-    fun selectFilter(filter: LibraryMediaFilter) {
-        selectedFilter.value = filter
-    }
 
     fun removeFromWatchLater(siteId: SiteId, mediaId: String) {
         viewModelScope.launch(dispatchers.io) {
@@ -130,7 +120,6 @@ class ProfileViewModel(
     }
 
     private fun buildUiState(
-        filter: LibraryMediaFilter,
         activity: ProfileActivitySnapshot,
         meta: ProfileMetaSnapshot,
         activeSiteId: SiteId,
@@ -138,8 +127,6 @@ class ProfileViewModel(
         webDavLastSyncAt: Long,
         webDavHasConflict: Boolean,
     ): ProfileUiState {
-        val kindFilter = filter.mediaKind
-
         val unfinishedWatches = activity.watches
             .asSequence()
             .filter { CompletionPolicy.isWatchStarted(it) && !CompletionPolicy.isWatchCompleted(it) }
@@ -186,15 +173,13 @@ class ProfileViewModel(
 
         val allContinue = (unfinishedWatches + unfinishedReadings)
             .sortedByDescending { it.updatedAt }
-            .filter { kindFilter == null || it.kind == kindFilter }
             .toList()
 
-        val filteredWatchLater = activity.watchLater
-            .filter { kindFilter == null || it.kind == kindFilter }
+        val watchLaterItems = activity.watchLater
 
         val heroItem = siteRegistry.resolveProfileHeroItem(
             continueItems = allContinue,
-            watchLaterItems = filteredWatchLater,
+            watchLaterItems = watchLaterItems,
         )
         val shelfContinueItems = if (heroItem?.source == ProfileHeroSource.CONTINUE_ACTIVITY) {
             allContinue.drop(1)
@@ -204,7 +189,7 @@ class ProfileViewModel(
 
         val siteLabels = buildMap {
             allContinue.forEach { put(it.siteId, it.siteLabel) }
-            filteredWatchLater.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
+            watchLaterItems.forEach { put(it.siteId, siteRegistry.displayNameFor(it.siteId)) }
         }
 
         val activePlugin = siteRegistry.get(activeSiteId)
@@ -213,7 +198,6 @@ class ProfileViewModel(
 
         return ProfileUiState(
             isLoading = false,
-            selectedFilter = filter,
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAccount = activeSiteSupportsAccount,
             isIncognito = isIncognito,
@@ -222,7 +206,7 @@ class ProfileViewModel(
             heroItem = heroItem,
             continueItems = allContinue,
             shelfContinueItems = shelfContinueItems,
-            watchLaterItems = filteredWatchLater,
+            watchLaterItems = watchLaterItems,
             unfinishedSmartShelfId = meta.unfinishedSmartShelfId,
             unreadInboxCount = meta.unreadInboxCount,
             totalHistoryCount = activity.watches.size + activity.readings.size,

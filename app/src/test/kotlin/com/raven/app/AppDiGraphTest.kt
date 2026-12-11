@@ -284,7 +284,7 @@ class AppDiGraphTest {
             RavenRoute.Home,
             RavenRoute.Explore,
             RavenRoute.Search(initialQuery = "cyberpunk", crossSite = true),
-            RavenRoute.Library(),
+            RavenRoute.Library,
             RavenRoute.Profile,
             RavenRoute.SiteFeed(
                 siteId = SiteId.R34V.value,
@@ -309,7 +309,7 @@ class AppDiGraphTest {
                 offlineOnly = true,
                 queueToken = "queue-uuid-01",
             ),
-            RavenRoute.Downloads(siteId = SiteId.NHENTAI.value, initialTab = "favorites"),
+            RavenRoute.Downloads(siteId = SiteId.NHENTAI.value),
             RavenRoute.ShelfDetail(shelfId = "watch-later"),
             RavenRoute.SmartShelfDetail(smartShelfId = "unfinished"),
             RavenRoute.Favorites(siteId = SiteId.R34V.value),

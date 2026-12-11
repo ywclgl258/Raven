@@ -152,7 +152,7 @@ class PrivateRouteVisibilityTest {
         assertTrue(locked.allows(RavenRoute.SiteDirectory(siteId = SiteId.NHENTAI.value, section = "channels")))
         assertTrue(locked.allows(RavenRoute.SiteFunctions(siteId = SiteId.NHENTAI.value)))
         assertTrue(locked.allows(RavenRoute.SiteAccount(siteId = SiteId.NHENTAI.value)))
-        assertTrue(locked.allows(RavenRoute.Library(siteId = SiteId.NHENTAI.value)))
+        assertTrue(locked.allows(RavenRoute.Library))
         assertTrue(locked.allows(RavenRoute.Settings(section = "privacy")))
         assertFalse(locked.allows(RavenRoute.BlockedTerms(SiteId.NHENTAI.value)))
     }

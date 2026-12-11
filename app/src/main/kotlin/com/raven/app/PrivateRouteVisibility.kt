@@ -20,7 +20,7 @@ internal fun PrivateLibraryVisibility.allows(route: RavenRoute): Boolean = when 
     is RavenRoute.SiteAccount -> allowsRouteSite(route.siteId)
     is RavenRoute.BlockedTerms -> false
     is RavenRoute.Search -> allowsRouteSite(route.sourceSiteId)
-    is RavenRoute.Library -> allowsRouteSite(route.siteId)
+    RavenRoute.Library -> !restoring
     is RavenRoute.Downloads -> allowsRouteSite(route.siteId)
     is RavenRoute.Favorites -> allowsRouteSite(route.siteId)
     is RavenRoute.Subscriptions -> allowsRouteSite(route.siteId)

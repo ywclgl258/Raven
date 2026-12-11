@@ -280,7 +280,7 @@ sealed interface RavenRoute {
         val sourceSiteId: String? = null,
         val initialMediaKind: String? = null,
     ) : RavenRoute
-    @Serializable data class Library(val initialTab: String? = null, val siteId: String? = null) : RavenRoute
+    @Serializable data object Library : RavenRoute
     @Serializable data object Profile : RavenRoute
 
     // Browse & Site Detail Routes
@@ -326,7 +326,7 @@ sealed interface RavenRoute {
     ) : RavenRoute
 
     // Library Sub-Routes (10)
-    @Serializable data class Downloads(val siteId: String? = null, val initialTab: String = "downloads") : RavenRoute
+    @Serializable data class Downloads(val siteId: String? = null) : RavenRoute
     @Serializable data class ShelfDetail(val shelfId: String) : RavenRoute
     @Serializable data class SmartShelfDetail(val smartShelfId: String) : RavenRoute
     @Serializable data class Favorites(val siteId: String? = null) : RavenRoute

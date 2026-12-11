@@ -68,7 +68,7 @@ enum class RavenTopDestination(
     ),
     LIBRARY(
         label = "鸦巢",
-        route = RavenRoute.Library(),
+        route = RavenRoute.Library,
         selectedIcon = RavenIcons.Filled.VideoLibrary,
         unselectedIcon = RavenIcons.Outlined.VideoLibrary,
         testTag = "nav_library",
