@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,7 +31,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
@@ -90,44 +88,6 @@ internal enum class CollectionTab(val label: String, val tabKey: String) {
     companion object {
         fun fromKey(raw: String?): CollectionTab =
             entries.firstOrNull { it.tabKey.equals(raw, ignoreCase = true) } ?: DOWNLOADS
-    }
-}
-
-@Composable
-internal fun CollectionTabSwitcher(
-    selected: CollectionTab,
-    downloadsCount: Int,
-    activeDownloads: Int,
-    favoritesCount: Int,
-    onSelect: (CollectionTab) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        CollectionTabButton(
-            tab = CollectionTab.DOWNLOADS,
-            icon = if (selected == CollectionTab.DOWNLOADS) RavenIcons.Filled.Download else RavenIcons.Outlined.Download,
-            title = "下载",
-            count = downloadsCount,
-            badge = if (activeDownloads > 0) "$activeDownloads 进行中" else null,
-            selected = selected == CollectionTab.DOWNLOADS,
-            onClick = { onSelect(CollectionTab.DOWNLOADS) },
-            modifier = Modifier.weight(1f),
-        )
-        CollectionTabButton(
-            tab = CollectionTab.FAVORITES,
-            icon = if (selected == CollectionTab.FAVORITES) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
-            title = "收藏",
-            count = favoritesCount,
-            badge = null,
-            selected = selected == CollectionTab.FAVORITES,
-            onClick = { onSelect(CollectionTab.FAVORITES) },
-            modifier = Modifier.weight(1f),
-        )
     }
 }
 

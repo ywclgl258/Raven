@@ -63,10 +63,6 @@ class PeerTracker {
         }
     }
 
-    internal fun recordPeer(peerDescription: String) {
-        lastPeer = peerDescription
-    }
-
     companion object {
         const val DEFAULT_STATUS: String = "尚未连接"
     }
