@@ -11,6 +11,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * DOM and JSON-LD parsing for the 瓜子漫画 plugin.

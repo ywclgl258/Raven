@@ -11,6 +11,10 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.jsoup.Jsoup
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
 
 // -------------------------------------------------------------------------
 // Internal API, Redirect Host Resolution & HTML Fallback

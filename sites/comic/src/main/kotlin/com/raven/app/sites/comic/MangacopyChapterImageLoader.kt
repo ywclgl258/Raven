@@ -3,6 +3,7 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.LruCache
 import kotlinx.coroutines.CancellationException
+import com.raven.app.core.sitespi.safeObject
 
 /**
  * Three-tier chapter image loading chain:

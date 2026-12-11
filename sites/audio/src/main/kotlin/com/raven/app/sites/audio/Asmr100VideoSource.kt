@@ -11,6 +11,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.VideoSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import com.raven.app.core.sitespi.safeArray
 
 internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : VideoSource {
     override suspend fun loadVideoDetail(url: String): VideoDetail = coroutineScope {
@@ -73,7 +74,7 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
             )
 
         val authors = Asmr100Parsers.voiceActorsFrom(workJson)
-        val displayTags = Asmr100Parsers.parseWorkTags(workJson.arrayField("tags"), includeI18nAliases = false)
+        val displayTags = Asmr100Parsers.parseWorkTags(workJson.safeArray("tags"), includeI18nAliases = false)
         val categories = Asmr100Parsers.buildWorkCategories(workJson)
         val description = Asmr100Parsers.buildWorkDescription(workJson, workId, trackSummary)
         val editionRelated = Asmr100Parsers.parseRelatedEditions(workJson, workId)

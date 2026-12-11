@@ -9,6 +9,10 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
 
 internal suspend fun Manwa2SitePlugin.loadChapterFeed(comicId: String, forceRefresh: Boolean = false): FeedPage {
     val chapters = fetchChapters(comicId, forceRefresh = forceRefresh)

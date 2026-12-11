@@ -4,6 +4,7 @@ import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.StreamSubtitle
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import com.raven.app.core.sitespi.stringOrNull
 
 /** The tracks API puts subtitle sidecars and audio encodings in a common folder tree. */
 internal class Asmr100TrackSubtitles {
@@ -21,8 +22,8 @@ internal class Asmr100TrackSubtitles {
     fun add(node: JsonObject, title: String, folder: String, group: String): Boolean {
         val format = title.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (format !in formats) return false
-        val url = node.stringField("mediaStreamUrl")?.takeIf(UrlSanitizer::isHttpsUrl)
-            ?: node.stringField("mediaDownloadUrl")?.takeIf(UrlSanitizer::isHttpsUrl)
+        val url = node.stringOrNull("mediaStreamUrl")?.takeIf(UrlSanitizer::isHttpsUrl)
+            ?: node.stringOrNull("mediaDownloadUrl")?.takeIf(UrlSanitizer::isHttpsUrl)
             ?: return false
         // Examples include "Track01.mp3.vtt", "Track01.lrc", and "Track01.wav.zh-CN.srt".
         var stem = title.substringBeforeLast('.').trim().lowercase(Locale.ROOT)

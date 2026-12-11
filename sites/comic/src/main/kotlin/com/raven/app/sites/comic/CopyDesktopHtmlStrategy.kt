@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
+import com.raven.app.core.sitespi.safeString
 
 /** Desktop web chapter transport and image payload decoding. */
 internal class CopyDesktopHtmlStrategy(

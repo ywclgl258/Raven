@@ -23,8 +23,8 @@ import com.raven.app.core.designsystem.component.RavenDownloadRowState
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
+import com.raven.app.core.designsystem.component.resolveDownloadRowTone
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.designsystem.state.resolveDownloadRecoverySpec
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
@@ -113,9 +113,9 @@ internal fun resolveDownloadItemRowState(
 internal fun DownloadStatus.downloadStatusTone(
     errorCategory: DownloadErrorCategory? = null,
     errorMessage: String? = null,
-): RavenStatusTone = resolveDownloadRecoverySpec(
+): RavenStatusTone = resolveDownloadRowTone(
     resolveDownloadItemRowState(this, errorCategory, errorMessage),
-).tone
+)
 
 /** Download status pill; completed items read as a neutral check badge instead of a green success pill. */
 @Composable

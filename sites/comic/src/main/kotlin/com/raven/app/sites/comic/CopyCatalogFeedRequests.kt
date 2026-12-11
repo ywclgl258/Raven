@@ -11,6 +11,8 @@ import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeArray
 
 /** CopyManga feed/search request builders and paging. */
 internal class CopyCatalogFeedRequests(

@@ -14,6 +14,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import java.io.IOException
 import java.util.Locale
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeArray
 
 // ---- directory, related works & ID lookup ----
 
@@ -57,13 +60,13 @@ internal suspend fun Asmr100SitePlugin.loadRelatedWorks(
     val responseText = suspendRunCatching {
         this.postApiJson("/api/search/", body, allowCache = true)
     }.getOrNull() ?: return emptyList()
-    val works = runCatching { this.parseJsonObject(responseText).arrayField("works") }.getOrNull()
+    val works = runCatching { this.parseJsonObject(responseText).safeArray("works") }.getOrNull()
         ?: return emptyList()
     return works.mapNotNull { it as? JsonObject }
         .mapNotNull { node ->
             val item = Asmr100Parsers.workItemFromJson(node) ?: return@mapNotNull null
             if (item.id.equals(currentWorkId, ignoreCase = true)) return@mapNotNull null
-            node.intField("id")?.let { numericId ->
+            node.safeInt("id")?.let { numericId ->
                 workNumericIdCache.put(item.id.uppercase(Locale.ROOT), numericId)
             }
             item
@@ -114,12 +117,12 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
             }
             anySuccessful = true
             val root = Json.parseToJsonElement(text).jsonObject
-            val works = root.arrayField("works") ?: continue
+            val works = root.safeArray("works") ?: continue
             val nodes = works.mapNotNull { it as? JsonObject }
             val match = nodes.firstOrNull { node ->
-                node.stringField("source_id")?.equals(normalizedId, ignoreCase = true) == true
+                node.stringOrNull("source_id")?.equals(normalizedId, ignoreCase = true) == true
             }
-            match?.intField("id")?.let { resolved ->
+            match?.safeInt("id")?.let { resolved ->
                 workNumericIdCache.put(normalizedId, resolved)
                 return resolved
             }

@@ -4,12 +4,19 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeDouble
+import com.raven.app.core.sitespi.safeBoolOrNull
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeObject
 
 /** Work category/language metadata and Chinese description formatting for ASMR Online. */
 internal object Asmr100WorkMetadata {
 
     fun buildWorkCategories(workJson: JsonObject): List<TagRef> = buildList {
-        val age = workJson.stringField("age_category_string")?.lowercase(Locale.ROOT)
+        val age = workJson.stringOrNull("age_category_string")?.lowercase(Locale.ROOT)
         when (age) {
             "general" -> add(
                 TagRef(
@@ -36,7 +43,7 @@ internal object Asmr100WorkMetadata {
                 ),
             )
         }
-        if (workJson.booleanField("has_subtitle") == true) {
+        if (workJson.safeBoolOrNull("has_subtitle") == true) {
             add(
                 TagRef(
                     slug = Asmr100QueryBuilder.SECTION_SUBTITLED,
@@ -68,19 +75,19 @@ internal object Asmr100WorkMetadata {
 
         val badges = buildList {
             add("作品号：$workId")
-            when (workJson.stringField("age_category_string")?.lowercase(Locale.ROOT)) {
+            when (workJson.stringOrNull("age_category_string")?.lowercase(Locale.ROOT)) {
                 "general" -> add("全年龄")
                 "r15" -> add("R15")
                 "adult" -> add("R18")
             }
             resolveLanguageLabel(workJson)?.let { add(it) }
-            if (workJson.booleanField("has_subtitle") == true || trackSummary.subtitleCount > 0) {
+            if (workJson.safeBoolOrNull("has_subtitle") == true || trackSummary.subtitleCount > 0) {
                 add("含字幕")
             }
         }
         lines.add(badges.joinToString(" · "))
 
-        val circleName = (workJson.jsonObjectField("circle")?.stringField("name") ?: workJson.stringField("name"))
+        val circleName = (workJson.safeObject("circle")?.stringOrNull("name") ?: workJson.stringOrNull("name"))
             ?.let(HtmlUrlCleaner::cleanText)
             ?.takeIf { it.isNotBlank() }
         val vas = Asmr100WorkParsers.voiceActorsFrom(workJson).map { it.name }
@@ -92,9 +99,9 @@ internal object Asmr100WorkMetadata {
             lines.add(creatorParts.joinToString(" · "))
         }
 
-        val release = workJson.stringField("release")?.takeIf { it.isNotBlank() }
-        val createDate = workJson.stringField("create_date")?.takeIf { it.isNotBlank() && it != release }
-        val durationSec = workJson.longField("duration")?.toInt()?.takeIf { it > 0 }
+        val release = workJson.stringOrNull("release")?.takeIf { it.isNotBlank() }
+        val createDate = workJson.stringOrNull("create_date")?.takeIf { it.isNotBlank() && it != release }
+        val durationSec = workJson.safeLong("duration")?.toInt()?.takeIf { it > 0 }
             ?: trackSummary.totalDurationSeconds.takeIf { it > 0 }
         val timeParts = buildList {
             release?.let { add("发售：$it") }
@@ -128,12 +135,12 @@ internal object Asmr100WorkMetadata {
     }
 
     private fun resolveLanguageCode(node: JsonObject): String? {
-        val transLang = node.jsonObjectField("translation_info")?.stringField("lang")
+        val transLang = node.safeObject("translation_info")?.stringOrNull("lang")
             ?.trim()
             ?.uppercase(Locale.ROOT)
             ?.takeIf { it.isNotBlank() }
         if (transLang != null) return transLang
-        val attrs = node.stringField("work_attributes").orEmpty()
+        val attrs = node.stringOrNull("work_attributes").orEmpty()
         return when {
             attrs.contains("CHI_HANS") -> "CHI_HANS"
             attrs.contains("CHI_HANT") -> "CHI_HANT"
@@ -154,11 +161,11 @@ internal object Asmr100WorkMetadata {
     }
 
     private fun buildDescriptionStatLine(workJson: JsonObject): String? {
-        val dlCount = workJson.longField("dl_count")?.takeIf { it > 0L }
-        val rate = workJson.doubleField("rate_average_2dp")?.takeIf { it > 0.0 && it <= 5.0 }
-        val rateCount = workJson.intField("rate_count")?.takeIf { it > 0 }
-        val reviewCount = workJson.intField("review_count")?.takeIf { it > 0 }
-        val price = workJson.intField("price")?.takeIf { it > 0 }
+        val dlCount = workJson.safeLong("dl_count")?.takeIf { it > 0L }
+        val rate = workJson.safeDouble("rate_average_2dp")?.takeIf { it > 0.0 && it <= 5.0 }
+        val rateCount = workJson.safeInt("rate_count")?.takeIf { it > 0 }
+        val reviewCount = workJson.safeInt("review_count")?.takeIf { it > 0 }
+        val price = workJson.safeInt("price")?.takeIf { it > 0 }
         val statParts = buildList {
             dlCount?.let { add("销量：$it") }
             if (rate != null) {
@@ -183,11 +190,11 @@ internal object Asmr100WorkMetadata {
     }
 
     private fun buildDescriptionEditionLine(workJson: JsonObject): String? {
-        val editions = workJson.arrayField("other_language_editions_in_db")
+        val editions = workJson.safeArray("other_language_editions_in_db")
             ?.mapNotNull { it as? JsonObject }
             ?.mapNotNull { ed ->
-                val edId = ed.stringField("source_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val edLang = ed.stringField("lang")?.takeIf { it.isNotBlank() } ?: "其他版本"
+                val edId = ed.stringOrNull("source_id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val edLang = ed.stringOrNull("lang")?.takeIf { it.isNotBlank() } ?: "其他版本"
                 "$edLang ($edId)"
             }
             .orEmpty()

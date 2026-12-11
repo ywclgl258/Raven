@@ -4,6 +4,9 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.sites.comic.CopyHotApiSupport.ChapterEntry
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeArray
 
 private const val CHAPTER_PAGE_SIZE = 100
 private const val MAX_CHAPTER_PAGES = 50

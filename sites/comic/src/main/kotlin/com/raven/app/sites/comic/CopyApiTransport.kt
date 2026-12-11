@@ -9,6 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
 
 /** Shared response handling for Mangacopy's two JSON API transports. */
 internal class CopyApiTransport(

@@ -8,6 +8,10 @@ import com.raven.app.core.sitespi.getHtmlPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Network operations and search fallback flow for the 嬉皮漫畫 plugin.

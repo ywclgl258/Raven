@@ -15,6 +15,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
 
 /** App API transport, lazy configuration refresh and account session handling. */
 internal class CopyAppApiStrategy(

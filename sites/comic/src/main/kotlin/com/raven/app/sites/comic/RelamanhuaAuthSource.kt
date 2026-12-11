@@ -9,6 +9,9 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
 
 internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider = object : AuthProvider {
     override val mode: AuthMode = AuthMode.JwtBearer

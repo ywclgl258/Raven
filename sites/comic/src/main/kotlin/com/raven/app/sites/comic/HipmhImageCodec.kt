@@ -5,6 +5,7 @@ import com.raven.app.core.model.SiteId
 import java.math.BigInteger
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.json.JsonArray
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Obfuscated HipMH image-list codec split out from [HipmhParser] to keep parsing files small.

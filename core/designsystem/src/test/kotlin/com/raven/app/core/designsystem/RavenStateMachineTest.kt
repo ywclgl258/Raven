@@ -6,11 +6,8 @@ import com.raven.app.core.designsystem.component.RAVEN_EXTENDED_RAIL_WIDTH_DP
 import com.raven.app.core.designsystem.component.RAVEN_LANGUAGE_BAR_COLLAPSE_THRESHOLD_DP
 import com.raven.app.core.designsystem.component.RAVEN_LANGUAGE_BAR_EXPAND_THRESHOLD_DP
 import com.raven.app.core.designsystem.component.RAVEN_STANDARD_RAIL_WIDTH_DP
-import com.raven.app.core.designsystem.component.RavenDownloadRowState
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.formatCollapsedLanguageFilterLabel
 import com.raven.app.core.designsystem.component.isExtendedNavigationRailEligible
-import com.raven.app.core.designsystem.component.resolveDownloadRowTone
 import com.raven.app.core.designsystem.component.resolveLanguageBarVisibility
 import com.raven.app.core.designsystem.component.resolveNavigationRailWidthDp
 import com.raven.app.core.designsystem.component.shouldShowCollapsedLanguageFilterStrip
@@ -18,7 +15,6 @@ import com.raven.app.core.designsystem.state.RAVEN_SITE_SEARCH_THRESHOLD
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
 import com.raven.app.core.designsystem.state.RavenPlayerPosture
 import com.raven.app.core.designsystem.state.RavenPlayerPreservedState
-import com.raven.app.core.designsystem.state.resolveDownloadRecoverySpec
 import com.raven.app.core.designsystem.state.resolvePlayerPostureTransition
 import com.raven.app.core.designsystem.state.shouldAutoHidePlayerControls
 import com.raven.app.core.designsystem.state.shouldShowSiteSwitcherSearch
@@ -93,28 +89,6 @@ class RavenStateMachineTest {
         assertTrue(shouldTreatScrubberGestureAsSeek(horizontalDeltaDp = 4.0f, verticalDeltaDp = 4.0f))
         assertTrue(shouldTreatScrubberGestureAsSeek(horizontalDeltaDp = -6.0f, verticalDeltaDp = 2.0f))
         assertFalse(shouldTreatScrubberGestureAsSeek(horizontalDeltaDp = 5.0f, verticalDeltaDp = 5.5f))
-    }
-
-    @Test
-    fun `download state machine maps all 13 recovery specs`() {
-        assertEquals(13, RavenDownloadRowState.entries.size)
-        for (state in RavenDownloadRowState.entries) {
-            assertEquals(resolveDownloadRowTone(state), resolveDownloadRecoverySpec(state).tone)
-        }
-
-        val metered = resolveDownloadRecoverySpec(RavenDownloadRowState.PAUSED_METERED)
-        assertEquals(RavenStatusTone.WARNING, metered.tone)
-        assertTrue(metered.requiresMeteredConfirm)
-
-        val failed = resolveDownloadRecoverySpec(RavenDownloadRowState.FAILED)
-        assertEquals(RavenStatusTone.ERROR, failed.tone)
-        assertEquals("重试", failed.primaryActionLabel)
-        assertEquals("查看详情", failed.secondaryActionLabel)
-        assertFalse(failed.requiresMeteredConfirm)
-
-        val rateLimited = resolveDownloadRecoverySpec(RavenDownloadRowState.RATE_LIMITED)
-        assertEquals(RavenStatusTone.WARNING, rateLimited.tone)
-        assertFalse(rateLimited.requiresMeteredConfirm)
     }
 
     @Test

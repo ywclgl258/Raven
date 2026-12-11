@@ -11,6 +11,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Pure HTML & JSON parsers for [BaozimhSitePlugin] (AMP listings, cards, comic detail,

@@ -11,6 +11,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
 
 /** Lazily refreshes dynamic CopyManga API hosts and app version with a 10-minute cooldown. */
 internal class CopynovelDynamicConfig(

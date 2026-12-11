@@ -11,6 +11,10 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeArray
 
 /**
  * Pure JSON and HTML parsers for [Manwa2SitePlugin] (category listings, search results,

@@ -18,6 +18,9 @@ import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
 
 internal fun relamanhuaSeriesSource(plugin: RelamanhuaSitePlugin): SeriesSource = object : SeriesSource {
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =

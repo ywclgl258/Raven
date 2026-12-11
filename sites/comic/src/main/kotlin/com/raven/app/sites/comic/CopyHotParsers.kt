@@ -9,6 +9,12 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /** JSON parsers shared by CopyManga and HotManga protocol surfaces. */
 internal object CopyHotParsers {

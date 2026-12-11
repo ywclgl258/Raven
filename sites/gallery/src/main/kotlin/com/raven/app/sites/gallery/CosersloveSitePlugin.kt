@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -292,20 +293,7 @@ class CosersloveSitePlugin(
         }
     }
 
-    private class AlbumImageCache(private val maxEntries: Int) {
-        private val entries = object : LinkedHashMap<String, List<String>>(16, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>): Boolean =
-                size > maxEntries
-        }
-
-        fun get(albumId: String): List<String>? = synchronized(entries) { entries[albumId] }
-
-        fun put(albumId: String, imageIds: List<String>) {
-            synchronized(entries) { entries[albumId] = imageIds }
-        }
-    }
-
-    private val albumImageCache = AlbumImageCache(CACHE_ENTRIES)
+    private val albumImageCache = LruCache<String, List<String>>(CACHE_ENTRIES)
 
     private companion object {
         const val PAGE_CONCURRENCY = 3

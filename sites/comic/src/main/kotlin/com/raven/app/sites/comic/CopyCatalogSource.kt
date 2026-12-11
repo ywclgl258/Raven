@@ -19,6 +19,8 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
 
 /** CopyManga work metadata, chapter lists and browse surfaces shared by both API transports. */
 internal class CopyCatalogSource(

@@ -13,6 +13,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jsoup.nodes.Document
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeLong
 
 /**
  * Pure JSON and HTML parsers for [HipmhSitePlugin]. Obfuscated image-list decoding lives in

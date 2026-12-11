@@ -16,6 +16,10 @@ import com.raven.app.sites.novel.CopynovelModels.CopyContentEntry
 import com.raven.app.sites.novel.CopynovelModels.CopyVolumeDetail
 import com.raven.app.sites.novel.CopynovelModels.CopyVolumeSummary
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeBool
 
 internal object CopynovelParsers {
 

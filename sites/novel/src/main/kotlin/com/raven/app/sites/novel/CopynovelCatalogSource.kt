@@ -22,6 +22,8 @@ import com.raven.app.core.sitespi.pageOffset
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeArray
 
 /** CopyManga light novel feed, search, and theme directory source. */
 internal class CopynovelCatalogSource(

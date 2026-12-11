@@ -17,6 +17,8 @@ import com.raven.app.core.sitespi.SeriesSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeArray
 
 internal fun baozimhSeriesSource(plugin: BaozimhSitePlugin): SeriesSource = object : SeriesSource {
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =

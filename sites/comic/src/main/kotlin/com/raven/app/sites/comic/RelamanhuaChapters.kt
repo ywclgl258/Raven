@@ -9,6 +9,9 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
 
 internal suspend fun RelamanhuaSitePlugin.loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
     val results = fetchComicDetailResults(pathWord)

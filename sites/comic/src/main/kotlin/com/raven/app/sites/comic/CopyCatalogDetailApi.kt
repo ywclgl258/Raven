@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeObject
 
 /** Cached CopyManga comic detail, chapter list and comment operations. */
 internal class CopyCatalogDetailApi(

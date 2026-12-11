@@ -12,6 +12,8 @@ import com.raven.app.core.sitespi.pageOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeArray
 
 internal suspend fun RelamanhuaSitePlugin.loadRankFeed(section: String, page: Int): FeedPage {
     val dateType = when (section) {

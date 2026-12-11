@@ -20,6 +20,8 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeObject
 
 /**
  * Optional JWT authentication and recommender UUID provider for ASMR Online (`api.asmr-200.com`).
@@ -131,14 +133,14 @@ internal class Asmr100AuthProvider(
                     continue
                 }
                 val root = parseAuthObject(text)
-                val token = root.stringField("token")?.trim()?.takeIf { it.isNotEmpty() }
+                val token = root.stringOrNull("token")?.trim()?.takeIf { it.isNotEmpty() }
                     ?: throw SiteException.ParseError(
                         "登录响应缺少令牌，请稍后重试",
                         siteId = Asmr100QueryBuilder.SITE_ID,
                     )
-                val userObj = root.jsonObjectField("user")
-                val resolvedName = userObj?.stringField("name")?.trim()?.takeIf { it.isNotEmpty() } ?: trimmed
-                val accountRecommenderUuid = userObj?.stringField("recommenderUuid")
+                val userObj = root.safeObject("user")
+                val resolvedName = userObj?.stringOrNull("name")?.trim()?.takeIf { it.isNotEmpty() } ?: trimmed
+                val accountRecommenderUuid = userObj?.stringOrNull("recommenderUuid")
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() && !resolvedName.equals(GUEST_USERNAME, ignoreCase = true) }
 

@@ -9,6 +9,13 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeDouble
+import com.raven.app.core.sitespi.safeBoolOrNull
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeObject
 
 /** Work item mapping, tag/VA parsing and local defense-in-depth filtering for ASMR Online. */
 internal object Asmr100WorkParsers {
@@ -30,35 +37,35 @@ internal object Asmr100WorkParsers {
         node: JsonObject,
         preferMainCover: Boolean = false,
     ): MediaItem? {
-        val numericId = node.intField("id") ?: return null
-        val title = node.stringField("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
+        val numericId = node.safeInt("id") ?: return null
+        val title = node.stringOrNull("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
         if (title.isBlank()) return null
-        val workId = normalizeWorkId(node.stringField("source_id"), numericId)
-        val circleObj = node.jsonObjectField("circle")
-        val circleName = (circleObj?.stringField("name") ?: node.stringField("name"))
+        val workId = normalizeWorkId(node.stringOrNull("source_id"), numericId)
+        val circleObj = node.safeObject("circle")
+        val circleName = (circleObj?.stringOrNull("name") ?: node.stringOrNull("name"))
             ?.let(HtmlUrlCleaner::cleanText)
             .orEmpty()
-        val circleId = circleObj?.intField("id") ?: node.intField("circle_id")
+        val circleId = circleObj?.safeInt("id") ?: node.safeInt("circle_id")
         val cover = if (preferMainCover) {
-            node.stringField("mainCoverUrl")
-                ?: node.stringField("thumbnailCoverUrl")
+            node.stringOrNull("mainCoverUrl")
+                ?: node.stringOrNull("thumbnailCoverUrl")
                 ?: defaultCoverUrl(numericId, "main")
         } else {
-            node.stringField("thumbnailCoverUrl")
-                ?: node.stringField("mainCoverUrl")
+            node.stringOrNull("thumbnailCoverUrl")
+                ?: node.stringOrNull("mainCoverUrl")
                 ?: defaultCoverUrl(numericId, "240x240")
         }
-        val release = node.stringField("release").orEmpty()
-        val rate = node.doubleField("rate_average_2dp")?.toFloat()?.takeIf { it > 0f && it <= 5f }
-        val dlCount = node.longField("dl_count")
-        val reviewCount = node.longField("review_count")?.takeIf { it > 0L }
-        val duration = node.longField("duration")?.toInt()?.takeIf { it > 0 }
-        val hasSubtitle = node.booleanField("has_subtitle") == true
-        val ageRating = node.stringField("age_category_string")?.lowercase(Locale.ROOT)
-            ?: if (node.booleanField("nsfw") == false) "general" else null
+        val release = node.stringOrNull("release").orEmpty()
+        val rate = node.safeDouble("rate_average_2dp")?.toFloat()?.takeIf { it > 0f && it <= 5f }
+        val dlCount = node.safeLong("dl_count")
+        val reviewCount = node.safeLong("review_count")?.takeIf { it > 0L }
+        val duration = node.safeLong("duration")?.toInt()?.takeIf { it > 0 }
+        val hasSubtitle = node.safeBoolOrNull("has_subtitle") == true
+        val ageRating = node.stringOrNull("age_category_string")?.lowercase(Locale.ROOT)
+            ?: if (node.safeBoolOrNull("nsfw") == false) "general" else null
         val languageLabel = Asmr100WorkMetadata.resolveLanguageLabel(node)
         val vas = voiceActorsFrom(node)
-        val tags = parseWorkTags(node.arrayField("tags"), includeI18nAliases = true)
+        val tags = parseWorkTags(node.safeArray("tags"), includeI18nAliases = true)
 
         val extra = buildMap<String, String> {
             put(EXTRA_API_ID, numericId.toString())
@@ -103,8 +110,8 @@ internal object Asmr100WorkParsers {
         val seen = HashSet<String>()
         for (tagNode in rawTags) {
             val tagObj = tagNode as? JsonObject ?: continue
-            val rawName = tagObj.stringField("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
-            val i18n = tagObj.jsonObjectField("i18n")
+            val rawName = tagObj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+            val i18n = tagObj.safeObject("i18n")
             val zhCn = i18n?.i18nName("zh-cn")
             val zhTw = i18n?.i18nName("zh-tw")
             val enUs = i18n?.i18nName("en-us")
@@ -118,7 +125,7 @@ internal object Asmr100WorkParsers {
                 jaJp = jaJp,
                 enUs = enUs,
             ) ?: primarySlug
-            val count = tagObj.intField("count")?.takeIf { it >= 0 }
+            val count = tagObj.safeInt("count")?.takeIf { it >= 0 }
             val tagUrl = Asmr100QueryBuilder.directoryWorkUrl("\$tag:$primarySlug\$")
 
             if (seen.add(primarySlug.lowercase(Locale.ROOT))) {
@@ -168,8 +175,8 @@ internal object Asmr100WorkParsers {
     }
 
     fun voiceActorsFrom(workJson: JsonObject): List<AuthorRef> =
-        (workJson.arrayField("vas") ?: emptyList()).mapNotNull { vaNode ->
-            val name = (vaNode as? JsonObject)?.stringField("name")
+        (workJson.safeArray("vas") ?: emptyList()).mapNotNull { vaNode ->
+            val name = (vaNode as? JsonObject)?.stringOrNull("name")
                 ?.let(HtmlUrlCleaner::cleanText)
                 ?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
@@ -182,18 +189,18 @@ internal object Asmr100WorkParsers {
         }.distinctBy { it.id.lowercase(Locale.ROOT) }
 
     fun parseRelatedEditions(workJson: JsonObject, currentWorkId: String): List<MediaItem> {
-        val editions = workJson.arrayField("other_language_editions_in_db") ?: return emptyList()
-        val circleName = (workJson.jsonObjectField("circle")?.stringField("name") ?: workJson.stringField("name"))
+        val editions = workJson.safeArray("other_language_editions_in_db") ?: return emptyList()
+        val circleName = (workJson.safeObject("circle")?.stringOrNull("name") ?: workJson.stringOrNull("name"))
             ?.let(HtmlUrlCleaner::cleanText)
             .orEmpty()
         return editions.mapNotNull { node ->
             val obj = node as? JsonObject ?: return@mapNotNull null
-            val numericId = obj.intField("id") ?: return@mapNotNull null
-            val workId = normalizeWorkId(obj.stringField("source_id"), numericId)
+            val numericId = obj.safeInt("id") ?: return@mapNotNull null
+            val workId = normalizeWorkId(obj.stringOrNull("source_id"), numericId)
             if (workId.equals(currentWorkId, ignoreCase = true)) return@mapNotNull null
-            val rawTitle = obj.stringField("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
+            val rawTitle = obj.stringOrNull("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
             if (rawTitle.isBlank()) return@mapNotNull null
-            val lang = obj.stringField("lang")?.let(HtmlUrlCleaner::cleanText).orEmpty()
+            val lang = obj.stringOrNull("lang")?.let(HtmlUrlCleaner::cleanText).orEmpty()
             val displayTitle = if (lang.isNotBlank() && !rawTitle.contains(lang)) {
                 "[$lang] $rawTitle"
             } else {

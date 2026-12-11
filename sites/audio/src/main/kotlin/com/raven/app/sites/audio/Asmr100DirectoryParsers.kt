@@ -6,6 +6,9 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
 
 /** Maps `/api/tags/`, `/api/vas/` and `/api/circles/` arrays into directory entries. */
 internal object Asmr100DirectoryParsers {
@@ -13,15 +16,15 @@ internal object Asmr100DirectoryParsers {
     fun parseTagsDirectory(array: JsonArray): List<DirectoryEntry> =
         array.mapNotNull { node ->
             val obj = node as? JsonObject ?: return@mapNotNull null
-            val rawName = obj.stringField("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
-            val i18n = obj.jsonObjectField("i18n")
+            val rawName = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+            val i18n = obj.safeObject("i18n")
             val zhCn = i18n?.i18nName("zh-cn")
             val zhTw = i18n?.i18nName("zh-tw")
             val jaJp = i18n?.i18nName("ja-jp")
             val enUs = i18n?.i18nName("en-us")
             val primarySlug = rawName ?: zhCn ?: zhTw ?: jaJp ?: enUs ?: return@mapNotNull null
             val title = Asmr100WorkParsers.chooseDisplayLabel(rawName, zhCn, zhTw, jaJp, enUs) ?: primarySlug
-            val count = obj.intField("count")?.takeIf { it >= 0 }
+            val count = obj.safeInt("count")?.takeIf { it >= 0 }
             val subtitle = listOfNotNull(jaJp, enUs, rawName)
                 .distinctBy { it.lowercase(Locale.ROOT) }
                 .filterNot { it.equals(title, ignoreCase = true) }
@@ -44,9 +47,9 @@ internal object Asmr100DirectoryParsers {
     fun parseVasDirectory(array: JsonArray): List<DirectoryEntry> =
         array.mapNotNull { node ->
             val obj = node as? JsonObject ?: return@mapNotNull null
-            val name = obj.stringField("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+            val name = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            val count = obj.intField("count")?.takeIf { it >= 0 }
+            val count = obj.safeInt("count")?.takeIf { it >= 0 }
             DirectoryEntry(
                 siteId = Asmr100QueryBuilder.SITE_ID,
                 id = "${Asmr100QueryBuilder.VA_PREFIX}$name",
@@ -64,9 +67,9 @@ internal object Asmr100DirectoryParsers {
     fun parseCirclesDirectory(array: JsonArray): List<DirectoryEntry> =
         array.mapNotNull { node ->
             val obj = node as? JsonObject ?: return@mapNotNull null
-            val name = obj.stringField("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
+            val name = obj.stringOrNull("name")?.let(HtmlUrlCleaner::cleanText)?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
-            val count = obj.intField("count")?.takeIf { it >= 0 }
+            val count = obj.safeInt("count")?.takeIf { it >= 0 }
             DirectoryEntry(
                 siteId = Asmr100QueryBuilder.SITE_ID,
                 id = "${Asmr100QueryBuilder.CIRCLE_PREFIX}$name",

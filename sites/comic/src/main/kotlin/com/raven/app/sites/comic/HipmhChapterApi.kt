@@ -14,6 +14,12 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * Chapter catalog and reader decoding for the 嬉皮漫畫 plugin.

@@ -6,6 +6,10 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonObject
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeDouble
+import com.raven.app.core.sitespi.safeArray
 
 internal data class Asmr100TrackSummary(
     val streams: List<VideoStream>,
@@ -119,11 +123,11 @@ internal object Asmr100TrackParser {
         folderPath: String,
         collector: TrackTreeCollector,
     ) {
-        val type = node.stringField("type").orEmpty().lowercase(Locale.ROOT)
-        val title = node.stringField("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
+        val type = node.stringOrNull("type").orEmpty().lowercase(Locale.ROOT)
+        val title = node.stringOrNull("title")?.let(HtmlUrlCleaner::cleanText).orEmpty()
         when (type) {
             "folder" -> {
-                val children = node.arrayField("children") ?: return
+                val children = node.safeArray("children") ?: return
                 val nextPath = if (folderPath.isBlank()) title else "$folderPath/$title"
                 children.forEach { child -> (child as? JsonObject)?.let { walkTrackNode(it, nextPath, collector) } }
             }
@@ -139,9 +143,9 @@ internal object Asmr100TrackParser {
         folderPath: String,
         collector: TrackTreeCollector,
     ) {
-        val providedDownloadUrl = node.stringField("mediaDownloadUrl")
+        val providedDownloadUrl = node.stringOrNull("mediaDownloadUrl")
             ?.takeIf { UrlSanitizer.isSafeHttpUrl(it, allowHttp = true) }
-        val streamUrl = node.stringField("mediaStreamUrl")
+        val streamUrl = node.stringOrNull("mediaStreamUrl")
             ?.takeIf { UrlSanitizer.isSafeHttpUrl(it, allowHttp = true) }
             ?: providedDownloadUrl ?: return
         val titleExtension = extractExtension(title)
@@ -154,8 +158,8 @@ internal object Asmr100TrackParser {
         } else {
             title
         }
-        val durationSec = node.doubleField("duration")?.roundToInt()?.coerceAtLeast(0) ?: 0
-        val sizeBytes = node.longField("size")?.takeIf { it > 0L }
+        val durationSec = node.safeDouble("duration")?.roundToInt()?.coerceAtLeast(0) ?: 0
+        val sizeBytes = node.safeLong("size")?.takeIf { it > 0L }
         collector.audio += RawAudioTrack(
             title = title,
             folderPath = folderPath,

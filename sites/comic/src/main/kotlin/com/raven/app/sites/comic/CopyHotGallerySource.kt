@@ -11,6 +11,8 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeObject
 
 /**
  * CopyManga 与 Relamanhua 同源协议的差异点：站点标识、错误文案与 URL 模板。

@@ -22,6 +22,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.safeObject
 
 /** CopyManga light novel API transport, credential isolation, CDN fetcher, and auth provider. */
 internal class CopynovelApiClient(
