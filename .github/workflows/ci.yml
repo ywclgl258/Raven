@@ -474,7 +474,9 @@ jobs:
       (github.event_name == 'pull_request' || github.event_name == 'push') &&
       needs.changes.outputs.device_sensitive == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 高于 scripts/ci-device-suite.sh 的 420s 守卫与其后的 debuggerd 转储，
+    # 避免模拟器卡死时在 job 上限处被直接取消、诊断产物来不及生成。
+    timeout-minutes: 40
     permissions:
       contents: read
     concurrency:
@@ -530,7 +532,7 @@ jobs:
             bash scripts/ci-device-suite.sh security
 
       - name: Upload instrumented test reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: device-pr-gate-reports
@@ -548,7 +550,9 @@ jobs:
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_dispatch' && inputs.run_device_tests == true)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 高于 scripts/ci-device-suite.sh 的 420s 守卫与其后的 debuggerd 转储，
+    # 避免模拟器卡死时在 job 上限处被直接取消、诊断产物来不及生成。
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -632,7 +636,7 @@ jobs:
             bash scripts/ci-device-suite.sh "${{ matrix.suite }}"
 
       - name: Check runner resources after a device failure
-        if: failure()
+        if: always()
         run: |
           free -h
           df -h "$RUNNER_TEMP"
@@ -640,7 +644,7 @@ jobs:
           sudo dmesg --ctime | grep -Ei 'out of memory|oom.kill|killed process|qemu.*segfault' | tail -n 30 || true
 
       - name: Upload instrumented test reports
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: instrumented-test-reports-${{ matrix.suite }}${{ matrix.suite == 'compatibility' && format('-api{0}', matrix.api) || '' }}
