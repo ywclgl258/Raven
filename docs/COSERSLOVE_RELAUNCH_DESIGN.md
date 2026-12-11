@@ -2,7 +2,7 @@
 
 > **文档版本**：v2.1（2026-12-10 增补 §1.5 三处根因落地状态；v2 基于已基于 2026-12-05 实测响应头、Cloudflare `cf_clearance` 官方绑定机制、`RavenOkHttpPool` 代理/缓存架构与 `MainActivity` 回调链路全面重构）  
 > **文档用途**：面向开发者与 AI 编码工具（Codex / AGY / Pi 等）的 `CosersLove`（`https://coserslove.com`）重启接入施工蓝图。  
-> **配套文档**：[AGENTS.md](../AGENTS.md) · [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · [全站审核与优化方案](SITE_AUDIT_AND_OPTIMIZATION_PLAN.md)  
+> **配套文档**：[AGENTS.md](../AGENTS.md) · [SITE_PLUGIN_GUIDE.md](SITE_PLUGIN_GUIDE.md) · [全站审核与优化方案](archive/SITE_AUDIT_AND_OPTIMIZATION_PLAN.md)  
 > **安全红线**：**绝不编写任何自动求解、点击或绕过 Cloudflare Turnstile / Managed Challenge / CAPTCHA / PoW 的脚本。** 本方案仅在用户于可见官方页面通过验证后，解决同指纹会话复用、自动捕获保存、自动重试闭环与加密持久化问题。
 
 ---

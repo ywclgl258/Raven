@@ -2,6 +2,7 @@ package com.raven.app.core.media.download
 
 import android.content.Context
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.reader.DownloadLinkSession
 import com.raven.app.core.media.reader.GalleryAudit
@@ -168,7 +169,7 @@ internal class GalleryDownloadWorker(
         if (!changed) return
         val summary = "$completed 页"
         val notificationDetail = if (audit.totalBytes > 0L) {
-            "$summary · ${DownloadProgressPresentation.formatBytes(audit.totalBytes)}"
+            "$summary · ${formatByteSize(audit.totalBytes)}"
         } else {
             summary
         }

@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.scheduler.Requirements
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -96,7 +97,7 @@ internal class VideoDownloadObserver(
 
     private fun notifyCompletion(download: Download) {
         val meta = metadata.decode(download) ?: return
-        val bytes = download.bytesDownloaded.takeIf { it > 0L }?.let(DownloadProgressPresentation::formatBytes)
+        val bytes = download.bytesDownloaded.takeIf { it > 0L }?.let(::formatByteSize)
         val detail = listOfNotNull(meta.quality.takeIf { it.isNotBlank() }, bytes).joinToString(" · ")
         DownloadNotifications.notifyDownloadCompleted(
             context, download.request.id, meta.title, isVideo = true,

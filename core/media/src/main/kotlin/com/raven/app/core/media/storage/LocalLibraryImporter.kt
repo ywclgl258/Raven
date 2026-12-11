@@ -164,11 +164,5 @@ class LocalLibraryImporter(
             if (segments.any { it.isEmpty() || it.startsWith('.') || it.equals("__MACOSX", ignoreCase = true) }) return false
             return ImageStructureValidator.isSupportedImageName(segments.last())
         }
-
-        fun formatHumanBytes(bytes: Long): String = when {
-            bytes >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f GB", bytes / 1_073_741_824.0)
-            bytes >= 1024L * 1024L -> "${bytes / (1024L * 1024L)} MB"
-            else -> "${bytes / 1024L} KB"
-        }
     }
 }

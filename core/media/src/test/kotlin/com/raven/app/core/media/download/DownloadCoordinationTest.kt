@@ -273,7 +273,7 @@ class DownloadCoordinationTest {
             waitingForNetwork = false,
         )
         assertTrue(knownVideoText.contains("42%"))
-        assertTrue(knownVideoText.contains("20.0 MB / 50.0 MB"))
+        assertTrue(knownVideoText.contains("20 MB / 50 MB"))
 
         val streamBytesOnlyText = DownloadProgressPresentation.videoText(
             title = "HLS 视频",
@@ -282,7 +282,7 @@ class DownloadCoordinationTest {
             contentLength = -1L,
             waitingForNetwork = false,
         )
-        assertTrue(streamBytesOnlyText.contains("已下载 5.0 MB"))
+        assertTrue(streamBytesOnlyText.contains("已下载 5 MB"))
 
         assertTrue(
             DownloadProgressPresentation.videoText("A", 0f, 0L, -1L, waitingForNetwork = true)
@@ -301,7 +301,7 @@ class DownloadCoordinationTest {
             storageError = null,
         )
         assertTrue(galleryText.contains("3 / 10 页 (30%)"))
-        assertTrue(galleryText.contains("2.0 MB"))
+        assertTrue(galleryText.contains("2 MB"))
         assertTrue(
             DownloadProgressPresentation.galleryText("图集", 0, 10, 0L, "磁盘已满")
                 .startsWith("存储写入失败"),

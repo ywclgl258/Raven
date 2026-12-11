@@ -1,6 +1,6 @@
 package com.raven.app.core.media.download
 
-import java.util.Locale
+import com.raven.app.core.common.formatByteSize
 import kotlin.math.roundToInt
 
 /** A positive-length segment of the Android 16 progress bar. */
@@ -60,16 +60,6 @@ internal object DownloadProgressPresentation {
         )
     }
 
-    fun formatBytes(bytes: Long): String {
-        val safe = bytes.coerceAtLeast(0L)
-        if (safe < 1_024L) return "$safe B"
-        return when {
-            safe < 1_024L * 1_024L -> String.format(Locale.ROOT, "%.1f KB", safe / 1_024.0)
-            safe < 1_024L * 1_024L * 1_024L -> String.format(Locale.ROOT, "%.1f MB", safe / (1_024.0 * 1_024.0))
-            else -> String.format(Locale.ROOT, "%.2f GB", safe / (1_024.0 * 1_024.0 * 1_024.0))
-        }
-    }
-
     fun videoFraction(
         percentDownloaded: Float,
         bytesDownloaded: Long,
@@ -103,9 +93,9 @@ internal object DownloadProgressPresentation {
                 ((safeBytes.toDouble() / contentLength.toDouble()) * 100.0).roundToInt().coerceIn(0, 99)
             else -> -1
         }
-        val downloaded = formatBytes(safeBytes)
+        val downloaded = formatByteSize(safeBytes)
         if (computedPercent >= 0) {
-            val size = if (contentLength > 0L) "$downloaded / ${formatBytes(contentLength)}" else "已下载 $downloaded"
+            val size = if (contentLength > 0L) "$downloaded / ${formatByteSize(contentLength)}" else "已下载 $downloaded"
             return "$cleanTitle · $computedPercent% · $size"
         }
         return if (safeBytes > 0L) "$cleanTitle · 已下载 $downloaded" else "$cleanTitle · 正在连接…"
@@ -128,6 +118,6 @@ internal object DownloadProgressPresentation {
         } else {
             "$cleanTitle · 正在准备页面"
         }
-        return if (downloadedBytes > 0L) "$base · ${formatBytes(downloadedBytes)}" else base
+        return if (downloadedBytes > 0L) "$base · ${formatByteSize(downloadedBytes)}" else base
     }
 }

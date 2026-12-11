@@ -1,6 +1,7 @@
 package com.raven.app.core.designsystem.component
 
 import com.raven.app.core.common.TimestampParser
+import com.raven.app.core.common.formatByteSize as formatSharedByteSize
 import kotlin.math.floor
 
 /**
@@ -50,21 +51,10 @@ object RavenFormatters {
 
     /**
      * Formats byte size using binary 1024-based units (`0 B`, `512 B`, `1 KB`, `1.5 MB`, `2.4 GB`).
-     * Negative values clamp cleanly to `"0 B"`.
+     * Delegates to the canonical [com.raven.app.core.common.formatByteSize] primitive in
+     * `:core:common`, mirroring how [formatDuration] delegates to [TimestampParser].
      */
-    fun formatByteSize(bytes: Long): String {
-        if (bytes <= 0L) return "0 B"
-        if (bytes < 1_024L) return "$bytes B"
-
-        val units = arrayOf("KB", "MB", "GB", "TB", "PB")
-        var value = bytes.toDouble()
-        var unitIndex = -1
-        while (value >= 1_024.0 && unitIndex < units.lastIndex) {
-            value /= 1_024.0
-            unitIndex++
-        }
-        return formatScaled(value = value, unitIndex = unitIndex, units = units, spaceBeforeUnit = true)
-    }
+    fun formatByteSize(bytes: Long): String = formatSharedByteSize(bytes)
 
     /**
      * Clamps an artwork aspect ratio (`width / height`) into safe layout bounds so extreme

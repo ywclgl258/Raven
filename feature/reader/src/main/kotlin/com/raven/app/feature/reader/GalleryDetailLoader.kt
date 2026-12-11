@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
@@ -176,7 +177,7 @@ internal class GalleryDetailLoader(
         if (!siteId.isLocal) return null
         val bookId = LocalLibraryImporter.parseLocalBookId(route.url) ?: route.mediaId
         val book = localLibraryImporter.getBook(bookId) ?: return null
-        return LocalLibraryImporter.formatHumanBytes(book.bytes)
+        return formatByteSize(book.bytes)
     }
 
     private fun applyDetail(loaded: LoadedDetail) {

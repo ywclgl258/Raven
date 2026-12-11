@@ -1,3 +1,8 @@
+> **已归档（2026-12-11）**：本文是历史规划记录，其中的版本号、站点数、表数与行数基线均已与当前源码脱节，**不可作为施工依据**。
+> 若本文出现要求修改 `AGENTS.md` / `README.md` 基线的条目，一律以仓库当前值为准；当前事实来源见 [AGENTS.md](../../AGENTS.md)、[README.md](../../README.md)、[ARCHITECTURE.md](../ARCHITECTURE.md) 与 [ONBOARDING.md](../ONBOARDING.md)。
+
+---
+
 # Raven（渡鸦）33 个在线站点功能与代码审核评分报告及优化施工方案
 
 > **文档版本**：v2（已结合源码二次复核、`RavenOkHttpPool` 缓存核验与 `config/redlines-baseline.json` 余量审计全面校准）  

@@ -1,13 +1,13 @@
 package com.raven.app.core.media.storage
 
 import com.raven.app.core.common.NaturalSortComparator
+import com.raven.app.core.common.formatByteSize
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.reader.ImageStructureValidator
 import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.MIN_FREE_SPACE_BOOK_BYTES
 import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.THUMB_FILE_NAME
 import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.THUMB_JPEG_FILE_NAME
 import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.VIDEO_EXTENSIONS
-import com.raven.app.core.media.storage.LocalLibraryImporter.Companion.formatHumanBytes
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.File
@@ -85,7 +85,7 @@ internal class LocalImportWriter(
                 check(copied <= maxVideoBytes && hasFreeSpace(minFreeSpaceBytes)) {
                     "视频超过 8 GiB 上限或应用剩余存储空间不足（需 >1 GiB）"
                 }
-                if (copied % (64L * 1024L * 1024L) < buffer.size) onProgress("已复制 ${formatHumanBytes(copied)}")
+                if (copied % (64L * 1024L * 1024L) < buffer.size) onProgress("已复制 ${formatByteSize(copied)}")
             }
             check(bytes > 0L) { "所选视频没有内容" }
             val id = digest.digest().toDigestHex()

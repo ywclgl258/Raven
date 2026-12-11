@@ -1,3 +1,8 @@
+> **已归档（2026-12-11）**：本文是历史规划记录，其中的版本号、站点数、表数与行数基线均已与当前源码脱节，**不可作为施工依据**。
+> 若本文出现要求修改 `AGENTS.md` / `README.md` 基线的条目，一律以仓库当前值为准；当前事实来源见 [AGENTS.md](../../AGENTS.md)、[README.md](../../README.md)、[ARCHITECTURE.md](../ARCHITECTURE.md) 与 [ONBOARDING.md](../ONBOARDING.md)。
+
+---
+
 # Raven（渡鸦）项目深度调研、新功能规划、演进路线图与专项优化方案
 
 > **调研基线日期**：2026-11-29  
