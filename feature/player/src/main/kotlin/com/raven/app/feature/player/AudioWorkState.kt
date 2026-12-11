@@ -267,7 +267,7 @@ internal data class AudioPersonalSlice(
  * Action bundle for the audio-work cluster, built at [AudioWorkScreen] so the viewport/body/sheet
  * composables never receive [AudioWorkViewModel] directly.
  */
-internal class AudioWorkActions(
+internal class AudioWorkTransportActions(
     val advanceQueue: ((MediaItem, String) -> Unit) -> Unit,
     val playPrimaryAction: () -> Unit,
     val restartFromBeginning: () -> Unit,
@@ -279,6 +279,10 @@ internal class AudioWorkActions(
     val skipToNextTrack: () -> Unit,
     val cycleRepeatMode: () -> Unit,
     val toggleShuffle: () -> Unit,
+    val openLyrics: () -> Unit,
+)
+
+internal class AudioWorkPlaybackActions(
     val retryPlayback: () -> Unit,
     val stopPlayback: () -> Unit,
     val setSleepTimerMinutes: (Int) -> Unit,
@@ -286,49 +290,75 @@ internal class AudioWorkActions(
     val cancelSleepTimer: () -> Unit,
     val setSpeed: (Float) -> Unit,
     val setSeekStepSeconds: (Int) -> Unit,
-    val setShelfMembership: (String, Boolean) -> Unit,
-    val createShelfAndAdd: (String) -> Unit,
-    val toggleFavorite: () -> Unit,
-    val downloadToLibrary: () -> Unit,
+)
+
+internal class AudioWorkQueueActions(
     val movePlaybackTrack: (Int, Int) -> Unit,
     val removePlaybackTrack: (Int) -> Unit,
     val moveQueueItem: (Int, Int) -> Unit,
     val removeQueueItem: (Int) -> Unit,
+)
+
+internal class AudioWorkLibraryActions(
+    val setShelfMembership: (String, Boolean) -> Unit,
+    val createShelfAndAdd: (String) -> Unit,
+    val toggleFavorite: () -> Unit,
+    val downloadToLibrary: () -> Unit,
+)
+
+internal class AudioWorkEqualizerActions(
     val setEqualizerEnabled: (Boolean) -> Unit,
     val setEqualizerBand: (Int, Int) -> Unit,
     val applyEqualizerPreset: (AudioEqualizerPreset) -> Unit,
-    val openLyrics: () -> Unit,
+)
+
+internal class AudioWorkActions(
+    val transport: AudioWorkTransportActions,
+    val playback: AudioWorkPlaybackActions,
+    val queue: AudioWorkQueueActions,
+    val library: AudioWorkLibraryActions,
+    val equalizer: AudioWorkEqualizerActions,
 )
 
 internal fun audioWorkActions(viewModel: AudioWorkViewModel) = AudioWorkActions(
-    advanceQueue = viewModel::advanceQueue,
-    playPrimaryAction = viewModel::playPrimaryAction,
-    restartFromBeginning = viewModel::restartFromBeginning,
-    selectTrack = viewModel::selectTrack,
-    reload = viewModel::reload,
-    seekTo = viewModel::seekTo,
-    seekBy = viewModel::seekBy,
-    skipToPreviousTrack = viewModel::skipToPreviousTrack,
-    skipToNextTrack = viewModel::skipToNextTrack,
-    cycleRepeatMode = viewModel::cycleRepeatMode,
-    toggleShuffle = viewModel::toggleShuffle,
-    retryPlayback = viewModel::retryPlayback,
-    stopPlayback = viewModel::stopPlayback,
-    setSleepTimerMinutes = viewModel::setSleepTimerMinutes,
-    setSleepAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
-    cancelSleepTimer = viewModel::cancelSleepTimer,
-    setSpeed = viewModel::setSpeed,
-    setSeekStepSeconds = viewModel::setSeekStepSeconds,
-    setShelfMembership = viewModel::setShelfMembership,
-    createShelfAndAdd = viewModel::createShelfAndAdd,
-    toggleFavorite = viewModel::toggleFavorite,
-    downloadToLibrary = viewModel::downloadToLibrary,
-    movePlaybackTrack = viewModel::movePlaybackTrack,
-    removePlaybackTrack = viewModel::removePlaybackTrack,
-    moveQueueItem = viewModel::moveQueueItem,
-    removeQueueItem = viewModel::removeQueueItem,
-    setEqualizerEnabled = viewModel::setEqualizerEnabled,
-    setEqualizerBand = viewModel::setEqualizerBand,
-    applyEqualizerPreset = viewModel::applyEqualizerPreset,
-    openLyrics = viewModel::openLyrics,
+    transport = AudioWorkTransportActions(
+        advanceQueue = viewModel::advanceQueue,
+        playPrimaryAction = viewModel::playPrimaryAction,
+        restartFromBeginning = viewModel::restartFromBeginning,
+        selectTrack = viewModel::selectTrack,
+        reload = viewModel::reload,
+        seekTo = viewModel::seekTo,
+        seekBy = viewModel::seekBy,
+        skipToPreviousTrack = viewModel::skipToPreviousTrack,
+        skipToNextTrack = viewModel::skipToNextTrack,
+        cycleRepeatMode = viewModel::cycleRepeatMode,
+        toggleShuffle = viewModel::toggleShuffle,
+        openLyrics = viewModel::openLyrics,
+    ),
+    playback = AudioWorkPlaybackActions(
+        retryPlayback = viewModel::retryPlayback,
+        stopPlayback = viewModel::stopPlayback,
+        setSleepTimerMinutes = viewModel::setSleepTimerMinutes,
+        setSleepAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
+        cancelSleepTimer = viewModel::cancelSleepTimer,
+        setSpeed = viewModel::setSpeed,
+        setSeekStepSeconds = viewModel::setSeekStepSeconds,
+    ),
+    queue = AudioWorkQueueActions(
+        movePlaybackTrack = viewModel::movePlaybackTrack,
+        removePlaybackTrack = viewModel::removePlaybackTrack,
+        moveQueueItem = viewModel::moveQueueItem,
+        removeQueueItem = viewModel::removeQueueItem,
+    ),
+    library = AudioWorkLibraryActions(
+        setShelfMembership = viewModel::setShelfMembership,
+        createShelfAndAdd = viewModel::createShelfAndAdd,
+        toggleFavorite = viewModel::toggleFavorite,
+        downloadToLibrary = viewModel::downloadToLibrary,
+    ),
+    equalizer = AudioWorkEqualizerActions(
+        setEqualizerEnabled = viewModel::setEqualizerEnabled,
+        setEqualizerBand = viewModel::setEqualizerBand,
+        applyEqualizerPreset = viewModel::applyEqualizerPreset,
+    ),
 )

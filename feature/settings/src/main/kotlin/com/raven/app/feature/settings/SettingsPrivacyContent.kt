@@ -58,7 +58,7 @@ internal fun SettingsLockTimeout(
                         RavenFilterChip(
                             label = label,
                             selected = uiState.settings.appLockTimeoutSeconds == sec,
-                            onClick = { actions.onSelectAppLockTimeout(sec) },
+                            onClick = { actions.security.onSelectAppLockTimeout(sec) },
                         )
                     }
                 }
@@ -82,7 +82,7 @@ internal fun SettingsAppLockRows(
             if (!enabled && uiState.hasAppPin) {
                 onOpenSheet(SettingsSheetKind.VERIFY_DISABLE_LOCK)
             } else {
-                actions.onToggleAppLock(enabled)
+                actions.security.onToggleAppLock(enabled)
             }
         },
         modifier = Modifier.testTag("settings_app_lock_switch"),
@@ -127,7 +127,7 @@ internal fun LazyListScope.privacyGroup(
                 subtitle = "暂停写入新历史记录与搜索联想痕迹",
                 icon = RavenIcons.Outlined.VisibilityOff,
                 checked = uiState.settings.incognitoMode,
-                onCheckedChange = actions.onToggleIncognitoMode,
+                onCheckedChange = actions.privacy.onToggleIncognitoMode,
                 modifier = Modifier.testTag("settings_incognito_switch"),
             )
             RavenGroupedDivider(insetWithIcon = true)
@@ -152,7 +152,7 @@ internal fun LazyListScope.privacyGroup(
                 icon = RavenIcons.Outlined.BlurOn,
                 checked = uiState.safeCoverMode,
                 enabled = !uiState.isDecoySession,
-                onCheckedChange = actions.onToggleSafeCoverMode,
+                onCheckedChange = actions.privacy.onToggleSafeCoverMode,
                 modifier = Modifier.testTag("settings_safe_cover_mode_switch"),
             )
             RavenGroupedDivider(insetWithIcon = true)
@@ -161,13 +161,13 @@ internal fun LazyListScope.privacyGroup(
                 subtitle = "禁止系统截屏、录屏及多任务最近列表缩略图预览",
                 icon = RavenIcons.Outlined.PrivacyTip,
                 checked = uiState.settings.privacyScreenSecure,
-                onCheckedChange = actions.onTogglePrivacyScreenSecure,
+                onCheckedChange = actions.privacy.onTogglePrivacyScreenSecure,
                 modifier = Modifier.testTag("settings_screen_secure_switch"),
             )
             RavenGroupedDivider(insetWithIcon = true)
             SettingsAppLockRows(uiState, actions, onOpenSheet)
             if (!uiState.isDecoySession) SettingsLockTimeout(uiState, actions)
-            actions.privacyExtras()
+            actions.extras.privacyExtras()
         }
     }
 }

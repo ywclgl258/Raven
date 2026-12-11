@@ -51,14 +51,14 @@ private fun PlayerPlaybackSheetHost(
         PlayerSheet.Speed -> PlayerSpeedSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
-            onSelectSpeed = actions.setSessionSpeed,
-            onResetToDefault = actions.resetSessionSpeedToDefault,
+            onSelectSpeed = actions.sheets.setSessionSpeed,
+            onResetToDefault = actions.sheets.resetSessionSpeedToDefault,
         )
         PlayerSheet.Quality -> PlayerQualitySheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
             onSelectQuality = { stream, saveDefault ->
-                actions.selectStream(stream, saveDefault)
+                actions.sheets.selectStream(stream, saveDefault)
                 overlay.dismiss()
             },
         )
@@ -92,13 +92,13 @@ private fun PlayerDeviceSheetHost(
         PlayerSheet.Cast -> PlayerCastSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
-            onScanDevices = actions.discoverCast,
-            onCastToDevice = actions.castToDevice,
-            onStopCast = actions.stopCast,
-            onToggleCastPlayback = actions.toggleCastPlayback,
-            onCastSeek = actions.castSeek,
-            onCastVolume = actions.castVolume,
-            onLaunchSystemExternalPlayer = actions.launchSystemExternalPlayer,
+            onScanDevices = actions.cast.discoverCast,
+            onCastToDevice = actions.cast.castToDevice,
+            onStopCast = actions.cast.stopCast,
+            onToggleCastPlayback = actions.cast.toggleCastPlayback,
+            onCastSeek = actions.cast.castSeek,
+            onCastVolume = actions.cast.castVolume,
+            onLaunchSystemExternalPlayer = actions.sheets.launchSystemExternalPlayer,
         )
         else -> Unit
     }
@@ -122,22 +122,22 @@ private fun PlayerLibrarySheetHost(
             uiState = uiState,
             onDismiss = overlay::dismiss,
             onSelectItem = { index ->
-                if (actions.selectQueueItem(index)) overlay.dismiss()
+                if (actions.queue.selectQueueItem(index)) overlay.dismiss()
             },
-            onRemoveItem = { index -> actions.removeQueueItem(index) },
-            onUpdateAutoContinue = actions.updateAutoContinuePreference,
-            onCancelAutoContinue = actions.cancelAutoContinueCountdown,
-            onSelectRepeatMode = actions.setQueueRepeatMode,
-            onToggleShuffle = actions.setQueueShuffle,
+            onRemoveItem = { index -> actions.queue.removeQueueItem(index) },
+            onUpdateAutoContinue = actions.queue.updateAutoContinuePreference,
+            onCancelAutoContinue = actions.queue.cancelAutoContinueCountdown,
+            onSelectRepeatMode = actions.queue.setQueueRepeatMode,
+            onToggleShuffle = actions.queue.setQueueShuffle,
         )
         is PlayerSheet.BookmarkEditor -> PlayerBookmarkEditorDestination(actions, uiState, overlay, activeSheet)
         is PlayerSheet.TagActions -> PlayerTagActionsDestination(actions, navigator, uiState, overlay, activeSheet)
         PlayerSheet.Download -> PlayerDownloadSheet(
             uiState = uiState,
-            hasVideoDownloadSource = uiState.url.isNotBlank() && actions.hasVideoDownloadSource(uiState.siteId),
+            hasVideoDownloadSource = uiState.url.isNotBlank() && actions.sheets.hasVideoDownloadSource(uiState.siteId),
             onDismiss = overlay::dismiss,
             onEnqueue = { stream, group ->
-                actions.enqueueDownload(stream, group)
+                actions.sheets.enqueueDownload(stream, group)
                 overlay.dismiss()
             },
         )

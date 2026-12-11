@@ -107,7 +107,7 @@ internal fun LazyListScope.sitesGroup(
                 icon = RavenIcons.Outlined.NetworkCheck,
                 showChevron = true,
                 onClick = {
-                    content.actions.onOpenDiagnostics(activeSiteId)
+                    content.actions.diagnostics.onOpenDiagnostics(activeSiteId)
                     content.onOpenSheet(SettingsSheetKind.DIAGNOSTICS)
                 },
                 modifier = Modifier.testTag("settings_network_diagnostics_row"),

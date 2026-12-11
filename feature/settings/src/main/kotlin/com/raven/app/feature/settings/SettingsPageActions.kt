@@ -15,65 +15,119 @@ typealias VerifyCurrentPin = (
     currentPin: String?, biometricVerified: Boolean, onResult: (Boolean) -> Unit,
 ) -> Unit
 
-internal class SettingsPageActions(
-    val onToggleReduceTransparency: (Boolean) -> Unit,
-    val onToggleTranslateTags: (Boolean) -> Unit,
+/** 播放行为与动效偏好。 */
+internal class SettingsPlaybackActions(
     val onToggleAutoFullscreen: (Boolean) -> Unit,
     val onSelectQuality: (String) -> Unit,
-    val onSelectStartupDefaultSite: (SiteId?) -> Unit,
     val onChangeDefaultSpeed: (Float) -> Unit,
+    val onToggleAutoplayVideo: (Boolean) -> Unit,
+    val onToggleBackgroundAudio: (Boolean) -> Unit,
+    val onToggleAutoPip: (Boolean) -> Unit = {},
+    val onToggleReduceMotion: (Boolean) -> Unit = {},
+    val onToggleHapticFeedback: (Boolean) -> Unit = {},
+)
+
+/** 缓存清理与离线下载策略。 */
+internal class SettingsCacheActions(
     val onToggleStreamCache: (Boolean) -> Unit,
     val onToggleSeekCache: (Boolean) -> Unit,
     val onClearReadingCache: () -> Unit,
-    val onToggleDownloadUnmeteredOnly: (Boolean) -> Unit,
-    val onSelectOfflineCleanup: (OfflineAutoCleanupPolicy) -> Unit,
-    val onOpenDiagnostics: (SiteId?) -> Unit,
-    val onRunLiveDiagnostics: (SiteId?) -> Unit,
-    val onToggleAutoUpdateCheck: (Boolean) -> Unit,
-    val onManualCheckUpdate: () -> Unit,
-    val onDownloadUpdate: () -> Unit,
-    val onInstallUpdate: (File) -> Unit,
-    val onDismissUpdateSheet: () -> Unit,
-    val feedback: Flow<SettingsFeedback?>,
-    val onDismissFeedback: (Long) -> Unit,
     val onClearStreamingAndSeekCaches: () -> Unit,
     val onClearImageCache: () -> Unit,
     val onClearAllCaches: () -> Unit,
-    val onToggleBackgroundSync: (Boolean) -> Unit,
-    val onSeriesCacheCount: (Int) -> Unit,
-    val onToggleUpdateNotifications: (Boolean) -> Unit,
-    val onOpenNotificationSettings: (() -> Unit)?,
-    val onToggleAutoplayVideo: (Boolean) -> Unit,
-    val onToggleBackgroundAudio: (Boolean) -> Unit,
+    val onToggleDownloadUnmeteredOnly: (Boolean) -> Unit,
+    val onSelectOfflineCleanup: (OfflineAutoCleanupPolicy) -> Unit,
+)
+
+/** 阅读器偏好。 */
+internal class SettingsReaderActions(
     val onToggleReaderTapZones: (Boolean) -> Unit,
     val onToggleReaderShowStatusBar: (Boolean) -> Unit,
     val onToggleReaderAutoSplit: (Boolean) -> Unit,
     val onChangeReaderPrefetch: (Int) -> Unit,
     val onChangeReaderMemoryBudget: (Int) -> Unit,
-    val onToggleIncognitoMode: (Boolean) -> Unit,
-    val onTogglePrivacyScreenSecure: (Boolean) -> Unit,
+    val onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
+    val onToggleTranslateTags: (Boolean) -> Unit,
+)
+
+/** 应用锁与 PIN 验证。 */
+internal class SettingsSecurityActions(
     val onToggleAppLock: (Boolean) -> Unit,
     val onSelectAppLockTimeout: (Int) -> Unit,
-    val onResetMirrorLease: (SiteId) -> Unit,
-    val onToggleUiSoundEffects: (Boolean) -> Unit,
-    val onChangeImageLoadConcurrency: (Int) -> Unit,
-    val onResetFeatureTutorials: () -> Unit,
-    val onSelectSeriesRetentionMaxChapters: (Int) -> Unit,
-    val onToggleAutoDeleteReadChapters: (Boolean) -> Unit,
-    val onToggleSiteIncognito: (SiteId, Boolean) -> Unit,
-    val onToggleSafeCoverMode: (Boolean) -> Unit,
     val onDisableAppLockVerified: VerifyCurrentPin,
     val onConfigureAppPinVerified: SaveVerifiedPin,
     val onClearAppPinVerified: VerifyCurrentPin,
     val onConfigureDecoyPin: SaveVerifiedPin,
     val onClearDecoyPin: VerifyCurrentPin,
-    val privacyExtras: @Composable () -> Unit,
+)
+
+/** 隐私与无痕模式。 */
+internal class SettingsPrivacyActions(
+    val onToggleIncognitoMode: (Boolean) -> Unit,
+    val onToggleSiteIncognito: (SiteId, Boolean) -> Unit,
+    val onToggleSafeCoverMode: (Boolean) -> Unit,
+    val onTogglePrivacyScreenSecure: (Boolean) -> Unit,
+    val onToggleReduceTransparency: (Boolean) -> Unit,
+)
+
+/** 应用更新与通知。 */
+internal class SettingsUpdateActions(
+    val onToggleAutoUpdateCheck: (Boolean) -> Unit,
+    val onManualCheckUpdate: () -> Unit,
+    val onDownloadUpdate: () -> Unit,
+    val onInstallUpdate: (File) -> Unit,
+    val onDismissUpdateSheet: () -> Unit,
+    val onToggleUpdateNotifications: (Boolean) -> Unit,
+    val onOpenNotificationSettings: (() -> Unit)?,
+)
+
+/** 诊断、镜像租约与并发。 */
+internal class SettingsDiagnosticsActions(
+    val onOpenDiagnostics: (SiteId?) -> Unit,
+    val onRunLiveDiagnostics: (SiteId?) -> Unit,
+    val onResetMirrorLease: (SiteId) -> Unit,
+    val onChangeImageLoadConcurrency: (Int) -> Unit,
+    val onSeriesCacheCount: (Int) -> Unit,
+)
+
+/** 后台同步与剧集保留策略。 */
+internal class SettingsSyncActions(
+    val onToggleBackgroundSync: (Boolean) -> Unit,
+    val onSelectSeriesRetentionMaxChapters: (Int) -> Unit,
+    val onToggleAutoDeleteReadChapters: (Boolean) -> Unit,
+    val onSelectStartupDefaultSite: (SiteId?) -> Unit,
+)
+
+/** 主题、动态色与新手引导。 */
+internal class SettingsAppearanceActions(
     val onSelectThemeMode: (ThemeMode) -> Unit,
     val onToggleDynamicColor: (Boolean) -> Unit,
-    val onToggleReduceMotion: (Boolean) -> Unit = {},
-    val onToggleHapticFeedback: (Boolean) -> Unit = {},
-    val onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
-    val onToggleAutoPip: (Boolean) -> Unit = {},
+    val onToggleUiSoundEffects: (Boolean) -> Unit,
+    val onResetFeatureTutorials: () -> Unit,
+)
+
+/** 反馈流与页面级扩展插槽。 */
+internal class SettingsPageExtras(
+    val feedback: Flow<SettingsFeedback?>,
+    val onDismissFeedback: (Long) -> Unit,
+    val privacyExtras: @Composable () -> Unit,
+)
+
+/**
+ * Immutable event sink for the settings page, grouped by concern so every bundle stays inside the
+ * parameter budget enforced by `scripts/check-redlines.ps1`.
+ */
+internal class SettingsPageActions(
+    val playback: SettingsPlaybackActions,
+    val cache: SettingsCacheActions,
+    val reader: SettingsReaderActions,
+    val security: SettingsSecurityActions,
+    val privacy: SettingsPrivacyActions,
+    val update: SettingsUpdateActions,
+    val diagnostics: SettingsDiagnosticsActions,
+    val sync: SettingsSyncActions,
+    val appearance: SettingsAppearanceActions,
+    val extras: SettingsPageExtras,
 )
 
 internal fun SettingsViewModel.settingsActions(
@@ -82,95 +136,115 @@ internal fun SettingsViewModel.settingsActions(
     onOpenNotificationSettings: (() -> Unit)?,
     privacyExtras: @Composable () -> Unit,
 ): SettingsPageActions = SettingsPageActions(
-    onToggleReduceTransparency = ::setReduceTransparency,
-    onToggleUiSoundEffects = ::setUiSoundEffectsEnabled,
-    onToggleTranslateTags = ::setTranslateTags,
-    onToggleAutoFullscreen = ::setAutoFullscreen,
-    onSelectQuality = ::setPreferredQuality,
-    onSelectStartupDefaultSite = ::setStartupDefaultSiteId,
-    onChangeDefaultSpeed = ::setDefaultPlaybackSpeed,
-    onToggleStreamCache = ::setStreamCacheEnabled,
-    onToggleSeekCache = ::setSeekCacheEnabled,
-    onClearReadingCache = ::clearAllReadingCaches,
-    onClearStreamingAndSeekCaches = ::clearStreamingAndSeekCaches,
-    onClearImageCache = ::clearImageCache,
-    onClearAllCaches = ::clearAllCaches,
-    onToggleDownloadUnmeteredOnly = ::setDownloadUnmeteredOnly,
-    onSelectOfflineCleanup = ::setOfflineCleanup,
-    onSelectSeriesRetentionMaxChapters = ::setSeriesRetentionMaxChapters,
-    onToggleAutoDeleteReadChapters = ::setAutoDeleteReadChapters,
-    onToggleBackgroundSync = ::setBackgroundSubscriptionSync,
-    onSeriesCacheCount = ::setSeriesAutoCacheCount,
-    onToggleAutoplayVideo = ::setAutoplayVideo,
-    onToggleBackgroundAudio = ::setBackgroundAudioPlayback,
-    onToggleReaderTapZones = ::setReaderTapZonesEnabled,
-    onToggleReaderShowStatusBar = ::setReaderShowStatusBar,
-    onToggleReaderAutoSplit = ::setReaderAutoSplitWidePages,
-    onChangeReaderPrefetch = ::setReaderPrefetchPages,
-    onChangeReaderMemoryBudget = ::setReaderMemoryBudgetMb,
-    onChangeImageLoadConcurrency = ::setImageLoadConcurrency,
-    onToggleIncognitoMode = ::setIncognitoMode,
-    onToggleSiteIncognito = ::setSiteIncognito,
-    onToggleSafeCoverMode = ::setSafeCoverMode,
-    onTogglePrivacyScreenSecure = ::setPrivacyScreenSecure,
-    onToggleAppLock = { enabled -> setAppLockEnabled(enabled) },
-    onDisableAppLockVerified = { currentPin, bioOk, onResult ->
-        setAppLockEnabled(
-            enabled = false,
-            currentPin = currentPin,
-            biometricVerified = bioOk,
-            onResult = onResult,
-        )
-    },
-    onSelectAppLockTimeout = ::setAppLockTimeoutSeconds,
-    onConfigureAppPinVerified = { newPin, currentPin, bioOk, onResult ->
-        configureAppPin(
-            pin = newPin,
-            onResult = onResult,
-            currentPin = currentPin,
-            biometricVerified = bioOk,
-        )
-    },
-    onClearAppPinVerified = { currentPin, bioOk, onResult ->
-        clearAppPin(
-            currentPin = currentPin,
-            biometricVerified = bioOk,
-            onResult = onResult,
-        )
-    },
-    onConfigureDecoyPin = { decoyPin, mainPin, bioOk, onResult ->
-        configureDecoyPin(
-            decoyPin = decoyPin,
-            currentMainPin = mainPin,
-            biometricVerified = bioOk,
-            onResult = onResult,
-        )
-    },
-    onClearDecoyPin = { mainPin, bioOk, onResult ->
-        clearDecoyPin(
-            currentMainPin = mainPin,
-            biometricVerified = bioOk,
-            onResult = onResult,
-        )
-    },
-    onOpenDiagnostics = ::prepareDiagnosticsSnapshot,
-    onRunLiveDiagnostics = ::runLiveNetworkDiagnostics,
-    onResetMirrorLease = ::resetMirrorLease,
-    onToggleAutoUpdateCheck = ::setAutoUpdateCheck,
-    onManualCheckUpdate = { checkForUpdates(manual = true) },
-    onDownloadUpdate = ::downloadAvailableUpdate,
-    onInstallUpdate = navigator::openAppUpdateInstaller,
-    onDismissUpdateSheet = ::dismissUpdateSheet,
-    feedback = feedbackEvents,
-    onDismissFeedback = ::acknowledgeFeedback,
-    onResetFeatureTutorials = ::resetAllFeatureTutorials,
-    onToggleUpdateNotifications = onToggleUpdateNotifications,
-    onOpenNotificationSettings = onOpenNotificationSettings,
-    privacyExtras = privacyExtras,
-    onSelectThemeMode = ::setThemeMode,
-    onToggleDynamicColor = ::setDynamicColorEnabled,
-    onToggleReduceMotion = ::setReduceMotion,
-    onToggleHapticFeedback = ::setHapticFeedbackEnabled,
-    onChangeReaderImageUpscaleScale = ::setReaderImageUpscaleScale,
-    onToggleAutoPip = ::setAutoPipEnabled,
+    playback = SettingsPlaybackActions(
+        onToggleAutoFullscreen = ::setAutoFullscreen,
+        onSelectQuality = ::setPreferredQuality,
+        onChangeDefaultSpeed = ::setDefaultPlaybackSpeed,
+        onToggleAutoplayVideo = ::setAutoplayVideo,
+        onToggleBackgroundAudio = ::setBackgroundAudioPlayback,
+        onToggleAutoPip = ::setAutoPipEnabled,
+        onToggleReduceMotion = ::setReduceMotion,
+        onToggleHapticFeedback = ::setHapticFeedbackEnabled,
+    ),
+    cache = SettingsCacheActions(
+        onToggleStreamCache = ::setStreamCacheEnabled,
+        onToggleSeekCache = ::setSeekCacheEnabled,
+        onClearReadingCache = ::clearAllReadingCaches,
+        onClearStreamingAndSeekCaches = ::clearStreamingAndSeekCaches,
+        onClearImageCache = ::clearImageCache,
+        onClearAllCaches = ::clearAllCaches,
+        onToggleDownloadUnmeteredOnly = ::setDownloadUnmeteredOnly,
+        onSelectOfflineCleanup = ::setOfflineCleanup,
+    ),
+    reader = SettingsReaderActions(
+        onToggleReaderTapZones = ::setReaderTapZonesEnabled,
+        onToggleReaderShowStatusBar = ::setReaderShowStatusBar,
+        onToggleReaderAutoSplit = ::setReaderAutoSplitWidePages,
+        onChangeReaderPrefetch = ::setReaderPrefetchPages,
+        onChangeReaderMemoryBudget = ::setReaderMemoryBudgetMb,
+        onChangeReaderImageUpscaleScale = ::setReaderImageUpscaleScale,
+        onToggleTranslateTags = ::setTranslateTags,
+    ),
+    security = SettingsSecurityActions(
+        onToggleAppLock = { enabled -> setAppLockEnabled(enabled) },
+        onSelectAppLockTimeout = ::setAppLockTimeoutSeconds,
+        onDisableAppLockVerified = { currentPin, bioOk, onResult ->
+            setAppLockEnabled(
+                enabled = false,
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+        onConfigureAppPinVerified = { newPin, currentPin, bioOk, onResult ->
+            configureAppPin(
+                pin = newPin,
+                onResult = onResult,
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+            )
+        },
+        onClearAppPinVerified = { currentPin, bioOk, onResult ->
+            clearAppPin(
+                currentPin = currentPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+        onConfigureDecoyPin = { decoyPin, mainPin, bioOk, onResult ->
+            configureDecoyPin(
+                decoyPin = decoyPin,
+                currentMainPin = mainPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+        onClearDecoyPin = { mainPin, bioOk, onResult ->
+            clearDecoyPin(
+                currentMainPin = mainPin,
+                biometricVerified = bioOk,
+                onResult = onResult,
+            )
+        },
+    ),
+    privacy = SettingsPrivacyActions(
+        onToggleIncognitoMode = ::setIncognitoMode,
+        onToggleSiteIncognito = ::setSiteIncognito,
+        onToggleSafeCoverMode = ::setSafeCoverMode,
+        onTogglePrivacyScreenSecure = ::setPrivacyScreenSecure,
+        onToggleReduceTransparency = ::setReduceTransparency,
+    ),
+    update = SettingsUpdateActions(
+        onToggleAutoUpdateCheck = ::setAutoUpdateCheck,
+        onManualCheckUpdate = { checkForUpdates(manual = true) },
+        onDownloadUpdate = ::downloadAvailableUpdate,
+        onInstallUpdate = navigator::openAppUpdateInstaller,
+        onDismissUpdateSheet = ::dismissUpdateSheet,
+        onToggleUpdateNotifications = onToggleUpdateNotifications,
+        onOpenNotificationSettings = onOpenNotificationSettings,
+    ),
+    diagnostics = SettingsDiagnosticsActions(
+        onOpenDiagnostics = ::prepareDiagnosticsSnapshot,
+        onRunLiveDiagnostics = ::runLiveNetworkDiagnostics,
+        onResetMirrorLease = ::resetMirrorLease,
+        onChangeImageLoadConcurrency = ::setImageLoadConcurrency,
+        onSeriesCacheCount = ::setSeriesAutoCacheCount,
+    ),
+    sync = SettingsSyncActions(
+        onToggleBackgroundSync = ::setBackgroundSubscriptionSync,
+        onSelectSeriesRetentionMaxChapters = ::setSeriesRetentionMaxChapters,
+        onToggleAutoDeleteReadChapters = ::setAutoDeleteReadChapters,
+        onSelectStartupDefaultSite = ::setStartupDefaultSiteId,
+    ),
+    appearance = SettingsAppearanceActions(
+        onSelectThemeMode = ::setThemeMode,
+        onToggleDynamicColor = ::setDynamicColorEnabled,
+        onToggleUiSoundEffects = ::setUiSoundEffectsEnabled,
+        onResetFeatureTutorials = ::resetAllFeatureTutorials,
+    ),
+    extras = SettingsPageExtras(
+        feedback = feedbackEvents,
+        onDismissFeedback = ::acknowledgeFeedback,
+        privacyExtras = privacyExtras,
+    ),
 )

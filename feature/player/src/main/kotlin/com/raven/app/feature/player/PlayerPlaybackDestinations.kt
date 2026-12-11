@@ -10,13 +10,13 @@ internal fun PlayerAbLoopDestination(
 ) {
     PlayerAbLoopSheet(
         uiState = uiState,
-        currentPositionMsProvider = actions.currentPlaybackPositionMs,
+        currentPositionMsProvider = actions.sheets.currentPlaybackPositionMs,
         onDismiss = overlay::dismiss,
-        onSetLoopA = { actions.setLoopA(actions.currentPlaybackPositionMs()) },
-        onSetLoopB = { actions.setLoopB(actions.currentPlaybackPositionMs()) },
-        onJumpToLoopA = actions.jumpToLoopStart,
-        onTogglePlayPause = actions.togglePlayPause,
-        onSeekBy = actions.seekBy,
+        onSetLoopA = { actions.loop.setLoopA(actions.sheets.currentPlaybackPositionMs()) },
+        onSetLoopB = { actions.loop.setLoopB(actions.sheets.currentPlaybackPositionMs()) },
+        onJumpToLoopA = actions.loop.jumpToLoopStart,
+        onTogglePlayPause = actions.transport.togglePlayPause,
+        onSeekBy = actions.transport.seekBy,
         onSaveSegment = {
             val loop = uiState.loopRange
             if (loop.isActive) {
@@ -28,7 +28,7 @@ internal fun PlayerAbLoopDestination(
                 )
             }
         },
-        onClearLoop = actions.clearLoop,
+        onClearLoop = actions.loop.clearLoop,
     )
 }
 
@@ -40,14 +40,14 @@ internal fun PlayerSkipRuleDestination(
 ) {
     PlayerSkipRuleSheet(
         uiState = uiState,
-        currentPositionMsProvider = actions.currentPlaybackPositionMs,
+        currentPositionMsProvider = actions.sheets.currentPlaybackPositionMs,
         onDismiss = overlay::dismiss,
         onSave = { introStartSec, introEndSec, outroSec, autoSkip ->
-            actions.saveSkipRule(introStartSec, introEndSec, outroSec, autoSkip)
+            actions.loop.saveSkipRule(introStartSec, introEndSec, outroSec, autoSkip)
             overlay.dismiss()
         },
         onClear = {
-            actions.clearSkipRule()
+            actions.loop.clearSkipRule()
             overlay.dismiss()
         },
     )
@@ -63,11 +63,11 @@ internal fun PlayerSleepTimerDestination(
         uiState = uiState,
         onDismiss = overlay::dismiss,
         onSetMinutes = { minutes ->
-            actions.setSleepTimerMinutes(minutes)
+            actions.sheets.setSleepTimerMinutes(minutes)
             overlay.dismiss()
         },
         onCancelTimer = {
-            actions.cancelSleepTimer()
+            actions.sheets.cancelSleepTimer()
             overlay.dismiss()
         },
     )
@@ -89,9 +89,9 @@ internal fun PlayerBookmarkEditorDestination(
         onSave = { label, group ->
             val editing = bookmark.editingBookmark
             if (editing == null) {
-                actions.addTimeBookmark(label, group, bookmark.initialPositionMs, bookmark.initialEndPositionMs)
+                actions.library.addTimeBookmark(label, group, bookmark.initialPositionMs, bookmark.initialEndPositionMs)
             } else {
-                actions.updateTimeBookmark(editing, label, group)
+                actions.library.updateTimeBookmark(editing, label, group)
             }
             overlay.dismiss()
         },

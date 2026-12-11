@@ -17,9 +17,9 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
     feedback: RavenFeedbackController,
 ) {
     var lockedByUpDrag = false
-    val baseSpeed = input.value.longPressBaseSpeed
+    val baseSpeed = input.value.state.longPressBaseSpeed
     var currentSteppedSpeed = baseSpeed
-    input.value.onLongPressStart()
+    input.value.taps.onLongPressStart()
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
@@ -30,7 +30,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
                 if (!lockedByUpDrag && shouldLockLongPressSpeed(lpDy, lockUpDragPx)) {
                     lockedByUpDrag = true
                     feedback.perform(RavenFeedbackEffect.LONG_PRESS)
-                    input.value.onLongPressLock()
+                    input.value.taps.onLongPressLock()
                 }
                 val nextSpeed = resolveLongPressSpeedStep(
                     baseSpeed = baseSpeed,
@@ -40,7 +40,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
                 if (abs(nextSpeed - currentSteppedSpeed) > 0.01f) {
                     currentSteppedSpeed = nextSpeed
                     feedback.perform(RavenFeedbackEffect.TAP)
-                    input.value.onLongPressSpeedChange(nextSpeed)
+                    input.value.taps.onLongPressSpeedChange(nextSpeed)
                 }
             }
             val anyPressed = event.changes.any { it.pressed }
@@ -49,7 +49,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerLongPress(
         }
     } finally {
         if (!lockedByUpDrag) {
-            input.value.onLongPressEnd()
+            input.value.taps.onLongPressEnd()
         }
     }
 }

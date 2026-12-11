@@ -9,8 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
  * viewport / gesture / tabletop clusters. Each bundle is built once at the screen boundary from the
  * ViewModel and passed down as plain lambdas / flows.
  */
-internal class PlayerViewportActions(
+internal class PlayerViewportSnapshot(
     val progressStateFlow: StateFlow<PlayerProgressSnapshot>,
+    val playbackDiagnostics: () -> PlayerPlaybackDiagnostics?,
+)
+
+/** 播放控制、进度与锁屏。 */
+internal class PlayerViewportTransportActions(
     val togglePlayPause: () -> Unit,
     val requestSeekPreviewFrame: (Long) -> Unit,
     val clearSeekPreviewFrame: () -> Unit,
@@ -21,13 +26,22 @@ internal class PlayerViewportActions(
     val confirmAdvanceQueue: () -> Boolean,
     val endQueue: () -> Unit,
     val cancelAutoContinueCountdown: () -> Unit,
+)
+
+/** 提示条、跳过确认与横竖屏锁定。 */
+internal class PlayerViewportPromptActions(
     val clearNotice: () -> Unit,
     val unlockTemporarySpeed: () -> Unit,
     val executeSkipPrompt: () -> Unit,
     val dismissSkipPrompt: () -> Unit,
     val stopCast: () -> Unit,
     val cycleOrientationLock: () -> Unit,
-    val playbackDiagnostics: () -> PlayerPlaybackDiagnostics?,
+)
+
+internal class PlayerViewportActions(
+    val snapshot: PlayerViewportSnapshot,
+    val transport: PlayerViewportTransportActions,
+    val prompts: PlayerViewportPromptActions,
 )
 
 internal class PlayerGestureActions(
@@ -55,24 +69,30 @@ internal class PlayerTabletopActions(
 )
 
 internal fun playerViewportActions(viewModel: PlayerViewModel) = PlayerViewportActions(
-    progressStateFlow = viewModel.progressState,
-    togglePlayPause = viewModel::togglePlayPause,
-    requestSeekPreviewFrame = viewModel::requestSeekPreviewFrame,
-    clearSeekPreviewFrame = viewModel::clearSeekPreviewFrame,
-    seekTo = viewModel::seekTo,
-    toggleLock = viewModel::toggleLock,
-    pipAspectRatioPair = viewModel::pipAspectRatioPair,
-    retryLoad = viewModel::retryLoad,
-    confirmAdvanceQueue = viewModel::confirmAdvanceQueue,
-    endQueue = viewModel::endQueue,
-    cancelAutoContinueCountdown = viewModel::cancelAutoContinueCountdown,
-    clearNotice = viewModel::clearNotice,
-    unlockTemporarySpeed = viewModel::unlockTemporarySpeed,
-    executeSkipPrompt = viewModel::executeSkipPrompt,
-    dismissSkipPrompt = viewModel::dismissSkipPrompt,
-    stopCast = { viewModel.cast.stop() },
-    cycleOrientationLock = viewModel.playbackExtras::cycleOrientationLock,
-    playbackDiagnostics = viewModel.playbackExtras::playbackDiagnostics,
+    snapshot = PlayerViewportSnapshot(
+        progressStateFlow = viewModel.progressState,
+        playbackDiagnostics = viewModel.playbackExtras::playbackDiagnostics,
+    ),
+    transport = PlayerViewportTransportActions(
+        togglePlayPause = viewModel::togglePlayPause,
+        requestSeekPreviewFrame = viewModel::requestSeekPreviewFrame,
+        clearSeekPreviewFrame = viewModel::clearSeekPreviewFrame,
+        seekTo = viewModel::seekTo,
+        toggleLock = viewModel::toggleLock,
+        pipAspectRatioPair = viewModel::pipAspectRatioPair,
+        retryLoad = viewModel::retryLoad,
+        confirmAdvanceQueue = viewModel::confirmAdvanceQueue,
+        endQueue = viewModel::endQueue,
+        cancelAutoContinueCountdown = viewModel::cancelAutoContinueCountdown,
+    ),
+    prompts = PlayerViewportPromptActions(
+        clearNotice = viewModel::clearNotice,
+        unlockTemporarySpeed = viewModel::unlockTemporarySpeed,
+        executeSkipPrompt = viewModel::executeSkipPrompt,
+        dismissSkipPrompt = viewModel::dismissSkipPrompt,
+        stopCast = { viewModel.cast.stop() },
+        cycleOrientationLock = viewModel.playbackExtras::cycleOrientationLock,
+    ),
 )
 
 internal fun playerGestureActions(viewModel: PlayerViewModel) = PlayerGestureActions(

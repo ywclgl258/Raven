@@ -56,11 +56,18 @@ internal fun PlayerGestureLayer(
 
     val input = rememberUpdatedState(
         PlayerGestureInput(
-            isLocked, durationMs, currentPositionMsProvider, sensitivitySeconds,
-            currentBrightnessProvider, currentVolumeRatioProvider, longPressBaseSpeed,
-            onSingleTap, onLockedTap, onDoubleTapZone, onLongPressStart, onLongPressEnd,
-            onLongPressSpeedChange, onLongPressLock, onSeekDragPreview, onSeekDragCommit,
-            onSeekDragCancel, onBrightnessChange, onVolumeChange, onVerticalDragEnd,
+            state = PlayerGestureState(
+                isLocked, durationMs, currentPositionMsProvider, sensitivitySeconds,
+                currentBrightnessProvider, currentVolumeRatioProvider, longPressBaseSpeed,
+            ),
+            taps = PlayerGestureTapActions(
+                onSingleTap, onLockedTap, onDoubleTapZone, onLongPressStart, onLongPressEnd,
+                onLongPressSpeedChange, onLongPressLock,
+            ),
+            drags = PlayerGestureDragActions(
+                onSeekDragPreview, onSeekDragCommit, onSeekDragCancel, onBrightnessChange,
+                onVolumeChange, onVerticalDragEnd,
+            ),
         ),
     )
 

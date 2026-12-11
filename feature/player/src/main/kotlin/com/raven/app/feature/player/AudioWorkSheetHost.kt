@@ -49,7 +49,7 @@ internal fun AudioWorkSheetHost(
             tracks = downloadTracks,
             downloads = downloads,
             onChooseTrack = onChooseDownloadTrack,
-            onDownloadToLibrary = actions.downloadToLibrary,
+            onDownloadToLibrary = actions.library.downloadToLibrary,
             canDownloadToLibrary = canDownloadToLibrary,
             onDismiss = onDismiss,
         )
@@ -96,11 +96,11 @@ private fun AudioPlaybackSheets(
                 resumeTrackIndex = ui.savedResume?.trackIndex,
                 isPlaying = ui.isLoadedWorkActive && (ui.playback?.isPlaying == true),
                 onSelect = { index ->
-                    actions.selectTrack(index)
+                    actions.transport.selectTrack(index)
                     onDismiss()
                 },
-                onMoveTrack = actions.movePlaybackTrack,
-                onRemoveTrack = actions.removePlaybackTrack,
+                onMoveTrack = actions.queue.movePlaybackTrack,
+                onRemoveTrack = actions.queue.removePlaybackTrack,
                 onDismiss = onDismiss,
                 queueCount = queue?.items?.size,
                 onOpenQueueEdit = { onOpenSheet(AudioWorkSheet.QueueEdit) },
@@ -108,30 +108,30 @@ private fun AudioPlaybackSheets(
         }
         AudioWorkSheet.QueueEdit -> AudioQueueEditSheet(
             queue = queue,
-            onMove = actions.moveQueueItem,
-            onRemove = actions.removeQueueItem,
+            onMove = actions.queue.moveQueueItem,
+            onRemove = actions.queue.removeQueueItem,
             onDismiss = onDismiss,
         )
         AudioWorkSheet.SleepTimer -> AudioSleepTimerSheet(
             sleepTimer = ui.sleepTimer,
             onDismiss = onDismiss,
-            onSetMinutes = actions.setSleepTimerMinutes,
-            onSetAfterCurrentTrack = actions.setSleepAfterCurrentTrack,
-            onCancelTimer = actions.cancelSleepTimer,
+            onSetMinutes = actions.playback.setSleepTimerMinutes,
+            onSetAfterCurrentTrack = actions.playback.setSleepAfterCurrentTrack,
+            onCancelTimer = actions.playback.cancelSleepTimer,
         )
         AudioWorkSheet.Speed -> AudioSpeedSheet(
             currentSpeed = ui.effectiveSpeed,
             seekStepSeconds = ui.audioSeekStepSeconds,
             onDismiss = onDismiss,
-            onSelectSpeed = actions.setSpeed,
-            onSelectSeekStep = actions.setSeekStepSeconds,
+            onSelectSpeed = actions.playback.setSpeed,
+            onSelectSeekStep = actions.playback.setSeekStepSeconds,
         )
         AudioWorkSheet.Equalizer -> AudioEqualizerSheet(
             enabled = ui.audioEqualizerEnabled,
             bands = ui.audioEqualizerBands,
-            onEnabledChange = actions.setEqualizerEnabled,
-            onBandChange = actions.setEqualizerBand,
-            onPreset = actions.applyEqualizerPreset,
+            onEnabledChange = actions.equalizer.setEqualizerEnabled,
+            onBandChange = actions.equalizer.setEqualizerBand,
+            onPreset = actions.equalizer.applyEqualizerPreset,
             onDismiss = onDismiss,
         )
         else -> Unit
@@ -159,8 +159,8 @@ private fun AudioWorkActionSheets(
                     isSystem = summary.shelf.isSystem,
                 )
             },
-            onToggleShelf = actions.setShelfMembership,
-            onCreateShelf = actions.createShelfAndAdd,
+            onToggleShelf = actions.library.setShelfMembership,
+            onCreateShelf = actions.library.createShelfAndAdd,
             onDismiss = onDismiss,
         )
         AudioWorkSheet.DlsiteDetail -> {
@@ -174,11 +174,11 @@ private fun AudioWorkActionSheets(
             ui = ui,
             queueCount = queue?.items?.size,
             onOpenEqualizer = { onOpenSheet(AudioWorkSheet.Equalizer) },
-            onOpenLyrics = actions.openLyrics,
+            onOpenLyrics = actions.transport.openLyrics,
             onOpenSpeed = { onOpenSheet(AudioWorkSheet.Speed) },
             onOpenSleepTimer = { onOpenSheet(AudioWorkSheet.SleepTimer) },
             onOpenQueueEdit = { onOpenSheet(AudioWorkSheet.QueueEdit) },
-            onStopPlayback = actions.stopPlayback,
+            onStopPlayback = actions.playback.stopPlayback,
             onDismiss = onDismiss,
         )
         else -> Unit

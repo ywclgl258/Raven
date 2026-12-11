@@ -73,24 +73,24 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
             tapMemory.lastSkipZone = null
             drag.dragMode = when {
                 shouldTreatScrubberGestureAsSeek(dx.toDp().value, dy.toDp().value) -> {
-                    if (input.value.durationMs > 0L) {
-                        drag.seekStartMs = input.value.currentPositionMsProvider()
+                    if (input.value.state.durationMs > 0L) {
+                        drag.seekStartMs = input.value.state.currentPositionMsProvider()
                         drag.cumulativeDeltaX = dx
                         drag.lastSeekTargetMs = computeHorizontalSeekTargetMs(
                             startPositionMs = drag.seekStartMs,
-                            durationMs = input.value.durationMs,
+                            durationMs = input.value.state.durationMs,
                             deltaX = drag.cumulativeDeltaX,
                             surfaceWidthPx = widthPx,
-                            sensitivitySeconds = input.value.sensitivitySeconds,
+                            sensitivitySeconds = input.value.state.sensitivitySeconds,
                         )
-                        input.value.onSeekDragPreview(drag.lastSeekTargetMs, drag.lastSeekTargetMs - drag.seekStartMs)
+                        input.value.drags.onSeekDragPreview(drag.lastSeekTargetMs, drag.lastSeekTargetMs - drag.seekStartMs)
                         ActiveDragMode.HORIZONTAL_SEEK
                     } else {
                         ActiveDragMode.NONE
                     }
                 }
                 downPos.x < widthPx * 0.5f -> {
-                    drag.verticalStartRatio = input.value.currentBrightnessProvider()
+                    drag.verticalStartRatio = input.value.state.currentBrightnessProvider()
                     drag.cumulativeDeltaY = dy
                     val next = computeVerticalRatio(
                         startRatio = drag.verticalStartRatio,
@@ -99,11 +99,11 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
                         minRatio = 0.01f,
                         maxRatio = 1f,
                     )
-                    input.value.onBrightnessChange(next)
+                    input.value.drags.onBrightnessChange(next)
                     ActiveDragMode.LEFT_BRIGHTNESS
                 }
                 else -> {
-                    drag.verticalStartRatio = input.value.currentVolumeRatioProvider()
+                    drag.verticalStartRatio = input.value.state.currentVolumeRatioProvider()
                     drag.cumulativeDeltaY = dy
                     val next = computeVerticalRatio(
                         startRatio = drag.verticalStartRatio,
@@ -112,7 +112,7 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
                         minRatio = 0f,
                         maxRatio = 1f,
                     )
-                    input.value.onVolumeChange(next)
+                    input.value.drags.onVolumeChange(next)
                     ActiveDragMode.RIGHT_VOLUME
                 }
             }

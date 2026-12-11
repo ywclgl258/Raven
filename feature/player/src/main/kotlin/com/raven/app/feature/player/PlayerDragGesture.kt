@@ -37,12 +37,12 @@ internal suspend fun AwaitPointerEventScope.trackPlayerDrag(
                     drag.cumulativeDeltaX += step.x
                     drag.lastSeekTargetMs = computeHorizontalSeekTargetMs(
                         startPositionMs = drag.seekStartMs,
-                        durationMs = input.value.durationMs,
+                        durationMs = input.value.state.durationMs,
                         deltaX = drag.cumulativeDeltaX,
                         surfaceWidthPx = widthPx,
-                        sensitivitySeconds = input.value.sensitivitySeconds,
+                        sensitivitySeconds = input.value.state.sensitivitySeconds,
                     )
-                    input.value.onSeekDragPreview(drag.lastSeekTargetMs, drag.lastSeekTargetMs - drag.seekStartMs)
+                    input.value.drags.onSeekDragPreview(drag.lastSeekTargetMs, drag.lastSeekTargetMs - drag.seekStartMs)
                 }
                 ActiveDragMode.LEFT_BRIGHTNESS -> {
                     drag.cumulativeDeltaY += step.y
@@ -53,7 +53,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerDrag(
                         minRatio = 0.01f,
                         maxRatio = 1f,
                     )
-                    input.value.onBrightnessChange(next)
+                    input.value.drags.onBrightnessChange(next)
                 }
                 ActiveDragMode.RIGHT_VOLUME -> {
                     drag.cumulativeDeltaY += step.y
@@ -64,7 +64,7 @@ internal suspend fun AwaitPointerEventScope.trackPlayerDrag(
                         minRatio = 0f,
                         maxRatio = 1f,
                     )
-                    input.value.onVolumeChange(next)
+                    input.value.drags.onVolumeChange(next)
                 }
                 ActiveDragMode.NONE -> Unit
             }
@@ -73,14 +73,14 @@ internal suspend fun AwaitPointerEventScope.trackPlayerDrag(
         when (drag.dragMode) {
             ActiveDragMode.HORIZONTAL_SEEK -> {
                 if (drag.gestureCancelled) {
-                    input.value.onSeekDragCancel()
+                    input.value.drags.onSeekDragCancel()
                 } else {
-                    input.value.onSeekDragCommit(drag.lastSeekTargetMs)
+                    input.value.drags.onSeekDragCommit(drag.lastSeekTargetMs)
                 }
             }
             ActiveDragMode.LEFT_BRIGHTNESS,
             ActiveDragMode.RIGHT_VOLUME,
-            -> input.value.onVerticalDragEnd()
+            -> input.value.drags.onVerticalDragEnd()
             ActiveDragMode.NONE -> Unit
         }
     }

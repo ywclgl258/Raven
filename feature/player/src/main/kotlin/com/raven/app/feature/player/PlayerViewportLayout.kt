@@ -69,7 +69,7 @@ internal fun PlayerViewportLayout(
         )
 
         PlayerDiagnosticsHud(
-            loadDiagnostics = viewportActions.playbackDiagnostics,
+            loadDiagnostics = viewportActions.snapshot.playbackDiagnostics,
             visible = uiState.local.showDiagnosticsHud && !uiState.local.isLocked,
             modifier = Modifier
                 .align(Alignment.TopStart)

@@ -71,7 +71,7 @@ internal fun AudioWorkBody(
         ) {
             AudioWorkErrorPane(
                 message = ui.loadError.orEmpty(),
-                onRetry = actions.reload,
+                onRetry = actions.transport.reload,
             )
         }
         else -> Box(modifier = Modifier.fillMaxSize()) {
@@ -84,17 +84,17 @@ internal fun AudioWorkBody(
             }
             AudioPlaybackPanel(
                 ui = ui,
-                onPrimaryPlayPause = actions.playPrimaryAction,
-                onSeekTo = actions.seekTo,
-                onSeekBy = actions.seekBy,
-                onPrevTrack = actions.skipToPreviousTrack,
-                onNextTrack = actions.skipToNextTrack,
-                onCycleRepeatMode = actions.cycleRepeatMode,
-                onToggleShuffle = actions.toggleShuffle,
+                onPrimaryPlayPause = actions.transport.playPrimaryAction,
+                onSeekTo = actions.transport.seekTo,
+                onSeekBy = actions.transport.seekBy,
+                onPrevTrack = actions.transport.skipToPreviousTrack,
+                onNextTrack = actions.transport.skipToNextTrack,
+                onCycleRepeatMode = actions.transport.cycleRepeatMode,
+                onToggleShuffle = actions.transport.toggleShuffle,
                 onOpenSpeedSheet = { activeSheet = AudioWorkSheet.Speed },
                 onOpenSleepTimerSheet = { activeSheet = AudioWorkSheet.SleepTimer },
                 onOpenPlaylist = { activeSheet = AudioWorkSheet.Playlist },
-                onRetryPlayback = actions.retryPlayback,
+                onRetryPlayback = actions.playback.retryPlayback,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -130,11 +130,11 @@ private fun ColumnScope.AudioAdaptiveBody(
                 topContentInset = topBarClearance,
                 ambientTint = effectiveAmbientTint,
                 canDownloadAudio = canDownloadAudio,
-                onPrimaryPlayPause = actions.playPrimaryAction,
-                onRestartFromBeginning = actions.restartFromBeginning,
+                onPrimaryPlayPause = actions.transport.playPrimaryAction,
+                onRestartFromBeginning = actions.transport.restartFromBeginning,
                 onOpenSheet = onOpenSheet,
-                onOpenLyrics = actions.openLyrics,
-                onSelectTrack = actions.selectTrack,
+                onOpenLyrics = actions.transport.openLyrics,
+                onSelectTrack = actions.transport.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
                 onOpenMedia = onOpenMedia,
@@ -146,11 +146,11 @@ private fun ColumnScope.AudioAdaptiveBody(
                 topContentInset = topBarClearance,
                 ambientTint = effectiveAmbientTint,
                 canDownloadAudio = canDownloadAudio,
-                onPrimaryPlayPause = actions.playPrimaryAction,
-                onRestartFromBeginning = actions.restartFromBeginning,
+                onPrimaryPlayPause = actions.transport.playPrimaryAction,
+                onRestartFromBeginning = actions.transport.restartFromBeginning,
                 onOpenSheet = onOpenSheet,
-                onOpenLyrics = actions.openLyrics,
-                onSelectTrack = actions.selectTrack,
+                onOpenLyrics = actions.transport.openLyrics,
+                onSelectTrack = actions.transport.selectTrack,
                 onSearchQuery = onOpenSearch,
                 onTagClick = tagClickHandler,
                 onOpenMedia = onOpenMedia,

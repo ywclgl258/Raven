@@ -42,7 +42,7 @@ internal fun SettingsGeneralGroup(
             subtitle = "结合内置、EhTagTranslation 社区与自定义译名中文化显示标签与搜索联想",
             icon = RavenIcons.Outlined.Translate,
             checked = uiState.settings.translateTags,
-            onCheckedChange = actions.onToggleTranslateTags,
+            onCheckedChange = actions.reader.onToggleTranslateTags,
             modifier = Modifier.testTag("settings_translate_tags"),
         )
         RavenGroupedDivider(insetWithIcon = true)
@@ -63,7 +63,7 @@ internal fun SettingsGeneralGroup(
             subtitle = "重新显示首页、详情、阅读器与鸦巢的初次使用说明",
             icon = RavenIcons.Outlined.AutoStories,
             showChevron = true,
-            onClick = actions.onResetFeatureTutorials,
+            onClick = actions.appearance.onResetFeatureTutorials,
             modifier = Modifier.testTag("settings_reset_tutorials_row"),
         )
     }
@@ -79,7 +79,7 @@ private fun GeneralExperienceSwitches(
         subtitle = "降低顶栏与悬浮条的透明度",
         icon = RavenIcons.Outlined.Contrast,
         checked = uiState.settings.reduceTransparency,
-        onCheckedChange = actions.onToggleReduceTransparency,
+        onCheckedChange = actions.privacy.onToggleReduceTransparency,
         modifier = Modifier.testTag("settings_reduce_transparency"),
     )
     RavenGroupedDivider(insetWithIcon = true)
@@ -88,7 +88,7 @@ private fun GeneralExperienceSwitches(
         subtitle = "关闭视差、呼吸灯与装饰性过渡动效，不影响触感反馈",
         icon = RavenIcons.Outlined.AutoMode,
         checked = uiState.settings.reduceMotion,
-        onCheckedChange = actions.onToggleReduceMotion,
+        onCheckedChange = actions.playback.onToggleReduceMotion,
         modifier = Modifier.testTag("settings_reduce_motion"),
     )
     RavenGroupedDivider(insetWithIcon = true)
@@ -97,7 +97,7 @@ private fun GeneralExperienceSwitches(
         subtitle = "点击、切换与长按时提供轻盈震动反馈，独立于减弱动效开关",
         icon = RavenIcons.Outlined.TouchApp,
         checked = uiState.settings.hapticFeedbackEnabled,
-        onCheckedChange = actions.onToggleHapticFeedback,
+        onCheckedChange = actions.playback.onToggleHapticFeedback,
         modifier = Modifier.testTag("settings_haptic_feedback"),
     )
     RavenGroupedDivider(insetWithIcon = true)
@@ -106,7 +106,7 @@ private fun GeneralExperienceSwitches(
         subtitle = "点击按钮、切换标签与收藏时播放轻柔短音效（静音/震动模式自动关闭）",
         icon = RavenIcons.AutoMirrored.VolumeUp,
         checked = uiState.settings.uiSoundEffectsEnabled,
-        onCheckedChange = actions.onToggleUiSoundEffects,
+        onCheckedChange = actions.appearance.onToggleUiSoundEffects,
         modifier = Modifier.testTag("settings_ui_sound_effects"),
     )
 }

@@ -33,12 +33,12 @@ class PlayerModalActionsTest {
         val vm = h.createViewModel(SiteRegistry(emptyList()))
         val actions = playerModalActions(vm)
 
-        actions.setSessionSpeed(1.75f)
+        actions.sheets.setSessionSpeed(1.75f)
         advanceUntilIdle()
         assertEquals(1.75f, vm.localState.value.ui.sessionUserSpeed)
         assertEquals(1.75f, vm.playback.state.value.playbackSpeed)
 
-        actions.resetSessionSpeedToDefault()
+        actions.sheets.resetSessionSpeedToDefault()
         advanceUntilIdle()
         assertNull(vm.localState.value.ui.sessionUserSpeed)
     }
@@ -49,12 +49,12 @@ class PlayerModalActionsTest {
         val vm = h.createViewModel(SiteRegistry(emptyList()), initialArgs = sampleLaunchArgs())
         val actions = playerModalActions(vm)
 
-        actions.togglePlayPause()
+        actions.transport.togglePlayPause()
         advanceUntilIdle()
         assertTrue(vm.playback.state.value.isPlaying)
 
         val before = vm.playback.state.value.positionMs
-        actions.seekBy(5_000L)
+        actions.transport.seekBy(5_000L)
         advanceUntilIdle()
         assertEquals(before + 5_000L, vm.playback.state.value.positionMs)
     }
@@ -65,17 +65,17 @@ class PlayerModalActionsTest {
         val vm = h.createViewModel(SiteRegistry(emptyList()))
         val actions = playerModalActions(vm)
 
-        actions.setDiagnosticsHudVisible(true)
+        actions.transport.setDiagnosticsHudVisible(true)
         advanceUntilIdle()
         assertTrue(vm.localState.value.ui.showDiagnosticsHud)
-        actions.setDiagnosticsHudVisible(false)
+        actions.transport.setDiagnosticsHudVisible(false)
         advanceUntilIdle()
         assertFalse(vm.localState.value.ui.showDiagnosticsHud)
 
-        actions.setLocked(true)
+        actions.sheets.setLocked(true)
         advanceUntilIdle()
         assertTrue(vm.localState.value.ui.isLocked)
-        actions.setLocked(false)
+        actions.sheets.setLocked(false)
         advanceUntilIdle()
         assertFalse(vm.localState.value.ui.isLocked)
     }
@@ -86,12 +86,12 @@ class PlayerModalActionsTest {
         val vm = h.createViewModel(SiteRegistry(emptyList()), initialArgs = sampleLaunchArgs())
         val actions = playerModalActions(vm)
 
-        actions.setLoopA(10_000L)
+        actions.loop.setLoopA(10_000L)
         advanceUntilIdle()
         assertTrue(vm.playback.state.value.loopRange.hasStart)
         assertEquals(10_000L, vm.playback.state.value.loopRange.startMs)
 
-        actions.clearLoop()
+        actions.loop.clearLoop()
         advanceUntilIdle()
         assertFalse(vm.playback.state.value.loopRange.hasStart)
     }
@@ -102,11 +102,11 @@ class PlayerModalActionsTest {
         val vm = h.createViewModel(SiteRegistry(emptyList()))
         val actions = playerModalActions(vm)
 
-        actions.setQueueRepeatMode(QueueRepeatMode.ONE)
+        actions.queue.setQueueRepeatMode(QueueRepeatMode.ONE)
         advanceUntilIdle()
         assertEquals(QueueRepeatMode.ONE, vm.localState.value.queueRepeatMode)
 
-        actions.setQueueShuffle(true)
+        actions.queue.setQueueShuffle(true)
         advanceUntilIdle()
         assertTrue(vm.localState.value.queueShuffle)
     }

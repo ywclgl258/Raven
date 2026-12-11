@@ -53,7 +53,7 @@ internal fun StartupSiteSheet(
                         null
                     },
                     onClick = {
-                        actions.onSelectStartupDefaultSite(null)
+                        actions.sync.onSelectStartupDefaultSite(null)
                         onOpenSheet(SettingsSheetKind.NONE)
                     },
                     modifier = Modifier.testTag("settings_startup_default_site_remember"),
@@ -76,7 +76,7 @@ internal fun StartupSiteSheet(
                             null
                         },
                         onClick = {
-                            actions.onSelectStartupDefaultSite(descriptor.id)
+                            actions.sync.onSelectStartupDefaultSite(descriptor.id)
                             onOpenSheet(SettingsSheetKind.NONE)
                         },
                         modifier = Modifier.testTag(
@@ -121,7 +121,7 @@ internal fun QualitySelectionSheet(
                         null
                     },
                     onClick = {
-                        actions.onSelectQuality(key)
+                        actions.playback.onSelectQuality(key)
                         onOpenSheet(SettingsSheetKind.NONE)
                     },
                     modifier = Modifier.testTag("settings_quality_option_$key"),

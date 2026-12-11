@@ -11,13 +11,13 @@ internal fun SettingsMainPinSheet(
     PrivacyPinSetupSheet(
         hasExistingPin = uiState.hasAppPin,
         onSavePin = { newPin, currentPin, bioOk, onResult ->
-            actions.onConfigureAppPinVerified(newPin, currentPin, bioOk) { saved ->
+            actions.security.onConfigureAppPinVerified(newPin, currentPin, bioOk) { saved ->
                 if (saved) onOpenSheet(SettingsSheetKind.NONE)
                 onResult(saved)
             }
         },
         onClearPin = { currentPin, bioOk, onResult ->
-            actions.onClearAppPinVerified(currentPin, bioOk) { cleared ->
+            actions.security.onClearAppPinVerified(currentPin, bioOk) { cleared ->
                 if (cleared) onOpenSheet(SettingsSheetKind.NONE)
                 onResult(cleared)
             }
@@ -35,13 +35,13 @@ internal fun SettingsDecoyPinSheet(
     DecoyPinSetupSheet(
         hasDecoyPin = uiState.hasDecoyPin,
         onSaveDecoyPin = { decoyPin, mainPin, bioOk, onResult ->
-            actions.onConfigureDecoyPin(decoyPin, mainPin, bioOk) { saved ->
+            actions.security.onConfigureDecoyPin(decoyPin, mainPin, bioOk) { saved ->
                 if (saved) onOpenSheet(SettingsSheetKind.NONE)
                 onResult(saved)
             }
         },
         onClearDecoyPin = { mainPin, bioOk, onResult ->
-            actions.onClearDecoyPin(mainPin, bioOk) { cleared ->
+            actions.security.onClearDecoyPin(mainPin, bioOk) { cleared ->
                 if (cleared) onOpenSheet(SettingsSheetKind.NONE)
                 onResult(cleared)
             }

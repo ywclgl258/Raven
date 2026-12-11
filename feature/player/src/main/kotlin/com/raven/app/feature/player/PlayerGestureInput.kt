@@ -3,7 +3,8 @@ package com.raven.app.feature.player
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.Job
 
-internal class PlayerGestureInput(
+/** 手势判定所需的实时播放状态。 */
+internal class PlayerGestureState(
     val isLocked: Boolean,
     val durationMs: Long,
     val currentPositionMsProvider: () -> Long,
@@ -11,6 +12,10 @@ internal class PlayerGestureInput(
     val currentBrightnessProvider: () -> Float,
     val currentVolumeRatioProvider: () -> Float,
     val longPressBaseSpeed: Float,
+)
+
+/** 点按、双击与长按回调。 */
+internal class PlayerGestureTapActions(
     val onSingleTap: () -> Unit,
     val onLockedTap: () -> Unit,
     val onDoubleTapZone: (PlayerTapZone) -> Unit,
@@ -18,12 +23,22 @@ internal class PlayerGestureInput(
     val onLongPressEnd: () -> Unit,
     val onLongPressSpeedChange: (Float) -> Unit,
     val onLongPressLock: () -> Unit,
+)
+
+/** 拖拽进度、亮度与音量回调。 */
+internal class PlayerGestureDragActions(
     val onSeekDragPreview: (targetMs: Long, deltaMs: Long) -> Unit,
     val onSeekDragCommit: (targetMs: Long) -> Unit,
     val onSeekDragCancel: () -> Unit,
     val onBrightnessChange: (Float) -> Unit,
     val onVolumeChange: (Float) -> Unit,
     val onVerticalDragEnd: () -> Unit,
+)
+
+internal class PlayerGestureInput(
+    val state: PlayerGestureState,
+    val taps: PlayerGestureTapActions,
+    val drags: PlayerGestureDragActions,
 )
 
 internal class PlayerTapMemory {

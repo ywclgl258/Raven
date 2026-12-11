@@ -19,7 +19,7 @@ internal fun PlayerSettingsDestination(
         onOpenTracks = { overlay.show(PlayerSheet.Tracks) },
         onOpenShelfPicker = { overlay.show(PlayerSheet.ShelfPicker) },
         onOpenCast = {
-            actions.discoverCast()
+            actions.cast.discoverCast()
             overlay.show(PlayerSheet.Cast)
         },
         onOpenAbLoop = { overlay.show(PlayerSheet.AbLoop) },
@@ -28,29 +28,29 @@ internal fun PlayerSettingsDestination(
         onOpenSkipRule = { overlay.show(PlayerSheet.SkipRule) },
         onLockScreen = {
             overlay.dismiss()
-            actions.setLocked(true)
+            actions.sheets.setLocked(true)
             overlay.controlsVisible = false
             overlay.unlockPillTick += 1
         },
         onRequestPip = {
             overlay.dismiss()
-            navigator.requestPip(actions.pipAspectRatioPair())
+            navigator.requestPip(actions.sheets.pipAspectRatioPair())
         },
         onOpenAddBookmark = {
-            overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = actions.currentPlaybackPositionMs()))
+            overlay.show(PlayerSheet.BookmarkEditor(initialPositionMs = actions.sheets.currentPlaybackPositionMs()))
         },
         onOpenDownload = { overlay.show(PlayerSheet.Download) },
         onOpenExternalPlayers = { overlay.show(PlayerSheet.ExternalPlayers) },
         onOpenQuality = { overlay.show(PlayerSheet.Quality) },
-        onUpdateDefaultSpeed = actions.updateDefaultSpeedPreference,
-        onUpdateLongPressSpeed = actions.updateLongPressSpeedPreference,
-        onUpdateSeekStepSeconds = actions.updateSeekStepSecondsPreference,
-        onUpdateGestureSensitivitySeconds = actions.updateGestureSensitivitySecondsPreference,
-        onUpdateAutoFullscreen = actions.updateAutoFullscreenPreference,
-        onUpdateAutoDownload = actions.updateAutoDownloadPreference,
-        onUpdateVolumeBoostPercent = actions.setVolumeBoostPercent,
-        onResetSitePreferences = actions.resetSitePlaybackPreferences,
-        onUpdateDiagnosticsHud = actions.setDiagnosticsHudVisible,
+        onUpdateDefaultSpeed = actions.preferences.updateDefaultSpeedPreference,
+        onUpdateLongPressSpeed = actions.preferences.updateLongPressSpeedPreference,
+        onUpdateSeekStepSeconds = actions.preferences.updateSeekStepSecondsPreference,
+        onUpdateGestureSensitivitySeconds = actions.preferences.updateGestureSensitivitySecondsPreference,
+        onUpdateAutoFullscreen = actions.preferences.updateAutoFullscreenPreference,
+        onUpdateAutoDownload = actions.preferences.updateAutoDownloadPreference,
+        onUpdateVolumeBoostPercent = actions.preferences.setVolumeBoostPercent,
+        onResetSitePreferences = actions.preferences.resetSitePlaybackPreferences,
+        onUpdateDiagnosticsHud = actions.transport.setDiagnosticsHudVisible,
     )
 }
 
@@ -67,7 +67,7 @@ internal fun PlayerPictureDestination(
         onSelectResizeMode = { mode ->
             if (resizeMode != mode) {
                 zoom.zoomSnapJob?.cancel()
-                actions.updateDefaultResizeMode(mode)
+                actions.preferences.updateDefaultResizeMode(mode)
                 zoom.zoomScale = 1f
                 zoom.panOffset = Offset.Zero
             }
@@ -89,22 +89,22 @@ internal fun PlayerTracksDestination(
     PlayerTracksSheet(
         uiState = uiState,
         onDismiss = overlay::dismiss,
-        onSelectAudioTrack = actions.selectAudioTrack,
-        onSelectSubtitleTrack = actions.selectSubtitleTrack,
-        onDisableSubtitles = actions.disableSubtitles,
+        onSelectAudioTrack = actions.subtitles.selectAudioTrack,
+        onSelectSubtitleTrack = actions.subtitles.selectSubtitleTrack,
+        onDisableSubtitles = actions.subtitles.disableSubtitles,
         onPickSubtitle = pickSubtitle,
-        onSelectExternalSubtitle = actions.selectExternalSubtitle,
-        onRemoveExternalSubtitle = actions.removeExternalSubtitle,
+        onSelectExternalSubtitle = actions.subtitles.selectExternalSubtitle,
+        onRemoveExternalSubtitle = actions.subtitles.removeExternalSubtitle,
         subtitleAppearance = subtitleAppearance,
         onSubtitleAppearanceChanged = { appearance ->
-            actions.updateSubtitleAppearance(
+            actions.subtitles.updateSubtitleAppearance(
                 appearance.sizePercent,
                 appearance.bottomPercent,
                 appearance.strokeAlpha,
             )
         },
         subtitleOffsetMs = subtitleOffsetMs,
-        onSubtitleOffsetChanged = actions.setSubtitleOffsetSeconds,
-        onAdjustSubtitleOffsetMs = actions.adjustSubtitleOffsetMs,
+        onSubtitleOffsetChanged = actions.subtitles.setSubtitleOffsetSeconds,
+        onAdjustSubtitleOffsetMs = actions.subtitles.adjustSubtitleOffsetMs,
     )
 }

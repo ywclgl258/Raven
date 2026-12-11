@@ -30,13 +30,13 @@ internal fun PlayerViewportControls(
 ) {
     PlayerControlsOverlay(
         uiState = uiState.copy(local = uiState.local.copy(isFullscreen = effectiveFullscreen)),
-        progressStateFlow = actions.progressStateFlow,
+        progressStateFlow = actions.snapshot.progressStateFlow,
         controlsVisible = overlay.controlsVisible,
         unlockPillVisible = overlay.unlockPillVisible,
         scrubbingPreviewFrame = if (overlay.isScrubbing) seekPreviewFrame else null,
         onBackClick = backAction,
         onTogglePlayPause = {
-            actions.togglePlayPause()
+            actions.transport.togglePlayPause()
             overlay.controlsVisible = true
         },
         onScrubStart = {
@@ -44,16 +44,16 @@ internal fun PlayerViewportControls(
             overlay.controlsVisible = true
         },
         onScrubPositionChange = { posMs ->
-            actions.requestSeekPreviewFrame(posMs)
+            actions.transport.requestSeekPreviewFrame(posMs)
         },
         onScrubCommit = { posMs ->
             overlay.isScrubbing = false
-            actions.clearSeekPreviewFrame()
-            actions.seekTo(posMs)
+            actions.transport.clearSeekPreviewFrame()
+            actions.transport.seekTo(posMs)
         },
         onScrubCancel = {
             overlay.isScrubbing = false
-            actions.clearSeekPreviewFrame()
+            actions.transport.clearSeekPreviewFrame()
         },
         onOpenAbLoopSheet = { overlay.activeSheet = PlayerSheet.AbLoop },
         onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
@@ -64,7 +64,7 @@ internal fun PlayerViewportControls(
         },
         onToggleFullscreen = toggleFullscreenAction,
         onToggleLock = {
-            actions.toggleLock()
+            actions.transport.toggleLock()
             if (!uiState.local.isLocked) {
                 overlay.controlsVisible = false
                 overlay.unlockPillTick += 1
@@ -73,10 +73,10 @@ internal fun PlayerViewportControls(
             }
         },
         onRequestPip = {
-            navigator.requestPip(actions.pipAspectRatioPair())
+            navigator.requestPip(actions.transport.pipAspectRatioPair())
         },
         onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
-        onRetry = { actions.retryLoad() },
+        onRetry = { actions.transport.retryLoad() },
         onOpenLocalLibrary = navigator::openLocalLibrary,
         onOpenSiteAccount = {
             uiState.siteId?.let(navigator::openSiteAccount)
@@ -85,16 +85,16 @@ internal fun PlayerViewportControls(
             uiState.siteId?.let { navigator.openSiteChallenge(it, uiState.url) }
         },
         onOpenExternalPlayers = { overlay.activeSheet = PlayerSheet.ExternalPlayers },
-        onConfirmQueueNext = { actions.confirmAdvanceQueue() },
-        onEndQueue = { actions.endQueue() },
+        onConfirmQueueNext = { actions.transport.confirmAdvanceQueue() },
+        onEndQueue = { actions.transport.endQueue() },
         onOpenQueue = { overlay.activeSheet = PlayerSheet.Queue },
-        onCancelAutoContinue = { actions.cancelAutoContinueCountdown() },
-        onDismissNotice = { actions.clearNotice() },
-        onUnlockTempSpeed = { actions.unlockTemporarySpeed() },
-        onExecuteSkipPrompt = { actions.executeSkipPrompt() },
-        onDismissSkipPrompt = { actions.dismissSkipPrompt() },
-        onStopCast = { actions.stopCast() },
-        onCycleOrientationLock = { actions.cycleOrientationLock() },
+        onCancelAutoContinue = { actions.transport.cancelAutoContinueCountdown() },
+        onDismissNotice = { actions.prompts.clearNotice() },
+        onUnlockTempSpeed = { actions.prompts.unlockTemporarySpeed() },
+        onExecuteSkipPrompt = { actions.prompts.executeSkipPrompt() },
+        onDismissSkipPrompt = { actions.prompts.dismissSkipPrompt() },
+        onStopCast = { actions.prompts.stopCast() },
+        onCycleOrientationLock = { actions.prompts.cycleOrientationLock() },
     )
 }
 

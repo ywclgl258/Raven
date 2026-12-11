@@ -50,9 +50,9 @@ private fun SettingsInfoSheetHost(
                 state = uiState.diagnostics,
                 sites = uiState.allSites,
                 fallbackSiteId = activeSiteId,
-                onSelectSite = { siteId -> actions.onOpenDiagnostics(siteId) },
-                onRunProbe = { siteId -> actions.onRunLiveDiagnostics(siteId) },
-                onResetMirrorLease = actions.onResetMirrorLease,
+                onSelectSite = { siteId -> actions.diagnostics.onOpenDiagnostics(siteId) },
+                onRunProbe = { siteId -> actions.diagnostics.onRunLiveDiagnostics(siteId) },
+                onResetMirrorLease = actions.diagnostics.onResetMirrorLease,
                 onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
             )
         }
@@ -83,7 +83,7 @@ private fun SettingsPrivacySheetHost(
         SettingsSheetKind.VERIFY_DISABLE_LOCK -> {
             VerifyDisableAppLockSheet(
                 onConfirmDisable = { currentPin, bioOk, onResult ->
-                    actions.onDisableAppLockVerified(currentPin, bioOk) { ok ->
+                    actions.security.onDisableAppLockVerified(currentPin, bioOk) { ok ->
                         if (ok) onOpenSheet(SettingsSheetKind.NONE)
                         onResult(ok)
                     }
@@ -101,7 +101,7 @@ private fun SettingsPrivacySheetHost(
                 sites = uiState.allSites,
                 incognitoSiteIds = uiState.settings.incognitoSiteIds,
                 globalIncognitoEnabled = uiState.settings.incognitoMode,
-                onToggleSiteIncognito = actions.onToggleSiteIncognito,
+                onToggleSiteIncognito = actions.privacy.onToggleSiteIncognito,
                 onDismiss = { onOpenSheet(SettingsSheetKind.NONE) },
             )
         }
@@ -117,9 +117,9 @@ internal fun SettingsUpdatePrompt(uiState: SettingsUiState, actions: SettingsPag
     if (availableUpdate != null) {
         UpdateAvailableSheet(
             state = availableUpdate,
-            onDownload = actions.onDownloadUpdate,
-            onInstall = actions.onInstallUpdate,
-            onDismiss = actions.onDismissUpdateSheet,
+            onDownload = actions.update.onDownloadUpdate,
+            onInstall = actions.update.onInstallUpdate,
+            onDismiss = actions.update.onDismissUpdateSheet,
         )
     }
 }

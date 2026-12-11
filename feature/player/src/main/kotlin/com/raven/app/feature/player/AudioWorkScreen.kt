@@ -308,13 +308,13 @@ private fun BoxScope.AudioWorkTopBar(
         },
         actions = {
             if (queue?.hasNext == true) {
-                RavenIconButton(onClick = { actions.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
+                RavenIconButton(onClick = { actions.transport.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
                     Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
             AudioWorkTopBarActions(
                 ui = ui,
-                onToggleFavorite = actions.toggleFavorite,
+                onToggleFavorite = actions.library.toggleFavorite,
             )
         },
         modifier = Modifier

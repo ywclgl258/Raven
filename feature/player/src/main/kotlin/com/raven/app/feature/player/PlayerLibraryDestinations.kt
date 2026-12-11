@@ -27,9 +27,9 @@ internal fun PlayerTagActionsDestination(
             overlay.dismiss()
             uiState.siteId?.let { navigator.openTagFeed(it, targetTag) }
         },
-        onToggleFavorite = { actions.toggleTagFavorite(targetTag) },
+        onToggleFavorite = { actions.library.toggleTagFavorite(targetTag) },
         onSaveCustomTranslation = { chineseName ->
-            actions.saveCustomTagTranslation(targetTag, chineseName)
+            actions.library.saveCustomTagTranslation(targetTag, chineseName)
         },
     )
 }
@@ -51,8 +51,8 @@ internal fun PlayerShelfPickerDestination(
                 isSystem = summary.shelf.isSystem,
             )
         },
-        onToggleShelf = actions.setShelfMembership,
-        onCreateShelf = actions.createShelfAndAdd,
+        onToggleShelf = actions.library.setShelfMembership,
+        onCreateShelf = actions.library.createShelfAndAdd,
         onDismiss = overlay::dismiss,
     )
 }

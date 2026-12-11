@@ -31,8 +31,8 @@ internal fun LazyListScope.generalGroup(
         ThemeAppearanceSettings(
             mode = uiState.settings.themeMode,
             dynamicColorEnabled = uiState.settings.dynamicColorEnabled,
-            onSelectMode = actions.onSelectThemeMode,
-            onToggleDynamicColor = actions.onToggleDynamicColor,
+            onSelectMode = actions.appearance.onSelectThemeMode,
+            onToggleDynamicColor = actions.appearance.onToggleDynamicColor,
         )
     }
 }
@@ -51,13 +51,13 @@ internal fun LazyListScope.mediaAndStorageGroups(
             title = SettingsGroup.PLAYBACK.label,
             uiState = uiState,
             onOpenQualityPicker = { onOpenSheet(SettingsSheetKind.QUALITY) },
-            onChangeDefaultSpeed = actions.onChangeDefaultSpeed,
-            onToggleAutoplayVideo = actions.onToggleAutoplayVideo,
-            onToggleAutoFullscreen = actions.onToggleAutoFullscreen,
-            onToggleBackgroundAudio = actions.onToggleBackgroundAudio,
-            onToggleAutoPip = actions.onToggleAutoPip,
-            onToggleStreamCache = actions.onToggleStreamCache,
-            onToggleSeekCache = actions.onToggleSeekCache,
+            onChangeDefaultSpeed = actions.playback.onChangeDefaultSpeed,
+            onToggleAutoplayVideo = actions.playback.onToggleAutoplayVideo,
+            onToggleAutoFullscreen = actions.playback.onToggleAutoFullscreen,
+            onToggleBackgroundAudio = actions.playback.onToggleBackgroundAudio,
+            onToggleAutoPip = actions.playback.onToggleAutoPip,
+            onToggleStreamCache = actions.cache.onToggleStreamCache,
+            onToggleSeekCache = actions.cache.onToggleSeekCache,
         )
     }
 
@@ -66,13 +66,13 @@ internal fun LazyListScope.mediaAndStorageGroups(
         SettingsReadingGroup(
             title = SettingsGroup.READING.label,
             uiState = uiState,
-            onToggleReaderTapZones = actions.onToggleReaderTapZones,
-            onToggleReaderShowStatusBar = actions.onToggleReaderShowStatusBar,
-            onToggleReaderAutoSplit = actions.onToggleReaderAutoSplit,
-            onChangeReaderPrefetch = actions.onChangeReaderPrefetch,
-            onChangeReaderMemoryBudget = actions.onChangeReaderMemoryBudget,
-            onChangeImageLoadConcurrency = actions.onChangeImageLoadConcurrency,
-            onChangeReaderImageUpscaleScale = actions.onChangeReaderImageUpscaleScale,
+            onToggleReaderTapZones = actions.reader.onToggleReaderTapZones,
+            onToggleReaderShowStatusBar = actions.reader.onToggleReaderShowStatusBar,
+            onToggleReaderAutoSplit = actions.reader.onToggleReaderAutoSplit,
+            onChangeReaderPrefetch = actions.reader.onChangeReaderPrefetch,
+            onChangeReaderMemoryBudget = actions.reader.onChangeReaderMemoryBudget,
+            onChangeImageLoadConcurrency = actions.diagnostics.onChangeImageLoadConcurrency,
+            onChangeReaderImageUpscaleScale = actions.reader.onChangeReaderImageUpscaleScale,
             upscale = upscale,
         )
     }
@@ -82,17 +82,17 @@ internal fun LazyListScope.mediaAndStorageGroups(
         SettingsStorageCacheGroup(
             title = SettingsGroup.STORAGE.label,
             uiState = uiState,
-            onToggleDownloadUnmeteredOnly = actions.onToggleDownloadUnmeteredOnly,
-            onSelectOfflineCleanup = actions.onSelectOfflineCleanup,
-            onSelectSeriesRetentionMaxChapters = actions.onSelectSeriesRetentionMaxChapters,
-            onToggleAutoDeleteReadChapters = actions.onToggleAutoDeleteReadChapters,
+            onToggleDownloadUnmeteredOnly = actions.cache.onToggleDownloadUnmeteredOnly,
+            onSelectOfflineCleanup = actions.cache.onSelectOfflineCleanup,
+            onSelectSeriesRetentionMaxChapters = actions.sync.onSelectSeriesRetentionMaxChapters,
+            onToggleAutoDeleteReadChapters = actions.sync.onToggleAutoDeleteReadChapters,
             onOpenStorageMigration = navigator::openStorageMigration,
             onOpenStorageHealth = navigator::openStorageHealth,
             onOpenDuplicateScanner = navigator::openDuplicateScanner,
-            onClearReadingCache = actions.onClearReadingCache,
-            onClearStreamingAndSeekCaches = actions.onClearStreamingAndSeekCaches,
-            onClearImageCache = actions.onClearImageCache,
-            onClearAllCaches = actions.onClearAllCaches,
+            onClearReadingCache = actions.cache.onClearReadingCache,
+            onClearStreamingAndSeekCaches = actions.cache.onClearStreamingAndSeekCaches,
+            onClearImageCache = actions.cache.onClearImageCache,
+            onClearAllCaches = actions.cache.onClearAllCaches,
         )
     }
 }
@@ -113,27 +113,27 @@ internal fun LazyListScope.backgroundSyncGroup(
                 subtitle = "联网时约每 12 小时检查标签、保存的搜索和追更作品",
                 icon = RavenIcons.Outlined.Sync,
                 checked = uiState.settings.backgroundSubscriptionSync,
-                onCheckedChange = actions.onToggleBackgroundSync,
+                onCheckedChange = actions.sync.onToggleBackgroundSync,
                 modifier = Modifier.testTag("settings_background_sync_switch"),
             )
             RavenGroupedDivider(insetWithIcon = true)
-            SeriesAutoCacheSettings(uiState.settings.seriesAutoCacheCount, actions.onSeriesCacheCount)
+            SeriesAutoCacheSettings(uiState.settings.seriesAutoCacheCount, actions.diagnostics.onSeriesCacheCount)
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedSwitchRow(
                 title = "收件箱更新通知",
                 subtitle = "后台发现新内容时发送摘要",
                 icon = RavenIcons.Outlined.Notifications,
                 checked = uiState.settings.updateNotificationsEnabled,
-                onCheckedChange = actions.onToggleUpdateNotifications,
+                onCheckedChange = actions.update.onToggleUpdateNotifications,
                 modifier = Modifier.testTag("settings_update_notifications_switch"),
             )
-            if (uiState.settings.updateNotificationsEnabled && actions.onOpenNotificationSettings != null) {
+            if (uiState.settings.updateNotificationsEnabled && actions.update.onOpenNotificationSettings != null) {
                 RavenGroupedDivider(insetWithIcon = true)
                 RavenGroupedRow(
                     title = "开启系统通知权限",
                     icon = RavenIcons.Outlined.Notifications,
                     showChevron = true,
-                    onClick = actions.onOpenNotificationSettings,
+                    onClick = actions.update.onOpenNotificationSettings,
                 )
             }
             if (!uiState.isDecoySession) {
@@ -195,8 +195,8 @@ internal fun LazyListScope.dataGroup(
         SettingsAboutGroup(
             title = "版本与更新",
             uiState = uiState,
-            onToggleAutoUpdateCheck = actions.onToggleAutoUpdateCheck,
-            onManualCheckUpdate = actions.onManualCheckUpdate,
+            onToggleAutoUpdateCheck = actions.update.onToggleAutoUpdateCheck,
+            onManualCheckUpdate = actions.update.onManualCheckUpdate,
             onOpenLicenses = { onOpenSheet(SettingsSheetKind.LICENSES) },
         )
     }

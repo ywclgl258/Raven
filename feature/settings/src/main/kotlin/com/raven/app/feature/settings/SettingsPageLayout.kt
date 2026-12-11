@@ -164,12 +164,12 @@ internal fun SettingsPageLayout(
         val snackbarHost = remember { SnackbarHostState() }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         val actions by rememberUpdatedState(content.actions)
-        val feedback = content.actions.feedback
+        val feedback = content.actions.extras.feedback
         LaunchedEffect(lifecycle, feedback, snackbarHost) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 feedback.filterNotNull().collect { item ->
                     snackbarHost.showSnackbar(item.message, duration = SnackbarDuration.Short)
-                    actions.onDismissFeedback(item.id)
+                    actions.extras.onDismissFeedback(item.id)
                 }
             }
         }

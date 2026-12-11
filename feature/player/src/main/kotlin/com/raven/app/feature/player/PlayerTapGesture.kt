@@ -40,7 +40,7 @@ internal fun dispatchPlayerTap(
             tapMemory.lastSkipZone = null
             tapMemory.lastSkipTimeMs = 0L
         }
-        input.value.onDoubleTapZone(zone)
+        input.value.taps.onDoubleTapZone(zone)
     } else {
         tapMemory.lastSkipZone = null
         tapMemory.lastSkipTimeMs = 0L
@@ -50,7 +50,7 @@ internal fun dispatchPlayerTap(
         tapMemory.pendingSingleTapJob = scope.launch {
             delay(doubleTapTimeout)
             tapMemory.lastTapTimeMs = 0L
-            input.value.onSingleTap()
+            input.value.taps.onSingleTap()
         }
     }
 }

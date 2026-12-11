@@ -31,11 +31,11 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
     val heightPx = size.height.toFloat().coerceAtLeast(1f)
 
     // Four-edge 24dp dead-zone: yield to Android edge-back & notification shade.
-    if (!input.value.isLocked && isInEdgeDeadZone(downPos.x, downPos.y, widthPx, heightPx, edgeDeadZonePx)) {
+    if (!input.value.state.isLocked && isInEdgeDeadZone(downPos.x, downPos.y, widthPx, heightPx, edgeDeadZonePx)) {
         return
     }
 
-    if (input.value.isLocked) {
+    if (input.value.state.isLocked) {
         var moved = false
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
@@ -44,14 +44,14 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
                 moved = true
             }
             if (!change.pressed || change.changedToUpIgnoreConsumed()) {
-                if (!moved) input.value.onLockedTap()
+                if (!moved) input.value.taps.onLockedTap()
                 break
             }
         }
         return
     }
 
-    val drag = PlayerDragSession(input.value.currentPositionMsProvider(), downPos)
+    val drag = PlayerDragSession(input.value.state.currentPositionMsProvider(), downPos)
 
     classifyPlayerGesture(
         input, drag, down, downPos, downTime, touchSlop, longPressTimeout, widthPx,

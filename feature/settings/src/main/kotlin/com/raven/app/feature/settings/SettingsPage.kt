@@ -48,7 +48,7 @@ internal fun SettingsPage(
         if (showAccounts) compactListState.scrollToItem(SettingsGroup.SITES.ordinal + 2)
         if (showPrivacy) compactListState.scrollToItem(SettingsGroup.PRIVACY.ordinal + 2)
         if (requestedDiagnostics != null) {
-            actions.onOpenDiagnostics(requestedDiagnostics)
+            actions.diagnostics.onOpenDiagnostics(requestedDiagnostics)
             activeSheet = SettingsSheetKind.DIAGNOSTICS
         }
     }
