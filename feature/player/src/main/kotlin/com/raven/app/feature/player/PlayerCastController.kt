@@ -30,19 +30,19 @@ internal class PlayerCastController(
 
     fun discover() {
         val manager = castManager ?: return
-        if (localState.value.isScanningCast) return
-        localState.update { it.copy(isScanningCast = true) }
+        if (localState.value.ui.isScanningCast) return
+        localState.update { it.copy(ui = it.ui.copy(isScanningCast = true)) }
         scope.launch {
             try {
                 val found = manager.discoverDevices()
-                localState.update { it.copy(castDevices = found) }
+                localState.update { it.copy(ui = it.ui.copy(castDevices = found)) }
                 if (found.isEmpty()) message("局域网内未发现 DLNA 投屏设备")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Exception) {
                 message("扫描投屏设备失败")
             } finally {
-                localState.update { it.copy(isScanningCast = false) }
+                localState.update { it.copy(ui = it.ui.copy(isScanningCast = false)) }
             }
         }
     }
@@ -64,7 +64,7 @@ internal class PlayerCastController(
             try {
                 cast.play()
                 pausePlayback()
-                localState.update { it.copy(activeCastDevice = device, castIsPlaying = true) }
+                localState.update { it.copy(ui = it.ui.copy(activeCastDevice = device, castIsPlaying = true)) }
                 message("已投屏至 ${device.friendlyName}")
             } catch (ce: CancellationException) {
                 throw ce
@@ -100,7 +100,7 @@ internal class PlayerCastController(
         castJob = null
         activeCast?.close()
         activeCast = null
-        localState.update { it.copy(activeCastDevice = null, castIsPlaying = false) }
+        localState.update { it.copy(ui = it.ui.copy(activeCastDevice = null, castIsPlaying = false)) }
     }
 
     /** Pauses/resumes the renderer; the local player stays paused while casting. */
@@ -108,8 +108,8 @@ internal class PlayerCastController(
         val cast = activeCast ?: return
         scope.launch {
             val notice = runCatching {
-                if (localState.value.castIsPlaying) cast.pause() else cast.resume()
-            }.map { localState.update { it.copy(castIsPlaying = !it.castIsPlaying) }; null }
+                if (localState.value.ui.castIsPlaying) cast.pause() else cast.resume()
+            }.map { localState.update { it.copy(ui = it.ui.copy(castIsPlaying = !it.ui.castIsPlaying)) }; null }
                 .getOrElse { it.message ?: "投屏控制失败" }
             if (notice != null) message(notice)
         }
@@ -125,7 +125,7 @@ internal class PlayerCastController(
 
     fun setCastVolume(percent: Int) {
         val clamped = percent.coerceIn(0, 100)
-        localState.update { it.copy(castVolumePercent = clamped) }
+        localState.update { it.copy(ui = it.ui.copy(castVolumePercent = clamped)) }
         val cast = activeCast ?: return
         scope.launch {
             runCatching { cast.setVolume(clamped) }

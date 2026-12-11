@@ -89,7 +89,7 @@ class PlayerUpgradesAndAudioWorkTest {
 
         val duringLoad = vm.uiState.value
         assertEquals("video-b", duringLoad.mediaId)
-        assertTrue(duringLoad.isLoadingDetail)
+        assertTrue(duringLoad.local.isLoadingDetail)
         // P0-15: All engine fields must be gated to zero/null while engine still belongs to video-a
         assertFalse(duringLoad.isInitialized)
         assertFalse(duringLoad.isPlaying)
@@ -155,7 +155,7 @@ class PlayerUpgradesAndAudioWorkTest {
         advanceUntilIdle()
 
         // Engine is still buffering at 0ms -> force flush (e.g., back press / background / retry)
-        assertEquals(95_000L, vm.uiState.value.resumedFromMs)
+        assertEquals(95_000L, vm.uiState.value.local.resumedFromMs)
         vm.flushWatchProgress()
         advanceUntilIdle()
 
@@ -347,15 +347,15 @@ class PlayerUpgradesAndAudioWorkTest {
         // Releasing finger after lock keeps 3.0x active
         vm.stopTemporarySpeed()
         advanceUntilIdle()
-        assertTrue(vm.uiState.value.isTemporarySpeedActive)
-        assertTrue(vm.uiState.value.isTemporarySpeedLocked)
+        assertTrue(vm.uiState.value.local.isTemporarySpeedActive)
+        assertTrue(vm.uiState.value.local.isTemporarySpeedLocked)
         assertEquals(3.0f, harness.playbackPort.state.value.playbackSpeed, 0.001f)
 
         // Clicking locked pill unlocks and restores default 1.0x
         vm.unlockTemporarySpeed()
         advanceUntilIdle()
-        assertFalse(vm.uiState.value.isTemporarySpeedActive)
-        assertFalse(vm.uiState.value.isTemporarySpeedLocked)
+        assertFalse(vm.uiState.value.local.isTemporarySpeedActive)
+        assertFalse(vm.uiState.value.local.isTemporarySpeedLocked)
         assertEquals(1.0f, harness.playbackPort.state.value.playbackSpeed, 0.001f)
         collectUi.cancel()
     }

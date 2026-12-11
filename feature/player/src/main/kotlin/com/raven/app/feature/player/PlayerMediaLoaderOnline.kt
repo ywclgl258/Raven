@@ -25,20 +25,24 @@ internal suspend fun PlayerMediaLoader.fetchOnlineDetail(videoSource: VideoSourc
     } catch (auth: SiteException.AuthRequired) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                requiresAuth = true,
-                challengeRequired = false,
-                loadError = auth.message.ifBlank { "该视频需要登录后观看" },
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = true,
+                    challengeRequired = false,
+                    loadError = auth.message.ifBlank { "该视频需要登录后观看" },
+                ),
             )
         }
         null
     } catch (forbidden: SiteException.Forbidden) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                requiresAuth = false,
-                challengeRequired = forbidden.isChallenge,
-                loadError = if (forbidden.isChallenge) "站点要求完成人机验证。" else forbidden.message.ifBlank { "站点拒绝访问" },
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    challengeRequired = forbidden.isChallenge,
+                    loadError = if (forbidden.isChallenge) "站点要求完成人机验证。" else forbidden.message.ifBlank { "站点拒绝访问" },
+                ),
             )
         }
         null
@@ -52,20 +56,24 @@ internal suspend fun PlayerMediaLoader.fetchOnlineDetail(videoSource: VideoSourc
         }
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                requiresAuth = false,
-                challengeRequired = false,
-                loadError = msg,
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    challengeRequired = false,
+                    loadError = msg,
+                ),
             )
         }
         null
     } catch (error: Throwable) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                requiresAuth = false,
-                challengeRequired = false,
-                loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    requiresAuth = false,
+                    challengeRequired = false,
+                    loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
+                ),
             )
         }
         null
@@ -99,7 +107,7 @@ internal suspend fun PlayerMediaLoader.startOnlinePlayback(
         throw ce
     } catch (error: Throwable) {
         session.localState.update {
-            it.copy(loadError = error.message?.takeIf { it.isNotBlank() } ?: "视频初始化失败")
+            it.copy(ui = it.ui.copy(loadError = error.message?.takeIf { it.isNotBlank() } ?: "视频初始化失败"))
         }
     }
 }
@@ -124,7 +132,7 @@ internal suspend fun PlayerMediaLoader.prepareLaunchSettings(args: PlayerLaunchA
             autoFullscreen = appSettings.autoFullscreen,
         ),
     )
-    val speed = (session.localState.value.sessionUserSpeed ?: prefs.defaultSpeed)
+    val speed = (session.localState.value.ui.sessionUserSpeed ?: prefs.defaultSpeed)
         .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
     return PreparedLaunch(
         args = args.copy(autoplay = args.autoplay && appSettings.autoplayVideo),

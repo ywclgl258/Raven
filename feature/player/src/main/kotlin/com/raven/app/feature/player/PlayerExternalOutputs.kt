@@ -46,9 +46,9 @@ internal fun PlayerDownloadSheet(
             Text(stringResource(R.string.player_video_download_unavailable))
             return@RavenBottomSheet
         }
-        val (siteFiles, offlineStreams) = remember(uiState.detail, uiState.availableStreams, uiState.isOffline) {
+        val (siteFiles, offlineStreams) = remember(uiState.local.detail, uiState.availableStreams, uiState.isOffline) {
             playerVideoDownloadOptions(
-                uiState.detail,
+                uiState.local.detail,
                 uiState.availableStreams.takeUnless { uiState.isOffline }.orEmpty(),
             ).partition { it.isSiteDownload }
         }

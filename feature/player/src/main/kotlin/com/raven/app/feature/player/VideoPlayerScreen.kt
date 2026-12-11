@@ -50,7 +50,7 @@ fun VideoPlayerScreen(
     val brightness = remember(context) {
         mutableFloatStateOf(readSystemBrightnessFraction(context))
     }
-    val effectiveFullscreen = isFullscreen ?: uiState.isFullscreen
+    val effectiveFullscreen = isFullscreen ?: uiState.local.isFullscreen
     val resizeMode = VideoResizeMode.fromName(uiState.defaultResizeMode)
     val viewportActions = remember(viewModel) { playerViewportActions(viewModel) }
     val gestureActions = remember(viewModel) { playerGestureActions(viewModel) }

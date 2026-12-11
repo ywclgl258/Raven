@@ -69,18 +69,18 @@ class PlayerChallengeErrorTest {
         vm.uiState.test {
             advanceUntilIdle()
             val errorState = expectMostRecentItem()
-            assertTrue(errorState.challengeRequired)
-            assertTrue(errorState.supportsChallengeVerification)
-            assertEquals("站点要求完成人机验证。", errorState.loadError)
-            assertFalse(errorState.requiresAuth)
+            assertTrue(errorState.local.challengeRequired)
+            assertTrue(errorState.local.supportsChallengeVerification)
+            assertEquals("站点要求完成人机验证。", errorState.local.loadError)
+            assertFalse(errorState.local.requiresAuth)
 
             blocked = false
             vm.retryLoad()
             advanceUntilIdle()
 
             val recovered = expectMostRecentItem()
-            assertFalse(recovered.challengeRequired)
-            assertNull(recovered.loadError)
+            assertFalse(recovered.local.challengeRequired)
+            assertNull(recovered.local.loadError)
             assertEquals("Verified Clip", recovered.title)
             cancelAndIgnoreRemainingEvents()
         }

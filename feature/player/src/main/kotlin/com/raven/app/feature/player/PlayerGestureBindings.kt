@@ -86,7 +86,7 @@ internal fun PlayerGestureBindings(
     toggleFullscreenAction: () -> Unit,
 ) {
     PlayerGestureLayer(
-        isLocked = uiState.isLocked,
+        isLocked = uiState.local.isLocked,
         durationMs = uiState.effectiveDurationMs,
         currentPositionMs = uiState.positionMs,
         // `uiState.positionMs` is structurally zeroed and `progressState` is a

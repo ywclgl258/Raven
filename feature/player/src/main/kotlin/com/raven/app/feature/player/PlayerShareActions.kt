@@ -109,7 +109,7 @@ private fun PlayerMorePlaybackOutputSection(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    val castActive = uiState.activeCastDevice != null
+    val castActive = uiState.local.activeCastDevice != null
     RavenGroupedSection(title = "播放与外部分享") {
         RavenGroupedRow(
             title = if (castActive) "投屏中" else "投屏",

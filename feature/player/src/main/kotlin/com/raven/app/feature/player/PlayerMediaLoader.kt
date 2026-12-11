@@ -107,8 +107,10 @@ internal class PlayerMediaLoader(
         if (videoSource == null) {
             session.localState.update {
                 it.copy(
-                    isLoadingDetail = false,
-                    loadError = "当前站点暂不支持视频播放",
+                    ui = it.ui.copy(
+                        isLoadingDetail = false,
+                        loadError = "当前站点暂不支持视频播放",
+                    ),
                 )
             }
             return
@@ -142,19 +144,21 @@ internal class PlayerMediaLoader(
 
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                detail = detail,
-                loadError = null,
-                requiresAuth = false,
-                challengeRequired = false,
-                resumedFromMs = effectiveResumeMs.takeIf { pos -> pos > 0L },
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    detail = detail,
+                    loadError = null,
+                    requiresAuth = false,
+                    challengeRequired = false,
+                    resumedFromMs = effectiveResumeMs.takeIf { pos -> pos > 0L },
+                ),
                 localNotice = resumeNotice,
             )
         }
 
         if (detail.streams.isEmpty()) {
             if (detail.externalPlayers.isEmpty()) {
-                session.localState.update { it.copy(loadError = "未找到可播放的视频流") }
+                session.localState.update { it.copy(ui = it.ui.copy(loadError = "未找到可播放的视频流")) }
             } else {
                 session.postNotice("当前视频仅支持站外播放器打开")
             }
@@ -205,8 +209,10 @@ internal class PlayerMediaLoader(
                 if (args.offlineOnly) {
                     session.localState.update {
                         it.copy(
-                            isLoadingDetail = false,
-                            loadError = "该视频尚未完成离线下载，无法在纯离线模式下播放",
+                            ui = it.ui.copy(
+                                isLoadingDetail = false,
+                                loadError = "该视频尚未完成离线下载，无法在纯离线模式下播放",
+                            ),
                         )
                     }
                     return true

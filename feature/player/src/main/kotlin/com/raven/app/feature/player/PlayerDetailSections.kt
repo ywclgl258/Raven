@@ -190,19 +190,19 @@ internal fun VideoMetadataStrip(
     uiState: PlayerUiState,
 ) {
     val colors = LocalRavenColors.current
-    val item = uiState.detail?.item
+    val item = uiState.local.detail?.item
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (uiState.siteDisplayName.isNotBlank()) {
+        if (uiState.local.siteDisplayName.isNotBlank()) {
             RavenStatusPill(
-                text = uiState.siteDisplayName,
+                text = uiState.local.siteDisplayName,
                 tone = if (uiState.isLocal || uiState.isOffline) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
             )
         }
-        if (uiState.detail?.isPreviewOnly == true) {
+        if (uiState.local.detail?.isPreviewOnly == true) {
             RavenStatusPill(text = "试看预览", tone = RavenStatusTone.WARNING)
         }
         val durationSec = item?.durationSeconds

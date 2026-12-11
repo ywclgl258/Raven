@@ -38,7 +38,7 @@ internal fun TabletopActions(
             TabletopActionChip(
                 icon = RavenIcons.Outlined.Speed,
                 label = uiState.activeSpeedLabel,
-                highlighted = uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
+                highlighted = uiState.effectivePlaybackSpeed != 1.0f || uiState.local.isTemporarySpeedLocked,
                 onClick = onOpenSpeedSheet,
             )
         }

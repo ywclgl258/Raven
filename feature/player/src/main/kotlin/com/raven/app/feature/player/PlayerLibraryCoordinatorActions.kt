@@ -131,7 +131,7 @@ internal fun PlayerLibraryCoordinator.enqueueDownload(stream: VideoStream? = nul
 internal fun PlayerLibraryCoordinator.toggleLike() {
     val repo = likes ?: return
     val target = session.activeTarget.value ?: return
-    val detail = session.localState.value.detail
+    val detail = session.localState.value.ui.detail
     val item = detail?.item
     val title = item?.title?.takeIf { it.isNotBlank() } ?: target.title.ifBlank { target.mediaId }
     val url = item?.url?.takeIf { it.isNotBlank() } ?: target.url

@@ -67,14 +67,14 @@ internal fun BoxScope.PlayerErrorOverlay(
         if (activeError != null) {
             PlayerSurfaceErrorOverlay(
                 message = activeError,
-                requiresAuth = uiState.requiresAuth,
+                requiresAuth = uiState.local.requiresAuth,
                 hasExternalPlayers = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
                 onRetry = onRetry,
-                onOpenLocalLibrary = onOpenLocalLibrary.takeIf { uiState.isLocalVideoMissing },
+                onOpenLocalLibrary = onOpenLocalLibrary.takeIf { uiState.local.isLocalVideoMissing },
                 onOpenSiteAccount = onOpenSiteAccount,
                 onOpenExternalPlayers = onOpenExternalPlayers,
-                challengeRequired = uiState.challengeRequired,
-                supportsChallengeVerification = uiState.supportsChallengeVerification,
+                challengeRequired = uiState.local.challengeRequired,
+                supportsChallengeVerification = uiState.local.supportsChallengeVerification,
                 onOpenSiteChallenge = onOpenSiteChallenge,
             )
         }
@@ -112,9 +112,9 @@ internal fun BoxScope.PlayerQueueOverlay(
 
 internal fun playerWaitingLabel(uiState: PlayerUiState, activeError: String?): String? {
     return when {
-        uiState.isRefreshingExpiredStream -> "正在刷新播放地址…"
+        uiState.local.isRefreshingExpiredStream -> "正在刷新播放地址…"
         activeError != null -> null
-        uiState.isLoadingDetail -> "正在加载视频…"
+        uiState.local.isLoadingDetail -> "正在加载视频…"
         // 暂停/未意图播放时的 BUFFERING 不等于还在缓冲，继续显示会遮住播放键并让用户以为卡死。
         uiState.isBuffering && uiState.playWhenReady -> "正在缓冲…"
         // P1-V2: 仅在意图播放且尚未首帧/恢复期展示「正在恢复画面…」，关闭自动播放时始终露出中央播放键。

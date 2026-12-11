@@ -27,7 +27,7 @@ internal class PlayerSkipRuleEditor(
         session.scope.launch {
             combine(
                 session.activeTarget,
-                session.localState.map { it.detail }.distinctUntilChanged(),
+                session.localState.map { it.ui.detail }.distinctUntilChanged(),
             ) { target, detail ->
                 target?.let {
                     it.siteId to PlayerSkipRuleEngine.resolveSeriesKey(it.mediaId, it.title, detail)
@@ -39,7 +39,7 @@ internal class PlayerSkipRuleEditor(
                     repo.observeRule(pair.first, pair.second).map { rule -> pair.second to rule }
                 }
             }.collect { (seriesKey, rule) ->
-                session.localState.update { it.copy(activeSkipSeriesKey = seriesKey, activeSkipRule = rule) }
+                session.localState.update { it.copy(ui = it.ui.copy(activeSkipSeriesKey = seriesKey, activeSkipRule = rule)) }
             }
         }
     }
@@ -78,7 +78,7 @@ internal class PlayerSkipRuleEditor(
     }
 
     private fun seriesKeyFor(target: PlayerLaunchArgs): String =
-        PlayerSkipRuleEngine.resolveSeriesKey(target.mediaId, target.title, session.localState.value.detail)
+        PlayerSkipRuleEngine.resolveSeriesKey(target.mediaId, target.title, session.localState.value.ui.detail)
 
     private fun edit(
         target: PlayerLaunchArgs,
@@ -112,11 +112,13 @@ internal class PlayerSkipRuleEditor(
             return
         }
         session.localState.update {
-            if (session.activeTarget.value?.siteId != target.siteId || it.activeSkipSeriesKey != seriesKey) {
+            if (session.activeTarget.value?.siteId != target.siteId || it.ui.activeSkipSeriesKey != seriesKey) {
                 return@update it
             }
             it.copy(
-                activeSkipRule = saved,
+                ui = it.ui.copy(
+                    activeSkipRule = saved,
+                ),
                 activeSkipPrompt = null,
                 dismissedIntroForKey = null,
                 dismissedOutroForKey = null,

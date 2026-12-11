@@ -34,15 +34,15 @@ class PlayerSkipRuleDeletionTest {
             advanceUntilIdle()
             viewModel.saveSkipRule(0, 90, 0, autoSkip = false)
             advanceUntilIdle()
-            val rule = viewModel.uiState.value.activeSkipRule
+            val rule = viewModel.uiState.value.local.activeSkipRule
             assertNotNull(rule)
-            val key = viewModel.uiState.value.activeSkipSeriesKey
+            val key = viewModel.uiState.value.local.activeSkipSeriesKey
             viewModel.sideEffects.test {
                 harness.seriesSkipRuleDao.deleteFailure = IOException("database unavailable")
                 viewModel.clearSkipRule()
                 assertEquals(PlayerSideEffect.ShowMessage("无法清除跳过规则：database unavailable"), awaitItem())
                 advanceUntilIdle()
-                assertEquals(rule, viewModel.uiState.value.activeSkipRule)
+                assertEquals(rule, viewModel.uiState.value.local.activeSkipRule)
                 assertEquals(rule, harness.seriesSkipRuleRepository.getRule(item.siteId, key))
                 expectNoEvents()
 
@@ -50,7 +50,7 @@ class PlayerSkipRuleDeletionTest {
                 viewModel.clearSkipRule()
                 assertEquals(PlayerSideEffect.ShowMessage("已清除该系列跳过规则"), awaitItem())
                 advanceUntilIdle()
-                assertNull(viewModel.uiState.value.activeSkipRule)
+                assertNull(viewModel.uiState.value.local.activeSkipRule)
                 assertNull(harness.seriesSkipRuleRepository.getRule(item.siteId, key))
             }
             cancelAndIgnoreRemainingEvents()

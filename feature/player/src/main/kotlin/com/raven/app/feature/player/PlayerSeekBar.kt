@@ -88,7 +88,7 @@ internal fun PlayerBottomBar(
     }
 
     Column(
-        modifier = modifier.seekBarBackground(uiState.isFullscreen),
+        modifier = modifier.seekBarBackground(uiState.local.isFullscreen),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark)
@@ -121,7 +121,7 @@ internal fun PlayerBottomBar(
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp),
             timeBookmarks = uiState.timeBookmarks,
-            skipRule = uiState.activeSkipRule,
+            skipRule = uiState.local.activeSkipRule,
         )
 
         PlayerTimelineActions(

@@ -131,13 +131,13 @@ internal fun PlayerPresentationActions(
             modifier = Modifier.weight(1f),
         )
         QuickActionTile(
-            icon = if (uiState.activeCastDevice != null) {
+            icon = if (uiState.local.activeCastDevice != null) {
                 RavenIcons.Filled.CastConnected
             } else {
                 RavenIcons.Outlined.Cast
             },
             label = "局域网投屏",
-            highlighted = uiState.activeCastDevice != null,
+            highlighted = uiState.local.activeCastDevice != null,
             onClick = onOpenCast,
             modifier = Modifier.weight(1f),
         )
@@ -147,7 +147,7 @@ internal fun PlayerPresentationActions(
 @Composable
 internal fun PlayerQueueActions(uiState: PlayerUiState, onOpenQueue: () -> Unit, onOpenSkipRule: () -> Unit) {
     PlayerSettingsRow {
-        val skipBadge = uiState.activeSkipRule?.let { r ->
+        val skipBadge = uiState.local.activeSkipRule?.let { r ->
             when {
                 r.introEndMs > r.introStartMs -> "片头 ${(r.introEndMs - r.introStartMs) / 1_000L}s"
                 r.outroStartMs > 0L -> "片尾 ${r.outroStartMs / 1_000L}s"
@@ -158,7 +158,7 @@ internal fun PlayerQueueActions(uiState: PlayerUiState, onOpenQueue: () -> Unit,
             icon = RavenIcons.Outlined.SkipNext,
             label = "跳过片头尾",
             badge = skipBadge,
-            highlighted = uiState.activeSkipRule != null,
+            highlighted = uiState.local.activeSkipRule != null,
             onClick = onOpenSkipRule,
             modifier = Modifier.weight(1f),
         )

@@ -57,7 +57,7 @@ private class PlayerEngineObservation(private val loader: PlayerMediaLoader) {
             !engine.isOffline &&
             !engine.isLocal &&
             !engine.hasRefreshedExpiredStream &&
-            !loader.session.localState.value.isRefreshingExpiredStream
+            !loader.session.localState.value.ui.isRefreshingExpiredStream
         ) {
             loader.triggerExpiredStreamRefresh(target)
         }
@@ -93,7 +93,7 @@ private class PlayerEngineObservation(private val loader: PlayerMediaLoader) {
             return
         }
         if (startedManualPlayEdge &&
-            !local.isFullscreen &&
+            !local.ui.isFullscreen &&
             local.autoFullscreenTriggeredForKey != target.compositeKey &&
             session.effectivePlaybackPrefs.value.autoFullscreen
         ) {
@@ -106,7 +106,7 @@ private class PlayerEngineObservation(private val loader: PlayerMediaLoader) {
             engine.isPlaying &&
             engine.videoWidth > 0 &&
             engine.videoHeight > 0 &&
-            !local.isFullscreen &&
+            !local.ui.isFullscreen &&
             !session.activeSheetOpen.value &&
             local.autoFullscreenTriggeredForKey != target.compositeKey &&
             session.effectivePlaybackPrefs.value.autoFullscreen

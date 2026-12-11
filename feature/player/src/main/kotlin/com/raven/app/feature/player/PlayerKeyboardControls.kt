@@ -23,7 +23,7 @@ internal fun PlayerKeyboardControls(
     toggleFullscreenAction: () -> Unit,
 ) {
     val keyboardHandler by rememberUpdatedState<(KeyEvent) -> Boolean> { event ->
-        if (isInPipMode || uiState.isLocked || overlay.activeSheet != null || !event.isPlayerShortcut()) {
+        if (isInPipMode || uiState.local.isLocked || overlay.activeSheet != null || !event.isPlayerShortcut()) {
             return@rememberUpdatedState false
         }
 

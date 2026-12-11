@@ -17,7 +17,7 @@ internal fun preferredPlayerVideoDownloadOption(
     val onlineStreams = playback.state.value.takeIf {
         !it.isOffline && it.siteId == item.siteId && it.mediaId == item.id
     }?.availableStreams.orEmpty()
-    val detail = session.localState.value.detail?.takeIf {
+    val detail = session.localState.value.ui.detail?.takeIf {
         it.item.siteId == item.siteId && it.item.id == item.id
     }
     return preferredVideoDownloadOption(

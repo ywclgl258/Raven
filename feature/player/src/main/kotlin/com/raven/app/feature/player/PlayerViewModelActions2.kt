@@ -38,11 +38,11 @@ internal fun PlayerViewModel.removeExternalSubtitle() = subtitles.removeExternal
 
 internal fun PlayerViewModel.setActiveSheetOpen(open: Boolean) { session.activeSheetOpen.value = open }
 
-internal fun PlayerViewModel.setLocked(locked: Boolean) = localState.update { it.copy(isLocked = locked) }
+internal fun PlayerViewModel.setLocked(locked: Boolean) = localState.update { it.copy(ui = it.ui.copy(isLocked = locked)) }
 
-internal fun PlayerViewModel.toggleLock() = localState.update { it.copy(isLocked = !it.isLocked) }
+internal fun PlayerViewModel.toggleLock() = localState.update { it.copy(ui = it.ui.copy(isLocked = !it.ui.isLocked)) }
 
-internal fun PlayerViewModel.setFullscreenState(fullscreen: Boolean) = localState.update { it.copy(isFullscreen = fullscreen) }
+internal fun PlayerViewModel.setFullscreenState(fullscreen: Boolean) = localState.update { it.copy(ui = it.ui.copy(isFullscreen = fullscreen)) }
 
 internal fun PlayerViewModel.setSleepTimerMinutes(minutes: Int): Boolean = sleepTimer.setMinutes(minutes)
 

@@ -13,7 +13,7 @@ import kotlinx.coroutines.withContext
 
 internal fun PlayerMediaLoader.requestSeekPreviewFrame(positionMs: Long) {
     val controller = seekPreviewController ?: return
-    if (!session.localState.value.hasSeekPreview) return
+    if (!session.localState.value.ui.hasSeekPreview) return
     val requests = seekPreviewRequests ?: Channel<Long>(Channel.CONFLATED).also { channel ->
         seekPreviewRequests = channel
         seekPreviewJob = session.scope.launch {
@@ -22,7 +22,7 @@ internal fun PlayerMediaLoader.requestSeekPreviewFrame(positionMs: Long) {
                     controller.frameAt(
                         positionMs = position,
                         durationMs = progress.currentEffectiveDurationMs(),
-                        vttUrl = session.localState.value.detail?.seekPreviewVttUrl,
+                        vttUrl = session.localState.value.ui.detail?.seekPreviewVttUrl,
                     )
                 }.getOrNull()
                 currentCoroutineContext().ensureActive()
@@ -45,7 +45,7 @@ internal suspend fun PlayerMediaLoader.closeSeekPreview() {
     clearSeekPreviewFrame()
     val existing = seekPreviewController
     seekPreviewController = null
-    session.localState.update { it.copy(hasSeekPreview = false) }
+    session.localState.update { it.copy(ui = it.ui.copy(hasSeekPreview = false)) }
     if (existing != null) {
         withContext(NonCancellable) {
             runCatching { existing.close() }
@@ -73,7 +73,7 @@ internal fun PlayerMediaLoader.attachSeekPreview(siteId: SiteId, vttUrl: String?
     val controller = runCatching { playback.openSeekPreview(siteId) }.getOrNull()
     seekPreviewController = controller
     session.localState.update {
-        it.copy(hasSeekPreview = controller != null && (controller.hasLocalDecoder || !vttUrl.isNullOrBlank()))
+        it.copy(ui = it.ui.copy(hasSeekPreview = controller != null && (controller.hasLocalDecoder || !vttUrl.isNullOrBlank())))
     }
 }
 

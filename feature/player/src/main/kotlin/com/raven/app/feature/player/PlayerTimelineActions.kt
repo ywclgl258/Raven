@@ -35,7 +35,7 @@ private fun PlayerTimelineModeActions(
 
     PlayerMiniControlPill(
         text = uiState.activeSpeedLabel,
-        highlighted = uiState.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f || uiState.isTemporarySpeedLocked,
+        highlighted = uiState.local.sessionUserSpeed != null || uiState.effectivePlaybackSpeed != 1.0f || uiState.local.isTemporarySpeedLocked,
         onClick = onOpenSpeedSheet,
         actionLabel = "更改播放速度",
         modifier = Modifier.widthIn(max = 84.dp).testTag(PlayerTestTags.PLAYER_SPEED_PILL),
@@ -55,10 +55,10 @@ private fun PlayerTimelineModeActions(
         modifier = Modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .testTag(PlayerTestTags.PLAYER_FULLSCREEN_BUTTON),
-        contentDescription = if (uiState.isFullscreen) "退出全屏" else "全屏",
+        contentDescription = if (uiState.local.isFullscreen) "退出全屏" else "全屏",
     ) {
         RavenMorphIcon(
-            glyph = if (uiState.isFullscreen) {
+            glyph = if (uiState.local.isFullscreen) {
                 RavenMorphIcons.FullscreenExit
             } else {
                 RavenMorphIcons.FullscreenEnter

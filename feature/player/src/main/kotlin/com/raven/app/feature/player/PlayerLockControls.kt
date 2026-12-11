@@ -37,7 +37,7 @@ internal fun BoxScope.PlayerLockedControls(
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.CenterStart)
-            .then(if (uiState.isFullscreen) Modifier.displayCutoutPadding() else Modifier)
+            .then(if (uiState.local.isFullscreen) Modifier.displayCutoutPadding() else Modifier)
             .padding(start = 16.dp),
     ) {
         RavenCompactActionPill(

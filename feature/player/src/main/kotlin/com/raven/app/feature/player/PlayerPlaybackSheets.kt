@@ -44,7 +44,7 @@ internal fun PlayerSpeedSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "播放倍速",
-        subtitle = if (uiState.sessionUserSpeed != null) {
+        subtitle = if (uiState.local.sessionUserSpeed != null) {
             "当前为本次会话倍速，优先于站点默认 (${formatSpeedLabel(uiState.playbackPreferences.defaultSpeed)})"
         } else {
             "当前跟随站点默认倍速"
@@ -84,7 +84,7 @@ internal fun PlayerSpeedSheet(
                     icon = RavenIcons.Outlined.Speed,
                     valueRange = PlayerSessionController.MIN_SPEED..PlayerSessionController.MAX_SPEED,
                 )
-                if (uiState.sessionUserSpeed != null) {
+                if (uiState.local.sessionUserSpeed != null) {
                     RavenGroupedDivider(insetWithIcon = true)
                     RavenGroupedRow(
                         title = "恢复站点默认倍速",

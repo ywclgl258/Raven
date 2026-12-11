@@ -48,7 +48,7 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
     val motionReduced = LocalMotionReduced.current
     // 3. Long-press temporary playback speed pill (supports upward-lock & click-to-cancel)
     AnimatedVisibility(
-        visible = uiState.isTemporarySpeedActive,
+        visible = uiState.local.isTemporarySpeedActive,
         enter = if (motionReduced) {
             EnterTransition.None
         } else {
@@ -58,10 +58,10 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
-            .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+            .then(if (uiState.local.isFullscreen) Modifier.statusBarsPadding() else Modifier)
             .padding(top = if (showChrome) 64.dp else 14.dp, start = 16.dp, end = 16.dp),
     ) {
-        val isLockedSpeed = uiState.isTemporarySpeedLocked
+        val isLockedSpeed = uiState.local.isTemporarySpeedLocked
         val interactionSource = remember { MutableInteractionSource() }
         val indication = LocalIndication.current
         RavenFrostedBox(
@@ -96,9 +96,9 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
                 )
                 Text(
                     text = if (isLockedSpeed) {
-                        "${formatSpeedLabel(uiState.temporarySpeedValue)} 已锁定 · 点按取消"
+                        "${formatSpeedLabel(uiState.local.temporarySpeedValue)} 已锁定 · 点按取消"
                     } else {
-                        "${formatSpeedLabel(uiState.temporarySpeedValue)} · 上滑锁定 · 左右调档"
+                        "${formatSpeedLabel(uiState.local.temporarySpeedValue)} · 上滑锁定 · 左右调档"
                     },
                     style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.inkPrimary,

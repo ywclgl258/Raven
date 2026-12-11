@@ -23,8 +23,10 @@ internal suspend fun PlayerMediaLoader.loadLocalVideo(
     if (filePath.isNullOrBlank()) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                isLocalVideoMissing = true,
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    isLocalVideoMissing = true,
+                ),
             )
         }
         return
@@ -52,10 +54,12 @@ internal suspend fun PlayerMediaLoader.loadLocalVideo(
         attachSeekPreview(SiteId.LOCAL)
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                detail = syntheticDetail,
-                loadError = null,
-                resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    detail = syntheticDetail,
+                    loadError = null,
+                    resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
+                ),
                 localNotice = if (resumePositionMs > 0L) {
                     "已从 ${RavenFormatters.formatDurationMs(resumePositionMs)} 续播"
                 } else {
@@ -68,8 +72,10 @@ internal suspend fun PlayerMediaLoader.loadLocalVideo(
     } catch (error: Throwable) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                loadError = error.message?.takeIf { it.isNotBlank() } ?: "无法打开本地视频文件",
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "无法打开本地视频文件",
+                ),
             )
         }
     }
@@ -102,10 +108,12 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
         attachSeekPreview(args.siteId)
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                detail = VideoDetail(item = placeholderItem),
-                loadError = null,
-                resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    detail = VideoDetail(item = placeholderItem),
+                    loadError = null,
+                    resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
+                ),
                 localNotice = if (resumePositionMs > 0L) {
                     "离线播放 · 已从 ${RavenFormatters.formatDurationMs(resumePositionMs)} 续播"
                 } else {
@@ -118,8 +126,10 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
     } catch (error: Throwable) {
         session.localState.update {
             it.copy(
-                isLoadingDetail = false,
-                loadError = error.message?.takeIf { it.isNotBlank() } ?: "离线视频加载失败",
+                ui = it.ui.copy(
+                    isLoadingDetail = false,
+                    loadError = error.message?.takeIf { it.isNotBlank() } ?: "离线视频加载失败",
+                ),
             )
         }
         return
@@ -135,9 +145,11 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
             if (session.activeTarget.value?.compositeKey == args.compositeKey) {
                 session.localState.update {
                     it.copy(
-                        detail = enriched,
-                        hasSeekPreview = seekPreviewController != null &&
-                            (it.hasSeekPreview || !enriched.seekPreviewVttUrl.isNullOrBlank()),
+                        ui = it.ui.copy(
+                            detail = enriched,
+                            hasSeekPreview = seekPreviewController != null &&
+                                (it.ui.hasSeekPreview || !enriched.seekPreviewVttUrl.isNullOrBlank()),
+                        ),
                     )
                 }
                 library.cacheDetailTags(args.siteId, enriched.item.id.ifBlank { args.mediaId }, enriched)
@@ -148,7 +160,7 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
 
 internal fun PlayerMediaLoader.triggerExpiredStreamRefresh(target: PlayerLaunchArgs) {
     val videoSource = siteRegistry.get(target.siteId)?.videoSource ?: return
-    session.localState.update { it.copy(isRefreshingExpiredStream = true) }
+    session.localState.update { it.copy(ui = it.ui.copy(isRefreshingExpiredStream = true)) }
     refreshStreamJob?.cancel()
     refreshStreamJob = session.scope.launch {
         try {
@@ -163,13 +175,15 @@ internal fun PlayerMediaLoader.triggerExpiredStreamRefresh(target: PlayerLaunchA
             ) {
                 session.localState.update { current ->
                     current.copy(
-                        detail = current.detail?.copy(streams = refreshedStreams),
+                        ui = current.ui.copy(
+                            detail = current.ui.detail?.copy(streams = refreshedStreams),
+                        ),
                         localNotice = "播放地址已自动刷新",
                     )
                 }
             }
         } finally {
-            session.localState.update { it.copy(isRefreshingExpiredStream = false) }
+            session.localState.update { it.copy(ui = it.ui.copy(isRefreshingExpiredStream = false)) }
         }
     }
 }

@@ -72,7 +72,7 @@ internal fun PlayerDiagnosticsPreference(
     ) {
         RavenGroupedSwitchRow(
             title = "解码统计 HUD",
-            checked = uiState.showDiagnosticsHud,
+            checked = uiState.local.showDiagnosticsHud,
             onCheckedChange = onUpdateDiagnosticsHud,
             icon = RavenIcons.Outlined.BarChart,
         )
@@ -92,7 +92,7 @@ internal fun PlayerSitePreferences(
     prefs: PlaybackPreferences,
 ) {
     RavenGroupedSection(
-        title = "站点播放偏好" + uiState.siteDisplayName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
+        title = "站点播放偏好" + uiState.local.siteDisplayName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
         footer = "倍速与手势参数按站点独立保存；当前会话手动调整的倍速优先于站点默认倍速。",
     ) {
         PlayerSpeedPreferences(onUpdateDefaultSpeed, onUpdateLongPressSpeed, prefs)

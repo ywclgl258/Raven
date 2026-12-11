@@ -85,7 +85,7 @@ internal fun PlayerSkipRuleSheet(
     onSave: (introStartSeconds: Int, introEndSeconds: Int, outroDurationSeconds: Int, autoSkip: Boolean) -> Unit,
     onClear: () -> Unit,
 ) {
-    val existing = uiState.activeSkipRule
+    val existing = uiState.local.activeSkipRule
     val introStartSecState = remember(existing) { mutableIntStateOf(skipSeconds(existing?.introStartMs)) }
     var introStartSec by introStartSecState
     val introEndSecState = remember(existing) {

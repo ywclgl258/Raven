@@ -38,7 +38,7 @@ internal fun LazyListScope.playerDetailDescription(
 ) {
     var descriptionExpanded by descriptionExpandedState
     // 4. Expandable Description with clickable TimestampText
-    val description = uiState.detail?.description?.trim().orEmpty()
+    val description = uiState.local.detail?.description?.trim().orEmpty()
     if (description.isNotEmpty()) {
         item(key = "description_card") {
             val descChevronAngle = animateFloatAsState(

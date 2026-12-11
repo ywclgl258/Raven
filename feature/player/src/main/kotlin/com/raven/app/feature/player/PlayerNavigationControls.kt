@@ -42,7 +42,7 @@ internal fun playerNavigationActions(
     }
     val backAction: () -> Unit = {
         when {
-            uiState.isLocked -> overlay.unlockPillTick++
+            uiState.local.isLocked -> overlay.unlockPillTick++
             effectiveFullscreen -> exitFullscreenAction()
             else -> {
                 scope.launch {

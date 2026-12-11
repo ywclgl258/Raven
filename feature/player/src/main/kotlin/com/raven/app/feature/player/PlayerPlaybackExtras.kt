@@ -21,7 +21,7 @@ internal class PlayerPlaybackExtras(
     }
 
     fun cycleOrientationLock() {
-        localState.update { it.copy(orientationLock = it.orientationLock.next()) }
+        localState.update { it.copy(ui = it.ui.copy(orientationLock = it.ui.orientationLock.next())) }
     }
 
     fun setQueueRepeatMode(mode: QueueRepeatMode) {
@@ -38,7 +38,7 @@ internal class PlayerPlaybackExtras(
     }
 
     fun setDiagnosticsHudVisible(visible: Boolean) {
-        localState.update { it.copy(showDiagnosticsHud = visible) }
+        localState.update { it.copy(ui = it.ui.copy(showDiagnosticsHud = visible)) }
     }
 
     fun playbackDiagnostics(): PlayerPlaybackDiagnostics? = playback.playbackDiagnostics()

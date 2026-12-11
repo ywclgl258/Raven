@@ -29,7 +29,7 @@ internal fun buildPlayerUiState(
     queueSession: PlaybackQueueSession?,
     tagDictionary: TagDictionary,
 ): PlayerUiState {
-    val detail = local.detail
+    val detail = local.ui.detail
     val detailItem = detail?.item
     val header = resolveHeader(target, detailItem)
     val title = header.title
@@ -37,7 +37,7 @@ internal fun buildPlayerUiState(
     val url = header.url
 
     val activePrefs = personal.playbackPreferences
-    val effectiveSpeed = (local.sessionUserSpeed ?: activePrefs.defaultSpeed)
+    val effectiveSpeed = (local.ui.sessionUserSpeed ?: activePrefs.defaultSpeed)
         .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
 
     val authors = mergeAuthors(detail, detailItem)
@@ -59,7 +59,7 @@ internal fun buildPlayerUiState(
         likedTagWeights = personal.likedTagWeights,
     )
 
-    val currentEngine = !local.isLocalVideoMissing && engine.isInitialized && target != null &&
+    val currentEngine = !local.ui.isLocalVideoMissing && engine.isInitialized && target != null &&
         engine.siteId == target.siteId && engine.mediaId == target.mediaId
     // Engine snapshot is only trusted while it belongs to the open media; otherwise fall back to
     // neutral values. Grouping them here keeps the state mapping below branch-free.
@@ -82,19 +82,12 @@ internal fun buildPlayerUiState(
     val combinedNotice = engine.lastNotice.takeIfActive(currentEngine, null) ?: local.localNotice
     return PlayerUiState(
         launchArgs = target,
+        local = local.ui,
         siteId = target?.siteId,
-        siteDisplayName = local.siteDisplayName,
         mediaId = target?.mediaId.orEmpty(),
         url = url,
         title = title,
         coverUrl = coverUrl,
-        isLoadingDetail = local.isLoadingDetail,
-        detail = detail,
-        loadError = local.loadError,
-        isLocalVideoMissing = local.isLocalVideoMissing,
-        requiresAuth = local.requiresAuth,
-        challengeRequired = local.challengeRequired,
-        supportsChallengeVerification = local.supportsChallengeVerification,
         isInitialized = currentEngine,
         isPlaying = currentEngine && engine.isPlaying,
         playWhenReady = currentEngine && engine.playWhenReady,
@@ -111,17 +104,11 @@ internal fun buildPlayerUiState(
         availableStreams = engineStreams.ifEmpty { detail?.streams.orEmpty() },
         isOffline = engineOffline,
         isLocal = currentEngine && engine.isLocal,
-        hasSeekPreview = local.hasSeekPreview,
         playbackError = enginePlaybackError,
-        isRefreshingExpiredStream = local.isRefreshingExpiredStream,
         hasRefreshedExpiredStream = currentEngine && engine.hasRefreshedExpiredStream,
         autoDowngradeCount = engineAutoDowngradeCount,
         playbackPreferences = activePrefs,
-        sessionUserSpeed = local.sessionUserSpeed,
         effectivePlaybackSpeed = effectiveSpeed,
-        isTemporarySpeedActive = local.isTemporarySpeedActive,
-        isTemporarySpeedLocked = local.isTemporarySpeedLocked,
-        temporarySpeedValue = local.temporarySpeedValue,
         translateTags = appSettings.translateTags,
         reduceTransparency = appSettings.reduceTransparency,
         backgroundAudioPlayback = appSettings.backgroundAudioPlayback,
@@ -130,8 +117,6 @@ internal fun buildPlayerUiState(
         subtitleStrokeAlpha = appSettings.subtitleStrokeAlpha,
         defaultResizeMode = appSettings.defaultResizeMode,
         volumeBoostPercent = appSettings.volumeBoostPercent,
-        activeSkipRule = local.activeSkipRule,
-        activeSkipSeriesKey = local.activeSkipSeriesKey,
         activeSkipPrompt = engineSkipPrompt,
         audioTracks = engineAudioTracks,
         subtitleTracks = engineSubtitleTracks,
@@ -141,22 +126,12 @@ internal fun buildPlayerUiState(
         subtitlesEnabled = currentEngine && engine.subtitlesEnabled,
         shelves = personal.shelves,
         containingShelfIds = personal.containingShelfIds,
-        castDevices = local.castDevices,
-        isScanningCast = local.isScanningCast,
-        activeCastDevice = local.activeCastDevice,
-        castIsPlaying = local.castIsPlaying,
-        castVolumePercent = local.castVolumePercent,
         loopRange = engineLoopRange,
         sleepTimer = PlayerSleepTimerState(
             isActive = local.sleepTimerDeadlineElapsedMs != null,
             durationMinutes = local.sleepTimerDurationMinutes ?: 0,
             remainingMs = local.sleepTimerRemainingMs,
         ),
-        isLocked = local.isLocked,
-        isFullscreen = local.isFullscreen,
-        orientationLock = local.orientationLock,
-        showDiagnosticsHud = local.showDiagnosticsHud,
-        resumedFromMs = local.resumedFromMs,
         noticeMessage = combinedNotice,
         inWatchLater = personal.inWatchLater,
         isFavorite = personal.isFavorite,

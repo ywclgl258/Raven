@@ -160,12 +160,12 @@ internal fun PlayerOverlayEffects(
     }
     PlayerChallengeAutoOpen(
         siteId = uiState.siteId,
-        challengeRequired = uiState.challengeRequired,
+        challengeRequired = uiState.local.challengeRequired,
         onOpen = { navigator.openSiteChallenge(it, uiState.url) },
     )
     PlayerChallengeAutoRetry(
         siteId = uiState.siteId,
-        challengeRequired = uiState.challengeRequired,
+        challengeRequired = uiState.local.challengeRequired,
         onRetry = retryLoad,
     )
     PlayerOverlayTimers(clearNotice, uiState, overlay, isInPipMode, isTabletopPosture)

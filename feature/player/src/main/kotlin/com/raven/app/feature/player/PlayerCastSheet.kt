@@ -28,10 +28,10 @@ internal fun PlayerCastDevices(
     val colors = LocalRavenColors.current
     RavenGroupedSection(title = "DLNA 设备列表") {
         RavenGroupedRow(
-            title = if (uiState.isScanningCast) "正在扫描局域网设备…" else "重新扫描设备",
+            title = if (uiState.local.isScanningCast) "正在扫描局域网设备…" else "重新扫描设备",
             icon = RavenIcons.Outlined.Refresh,
-            enabled = !uiState.isScanningCast,
-            trailingContent = if (uiState.isScanningCast) {
+            enabled = !uiState.local.isScanningCast,
+            trailingContent = if (uiState.local.isScanningCast) {
                 {
                     RavenCircularProgress(
                         modifier = Modifier.size(16.dp),
@@ -45,9 +45,9 @@ internal fun PlayerCastDevices(
             },
             onClick = onScanDevices,
         )
-        uiState.castDevices.forEach { device ->
+        uiState.local.castDevices.forEach { device ->
             RavenGroupedDivider(insetWithIcon = true)
-            val active = uiState.activeCastDevice?.locationUrl == device.locationUrl
+            val active = uiState.local.activeCastDevice?.locationUrl == device.locationUrl
             RavenGroupedRow(
                 title = device.friendlyName,
                 subtitle = device.host,
@@ -81,7 +81,7 @@ internal fun PlayerCastSheet(
         subtitle = stringResource(R.string.player_dlna_cleartext_notice),
     ) {
         RavenSheetContentColumn {
-            if (uiState.activeCastDevice != null) {
+            if (uiState.local.activeCastDevice != null) {
                 PlayerCastActiveControls(
                     uiState = uiState,
                     onStopCast = onStopCast,
@@ -118,11 +118,11 @@ private fun PlayerCastActiveControls(
     onCastVolume: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val device = uiState.activeCastDevice ?: return
+    val device = uiState.local.activeCastDevice ?: return
     RavenGroupedSection(title = "当前投屏连接 · ${device.friendlyName}") {
         RavenGroupedRow(
-            title = if (uiState.castIsPlaying) "暂停投屏" else "继续投屏",
-            icon = if (uiState.castIsPlaying) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
+            title = if (uiState.local.castIsPlaying) "暂停投屏" else "继续投屏",
+            icon = if (uiState.local.castIsPlaying) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
             onClick = onToggleCastPlayback,
         )
         RavenGroupedDivider(insetWithIcon = true)
@@ -138,9 +138,9 @@ private fun PlayerCastActiveControls(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSliderRow(
             title = "电视音量",
-            value = uiState.castVolumePercent.toFloat(),
+            value = uiState.local.castVolumePercent.toFloat(),
             onValueChange = { onCastVolume(it.toInt()) },
-            valueLabel = "${uiState.castVolumePercent}%",
+            valueLabel = "${uiState.local.castVolumePercent}%",
             valueRange = 0f..100f,
             steps = 9,
         )

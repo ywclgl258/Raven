@@ -37,12 +37,12 @@ internal fun BoxScope.PlayerNoticeOverlay(
     val motionReduced = LocalMotionReduced.current
     // 4. Transient notice banner (dynamically clears top bar + statusBar insets)
     AnimatedVisibility(
-        visible = !uiState.noticeMessage.isNullOrBlank() && !uiState.isTemporarySpeedActive,
+        visible = !uiState.noticeMessage.isNullOrBlank() && !uiState.local.isTemporarySpeedActive,
         enter = RavenMotion.overlayFadeEnter(motionReduced),
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
-            .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+            .then(if (uiState.local.isFullscreen) Modifier.statusBarsPadding() else Modifier)
             .padding(top = if (showChrome) 64.dp else 14.dp, start = 20.dp, end = 20.dp),
     ) {
         val notice = uiState.noticeMessage.orEmpty()
@@ -82,14 +82,14 @@ internal fun BoxScope.PlayerCastOverlay(
     val reduceTransparency = LocalReduceTransparency.current
     val motionReduced = LocalMotionReduced.current
     // 4b. Active LAN Cast viewport status pill (P2-V3)
-    val castDevice = uiState.activeCastDevice
+    val castDevice = uiState.local.activeCastDevice
     AnimatedVisibility(
         visible = castDevice != null && activeError == null,
         enter = RavenMotion.overlayFadeEnter(motionReduced),
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.TopCenter)
-            .then(if (uiState.isFullscreen) Modifier.statusBarsPadding() else Modifier)
+            .then(if (uiState.local.isFullscreen) Modifier.statusBarsPadding() else Modifier)
             .padding(top = if (showChrome) 66.dp else 18.dp, start = 20.dp, end = 20.dp),
     ) {
         if (castDevice != null) {

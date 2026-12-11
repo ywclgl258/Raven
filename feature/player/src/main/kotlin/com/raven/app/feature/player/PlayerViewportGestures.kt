@@ -47,7 +47,7 @@ internal fun resetPlayerZoom(zoom: PlayerViewportState, motionReduced: Boolean, 
 
 @Composable
 internal fun Modifier.playerZoomGestures(uiState: PlayerUiState, zoom: PlayerViewportState, resetZoomAction: () -> Unit): Modifier {
-    val isLocked = uiState.isLocked
+    val isLocked = uiState.local.isLocked
     val currentResetZoom by rememberUpdatedState(resetZoomAction)
     return this
         .onSizeChanged { zoom.viewportSize = it }

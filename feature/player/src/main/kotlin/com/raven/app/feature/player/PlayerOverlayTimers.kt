@@ -23,7 +23,7 @@ internal fun PlayerOverlayTimers(
     val posture = when {
         isInPipMode -> RavenPlayerPosture.PIP
         isTabletopPosture -> RavenPlayerPosture.TABLETOP
-        uiState.isFullscreen -> RavenPlayerPosture.FULLSCREEN
+        uiState.local.isFullscreen -> RavenPlayerPosture.FULLSCREEN
         else -> RavenPlayerPosture.PORTRAIT
     }
     val allowAutoHide = !touchExplorationEnabled && (
@@ -38,7 +38,7 @@ internal fun PlayerOverlayTimers(
         overlay.activeSheet,
         overlay.isScrubbing,
         isInPipMode,
-        uiState.isLocked,
+        uiState.local.isLocked,
         allowAutoHide,
     ) {
         if (allowAutoHide &&
@@ -47,7 +47,7 @@ internal fun PlayerOverlayTimers(
             overlay.activeSheet == null &&
             !overlay.isScrubbing &&
             !isInPipMode &&
-            !uiState.isLocked
+            !uiState.local.isLocked
         ) {
             delay(CONTROLS_AUTO_HIDE_MS)
             overlay.controlsVisible = false
@@ -55,8 +55,8 @@ internal fun PlayerOverlayTimers(
     }
 
     // Auto-fade lock unlock pill after 3s (tapping surface reveals it again)
-    LaunchedEffect(uiState.isLocked, overlay.unlockPillTick) {
-        if (uiState.isLocked) {
+    LaunchedEffect(uiState.local.isLocked, overlay.unlockPillTick) {
+        if (uiState.local.isLocked) {
             overlay.unlockPillVisible = true
             delay(UNLOCK_PILL_AUTO_HIDE_MS)
             overlay.unlockPillVisible = false

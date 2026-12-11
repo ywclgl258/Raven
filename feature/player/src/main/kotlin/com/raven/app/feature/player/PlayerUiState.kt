@@ -20,16 +20,15 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import kotlin.math.abs
 
-/** Complete reactive UI state for [VideoPlayerScreen]. */
+/**
+ * Session-local slice of [PlayerUiState]: the fields the player session owns and publishes as-is.
+ *
+ * Declaring them once keeps a new session-only field from being mirrored across the session state,
+ * the UI state and the assembler.
+ */
 @Immutable
-data class PlayerUiState(
-    val launchArgs: PlayerLaunchArgs? = null,
-    val siteId: SiteId? = null,
+data class PlayerLocalUiState(
     val siteDisplayName: String = "",
-    val mediaId: String = "",
-    val url: String = "",
-    val title: String = "",
-    val coverUrl: String = "",
     val isLoadingDetail: Boolean = false,
     val detail: VideoDetail? = null,
     val loadError: String? = null,
@@ -37,6 +36,37 @@ data class PlayerUiState(
     val requiresAuth: Boolean = false,
     val challengeRequired: Boolean = false,
     val supportsChallengeVerification: Boolean = false,
+    val hasSeekPreview: Boolean = false,
+    val isRefreshingExpiredStream: Boolean = false,
+    val sessionUserSpeed: Float? = null,
+    val isTemporarySpeedActive: Boolean = false,
+    val isTemporarySpeedLocked: Boolean = false,
+    val temporarySpeedValue: Float = 2.0f,
+    val activeSkipRule: SeriesSkipRule? = null,
+    val activeSkipSeriesKey: String = "",
+    val castDevices: List<LanCastDevice> = emptyList(),
+    val isScanningCast: Boolean = false,
+    val activeCastDevice: LanCastDevice? = null,
+    val castIsPlaying: Boolean = false,
+    val castVolumePercent: Int = 100,
+    val isLocked: Boolean = false,
+    val isFullscreen: Boolean = false,
+    val orientationLock: PlayerOrientationLock = PlayerOrientationLock.AUTO,
+    val showDiagnosticsHud: Boolean = false,
+    val resumedFromMs: Long? = null,
+)
+
+/** Complete reactive UI state for [VideoPlayerScreen]. */
+@Immutable
+data class PlayerUiState(
+    val launchArgs: PlayerLaunchArgs? = null,
+    val siteId: SiteId? = null,
+    val mediaId: String = "",
+    val url: String = "",
+    val title: String = "",
+    val coverUrl: String = "",
+    // Session-local slice; see [PlayerLocalUiState].
+    val local: PlayerLocalUiState = PlayerLocalUiState(),
     // Engine playback snapshot
     val isInitialized: Boolean = false,
     val isPlaying: Boolean = false,
@@ -54,18 +84,12 @@ data class PlayerUiState(
     val availableStreams: List<VideoStream> = emptyList(),
     val isOffline: Boolean = false,
     val isLocal: Boolean = false,
-    val hasSeekPreview: Boolean = false,
     val playbackError: String? = null,
-    val isRefreshingExpiredStream: Boolean = false,
     val hasRefreshedExpiredStream: Boolean = false,
     val autoDowngradeCount: Int = 0,
     // Speed & preferences
     val playbackPreferences: PlaybackPreferences = PlaybackPreferences(),
-    val sessionUserSpeed: Float? = null,
     val effectivePlaybackSpeed: Float = 1.0f,
-    val isTemporarySpeedActive: Boolean = false,
-    val isTemporarySpeedLocked: Boolean = false,
-    val temporarySpeedValue: Float = 2.0f,
     val translateTags: Boolean = true,
     val reduceTransparency: Boolean = false,
     val backgroundAudioPlayback: Boolean = false,
@@ -74,8 +98,6 @@ data class PlayerUiState(
     val subtitleStrokeAlpha: Float = AppSettings.DEFAULT_SUBTITLE_STROKE_ALPHA,
     val defaultResizeMode: String = AppSettings.DEFAULT_RESIZE_MODE,
     val volumeBoostPercent: Int = AppSettings.DEFAULT_VOLUME_BOOST_PERCENT,
-    val activeSkipRule: SeriesSkipRule? = null,
-    val activeSkipSeriesKey: String = "",
     val activeSkipPrompt: ActiveSkipPrompt? = null,
     // Tracks, custom shelves & LAN cast
     val audioTracks: List<MediaTrackOption> = emptyList(),
@@ -83,19 +105,9 @@ data class PlayerUiState(
     val subtitlesEnabled: Boolean = false,
     val shelves: List<ShelfWithSummary> = emptyList(),
     val containingShelfIds: Set<String> = emptySet(),
-    val castDevices: List<LanCastDevice> = emptyList(),
-    val isScanningCast: Boolean = false,
-    val activeCastDevice: LanCastDevice? = null,
-    val castIsPlaying: Boolean = false,
-    val castVolumePercent: Int = 100,
     // Controls, loop, sleep timer & lock
     val loopRange: VideoLoopRange = VideoLoopRange.NONE,
     val sleepTimer: PlayerSleepTimerState = PlayerSleepTimerState(),
-    val isLocked: Boolean = false,
-    val isFullscreen: Boolean = false,
-    val orientationLock: PlayerOrientationLock = PlayerOrientationLock.AUTO,
-    val showDiagnosticsHud: Boolean = false,
-    val resumedFromMs: Long? = null,
     val noticeMessage: String? = null,
     // Personal library & social metadata
     val inWatchLater: Boolean = false,
@@ -128,14 +140,16 @@ data class PlayerUiState(
 
     val effectiveDurationMs: Long
         get() = durationMs.takeIf { it > 0L }
-            ?: detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
+            ?: local.detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
             ?: 0L
 
     val showQueueNextOverlay: Boolean
         get() = isEnded && queue?.hasNext == true
 
     val activeSpeedLabel: String
-        get() = formatSpeedLabel(if (isTemporarySpeedActive) temporarySpeedValue else effectivePlaybackSpeed)
+        get() = formatSpeedLabel(
+            if (local.isTemporarySpeedActive) local.temporarySpeedValue else effectivePlaybackSpeed
+        )
 
     val canChooseQuality: Boolean
         get() = !isOffline && !isLocal && availableStreams.size > 1

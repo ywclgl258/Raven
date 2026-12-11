@@ -34,7 +34,7 @@ internal fun LazyListScope.playerDetailActions(
             onOpenExternalPlayers = onOpenExternalPlayers,
             onOpenCast = onOpenCast,
             onOpenShelfPicker = onOpenShelfPicker,
-            onCrossSiteWorkSearch = if (!uiState.isLoadingDetail && crossSiteQuery.isNotBlank()) {
+            onCrossSiteWorkSearch = if (!uiState.local.isLoadingDetail && crossSiteQuery.isNotBlank()) {
                 { onCrossSiteWorkSearch(crossSiteQuery) }
             } else {
                 null
@@ -44,7 +44,7 @@ internal fun LazyListScope.playerDetailActions(
     }
 
     // Loading skeleton while detail metadata is still loading
-    if (uiState.isLoadingDetail && uiState.detail == null) {
+    if (uiState.local.isLoadingDetail && uiState.local.detail == null) {
         item(key = "detail_loading_skeleton") {
             RavenLoadingSkeleton(rowCount = 3)
         }

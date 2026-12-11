@@ -35,12 +35,12 @@ class PlayerModalActionsTest {
 
         actions.setSessionSpeed(1.75f)
         advanceUntilIdle()
-        assertEquals(1.75f, vm.localState.value.sessionUserSpeed)
+        assertEquals(1.75f, vm.localState.value.ui.sessionUserSpeed)
         assertEquals(1.75f, vm.playback.state.value.playbackSpeed)
 
         actions.resetSessionSpeedToDefault()
         advanceUntilIdle()
-        assertNull(vm.localState.value.sessionUserSpeed)
+        assertNull(vm.localState.value.ui.sessionUserSpeed)
     }
 
     @Test
@@ -67,17 +67,17 @@ class PlayerModalActionsTest {
 
         actions.setDiagnosticsHudVisible(true)
         advanceUntilIdle()
-        assertTrue(vm.localState.value.showDiagnosticsHud)
+        assertTrue(vm.localState.value.ui.showDiagnosticsHud)
         actions.setDiagnosticsHudVisible(false)
         advanceUntilIdle()
-        assertFalse(vm.localState.value.showDiagnosticsHud)
+        assertFalse(vm.localState.value.ui.showDiagnosticsHud)
 
         actions.setLocked(true)
         advanceUntilIdle()
-        assertTrue(vm.localState.value.isLocked)
+        assertTrue(vm.localState.value.ui.isLocked)
         actions.setLocked(false)
         advanceUntilIdle()
-        assertFalse(vm.localState.value.isLocked)
+        assertFalse(vm.localState.value.ui.isLocked)
     }
 
     @Test

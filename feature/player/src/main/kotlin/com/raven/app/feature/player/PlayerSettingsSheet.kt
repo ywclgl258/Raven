@@ -49,7 +49,7 @@ internal fun PlayerSettingsSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "播放设置",
-        subtitle = uiState.siteDisplayName.takeIf { it.isNotBlank() }?.let { "当前站点：$it" },
+        subtitle = uiState.local.siteDisplayName.takeIf { it.isNotBlank() }?.let { "当前站点：$it" },
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_SETTINGS_SHEET),
     ) {
         RavenSheetContentColumn(spacing = 16.dp) {

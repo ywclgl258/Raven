@@ -71,7 +71,7 @@ internal class PlayerProgressPolicy(
 
     fun currentEffectiveDurationMs(): Long =
         playback.state.value.durationMs.takeIf { it > 0L }
-            ?: session.localState.value.detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
+            ?: session.localState.value.ui.detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
             ?: 0L
 
     /** Binds service checkpoints to the item whose playback was handed off. */
@@ -132,7 +132,7 @@ internal class PlayerProgressPolicy(
         if (engine.siteId != target.siteId || engine.mediaId != target.mediaId) return null
 
         val local = session.localState.value
-        val detail = local.detail
+        val detail = local.ui.detail
         val rawPos = currentPlaybackPositionMs()
         val durationMs = engine.durationMs.takeIf { it > 0L }
             ?: detail?.item?.durationSeconds?.takeIf { it > 0 }?.let { it * 1_000L }
@@ -151,7 +151,7 @@ internal class PlayerProgressPolicy(
             // P0-13: Never overwrite an existing resume point with 0ms before playback actually
             // reaches STATE_READY / renders a frame or the user explicitly scrubbed to 0ms.
             if (!reachedReady && !userSeeked) return null
-            val resumedFromMs = local.resumedFromMs
+            val resumedFromMs = local.ui.resumedFromMs
             if (resumedFromMs != null && resumedFromMs > 0L && !userSeeked &&
                 !engine.isVideoFrameReady && !engine.isPlaying
             ) {

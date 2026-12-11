@@ -29,7 +29,7 @@ internal fun PlayerViewportControls(
     backAction: () -> Unit,
 ) {
     PlayerControlsOverlay(
-        uiState = uiState.copy(isFullscreen = effectiveFullscreen),
+        uiState = uiState.copy(local = uiState.local.copy(isFullscreen = effectiveFullscreen)),
         progressStateFlow = actions.progressStateFlow,
         controlsVisible = overlay.controlsVisible,
         unlockPillVisible = overlay.unlockPillVisible,
@@ -65,7 +65,7 @@ internal fun PlayerViewportControls(
         onToggleFullscreen = toggleFullscreenAction,
         onToggleLock = {
             actions.toggleLock()
-            if (!uiState.isLocked) {
+            if (!uiState.local.isLocked) {
                 overlay.controlsVisible = false
                 overlay.unlockPillTick += 1
             } else {
@@ -110,7 +110,7 @@ internal fun BoxScope.PlayerViewportIndicators(
 ) {
 
     AnimatedVisibility(
-        visible = zoom.zoomScale > 1.01f && !uiState.isLocked,
+        visible = zoom.zoomScale > 1.01f && !uiState.local.isLocked,
         enter = RavenMotion.overlayFadeEnter(motionReduced),
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier

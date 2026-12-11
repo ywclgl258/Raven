@@ -50,7 +50,7 @@ internal class PlayerSkipPrompts(
             return null
         }
         val local = localState.value
-        val rule = local.activeSkipRule
+        val rule = local.ui.activeSkipRule
         if (rule == null) {
             if (local.activeSkipPrompt != null) {
                 localState.update { it.copy(activeSkipPrompt = null) }

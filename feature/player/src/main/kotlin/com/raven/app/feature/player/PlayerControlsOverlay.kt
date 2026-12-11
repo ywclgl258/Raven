@@ -59,7 +59,7 @@ internal fun PlayerControlsOverlay(
     val supportsPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
     val activeError = playerOverlayErrorMessage(uiState)
     Box(modifier = modifier.fillMaxSize()) {
-        if (uiState.isLocked) {
+        if (uiState.local.isLocked) {
             PlayerLockedControls(uiState, unlockPillVisible, onToggleLock, activeError)
             return@Box
         }
@@ -99,10 +99,10 @@ internal fun PlayerControlsOverlay(
 /** Resolves the blocking error banner text; a refresh in flight suppresses the previous error. */
 @Composable
 private fun playerOverlayErrorMessage(uiState: PlayerUiState): String? {
-    val message = if (uiState.isLocalVideoMissing) {
+    val message = if (uiState.local.isLocalVideoMissing) {
         stringResource(R.string.player_local_video_missing)
     } else {
-        uiState.loadError ?: uiState.playbackError
+        uiState.local.loadError ?: uiState.playbackError
     }
-    return message.takeUnless { uiState.isRefreshingExpiredStream }
+    return message.takeUnless { uiState.local.isRefreshingExpiredStream }
 }

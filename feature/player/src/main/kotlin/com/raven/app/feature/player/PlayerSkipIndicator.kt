@@ -58,7 +58,7 @@ internal fun BoxScope.PlayerSkipOverlay(
         exit = RavenMotion.overlayFadeExit(motionReduced),
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .then(if (uiState.isFullscreen && !showChrome) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)
+            .then(if (uiState.local.isFullscreen && !showChrome) Modifier.displayCutoutPadding().navigationBarsPadding() else Modifier)
             .padding(end = 14.dp, bottom = if (showChrome) timelineHeight + 8.dp else 18.dp),
     ) {
         if (skipPrompt != null) {

@@ -41,7 +41,7 @@ class PlayerCollaboratorsTest {
     @Test
     fun stopRevokesLocalCastAndReportsWhenRendererCannotConfirm() = runTest {
         val device = LanCastDevice("tv", "TV", "http://192.168.1.2/control", "", "192.168.1.2")
-        val local = MutableStateFlow(PlayerLocalState(activeCastDevice = device))
+        val local = MutableStateFlow(PlayerLocalState(ui = PlayerLocalUiState(activeCastDevice = device)))
         val notices = mutableListOf<String>()
         val controller = PlayerCastController(
             castManager = LanCastManager(context = null, lanUrlValidator = { false }),
@@ -56,7 +56,7 @@ class PlayerCollaboratorsTest {
         )
         controller.cast(device)
         controller.stop()
-        assertEquals(null, local.value.activeCastDevice)
+        assertEquals(null, local.value.ui.activeCastDevice)
         advanceUntilIdle()
         assertEquals(listOf("已关闭本地投屏，设备未确认停止播放"), notices)
     }
@@ -154,20 +154,20 @@ class PlayerCollaboratorsTest {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect {} }
         advanceUntilIdle()
 
-        assertTrue(vm.uiState.value.isLocalVideoMissing)
-        assertEquals(null, vm.uiState.value.loadError)
-        assertFalse(vm.uiState.value.isLoadingDetail)
+        assertTrue(vm.uiState.value.local.isLocalVideoMissing)
+        assertEquals(null, vm.uiState.value.local.loadError)
+        assertFalse(vm.uiState.value.local.isLoadingDetail)
         assertTrue(harness.playbackPort.localLoads.isEmpty())
 
         vm.open(PlayerLaunchArgs.fromMediaItem(online))
         advanceUntilIdle()
-        assertFalse(vm.uiState.value.isLocalVideoMissing)
-        assertEquals(onlineError, vm.uiState.value.loadError)
+        assertFalse(vm.uiState.value.local.isLocalVideoMissing)
+        assertEquals(onlineError, vm.uiState.value.local.loadError)
 
         vm.retryLoad()
         advanceUntilIdle()
         assertEquals(listOf(online.url, online.url), plugin.detailRequests)
-        assertEquals(null, vm.uiState.value.loadError)
+        assertEquals(null, vm.uiState.value.local.loadError)
         assertEquals(online.id, harness.playbackPort.onlineLoads.single().mediaId)
     }
 

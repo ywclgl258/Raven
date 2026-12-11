@@ -121,7 +121,7 @@ internal fun PlayerTabletopControlDeck(
                 onScrubCancel()
             },
             timeBookmarks = uiState.timeBookmarks,
-            skipRule = uiState.activeSkipRule,
+            skipRule = uiState.local.activeSkipRule,
             modifier = Modifier.fillMaxWidth(),
         )
 

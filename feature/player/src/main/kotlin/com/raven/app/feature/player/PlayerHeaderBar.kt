@@ -40,12 +40,12 @@ internal fun RowScope.PlayerHeaderActions(
     RavenIconButton(
         onClick = onCycleOrientationLock,
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_ORIENTATION_BUTTON),
-        contentDescription = "屏幕方向：${uiState.orientationLock.label}（点击切换）",
+        contentDescription = "屏幕方向：${uiState.local.orientationLock.label}（点击切换）",
     ) {
         Icon(
-            imageVector = PlayerOrientationGlyphs.getValue(uiState.orientationLock),
+            imageVector = PlayerOrientationGlyphs.getValue(uiState.local.orientationLock),
             contentDescription = null,
-            tint = if (uiState.orientationLock == PlayerOrientationLock.AUTO) {
+            tint = if (uiState.local.orientationLock == PlayerOrientationLock.AUTO) {
                 colors.inkPrimary
             } else {
                 colors.crimson
@@ -60,7 +60,7 @@ internal fun RowScope.PlayerHeaderActions(
         contentDescription = "锁屏",
     ) {
         RavenMorphIcon(
-            glyph = if (uiState.isLocked) RavenMorphIcons.LockClosed else RavenMorphIcons.LockOpen,
+            glyph = if (uiState.local.isLocked) RavenMorphIcons.LockClosed else RavenMorphIcons.LockOpen,
             contentDescription = null,
             tint = colors.inkPrimary,
             size = 22.dp,
@@ -123,7 +123,7 @@ internal fun PlayerTopBar(
                 ),
             )
             .then(
-                if (uiState.isFullscreen) {
+                if (uiState.local.isFullscreen) {
                     Modifier
                         .displayCutoutPadding()
                         .statusBarsPadding()

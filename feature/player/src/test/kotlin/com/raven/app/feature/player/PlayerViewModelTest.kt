@@ -120,11 +120,11 @@ class PlayerViewModelTest {
         vm.uiState.test {
             advanceUntilIdle()
             val state = expectMostRecentItem()
-            assertFalse(state.isLoadingDetail)
-            assertNull(state.loadError)
+            assertFalse(state.local.isLoadingDetail)
+            assertNull(state.local.loadError)
             assertEquals("Video v100", state.title)
-            assertEquals("Rule34Video", state.siteDisplayName)
-            assertEquals(45_000L, state.resumedFromMs)
+            assertEquals("Rule34Video", state.local.siteDisplayName)
+            assertEquals(45_000L, state.local.resumedFromMs)
             assertEquals(45_000L, state.positionMs)
             // TagDictionary translated "blonde" -> "金发"
             assertEquals("金发", state.tags.first { it.tag.slug == "blonde" }.displayLabel)
@@ -182,7 +182,7 @@ class PlayerViewModelTest {
             advanceUntilIdle()
             val state = expectMostRecentItem()
             assertEquals("v101", state.mediaId)
-            assertNull(state.resumedFromMs)
+            assertNull(state.local.resumedFromMs)
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -229,7 +229,7 @@ class PlayerViewModelTest {
         vm.uiState.test {
             advanceUntilIdle()
             val state = expectMostRecentItem()
-            val error = requireNotNull(state.loadError)
+            val error = requireNotNull(state.local.loadError)
             assertTrue(error.contains("离线"))
             cancelAndIgnoreRemainingEvents()
         }
@@ -1422,8 +1422,8 @@ class PlayerViewModelTest {
         vm.uiState.test {
             advanceUntilIdle()
             val state = expectMostRecentItem()
-            assertFalse(state.requiresAuth)
-            val loadError = state.loadError
+            assertFalse(state.local.requiresAuth)
+            val loadError = state.local.loadError
             assertNotNull(loadError)
             assertTrue(loadError!!.contains("限流"))
             assertTrue(loadError.contains("路线") || loadError.contains("节点"))

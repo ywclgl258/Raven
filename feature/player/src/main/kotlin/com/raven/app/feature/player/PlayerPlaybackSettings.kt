@@ -31,9 +31,11 @@ internal class PlayerPlaybackSettings(
         val clamped = speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
         localState.update {
             it.copy(
-                sessionUserSpeed = clamped,
-                isTemporarySpeedActive = false,
-                isTemporarySpeedLocked = false,
+                ui = it.ui.copy(
+                    sessionUserSpeed = clamped,
+                    isTemporarySpeedActive = false,
+                    isTemporarySpeedLocked = false,
+                ),
             )
         }
         playback.setPlaybackSpeed(clamped)
@@ -44,9 +46,11 @@ internal class PlayerPlaybackSettings(
             .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
         localState.update {
             it.copy(
-                sessionUserSpeed = null,
-                isTemporarySpeedActive = false,
-                isTemporarySpeedLocked = false,
+                ui = it.ui.copy(
+                    sessionUserSpeed = null,
+                    isTemporarySpeedActive = false,
+                    isTemporarySpeedLocked = false,
+                ),
             )
         }
         playback.setPlaybackSpeed(fallback)
@@ -57,9 +61,11 @@ internal class PlayerPlaybackSettings(
             .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
         localState.update {
             it.copy(
-                isTemporarySpeedActive = true,
-                isTemporarySpeedLocked = false,
-                temporarySpeedValue = tempSpeed,
+                ui = it.ui.copy(
+                    isTemporarySpeedActive = true,
+                    isTemporarySpeedLocked = false,
+                    temporarySpeedValue = tempSpeed,
+                ),
             )
         }
         playback.setPlaybackSpeed(tempSpeed)
@@ -67,28 +73,30 @@ internal class PlayerPlaybackSettings(
 
     fun updateTemporarySpeed(speed: Float) {
         val local = localState.value
-        if (!local.isTemporarySpeedActive) return
+        if (!local.ui.isTemporarySpeedActive) return
         val clamped = speed.coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
-        if (abs(local.temporarySpeedValue - clamped) < 0.01f) return
-        localState.update { it.copy(temporarySpeedValue = clamped) }
+        if (abs(local.ui.temporarySpeedValue - clamped) < 0.01f) return
+        localState.update { it.copy(ui = it.ui.copy(temporarySpeedValue = clamped)) }
         playback.setPlaybackSpeed(clamped)
     }
 
     fun lockTemporarySpeed() {
         val local = localState.value
-        if (!local.isTemporarySpeedActive || local.isTemporarySpeedLocked) return
-        localState.update { it.copy(isTemporarySpeedLocked = true) }
+        if (!local.ui.isTemporarySpeedActive || local.ui.isTemporarySpeedLocked) return
+        localState.update { it.copy(ui = it.ui.copy(isTemporarySpeedLocked = true)) }
     }
 
     fun unlockTemporarySpeed() {
         val local = localState.value
-        if (!local.isTemporarySpeedActive && !local.isTemporarySpeedLocked) return
-        val restored = (local.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
+        if (!local.ui.isTemporarySpeedActive && !local.ui.isTemporarySpeedLocked) return
+        val restored = (local.ui.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
             .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
         localState.update {
             it.copy(
-                isTemporarySpeedActive = false,
-                isTemporarySpeedLocked = false,
+                ui = it.ui.copy(
+                    isTemporarySpeedActive = false,
+                    isTemporarySpeedLocked = false,
+                ),
             )
         }
         playback.setPlaybackSpeed(restored)
@@ -96,10 +104,10 @@ internal class PlayerPlaybackSettings(
 
     fun stopTemporarySpeed() {
         val local = localState.value
-        if (!local.isTemporarySpeedActive || local.isTemporarySpeedLocked) return
-        val restored = (local.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
+        if (!local.ui.isTemporarySpeedActive || local.ui.isTemporarySpeedLocked) return
+        val restored = (local.ui.sessionUserSpeed ?: effectivePlaybackPrefs.value.defaultSpeed)
             .coerceIn(PlayerSessionController.MIN_SPEED, PlayerSessionController.MAX_SPEED)
-        localState.update { it.copy(isTemporarySpeedActive = false) }
+        localState.update { it.copy(ui = it.ui.copy(isTemporarySpeedActive = false)) }
         playback.setPlaybackSpeed(restored)
     }
 
@@ -207,7 +215,7 @@ internal class PlayerPlaybackSettings(
                 }
             }
             val controlFlow = localState.map {
-                Triple(it.sessionUserSpeed, it.isTemporarySpeedActive, it.temporarySpeedValue)
+                Triple(it.ui.sessionUserSpeed, it.ui.isTemporarySpeedActive, it.ui.temporarySpeedValue)
             }.distinctUntilChanged()
 
             combine(prefsFlow, controlFlow) { (siteId, prefs), (sessionSpeed, isTemp, tempSpeed) ->

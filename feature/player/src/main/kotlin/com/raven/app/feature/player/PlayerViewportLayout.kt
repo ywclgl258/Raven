@@ -42,8 +42,8 @@ internal fun PlayerViewportLayout(
     val motionReduced = LocalMotionReduced.current
     val resetZoomAction = { resetPlayerZoom(zoom, motionReduced, scope) }
     val seekPreviewFrame by seekPreviewFrameFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(uiState.orientationLock) {
-        navigator.applyOrientationLock(uiState.orientationLock)
+    LaunchedEffect(uiState.local.orientationLock) {
+        navigator.applyOrientationLock(uiState.local.orientationLock)
     }
     Box(
         modifier = modifier
@@ -70,7 +70,7 @@ internal fun PlayerViewportLayout(
 
         PlayerDiagnosticsHud(
             loadDiagnostics = viewportActions.playbackDiagnostics,
-            visible = uiState.showDiagnosticsHud && !uiState.isLocked,
+            visible = uiState.local.showDiagnosticsHud && !uiState.local.isLocked,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .then(if (effectiveFullscreen) Modifier.displayCutoutPadding().statusBarsPadding() else Modifier)
