@@ -36,37 +36,37 @@ internal fun GalleryDetailEffects(
     ChallengeAutoRetry(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,
-        onRetry = actions.loadDetail,
+        onRetry = actions.loadActions.loadDetail,
     )
 
     // A visible per-page unlock may have just finished while this screen was paused; reload once
     // the plugin can consume it so the user lands on the images instead of the error card.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (GalleryUnlockCache.peek(uiState.siteId, uiState.mediaId) != null) actions.loadDetail()
+        if (GalleryUnlockCache.peek(uiState.siteId, uiState.mediaId) != null) actions.loadActions.loadDetail()
     }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            actions.clearSnackbar()
+            actions.loadActions.clearSnackbar()
         }
     }
 
     val currentActions by rememberUpdatedState(actions)
     val exportPicker = rememberExportDocumentPicker { prepared, uri, _ ->
-        currentActions.completeSafExport(prepared, uri, context)
+        currentActions.loadActions.completeSafExport(prepared, uri, context)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentPicker by rememberUpdatedState(exportPicker)
-    LaunchedEffect(actions.pendingCommands, navigator, lifecycle) {
+    LaunchedEffect(actions.loadActions.pendingCommands, navigator, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            actions.pendingCommands.collect { commands ->
+            actions.loadActions.pendingCommands.collect { commands ->
                 val head = commands.firstOrNull() ?: return@collect
                 snapshotFlow { !currentPicker.isBusy() }.first { it }
-                actions.handleCommand(head.id) { event ->
+                actions.loadActions.handleCommand(head.id) { event ->
                     readerResult { currentPicker.launch(event.prepared, false) }.onFailure {
-                        currentActions.completeSafExport(event.prepared, null, context)
+                        currentActions.loadActions.completeSafExport(event.prepared, null, context)
                     }
                 }
             }

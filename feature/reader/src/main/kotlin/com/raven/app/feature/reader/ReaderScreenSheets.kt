@@ -15,11 +15,11 @@ internal fun ReaderScreenSheets(
         ReaderSheet.THUMBNAILS -> {
             ReaderThumbnailsSheet(
                 uiState = uiState,
-                onLoadThumbnailBitmap = actions.loadThumbnailBitmap,
+                onLoadThumbnailBitmap = actions.viewportActions.loadThumbnailBitmap,
                 onSelectPage = { page ->
-                    actions.jumpToPage(page, 0, true, uiState.displayMediaId)
+                    actions.navigationActions.jumpToPage(page, 0, true, uiState.displayMediaId)
                 },
-                onDismiss = actions.dismissSheet,
+                onDismiss = actions.panelActions.dismissSheet,
             )
         }
         ReaderSheet.BOOKMARKS -> {
@@ -27,19 +27,19 @@ internal fun ReaderScreenSheets(
                 currentPage = uiState.displayCurrentPage,
                 isCurrentPageBookmarked = uiState.isCurrentPageBookmarked,
                 bookmarks = uiState.pageBookmarks,
-                onToggleCurrentPageBookmark = actions.toggleCurrentPageBookmark,
-                onJumpToBookmark = actions.jumpToBookmark,
-                onDeleteBookmark = actions.deletePageBookmark,
-                onDismiss = actions.dismissSheet,
+                onToggleCurrentPageBookmark = actions.panelActions.toggleCurrentPageBookmark,
+                onJumpToBookmark = actions.navigationActions.jumpToBookmark,
+                onDeleteBookmark = actions.pageActions.deletePageBookmark,
+                onDismiss = actions.panelActions.dismissSheet,
             )
         }
         ReaderSheet.CHAPTERS -> {
             ReaderChaptersSheet(
                 uiState = uiState,
-                onSelectChapter = actions.openChapter,
-                onRefresh = actions.refreshChapters,
+                onSelectChapter = actions.navigationActions.openChapter,
+                onRefresh = actions.navigationActions.refreshChapters,
                 onOpenDetail = openWorkDetail,
-                onDismiss = actions.dismissSheet,
+                onDismiss = actions.panelActions.dismissSheet,
             )
         }
         ReaderSheet.SETTINGS -> {
@@ -74,8 +74,8 @@ internal fun ReaderTutorial(uiState: ReaderUiState, actions: ReaderScreenActions
                     icon = RavenIcons.Outlined.GridView,
                 ),
             ),
-            onComplete = actions.completeReaderTutorial,
-            onSkipAll = actions.skipAllTutorials,
+            onComplete = actions.panelActions.completeReaderTutorial,
+            onSkipAll = actions.panelActions.skipAllTutorials,
         )
     }
 }

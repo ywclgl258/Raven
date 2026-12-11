@@ -91,7 +91,7 @@ fun NovelReaderScreen(
         val current = uiState.content
         if (ttsState.isActive) ttsController.stop() else if (current != null) {
             val paras = current.blocks.mapIndexedNotNull { i, b -> (b as? NovelContentBlock.Paragraph)?.text?.let { i to it } }
-            ttsController.start(paras, uiState.initialBlockIndex, uiState.typography.ttsSpeechRate) { actions.openNextChapter() }
+            ttsController.start(paras, uiState.initialBlockIndex, uiState.typography.ttsSpeechRate) { actions.navigationActions.openNextChapter() }
         }
     }
 
@@ -106,9 +106,9 @@ fun NovelReaderScreen(
 /** Runs the foreground reading-time recorder only while the reader is resumed. */
 @Composable
 private fun NovelReadingSessionEffect(actions: NovelReaderActions) {
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.startReadingSession() }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { actions.stopReadingSession() }
-    DisposableEffect(actions) { onDispose { actions.stopReadingSession() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { actions.sessionActions.startReadingSession() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { actions.sessionActions.stopReadingSession() }
+    DisposableEffect(actions) { onDispose { actions.sessionActions.stopReadingSession() } }
 }
 
 @Composable
@@ -131,8 +131,8 @@ private fun NovelReaderStage(
             .fillMaxSize()
             .background(palette.canvas)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {
-                actions.onTouchPausesAutoScroll()
-                actions.toggleChrome()
+                actions.navigationActions.onTouchPausesAutoScroll()
+                actions.navigationActions.toggleChrome()
             }),
     ) {
         val content = uiState.content
@@ -170,25 +170,25 @@ private fun NovelReaderDialogs(
             loadingVolumeIds = uiState.loadingVolumeIds,
             volumeErrors = uiState.volumeErrors,
             isReversed = uiState.isTocReversed,
-            onToggleOrder = actions.toggleTocOrder,
-            onExpandVolume = actions.ensureVolumeLoaded,
-            onSelectChapter = actions.openChapter,
-            onDismiss = { actions.setTocSheetVisible(false) },
+            onToggleOrder = actions.tocActions.toggleTocOrder,
+            onExpandVolume = actions.sessionActions.ensureVolumeLoaded,
+            onSelectChapter = actions.navigationActions.openChapter,
+            onDismiss = { actions.tocActions.setTocSheetVisible(false) },
         )
     }
     if (uiState.search.isOpen) {
         NovelSearchSheet(
             search = uiState.search,
-            onQueryChange = actions.setSearchQuery,
-            onSelectHit = actions.jumpToHit,
-            onDismiss = actions.closeSearch,
+            onQueryChange = actions.tocActions.setSearchQuery,
+            onSelectHit = actions.tocActions.jumpToHit,
+            onDismiss = actions.tocActions.closeSearch,
         )
     }
     if (uiState.showSettingsSheet) {
         NovelSettingsBottomSheet(
-            uiState.typography, uiState.display, uiState.activeSettingsTab, actions.selectSettingsTab,
-            actions.updateTypography, actions.updateFontFamily, actions.updatePageAnimation,
-            { actions.setSettingsSheetVisible(false) },
+            uiState.typography, uiState.display, uiState.activeSettingsTab, actions.tocActions.selectSettingsTab,
+            actions.typographyActions.updateTypography, actions.typographyActions.updateFontFamily, actions.typographyActions.updatePageAnimation,
+            { actions.tocActions.setSettingsSheetVisible(false) },
         )
     }
     val current = uiState.content
@@ -217,7 +217,7 @@ private fun NovelReaderWindowEffects(
         acquired?.setSystemBarsVisible(currentUiState().showChrome)
         acquired?.setKeepScreenOn(currentUiState().typography.keepScreenOn)
         onDispose {
-            actions.flushProgress()
+            actions.sessionActions.flushProgress()
             acquired?.release()
             if (session === acquired) session = null
         }
@@ -228,5 +228,5 @@ private fun NovelReaderWindowEffects(
     LaunchedEffect(uiState.typography.volumeKeyPageTurn, session) {
         session?.registerVolumeKeyHandler(if (uiState.typography.volumeKeyPageTurn) { up, _ -> onVolumeTurn(up); true } else null)
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.flushProgress() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { actions.sessionActions.flushProgress() }
 }

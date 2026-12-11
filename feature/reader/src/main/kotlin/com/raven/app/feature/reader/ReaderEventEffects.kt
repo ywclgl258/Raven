@@ -23,20 +23,20 @@ internal fun ReaderEventEffects(
 ) {
     val context = LocalContext.current
     val exportPicker = rememberExportDocumentPicker { prepared, uri, tree ->
-        actions.completeSafExport(context, prepared, uri, tree)
+        actions.exportActions.completeSafExport(context, prepared, uri, tree)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val currentPicker by rememberUpdatedState(exportPicker)
     val currentParent by rememberUpdatedState(parent)
     val currentActions by rememberUpdatedState(actions)
-    LaunchedEffect(actions.pendingCommands, navigator, lifecycle) {
+    LaunchedEffect(actions.streams.pendingCommands, navigator, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            actions.pendingCommands.collect { commands ->
+            actions.streams.pendingCommands.collect { commands ->
                 val head = commands.firstOrNull() ?: return@collect
                 snapshotFlow { !currentPicker.isBusy() }.first { it }
-                actions.handleCommand(head.id) { event ->
+                actions.streams.handleCommand(head.id) { event ->
                     when (event) {
-                        is ReaderEvent.OpenNextQueueItem -> currentActions.openQueuedItem(event) {
+                        is ReaderEvent.OpenNextQueueItem -> currentActions.navigationActions.openQueuedItem(event) {
                             navigator.deliverQueueItem(event.nextItem, event.replacement.token, event.replacement.offlineOnly)
                         }
                         is ReaderEvent.OpenChapter -> readerResult {
@@ -46,7 +46,7 @@ internal fun ReaderEventEffects(
                                 url = event.nextItem.url,
                                 parent = event.parent ?: currentParent,
                             )
-                        }.onFailure { currentActions.onChapterNavigationFailed() }
+                        }.onFailure { currentActions.navigationActions.onChapterNavigationFailed() }
                         else -> deliverReaderExport(event, navigator, context, currentPicker, currentActions)
                     }
                 }
@@ -67,13 +67,13 @@ private fun deliverReaderExport(
         when (event) {
             is ReaderEvent.RequestShareExport -> {
                 val authority = navigator.fileProviderAuthority ?: "${context.packageName}.fileprovider"
-                val uris = actions.prepareShareUris(context, authority, prepared)
+                val uris = actions.exportActions.prepareShareUris(context, authority, prepared)
                 val mime = prepared.files.firstOrNull()?.mimeType ?: "image/*"
                 navigator.shareFiles(uris, mime, event.subject)
             }
             else -> picker.launch(prepared, event is ReaderEvent.RequestOpenDocumentTree)
         }
-    }.onFailure { actions.completeSafExport(context, prepared, null, false) }
+    }.onFailure { actions.exportActions.completeSafExport(context, prepared, null, false) }
 }
 
 @Composable
@@ -86,7 +86,7 @@ internal fun ReaderNotices(
     LaunchedEffect(uiState.autoWebtoonUndoFromMode) {
         if (uiState.autoWebtoonUndoFromMode != null) {
             delay(3_000L)
-            actions.dismissAutoWebtoonBanner()
+            actions.panelActions.dismissAutoWebtoonBanner()
         }
     }
     // Snackbar messages
@@ -94,7 +94,7 @@ internal fun ReaderNotices(
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
-            actions.clearSnackbar()
+            actions.panelActions.clearSnackbar()
         }
     }
 }

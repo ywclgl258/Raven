@@ -21,18 +21,18 @@ internal fun GalleryTagAndAuthorSheets(
     if (activeTagAction != null) {
         TagActionBottomSheet(
             state = activeTagAction,
-            onDismiss = actions.dismissTagActions,
+            onDismiss = actions.metadataActions.dismissTagActions,
             onSearchTag = { crossSite ->
-                actions.dismissTagActions()
+                actions.metadataActions.dismissTagActions()
                 navigator.openTagSearch(activeTagAction.tag, crossSite, sourceSiteId = uiState.siteId)
             },
             onCopyTag = { text ->
-                actions.dismissTagActions()
+                actions.metadataActions.dismissTagActions()
                 copyToClipboard(text, "已复制标签名「$text」")
             },
-            onToggleSubscription = { actions.toggleTagSubscription(activeTagAction.tag) },
+            onToggleSubscription = { actions.metadataActions.toggleTagSubscription(activeTagAction.tag) },
             onSaveCustomTranslation = { chineseName ->
-                actions.saveCustomTagTranslation(activeTagAction.tag, chineseName)
+                actions.metadataActions.saveCustomTagTranslation(activeTagAction.tag, chineseName)
             },
         )
     }
@@ -42,14 +42,14 @@ internal fun GalleryTagAndAuthorSheets(
     if (activeAuthorAction != null) {
         AuthorActionBottomSheet(
             author = activeAuthorAction,
-            onDismiss = actions.dismissAuthorActions,
+            onDismiss = actions.metadataActions.dismissAuthorActions,
             onCopyAuthorName = {
                 val text = authorClipboardText(activeAuthorAction)
-                actions.dismissAuthorActions()
+                actions.metadataActions.dismissAuthorActions()
                 copyToClipboard(text, "已复制作者名「$text」")
             },
             onSearchAuthor = { crossSite ->
-                actions.dismissAuthorActions()
+                actions.metadataActions.dismissAuthorActions()
                 navigator.openAuthorSearch(activeAuthorAction, crossSite, sourceSiteId = uiState.siteId)
             },
         )
@@ -74,11 +74,11 @@ internal fun GalleryDetailModals(
             archiveDetail = activeDetail.takeIf {
                 uiState.siteDescriptor?.hasCapability(SiteCapability.NATIVE_GALLERY_ARCHIVES) == true
             },
-            onDismiss = actions.dismissDownloadSheet,
-            onSelectAll = actions.setDownloadAll,
-            onPreferOriginal = actions.setDownloadPreferOriginal,
-            onRangeChange = actions.updateDownloadRangeInput,
-            onConfirm = actions.confirmDownload,
+            onDismiss = actions.downloadActions.dismissDownloadSheet,
+            onSelectAll = actions.downloadActions.setDownloadAll,
+            onPreferOriginal = actions.downloadActions.setDownloadPreferOriginal,
+            onRangeChange = actions.downloadActions.updateDownloadRangeInput,
+            onConfirm = actions.downloadActions.confirmDownload,
         )
     }
 
@@ -98,9 +98,9 @@ internal fun GalleryDetailModals(
         RavenShelfPickerSheet(
             title = "加入片单 / 书架",
             shelves = options,
-            onToggleShelf = actions.setShelfMembership,
-            onCreateShelf = actions.createShelfAndAdd,
-            onDismiss = actions.dismissShelfPicker,
+            onToggleShelf = actions.collectionActions.setShelfMembership,
+            onCreateShelf = actions.collectionActions.createShelfAndAdd,
+            onDismiss = actions.collectionActions.dismissShelfPicker,
         )
     }
 
@@ -121,8 +121,8 @@ internal fun GalleryDetailModals(
                     icon = RavenIcons.Outlined.Search,
                 ),
             ),
-            onComplete = actions.completeDetailTutorial,
-            onSkipAll = actions.skipAllTutorials,
+            onComplete = actions.tutorialActions.completeDetailTutorial,
+            onSkipAll = actions.tutorialActions.skipAllTutorials,
         )
     }
 }

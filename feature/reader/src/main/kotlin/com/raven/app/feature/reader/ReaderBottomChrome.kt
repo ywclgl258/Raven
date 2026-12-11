@@ -30,9 +30,9 @@ internal fun ReaderQueueConfirmation(
 ) {
     QueueNextConfirmationCard(
         session = activeQueueSession,
-        onContinueNext = actions.advanceQueue,
-        onDismiss = actions.dismissQueueNextCard,
-        onEndQueue = actions.endQueueSession,
+        onContinueNext = actions.navigationActions.advanceQueue,
+        onDismiss = actions.navigationActions.dismissQueueNextCard,
+        onEndQueue = actions.navigationActions.endQueueSession,
     )
 }
 
@@ -70,26 +70,26 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
 
 @Composable
 internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenActions) {
-    val scrubPreview by actions.scrubPreviewState.collectAsStateWithLifecycle()
+    val scrubPreview by actions.streams.scrubPreviewState.collectAsStateWithLifecycle()
     ReaderBottomControlBar(
         uiState = uiState,
         scrubPreview = scrubPreview,
-        onScrubPreview = actions.previewScrubPage,
-        onScrubCancel = actions.endScrubPreview,
+        onScrubPreview = actions.viewportActions.previewScrubPage,
+        onScrubCancel = actions.viewportActions.endScrubPreview,
         onScrubCommit = { targetPage ->
-            actions.endScrubPreview()
-            actions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
+            actions.viewportActions.endScrubPreview()
+            actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
         },
-        onOpenThumbnails = { actions.openSheet(ReaderSheet.THUMBNAILS) },
-        onOpenBookmarks = { actions.openSheet(ReaderSheet.BOOKMARKS) },
-        onToggleSpreadOffset = actions.toggleSpreadPageOffset,
-        onToggleModePanel = { actions.toggleQuickPanel(ReaderQuickPanel.MODE) },
-        onToggleBrightnessPanel = { actions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
-        onOpenSettings = { actions.openSheet(ReaderSheet.SETTINGS) },
-        onPreviousChapter = actions.openPreviousChapter,
-        onNextChapter = actions.openNextChapter,
-        onOpenChapters = { actions.openSheet(ReaderSheet.CHAPTERS) },
-        onJumpToPage = { page -> actions.jumpToPage(page, 0, false, uiState.displayMediaId) },
+        onOpenThumbnails = { actions.panelActions.openSheet(ReaderSheet.THUMBNAILS) },
+        onOpenBookmarks = { actions.panelActions.openSheet(ReaderSheet.BOOKMARKS) },
+        onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
+        onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
+        onToggleBrightnessPanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
+        onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.SETTINGS) },
+        onPreviousChapter = actions.navigationActions.openPreviousChapter,
+        onNextChapter = actions.navigationActions.openNextChapter,
+        onOpenChapters = { actions.panelActions.openSheet(ReaderSheet.CHAPTERS) },
+        onJumpToPage = { page -> actions.navigationActions.jumpToPage(page, 0, false, uiState.displayMediaId) },
     )
 }
 

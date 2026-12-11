@@ -29,15 +29,15 @@ internal fun ReaderReadingSurface(
         ReaderMode.STRIP -> {
             StripReaderViewport(
                 uiState = uiState,
-                requests = actions.stripScrollRequests,
+                requests = actions.streams.stripScrollRequests,
                 scrollTouch = scrollTouch,
-                onStripProgressChanged = actions.onStripViewportProgress,
-                onSingleTap = actions.toggleChrome,
-                onRetryPage = actions.retryAppendedChapterPage,
-                onRetryAppendChapter = actions.retryAppendNextChapter,
-                onInteractionChanged = actions.onInteractionStateChanged,
-                onEndReached = actions.onStripEndReached,
-                onChapterPullReleased = actions.onStripChapterPullReleased,
+                onStripProgressChanged = actions.viewportActions.onStripViewportProgress,
+                onSingleTap = actions.pageActions.toggleChrome,
+                onRetryPage = actions.pageActions.retryAppendedChapterPage,
+                onRetryAppendChapter = actions.pageActions.retryAppendNextChapter,
+                onInteractionChanged = actions.pageActions.onInteractionStateChanged,
+                onEndReached = actions.pageActions.onStripEndReached,
+                onChapterPullReleased = actions.pageActions.onStripChapterPullReleased,
                 keyboardZoomSteps = keyboardZoomSteps,
             )
         }
@@ -45,13 +45,13 @@ internal fun ReaderReadingSurface(
             PagedHorizontalViewport(
                 reverseLayout = uiState.preferences.mode == ReaderMode.RTL,
                 uiState = uiState,
-                events = actions.events,
-                onLogicalPageChanged = actions.onLogicalPageChanged,
-                onSingleTap = actions.toggleChrome,
-                onRetryPage = actions.retryPage,
-                onZoomedChanged = actions.onInteractionStateChanged,
-                onPreviousPage = { actions.navigateAdjacentPage(false) },
-                onNextPage = { actions.navigateAdjacentPage(true) },
+                events = actions.streams.events,
+                onLogicalPageChanged = actions.pageActions.onLogicalPageChanged,
+                onSingleTap = actions.pageActions.toggleChrome,
+                onRetryPage = actions.pageActions.retryPage,
+                onZoomedChanged = actions.pageActions.onInteractionStateChanged,
+                onPreviousPage = { actions.navigationActions.navigateAdjacentPage(false) },
+                onNextPage = { actions.navigationActions.navigateAdjacentPage(true) },
                 keyboardZoomSteps = keyboardZoomSteps,
             )
         }
@@ -65,13 +65,13 @@ internal fun ReaderReadingSurface(
                 SpreadReaderViewport(
                     navigator = nav,
                     uiState = uiState,
-                    events = actions.events,
-                    onSheetChanged = actions.onSpreadSheetChanged,
-                    onSingleTap = actions.toggleChrome,
-                    onRetryPage = actions.retryPage,
-                    onZoomedChanged = actions.onInteractionStateChanged,
-                    onPreviousPage = { actions.navigateAdjacentPage(false) },
-                    onNextPage = { actions.navigateAdjacentPage(true) },
+                    events = actions.streams.events,
+                    onSheetChanged = actions.pageActions.onSpreadSheetChanged,
+                    onSingleTap = actions.pageActions.toggleChrome,
+                    onRetryPage = actions.pageActions.retryPage,
+                    onZoomedChanged = actions.pageActions.onInteractionStateChanged,
+                    onPreviousPage = { actions.navigationActions.navigateAdjacentPage(false) },
+                    onNextPage = { actions.navigationActions.navigateAdjacentPage(true) },
                     keyboardZoomSteps = keyboardZoomSteps,
                 )
             }
@@ -124,7 +124,7 @@ internal fun ReaderContentStage(
                         siteName = uiState.siteDisplayName,
                         message = uiState.authMessage ?: "阅读该站点图集需要先完成账号登录或导入 Cookie。",
                         onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
-                        onRetry = actions.reloadGallery,
+                        onRetry = actions.pageActions.reloadGallery,
                     )
                 }
             }
@@ -137,7 +137,7 @@ internal fun ReaderContentStage(
                     RavenErrorState(
                         title = "无法打开阅读器",
                         message = uiState.errorMessage ?: "图集暂无可阅读页面，请检查网络或下载完整性。",
-                        onRetry = actions.reloadGallery,
+                        onRetry = actions.pageActions.reloadGallery,
                         secondaryActionLabel = when {
                             uiState.supportsChallengeVerification -> "打开安全验证"
                             uiState.challengeRequired -> "用浏览器打开"

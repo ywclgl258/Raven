@@ -637,3 +637,36 @@ powershell -NoProfile -File .\scripts\check-redlines.ps1
 2. **保留 `androidx.compose.runtime.getValue` / `setValue` 导入** —— 它们只服务于 `by remember` 委托，文本检索不到简单名，自动清理 import 时极易被误删并导致编译失败。
 3. 新文件以「切分点前一个空行」为界，不要把下一个函数的 `@Composable`/`@OptIn`/KDoc 留在上一个文件尾部。
 4. 拆分后立即跑 `:module:compileDebugKotlin`，再跑对应 `*ViewModelTest`。
+
+---
+
+## 7. 媒体详情页 Hero 契约对比
+
+Raven 有 4 套媒体首屏视觉实现，分别服务不同媒体形态与页面层级。本节记录它们当前的契约边界，供新增媒体形态时对齐；**当前结论是不合并**（依据见 7.2）。
+
+### 7.1 四套 Hero 的契约对比
+
+| 维度 | 图集详情 Hero | 视频播放详情面板 | 音频作品 Hero | 站点首页影院 Banner |
+|---|---|---|---|---|
+| 入口 | `GalleryHeroHeader`（`feature/reader/GalleryDetailHero.kt`） | `PlayerDetailPane` 等 `PlayerDetail*`（`feature/player/`） | `AudioHeroHeader` / `AudioWorkCover` / `AudioWorkMeta`（`feature/player/AudioWorkHero.kt`） | `LazyListScope.cinemaHero`（`feature/browse/CinemaHero.kt`）→ `RavenHeroBanner`（`:core:designsystem`） |
+| 承载容器 | 详情页 `Column` 首块（宽屏 `GalleryWideDetail` 双栏左栏 / 窄屏 `GalleryNarrowDetail`） | 竖屏在播放器下方、宽屏（`>= 840dp`）在播放器侧栏的可滚动详情面板，全屏与 PiP 隐藏 | 作品页首块 + 紧凑变体（`audioCompactHeader`） | 首页 `LazyColumn` 首个 `item` |
+| 封面 | 固定 `122dp` 宽封面（`GalleryCover`），点击进入阅读器 | 无独立封面（画面即封面） | `AudioWorkCover`（点击播放/暂停，带 `glowTint` 投影）+ `AudioCreatorChips` 创作者胶囊 | 全出血轮播封面（`RavenHeroBanner`） |
+| 标题 / 元数据 | 标题 `titleLarge`（最多 4 行）+ 作者链接 + `GalleryFacts` | 分节承载：元数据 / 简介 / 标签 / 评论 / 书签 / 相关推荐 | `AudioWorkMeta` + `AudioWorkStatsRow` + `AudioCreatorChips` | Banner 内标题（`headlineMedium`）+ 角标 |
+| 主操作 | `GalleryReadActions`（阅读 / 离线阅读 / 续读） | 播放控制与 `PlayerDetailActionsSection` | 点击封面播放/暂停（`onPrimaryPlayPause`）；`AudioTransportRow` 属于播放面板与快捷控制 Sheet，不在 Hero 内 | 白色高对比主 CTA「播放 / 立即收听」+ 次 CTA「+ 稍后看」 |
+| 环境光 | `rememberGalleryHeroTint` + `ambientHeroGlow(alpha = 0.14f)` | 不适用 | 封面取色 `ambientTint` → `ambientHeroGlow(alpha = 0.16f)` + 封面 `glowTint` 投影 | `cinemaHeroAmbientTint` + `rememberCinemaAmbientTint`（`Animatable` 过渡） |
+| 高度 / 降级 | `topContentInset` 内嵌，随内容增长 | 高度由剩余空间决定 | 随内容增长 | `cinemaHeroHeight()`：`240–430dp`；`SHORT` 高度档按 3.6 节规则钳制到 `0.6 × 视口高` |
+| `testTag` | — | `PlayerTestTags` 36 个稳定常量 | — | `raven_hero_banner` / `hero_play_cta` / `hero_watch_later_cta` / `hero_page_indicators` / `hero_pause_toggle` |
+
+### 7.2 契约边界与合并结论
+
+1. **不合并**：四者的承载容器、滚动模型与交互模型互不相同（首屏静态块 / 分节面板 / 双形态 / 轮播），强行统一只会引入大量条件分支；真正的视觉共性已经由 `:core:designsystem` 的 `RavenHeroBanner`、`ambientHeroGlow`、`rememberGalleryHeroTint`、`RavenImage` 承担，剩下重复的只有「封面 + 标题 + 主操作」的排版骨架，收益不足以抵消耦合成本。
+2. **共性只允许上提到 `:core:designsystem`**：同一段 Hero 排版出现第三处时，先在 design system 抽组件再各自调用；禁止 `:feature:*` 之间复制实现或互相依赖（见 4.3）。
+3. **环境光硬上限**：所有 Hero 环境光不透明度不得超过 `AMBIENT_GLOW_MAX_ALPHA = 0.18f`，且必须在 `LocalReduceTransparency` / `LocalMotionReduced` 下归零。
+4. **回调集合用数据类承载**：图集详情 Hero 的 12 个回调统一收敛为 `GalleryHeroActions`（`feature/reader/GalleryDetailHero.kt`），使 Hero 入口函数参数回到红线内（Composable ≤ 14、普通函数 ≤ 10、构造 ≤ 12，由 `scripts/check-redlines.ps1` 强制）。
+
+### 7.3 本轮清理的重复层
+
+| 已删除 | 原因 |
+|---|---|
+| `GalleryDetailHeroBlock.kt` | `GalleryHeroBlock` 是与 `GalleryHeroHeader` 参数完全同构的 1:1 转发层，全仓唯一调用点为 `GalleryDetailContent.GalleryHeader`，无任何附加职责，随 Hero 回调收敛一并删除 |
+

@@ -39,8 +39,8 @@ internal fun ReaderViewportLayout(
     val colors = LocalRavenColors.current
     BoxWithConstraints(
         modifier = (scrollTouch?.run {
-            modifier.observeTouches({ actions.resumeStripScrollAfterTouch() }) {
-                actions.setSmoothStripScroll(false)
+            modifier.observeTouches({ actions.viewportActions.resumeStripScrollAfterTouch() }) {
+                actions.automationPreferences.setSmoothStripScroll(false)
             }
         } ?: modifier)
             .fillMaxSize()
@@ -56,7 +56,7 @@ internal fun ReaderViewportLayout(
                         val isLongPress = native.isLongPress || native.repeatCount >= 4
                         // Avoid firing multiple rapid single-page steps while holding key until long-press fires.
                         if (native.repeatCount == 0 || native.repeatCount == 4 || native.isLongPress) {
-                            actions.handleVolumeKey(isVolUp, isLongPress)
+                            actions.pageActions.handleVolumeKey(isVolUp, isLongPress)
                         } else {
                             true
                         }
@@ -73,16 +73,16 @@ internal fun ReaderViewportLayout(
         val viewportWidthPx = (maxWidth.value * density.density).roundToInt()
         val viewportHeightPx = (maxHeight.value * density.density).roundToInt()
         LaunchedEffect(viewportWidthPx, viewportHeightPx) {
-            actions.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
+            actions.viewportActions.onViewportSizeChanged(viewportWidthPx, viewportHeightPx)
         }
         val isLandscape = maxWidth > maxHeight
         LaunchedEffect(isLandscape) {
-            actions.onViewportOrientationChanged(isLandscape)
+            actions.viewportActions.onViewportOrientationChanged(isLandscape)
         }
 
         ReaderContentStage(uiState, navigator, actions, scrollTouch, keyboardZoomSteps)
         ReaderStatusOverlays(uiState, motionReduced)
-        ReaderAutoWebtoonNotice(uiState, actions.undoAutoWebtoonSwitch, motionReduced)
+        ReaderAutoWebtoonNotice(uiState, actions.panelActions.undoAutoWebtoonSwitch, motionReduced)
         ReaderTopChrome(uiState, navigator, actions, openWorkDetail, motionReduced)
         ReaderFloatingQueueConfirmation(uiState, actions, motionReduced)
         ReaderBottomChrome(uiState, actions, motionReduced)

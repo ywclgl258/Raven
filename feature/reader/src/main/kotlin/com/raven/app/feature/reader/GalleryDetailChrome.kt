@@ -129,7 +129,7 @@ internal fun BoxScope.GalleryDetailTopBar(
         actions = {
             if (!uiState.isLocal) {
                 RavenIconButton(
-                    onClick = actions.loadDetail,
+                    onClick = actions.loadActions.loadDetail,
                     contentDescription = "刷新",
                 ) {
                     Icon(

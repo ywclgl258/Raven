@@ -62,20 +62,20 @@ private fun ReaderQuickPanelContent(
             isLandscapeViewport = uiState.isLandscapeViewport,
             stripPageGapDp = uiState.preferences.stripPageGapDp,
             upscaleMode = uiState.imageUpscaleMode,
-            onSelectMode = actions.setReadingMode,
-            onSelectFit = actions.setReaderFit,
-            onSelectStripGap = actions.setStripPageGapDp,
-            onSelectUpscaleMode = actions.setImageUpscaleMode,
+            onSelectMode = actions.layoutPreferences.setReadingMode,
+            onSelectFit = actions.layoutPreferences.setReaderFit,
+            onSelectStripGap = actions.layoutPreferences.setStripPageGapDp,
+            onSelectUpscaleMode = actions.pagePreferences.setImageUpscaleMode,
         )
         ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> ReaderQuickBrightnessAutoPagePanel(
             brightnessPercent = uiState.preferences.brightnessPercent,
             smoothStripScroll = uiState.smoothStripScroll,
-            onSmoothStripScrollChange = actions.setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
+            onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
             autoPageIntervalSeconds = uiState.autoPageIntervalSeconds,
             slideshowOrder = uiState.slideshowOrder,
-            onBrightnessPercentChange = actions.setBrightnessPercent,
-            onAutoPageIntervalChange = actions.setAutoPageInterval,
-            onSlideshowOrderChange = actions.setSlideshowOrder,
+            onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
+            onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
+            onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
         )
         ReaderQuickPanel.NONE -> Unit
     }

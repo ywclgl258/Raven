@@ -40,7 +40,7 @@ fun ReaderScreen(
     val smoothEnabled = uiState.smoothStripScroll && uiState.preferences.mode == ReaderMode.STRIP && !motionReduced
     val scrollTouch = remember(viewModel, smoothEnabled) { if (smoothEnabled) StripScrollTouch() else null }
     LaunchedEffect(motionReduced, uiState.preferences.mode) {
-        if (motionReduced || uiState.preferences.mode != ReaderMode.STRIP) actions.setSmoothStripScroll(false)
+        if (motionReduced || uiState.preferences.mode != ReaderMode.STRIP) actions.automationPreferences.setSmoothStripScroll(false)
     }
     val snackbarHostState = remember { SnackbarHostState() }
     val focusRequester = remember { FocusRequester() }
@@ -92,7 +92,7 @@ private fun openReaderWorkDetail(
     val targetUrl = activeParent?.url?.takeIf(String::isNotBlank)
         ?: detail?.item?.url?.takeIf(String::isNotBlank)
         ?: uiState.activeUrl
-    actions.dismissSheet()
+    actions.panelActions.dismissSheet()
     navigator.openGallery(
         siteId = targetSiteId,
         mediaId = targetMediaId,

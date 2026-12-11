@@ -123,10 +123,7 @@ private fun GalleryDetailUiState.completedStripPage(): Int? {
 internal fun GalleryTitleAndCover(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
-    onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
-    onOpenAuthor: (AuthorRef) -> Unit,
-    onLongPressAuthor: (AuthorRef) -> Unit,
+    actions: GalleryHeroActions,
     item: MediaItem,
     primaryAuthor: AuthorRef?,
     coverAspect: Float,
@@ -145,7 +142,7 @@ internal fun GalleryTitleAndCover(
         verticalAlignment = Alignment.Top,
     ) {
         // Cover Poster
-        GalleryCover(uiState, onOpenReader, onOpenResumeTarget, item, coverAspect, progressVal, canReadImages)
+        GalleryCover(uiState, actions.onOpenReader, actions.onOpenResumeTarget, item, coverAspect, progressVal, canReadImages)
 
         // Metadata Column
         Column(
@@ -160,7 +157,7 @@ internal fun GalleryTitleAndCover(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            GalleryAuthorLink(onOpenAuthor, onLongPressAuthor, primaryAuthor)
+            GalleryAuthorLink(actions.onOpenAuthor, actions.onLongPressAuthor, primaryAuthor)
 
             GalleryFacts(uiState, detail, ratingVal, dateLabelVal, languageVal, sizeLabelVal, downloadVal)
         }

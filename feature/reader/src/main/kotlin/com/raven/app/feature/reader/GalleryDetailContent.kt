@@ -66,17 +66,17 @@ internal fun GalleryDetailContent(
         }
 
         val tagsBlock: @Composable (compact: Boolean) -> Unit = { compact ->
-            GalleryTagBlock(uiState, actions.formatTagLabel, navigation::openTag, actions.openTagActions, allTags, compact)
+            GalleryTagBlock(uiState, actions.metadataActions.formatTagLabel, navigation::openTag, actions.metadataActions.openTagActions, allTags, compact)
         }
 
         val detailBodyItems: LazyListScope.(includeTags: Boolean) -> Unit = { includeTags ->
             galleryWorkItems(detail, navigation::openVideo, allTags, includeTags, tagsBlock, colors)
 
             galleryChaptersItems(
-                uiState, detail, actions.refreshChapters, navigation::openChapter, navigation::openChapterDetail,
-                navigation::openReader, actions.deleteBookmark, isSerialComic,
-                onDownloadChapter = actions.downloadChapter,
-                onDownloadNextChapters = actions.downloadNextUnreadChapters,
+                uiState, detail, actions.loadActions.refreshChapters, navigation::openChapter, navigation::openChapterDetail,
+                navigation::openReader, actions.chapterActions.deleteBookmark, isSerialComic,
+                onDownloadChapter = actions.chapterActions.downloadChapter,
+                onDownloadNextChapters = actions.chapterActions.downloadNextUnreadChapters,
             )
 
             galleryPreviewItems(
@@ -112,22 +112,24 @@ private fun GalleryHeader(
     navigation: GalleryDetailNavigation,
     actions: GalleryDetailActions,
 ) {
-    GalleryHeroBlock(
+    GalleryHeroHeader(
         uiState = uiState,
         detail = detail,
+        actions = GalleryHeroActions(
+            onOpenReader = navigation::openReader,
+            onOpenResumeTarget = navigation::openResume,
+            onOpenAuthor = navigation::openAuthor,
+            onLongPressAuthor = actions.metadataActions.openAuthorActions,
+            onToggleWatchLater = actions.collectionActions.toggleWatchLater,
+            onToggleFavorite = actions.collectionActions.toggleFavorite,
+            onToggleLike = actions.collectionActions.toggleLike,
+            onToggleSeriesFollow = actions.collectionActions.toggleSeriesFollow,
+            onOpenShelfPicker = actions.collectionActions.openShelfPicker,
+            onOpenDownloadSheet = actions.downloadActions.openDownloadSheet,
+            onExportCbz = actions.downloadActions.exportCbz,
+            onFindSameWork = navigation::findSameWork,
+        ),
         topContentInset = topContentInset,
         onAmbientTintResolved = onAmbientTintResolved,
-        onOpenReader = navigation::openReader,
-        onOpenResumeTarget = navigation::openResume,
-        onOpenAuthor = navigation::openAuthor,
-        onFindSameWork = navigation::findSameWork,
-        onLongPressAuthor = actions.openAuthorActions,
-        onToggleWatchLater = actions.toggleWatchLater,
-        onToggleFavorite = actions.toggleFavorite,
-        onToggleLike = actions.toggleLike,
-        onToggleSeriesFollow = actions.toggleSeriesFollow,
-        onOpenShelfPicker = actions.openShelfPicker,
-        onOpenDownloadSheet = actions.openDownloadSheet,
-        onExportCbz = actions.exportCbz,
     )
 }

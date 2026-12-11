@@ -212,30 +212,30 @@ internal fun NovelAnnotationSheets(uiState: NovelReaderUiState, actions: NovelRe
         NovelAnnotationActionSheet(
             target = target,
             bookmarked = uiState.annotations.any { it.blockIndex == target.blockIndex && it.isBookmark() },
-            onBookmark = { actions.toggleAnnotationBookmark(target) },
-            onHighlight = { color -> actions.highlightSelection(target, color) },
-            onNote = { color -> actions.openNoteEditor(target, color) },
-            onDismiss = actions.dismissAnnotationTarget,
+            onBookmark = { actions.annotationActions.toggleAnnotationBookmark(target) },
+            onHighlight = { color -> actions.annotationActions.highlightSelection(target, color) },
+            onNote = { color -> actions.annotationActions.openNoteEditor(target, color) },
+            onDismiss = actions.annotationActions.dismissAnnotationTarget,
         )
     }
     uiState.noteEditor?.let { draft ->
         NovelNoteEditorSheet(
             draft = draft,
-            onTextChange = actions.updateNoteText,
-            onColorChange = actions.updateNoteColor,
-            onSave = actions.saveNote,
-            onDelete = { actions.deleteNote(draft) },
-            onDismiss = actions.closeNoteEditor,
+            onTextChange = actions.noteActions.updateNoteText,
+            onColorChange = actions.noteActions.updateNoteColor,
+            onSave = actions.noteActions.saveNote,
+            onDelete = { actions.noteActions.deleteNote(draft) },
+            onDismiss = actions.noteActions.closeNoteEditor,
         )
     }
     if (uiState.showAnnotationsSheet) {
         NovelAnnotationListSheet(
             annotations = uiState.annotations,
             chapterUrls = uiState.volumes.flatMap { it.chapters }.associate { it.id to it.url },
-            onJump = actions.jumpToAnnotation,
-            onEditNote = actions.editAnnotationNote,
-            onDelete = actions.deleteAnnotation,
-            onDismiss = { actions.setAnnotationsSheetVisible(false) },
+            onJump = actions.annotationActions.jumpToAnnotation,
+            onEditNote = actions.annotationActions.editAnnotationNote,
+            onDelete = actions.noteActions.deleteAnnotation,
+            onDismiss = { actions.noteActions.setAnnotationsSheetVisible(false) },
         )
     }
     uiState.actionMessage?.let { message ->
@@ -244,7 +244,7 @@ internal fun NovelAnnotationSheets(uiState: NovelReaderUiState, actions: NovelRe
                 message = message,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 action = {
-                    RavenTextButton(text = "关闭", onClick = actions.clearActionMessage, size = RavenButtonSize.Small)
+                    RavenTextButton(text = "关闭", onClick = actions.noteActions.clearActionMessage, size = RavenButtonSize.Small)
                 },
             )
         }

@@ -51,7 +51,7 @@ internal fun ReaderTopBarActions(
                 feedback.perform(
                     if (uiState.isCurrentPageBookmarked) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
                 )
-                actions.toggleCurrentPageBookmark()
+                actions.panelActions.toggleCurrentPageBookmark()
             },
             contentDescription = if (uiState.isCurrentPageBookmarked) "取消书签" else "添加书签",
         ) {
@@ -70,7 +70,7 @@ internal fun ReaderTopBarActions(
         val favoriteBurst = rememberRavenLikeBurst()
         RavenIconButton(
             onClick = {
-                actions.toggleCurrentPageImageFavorite { added ->
+                actions.panelActions.toggleCurrentPageImageFavorite { added ->
                     if (added) favoriteBurst?.play()
                     feedback.perform(if (added) RavenFeedbackEffect.FAVORITE else RavenFeedbackEffect.TOGGLE_OFF)
                 }

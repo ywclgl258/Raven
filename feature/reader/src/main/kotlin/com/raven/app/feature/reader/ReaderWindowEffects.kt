@@ -89,18 +89,18 @@ internal fun ReaderWindowEffects(
         )
         windowSession = session
         session.registerVolumeKeyHandler { up, isLongPress ->
-            currentActions.handleVolumeKey(up, isLongPress)
+            currentActions.pageActions.handleVolumeKey(up, isLongPress)
         }
         val snapshot = currentUiState()
         session.setSystemBarsVisible(snapshot.chromeVisible)
         session.setReaderBrightness(snapshot.effectiveBrightnessFloat)
         session.setKeepScreenOn(snapshot.preferences.keepScreenOn)
         val unregisterKeyboard = currentRegisterKeyboardHandler { event -> currentKeyboardHandler(event) }
-        val releaseDownloads = currentActions.protectOpenDownloads()
+        val releaseDownloads = currentActions.exportActions.protectOpenDownloads()
         onDispose {
             releaseDownloads()
             unregisterKeyboard()
-            currentActions.flushProgress()
+            currentActions.sessionActions.flushProgress()
             session.release()
             if (windowSession === session) {
                 windowSession = null
@@ -120,13 +120,13 @@ internal fun ReaderWindowEffects(
     }
     // Also pause active auto-page loop and flush reading progress when the screen stops; resume on start.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        actions.setAutoPagePausedByLifecycle(true)
-        actions.flushProgress()
-        actions.stopReadingSession()
+        actions.sessionActions.setAutoPagePausedByLifecycle(true)
+        actions.sessionActions.flushProgress()
+        actions.sessionActions.stopReadingSession()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        actions.setAutoPagePausedByLifecycle(false)
-        actions.startReadingSession()
-        actions.onScreenStarted()
+        actions.sessionActions.setAutoPagePausedByLifecycle(false)
+        actions.sessionActions.startReadingSession()
+        actions.sessionActions.onScreenStarted()
     }
 }

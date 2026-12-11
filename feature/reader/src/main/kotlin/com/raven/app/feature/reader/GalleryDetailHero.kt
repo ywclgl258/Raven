@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -19,24 +20,29 @@ import com.raven.app.core.designsystem.theme.ambientHeroGlow
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.GalleryDetail
 
+/** 图集详情 Hero 的交互回调集合。 */
+@Immutable
+internal data class GalleryHeroActions(
+    val onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
+    val onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
+    val onOpenAuthor: (AuthorRef) -> Unit,
+    val onLongPressAuthor: (AuthorRef) -> Unit,
+    val onToggleWatchLater: () -> Unit,
+    val onToggleFavorite: () -> Unit,
+    val onToggleLike: () -> Unit,
+    val onToggleSeriesFollow: () -> Unit,
+    val onOpenShelfPicker: () -> Unit,
+    val onOpenDownloadSheet: () -> Unit,
+    val onExportCbz: () -> Unit,
+    val onFindSameWork: () -> Unit,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GalleryHeroHeader(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
-    onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
-    onOpenAuthor: (AuthorRef) -> Unit,
-    onLongPressAuthor: (AuthorRef) -> Unit,
-    onToggleWatchLater: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    onToggleLike: () -> Unit,
-    onToggleSeriesFollow: () -> Unit = {},
-    onOpenShelfPicker: () -> Unit = {},
-    onOpenDownloadSheet: () -> Unit,
-    onExportCbz: () -> Unit,
-    onFindSameWork: () -> Unit = {},
-
+    actions: GalleryHeroActions,
     topContentInset: Dp = 0.dp,
     onAmbientTintResolved: ((Color) -> Unit)? = null,
 ) {
@@ -67,19 +73,18 @@ internal fun GalleryHeroHeader(
         val canReadImages = detail.pageCount > 0 || detail.pages.isNotEmpty()
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             GalleryTitleAndCover(
-                uiState, detail, onOpenReader, onOpenResumeTarget, onOpenAuthor, onLongPressAuthor,
-                item, primaryAuthor, coverAspect, ratingVal, dateLabelVal, languageVal,
-                sizeLabelVal, downloadVal, progressVal, canReadImages,
+                uiState, detail, actions, item, primaryAuthor, coverAspect, ratingVal,
+                dateLabelVal, languageVal, sizeLabelVal, downloadVal, progressVal, canReadImages,
             )
-            GalleryReadActions(uiState, detail, onOpenReader, onOpenResumeTarget)
+            GalleryReadActions(uiState, detail, actions.onOpenReader, actions.onOpenResumeTarget)
         }
 
-        GallerySecondaryAuthorsRow(detail.authors, onOpenAuthor, onLongPressAuthor)
+        GallerySecondaryAuthorsRow(detail.authors, actions.onOpenAuthor, actions.onLongPressAuthor)
 
         GalleryLibraryActions(
-            uiState, detail, onToggleWatchLater, onToggleFavorite, onToggleLike,
-            onToggleSeriesFollow, onOpenShelfPicker, onFindSameWork, onOpenDownloadSheet,
-            onExportCbz, item,
+            uiState, detail, actions.onToggleWatchLater, actions.onToggleFavorite, actions.onToggleLike,
+            actions.onToggleSeriesFollow, actions.onOpenShelfPicker, actions.onFindSameWork,
+            actions.onOpenDownloadSheet, actions.onExportCbz, item,
         )
     }
 }

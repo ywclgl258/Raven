@@ -20,7 +20,7 @@ import com.raven.app.core.model.ReaderPreferences
 @Composable
 internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScreenActions) {
     RavenBottomSheet(
-        onDismissRequest = actions.dismissSheet,
+        onDismissRequest = actions.panelActions.dismissSheet,
         title = "阅读设置",
         subtitle = if (uiState.isPerBookOverride) {
             "本书独立设置 · ${uiState.siteDisplayName}"
@@ -61,57 +61,57 @@ private fun ReaderDisplayPreferenceSections(
 ) {
     ReaderScopeSettings(
         uiState = uiState,
-        onSetPerBookOverride = actions.setPerBookOverride,
-        onResetToSiteDefault = actions.resetToSiteDefault,
+        onSetPerBookOverride = actions.pagePreferences.setPerBookOverride,
+        onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
     )
 
     ReaderPageLayoutSettings(
         uiState = uiState,
-        onSelectMode = actions.setReadingMode,
-        onSelectFit = actions.setReaderFit,
-        onCropChange = actions.setCropPercent,
-        onAutoTrimMarginsChange = actions.setAutoTrimMargins,
-        onCombineCoverChange = actions.setCombineCover,
-        onSpreadSoloWidePagesChange = actions.setSpreadSoloWidePages,
-        onToggleSpreadShift = actions.toggleSpreadPageShift,
-        onStripPageGapChange = actions.setStripPageGapDp,
-        onSmartEdgeBackgroundChange = actions.setSmartEdgeBackground,
-        onAutoWebtoonDetectChange = actions.setAutoWebtoonDetect,
-        onShowStatusBarChange = actions.setShowStatusBar,
-        onAutoSplitWidePagesChange = actions.setAutoSplitWidePages,
-        onImageUpscaleModeChange = actions.setImageUpscaleMode,
-        onPreferOriginalChange = actions.setPreferOriginalImages,
+        onSelectMode = actions.layoutPreferences.setReadingMode,
+        onSelectFit = actions.layoutPreferences.setReaderFit,
+        onCropChange = actions.layoutPreferences.setCropPercent,
+        onAutoTrimMarginsChange = actions.layoutPreferences.setAutoTrimMargins,
+        onCombineCoverChange = actions.layoutPreferences.setCombineCover,
+        onSpreadSoloWidePagesChange = actions.layoutPreferences.setSpreadSoloWidePages,
+        onToggleSpreadShift = actions.layoutPreferences.toggleSpreadPageShift,
+        onStripPageGapChange = actions.layoutPreferences.setStripPageGapDp,
+        onSmartEdgeBackgroundChange = actions.layoutPreferences.setSmartEdgeBackground,
+        onAutoWebtoonDetectChange = actions.layoutPreferences.setAutoWebtoonDetect,
+        onShowStatusBarChange = actions.layoutPreferences.setShowStatusBar,
+        onAutoSplitWidePagesChange = actions.pagePreferences.setAutoSplitWidePages,
+        onImageUpscaleModeChange = actions.pagePreferences.setImageUpscaleMode,
+        onPreferOriginalChange = actions.pagePreferences.setPreferOriginalImages,
         prefs = prefs,
         spreadRtl = uiState.spreadRtl,
-        onSpreadRtlChange = actions.setSpreadRtl,
+        onSpreadRtlChange = actions.layoutPreferences.setSpreadRtl,
     )
 
     ReaderAppearanceSettings(
         prefs = prefs,
-        onSelectPalette = actions.setBackgroundPalette,
-        onSelectAnimation = actions.setPageAnimation,
+        onSelectPalette = actions.automationPreferences.setBackgroundPalette,
+        onSelectAnimation = actions.pagePreferences.setPageAnimation,
     )
 
     ReaderInteractionSettings(
         uiState = uiState,
-        onSelectTapZonePreset = actions.setTapZonePreset,
-        onTapZonesReversedChange = actions.setTapZonesReversed,
-        onMemoryBudgetMbChange = actions.setMemoryBudgetMb,
-        onTapZonesEnabledChange = actions.setTapZonesEnabled,
-        onTapZoneActionsChange = actions.setTapZoneActions,
+        onSelectTapZonePreset = actions.automationPreferences.setTapZonePreset,
+        onTapZonesReversedChange = actions.automationPreferences.setTapZonesReversed,
+        onMemoryBudgetMbChange = actions.automationPreferences.setMemoryBudgetMb,
+        onTapZonesEnabledChange = actions.automationPreferences.setTapZonesEnabled,
+        onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
     )
 
     ReaderColorSettings(
-        onSelectColorFilter = actions.setColorFilter,
-        onColorFilterIntensityChange = actions.setColorFilterIntensity,
+        onSelectColorFilter = actions.pagePreferences.setColorFilter,
+        onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
         prefs = prefs,
     )
 
     ReaderDeviceSettings(
-        onBrightnessPercentChange = actions.setBrightnessPercent,
-        onKeepScreenOnChange = actions.setKeepScreenOn,
-        onVolumeKeyPagingChange = actions.setVolumeKeyPaging,
-        onReverseVolumeKeysChange = actions.setReverseVolumeKeys,
+        onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
+        onKeepScreenOnChange = actions.pagePreferences.setKeepScreenOn,
+        onVolumeKeyPagingChange = actions.automationPreferences.setVolumeKeyPaging,
+        onReverseVolumeKeysChange = actions.automationPreferences.setReverseVolumeKeys,
         prefs = prefs,
     )
 }
@@ -125,20 +125,20 @@ private fun ReaderFlowPreferenceSections(
 ) {
     ReaderAutoPageSettings(
         uiState = uiState,
-        onAutoScrollSpeedChange = actions.setAutoScrollSpeedDp,
-        onSmoothStripScrollChange = actions.setSmoothStripScroll,
-        onResumeStripScrollAfterTouchChange = actions.setResumeStripScrollAfterTouch,
-        onAutoPageIntervalChange = actions.setAutoPageInterval,
-        onSlideshowOrderChange = actions.setSlideshowOrder,
+        onAutoScrollSpeedChange = actions.automationPreferences.setAutoScrollSpeedDp,
+        onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll,
+        onResumeStripScrollAfterTouchChange = actions.automationPreferences.setResumeStripScrollAfterTouch,
+        onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
+        onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
         prefs = prefs,
     )
 
     ReaderPageExportSettings(
-        onDismiss = actions.dismissSheet,
+        onDismiss = actions.panelActions.dismissSheet,
         uiState = uiState,
-        onToggleBookmark = actions.toggleCurrentPageBookmark,
-        onToggleImageFavorite = actions.toggleCurrentPageImageFavorite,
-        onExportCurrentPage = actions.exportCurrentPage,
-        onExportCbz = actions.exportCbz,
+        onToggleBookmark = actions.panelActions.toggleCurrentPageBookmark,
+        onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
+        onExportCurrentPage = actions.exportActions.exportCurrentPage,
+        onExportCbz = actions.exportActions.exportCbz,
     )
 }

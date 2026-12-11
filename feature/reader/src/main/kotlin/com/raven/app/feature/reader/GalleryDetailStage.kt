@@ -51,11 +51,11 @@ internal fun GalleryDetailStage(
                     message = uiState.authMessage
                         ?: "该站点需要有效登录会话后才能浏览图集，请前往账号管理完成登录或导入 Cookie。",
                     onOpenAccount = { navigator.openSiteAccount(uiState.siteId) },
-                    onRetry = actions.loadDetail,
+                    onRetry = actions.loadActions.loadDetail,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
-            2 -> GalleryDetailErrorState(navigator, uiState, topBarClearance, actions.loadDetail)
+            2 -> GalleryDetailErrorState(navigator, uiState, topBarClearance, actions.loadActions.loadDetail)
             else -> {
                 val activeDetail = detail ?: return@RavenContentCrossfade
                 GalleryDetailContent(

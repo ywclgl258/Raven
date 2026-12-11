@@ -57,17 +57,17 @@ internal fun NovelReaderHudOverlay(
                 RavenIconButton(
                     icon = RavenIcons.Outlined.BookmarkBorder,
                     contentDescription = "书签与笔记",
-                    onClick = { actions.setAnnotationsSheetVisible(true) },
+                    onClick = { actions.noteActions.setAnnotationsSheetVisible(true) },
                 )
                 RavenIconButton(
                     icon = RavenIcons.Outlined.Search,
                     contentDescription = "书内搜索",
-                    onClick = actions.openSearch,
+                    onClick = actions.tocActions.openSearch,
                 )
                 RavenIconButton(
                     icon = if (uiState.autoScrollEnabled) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
                     contentDescription = if (uiState.autoScrollEnabled) "暂停自动滚屏" else "开始自动滚屏",
-                    onClick = actions.toggleAutoScroll,
+                    onClick = actions.navigationActions.toggleAutoScroll,
                 )
                 RavenIconButton(
                     icon = if (ttsActive) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Headphones,
@@ -82,13 +82,13 @@ internal fun NovelReaderHudOverlay(
             ) {
                 NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    RavenTextButton(text = "上一章", onClick = actions.openPreviousChapter, accent = false)
-                    RavenTextButton(text = "目录", onClick = { actions.setTocSheetVisible(true) }, accent = false)
-                    RavenTextButton(text = "搜索", onClick = actions.openSearch, accent = false)
+                    RavenTextButton(text = "上一章", onClick = actions.navigationActions.openPreviousChapter, accent = false)
+                    RavenTextButton(text = "目录", onClick = { actions.tocActions.setTocSheetVisible(true) }, accent = false)
+                    RavenTextButton(text = "搜索", onClick = actions.tocActions.openSearch, accent = false)
                     RavenTextButton(text = if (ttsActive) "停听" else "听书", onClick = onToggleTts, accent = ttsActive)
                     RavenTextButton(text = "导出", onClick = onExportTxt, accent = false)
-                    RavenTextButton(text = "设置", onClick = { actions.setSettingsSheetVisible(true) }, accent = false)
-                    RavenTextButton(text = "下一章", onClick = actions.openNextChapter, accent = true)
+                    RavenTextButton(text = "设置", onClick = { actions.tocActions.setSettingsSheetVisible(true) }, accent = false)
+                    RavenTextButton(text = "下一章", onClick = actions.navigationActions.openNextChapter, accent = true)
                 }
             }
         }
