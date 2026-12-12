@@ -25,6 +25,7 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.net.URI
 import kotlinx.coroutines.async
@@ -46,6 +47,8 @@ class CosersloveSitePlugin(
 ) : SitePlugin, FeedSource, GallerySource, SearchSource, LinkResolver {
 
     private val videoSitemap = CosersloveVideoSitemap(httpClient)
+
+    override val videoSource: VideoSource = cosersloveVideoSource(this, videoSitemap)
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val feedSource: FeedSource = this
@@ -319,7 +322,7 @@ class CosersloveSitePlugin(
             return ResolvedLink.Gallery(id, albumId, CosersloveParsers.canonicalAlbumUrl(albumId))
         }
         CosersloveParsers.videoId(url)?.let { videoId ->
-            return ResolvedLink.Gallery(id, videoId, COSERSLOVE_BASE_URL + "/video/" + videoId)
+            return ResolvedLink.Video(id, videoId, COSERSLOVE_BASE_URL + "/video/" + videoId)
         }
         val (section, page) = CosersloveParsers.feedSectionAndPage(uri.path.orEmpty()) ?: return null
         return ResolvedLink.Feed(FeedRequest(siteId = id, section = section, page = page))

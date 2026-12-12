@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -121,5 +122,34 @@ class CosersloveVideoSitemapTest {
         assertEquals(1, page.items.size)
         assertEquals("Channel Card", page.items.single().title)
         assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun `video detail plays the challenge-free HLS master playlist`() = runBlocking {
+        val videoId = "11111111-1111-5111-8111-111111111111"
+        block(videoId, "Playable")
+        val plugin = plugin(sitemap(entries))
+
+        val detail = plugin.videoSource.loadVideoDetail("https://coserslove.com/video/" + videoId)
+
+        assertEquals(MediaKind.VIDEO, detail.item.kind)
+        assertTrue(detail.item.url.endsWith("/master.m3u8"))
+        assertEquals(1, detail.streams.size)
+        val hls = detail.streams.single()
+        assertTrue(hls.isHls)
+        assertEquals("application/vnd.apple.mpegurl", hls.mimeTypeHint)
+        assertTrue(hls.url.endsWith("/master.m3u8"))
+    }
+
+    @Test
+    fun `video feed cards carry the playable HLS url and VIDEO kind`() = runBlocking {
+        block("55555555-5555-5555-8555-555555555555", "Card")
+        val page = plugin(sitemap(entries)).loadFeed(
+            FeedRequest(siteId = SiteId.COSERSLOVE, section = COSERSLOVE_VIDEO_SECTION, page = 1),
+        )
+
+        val card = page.items.single()
+        assertEquals(MediaKind.VIDEO, card.kind)
+        assertTrue(card.url.endsWith("/master.m3u8"))
     }
 }

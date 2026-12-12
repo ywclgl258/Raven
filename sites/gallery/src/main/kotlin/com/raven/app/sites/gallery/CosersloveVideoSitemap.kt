@@ -61,8 +61,10 @@ internal class CosersloveVideoSitemap(
             MediaItem(
                 siteId = SiteId.COSERSLOVE,
                 id = work.id,
-                url = COSERSLOVE_BASE_URL + "/video/" + work.id,
-                kind = MediaKind.PHOTO,
+                // The HLS master playlist is challenge-free, so the card carries the playable URL
+                // directly; opening it resolves through [com.raven.app.core.sitespi.ResolvedLink.Video].
+                url = work.streamUrl.ifBlank { COSERSLOVE_BASE_URL + "/video/" + work.id },
+                kind = MediaKind.VIDEO,
                 title = work.title,
                 coverUrl = work.thumbnail.ifBlank { COSERSLOVE_BASE_URL + "/logo.png" },
             )
