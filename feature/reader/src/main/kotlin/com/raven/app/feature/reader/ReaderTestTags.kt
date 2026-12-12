@@ -32,4 +32,6 @@ object ReaderTestTags {
     const val READER_MODE_PANEL: String = "reader_mode_panel"
     const val READER_BRIGHTNESS_PANEL: String = "reader_brightness_panel"
     const val READER_AUTO_WEBTOON_BANNER: String = "reader_auto_webtoon_banner"
+    const val READER_INLINE_GUIDE: String = "reader_inline_guide"
+    const val GALLERY_DETAIL_INLINE_GUIDE: String = "gallery_detail_inline_guide"
 }

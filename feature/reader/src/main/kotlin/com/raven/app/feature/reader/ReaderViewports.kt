@@ -40,7 +40,7 @@ internal fun StripReaderViewport(
     val transform = rememberReaderZoomState(Unit)
     val isZoomed by remember { derivedStateOf { transform.zoom > ReaderGeometry.MIN_ZOOM + 0.01f } }
     val stripAutoScrollEnabled = scrollTouch != null && !motionReduced && !isZoomed && !uiState.isLoading &&
-        !uiState.showReaderTutorial && !uiState.chromeVisible &&
+        !uiState.chromeVisible &&
         uiState.activeSheet == ReaderSheet.NONE &&
         uiState.activeQuickPanel == ReaderQuickPanel.NONE && !uiState.isChapterTransitionLoading &&
         uiState.pendingStripRestoreOffsetPx == null

@@ -152,8 +152,6 @@ internal fun FavoriteTagRow(
                     text = "$siteLabel · ${formatRelativeTime(fav.addedAt)}",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

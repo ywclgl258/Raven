@@ -29,7 +29,6 @@ internal fun ChapterPickerHeader(
     title: String,
     readState: ChapterPickerReadState,
     onOpenNextUnread: ((MediaItem) -> Unit)?,
-    selectHint: String,
     completedCount: Int,
     ascendingState: MutableState<Boolean>,
     filterState: MutableState<ChapterFilter>,
@@ -45,7 +44,7 @@ internal fun ChapterPickerHeader(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ChapterPickerTitleRow(
-            title, loading, chapters, readState, completedCount, selectHint,
+            title, loading, chapters, readState, completedCount,
             onOpenNextUnread, ascending, onToggleAscending = { ascending = !ascending },
         )
         ChapterFilterChips(
@@ -66,7 +65,6 @@ private fun ChapterPickerTitleRow(
     chapters: List<MediaItem>,
     readState: ChapterPickerReadState,
     completedCount: Int,
-    selectHint: String,
     onOpenNextUnread: ((MediaItem) -> Unit)?,
     ascending: Boolean,
     onToggleAscending: () -> Unit,
@@ -91,7 +89,7 @@ private fun ChapterPickerTitleRow(
                     loading -> "章节载入中…"
                     chapters.isEmpty() -> "暂无章节"
                     completedCount > 0 -> "共 ${chapters.size} 章 · 已读 $completedCount 章"
-                    else -> "共 ${chapters.size} 章 · $selectHint"
+                    else -> "共 ${chapters.size} 章"
                 },
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = colors.inkSecondary,

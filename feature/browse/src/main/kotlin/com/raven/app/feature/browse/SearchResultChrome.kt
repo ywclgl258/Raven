@@ -46,8 +46,7 @@ internal fun CrossSitePaginationHeader(
             style = MaterialTheme.typography.labelMedium.tabular(),
             color = colors.inkSecondary,
             modifier = Modifier.weight(1f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 3,
         )
         if (isLoadingAny) {
             RavenCircularProgress(

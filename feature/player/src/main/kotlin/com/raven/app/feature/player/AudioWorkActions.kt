@@ -76,7 +76,7 @@ internal fun AudioPrimaryActionBar(
         }
         if (ui.hasOtherActiveAudio) {
             RavenCompactBanner(
-                message = "其他作品正在后台播放 · 点击将切换至此作品",
+                message = "其他作品正在后台播放",
                 tone = RavenStatusTone.NEUTRAL,
                 icon = RavenIcons.Outlined.Headphones,
             )

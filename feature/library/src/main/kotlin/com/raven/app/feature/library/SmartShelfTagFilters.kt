@@ -9,6 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -26,8 +28,8 @@ internal fun FrequentTagFilters(
     if (frequentTags.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "高频标签快选（轻点切换：忽略 → ✓ 必须包含 → ✕ 必须排除）",
-                style = MaterialTheme.typography.labelSmall,
+                text = "高频标签快选",
+                style = MaterialTheme.typography.labelMedium,
                 color = colors.inkSecondary,
             )
             FlowRow(
@@ -63,7 +65,7 @@ internal fun SmartShelfTriStateTagPill(
     RavenCompactTagPill(
         label = "$prefix$label",
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.semantics { stateDescription = state.accessibilityLabel },
         selected = state == SmartShelfTagTriState.INCLUDE,
         emphasized = state == SmartShelfTagTriState.EXCLUDE,
     )
@@ -73,10 +75,10 @@ internal fun SmartShelfTriStateTagPill(
  * Tri-state filter mode for a tag pill inside Smart Shelf combined rules:
  * `IGNORE -> INCLUDE (✓ 必须包含) -> EXCLUDE (✕ 必须排除) -> IGNORE`.
  */
-enum class SmartShelfTagTriState {
-    IGNORE,
-    INCLUDE,
-    EXCLUDE,
+enum class SmartShelfTagTriState(val accessibilityLabel: String) {
+    IGNORE("不参与筛选"),
+    INCLUDE("必须包含"),
+    EXCLUDE("必须排除"),
 }
 
 data class SmartShelfTagChipOption(

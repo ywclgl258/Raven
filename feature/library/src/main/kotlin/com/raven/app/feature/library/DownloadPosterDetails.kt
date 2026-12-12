@@ -46,8 +46,6 @@ internal fun DownloadPosterDetails(
                 text = detailLine,
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         if (item.status == DownloadStatus.RETRY_WAIT) {

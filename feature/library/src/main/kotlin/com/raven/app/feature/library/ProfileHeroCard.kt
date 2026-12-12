@@ -81,8 +81,6 @@ internal fun BoxScope.ProfileHeroActions(
             text = hero.resumeCaption,
             style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
 
         Row(

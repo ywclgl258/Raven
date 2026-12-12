@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -132,8 +131,7 @@ internal fun RestoredAnchorBanner(
             text = "上次浏览至第 $throughPage 页",
             style = MaterialTheme.typography.bodySmall.tabular(),
             color = colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
             modifier = Modifier
                 .weight(1f)
                 .padding(start = 4.dp),

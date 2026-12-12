@@ -57,8 +57,6 @@ internal fun DownloadGroupRow(
                 text = "${group.itemCount} 项 · 已完成 ${group.completedCount} · ${RavenFormatters.formatByteSize(group.totalBytes)}",
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         RavenIconButton(

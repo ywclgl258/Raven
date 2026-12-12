@@ -53,7 +53,7 @@ internal fun PinnedSiteSection(
 ) {
     val colors = LocalRavenColors.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PinnedSiteHeader(sites.size, reorderEnabled, pinnedExpanded, onToggle)
+        PinnedSiteHeader(sites.size, pinnedExpanded, onToggle)
         val motionReduced = LocalMotionReduced.current
         val (enter, exit) = browseSectionTransitions(motionReduced)
         AnimatedVisibility(
@@ -76,7 +76,7 @@ internal fun PinnedSiteSection(
 }
 
 @Composable
-private fun PinnedSiteHeader(count: Int, reorderEnabled: Boolean, pinnedExpanded: Boolean, onToggle: () -> Unit) {
+private fun PinnedSiteHeader(count: Int, pinnedExpanded: Boolean, onToggle: () -> Unit) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -114,15 +114,6 @@ private fun PinnedSiteHeader(count: Int, reorderEnabled: Boolean, pinnedExpanded
                 text = count.toString(),
                 tone = if (count > 0) RavenStatusTone.ACCENT else RavenStatusTone.NEUTRAL,
             )
-            if (reorderEnabled && count > 1) {
-                Text(
-                    text = "长按拖动排序",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.inkTertiary,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("site_switcher_reorder_hint"),
-                )
-            }
         }
 
         val motionReduced = LocalMotionReduced.current

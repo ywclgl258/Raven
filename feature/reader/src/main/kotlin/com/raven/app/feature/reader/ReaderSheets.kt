@@ -51,7 +51,7 @@ internal fun ReaderThumbnailsSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "页面缩略图",
-        subtitle = "当前第 $activeCurrentPage / $activeTotalPages 页 · 点击直达",
+        subtitle = "当前第 $activeCurrentPage / $activeTotalPages 页",
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier.testTag(ReaderTestTags.READER_THUMBNAILS_SHEET),
     ) {

@@ -37,7 +37,7 @@ internal fun PageBookmarksSection(
     ) {
         RavenSectionHeader(
             title = "页码书签",
-            subtitle = "${bookmarks.size} 条 · 点击跳转",
+            subtitle = "${bookmarks.size} 条",
         )
         RavenGroupedSection(
             modifier = Modifier.padding(horizontal = 16.dp),

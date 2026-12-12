@@ -306,8 +306,7 @@ private fun AudioQuickHeaderRow(
                     text = state.quickStatusLine(),
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = if (state.isPlaying) colors.crimsonText else colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
         }

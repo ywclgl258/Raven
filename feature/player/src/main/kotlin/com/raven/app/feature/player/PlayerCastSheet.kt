@@ -128,7 +128,6 @@ private fun PlayerCastActiveControls(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSliderRow(
             title = "投屏进度",
-            subtitle = "拖动后由电视端跳转",
             value = (uiState.positionMs / 1_000L).toFloat(),
             onValueChange = { onCastSeek((it * 1_000f).toLong()) },
             valueLabel = "${uiState.positionMs / 1_000L} 秒",

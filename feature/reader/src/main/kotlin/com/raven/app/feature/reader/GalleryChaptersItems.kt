@@ -52,7 +52,6 @@ internal fun LazyListScope.galleryChaptersItems(
                 onRefresh = onRefreshChapters,
                 readState = uiState.chapterPickerReadState,
                 onOpenNextUnread = onOpenChapter,
-                selectHint = "点击直接阅读，长按看单话详情",
             )
         }
         item(key = "chapter_batch_download") {

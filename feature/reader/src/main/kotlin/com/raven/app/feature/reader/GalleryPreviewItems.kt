@@ -46,7 +46,7 @@ internal fun LazyListScope.galleryPreviewItems(
         item(key = "thumbs_header") {
             RavenSectionHeader(
                 title = "图页预览",
-                subtitle = "共 $totalPages 页 · 点击直达对应页码",
+                subtitle = "共 $totalPages 页",
                 modifier = Modifier.testTag(ReaderTestTags.GALLERY_DETAIL_THUMBNAILS),
             )
         }

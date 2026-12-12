@@ -69,6 +69,9 @@ internal fun SubscriptionsScreen(
             contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (uiState.showSubscriptionsTutorial) {
+                item { SubscriptionsTutorial(uiState, actions) }
+            }
             subscriptionManagementItems(
                 uiState = uiState,
                 actions = actions,
@@ -114,7 +117,6 @@ private fun SubscriptionEditorsHost(
     }
     deleteTarget?.let { group -> ConfirmGroupDelete(actions, group, onDismissDelete) }
     deleteSavedSearchTarget?.let { saved -> ConfirmSavedSearchDelete(actions, saved, onDismissDeleteSearch) }
-    SubscriptionsTutorial(uiState, actions)
 }
 
 private fun SubscriptionsUiState.savedSearchesForSelectedSite(): List<SavedSearch> =

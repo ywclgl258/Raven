@@ -78,8 +78,6 @@ internal fun SiteActivityRow(
                     text = "视频 ${stat.watchedCount} 部 · 图册 ${stat.readCount} 部 · 收藏 ${stat.favoriteCount}",
                     style = MaterialTheme.typography.bodySmall.tabular(),
                     color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             RavenAnimatedCounter(

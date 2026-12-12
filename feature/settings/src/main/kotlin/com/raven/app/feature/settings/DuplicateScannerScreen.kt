@@ -45,6 +45,11 @@ internal fun ConfirmDuplicateDeletion(
             onConfirm = onConfirmDelete,
             modifier = Modifier.testTag("duplicate_delete_confirm_sheet"),
             extraContent = {
+                val pendingTone = if (uiState.pendingDeleteIsLastCopy) {
+                    RavenStatusTone.ERROR
+                } else {
+                    RavenStatusTone.WARNING
+                }
                 SettingsNoticeBanner(
                     title = if (uiState.pendingDeleteIsLastCopy) "注意：这是最后一份副本" else "副本详情",
                     message = buildString {
@@ -59,7 +64,8 @@ internal fun ConfirmDuplicateDeletion(
                             append("\n同组其余副本将保持完好无损。")
                         }
                     },
-                    tone = if (uiState.pendingDeleteIsLastCopy) RavenStatusTone.ERROR else RavenStatusTone.WARNING,
+                    tone = resolveStatusTone(pendingTone, duplicateScreenTones(uiState)),
+                    icon = statusIconFor(pendingTone),
                 )
             },
         )

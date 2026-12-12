@@ -120,7 +120,6 @@ internal fun BoxScope.GalleryDetailTopBar(
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
     RavenTopBar(
         title = uiState.detail?.item?.title ?: uiState.siteDisplayName,
-        subtitle = if (uiState.detail != null) uiState.siteDisplayName else null,
         style = RavenTopBarStyle(
             frostedFraction = if (stageKey == 3) scrollFrostedFraction else 0f,
             ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,

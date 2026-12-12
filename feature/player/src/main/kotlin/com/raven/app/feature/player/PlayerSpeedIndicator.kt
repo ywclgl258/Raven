@@ -21,8 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -96,14 +97,19 @@ internal fun BoxScope.PlayerTemporarySpeedOverlay(
                 )
                 Text(
                     text = if (isLockedSpeed) {
-                        "${formatSpeedLabel(uiState.local.temporarySpeedValue)} 已锁定 · 点按取消"
+                        "${formatSpeedLabel(uiState.local.temporarySpeedValue)} 已锁定"
                     } else {
-                        "${formatSpeedLabel(uiState.local.temporarySpeedValue)} · 上滑锁定 · 左右调档"
+                        formatSpeedLabel(uiState.local.temporarySpeedValue)
                     },
                     style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = if (isLockedSpeed) {
+                            "临时倍速 ${formatSpeedLabel(uiState.local.temporarySpeedValue)} 已锁定，点按取消"
+                        } else {
+                            "临时倍速 ${formatSpeedLabel(uiState.local.temporarySpeedValue)}，上滑锁定，左右调档"
+                        }
+                    },
                 )
             }
         }

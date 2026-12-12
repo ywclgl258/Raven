@@ -31,6 +31,8 @@ internal fun LazyListScope.duplicateScanSummary(
     onCancelScan: () -> Unit,
 ) {
     item(key = "duplicate_hero_summary") {
+        val screenTones = duplicateScreenTones(uiState)
+        val groupTone = if (uiState.groups.isNotEmpty()) RavenStatusTone.WARNING else RavenStatusTone.SUCCESS
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -58,8 +60,8 @@ internal fun LazyListScope.duplicateScanSummary(
                 }
                 RavenStatusPill(
                     text = "${uiState.groups.size} 组重复",
-                    tone = if (uiState.groups.isNotEmpty()) RavenStatusTone.WARNING else RavenStatusTone.SUCCESS,
-                    icon = RavenIcons.Outlined.FileCopy,
+                    tone = resolveStatusTone(groupTone, screenTones),
+                    icon = statusIconFor(groupTone),
                 )
             }
 
@@ -118,7 +120,8 @@ internal fun LazyListScope.duplicateScanStatus(
             SettingsNoticeBanner(
                 title = "操作失败",
                 message = errMsg,
-                tone = RavenStatusTone.ERROR,
+                tone = resolveStatusTone(RavenStatusTone.ERROR, duplicateScreenTones(uiState)),
+                icon = statusIconFor(RavenStatusTone.ERROR),
                 announceChanges = true,
             )
         }

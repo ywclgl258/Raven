@@ -59,8 +59,6 @@ internal fun ReaderQueueHeading(session: PlaybackQueueSession, onDismiss: () -> 
                 text = "队列下一项 · ${session.title}（剩余 ${session.remainingCount}）",
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         RavenIconButton(

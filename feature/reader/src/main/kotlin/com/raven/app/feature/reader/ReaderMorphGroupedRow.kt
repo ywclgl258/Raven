@@ -131,8 +131,6 @@ internal fun ReaderMorphGroupedRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

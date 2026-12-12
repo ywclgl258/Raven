@@ -155,4 +155,9 @@ internal fun LazyListScope.cinemaNotices(
             RavenTopBannerSlot(items = candidates)
         }
     }
+    if (uiState.showHomeInlineGuide) {
+        item(key = "cinema_home_inline_tutorial") {
+            HomeTutorial(uiState, actions, Modifier.padding(horizontal = 16.dp))
+        }
+    }
 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -16,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
@@ -84,10 +82,9 @@ internal fun LazyListScope.storageTransferProgress(
                     .testTag("storage_migration_progress_card"),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "正在执行 SHA-256 校验迁移…",
@@ -95,7 +92,6 @@ internal fun LazyListScope.storageTransferProgress(
                         color = colors.inkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = if (progress.totalBytes > 0L) {
@@ -105,7 +101,6 @@ internal fun LazyListScope.storageTransferProgress(
                         },
                         style = RavenTabularMediumTextStyle,
                         color = colors.inkSecondary,
-                        maxLines = 1,
                     )
                 }
 

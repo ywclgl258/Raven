@@ -59,6 +59,7 @@ internal fun DuplicateGroupHeader(
     primaryTitle: String,
     shortHash: String,
     chevronRotation: State<Float>,
+    screenTones: Set<RavenStatusTone>,
 ) {
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -95,7 +96,8 @@ internal fun DuplicateGroupHeader(
             ) {
                 RavenStatusPill(
                     text = "${group.copies.size} 份完全一致",
-                    tone = RavenStatusTone.WARNING,
+                    tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
+                    icon = statusIconFor(RavenStatusTone.WARNING),
                 )
                 RavenStatusPill(
                     text = "可释放 ${RavenFormatters.formatByteSize(group.reclaimableBytes)}",
@@ -127,6 +129,7 @@ internal fun DuplicateGroupCard(
     siteLabelProvider: (SiteId) -> String,
     onToggleExpanded: () -> Unit,
     onDeleteCopy: (DuplicateCopy) -> Unit,
+    screenTones: Set<RavenStatusTone>,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -149,7 +152,7 @@ internal fun DuplicateGroupCard(
             .ravenCardSurface()
             .testTag("duplicate_group_$shortHash"),
     ) {
-        DuplicateGroupHeader(colors, group, expanded, onToggleExpanded, primaryTitle, shortHash, chevronRotation)
+        DuplicateGroupHeader(colors, group, expanded, onToggleExpanded, primaryTitle, shortHash, chevronRotation, screenTones)
 
         AnimatedVisibility(
             visible = expanded,
@@ -158,7 +161,7 @@ internal fun DuplicateGroupCard(
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 group.copies.forEach { copy ->
-                    DuplicateCopyRow(colors, siteLabelProvider, deletingIdentityKey, onDeleteCopy, copy)
+                    DuplicateCopyRow(colors, siteLabelProvider, deletingIdentityKey, onDeleteCopy, copy, screenTones)
                 }
             }
         }
@@ -171,6 +174,7 @@ internal fun LazyListScope.duplicateGroups(
     onToggleGroup: (String) -> Unit,
     onRequestDeleteCopy: (DuplicateGroup, DuplicateCopy) -> Unit,
 ) {
+    val screenTones = duplicateScreenTones(uiState)
     items(
         items = uiState.groups,
         key = { it.fingerprint },
@@ -183,6 +187,7 @@ internal fun LazyListScope.duplicateGroups(
             siteLabelProvider = siteLabelProvider,
             onToggleExpanded = { onToggleGroup(group.fingerprint) },
             onDeleteCopy = { copy -> onRequestDeleteCopy(group, copy) },
+            screenTones = screenTones,
             modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(placementSpec = null),
         )
     }

@@ -28,7 +28,7 @@ internal fun handleReaderKeyboardEvent(
     ) {
         return false
     }
-    if (state.activeSheet != ReaderSheet.NONE || state.showReaderTutorial || state.authRequired ||
+    if (state.activeSheet != ReaderSheet.NONE || state.authRequired ||
         state.detail == null || state.pageNumbers.isEmpty()
     ) return false
 

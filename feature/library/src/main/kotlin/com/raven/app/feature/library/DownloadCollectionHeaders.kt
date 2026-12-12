@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
+import com.raven.app.core.designsystem.component.RavenTopBannerItem
+import com.raven.app.core.designsystem.component.RavenTopBannerSlot
 import com.raven.app.core.model.DownloadItem
 
 internal fun downloadHeaders(
@@ -18,34 +20,44 @@ internal fun downloadHeaders(
     horizontalPadding: Dp,
     header: (String, @Composable () -> Unit) -> Unit,
 ) {
-    if (!uiState.networkPolicy.isConnected) {
-        header("dl_net_offline") {
-            DownloadsNetworkPolicyBanners(uiState, horizontalPadding = horizontalPadding)
+    // v3.2 §8.2: 同屏最多 1 条顶部横幅，优先级「网络策略 > 批量入队 > 离线超分」。
+    val topBanners = buildList<RavenTopBannerItem> {
+        if (!uiState.networkPolicy.isConnected ||
+            (uiState.networkPolicy.unmeteredOnly && uiState.networkPolicy.isMetered)
+        ) {
+            add(
+                RavenTopBannerItem(key = "dl_net_policy", priority = 0) {
+                    DownloadsNetworkPolicyBanners(uiState, horizontalPadding = horizontalPadding)
+                },
+            )
         }
-    } else if (uiState.networkPolicy.unmeteredOnly && uiState.networkPolicy.isMetered) {
-        header("dl_net_metered") {
-            DownloadsNetworkPolicyBanners(uiState, horizontalPadding = horizontalPadding)
+        if (uiState.showBatchBanner) {
+            add(
+                RavenTopBannerItem(key = "dl_batch_banner", priority = 1) {
+                    DownloadsBatchProgressBanner(
+                        progress = uiState.batchProgress,
+                        onCancel = actions.batch.cancelBatchEnqueue,
+                        onDismiss = actions.batch.dismissBatchErrors,
+                        horizontalPadding = horizontalPadding,
+                    )
+                },
+            )
         }
-    }
-
-    if (uiState.showBatchBanner) {
-        header("dl_batch_banner") {
-            DownloadsBatchProgressBanner(
-                progress = uiState.batchProgress,
-                onCancel = actions.batch.cancelBatchEnqueue,
-                onDismiss = actions.batch.dismissBatchErrors,
-                horizontalPadding = horizontalPadding,
+        if (uiState.upscaleProgress.isRunning) {
+            add(
+                RavenTopBannerItem(key = "dl_upscale_banner", priority = 2) {
+                    DownloadsUpscaleProgressBanner(
+                        progress = uiState.upscaleProgress,
+                        onCancel = actions.tools.cancelUpscale,
+                        horizontalPadding = horizontalPadding,
+                    )
+                },
             )
         }
     }
-
-    if (uiState.upscaleProgress.isRunning) {
-        header("dl_upscale_banner") {
-            DownloadsUpscaleProgressBanner(
-                progress = uiState.upscaleProgress,
-                onCancel = actions.tools.cancelUpscale,
-                horizontalPadding = horizontalPadding,
-            )
+    if (topBanners.isNotEmpty()) {
+        header("dl_top_banner") {
+            RavenTopBannerSlot(items = topBanners)
         }
     }
 

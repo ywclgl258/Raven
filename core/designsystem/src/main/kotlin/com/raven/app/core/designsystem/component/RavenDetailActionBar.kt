@@ -55,8 +55,17 @@ data class RavenDetailActionItem(
 )
 
 /**
+ * Maximum number of equal-weight slots rendered by [RavenDetailActionBar]
+ * (DESIGN_SYSTEM v3.2 §8.3 action grading: one primary CTA + a single row of core actions).
+ */
+const val RAVEN_DETAIL_ACTION_MAX_SLOTS: Int = 5
+
+/**
  * Unified single-row detail action bar (`<= 5` equal-weight slots, `>= 52dp` touch target)
  * keeping primary media controls calm and focused while routing secondary actions to a sheet.
+ *
+ * At most [RAVEN_DETAIL_ACTION_MAX_SLOTS] actions are rendered; any extra action is silently
+ * dropped (the first ones win) instead of throwing, so existing call sites stay safe.
  */
 @Composable
 fun RavenDetailActionBar(
@@ -70,7 +79,7 @@ fun RavenDetailActionBar(
         horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        actions.forEach { action ->
+        actions.take(RAVEN_DETAIL_ACTION_MAX_SLOTS).forEach { action ->
             RavenDetailActionSlot(
                 action = action,
                 frosted = frosted,

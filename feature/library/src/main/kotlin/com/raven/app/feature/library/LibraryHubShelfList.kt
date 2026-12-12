@@ -52,8 +52,8 @@ internal fun LazyListScope.watchLaterShelf(
             if (uiState.watchLaterItems.isEmpty()) {
                 item(key = "hub_watch_later_empty") {
                     Text(
-                        text = "在详情页轻点「稍后看」加入这里",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "这里展示你标记为稍后观看的作品",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkTertiary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
                     )

@@ -1,8 +1,10 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHostState
@@ -11,9 +13,14 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.raven.app.core.designsystem.component.RavenButton
+import com.raven.app.core.designsystem.component.RavenButtonEmphasis
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenButtonTone
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
+import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -153,37 +160,67 @@ internal fun HomeMediaSheet(
     )
 }
 
+/**
+ * 首次进入首页的非阻断内联引导：与信息流同屏共存，可随时关闭；
+ * 完整功能指南保留在设置页，这里只保留两条要点。
+ */
 @Composable
 internal fun HomeTutorial(
     uiState: HomeUiState,
     feed: HomeFeedActions,
+    modifier: Modifier = Modifier,
 ) {
-    if (uiState.showHomeTutorial && !uiState.isLoading) {
-        val siteCount = uiState.allSites.size
-        RavenFeatureTutorialDialog(
-            featureTitle = "欢迎使用 Raven",
-            steps = listOf(
-                RavenTutorialStep(
-                    badge = "多站切换",
-                    title = "左上角快速切换站点",
-                    description = "点击顶部站点胶囊可在 $siteCount 个视频、漫画、写真与音声站点间即时切换，并支持常用站点置顶与自定义启动默认站。",
-                    icon = RavenIcons.Outlined.GridView,
-                ),
-                RavenTutorialStep(
-                    badge = "顺滑浏览",
-                    title = "下滑自动弹出回顶按钮",
-                    description = "任意长列表向下滑动时，右下角会弹性弹出「回到顶部」按钮，一键平滑回到页首，回到顶部后自动隐藏。",
-                    icon = RavenIcons.Outlined.VerticalAlignTop,
-                ),
-            ),
-            onComplete = {
-                feed.onDismissTutorial()
-                feed.onCompleteHomeTutorial()
-            },
-            onSkipAll = {
-                feed.onDismissTutorial()
-                feed.onSkipAllTutorials()
-            },
-        )
-    }
+    if (!uiState.showHomeInlineGuide) return
+    val steps = homeTutorialSteps(uiState.allSites.size)
+    RavenInlineBanner(
+        title = "欢迎使用 Raven",
+        message = steps.joinToString("\n") { "· ${it.title}：${it.description}" },
+        icon = steps.first().icon,
+        messageMaxLines = 6,
+        modifier = modifier.testTag("home_inline_tutorial"),
+        action = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RavenButton(
+                    text = "知道了",
+                    onClick = {
+                        feed.onDismissTutorial()
+                        feed.onCompleteHomeTutorial()
+                    },
+                    emphasis = RavenButtonEmphasis.Medium,
+                    tone = RavenButtonTone.Brand,
+                    size = RavenButtonSize.Small,
+                    modifier = Modifier.testTag("home_tutorial_complete"),
+                )
+                RavenButton(
+                    text = "跳过全部引导",
+                    onClick = {
+                        feed.onDismissTutorial()
+                        feed.onSkipAllTutorials()
+                    },
+                    emphasis = RavenButtonEmphasis.Low,
+                    tone = RavenButtonTone.Neutral,
+                    size = RavenButtonSize.Small,
+                    modifier = Modifier.testTag("home_tutorial_skip_all"),
+                )
+            }
+        },
+    )
 }
+
+/** 首页首次进入引导的两条要点文案。 */
+private fun homeTutorialSteps(siteCount: Int): List<RavenTutorialStep> = listOf(
+    RavenTutorialStep(
+        title = "顶部胶囊切换 $siteCount 个站点",
+        description = "视频 · 漫画 · 写真 · 音声",
+        icon = RavenIcons.Outlined.GridView,
+    ),
+    RavenTutorialStep(
+        title = "右下角回顶按钮回到页首",
+        description = "长列表滚动到底后出现",
+        icon = RavenIcons.Outlined.VerticalAlignTop,
+    ),
+)
+
+/** 首页首次进入内联引导是否可见。 */
+internal val HomeUiState.showHomeInlineGuide: Boolean
+    get() = showHomeTutorial && !isLoading

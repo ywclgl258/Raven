@@ -37,8 +37,6 @@ internal fun GalleryChapterPickerSection(
     readState: ChapterPickerReadState = ChapterPickerReadState(),
     onLongSelect: ((MediaItem) -> Unit)? = null,
     onOpenNextUnread: ((MediaItem) -> Unit)? = null,
-    /** Subtitle suffix for the tap gesture; the detail page reads directly and the reader switches. */
-    selectHint: String = "点击切换",
 ) {
     val ascendingState = rememberSaveable { mutableStateOf(true) }
     var ascending by ascendingState
@@ -67,7 +65,7 @@ internal fun GalleryChapterPickerSection(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ChapterPickerHeader(
-            chapters, loading, title, readState, onOpenNextUnread, selectHint, completedCount,
+            chapters, loading, title, readState, onOpenNextUnread, completedCount,
             ascendingState, filterState, ordered.size,
         )
 

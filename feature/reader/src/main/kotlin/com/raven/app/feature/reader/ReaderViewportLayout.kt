@@ -84,6 +84,7 @@ internal fun ReaderViewportLayout(
         ReaderStatusOverlays(uiState, motionReduced)
         ReaderAutoWebtoonNotice(uiState, actions.panelActions.undoAutoWebtoonSwitch, motionReduced)
         ReaderTopChrome(uiState, navigator, actions, openWorkDetail, motionReduced)
+        ReaderTutorial(uiState, actions)
         ReaderFloatingQueueConfirmation(uiState, actions, motionReduced)
         ReaderBottomChrome(uiState, actions, motionReduced)
         ReaderExportProgress(uiState, motionReduced)

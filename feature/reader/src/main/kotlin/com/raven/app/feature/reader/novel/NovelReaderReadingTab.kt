@@ -73,7 +73,7 @@ internal fun NovelReadingTab(
             RavenGroupedDivider()
             RavenGroupedSliderRow(
                 title = "自动滚屏速度",
-                subtitle = "0 为关闭；轻触正文即可暂停",
+                subtitle = "0 为关闭；正文操作时自动暂停",
                 value = typography.autoScrollSpeedDp.toFloat(),
                 onValueChange = { v -> onUpdateTypography { it.copy(autoScrollSpeedDp = (v / 10f).roundToInt() * 10) } },
                 valueLabel = if (typography.autoScrollSpeedDp <= 0) "关闭" else "${typography.autoScrollSpeedDp} dp/s",

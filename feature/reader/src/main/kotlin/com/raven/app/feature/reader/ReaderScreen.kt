@@ -74,7 +74,6 @@ fun ReaderScreen(
         snackbarHostState, keyboardHandler, openWorkDetail, motionReduced,
     )
     ReaderScreenSheets(uiState, actions, openWorkDetail)
-    ReaderTutorial(uiState, actions)
 }
 
 private fun openReaderWorkDetail(

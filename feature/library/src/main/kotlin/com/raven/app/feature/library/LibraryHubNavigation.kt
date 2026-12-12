@@ -97,15 +97,10 @@ internal fun LibraryHubLayout(
     navigator: LibraryNavigator,
     siteId: SiteId?,
     modifier: Modifier,
-    librarySearch: (@Composable () -> Unit)?,
-    topBarSearchAction: (@Composable () -> Unit)?,
-    localLibrary: @Composable () -> Unit,
-    downloadsContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
-    favoritesContent: (@Composable (LibraryCollectionLayout, (Float) -> Unit) -> Unit)?,
-    downloadsTopBar: HubDownloadsTopBarState?,
-    favoritesTopBar: HubFavoritesTopBarState?,
-    topBarConfig: LibraryHubTopBarConfig = LibraryHubTopBarConfig(),
+    contentSlots: LibraryHubContentSlots,
+    topBarStates: LibraryHubTopBarStates,
     shelvesContent: @Composable () -> Unit,
+    tutorialBanner: (@Composable () -> Unit)? = null,
 ) {
     val collectionLayout = rememberSaveable(saver = LibraryCollectionLayoutSaver) {
         mutableStateOf(defaultCollectionLayout())
@@ -122,15 +117,17 @@ internal fun LibraryHubLayout(
             .testTag("library_hub_screen"),
     ) {
         LibraryHubTopBar(
-            selectedTab, topBarSearchAction, downloadsTopBar,
-            favoritesTopBar, activeScrollFraction, collectionLayout, topBarConfig,
+            selectedTab, contentSlots.topBarSearchAction, topBarStates.downloadsTopBar,
+            topBarStates.favoritesTopBar, activeScrollFraction, collectionLayout, topBarStates.topBarConfig,
         )
 
-        librarySearch?.invoke()
+        tutorialBanner?.invoke()
+
+        contentSlots.librarySearch?.invoke()
         LibraryHubPanes(
             selectedTab, onSelectTab, navigator, siteId,
-            localLibrary, downloadsContent, favoritesContent, shelvesContent, scrollSink,
-            collectionLayout,
+            contentSlots.localLibrary, contentSlots.downloadsContent, contentSlots.favoritesContent,
+            shelvesContent, scrollSink, collectionLayout,
         )
     }
 }

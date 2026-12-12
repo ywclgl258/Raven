@@ -82,7 +82,6 @@ internal fun TimeBookmarkRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkPrimary,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             val detail = bookmark.detailCaption(isSegment)
             if (detail.isNotBlank()) {
@@ -90,8 +89,7 @@ internal fun TimeBookmarkRow(
                     text = detail,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
         }

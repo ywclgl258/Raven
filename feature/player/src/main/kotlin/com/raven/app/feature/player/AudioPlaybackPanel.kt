@@ -259,13 +259,12 @@ private fun AudioExpandedHeaderRow(
                     style = MaterialTheme.typography.titleSmall.tabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = if (panel.active) colors.inkPrimary else colors.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
             if (ui.hasOtherActiveAudio) {
                 Text(
-                    text = "其他作品正在后台播放 · 点击播放将切换",
+                    text = "其他作品正在后台播放",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.inkTertiary,
                     maxLines = 1,

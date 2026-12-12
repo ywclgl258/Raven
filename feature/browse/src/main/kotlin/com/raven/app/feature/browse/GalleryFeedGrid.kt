@@ -155,4 +155,12 @@ internal fun LazyStaggeredGridScope.galleryTopBanner(
             RavenTopBannerSlot(items = candidates)
         }
     }
+    if (uiState.showHomeInlineGuide) {
+        item(
+            key = "gallery_home_inline_tutorial",
+            span = StaggeredGridItemSpan.FullLine,
+        ) {
+            HomeTutorial(uiState, actions)
+        }
+    }
 }

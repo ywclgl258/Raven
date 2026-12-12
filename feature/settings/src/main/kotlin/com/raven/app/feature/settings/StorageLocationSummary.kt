@@ -31,6 +31,18 @@ internal fun LazyListScope.storageLocationSummary(
     status: StorageStatus?,
 ) {
     item(key = "storage_hero_card") {
+        val screenTones = storageScreenTones(uiState)
+        val locationTone = if (activeLocation == StorageLocation.SHARED) {
+            RavenStatusTone.SUCCESS
+        } else {
+            RavenStatusTone.ACCENT
+        }
+        val permissionTone = when {
+            !uiState.sharedSupported -> RavenStatusTone.NEUTRAL
+            status == null || !status.sharedPermissionGranted -> RavenStatusTone.WARNING
+            status.sharedWritable -> RavenStatusTone.SUCCESS
+            else -> RavenStatusTone.ERROR
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -50,11 +62,8 @@ internal fun LazyListScope.storageLocationSummary(
                 )
                 RavenStatusPill(
                     text = if (activeLocation == StorageLocation.SHARED) "SHARED" else "PRIVATE",
-                    tone = if (activeLocation == StorageLocation.SHARED) {
-                        RavenStatusTone.SUCCESS
-                    } else {
-                        RavenStatusTone.ACCENT
-                    },
+                    tone = resolveStatusTone(locationTone, screenTones),
+                    icon = statusIconFor(locationTone),
                 )
             }
 
@@ -72,17 +81,14 @@ internal fun LazyListScope.storageLocationSummary(
                         status.sharedWritable -> "公共目录可读写"
                         else -> "公共目录暂不可写"
                     },
-                    tone = when {
-                        !uiState.sharedSupported -> RavenStatusTone.NEUTRAL
-                        status == null || !status.sharedPermissionGranted -> RavenStatusTone.WARNING
-                        status.sharedWritable -> RavenStatusTone.SUCCESS
-                        else -> RavenStatusTone.ERROR
-                    },
+                    tone = resolveStatusTone(permissionTone, screenTones),
+                    icon = statusIconFor(permissionTone),
                 )
                 if (pendingLocation != null) {
                     RavenStatusPill(
                         text = "待重启切换 -> ${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内"}",
-                        tone = RavenStatusTone.WARNING,
+                        tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
+                        icon = statusIconFor(RavenStatusTone.WARNING),
                     )
                 }
             }
@@ -96,13 +102,14 @@ internal fun LazyListScope.storageLocationNotices(
     pendingLocation: StorageLocation?,
     status: StorageStatus?,
 ) {
+    val screenTones = storageScreenTones(uiState)
     if (pendingLocation != null) {
         item(key = "storage_pending_notice") {
             SettingsNoticeBanner(
                 title = "已预约冷启动切换",
                 message = "目标存储位置（${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内存储"}）将在下次完全重启渡鸦 Raven 时自动生效。在重启前将暂时暂停新下载以保证索引一致。",
                 icon = RavenIcons.Outlined.RestartAlt,
-                tone = RavenStatusTone.WARNING,
+                tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
                 action = {
                     RavenTextButton(
                         text = "取消预约",
@@ -123,7 +130,8 @@ internal fun LazyListScope.storageLocationNotices(
         item(key = "storage_status_note") {
             SettingsNoticeBanner(
                 message = note,
-                tone = RavenStatusTone.WARNING,
+                icon = statusIconFor(RavenStatusTone.WARNING),
+                tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
             )
         }
     }

@@ -36,9 +36,7 @@ internal fun GalleryMoreActionsSheet(
     uiState: GalleryDetailUiState,
     item: MediaItem,
     inCustomShelf: Boolean,
-    shelfInPrimaryBar: Boolean,
     watchLaterInPrimaryBar: Boolean,
-    exportInPrimaryBar: Boolean,
     hasCrossSiteCandidate: Boolean,
     onToggleWatchLater: () -> Unit,
     onOpenShelfPicker: () -> Unit,
@@ -63,7 +61,6 @@ internal fun GalleryMoreActionsSheet(
                 uiState = uiState,
                 item = item,
                 inCustomShelf = inCustomShelf,
-                shelfInPrimaryBar = shelfInPrimaryBar,
                 watchLaterInPrimaryBar = watchLaterInPrimaryBar,
                 onToggleWatchLater = onToggleWatchLater,
                 onOpenShelfPicker = onOpenShelfPicker,
@@ -71,7 +68,6 @@ internal fun GalleryMoreActionsSheet(
             )
             GalleryMoreToolsSection(
                 uiState = uiState,
-                exportInPrimaryBar = exportInPrimaryBar,
                 hasCrossSiteCandidate = hasCrossSiteCandidate,
                 webUrl = webUrl,
                 onExportCbz = onExportCbz,
@@ -106,28 +102,23 @@ private fun GalleryMoreOrganizeSection(
     uiState: GalleryDetailUiState,
     item: MediaItem,
     inCustomShelf: Boolean,
-    shelfInPrimaryBar: Boolean,
     watchLaterInPrimaryBar: Boolean,
     onToggleWatchLater: () -> Unit,
     onOpenShelfPicker: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val showShelfRow = !shelfInPrimaryBar
     val showWatchLaterRow = item.kind.isVideo && !watchLaterInPrimaryBar
-    if (!showShelfRow && !showWatchLaterRow) return
     val colors = LocalRavenColors.current
     RavenGroupedSection(title = "加入与整理") {
-        if (showShelfRow) {
-            RavenGroupedRow(
-                title = if (inCustomShelf) "已入片单" else "加入片单",
-                icon = if (inCustomShelf) RavenIcons.AutoMirrored.PlaylistAddCheck else RavenIcons.AutoMirrored.PlaylistAdd,
-                iconTint = if (inCustomShelf) colors.crimson else colors.inkPrimary,
-                onClick = { onDismiss(); onOpenShelfPicker() },
-                modifier = Modifier.testTag(ReaderTestTags.GALLERY_ACTION_SHELF_PICKER),
-            )
-        }
+        RavenGroupedRow(
+            title = if (inCustomShelf) "已入片单" else "加入片单",
+            icon = if (inCustomShelf) RavenIcons.AutoMirrored.PlaylistAddCheck else RavenIcons.AutoMirrored.PlaylistAdd,
+            iconTint = if (inCustomShelf) colors.crimson else colors.inkPrimary,
+            onClick = { onDismiss(); onOpenShelfPicker() },
+            modifier = Modifier.testTag(ReaderTestTags.GALLERY_ACTION_SHELF_PICKER),
+        )
         if (showWatchLaterRow) {
-            if (showShelfRow) RavenGroupedDivider(insetWithIcon = true)
+            RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = if (uiState.isInWatchLater) "已加入稍后看" else "稍后看",
                 icon = if (uiState.isInWatchLater) RavenIcons.Outlined.Check else RavenIcons.Outlined.WatchLater,
@@ -141,7 +132,6 @@ private fun GalleryMoreOrganizeSection(
 @Composable
 private fun GalleryMoreToolsSection(
     uiState: GalleryDetailUiState,
-    exportInPrimaryBar: Boolean,
     hasCrossSiteCandidate: Boolean,
     webUrl: String?,
     onExportCbz: () -> Unit,
@@ -152,27 +142,22 @@ private fun GalleryMoreToolsSection(
 ) {
     val colors = LocalRavenColors.current
     RavenGroupedSection(title = "离线与外部分享") {
-        var needsDivider = false
-        if (!exportInPrimaryBar) {
-            RavenGroupedRow(
-                title = "导出 CBZ",
-                icon = RavenIcons.Outlined.Archive,
-                enabled = !uiState.isExporting,
-                onClick = { onDismiss(); onExportCbz() },
-            )
-            needsDivider = true
-        }
+        RavenGroupedRow(
+            title = "导出 CBZ",
+            icon = RavenIcons.Outlined.Archive,
+            enabled = !uiState.isExporting,
+            onClick = { onDismiss(); onExportCbz() },
+        )
         if (hasCrossSiteCandidate) {
-            if (needsDivider) RavenGroupedDivider(insetWithIcon = true)
+            RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "跨站搜同作",
                 icon = RavenIcons.Outlined.TravelExplore,
                 onClick = { onDismiss(); onFindSameWork() },
                 modifier = Modifier.testTag(ReaderTestTags.GALLERY_ACTION_FIND_SAME_WORK),
             )
-            needsDivider = true
         }
-        if (needsDivider) RavenGroupedDivider(insetWithIcon = true)
+        RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
             title = "分享",
             icon = RavenIcons.Outlined.Share,

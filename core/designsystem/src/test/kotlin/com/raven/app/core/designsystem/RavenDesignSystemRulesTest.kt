@@ -215,6 +215,56 @@ class RavenDesignSystemRulesTest {
         )
     }
 
+    @Test
+    fun featureModulesMustNotUseBlockingTutorialDialogs() {
+        val pattern = Regex("""\bRavenFeatureTutorialDialog\s*\(""")
+        val violations = featureMainSources().filter { file ->
+            pattern.containsMatchIn(stripKotlinComments(file.readText()))
+        }
+        assertNoViolations(
+            "Blocking RavenFeatureTutorialDialog is forbidden by v3.2 8.4; use non-blocking inline banners",
+            violations,
+        )
+    }
+
+    @Test
+    fun noInstructionalOperationManualsInHeaderSlots() {
+        val instructionalPhrases = listOf(
+            "点击直达",
+            "点击跳转",
+            "点击直接",
+            "长按看",
+            "轻点切换",
+            "长按拖动",
+            "右侧删除",
+        )
+        val assignment = Regex("(subtitle|selectHint)\\s*=\\s*\"([^\"]*)\"")
+        val violations = featureMainSources().flatMap { file ->
+            val code = stripKotlinComments(file.readText())
+            assignment.findAll(code).mapNotNull { match ->
+                val literal = match.groupValues[2]
+                instructionalPhrases.firstOrNull { literal.contains(it) }?.let { phrase ->
+                    "${file.relativeTo(repoRoot).path.replace('\\', '/')} :: ${match.value.trim()} [$phrase]"
+                }
+            }.toList()
+        }
+        assertTrue(
+            "Instructional operation manuals in header/sheet subtitle slots are forbidden by v3.2 8.4:\n" +
+                violations.joinToString("\n"),
+            violations.isEmpty(),
+        )
+    }
+
+    private fun featureMainSources(): List<File> {
+        val roots = File(repoRoot, "feature").listFiles { file -> file.isDirectory }
+            .orEmpty()
+            .map { File(it, "src/main/kotlin") }
+            .filter(File::isDirectory)
+        val files = roots.flatMap(::collectKotlinFiles)
+        assertTrue("Expected feature main sources", files.isNotEmpty())
+        return files
+    }
+
     private fun componentSources(): List<File> {
         val dir = File(repoRoot, COMPONENT_DIR)
         val files = collectKotlinFiles(dir)

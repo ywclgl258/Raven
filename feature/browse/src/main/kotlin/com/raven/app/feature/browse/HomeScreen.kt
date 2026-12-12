@@ -115,8 +115,6 @@ fun HomeScreenContent(
     HomeSiteSwitcher(uiState, switcher, showSiteSwitcher, activeSite, safeCoverMode)
 
     HomeMediaSheet(uiState, navigator, cards.toCardActions(), actionTargetItem)
-
-    HomeTutorial(uiState, feed)
 }
 /**
  * 站点快捷偏好模型：ViewModel 只在 Screen 层持有，向下只传状态与回调。

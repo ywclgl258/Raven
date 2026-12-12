@@ -81,7 +81,7 @@ internal fun NovelVolumeHeader(
     val total = volume.chapters.size
     val statusText = when {
         isLoading -> "正在加载分卷目录…"
-        volume.lazyChapters && total == 0 -> "点击展开加载章节"
+        volume.lazyChapters && total == 0 -> "展开加载章节"
         else -> buildString {
             append(if (total > 0 && readCount >= total) "已读完" else "已读 $readCount/$total 章")
             if (cachedCount > 0) append(" · 已缓存 $cachedCount")

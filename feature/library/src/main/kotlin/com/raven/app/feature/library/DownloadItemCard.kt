@@ -86,8 +86,6 @@ internal fun RowScope.DownloadRowDescription(
                 text = detailLine,
                 style = MaterialTheme.typography.bodySmall.tabular(),
                 color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
 

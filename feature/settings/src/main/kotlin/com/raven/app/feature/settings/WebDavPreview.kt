@@ -28,6 +28,11 @@ internal fun WebDavPreviewCard(
     colors: RavenExtendedColors,
     davPreview: WebDavPullPreviewState,
 ) {
+    val formatTone = if (davPreview.format == BackupFormat.LEGACY_R34V_V1) {
+        RavenStatusTone.WARNING
+    } else {
+        RavenStatusTone.SUCCESS
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -60,11 +65,8 @@ internal fun WebDavPreviewCard(
             }
             RavenStatusPill(
                 text = formatBadgeLabel(davPreview.format),
-                tone = if (davPreview.format == BackupFormat.LEGACY_R34V_V1) {
-                    RavenStatusTone.WARNING
-                } else {
-                    RavenStatusTone.SUCCESS
-                },
+                tone = resolveStatusTone(formatTone, webDavScreenTones(uiState)),
+                icon = statusIconFor(formatTone),
             )
         }
 

@@ -40,6 +40,9 @@ import com.raven.app.core.model.MediaItem
  * Pure STATELESS 16:9 cinema video card (zero internal StateFlows or dialog hosts).
  * Renders poster, optional top-left badge, bottom-right tabular duration pill, optional `2.5dp`
  * Raven Crimson resume progress bar, crisp 2-line title, and metadata line.
+ *
+ * The metadata line never exceeds 2 segments (DESIGN_SYSTEM v3.2 §8.2), including when
+ * [subtitleOverride] is supplied by a caller.
  */
 @Composable
 fun RavenVideoCard(
@@ -56,7 +59,9 @@ fun RavenVideoCard(
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
-    val metadataLine = subtitleOverride ?: remember(item) { buildMediaMetadataLine(item) }
+    val metadataLine = remember(subtitleOverride, item) {
+        subtitleOverride?.let { buildBoundedMetadataLine(it) } ?: buildMediaMetadataLine(item)
+    }
 
     Column(
         modifier = modifier
@@ -182,4 +187,51 @@ private fun RavenVideoCardPoster(
                 .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
         )
     }
+}
+
+/** Canonical metadata segment separator (U+00B7 surrounded by spaces). */
+private const val METADATA_SEGMENT_SEPARATOR: String = " · "
+
+/** Middle dot (U+00B7), the segment separator character used across the repo. */
+private const val METADATA_SEGMENT_CHAR: Char = '·'
+
+/**
+ * Bounds a raw metadata line to at most [limit] segments (DESIGN_SYSTEM v3.2 §8.2).
+ *
+ * Segments are split on the literal middle-dot separator: the canonical " · " form used by every
+ * `joinToString(" · ")` producer in this repo, together with the "· " / " ·" edge forms where
+ * whitespace touches the dot. A dot embedded between two non-space characters (for example the
+ * label "同人志·汉化") is content, not a separator, and is left untouched. The result is always
+ * re-joined with the canonical " · " separator.
+ *
+ * @return `null` when [raw] is `null`, an empty string when [raw] carries no visible segment.
+ */
+internal fun buildBoundedMetadataLine(raw: String?, limit: Int = 2): String? {
+    if (raw == null) return null
+    val segments = splitMetadataSegments(raw)
+    if (segments.isEmpty()) return ""
+    return segments.take(limit.coerceAtLeast(0)).joinToString(METADATA_SEGMENT_SEPARATOR)
+}
+
+/** Splits a metadata line on middle-dot separators, dropping blank segments. */
+private fun splitMetadataSegments(raw: String): List<String> {
+    val segments = mutableListOf<String>()
+    val current = StringBuilder()
+    raw.forEachIndexed { index, char ->
+        if (char == METADATA_SEGMENT_CHAR && isMetadataSegmentBreak(raw, index)) {
+            segments += current.toString()
+            current.clear()
+        } else {
+            current.append(char)
+        }
+    }
+    segments += current.toString()
+    return segments.map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+/** A middle dot breaks a segment when whitespace touches it on either side (or it ends the line). */
+private fun isMetadataSegmentBreak(raw: String, index: Int): Boolean {
+    val before = raw.getOrNull(index - 1)
+    val after = raw.getOrNull(index + 1)
+    return before == null || before == ' ' || after == null || after == ' '
 }

@@ -85,6 +85,7 @@ internal fun WebDavTransferButtons(
 }
 
 internal fun LazyListScope.webDavResults(uiState: BackupRestoreUiState) {
+    val screenTones = webDavScreenTones(uiState)
     val davRestored = uiState.webDavRestoreCompleted
     if (davRestored != null) {
         item(key = "webdav_restore_completed_banner") {
@@ -92,7 +93,8 @@ internal fun LazyListScope.webDavResults(uiState: BackupRestoreUiState) {
             SettingsNoticeBanner(
                 title = "云端备份合并恢复完成（${formatBadgeLabel(davRestored.format)}）",
                 message = "合并后合计：收藏 ${summary.favoritesCount} 项 · 历史 ${summary.totalHistoryCount} 项 · 片单 ${summary.shelvesCount} 个（${summary.shelfItemsCount} 项）· 书签 ${summary.totalBookmarksCount} 个 · 订阅 ${summary.tagSubscriptionsCount} 项。",
-                tone = RavenStatusTone.SUCCESS,
+                icon = statusIconFor(RavenStatusTone.SUCCESS),
+                tone = resolveStatusTone(RavenStatusTone.SUCCESS, screenTones),
                 modifier = Modifier.testTag("webdav_restore_success_banner"),
             )
         }
@@ -102,7 +104,8 @@ internal fun LazyListScope.webDavResults(uiState: BackupRestoreUiState) {
         item(key = "webdav_warning_$index") {
             SettingsNoticeBanner(
                 message = warning,
-                tone = RavenStatusTone.WARNING,
+                icon = statusIconFor(RavenStatusTone.WARNING),
+                tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
                 modifier = Modifier.testTag("webdav_warning_banner"),
             )
         }
@@ -114,7 +117,8 @@ internal fun LazyListScope.webDavResults(uiState: BackupRestoreUiState) {
             SettingsNoticeBanner(
                 title = "WebDAV 同步状态",
                 message = davStatus,
-                tone = RavenStatusTone.SUCCESS,
+                icon = statusIconFor(RavenStatusTone.SUCCESS),
+                tone = resolveStatusTone(RavenStatusTone.SUCCESS, screenTones),
                 modifier = Modifier.testTag("webdav_status_banner"),
             )
         }
@@ -126,7 +130,8 @@ internal fun LazyListScope.webDavResults(uiState: BackupRestoreUiState) {
             SettingsNoticeBanner(
                 title = "WebDAV 操作未完成",
                 message = davErr,
-                tone = RavenStatusTone.ERROR,
+                icon = statusIconFor(RavenStatusTone.ERROR),
+                tone = resolveStatusTone(RavenStatusTone.ERROR, screenTones),
                 modifier = Modifier.testTag("webdav_error_banner"),
             )
         }
@@ -139,6 +144,7 @@ internal fun LazyListScope.webDavBackup(
     form: BackupFormState,
     colors: RavenExtendedColors,
 ) {
+    val screenTones = webDavScreenTones(uiState)
     item(key = "webdav_form_section") {
         WebDavForm(uiState, webDavActions, form)
     }
@@ -152,6 +158,7 @@ internal fun LazyListScope.webDavBackup(
                 onSmartMerge = webDavActions.onSmartMergeWebDavConflict,
                 onPullPreview = webDavActions.onPullWebDavBackup,
                 onRequestOverwrite = { form.showOverwriteRemoteConfirm = true },
+                screenTones = screenTones,
                 modifier = Modifier.testTag("webdav_auto_sync_conflict"),
             )
         }
@@ -160,7 +167,8 @@ internal fun LazyListScope.webDavBackup(
             SettingsNoticeBanner(
                 title = "自动同步暂未完成",
                 message = "下次自动重试时间不早于 ${SettingsFormatters.formatTimestamp(uiState.webDavAutoSyncRetryAfter)}。",
-                tone = RavenStatusTone.WARNING,
+                icon = statusIconFor(RavenStatusTone.WARNING),
+                tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
             )
         }
     }

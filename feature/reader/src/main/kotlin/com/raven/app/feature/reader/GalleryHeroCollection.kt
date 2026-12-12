@@ -11,32 +11,31 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 
+/**
+ * 图集详情页主操作栏（DESIGN_SYSTEM v3.2 §8.3 操作分级）。
+ *
+ * 单行最多 5 个等权槽位：收藏 / 追更·稍后看 / 离线 / 点赞 / 更多。
+ * 「导出 CBZ」与「片单」按 §8.3 收敛进「更多操作」BottomSheet，主栏不再铺设等权工具按钮。
+ */
 @Composable
 internal fun buildGalleryPrimaryActionItems(
     uiState: GalleryDetailUiState,
     item: MediaItem,
-    inCustomShelf: Boolean,
     onToggleWatchLater: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleSeriesFollow: () -> Unit,
-    onOpenShelfPicker: () -> Unit,
     onOpenDownloadSheet: () -> Unit,
-    onExportCbz: () -> Unit,
     onOpenMore: () -> Unit,
 ): List<RavenDetailActionItem> = buildList {
     add(favoriteActionItem(uiState.isFavorite, onToggleFavorite))
-    add(
-        secondaryCollectionActionItem(
-            uiState = uiState,
-            item = item,
-            inCustomShelf = inCustomShelf,
-            onToggleWatchLater = onToggleWatchLater,
-            onToggleSeriesFollow = onToggleSeriesFollow,
-            onOpenShelfPicker = onOpenShelfPicker,
-        ),
-    )
-    add(offlineActionItem(uiState, onOpenDownloadSheet, onExportCbz))
+    secondaryCollectionActionItem(
+        uiState = uiState,
+        item = item,
+        onToggleWatchLater = onToggleWatchLater,
+        onToggleSeriesFollow = onToggleSeriesFollow,
+    )?.let { add(it) }
+    offlineActionItem(uiState, onOpenDownloadSheet)?.let { add(it) }
     add(likeActionItem(uiState.isLiked, onToggleLike))
     add(
         RavenDetailActionItem(
@@ -70,14 +69,13 @@ private fun favoriteActionItem(
     )
 }
 
+/** 追更 / 稍后看二选一；两者都不适用时返回 null，主栏不补位（片单已移入「更多操作」）。 */
 private fun secondaryCollectionActionItem(
     uiState: GalleryDetailUiState,
     item: MediaItem,
-    inCustomShelf: Boolean,
     onToggleWatchLater: () -> Unit,
     onToggleSeriesFollow: () -> Unit,
-    onOpenShelfPicker: () -> Unit,
-): RavenDetailActionItem = when {
+): RavenDetailActionItem? = when {
     uiState.seriesFollowSupported -> RavenDetailActionItem(
         id = "series_follow",
         label = when {
@@ -114,14 +112,7 @@ private fun secondaryCollectionActionItem(
             modifier = iconModifier,
         )
     }
-    else -> RavenDetailActionItem(
-        id = "shelf",
-        label = if (inCustomShelf) "已入片单" else "片单",
-        icon = if (inCustomShelf) RavenIcons.AutoMirrored.PlaylistAddCheck else RavenIcons.AutoMirrored.PlaylistAdd,
-        active = inCustomShelf,
-        testTag = ReaderTestTags.GALLERY_ACTION_SHELF_PICKER,
-        onClick = onOpenShelfPicker,
-    )
+    else -> null
 }
 
 private fun likeActionItem(
@@ -136,20 +127,12 @@ private fun likeActionItem(
     onClick = onToggleLike,
 )
 
+/** 本地作品没有「下载」入口（导出 CBZ 已移入「更多操作」），主栏不产出该项。 */
 private fun offlineActionItem(
     uiState: GalleryDetailUiState,
     onOpenDownloadSheet: () -> Unit,
-    onExportCbz: () -> Unit,
-): RavenDetailActionItem {
-    if (uiState.isLocal) {
-        return RavenDetailActionItem(
-            id = "export_cbz",
-            label = "导出 CBZ",
-            icon = RavenIcons.Outlined.Archive,
-            enabled = !uiState.isExporting,
-            onClick = onExportCbz,
-        )
-    }
+): RavenDetailActionItem? {
+    if (uiState.isLocal) return null
     val isDownloaded = uiState.isOfflineComplete ||
         uiState.activeDownload?.status == DownloadStatus.COMPLETED
     return RavenDetailActionItem(

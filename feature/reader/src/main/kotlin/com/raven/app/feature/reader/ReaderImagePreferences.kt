@@ -28,7 +28,7 @@ internal fun ReaderImagePreferences(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "自动分割宽幅跨页（全局）",
-            subtitle = "竖屏单页阅读时自动拆分为前后两半页，滑动/点击/音量键/自动翻页全程联动",
+            subtitle = "竖屏单页阅读时自动拆分为前后两半页，与翻页方式联动",
             checked = uiState.autoSplitWidePages,
             onCheckedChange = onAutoSplitWidePagesChange,
         )

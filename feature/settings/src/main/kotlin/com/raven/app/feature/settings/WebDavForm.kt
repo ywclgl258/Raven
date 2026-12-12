@@ -113,7 +113,8 @@ internal fun WebDavAutoSync(uiState: BackupRestoreUiState, webDavActions: WebDav
         SettingsNoticeBanner(
             title = "有未保存更改",
             message = "当前 WebDAV 配置草稿尚未落盘，请点击「保存配置」以免离开页面后丢失。",
-            tone = RavenStatusTone.WARNING,
+            icon = statusIconFor(RavenStatusTone.WARNING),
+            tone = resolveStatusTone(RavenStatusTone.WARNING, webDavScreenTones(uiState)),
             modifier = Modifier.testTag("webdav_unsaved_banner"),
         )
     }

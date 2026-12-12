@@ -171,8 +171,6 @@ internal fun AudioPlaylistHeader(
                 text = positionLabel,
                 style = MaterialTheme.typography.labelSmall.tabular(),
                 color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -241,8 +239,7 @@ internal fun AudioTrackRowItem(
                         text = folder,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
                     )
                 }
             }

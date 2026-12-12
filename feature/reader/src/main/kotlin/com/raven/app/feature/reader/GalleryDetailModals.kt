@@ -2,11 +2,8 @@ package com.raven.app.feature.reader
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
 import com.raven.app.core.designsystem.component.RavenShelfOption
 import com.raven.app.core.designsystem.component.RavenShelfPickerSheet
-import com.raven.app.core.designsystem.component.RavenTutorialStep
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.SiteCapability
 
 @Composable
@@ -104,25 +101,4 @@ internal fun GalleryDetailModals(
         )
     }
 
-    if (uiState.showDetailTutorial && uiState.detail != null) {
-        RavenFeatureTutorialDialog(
-            featureTitle = "作品详情页导览",
-            steps = listOf(
-                RavenTutorialStep(
-                    badge = "核心操作",
-                    title = "收藏 · 追更 · 本地点赞",
-                    description = "「收藏」保存作品本身；「追更」在有连载来源的站点直接订阅后续章节；「点赞」在本地记录该作品的标签权重，专门用于驱动鸦巢的智能推荐。",
-                    icon = RavenIcons.Filled.ThumbUp,
-                ),
-                RavenTutorialStep(
-                    badge = "标签菜单",
-                    title = "标签快捷操作",
-                    description = "轻点标签即可搜索相关作品。长按可订阅标签更新、复制标签名或编辑中文译名。",
-                    icon = RavenIcons.Outlined.Search,
-                ),
-            ),
-            onComplete = actions.tutorialActions.completeDetailTutorial,
-            onSkipAll = actions.tutorialActions.skipAllTutorials,
-        )
-    }
 }

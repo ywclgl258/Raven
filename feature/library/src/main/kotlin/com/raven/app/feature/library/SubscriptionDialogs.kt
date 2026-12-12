@@ -1,8 +1,17 @@
 package com.raven.app.feature.library
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButton
+import com.raven.app.core.designsystem.component.RavenButtonEmphasis
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenButtonTone
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
-import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
+import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.SavedSearch
@@ -75,27 +84,54 @@ internal fun ConfirmSavedSearchDelete(
     )
 }
 
+/**
+ * 「标签订阅」首入导览的非阻断内联提示：与内容同屏共存、随时关闭（DESIGN_SYSTEM §8.4）。
+ * 完整功能指南保留在设置页按需查阅。
+ */
 @Composable
 internal fun SubscriptionsTutorial(uiState: SubscriptionsUiState, actions: SubscriptionsScreenActions) {
-    if (uiState.showSubscriptionsTutorial) {
-        RavenFeatureTutorialDialog(
-            featureTitle = "标签订阅指南",
-            steps = listOf(
-                RavenTutorialStep(
-                    badge = "订阅专用于标签",
-                    title = "长按任意作品标签快速订阅",
-                    description = "「订阅」只针对标签更新（作品请使用「收藏」）。除了在此手动添加，在任意作品详情页长按标签也能一键订阅或取消订阅。",
-                    icon = RavenIcons.Outlined.Subscriptions,
-                ),
-                RavenTutorialStep(
-                    badge = "多站聚合更新",
-                    title = "一键检查全部订阅动态",
-                    description = "同一标签可在多个站点聚合成一条订阅，点击右上角刷新按钮即可自动拉取各站最新作品并汇总到订阅收件箱。",
-                    icon = RavenIcons.Outlined.NotificationsActive,
-                ),
-            ),
-            onComplete = actions.ui.completeSubscriptionsTutorial,
-            onSkipAll = actions.ui.skipAllTutorials,
-        )
-    }
+    if (!uiState.showSubscriptionsTutorial) return
+    RavenInlineBanner(
+        title = "标签订阅指南",
+        message = SUBSCRIPTION_GUIDE_MESSAGE,
+        icon = RavenIcons.Outlined.AutoAwesome,
+        messageMaxLines = 8,
+        action = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RavenButton(
+                    text = "知道了",
+                    onClick = actions.ui.completeSubscriptionsTutorial,
+                    modifier = Modifier.weight(1f),
+                    emphasis = RavenButtonEmphasis.Low,
+                    tone = RavenButtonTone.Neutral,
+                    size = RavenButtonSize.Small,
+                )
+                RavenButton(
+                    text = "跳过全部引导",
+                    onClick = actions.ui.skipAllTutorials,
+                    modifier = Modifier.weight(1f),
+                    emphasis = RavenButtonEmphasis.Low,
+                    tone = RavenButtonTone.Neutral,
+                    size = RavenButtonSize.Small,
+                )
+            }
+        },
+    )
 }
+
+private val SUBSCRIPTION_GUIDE_STEPS = listOf(
+    RavenTutorialStep(
+        title = "长按任意作品标签快速订阅",
+        description = "「订阅」只针对标签更新（作品请使用「收藏」）。除了在此手动添加，在任意作品详情页长按标签也能一键订阅或取消订阅。",
+    ),
+    RavenTutorialStep(
+        title = "一键检查全部订阅动态",
+        description = "同一标签可在多个站点聚合成一条订阅，点击右上角刷新按钮即可自动拉取各站最新作品并汇总到订阅收件箱。",
+    ),
+)
+
+private val SUBSCRIPTION_GUIDE_MESSAGE =
+    SUBSCRIPTION_GUIDE_STEPS.joinToString("\n") { "· ${it.title}：${it.description}" }

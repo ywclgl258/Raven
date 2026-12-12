@@ -27,6 +27,7 @@ internal fun LazyListScope.storagePathsAndPermission(
     activeLocation: StorageLocation,
     status: StorageStatus?,
 ) {
+    val screenTones = storageScreenTones(uiState)
     item(key = "storage_paths_section") {
         RavenGroupedSection(
             title = "存储目录对比",
@@ -48,16 +49,21 @@ internal fun LazyListScope.storagePathsAndPermission(
                 title = "公共共享目录 (SHARED)",
                 subtitle = status?.sharedPath ?: "设备未暴露外部共享目录",
                 icon = RavenIcons.Outlined.FolderShared,
-                trailingContent = when {
-                    activeLocation == StorageLocation.SHARED -> {
-                        { RavenStatusPill(text = "使用中", tone = RavenStatusTone.SUCCESS) }
+                trailingContent = {
+                    val permissionTone = when {
+                        activeLocation == StorageLocation.SHARED -> RavenStatusTone.SUCCESS
+                        status?.sharedPermissionGranted == true -> RavenStatusTone.SUCCESS
+                        else -> RavenStatusTone.WARNING
                     }
-                    status?.sharedPermissionGranted == true -> {
-                        { RavenStatusPill(text = "已授权", tone = RavenStatusTone.SUCCESS) }
-                    }
-                    else -> {
-                        { RavenStatusPill(text = "未授权", tone = RavenStatusTone.WARNING) }
-                    }
+                    RavenStatusPill(
+                        text = when {
+                            activeLocation == StorageLocation.SHARED -> "使用中"
+                            status?.sharedPermissionGranted == true -> "已授权"
+                            else -> "未授权"
+                        },
+                        tone = resolveStatusTone(permissionTone, screenTones),
+                        icon = statusIconFor(permissionTone),
+                    )
                 },
                 modifier = Modifier.testTag("storage_shared_path_row"),
             )

@@ -3,7 +3,7 @@
     <string name="site_switcher_title">切换站点</string>
     <string name="site_switcher_manage">管理</string>
     <string name="site_switcher_done">完成</string>
-    <string name="site_switcher_edit_hint">点击站点添加或取消置顶</string>
+    <string name="site_switcher_edit_hint">添加或取消常用置顶</string>
     <string name="site_switcher_startup_hint">选择 APP 启动时打开的站点</string>
     <string name="site_switcher_search_hint">搜索站点名称或域名</string>
     <string name="site_switcher_no_matches">没有匹配「%1$s」的站点</string>

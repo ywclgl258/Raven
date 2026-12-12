@@ -47,13 +47,15 @@ internal fun CopySourcePath(colors: RavenExtendedColors, copy: DuplicateCopy) {
                 text = copy.sourceRoot,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
+/**
+ * 单个副本行。`screenTones` 为屏级语义预算（DESIGN_SYSTEM §8.2）；缺省空集合表示调用方
+ * 未接入屏级预算，此时按最严格口径处理：来源胶囊不占用语义容器额度，仅保留形状通道图标。
+ */
 @Composable
 internal fun DuplicateCopyRow(
     colors: RavenExtendedColors,
@@ -61,10 +63,12 @@ internal fun DuplicateCopyRow(
     deletingIdentityKey: Triple<DuplicateSource, String, String>?,
     onDeleteCopy: (DuplicateCopy) -> Unit,
     copy: DuplicateCopy,
+    screenTones: Set<RavenStatusTone> = emptySet(),
 ) {
     HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
     val isDeleting = deletingIdentityKey == copy.identityKey
     val sourceLabel = if (copy.source == DuplicateSource.LOCAL) "本地导入" else "站点下载"
+    val sourceTone = if (copy.source == DuplicateSource.LOCAL) RavenStatusTone.NEUTRAL else RavenStatusTone.SUCCESS
 
     Row(
         modifier = Modifier
@@ -90,11 +94,8 @@ internal fun DuplicateCopyRow(
             ) {
                 RavenStatusPill(
                     text = sourceLabel,
-                    tone = if (copy.source == DuplicateSource.LOCAL) {
-                        RavenStatusTone.NEUTRAL
-                    } else {
-                        RavenStatusTone.SUCCESS
-                    },
+                    tone = resolveStatusTone(sourceTone, screenTones),
+                    icon = statusIconFor(sourceTone),
                 )
                 RavenStatusPill(text = siteLabelProvider(copy.siteId))
                 RavenStatusPill(

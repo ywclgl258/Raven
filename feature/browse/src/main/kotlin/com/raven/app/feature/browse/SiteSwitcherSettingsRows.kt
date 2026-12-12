@@ -113,7 +113,7 @@ internal fun SiteOrderingModeRow(
                 text = if (dynamicSiteSorting) {
                     "常打开的站点自动排在前面"
                 } else if (pinnedCount > 1) {
-                    "按手动顺序固定展示 · 常用站点可长按拖动排序"
+                    "按手动顺序固定展示"
                 } else {
                     "按站点注册顺序固定展示"
                 },

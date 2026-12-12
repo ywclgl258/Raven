@@ -54,7 +54,7 @@ fun RavenExpandableSection(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    subtitleMaxLines: Int = 3,
+    subtitleMaxLines: Int = 2,
     value: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,

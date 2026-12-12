@@ -92,8 +92,6 @@ internal fun SearchDestination(
     SearchSaveSheet(actions.saved, uiState, overlays, activeSite)
 
     SearchMediaSheet(actions.query, actions.media, uiState, pluginResolver, navigator, overlays)
-
-    SearchTutorial(uiState, callbacks.onCompleteSearchTutorial, callbacks.onSkipAllTutorials)
 }
 
 /** 无可见站点时的空态占位。 */
@@ -147,6 +145,9 @@ internal fun SearchPageLayout(
             searchableCrossSiteCount = uiState.searchableSites.size,
             onOpenSources = { layout.overlays.open(SearchOverlay.Sources) },
         )
+
+        // 首次进入搜索页的非阻断内联引导：位于内容流内，与搜索控件同屏共存。
+        SearchTutorial(uiState, callbacks.onCompleteSearchTutorial, callbacks.onSkipAllTutorials)
 
         SearchCollapsibleControls(
             actions.query, actions.sites, actions.saved, uiState, layout.overlays, layout.activeSite, layout.compactFilters,

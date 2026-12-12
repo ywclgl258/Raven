@@ -34,14 +34,11 @@ internal fun GalleryLibraryActions(
     val primaryActions = buildGalleryPrimaryActionItems(
         uiState = uiState,
         item = item,
-        inCustomShelf = inCustomShelf,
         onToggleWatchLater = onToggleWatchLater,
         onToggleFavorite = onToggleFavorite,
         onToggleLike = onToggleLike,
         onToggleSeriesFollow = onToggleSeriesFollow,
-        onOpenShelfPicker = onOpenShelfPicker,
         onOpenDownloadSheet = onOpenDownloadSheet,
-        onExportCbz = onExportCbz,
         onOpenMore = { showMoreSheet = true },
     )
     RavenDetailActionBar(
@@ -51,15 +48,12 @@ internal fun GalleryLibraryActions(
     )
 
     if (showMoreSheet) {
-        val shelfInPrimaryBar = !uiState.seriesFollowSupported && !item.kind.isVideo
         val watchLaterInPrimaryBar = !uiState.seriesFollowSupported && item.kind.isVideo
         GalleryMoreActionsSheet(
             uiState = uiState,
             item = item,
             inCustomShelf = inCustomShelf,
-            shelfInPrimaryBar = shelfInPrimaryBar,
             watchLaterInPrimaryBar = watchLaterInPrimaryBar,
-            exportInPrimaryBar = uiState.isLocal,
             hasCrossSiteCandidate = hasCrossSiteCandidate,
             onToggleWatchLater = onToggleWatchLater,
             onOpenShelfPicker = onOpenShelfPicker,

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -40,8 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenMetadataRow
 import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -51,11 +52,9 @@ import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
-import java.util.Locale
 
 @Composable
 internal fun AudioWorkCover(
@@ -241,50 +240,23 @@ internal fun LazyListScope.audioCompactMetadata(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AudioWorkStatsRow(ui: AudioWorkUiState, centered: Boolean = false) {
-    val colors = LocalRavenColors.current
-    val item = ui.detail?.item
-    val workCode = item?.id?.takeIf { it.isNotBlank() }
-    val statParts = buildList {
-        if (ui.tracks.isNotEmpty()) add("${ui.tracks.size} 轨")
-        RavenFormatters.formatDuration(item?.durationSeconds).takeIf { it.isNotEmpty() }?.let { add(it) }
-        item?.rating?.takeIf { it > 0f }?.let { rating ->
-            add("★ ${String.format(Locale.US, "%.2f", rating)}")
-        }
-        RavenFormatters.formatCount(item?.views).takeIf { it.isNotEmpty() }?.let { add("$it 收听") }
-        item?.dateLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
-    }
-    if (workCode == null && statParts.isEmpty()) return
+    val metadata = buildAudioWorkMetadata(ui)
+    val pills = metadata.pills
+    val details = metadata.details
+    if (pills.isEmpty() && details.isEmpty()) return
 
-    val horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, horizontalAlignment),
-        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-    ) {
-        if (workCode != null) {
-            Text(
-                text = workCode,
-                style = MaterialTheme.typography.labelSmall.tabular(),
-                color = colors.inkPrimary,
-                maxLines = 1,
-                modifier = Modifier
-                    .clip(RavenShapes.BadgeShape)
-                    .background(colors.surface2)
-                    .border(0.5.dp, colors.hairline, RavenShapes.BadgeShape)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
-            )
+    if (centered) {
+        // 居中场景拆成「胶囊行」与「文本行」两次调用，各自作为整体居中，避免左对齐的默认排布。
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            RavenMetadataRow(pills = pills, details = emptyList(), modifier = Modifier.wrapContentWidth())
         }
-        if (statParts.isNotEmpty()) {
-            Text(
-                text = statParts.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.inkSecondary,
-                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-            )
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            RavenMetadataRow(pills = emptyList(), details = details, modifier = Modifier.wrapContentWidth())
         }
+    } else {
+        RavenMetadataRow(pills = pills, details = details, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -295,11 +267,9 @@ internal fun AudioCreatorChips(
     onSearchQuery: (String) -> Unit,
     centered: Boolean = false,
 ) {
-    val circle = ui.detail?.item?.author?.name?.takeIf { it.isNotBlank() }
-    val voiceActors = ui.detail?.authors.orEmpty()
-        .map { it.name.trim() }
-        .filter { it.isNotBlank() && it != circle }
-        .distinct()
+    val creators = resolveCreatorNames(ui.detail)
+    val circle = creators.circle
+    val voiceActors = creators.voiceActors
     if (circle == null && voiceActors.isEmpty()) return
 
     val horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start

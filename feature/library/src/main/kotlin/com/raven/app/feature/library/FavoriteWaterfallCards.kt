@@ -48,7 +48,7 @@ internal fun FavoriteMediaWaterfallCard(
                 onClick = onClick,
                 modifier = Modifier.fillMaxWidth(),
                 onLongClick = onLongClick,
-                subtitleOverride = "$siteLabel · ${fav.kind.displayLabel()} · ${formatRelativeTime(fav.addedAt)}",
+                subtitleOverride = "$siteLabel · ${formatRelativeTime(fav.addedAt)}",
             )
         } else {
             RavenGalleryCard(

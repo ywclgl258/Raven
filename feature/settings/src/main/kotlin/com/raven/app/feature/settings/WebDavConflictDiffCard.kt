@@ -72,15 +72,25 @@ internal fun WebDavConflictDiffCard(
     onSmartMerge: () -> Unit,
     onPullPreview: () -> Unit,
     onRequestOverwrite: () -> Unit,
+    screenTones: Set<RavenStatusTone>,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
+    val conflictTone = resolveStatusTone(RavenStatusTone.WARNING, screenTones)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)
-            .border(0.5.dp, colors.warning.copy(alpha = 0.55f), RavenShapes.CardShape)
+            .border(
+                0.5.dp,
+                if (conflictTone == RavenStatusTone.WARNING) {
+                    colors.warning.copy(alpha = 0.55f)
+                } else {
+                    colors.hairline
+                },
+                RavenShapes.CardShape,
+            )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -104,7 +114,11 @@ internal fun WebDavConflictDiffCard(
                     color = colors.inkSecondary,
                 )
             }
-            RavenStatusPill(text = "待解决", tone = RavenStatusTone.WARNING)
+            RavenStatusPill(
+                text = "待解决",
+                tone = conflictTone,
+                icon = statusIconFor(RavenStatusTone.WARNING),
+            )
         }
 
         WebDavConflictCounts(localSummary, remoteSummary)

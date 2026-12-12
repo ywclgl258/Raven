@@ -123,14 +123,8 @@ fun LibraryHubScreenContent(
         navigator = navigator,
         siteId = siteId,
         modifier = modifier,
-        librarySearch = contentSlots.librarySearch,
-        topBarSearchAction = contentSlots.topBarSearchAction,
-        localLibrary = contentSlots.localLibrary,
-        downloadsContent = contentSlots.downloadsContent,
-        favoritesContent = contentSlots.favoritesContent,
-        downloadsTopBar = topBarStates.downloadsTopBar,
-        favoritesTopBar = topBarStates.favoritesTopBar,
-        topBarConfig = topBarStates.topBarConfig,
+        contentSlots = contentSlots,
+        topBarStates = topBarStates,
         shelvesContent = {
             LibraryShelfList(
                 uiState = uiState,
@@ -145,6 +139,7 @@ fun LibraryHubScreenContent(
                 onDeleteSmartShelf = { controls.deletingSmartShelfId = it.id },
             )
         },
+        tutorialBanner = { ShelfHubTutorial(uiState, onCompleteTutorial, onSkipAllTutorials) },
     )
 
     // Create / Edit Custom Shelf Sheet
@@ -164,6 +159,4 @@ fun LibraryHubScreenContent(
         siteId,
         controls,
     )
-
-    ShelfHubTutorial(uiState, onCompleteTutorial, onSkipAllTutorials)
 }

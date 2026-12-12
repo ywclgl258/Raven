@@ -85,8 +85,7 @@ internal fun QuickActionTile(
                 text = badge,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (highlighted) colors.crimson else colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
             )
         }
     }

@@ -8,8 +8,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,9 +31,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenMetadataRow
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -46,7 +44,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 
 @Composable
@@ -184,44 +181,15 @@ private fun QueueNextItemRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun VideoMetadataStrip(
     uiState: PlayerUiState,
 ) {
-    val colors = LocalRavenColors.current
-    val item = uiState.local.detail?.item
+    val metadata = buildVideoDetailMetadata(uiState)
 
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (uiState.local.siteDisplayName.isNotBlank()) {
-            RavenStatusPill(
-                text = uiState.local.siteDisplayName,
-                tone = if (uiState.isLocal || uiState.isOffline) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
-            )
-        }
-        if (uiState.local.detail?.isPreviewOnly == true) {
-            RavenStatusPill(text = "试看预览", tone = RavenStatusTone.WARNING)
-        }
-        val durationSec = item?.durationSeconds
-            ?: uiState.effectiveDurationMs.takeIf { it > 0L }?.let { (it / 1_000L).toInt() }
-        val durationText = RavenFormatters.formatDuration(durationSec)
-        val metaSummary = buildList {
-            if (durationText.isNotEmpty()) add(durationText)
-            RavenFormatters.formatCount(item?.views).takeIf { it.isNotEmpty() }?.let { add("$it 次观看") }
-            RavenFormatters.formatCount(item?.likes).takeIf { it.isNotEmpty() }?.let { add("$it 赞") }
-            item?.dateLabel?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }.joinToString(" · ")
-
-        if (metaSummary.isNotEmpty()) {
-            Text(
-                text = metaSummary,
-                style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.inkSecondary,
-                modifier = Modifier.align(Alignment.CenterVertically),
-            )
-        }
-    }
+    RavenMetadataRow(
+        pills = metadata.pills,
+        details = metadata.details,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }

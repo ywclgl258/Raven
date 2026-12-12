@@ -54,7 +54,12 @@ internal fun GalleryChapterTile(
             .clip(RavenShapes.SmallShape)
             .background(container)
             .border(if (selected) 1.dp else 0.5.dp, borderColor, RavenShapes.SmallShape)
-            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = if (onLongClick != null) "查看单话详情" else null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 8.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -97,8 +102,6 @@ internal fun GalleryChapterTile(
                         text = progressLabel,
                         style = MaterialTheme.typography.labelSmall.tabular(),
                         color = markerColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

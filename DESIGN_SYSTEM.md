@@ -170,7 +170,7 @@
 - **控件与浮层**：`RavenTextField`（6 变体 × 7 态，`Surface2 + controlStroke`，错误 0 位移淡入 + `ErrorOutline` + `Assertive`）、`RavenRadioButton`（10dp 圆点 + 固定 1.5dp 外圈 + 状态层光晕）、`RavenFilterChip`（8dp 间距 + 仅垂直扩热区 + 可删除态）、`RavenSegmentedTabs`（10dp 水平内边距 + 200% 三级降级）、`RavenDownloadRow`（12 态 + 320dp 尾部折叠）、`RavenAvatar`（24/32/40/56dp）、`RavenTag`（不可点纯标签）、`RavenContinueWatchingRow`、6 类骨架屏（尺寸差 ≤2dp）、浮层成员（`Menu / ContextMenu`，`<600dp` 时降级 `BottomSheet`）。
 - **无障碍（WCAG 2.2 P0）**：10 类语义标注齐备；18 行播报策略（Polite 报状态、Assertive 仅报错误/警告、500ms 去抖）；2.4.11 焦点不被浮层遮挡；2.5.7 6 处拖拽全有单指针替代（含 `DragMultiSelect` 长按进多选 + 点击勾选）；3.3.8 PIN 允许粘贴、禁自动提交、错误不清空；Hero TalkBack 下默认暂停（手动开启 12s）。
 - **三大跨页状态机**：站点切换 4 态（`Idle/Switching/Settled/Failed` + 原子回滚 + `CancellationException` 不报错 + `site_switch_state`）、下载 12 态（计费网络暂停 `WARNING` + 失败原因分类 + 2Hz 节流）、播放器 5 姿态（`Portrait/Landscape/Fullscreen/PiP/Tabletop` + TalkBack 控制条不隐藏 + scrubber 方向判断）。
-- **自动化防线**：Detekt + `RavenDesignSystemRulesTest`（9+3 规则）+ 8 组专项单元测试 + Roborazzi 核心抽样截图基线。
+- **自动化防线**：Detekt + `RavenDesignSystemRulesTest`（18 条静态规则）+ 8 组专项单元测试 + Roborazzi 核心抽样截图基线。
 
 ---
 
@@ -188,8 +188,9 @@
 
 ### 8.2 高频信息密度预算
 - **`RavenHeroBanner`**：元数据胶囊单行硬上限 **常规 `≤ 3` / 大字体或矮屏 `≤ 2`**（`FlowRow(maxLines = 1)`，不塞标签，不折行成胶囊墙）。
+- **详情页 Hero 元数据行**（图集 / 视频 / 音声）：统一走 `RavenMetadataRow`，单行胶囊 **≤ 3** + 紧凑文本 **≤ 3** 段（`·` 连接）。**溢出项一律降级为紧凑文本，不得静默丢弃信息**；首页轮播 Hero 沿用上条口径。
 - **媒体卡片（`RavenVideoCard` / `RavenGalleryCard`）**：底部元数据行硬上限 **`≤ 2` 段**（`·` 分隔），封面角标 `≤ 2` 处；常规卡片边缘仅保留极轻静态 `0.5dp Hairline`，避免高光反光噪点。
-- **分组列表行（`RavenGroupedRow`）**：默认 `subtitleMaxLines = 2`。
+- **分组列表行（`RavenGroupedRow`）**：默认 `subtitleMaxLines = 2`（`RavenExpandableSection` 及其衍生分组行保持同口径）。
 - **标签区（`RavenCollapsibleTagSection`）**：详情页默认展示 **`≤ 8` 个**标签，超出部分折叠至「+N 更多」胶囊按需展开。
 - **顶部横幅互斥（`RavenTopBannerSlot`）**：信息流顶部同一时刻最多展示 **1 条**系统提示/恢复横幅（`位置恢复 > 站点切换轻提示`）；已有「多本继续阅读」横排时不再叠放独立单本续读卡。
 - **语义色相并发上限**：除品牌 `Crimson` 与媒体封面外，单屏非中性语义状态容器（`Success / Warning / Error`）并发 **≤ 2 种**；常规分类与已完成状态优先用中性 `Surface1/2 + InkSecondary`。
@@ -200,7 +201,7 @@
 
 ### 8.4 零废话微文案与非阻断原则
 - 禁止在 `SectionHeader` / `TopBar` 副标题中常驻“轻点… · 长按…”操作说明书，或复述下方已可见的分区标题。
-- 禁止在首次进入 5 大主 Tab、搜索、详情页或阅读器时自动弹出阻断式多步 `RavenFeatureTutorialDialog`；功能指南保留于设置页按需查阅。
+- 禁止在首次进入 5 大主 Tab、搜索、详情页或阅读器时自动弹出**阻断式**多步 `RavenFeatureTutorialDialog`；首次进入引导改为**非阻断内联提示**（`RavenInlineBanner` / `RavenCompactBanner` + 「知道了」按钮），与内容同屏共存、可随时关闭；完整功能指南保留于设置页按需查阅。
 
 ### 8.5 光学与装饰特效白名单（由 `RavenDesignSystemRulesTest` 锁定）
-- `ambientHeroGlow`、`RavenAmbientBackdrop`、`ravenSpringTilt`、`RavenShimmerText` 仅限 **Hero Banner、详情页首屏、播放器/阅读器 HUD、目录加载态与锁屏浮层**；常规瀑布流、搜索结果、资料库与设置页禁止常驻装饰光晕与扫光。
+- `ambientHeroGlow`、`RavenAmbientBackdrop`、`ravenSpringTilt`、`RavenShimmerText` 仅限 **Hero Banner、详情页首屏、播放器/阅读器 HUD、目录加载态、锁屏浮层、资料库个人页**（`ProfileHeroCard` 的绯红环境光晕属资料库个性表达）与 **设计系统内部两处通用基元**（`RavenTopBarContainer` 的顶栏环境光、`RavenStatusPill` 的扫光脉冲态）；常规瀑布流、搜索结果与设置页禁止常驻装饰光晕与扫光。白名单以文件级 + 场景级双重锁定，`feature/*` 外的设计系统内部用法由本节文字约束。

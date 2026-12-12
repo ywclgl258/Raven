@@ -75,7 +75,6 @@ internal fun AudioPlaylistSheet(
         onDismissRequest = onDismiss,
         title = "播放列表（${tracks.size}）",
         subtitle = when {
-            editing -> "长按拖动排序 · 右侧删除音轨"
             activeIndex in tracks.indices -> "当前第 ${activeIndex + 1} / ${tracks.size} 轨"
             else -> null
         },
@@ -262,7 +261,7 @@ internal fun AudioQueueEditSheet(
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "书架队列",
-        subtitle = "长按右侧箭头拖动排序 · 当前播放项不可移除",
+        subtitle = "当前播放项不可移除",
     ) {
         if (queue == null || queue.items.isEmpty()) {
             Box(Modifier.fillMaxWidth().heightIn(min = 160.dp), contentAlignment = Alignment.Center) {

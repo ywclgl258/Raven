@@ -48,8 +48,6 @@ internal fun GalleryExportProgressPill(exportText: String) {
             text = exportText,
             style = MaterialTheme.typography.labelMedium.tabular(),
             color = colors.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

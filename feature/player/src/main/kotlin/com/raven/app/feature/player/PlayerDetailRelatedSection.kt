@@ -21,10 +21,7 @@ internal fun LazyListScope.playerDetailRelated(
 ) {
     if (uiState.relatedItems.isNotEmpty()) {
         item(key = "related_header") {
-            RavenSectionHeader(
-                title = "相关推荐",
-                subtitle = "点击视频将直接原位切换播放",
-            )
+            RavenSectionHeader(title = "相关推荐")
         }
 
         if (compactRelatedList) {

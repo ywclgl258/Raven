@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -140,7 +139,6 @@ private fun PlayerTimelineTime(positionMs: Long, durationMs: Long, modifier: Mod
             style = RavenTabularMediumTextStyle,
             color = LocalRavenColors.current.inkPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clearAndSetSemantics { contentDescription = fullTime },
         )
     }

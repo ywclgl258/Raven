@@ -1,5 +1,7 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -7,7 +9,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.raven.app.core.designsystem.component.RavenFeatureTutorialDialog
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButton
+import com.raven.app.core.designsystem.component.RavenButtonEmphasis
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenButtonTone
+import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.state.enumListStateSaver
@@ -82,34 +91,60 @@ internal fun SearchMediaSheet(
     )
 }
 
+/**
+ * 首次进入搜索页的非阻断内联引导：与结果流同屏共存，可随时关闭；
+ * 完整功能指南保留在设置页，这里只保留两条要点。
+ */
 @Composable
 internal fun SearchTutorial(
     uiState: SearchUiState,
     onCompleteSearchTutorial: () -> Unit,
     onSkipAllTutorials: () -> Unit,
 ) {
-    if (uiState.showSearchTutorial) {
-        RavenFeatureTutorialDialog(
-            featureTitle = "搜索与筛选导览",
-            steps = listOf(
-                RavenTutorialStep(
-                    badge = "单站 / 跨站搜索",
-                    title = "支持中文标签联想与跨站聚合",
-                    description = "输入中文或英文关键词会自动匹配标签词典；切到「跨站」可一次在多个站点并行检索，并按站点筛选结果。",
-                    icon = RavenIcons.Outlined.Search,
-                ),
-                RavenTutorialStep(
-                    badge = "高级筛选与保存",
-                    title = "支持排序、日期筛选与保存搜索",
-                    description = "搜索栏下方可调整排序、发布时间与高级条件；满意的搜索组合可直接保存，随时回访或追踪新内容。",
-                    icon = RavenIcons.Outlined.DateRange,
-                ),
-            ),
-            onComplete = onCompleteSearchTutorial,
-            onSkipAll = onSkipAllTutorials,
-        )
-    }
+    if (!uiState.showSearchTutorial) return
+    val steps = searchTutorialSteps()
+    RavenInlineBanner(
+        title = "搜索与筛选导览",
+        message = steps.joinToString("\n") { "· ${it.title}：${it.description}" },
+        icon = steps.first().icon,
+        messageMaxLines = 6,
+        modifier = Modifier.testTag("search_inline_tutorial"),
+        action = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RavenButton(
+                    text = "知道了",
+                    onClick = onCompleteSearchTutorial,
+                    emphasis = RavenButtonEmphasis.Medium,
+                    tone = RavenButtonTone.Brand,
+                    size = RavenButtonSize.Small,
+                    modifier = Modifier.testTag("search_tutorial_complete"),
+                )
+                RavenButton(
+                    text = "跳过全部引导",
+                    onClick = onSkipAllTutorials,
+                    emphasis = RavenButtonEmphasis.Low,
+                    tone = RavenButtonTone.Neutral,
+                    size = RavenButtonSize.Small,
+                    modifier = Modifier.testTag("search_tutorial_skip_all"),
+                )
+            }
+        },
+    )
 }
+
+/** 搜索页首次进入引导的两条要点文案。 */
+private fun searchTutorialSteps(): List<RavenTutorialStep> = listOf(
+    RavenTutorialStep(
+        title = "中文标签联想与跨站聚合",
+        description = "一次检索多个站点",
+        icon = RavenIcons.Outlined.Search,
+    ),
+    RavenTutorialStep(
+        title = "排序、日期筛选与保存搜索",
+        description = "筛选组合可保存后回访",
+        icon = RavenIcons.Outlined.DateRange,
+    ),
+)
 
 @Composable
 internal fun SearchSiteSwitcher(

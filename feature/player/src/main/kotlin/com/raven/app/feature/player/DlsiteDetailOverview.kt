@@ -69,8 +69,7 @@ internal fun DlsiteHero(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
                     text = listOfNotNull(circle, detail.circleFollowers?.let { "$it 关注" }).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.crimsonText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
             detail.seriesName?.let { series ->
@@ -127,15 +126,12 @@ internal fun DlsiteStatsRow(detail: DlsiteWorkDetail) {
                     style = MaterialTheme.typography.titleSmall.tabular(),
                     fontWeight = FontWeight.SemiBold,
                     color = colors.inkPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.tabular(),
                     color = colors.inkTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 2,
                 )
             }
         }
@@ -217,8 +213,7 @@ private fun DlsiteChip(label: String, accent: Boolean = false) {
         text = label,
         style = MaterialTheme.typography.labelSmall.tabular(),
         color = if (accent) colors.crimsonText else colors.inkSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+        maxLines = 2,
         modifier = Modifier
             .clip(RavenShapes.SmallShape)
             .background(if (accent) colors.crimson.copy(alpha = 0.14f) else colors.surface2)

@@ -87,8 +87,6 @@ internal fun DownloadSectionHeader(
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         val motionReduced = com.raven.app.core.designsystem.theme.LocalMotionReduced.current

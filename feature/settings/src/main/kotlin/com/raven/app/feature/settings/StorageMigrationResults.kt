@@ -18,13 +18,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 
 internal fun LazyListScope.storageMigrationResults(colors: RavenExtendedColors, uiState: StorageMigrationUiState) {
+    val screenTones = storageScreenTones(uiState)
     val errMsg = uiState.errorMessage
     if (!errMsg.isNullOrBlank()) {
         item(key = "storage_error_banner") {
             SettingsNoticeBanner(
                 title = "迁移未完成",
                 message = errMsg,
-                tone = RavenStatusTone.ERROR,
+                icon = statusIconFor(RavenStatusTone.ERROR),
+                tone = resolveStatusTone(RavenStatusTone.ERROR, screenTones),
             )
         }
     }
@@ -35,7 +37,8 @@ internal fun LazyListScope.storageMigrationResults(colors: RavenExtendedColors, 
             SettingsNoticeBanner(
                 title = "存储状态提示",
                 message = infoMsg,
-                tone = RavenStatusTone.SUCCESS,
+                icon = statusIconFor(RavenStatusTone.SUCCESS),
+                tone = resolveStatusTone(RavenStatusTone.SUCCESS, screenTones),
             )
         }
     }

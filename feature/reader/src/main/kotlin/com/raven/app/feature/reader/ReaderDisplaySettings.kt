@@ -141,7 +141,7 @@ internal fun ReaderDeviceSettings(
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedSwitchRow(
             title = "音量键翻页",
-            subtitle = "短按翻页，长按直达首尾页",
+            subtitle = "翻页并支持直达首尾页",
             icon = RavenIcons.AutoMirrored.VolumeUp,
             checked = prefs.volumeKeyPaging,
             onCheckedChange = onVolumeKeyPagingChange,

@@ -230,8 +230,7 @@ internal fun AudioRelatedRow(
                             text = meta,
                             style = MaterialTheme.typography.labelSmall.tabular(),
                             color = colors.inkTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
                         )
                     }
                 }

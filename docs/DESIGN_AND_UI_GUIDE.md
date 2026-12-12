@@ -572,7 +572,7 @@ Raven 严禁 Feature 模块互相依赖，也严禁向 Feature Screen 传递 `Na
 # 1. 仓库静态红线扫描（方案 B：:core:designsystem <= 350 有效行、其余模块 <= 450 有效行、单 @Composable <= 80 行、禁硬编码色/裸 AlertDialog 等）
 powershell -NoProfile -File .\scripts\check-redlines.ps1
 
-# 2. 架构静态规则单测（10 条规则：零 #FF8DB4、零组件硬编码色、纯无状态禁 StateFlow、Dialog 宿主边界、禁 Material Icons、禁 rememberInfiniteTransition、RenderEffect 门控、禁 Crimson 容器底、Feature 零互依、ControlStroke 契约）
+# 2. 架构静态规则单测（当前 18 条静态规则：零 #FF8DB4、零组件硬编码色、纯无状态禁 StateFlow、Dialog 宿主边界、禁 Material Icons、禁 rememberInfiniteTransition、RenderEffect 门控、禁 Crimson 容器底、Feature 零互依、ControlStroke 契约、特效白名单、零废话文案、禁 feature 模态教程等）
 .\gradlew.bat :core:designsystem:testDebugUnitTest --tests "*RavenDesignSystemRulesTest" --no-daemon
 
 # 3. 核心组件 Roborazzi 视觉回归基线（core/designsystem/src/test/snapshots/）
