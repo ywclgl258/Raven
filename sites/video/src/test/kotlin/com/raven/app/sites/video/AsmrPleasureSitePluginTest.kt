@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -90,8 +91,46 @@ class AsmrPleasureSitePluginTest {
         assertTrue(suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL) }.exceptionOrNull() is SiteException.ParseError)
     }
 
+
+    @Test
+    fun searchUsesTheSiteKeywordFilterOnThePublicApi() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(SEARCH_API, body = """
+            {"videos":[
+              {"slug":"sample%20clip","title":{"rendered":"Sample &amp; Clip"},"acf":{"is_vip":false,"featured_media_url":"https://api.asmrpleasure.com/cover.webp"}},
+              {"slug":"members","title":{"rendered":"Members"},"acf":{"is_vip":true}}
+            ],"pagination":{"currentPage":1,"totalPages":2,"totalResults":31}}
+        """.trimIndent())
+        val page = AsmrPleasureSitePlugin(http).searchSource.search(FeedRequest(SiteId.ASMRPLEASURE, query = "sample clip"))
+        assertEquals("Sample & Clip", page.items.single().title)
+        assertEquals("搜索：sample clip", page.title)
+        assertEquals(2, page.totalPages)
+        assertEquals(2, page.nextPage)
+        assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun searchRejectsScopesTheApiCannotFilter() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = AsmrPleasureSitePlugin(http)
+        val failure = suspendRunCatching {
+            plugin.searchSource.search(FeedRequest(SiteId.ASMRPLEASURE, query = "x", scope = SearchScope.TAG))
+        }.exceptionOrNull()
+        assertTrue(failure is SiteException.Unsupported)
+        assertTrue(plugin.searchSource.supportedScopes == setOf(SearchScope.ALL))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun blankSearchNeverCallsTheApi() = runTest {
+        val http = FakeHttpClientAdapter()
+        val page = AsmrPleasureSitePlugin(http).searchSource.search(FeedRequest(SiteId.ASMRPLEASURE, query = "  "))
+        assertTrue(page.items.isEmpty())
+        assertTrue(http.requests.isEmpty())
+    }
     private companion object {
         const val API = "https://api.asmrpleasure.com/wp-json/asmr/v1"
+        const val SEARCH_API = "$API/videos?page=1&per_page=30&vip_filter=free&search=sample+clip"
         const val DETAIL = "https://asmrpleasure.com/video/sample%20clip"
         const val DETAIL_API = "$API/video/sample%20clip?_auth=0"
         const val EMBED = "https://shounen.xyz/v/Demo"

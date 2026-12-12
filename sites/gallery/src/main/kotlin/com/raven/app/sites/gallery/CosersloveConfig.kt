@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -32,9 +33,11 @@ internal fun buildCosersloveDescriptor(): SiteDescriptor = SiteDescriptor(
     defaultHost = COSERSLOVE_HOST,
     capabilities = setOf(
         SiteCapability.FEED,
+        SiteCapability.SEARCH,
         SiteCapability.ORIGINAL_IMAGES,
         SiteCapability.CHALLENGE_VERIFICATION,
     ),
+    searchScopes = listOf(SearchScope.ALL),
     accessNote = "图集详情受 Cloudflare 安全验证保护，遇到验证时会自动打开官方验证页。",
     sections = COSERSLOVE_SECTIONS,
     networkProfile = SiteNetworkProfile(

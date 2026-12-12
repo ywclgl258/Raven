@@ -14,10 +14,12 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -40,11 +42,12 @@ import org.jsoup.Jsoup
  */
 class CosersloveSitePlugin(
     private val httpClient: HttpClientAdapter,
-) : SitePlugin, FeedSource, GallerySource, LinkResolver {
+) : SitePlugin, FeedSource, GallerySource, SearchSource, LinkResolver {
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val feedSource: FeedSource = this
     override val gallerySource: GallerySource = this
+    override val searchSource: SearchSource = this
     override val linkResolver: LinkResolver = this
 
     /**
@@ -70,7 +73,7 @@ class CosersloveSitePlugin(
         val section = request.section?.trim().orEmpty().ifBlank { COSERSLOVE_LATEST_SECTION }
         val path = CosersloveParsers.feedPath(section, page)
             ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
-        val doc = Jsoup.parse(fetchHtml(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
+        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
         val items = CosersloveParsers.parseCards(doc)
         if (items.isEmpty() && page == 1) throw SiteException.ParseError("CosersLove 列表结构可能已更新", id)
         val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
@@ -83,12 +86,34 @@ class CosersloveSitePlugin(
         )
     }
 
+    /** The site's own `/api/search.json` endpoint answers without a challenge for plain HTTPS. */
+    override suspend fun search(request: FeedRequest): FeedPage {
+        val query = request.query?.trim().orEmpty()
+        if (query.isEmpty()) return FeedPage(items = emptyList(), title = SEARCH_TITLE)
+        if (request.scope != SearchScope.ALL) {
+            throw SiteException.Unsupported("CosersLove 仅支持关键词搜索", id)
+        }
+        val page = request.page.coerceAtLeast(1)
+        val keyword = HtmlUrlCleaner.encodeQueryParam(query)
+        val suffix = if (page > 1) "&page=$page" else ""
+        val body = withRetry { fetchText("$COSERSLOVE_BASE_URL/api/search.json?q=$keyword$suffix", SiteRequestKind.API) }
+        val results = CosersloveParsers.parseSearchResults(body)
+        val total = maxOf(page, results.totalPages ?: page)
+        return FeedPage(
+            items = results.items,
+            nextPage = if (page < total) page + 1 else null,
+            hasMore = page < total,
+            totalPages = results.totalPages,
+            title = "$SEARCH_TITLE：$query",
+        )
+    }
+
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val albumId = CosersloveParsers.albumId(url) ?: resolveVideoAlbum(url)
             ?: throw SiteException.ParseError("无法识别 CosersLove 图集地址", id)
         val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
         unlockedDetail(albumId, canonical)?.let { return it }
-        val firstHtml = withRetry { fetchHtml(canonical) }
+        val firstHtml = withRetry { fetchText(canonical) }
         val firstDoc = Jsoup.parse(firstHtml, COSERSLOVE_BASE_URL)
         val meta = CosersloveParsers.parseAlbum(firstDoc, albumId)
         val imageIds = collectImageIds(albumId, firstHtml, CosersloveParsers.localeOf(firstDoc), meta.lastPage)
@@ -207,7 +232,7 @@ class CosersloveSitePlugin(
             val later = (2..lastPage.coerceAtLeast(1)).map { page ->
                 async {
                     permits.withPermit {
-                        val html = withRetry { fetchHtml(CosersloveParsers.albumPageUrl(albumId, page)) }
+                        val html = withRetry { fetchText(CosersloveParsers.albumPageUrl(albumId, page)) }
                         CosersloveParsers.extractImageIds(html, albumId) + fetchContinueIds(albumId, page, locale)
                     }
                 }
@@ -271,13 +296,13 @@ class CosersloveSitePlugin(
 
     private suspend fun resolveVideoAlbum(url: String): String? {
         val videoId = CosersloveParsers.videoId(url) ?: return null
-        val doc = Jsoup.parse(fetchHtml(COSERSLOVE_BASE_URL + "/video/" + videoId), COSERSLOVE_BASE_URL)
+        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/video/" + videoId), COSERSLOVE_BASE_URL)
         return CosersloveParsers.albumLink(doc)
     }
 
-    private suspend fun fetchHtml(url: String): String {
+    private suspend fun fetchText(url: String, kind: SiteRequestKind = SiteRequestKind.PAGE): String {
         val response = httpClient.execute(
-            SiteHttpRequest(url = url, siteId = id, kind = SiteRequestKind.PAGE),
+            SiteHttpRequest(url = url, siteId = id, kind = kind),
         )
         if (response.isSuccessful) return response.bodyText()
         throw httpFailure(response)
@@ -288,7 +313,7 @@ class CosersloveSitePlugin(
             response.bodyText().contains("Just a moment", ignoreCase = true)
         return when (response.code) {
             403 -> SiteException.Forbidden(isChallenge = challenge, message = "CosersLove 触发安全验证", siteId = id)
-            404 -> SiteException.NotFound("CosersLove 图集不存在或已删除", id)
+            404 -> SiteException.NotFound("CosersLove 资源不存在或已删除", id)
             else -> SiteException.Network("CosersLove 请求失败（HTTP " + response.code + "）", id)
         }
     }
@@ -297,6 +322,7 @@ class CosersloveSitePlugin(
 
     private companion object {
         const val PAGE_CONCURRENCY = 3
+        const val SEARCH_TITLE = "搜索"
         const val RETRY_DELAY_MS = 250L
         const val CACHE_ENTRIES = 32
     }

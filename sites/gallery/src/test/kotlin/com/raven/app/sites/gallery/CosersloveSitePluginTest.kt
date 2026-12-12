@@ -1,6 +1,7 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -182,6 +183,81 @@ class CosersloveSitePluginTest {
         }
     }
 
+    @Test
+    fun `search rejects malformed json instead of pretending there are no hits`() {
+        try {
+            CosersloveParsers.parseSearchResults("<html>blocked</html>")
+            throw AssertionError("expected ParseError")
+        } catch (error: SiteException.ParseError) {
+            assertEquals(SiteId.COSERSLOVE, error.siteId)
+        }
+        assertTrue(CosersloveParsers.parseSearchResults("""{"data":[],"pagination":{"total_pages":0}}""").items.isEmpty())
+    }
+    private val searchJson = """
+        {"data":[
+          {"id":"$albumId","title":"Album One",
+           "cover_cf_image_id":"https://img.coserslove.com/covers/$albumId.avif",
+           "image_count":20,"view_count":8,"like_count":2,"has_video":true,
+           "coser":{"id":"65ae2025-e828-4665-b9f1-855c179e8d33","name":"Coser One"}},
+          {"id":"not-a-uuid","title":"Bad"},
+          {"id":"11111111-2222-5333-8444-555555555555","title":"Insecure","cover_cf_image_id":"https://evil.test/cover.avif"}
+        ],"pagination":{"page":1,"per_page":24,"total":50,"total_pages":3,"has_next":true}}
+    """.trimIndent()
+
+    @Test
+    fun `search maps the site json endpoint`() = runBlocking {
+        val http = FakeHttp(mapOf("https://coserslove.com/api/search.json?q=album+one" to searchJson))
+        val page = CosersloveSitePlugin(http).search(FeedRequest(siteId = SiteId.COSERSLOVE, query = "album one"))
+
+        assertEquals(2, page.items.size)
+        val album = page.items.first()
+        assertEquals(albumId, album.id)
+        assertEquals(CosersloveParsers.canonicalAlbumUrl(albumId), album.url)
+        assertEquals("Album One", album.title)
+        assertEquals("https://img.coserslove.com/covers/$albumId.avif", album.coverUrl)
+        assertEquals(20, album.pageCount)
+        assertEquals(8L, album.views)
+        assertEquals("Coser One", album.author?.name)
+        assertEquals(GALLERY_VIDEO_BADGE, album.extra["badge"])
+        assertEquals("", page.items[1].coverUrl)
+        assertEquals(3, page.totalPages)
+        assertEquals(2, page.nextPage)
+        assertTrue(page.hasMore)
+    }
+
+    @Test
+    fun `search pages follow the server page count`() = runBlocking {
+        val http = FakeHttp(mapOf("https://coserslove.com/api/search.json?q=album+one&page=3" to searchJson))
+        val page = CosersloveSitePlugin(http).search(FeedRequest(siteId = SiteId.COSERSLOVE, query = "album one", page = 3))
+
+        assertEquals(null, page.nextPage)
+        assertTrue(!page.hasMore)
+        assertEquals("https://coserslove.com/api/search.json?q=album+one&page=3", http.requests.last().url)
+    }
+
+    @Test
+    fun `search rejects scopes the json endpoint cannot filter`() = runBlocking {
+        val http = FakeHttp(emptyMap())
+
+        try {
+            CosersloveSitePlugin(http).searchSource.search(
+                FeedRequest(siteId = SiteId.COSERSLOVE, query = "x", scope = SearchScope.AUTHOR),
+            )
+            throw AssertionError("expected Unsupported")
+        } catch (error: SiteException.Unsupported) {
+            assertEquals("CosersLove 仅支持关键词搜索", error.message)
+        }
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `blank search never calls the json endpoint`() = runBlocking {
+        val http = FakeHttp(emptyMap())
+        val page = CosersloveSitePlugin(http).search(FeedRequest(siteId = SiteId.COSERSLOVE, query = " "))
+
+        assertTrue(page.items.isEmpty())
+        assertTrue(http.requests.isEmpty())
+    }
     private class FakeHttp(
         private val pages: Map<String, String>,
         private val continueBodies: Map<Int, String> = emptyMap(),

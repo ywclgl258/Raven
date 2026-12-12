@@ -3,11 +3,22 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeBool
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import java.net.URI
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+
+internal data class CosersloveSearchResults(val items: List<MediaItem>, val totalPages: Int?)
 
 internal data class CosersloveAlbumMeta(
     val title: String,
@@ -31,6 +42,7 @@ internal object CosersloveParsers {
     private val VIDEO_PATH = Regex("^/video/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?\$")
     private val IMAGE_PATH = Regex("img\\.coserslove\\.com/pic/([0-9a-f-]{36})/([0-9a-f-]{36})/(?:md|lg|xl)\\.avif")
     private val SUPPORTED_LOCALES = setOf("zh", "en", "ja")
+    private val ALBUM_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     private val QUOTED_UUID = Regex("\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"")
     private val FEED_PAGE_PATH = Regex("^/page/(\\d+)/?\$")
     private val VIDEO_PAGE_PATH = Regex("^/albums/with-video(?:/page/(\\d+))?/?\$")
@@ -87,6 +99,44 @@ internal object CosersloveParsers {
                 author = authorOf(card),
             )
         }.distinctBy { it.id }
+
+    /** `/api/search.json` payload: album cards plus the server's own page count. */
+    fun parseSearchResults(body: String): CosersloveSearchResults {
+        val root = try {
+            Json.parseToJsonElement(body)
+        } catch (error: IllegalArgumentException) {
+            throw SiteException.ParseError("CosersLove 搜索返回的 JSON 格式异常", SiteId.COSERSLOVE, error)
+        } as? JsonObject ?: throw SiteException.ParseError("CosersLove 搜索返回的数据格式异常", SiteId.COSERSLOVE)
+        val items = root.safeArray("data").orEmpty().mapNotNull { entry ->
+            val album = entry as? JsonObject ?: return@mapNotNull null
+            val id = album.safeString("id")
+            if (!ALBUM_ID.matches(id)) return@mapNotNull null
+            val title = album.safeString("title").ifBlank { return@mapNotNull null }
+            MediaItem(
+                siteId = SiteId.COSERSLOVE,
+                id = id,
+                url = canonicalAlbumUrl(id),
+                kind = MediaKind.PHOTO,
+                title = title,
+                coverUrl = album.safeString("cover_cf_image_id")
+                    .takeIf { it.startsWith("https://" + COSERSLOVE_MEDIA_HOST + "/") }.orEmpty(),
+                pageCount = album.safeInt("image_count")?.takeIf { it > 0 },
+                views = album.safeLong("view_count"),
+                likes = album.safeLong("like_count"),
+                author = searchAuthor(album.safeObject("coser")),
+                extra = if (album.safeBool("has_video")) mapOf("badge" to GALLERY_VIDEO_BADGE) else emptyMap(),
+            )
+        }.distinctBy { it.id }
+        val totalPages = root.safeObject("pagination")?.safeInt("total_pages")?.takeIf { it > 0 }
+        return CosersloveSearchResults(items, totalPages)
+    }
+
+    private fun searchAuthor(coser: JsonObject?): AuthorRef? {
+        val id = coser?.safeString("id").orEmpty()
+        val name = coser?.safeString("name").orEmpty()
+        if (id.isBlank() || name.isBlank()) return null
+        return AuthorRef(id = id, name = name, url = COSERSLOVE_BASE_URL + "/coser/" + id)
+    }
 
     fun parseAlbum(doc: Document, albumId: String): CosersloveAlbumMeta {
         val title = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }

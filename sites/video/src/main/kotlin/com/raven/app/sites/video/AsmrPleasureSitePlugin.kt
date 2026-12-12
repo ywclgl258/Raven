@@ -10,14 +10,17 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
@@ -26,10 +29,11 @@ import com.raven.app.core.sitespi.numberedFeedPage
 import java.io.IOException
 
 class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
-    SitePlugin, FeedSource, VideoSource, LinkResolver {
+    SitePlugin, FeedSource, VideoSource, SearchSource, LinkResolver {
     override val descriptor = DESCRIPTOR
     override val feedSource: FeedSource = this
     override val videoSource: VideoSource = this
+    override val searchSource: SearchSource = this
     override val linkResolver: LinkResolver = this
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
@@ -45,6 +49,26 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = DESCRIPTOR.feedSorts
+
+    override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.RELEVANCE)
+
+    /** The public API's `search` filter is the site's own keyword search; it needs no account. */
+    override suspend fun search(request: FeedRequest): FeedPage {
+        val query = request.query?.trim().orEmpty()
+        if (query.isEmpty()) return FeedPage(items = emptyList(), title = SEARCH_TITLE)
+        if (request.scope != SearchScope.ALL) {
+            throw SiteException.Unsupported("ASMRPleasure 仅支持关键词搜索", id)
+        }
+        val page = request.page.coerceAtLeast(1)
+        val keyword = HtmlUrlCleaner.encodeQueryParam(query)
+        val json = fetch(
+            "$API/videos?page=$page&per_page=$PAGE_SIZE&vip_filter=free&search=$keyword",
+            SiteRequestKind.API,
+            AsmrPleasureParser.API_HOST,
+        )
+        val catalog = AsmrPleasureParser.catalog(json)
+        return numberedFeedPage(catalog.items, page, catalog.totalPages, "$SEARCH_TITLE：$query")
+    }
 
     override suspend fun loadVideoDetail(url: String): VideoDetail {
         val link = AsmrPleasureParser.videoLink(url)
@@ -114,6 +138,7 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
 
     companion object {
         private const val PAGE_SIZE = 30
+        private const val SEARCH_TITLE = "搜索"
         private const val API = "https://${AsmrPleasureParser.API_HOST}/wp-json/asmr/v1"
         private val FREE_SECTION = SiteSectionSpec("free", "免费视频", mediaKind = MediaKind.VIDEO, defaultSort = FeedSort.DEFAULT)
 
@@ -122,9 +147,9 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
             displayName = "ASMRPleasure",
             primaryKind = MediaKind.VIDEO,
             defaultHost = AsmrPleasureParser.HOST,
-            capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE),
+            capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH),
             feedSorts = listOf(FeedSort.DEFAULT),
-            searchScopes = emptyList(),
+            searchScopes = listOf(SearchScope.ALL),
             sections = listOf(FREE_SECTION),
             networkProfile = SiteNetworkProfile(
                 apiHosts = setOf(AsmrPleasureParser.API_HOST, AsmrPleasureParser.EMBED_HOST),
