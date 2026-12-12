@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeArray
+import kotlinx.serialization.json.JsonArray
 
 /** CopyManga work metadata, chapter lists and browse surfaces shared by both API transports. */
 internal class CopyCatalogSource(
@@ -43,10 +44,10 @@ internal class CopyCatalogSource(
                 val comic = obj.safeObject("comic") ?: return@mapNotNull null
                 CopyHotApiSupport.parseComicSummary(comic, SiteId.MANGACOPY, descriptor.baseUrl)
             }
-            val recs = parseCopySummaryList(homeData.safeObject("recComics")?.safeArray("list"), descriptor)
-            val rankDay = parseCopySummaryList(homeData.safeObject("rankDayComics")?.safeArray("list"), descriptor)
-            val newest = parseCopySummaryList(homeData.safeObject("newComics")?.safeArray("list"), descriptor)
-            val finished = parseCopySummaryList(homeData.safeObject("finishComics")?.safeArray("list"), descriptor)
+            val recs = parseCopySummaryList(homeList(homeData, "recComics"), descriptor)
+            val rankDay = parseCopySummaryList(homeList(homeData, "rankDayComics"), descriptor)
+            val newest = parseCopySummaryList(homeList(homeData, "newComics"), descriptor)
+            val finished = parseCopySummaryList(homeList(homeData, "finishComics"), descriptor)
 
             val sections = buildList {
                 fun addShelf(
@@ -170,6 +171,13 @@ internal class CopyCatalogSource(
         forceRefresh: Boolean = false,
     ): List<CopyHotApiSupport.ChapterEntry> = detailApi.loadChapters(pathWord, groups, forceRefresh)
 }
+
+/**
+ * 首页楼层取值。上游 h5/homeIndex2 同时存在两种形状：分页对象 {list: [...]} 与直接数组 [...]
+ * （2026-12 起 newComics / hotComics 已是数组），两种都必须能取到条目。
+ */
+internal fun homeList(homeData: JsonObject, key: String): JsonArray? =
+    homeData[key] as? JsonArray ?: homeData.safeObject(key)?.safeArray("list")
 
 internal fun buildCopyHotCatalogSections(themes: List<Pair<String, String>>): List<SiteSectionSpec> = buildList {
     add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))

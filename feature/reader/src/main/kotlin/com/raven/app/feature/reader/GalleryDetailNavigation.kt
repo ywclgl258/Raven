@@ -45,7 +45,8 @@ internal class GalleryDetailNavigation(
             else -> navigator.openGallery(item.siteId, item.id, item.url)
         }
     }
-    fun openAuthor(author: AuthorRef) = navigator.openAuthorSearch(author, crossSite = true, sourceSiteId = detail.item.siteId)
+    // 作者点击必须走站点内作者筛选（SiteFeed scope=AUTHOR）：关键词搜索会把同名的其他作者作品一起返回。
+    fun openAuthor(author: AuthorRef) = navigator.openAuthorFeed(detail.item.siteId, author)
     fun openTag(tag: TagRef) = navigator.openTagFeed(detail.item.siteId, tag)
     fun findSameWork() = navigator.openWorkSearch(detail.item)
 }

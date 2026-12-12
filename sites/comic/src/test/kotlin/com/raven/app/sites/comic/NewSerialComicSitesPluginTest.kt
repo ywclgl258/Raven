@@ -179,6 +179,128 @@ class NewSerialComicSitesPluginTest {
     }
 
     @Test
+    fun `mangacopy reads array-shaped home shelves and treats a real empty page as empty not structure drift`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val store = InMemorySiteSessionStore()
+        http.onMatch({ req -> req.url.contains("/api/v3/system/network2") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"api":[["api.copy202601.com"]]}}""")
+        }
+        // 2026-12 起 newComics / hotComics 由分页对象改为直接数组，recComics 仍是分页对象。
+        http.onMatch({ req -> req.url.contains("/api/v3/h5/homeIndex2") }) { req ->
+            jsonResp(
+                req,
+                """
+                {
+                  "code": 200,
+                  "results": {
+                    "newComics": [{"name":"第01话","comic":{"name":"ArrayNewest","path_word":"array-newest","cover":"https://img.example.com/an.jpg"}}],
+                    "recComics": {"list": [{"comic": {"name": "ObjectRec", "path_word": "object-rec", "cover": "https://img.example.com/or.jpg"}}]}
+                  }
+                }
+                """.trimIndent(),
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":1,"offset":0,"list":[{"name":"NewestComic","path_word":"newest-comic","cover":""}]}}""")
+        }
+
+        val home = MangacopySitePlugin(http, store).feedSource.loadHome()
+        val shelfIds = home.sections.map { it.id }
+        assertTrue("array shelf missing: $shelfIds", "latest" in shelfIds)
+        assertTrue("object shelf missing: $shelfIds", "recs" in shelfIds)
+        assertEquals("array-newest", home.sections.first { it.id == "latest" }.items.single().id)
+        assertEquals("object-rec", home.sections.first { it.id == "recs" }.items.single().id)
+
+        // 末页返回空数组是真实空页，不能升级成 ParseError（UI 会显示「站点结构可能已更新」）。
+        val emptyHttp = FakeHttpClientAdapter()
+        emptyHttp.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":30,"offset":60,"list":[]}}""")
+        }
+        val emptyPage = MangacopySitePlugin(emptyHttp).feedSource.loadFeed(
+            FeedRequest(siteId = SiteId.MANGACOPY, section = "latest", page = 3),
+        )
+        assertTrue(emptyPage.items.isEmpty())
+        assertFalse(emptyPage.hasMore)
+
+        // list 键整体消失仍属于结构变化，必须继续报错，不能被空页兜掉。
+        val driftHttp = FakeHttpClientAdapter()
+        driftHttp.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":1,"offset":0,"rows":[{"name":"Moved","path_word":"moved"}]}}""")
+        }
+        val driftError = runCatching {
+            MangacopySitePlugin(driftHttp).feedSource.loadFeed(
+                FeedRequest(siteId = SiteId.MANGACOPY, section = "latest"),
+            )
+        }.exceptionOrNull()
+        assertTrue("missing list key must still throw ParseError, got $driftError", driftError is SiteException.ParseError)
+    }
+
+    @Test
+    fun `mangacopy resolves an author display name to its slug before filtering and caches it`() = runTest {
+        val http = FakeHttpClientAdapter()
+        // 列表页给的 author.path_word 就是显示名本身，直接 author=<显示名> 会命中 0 条。
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
+            jsonResp(
+                req,
+                """
+                {"code":200,"results":{"total":2,"list":[
+                  {"name":"伊緒直道","path_word":"yixuzhidao","ban":0},
+                  {"name":"合樂之音","path_word":"heyuezhiying","cover":"https://img.example.com/h.jpg","author":[{"name":"伊緒直道","path_word":"yixuzhidao"}]}
+                ]}}
+                """.trimIndent(),
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":1,"offset":0,"list":[{"name":"合樂之音","path_word":"heyuezhiying","author":[{"name":"伊緒直道","path_word":"伊緒直道"}]}]}}""",
+            )
+        }
+
+        val plugin = MangacopySitePlugin(http)
+        plugin.searchSource.search(FeedRequest(siteId = SiteId.MANGACOPY, query = "伊緒直道", scope = SearchScope.AUTHOR))
+
+        val authorRequests = http.recordedRequests.filter { it.url.contains("/api/v3/comics") }
+        assertEquals(1, authorRequests.size)
+        assertTrue("expected resolved slug, got ${authorRequests.single().url}", authorRequests.single().url.contains("author=yixuzhidao"))
+        // 第一个命中项是作者而非作品，必须跳过而不是当成作品解析。
+        assertTrue("author hit must not be parsed as a work", !authorRequests.single().url.contains("q_type"))
+
+        // 第二个页码复用缓存，不再重复按名字检索。
+        val before = http.recordedRequests.count { it.url.contains("/api/v3/search/comic") }
+        plugin.searchSource.search(FeedRequest(siteId = SiteId.MANGACOPY, query = "伊緒直道", scope = SearchScope.AUTHOR, page = 2))
+        val after = http.recordedRequests.count { it.url.contains("/api/v3/search/comic") }
+        assertEquals("author slug lookup must be cached across pages", before, after)
+    }
+
+    @Test
+    fun `mangacopy never filters by a similarly named author returned by the probe`() = runTest {
+        val http = FakeHttpClientAdapter()
+        // 搜「伊緒直道」时上游也会返回「咲坂伊绪」，必须按名字精确命中，不能取第一个作者。
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
+            jsonResp(
+                req,
+                """
+                {"code":200,"results":{"total":1,"list":[
+                  {"name":"BLUE","path_word":"blue","cover":"","author":[{"name":"咲坂伊绪","path_word":"xbyx"},{"name":"伊緒直道","path_word":"yixuzhidao"}]}
+                ]}}
+                """.trimIndent(),
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comics") }) { req ->
+            jsonResp(req, """{"code":200,"results":{"total":0,"offset":0,"list":[]}}""")
+        }
+
+        MangacopySitePlugin(http).searchSource.search(
+            FeedRequest(siteId = SiteId.MANGACOPY, query = "伊緒直道", scope = SearchScope.AUTHOR),
+        )
+
+        val authorUrl = http.recordedRequests.single { it.url.contains("/api/v3/comics") }.url
+        assertTrue("must use the exactly matched author, got $authorUrl", authorUrl.contains("author=yixuzhidao"))
+        assertFalse("must not fall back to a similarly named author", authorUrl.contains("author=xbyx"))
+    }
+
+    @Test
     fun `mangacopy never sends the token to runtime-discovered or fallback hosts`() = runTest {
         val http = FakeHttpClientAdapter()
         val store = InMemorySiteSessionStore()

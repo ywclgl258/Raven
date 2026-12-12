@@ -47,7 +47,12 @@ internal fun GalleryTagAndAuthorSheets(
             },
             onSearchAuthor = { crossSite ->
                 actions.metadataActions.dismissAuthorActions()
-                navigator.openAuthorSearch(activeAuthorAction, crossSite, sourceSiteId = uiState.siteId)
+                // 站内搜索直接进作者筛选页；只有显式跨站才退回关键词搜索。
+                if (crossSite) {
+                    navigator.openAuthorSearch(activeAuthorAction, crossSite = true, sourceSiteId = uiState.siteId)
+                } else {
+                    navigator.openAuthorFeed(uiState.siteId, activeAuthorAction)
+                }
             },
         )
     }

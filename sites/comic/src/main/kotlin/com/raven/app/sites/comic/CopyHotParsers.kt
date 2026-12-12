@@ -46,9 +46,9 @@ internal object CopyHotParsers {
         baseUrl: String,
         comicWebPathPrefix: String = "/comic",
     ): MediaItem? {
-        val obj = rawObj.safeObject("comic") ?: rawObj
+        val obj = comicObject(rawObj) ?: return null
         val name = obj.safeString("name").takeIf { it.isNotBlank() } ?: return null
-        val pathWord = obj.safeString("path_word").takeIf { it.isNotBlank() } ?: return null
+        val pathWord = obj.safeString("path_word")
         val authors = obj.safeArray("author").orEmpty().mapNotNull { el ->
             val a = el as? JsonObject ?: return@mapNotNull null
             val aName = a.safeString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -71,6 +71,13 @@ internal object CopyHotParsers {
             tags = tags,
         )
     }
+
+    /**
+     * 上游同一份片段有两种形状：推荐/榜单/首页楼层包一层 {"comic": {...}}，普通列表直接是作品对象。
+     * 关键字检索的命中结果也可能**不是**作品（例如命中的是作者），这类条目没有 path_word，返回 null。
+     */
+    fun comicObject(rawObj: JsonObject): JsonObject? =
+        (rawObj.safeObject("comic") ?: rawObj).takeIf { it.safeString("path_word").isNotBlank() }
 
     fun parseComicMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata {
         val authors = comic.safeArray("author").orEmpty().mapNotNull { el ->
