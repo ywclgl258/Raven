@@ -167,7 +167,8 @@ class CosersloveSitePluginTest {
         assertEquals(albumId, album.id)
         val feedLink = resolver.resolve("https://coserslove.com/page/2") as ResolvedLink.Feed
         assertEquals(2, feedLink.request.page)
-        val video = resolver.resolve("https://coserslove.com/video/22222222-2222-2222-2222-222222222222") as ResolvedLink.Gallery
+        // Videos resolve to playback, not to a photo gallery: the HLS playlist is challenge-free.
+        val video = resolver.resolve("https://coserslove.com/video/22222222-2222-2222-2222-222222222222") as ResolvedLink.Video
         assertTrue(video.canonicalUrl.contains("/video/"))
     }
 
