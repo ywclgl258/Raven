@@ -1,10 +1,10 @@
-# 38 个原生站点的频道与能力
+# 37 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
 首页展示最多五个快捷入口。插件可用 `featuredSectionIds` 指定优先顺序，其余位置由已声明的内容频道和目录补足。频道页可按 `groupTitle` 显示相关内容频道，例如 Iwara 的视频、图库和关注。首页主列表与内容架由 `loadHome` 返回，可选内容架随响应而变。表中能力按已注册插件的描述、路由、解析器与现有夹具核对。上游待核验栏记录接入前需要的具体证据。 [站点注册顺序](../core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt) · [频道选择规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt) · [插件维护指南](SITE_PLUGIN_GUIDE.md)
 
-## 视频（12 站）
+## 视频（11 站）
 
 | 站点 | 内容频道 | 首页主列表与内容架 | 目录、搜索与访问 | 上游待核验 |
 |---|---|---|---|---|
@@ -19,7 +19,6 @@
 | LeakGallery `leakgallery` | 首页视频 | 首页视频 | 关键词与标签结果，首页和搜索均取公开列表首批 | 如网页能继续加载，留存下一批同站请求与结果中的独立视频 ID，确认可用的续页参数 |
 | JavMenu `javmenu` | 有码、无码、欧美、FC2 | 有码 | 关键词搜索。遇挑战时在应用内手动完成本站安全验证 | 核对四类 `/filter` 的第二页和搜索空结果页，确认分页与安全验证提示可区分 |
 | Cospie `cospie` | 首页视频 | 首页视频 | 关键词搜索和分页。应用内年龄确认可发起本站会话，用户可授权自动恢复 | 留存本站确认会话过期后的表单和返回路径，核对列表与 `/watch/<id>` 是否使用同一流程 |
-| ASMRPleasure `asmrpleasure` | 免费视频 | 免费视频 | 免费列表分页，详情用公开播放器的 HLS。注册类型为视频，当前入口为免费频道 | 核对免费列表末页及公开播放器不可用时的错误响应 |
 
 [Iwara 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/IwaraSitePluginTest.kt) · [Hanime1 与 Rule34Video 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/R34vAndHanimeSitePluginTest.kt) · [视频站能力夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/VideoSitesUpgradesTest.kt) · [HohoJ 分类夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/HohojSitePluginTest.kt)
 

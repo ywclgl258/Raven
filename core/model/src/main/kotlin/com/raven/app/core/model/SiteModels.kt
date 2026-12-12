@@ -54,7 +54,6 @@ value class SiteId(val value: String) {
         val LEAKGALLERY = SiteId("leakgallery")
         val JAVMENU = SiteId("javmenu")
         val COSPIE = SiteId("cospie")
-        val ASMRPLEASURE = SiteId("asmrpleasure")
 
         // Comic sites (6)
         val EHENTAI = SiteId("ehentai")
@@ -110,13 +109,12 @@ value class SiteId(val value: String) {
         val RETIRED_VOMIC = SiteId("vomic")
         val RETIRED_NUDEBIRD = SiteId("nudebird")
         val RETIRED_COSERTV = SiteId("cosertv")
+        val RETIRED_ASMRPLEASURE = SiteId("asmrpleasure")
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, JABLE, HOHOJ, JAVMENU)
-        val ASMR_VIDEO_SITES: Set<SiteId> = setOf(ASMRPLEASURE)
 
         val VIDEO_SITES: List<SiteId> = listOf(
             HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE,
-            ASMRPLEASURE,
         )
 
         val COMIC_SITES: List<SiteId> = listOf(
@@ -153,6 +151,7 @@ value class SiteId(val value: String) {
             RETIRED_VOMIC to "www.vomicmh.com",
             RETIRED_NUDEBIRD to "nudebird.biz",
             RETIRED_COSERTV to "coser.tv",
+            RETIRED_ASMRPLEASURE to "asmrpleasure.com",
         )
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))

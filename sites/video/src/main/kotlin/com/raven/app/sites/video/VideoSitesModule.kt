@@ -21,5 +21,4 @@ val videoSitesModule: Module = module {
     single { LeakGallerySitePlugin(get()) } bind SitePlugin::class
     single { JavMenuSitePlugin(get()) } bind SitePlugin::class
     single { CospieSitePlugin(get(), get()) } bind SitePlugin::class
-    single { AsmrPleasureSitePlugin(get()) } bind SitePlugin::class
 }

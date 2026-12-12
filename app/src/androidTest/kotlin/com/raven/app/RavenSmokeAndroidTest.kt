@@ -115,7 +115,6 @@ class RavenSmokeAndroidTest {
         filter.performTextClearance()
         selectCategory("ASMR")
         composeRule.onNodeWithTag("site_tile_asmr100").assertIsDisplayed()
-        composeRule.onNodeWithTag("site_tile_asmrpleasure").assertIsDisplayed()
         selectCategory("写真")
         composeRule.onNodeWithTag("site_tile_4khd").assertIsDisplayed()
         filter.performTextInput("FOAMGIRL.NET")

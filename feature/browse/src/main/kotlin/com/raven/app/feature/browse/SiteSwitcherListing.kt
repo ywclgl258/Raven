@@ -25,10 +25,9 @@ internal enum class SiteSwitcherCategory(
 
     fun includes(site: SiteDescriptor): Boolean {
         if (this == ALL) return true
-        if (this == ASMR) return site.primaryKind.isAudio || site.id in SiteId.ASMR_VIDEO_SITES
+        if (this == ASMR) return site.primaryKind.isAudio
         if (site.primaryKind != kind) return false
-        return kind != MediaKind.VIDEO ||
-            (site.id !in SiteId.ASMR_VIDEO_SITES && (this == AV) == (site.id in SiteId.AV_SITES))
+        return kind != MediaKind.VIDEO || (this == AV) == (site.id in SiteId.AV_SITES)
     }
 }
 

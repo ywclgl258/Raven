@@ -6,7 +6,6 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
-import com.raven.app.sites.video.AsmrPleasureSitePlugin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -56,40 +55,6 @@ class CanaryHttpClientTest {
             assertEquals("data", result.bodyText())
             assertNull(result.header("Set-Cookie"))
             assertEquals(listOf(HttpObservation("fixture.test", 206)), trace.snapshot())
-        }
-    }
-
-    @Test
-    fun `ASMRPleasure detail reaches its declared player without fetching the stream`() = runBlocking {
-        val manifest = "https://fontgoogleapi.shounen.xyz/hls/sample/manifest"
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val request = chain.request()
-            assertNull(request.header("Authorization"))
-            assertNull(request.header("Cookie"))
-            val fixture = when (request.url.host) {
-                "api.asmrpleasure.com" -> """
-                    {"slug":"sample","title":"Sample","is_vip":false,"user_has_access":true,
-                     "video_embed_url":"<iframe src=\"https://shounen.xyz/v/Demo\"></iframe>"}
-                """.trimIndent()
-                "shounen.xyz" -> {
-                    assertEquals("/v/Demo", request.url.encodedPath)
-                    assertEquals("https://asmrpleasure.com/", request.header("Referer"))
-                    """
-                        <script>eval(function(p,a,c,k,e,d){return p}('jwplayer("jw_player").setup({playlist:[{sources:[{"file":"$manifest"}]}]})',62,1,'unused'.split('|'),0,{}))</script>
-                    """.trimIndent()
-                }
-                else -> error("Unexpected request host")
-            }
-            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body(fixture.toResponseBody())
-                .build()
-        }.build()
-        CanaryHttpClient(client).use { transport ->
-            val plugin = AsmrPleasureSitePlugin(transport)
-            val trace = ProbeTrace(plugin.descriptor)
-            val detail = withContext(trace) { plugin.loadVideoDetail("https://asmrpleasure.com/video/sample") }
-            assertEquals(manifest, detail.streams.single().url)
-            assertEquals(listOf(HttpObservation("api.asmrpleasure.com", 200), HttpObservation("shounen.xyz", 200)), trace.snapshot())
         }
     }
 
