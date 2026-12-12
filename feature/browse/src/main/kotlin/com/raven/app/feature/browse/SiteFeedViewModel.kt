@@ -68,7 +68,10 @@ class SiteFeedViewModel(
     private val sessionStore = dependencies.sessionStore
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
-    private val scope = SearchScope.entries.firstOrNull { it.name.equals(route.scope, ignoreCase = true) } ?: SearchScope.ALL
+    // 路由里的 scope 只是「期望值」，必须按站点实际能力归一化：不支持 AUTHOR 的站点若原样透传，
+    // 会退回关键词搜索却仍标成「作者」，标题与行为不一致（与 Search 页面的 resolveSearchScope 保持同一规则）。
+    private val scope = plugin?.searchSource
+        .resolveSearchScope(SearchScope.entries.firstOrNull { it.name.equals(route.scope, ignoreCase = true) } ?: SearchScope.ALL)
     private val querySlug = route.query?.trim()?.takeIf { it.isNotEmpty() }
     private val initialSort = route.sort?.let { name -> FeedSort.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
         ?: FeedSort.DEFAULT

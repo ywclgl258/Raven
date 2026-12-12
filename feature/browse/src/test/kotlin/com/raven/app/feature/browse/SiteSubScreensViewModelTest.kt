@@ -12,6 +12,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReaderFit
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -50,6 +51,8 @@ class SiteSubScreensViewModelTest {
                     primaryKind = MediaKind.VIDEO,
                     defaultHost = "rule34video.com",
                     feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS),
+                    // 真实站点的 supportedScopes 派生自 descriptor；不声明 TAG 时标签筛选会被归一化降级。
+                    searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
                 ),
                 feedHandler = { req ->
                     FeedPage(
@@ -475,5 +478,51 @@ class SiteSubScreensViewModelTest {
             advanceUntilIdle()
             assertNull(vm.siteId)
             assertNull(vm.plugin)
+        }
+
+    @Test
+    fun `SiteFeedViewModel downgrades an unsupported author scope instead of labelling it as author`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val requests = mutableListOf<FeedRequest>()
+            // 站点未声明 AUTHOR：作者筛选无法生效，必须降级，不能只改标题。
+            val plugin = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = SiteId.MANWA2,
+                    displayName = "漫蛙2",
+                    shortName = "漫蛙2",
+                    primaryKind = MediaKind.SERIAL_COMIC,
+                    defaultHost = "manwa2.example",
+                    searchScopes = listOf(SearchScope.ALL),
+                ),
+                searchHandler = { req ->
+                    requests += req
+                    FeedPage(items = listOf(sampleMediaItem(SiteId.MANWA2, "m_1", MediaKind.SERIAL_COMIC)), hasMore = false)
+                },
+            )
+
+            val vm = SiteFeedViewModel(
+                route = RavenRoute.SiteFeed(
+                    siteId = SiteId.MANWA2.value,
+                    query = "VAN JI",
+                    scope = SearchScope.AUTHOR.name,
+                    title = "VAN JI",
+                ),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                preferencesRepository = harness.preferencesRepository,
+                historyRepository = harness.historyRepository,
+                shelfRepository = harness.shelfRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                dispatchers = harness.dispatchers,
+            )
+
+            vm.uiState.test {
+                advanceUntilIdle()
+                val loaded = expectMostRecentItem()
+                assertEquals(SearchScope.ALL, requests.first().scope)
+                assertEquals("VAN JI", loaded.title)
+                assertFalse("unsupported author scope must not offer subscription", loaded.canSubscribe)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 }
