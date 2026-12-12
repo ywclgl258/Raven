@@ -2,6 +2,7 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
@@ -125,6 +126,8 @@ class FoamGirlSitePluginTest {
             stubHtml("$BASE/", "Checking your browser", code = 403, headers = mapOf("Cf-Mitigated" to listOf("challenge")))
         }
         val plugin = FoamGirlSitePlugin(http)
+        assertTrue(plugin.descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION))
+        assertTrue(plugin.descriptor.networkProfile.useBrowserChallengeHtml)
         assertNull(plugin.searchSource)
         assertNull(plugin.directorySource)
         listOf("$BASE/?s=meadow", "$BASE/category/sample", "$BASE/not-a-post.html", COVER).forEach { url ->

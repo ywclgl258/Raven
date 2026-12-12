@@ -43,7 +43,11 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val page = request.page.coerceAtLeast(1)
-        val json = fetch("$API/videos?page=$page&per_page=$PAGE_SIZE&vip_filter=free", SiteRequestKind.API, AsmrPleasureParser.API_HOST)
+        val json = fetch(
+            "$API/videos?page=$page&per_page=$PAGE_SIZE&vip_filter=free",
+            SiteRequestKind.API,
+            AsmrPleasureParser::isApiHost,
+        )
         val catalog = AsmrPleasureParser.catalog(json)
         return numberedFeedPage(catalog.items, page, catalog.totalPages, FREE_SECTION.title)
     }
@@ -64,7 +68,7 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
         val json = fetch(
             "$API/videos?page=$page&per_page=$PAGE_SIZE&vip_filter=free&search=$keyword",
             SiteRequestKind.API,
-            AsmrPleasureParser.API_HOST,
+            AsmrPleasureParser::isApiHost,
         )
         val catalog = AsmrPleasureParser.catalog(json)
         return numberedFeedPage(catalog.items, page, catalog.totalPages, "$SEARCH_TITLE：$query")
@@ -74,9 +78,9 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
         val link = AsmrPleasureParser.videoLink(url)
             ?: throw SiteException.ParseError("无法识别 ASMRPleasure 视频地址", id)
         val slug = link.canonicalUrl.substringAfterLast('/')
-        val json = fetch("$API/video/$slug?_auth=0", SiteRequestKind.API, AsmrPleasureParser.API_HOST)
+        val json = fetch("$API/video/$slug?_auth=0", SiteRequestKind.API, AsmrPleasureParser::isApiHost)
         val detail = AsmrPleasureParser.detail(json, link)
-        val playerPage = fetch(detail.embedUrl, SiteRequestKind.PAGE, AsmrPleasureParser.EMBED_HOST)
+        val playerPage = fetch(detail.embedUrl, SiteRequestKind.PAGE, AsmrPleasureParser::isPlayerHost)
         return AsmrPleasureParser.videoDetail(detail, playerPage)
     }
 
@@ -98,19 +102,19 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
         return ResolvedLink.Feed(FeedRequest(id, section = FREE_SECTION.id))
     }
 
-    private suspend fun fetch(url: String, kind: SiteRequestKind, host: String): String {
+    private suspend fun fetch(url: String, kind: SiteRequestKind, allowHost: (String) -> Boolean): String {
         val first = request(url, kind)
         val redirect = first.header("Location")
         val response = if (first.code in 300..399 && redirect != null) {
             val target = VideoSiteSupport.resolveAbsolute(url, redirect)
-            if (!AsmrPleasureParser.matchesHost(target, host)) {
+            if (!allowHost(target)) {
                 throw SiteException.ParseError("ASMRPleasure 页面跳转到了站外", id)
             }
             request(target, kind)
         } else {
             first
         }
-        if (!AsmrPleasureParser.matchesHost(response.finalUrl.ifBlank { url }, host)) {
+        if (!allowHost(response.finalUrl.ifBlank { url })) {
             throw SiteException.ParseError("ASMRPleasure 页面跳转到了站外", id)
         }
         return VideoSiteSupport.ensureSuccess(response, id)
@@ -152,7 +156,8 @@ class AsmrPleasureSitePlugin(private val http: HttpClientAdapter) :
             searchScopes = listOf(SearchScope.ALL),
             sections = listOf(FREE_SECTION),
             networkProfile = SiteNetworkProfile(
-                apiHosts = setOf(AsmrPleasureParser.API_HOST, AsmrPleasureParser.EMBED_HOST),
+                apiHosts = setOf(AsmrPleasureParser.API_HOST),
+                mediaDomains = AsmrPleasureParser.PLAYER_DOMAINS.toSet(),
             ),
         )
     }

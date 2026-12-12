@@ -23,8 +23,12 @@ internal object AsmrPleasureParser {
     const val HOST = "asmrpleasure.com"
     const val ORIGIN = "https://$HOST"
     const val API_HOST = "api.asmrpleasure.com"
-    const val EMBED_HOST = "shounen.xyz"
-    private const val HLS_HOST = "fontgoogleapi.shounen.xyz"
+
+    /**
+     * Public player domains. The site serves the embed and HLS hosts from rotating subdomains
+     * (2026-12: `fashpi.asmr-eu.fyi` + `*.asmr-eu.fyi`; older works still use `shounen.xyz`).
+     */
+    internal val PLAYER_DOMAINS = listOf("asmr-eu.fyi", "shounen.xyz")
     private val embedPath = Regex("/v/[A-Za-z0-9]+/?")
     private val fileProperty = Regex("""['\"]?\bfile['\"]?\s*:\s*['\"]([^'\"]+)['\"]""")
     private val siteId get() = SiteId.ASMRPLEASURE
@@ -62,7 +66,7 @@ internal object AsmrPleasureParser {
         val embed = Jsoup.parseBodyFragment(response.text("video_embed_url"))
             .select("iframe[src]").firstNotNullOfOrNull { frame ->
                 val url = frame.attr("src")
-                url.takeIf { httpsUri(it)?.rawPath?.let(embedPath::matches) == true && matchesHost(it, EMBED_HOST) }
+                url.takeIf { httpsUri(it)?.rawPath?.let(embedPath::matches) == true && isPlayerHost(it) }
             } ?: throw parseError("免费视频缺少支持的播放器")
         return Detail(
             MediaItem(
@@ -80,11 +84,11 @@ internal object AsmrPleasureParser {
         val source = Base62Packer.unpackAll(embedPage).asSequence()
             .filter { it.contains("jw_player") && it.contains("sources") }
             .flatMap { fileProperty.findAll(it).map { match -> match.groupValues[1] } }
-            .firstOrNull { url -> matchesHost(url, HLS_HOST) && httpsUri(url)?.rawPath?.startsWith("/hls/") == true }
+            .firstOrNull { url -> isPlayerHost(url) && httpsUri(url)?.rawPath?.startsWith("/hls/") == true }
             ?: throw parseError("播放器未提供有效的 HLS 片源")
         val stream = VideoStream(
             quality = "auto", label = "自动", url = HtmlUrlCleaner.stripFragment(source), isHls = true,
-            mimeTypeHint = "application/vnd.apple.mpegurl", headers = mapOf("Referer" to "https://$EMBED_HOST/"),
+            mimeTypeHint = "application/vnd.apple.mpegurl", headers = mapOf("Referer" to originOf(detail.embedUrl)),
         )
         return VideoDetail(item = detail.item, streams = listOf(stream))
     }
@@ -99,6 +103,14 @@ internal object AsmrPleasureParser {
 
     fun matchesHost(url: String, host: String): Boolean = httpsUri(url)?.host.equals(host, ignoreCase = true)
 
+    fun isApiHost(url: String): Boolean = matchesHost(url, API_HOST)
+
+    /** True for the site's own player hosts, including any per-page subdomain of [PLAYER_DOMAINS]. */
+    fun isPlayerHost(url: String): Boolean {
+        val host = httpsUri(url)?.host?.lowercase() ?: return false
+        return PLAYER_DOMAINS.any { domain -> host == domain || host.endsWith("." + domain) }
+    }
+
     private fun linkForSlug(raw: String): ResolvedLink.Video? {
         val slug = HtmlUrlCleaner.decodePathSegment(raw)
         if (slug.isBlank() || slug == "." || slug == ".." || slug.any { it == '/' || it == '\\' || it.isISOControl() }) return null
@@ -111,6 +123,8 @@ internal object AsmrPleasureParser {
     }
 
     private fun coverUrl(raw: String): String = raw.takeIf { matchesHost(it, API_HOST) }.orEmpty()
+
+    private fun originOf(url: String): String = httpsUri(url)?.let { "https://" + it.host + "/" } ?: "$ORIGIN/"
 
     private fun titleText(raw: String): String = HtmlUrlCleaner.cleanText(Jsoup.parseBodyFragment(raw).text())
 

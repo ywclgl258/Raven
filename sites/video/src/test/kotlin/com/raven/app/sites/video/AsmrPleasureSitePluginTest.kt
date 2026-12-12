@@ -47,11 +47,28 @@ class AsmrPleasureSitePluginTest {
         assertEquals(listOf(DETAIL_API, EMBED), http.requests.map { it.url })
         assertTrue(http.requests.all { it.sessionScope == RequestSessionScope.ISOLATED && !it.allowCookies })
         assertTrue(http.requests.all { it.siteId == plugin.id })
-        assertTrue(plugin.descriptor.matchesRequestHost("shounen.xyz"))
-        assertFalse(plugin.descriptor.matchesRequestHost("untrusted.shounen.xyz"))
+        assertTrue(plugin.descriptor.matchesMediaHost("shounen.xyz"))
+        assertTrue(plugin.descriptor.matchesMediaHost("fashpi.asmr-eu.fyi"))
+        assertTrue(plugin.descriptor.matchesMediaHost("escstnbkucbvc.asmr-eu.fyi"))
+        assertFalse(plugin.descriptor.matchesMediaHost("asmr-eu.fyi.evil.test"))
+        assertFalse(plugin.descriptor.matchesMediaHost("notshounen.xyz"))
         assertTrue(detail.externalPlayers.isEmpty())
     }
 
+    @Test
+    fun migratedPlayerDomainsAreAcceptedBySuffix() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_API, body = detailJson(embed = NEW_EMBED))
+        http.onGet(NEW_EMBED, body = packedPlayer(NEW_STREAM))
+        val detail = AsmrPleasureSitePlugin(http).videoSource.loadVideoDetail(DETAIL)
+        val stream = detail.streams.single()
+        assertEquals(NEW_STREAM, stream.url)
+        assertEquals("https://fashpi.asmr-eu.fyi/", stream.headers["Referer"])
+        assertEquals(listOf(DETAIL_API, NEW_EMBED), http.requests.map { it.url })
+        assertTrue(AsmrPleasureParser.isPlayerHost("https://escstnbkucbvc.asmr-eu.fyi/hls/x"))
+        assertFalse(AsmrPleasureParser.isPlayerHost("https://asmr-eu.fyi.example.test/hls/x"))
+        assertFalse(AsmrPleasureParser.isPlayerHost("http://fashpi.asmr-eu.fyi/v/Demo"))
+    }
     @Test
     fun followsAPlayerRedirectOnlyOnTheExpectedHost() = runTest {
         val http = FakeHttpClientAdapter()
@@ -134,6 +151,8 @@ class AsmrPleasureSitePluginTest {
         const val DETAIL = "https://asmrpleasure.com/video/sample%20clip"
         const val DETAIL_API = "$API/video/sample%20clip?_auth=0"
         const val EMBED = "https://shounen.xyz/v/Demo"
+        const val NEW_EMBED = "https://fashpi.asmr-eu.fyi/v/Demo"
+        const val NEW_STREAM = "https://escstnbkucbvc.asmr-eu.fyi/hls/sample/manifest"
         const val STREAM = "https://fontgoogleapi.shounen.xyz/hls/sample/manifest"
 
         fun detailJson(isVip: Boolean = false, access: Boolean = true, embed: String = EMBED) = """

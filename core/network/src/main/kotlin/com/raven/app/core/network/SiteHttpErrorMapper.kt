@@ -31,9 +31,21 @@ object SiteHttpErrorMapper {
         if (body.contains("Checking your browser", ignoreCase = true)) return true
         if (body.contains("Just a moment", ignoreCase = true)) return true
         if (body.contains("cf-mitigated", ignoreCase = true)) return true
+        if (isCloudflareBlockPage(body)) return true
         if (body.contains("DDoS-Guard", ignoreCase = true) && !body.contains("class=\"thumbs")) return true
         if (body.contains("challenge-platform", ignoreCase = true) && !hasPageContent(body)) return true
         return false
+    }
+
+    /**
+     * Cloudflare's hard block page (`Attention Required!`) offers no interactive challenge, but a
+     * verified browser session resolves it, so it must start the same browser fallback.
+     */
+    private fun isCloudflareBlockPage(body: String): Boolean {
+        if (!body.contains("cloudflare", ignoreCase = true)) return false
+        if (hasPageContent(body)) return false
+        return body.contains("Attention Required", ignoreCase = true) ||
+            body.contains("you have been blocked", ignoreCase = true)
     }
 
     fun isChallengeResponse(response: SiteHttpResponse, bodyText: String = response.bodyText()): Boolean {

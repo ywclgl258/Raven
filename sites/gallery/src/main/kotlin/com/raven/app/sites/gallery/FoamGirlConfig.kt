@@ -23,13 +23,19 @@ private val DESCRIPTOR = SiteDescriptor(
     displayName = "FoamGirl",
     primaryKind = MediaKind.PHOTO,
     defaultHost = HOST,
-    capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE),
+    capabilities = setOf(
+        SiteCapability.FEED,
+        SiteCapability.EXPLORE,
+        SiteCapability.CHALLENGE_VERIFICATION,
+    ),
     sections = listOf(FOAMGIRL_LATEST_SECTION),
     searchScopes = emptyList(),
     networkProfile = SiteNetworkProfile(
         referer = "$BASE_URL/",
         mediaReferer = "$BASE_URL/",
         mediaDomains = setOf(MEDIA_HOST),
+        // Cloudflare answers OkHttp with its hard block page; the verified browser session does not.
+        useBrowserChallengeHtml = true,
     ),
 )
 
