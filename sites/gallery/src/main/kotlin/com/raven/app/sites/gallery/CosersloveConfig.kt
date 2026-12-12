@@ -11,6 +11,7 @@ import com.raven.app.core.model.SiteSectionSpec
 internal const val COSERSLOVE_HOST = "coserslove.com"
 internal const val COSERSLOVE_BASE_URL = "https://coserslove.com"
 internal const val COSERSLOVE_MEDIA_HOST = "img.coserslove.com"
+internal const val COSERSLOVE_VIDEOS_SITEMAP_URL = "https://coserslove.com/sitemaps/videos.xml"
 internal const val COSERSLOVE_LATEST_SECTION = "latest"
 internal const val COSERSLOVE_VIDEO_SECTION = "videos"
 

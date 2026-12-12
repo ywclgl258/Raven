@@ -9,6 +9,7 @@ import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.FeedSource
@@ -44,6 +45,8 @@ class CosersloveSitePlugin(
     private val httpClient: HttpClientAdapter,
 ) : SitePlugin, FeedSource, GallerySource, SearchSource, LinkResolver {
 
+    private val videoSitemap = CosersloveVideoSitemap(httpClient)
+
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val feedSource: FeedSource = this
     override val gallerySource: GallerySource = this
@@ -71,6 +74,7 @@ class CosersloveSitePlugin(
         }
         val page = request.page.coerceAtLeast(1)
         val section = request.section?.trim().orEmpty().ifBlank { COSERSLOVE_LATEST_SECTION }
+        if (section == COSERSLOVE_VIDEO_SECTION) return loadVideoFeed(page)
         val path = CosersloveParsers.feedPath(section, page)
             ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
         val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
@@ -81,7 +85,45 @@ class CosersloveSitePlugin(
             items = items,
             nextPage = if (hasMore) page + 1 else null,
             hasMore = hasMore,
-            title = if (section == COSERSLOVE_VIDEO_SECTION) "含视频" else "最新图集",
+            title = "最新图集",
+            fromCache = false,
+        )
+    }
+
+    /**
+     * The videos channel is driven by the challenge-free `videos.xml` sitemap, which holds the full
+     * set (2,318 entries vs 1,018 reachable through the paged channel). Pages past the end return an
+     * empty page instead of the channel's 404. If the 5.6 MB sitemap cannot be fetched, fall back to
+     * the paged channel HTML, which the site caps at 43 pages.
+     */
+    private suspend fun loadVideoFeed(page: Int): FeedPage {
+        val videos = try {
+            videoSitemap.loadVideos()
+        } catch (error: SiteException.Network) {
+            RavenLog.w(TAG, "Videos sitemap unavailable (" + error.message + "), falling back to channel")
+            return loadVideoFeedFromChannel(page)
+        }
+        val (items, hasMore) = videoSitemap.pageSlice(videos, page)
+        return FeedPage(
+            items = items,
+            nextPage = if (hasMore) page + 1 else null,
+            hasMore = hasMore,
+            title = VIDEO_TITLE,
+            fromCache = false,
+        )
+    }
+
+    private suspend fun loadVideoFeedFromChannel(page: Int): FeedPage {
+        val path = CosersloveParsers.feedPath(COSERSLOVE_VIDEO_SECTION, page)
+            ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
+        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
+        val items = CosersloveParsers.parseCards(doc)
+        val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
+        return FeedPage(
+            items = items,
+            nextPage = if (hasMore) page + 1 else null,
+            hasMore = hasMore,
+            title = VIDEO_TITLE,
             fromCache = false,
         )
     }
@@ -321,6 +363,8 @@ class CosersloveSitePlugin(
     private val albumImageCache = LruCache<String, List<String>>(CACHE_ENTRIES)
 
     private companion object {
+        const val TAG = "CosersloveSite"
+        const val VIDEO_TITLE = "含视频"
         const val PAGE_CONCURRENCY = 3
         const val SEARCH_TITLE = "搜索"
         const val RETRY_DELAY_MS = 250L
