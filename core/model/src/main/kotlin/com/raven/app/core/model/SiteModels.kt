@@ -113,25 +113,13 @@ value class SiteId(val value: String) {
 
         val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU)
 
-        val VIDEO_SITES: List<SiteId> = listOf(
-            HANIME1, R34V, IWARA, MISSAV, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE,
-        )
-
-        val COMIC_SITES: List<SiteId> = listOf(
-            EHENTAI, EXHENTAI, NHENTAI, HITOMI, WNACG, JMCOMIC,
-        )
-
-        val SERIAL_COMIC_SITES: List<SiteId> = listOf(
-            MANGACOPY, RELAMANHUA, MANWA2, BAOZIMH, HIPMH, GUAZIMANHUA,
-        )
-
-        val PHOTO_SITES: List<SiteId> = listOf(
-            FOURKHD, EVERIA, FOURKUP, GALLERYEPIC, COSPLAYTELE, FOAMGIRL, XXCOSPLAY,
-            COSWIVES, COSBLAY, COSERSLOVE,
-        )
-
-        val AUDIO_SITES: List<SiteId> = listOf(ASMR100)
-        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL)
+        // Derived from SiteManifest: add or remove a site there, never in this file.
+        val VIDEO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.VIDEO)
+        val COMIC_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.COMIC)
+        val SERIAL_COMIC_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.SERIAL_COMIC)
+        val PHOTO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.PHOTO)
+        val AUDIO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.AUDIO)
+        val NOVEL_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.NOVEL)
 
         /** All live network sites in switcher display order. */
         val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES + NOVEL_SITES

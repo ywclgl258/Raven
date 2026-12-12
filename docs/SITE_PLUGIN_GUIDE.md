@@ -21,9 +21,9 @@ flowchart LR
     end
 
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
-        SV[":sites:video (12 站)\nvideoSitesModule"]
+        SV[":sites:video (10 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
-        SG[":sites:gallery (12 站)\ngallerySitesModule"]
+        SG[":sites:gallery (10 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
     end
 
@@ -117,9 +117,9 @@ flowchart LR
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
   1. 四个站点模块各自通过 `bind SitePlugin::class` 注册单例。
-     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，12 站，首站默认 `hanime1`）
+     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，10 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
-     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
+     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，10 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
   3. `RavenApplication` 加载 `allRavenKoinModules`（共 14 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
@@ -159,7 +159,7 @@ flowchart LR
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 
-### 3.1 视频站点（`:sites:video`，12 站）
+### 3.1 视频站点（`:sites:video`，10 站）
 
 | `SiteId` | 实现类（`sites/video/src/main/kotlin/com/raven/app/sites/video/`） | 主域名 / 镜像 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -200,7 +200,7 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 
 > 连载漫画统一使用 `MediaKind.SERIAL_COMIC`，在站点切换器、媒体筛选与 `LibraryMediaFilter` 中单独成组。
 
-### 3.4 写真站点（`:sites:gallery`，12 站）
+### 3.4 写真站点（`:sites:gallery`，10 站）
 
 | `SiteId` | 实现类（`sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/`） | 主域名 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -316,21 +316,36 @@ $env:ANDROID_HOME = "D:\Android\Sdk"
 
 ### 6.1 完整 6 步接入清单
 
-1. **注册强类型 `SiteId`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt`）  
-   在 `SiteId.companion` 中新增常量（如 `val EXAMPLE = SiteId("example")`），并将其加入对应的分组列表 `VIDEO_SITES` / `COMIC_SITES` / `SERIAL_COMIC_SITES` / `PHOTO_SITES`（`ALL_LIVE` 与 `LIBRARY_SOURCES` 会自动包含）。连载漫画站请同时把 `primaryKind` 设为 `MediaKind.SERIAL_COMIC`，UI 会自动归入「连载漫画」分组。
+> **站点清单唯一来源**：`core/model/src/main/kotlin/com/raven/app/core/model/SiteManifest.kt`。
+> `SiteId.VIDEO_SITES` 等分组列表、站点切换器分组、`check-redlines.ps1` 的站点与域名白名单、
+> `audit-stats.ps1` 统计的站点数全部从该表派生。**不要在任何其他地方再维护一份站点清单。**
+
+1. **注册强类型 `SiteId` 并在 manifest 登记一行**（两处都要改，缺一处测试会红）  
+   1) 在 `SiteModels.kt` 的 `SiteId.companion` 中新增常量（如 `val EXAMPLE = SiteId("example")`）；  
+   2) 在 `SiteManifest.kt` 的 `entries` 中加入一行：  
+   ```kotlin
+   entry(SiteId.EXAMPLE, SiteGroup.VIDEO, "example.com", "mirror.example.com")
+   ```  
+   第三个参数是主域名（用于派生硬编码域名红线），其后可变参数是镜像 / API / 媒体域。
+   `ALL_LIVE`、各分组列表、`LIBRARY_SOURCES` 与前端分组会自动跟着变。连载漫画站用
+   `SiteGroup.SERIAL_COMIC`，并把 `primaryKind` 设为 `MediaKind.SERIAL_COMIC`。
 2. **实现 `SitePlugin` 插件类**（放到对应模块 `sites/video`、`sites/comic` 或 `sites/gallery`）  
    - 仅依赖 `:core:model`、`:core:common`、`:core:site-spi` 与 `jsoup` / `kotlinx.serialization`，**禁止引入 Android Framework、OkHttp、Room 或其他站点实现类**。
    - **写真站快捷通道**：若新站是标准 WordPress 或 Next.js 写真站，无需重写抓取逻辑，直接编写一个 `PhotoSiteConfig` 委托给 `WordPressPhotoEngine`（参考 `EveriaSitePlugin.kt`，约 100 行代码即可完整支持列表、分页、搜索、详情、无状态页码与外链解析）。
 3. **注册到对应 Koin 模块**  
-   在 `VideoSitesModule.kt` / `ComicSitesModule.kt` / `GallerySitesModule.kt` 中新增一行：
+   在 `VideoSitesModule.kt` / `ComicSitesModule.kt` / `GallerySitesModule.kt` / `NovelSitesModule.kt` / `AudioSitesModule.kt` 中新增一行：
    ```kotlin
    single { ExampleSitePlugin(http = get()) } bind SitePlugin::class
    ```
    `AppModule.kt` 的 `createOrderedSiteRegistry(getAll<SitePlugin>())` 会自动发现、校验并按 `SiteId.ALL_LIVE` 顺序装配进全局 `SiteRegistry`，UI 站点切换器、深链路由、网络限速与 Coil 图片头注入均自动生效，**无需修改任何 `:feature:*` 页面代码**。
 4. **编写纯 JVM 契约单测**  
    使用模块内的 `FakeHttpClientAdapter`（及需要登录时的 `InMemorySiteSessionStore`）覆盖：URL 构建、列表/空列表/改版错误解析、详情与媒体源解析、链接 `canHandle`/`canonicalize`/`resolve`、404/429/403 挑战异常处理。
-5. **更新模块与 DI 拓扑数量断言**  
-   同步更新对应模块测试中的插件数断言，以及 `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 的注册表数量与 `SiteId.ALL_LIVE` 顺序断言，使测试清单和实际新增站点一致。
+5. **更新既有数量断言并跑自检**  
+   `SiteManifestTest` 会自动校验「分组列表 = manifest 声明」，无需改。仍需手工同步的是：
+   `app/src/test/kotlin/com/raven/app/AppDiGraphTest.kt` 的注册表数量断言、对应模块测试里的
+   插件数断言，以及 README / `docs` 中的站点数（站点数由 `audit-stats.ps1 -Verify` 逐项核对，
+   报错即说明漏改）。跑 `pwsh -File .\scripts\audit-stats.ps1 -Verify` 与
+   `pwsh -File .\scripts\check-redlines.ps1` 一次性暴露所有漏项。
 6. **运行全量单测 + Android 设备/模拟器实测验证**  
    先跑通 JVM 单测与 `:app:lintDebug`，再安装 Debug APK 到真机/模拟器，验证新站切换、列表、详情播放/阅读，**特别验证所有新增 `Regex` 在 Android ART ICU 下不会抛出 `PatternSyntaxException`**。
 

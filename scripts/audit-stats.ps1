@@ -33,6 +33,23 @@ function Get-GroupLines($Files) {
         Measure-Object -Sum).Sum
 }
 
+$siteManifestPath = Join-Path $root 'core/model/src/main/kotlin/com/raven/app/core/model/SiteManifest.kt'
+
+# Live sites and their hosts come from SiteManifest.kt, the single source of truth.
+function Get-ManifestEntries {
+    $source = Get-Content -Raw -Encoding UTF8 -LiteralPath $siteManifestPath
+    $pattern = 'entry\(\s*SiteId\.([A-Z][A-Z_0-9]*)\s*,\s*SiteGroup\.([A-Z_]+)\s*((?:,\s*"[^"]*")*)\s*\)'
+    foreach ($m in [regex]::Matches($source, $pattern)) {
+        $hosts = @([regex]::Matches($m.Groups[3].Value, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+        [pscustomobject]@{
+            Id    = $m.Groups[1].Value
+            Group = $m.Groups[2].Value
+            Host  = if ($hosts.Count -gt 0) { $hosts[0] } else { '' }
+            Hosts = $hosts
+        }
+    }
+}
+
 function Get-MatchCount($Files, [string]$Pattern) {
     $items = @($Files | Where-Object { $_ -ne $null })
     if ($items.Count -eq 0) { return 0 }
@@ -93,13 +110,8 @@ foreach ($file in $siteModuleFiles) {
     $siteModuleCounts[[System.IO.Path]::GetFileNameWithoutExtension($file.Name)] =
         Get-MatchCount @($file) '(?m)^\s*single\s*\{[^}]*\}\s*bind\s+SitePlugin::class'
 }
-$siteModel = Get-Content -Raw -LiteralPath "core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt"
-$siteGroups = [regex]::Match($siteModel, '(?m)^\s*val ALL_LIVE:\s*List<SiteId>\s*=\s*([^\r\n]+)').Groups[1].Value
-$liveSites = 0
-foreach ($group in ($siteGroups -split '\s*\+\s*')) {
-    $members = [regex]::Match($siteModel, "\bval $([regex]::Escape($group.Trim())):\s*List<SiteId>\s*=\s*listOf\(([^)]*)\)")
-    $liveSites += [regex]::Matches($members.Groups[1].Value, '\b[A-Z][A-Z_0-9]*\b').Count
-}
+$manifestEntries = @(Get-ManifestEntries)
+$liveSites = $manifestEntries.Count
 $repositories = @($allKt | Where-Object {
         $_.FullName.Substring($root.Length) -match '^[\\/]core[\\/]database[\\/]' -and $_.Name -like '*Repository.kt'
     }).Count

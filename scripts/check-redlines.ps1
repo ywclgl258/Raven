@@ -162,8 +162,34 @@ $constantPattern = [regex]"(?m)\bconst\s+val\s+(?<name>[A-Za-z_]\w*)\s*(?::\s*St
 $arguments = '\((?>[^()]|\((?<paren>)|\)(?<-paren>))*(?(paren)(?!))\)'
 $composablePattern = [regex]"(?m)^[ \t]*@(?:androidx\.compose\.runtime\.)?Composable\b(?:\s+|@[\w.]+(?:[ \t]*$arguments)?)*?(?:(?:private|internal|public|protected|inline|operator|override|tailrec|suspend)\s+)*fun\s+[^\r\n({}=]*?(?<name>[A-Za-z_]\w*)\s*$arguments(?:\s*:[^\r\n={]*)?\s*(?:=[^\r\n{]*)?(?<brace>\{)"
 $deprecatedPattern = [regex]'@(?:kotlin\.)?Deprecated\b(?:\s*\((?:[^()]|\((?<Paren>)|\)(?<-Paren>))*(?(Paren)(?!))\))?\s*(?:(?:@\w+|\b\w+)\s+)*?(?:(?:fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?|(?:class|interface|object|typealias|val|var)\s+)(?<name>\w+))'
-$liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|ASMR100|HOHOJ|FOAMGIRL|XXCOSPLAY|LEAKGALLERY|JAVMENU|COSPIE|COSWIVES|COSBLAY|LINOVELIB|COPYNOVEL)\b'
-$liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|asmr100\.|hohoj\.tv|foamgirl\.net|xxcosplay\.com|leakgallery\.com|javmenu\.com|cospie\.xyz|coswives\.com|cosblay\.com|linovelib\.com)'
+# Live site ids and hosts are derived from SiteManifest.kt so this list cannot drift from the codebase.
+$siteManifestPath = Join-Path $root 'core/model/src/main/kotlin/com/raven/app/core/model/SiteManifest.kt'
+$siteManifestEntries = @()
+if (Test-Path -LiteralPath $siteManifestPath) {
+    $siteManifestSource = Get-Content -Raw -Encoding UTF8 -LiteralPath $siteManifestPath
+    $manifestRow = 'entry\(\s*SiteId\.([A-Z][A-Z_0-9]*)\s*,\s*SiteGroup\.[A-Z_]+\s*((?:,\s*"[^"]*")*)\s*\)'
+    foreach ($row in [regex]::Matches($siteManifestSource, $manifestRow)) {
+        $hosts = @([regex]::Matches($row.Groups[2].Value, '"([^"]*)"') | ForEach-Object { $_.Groups[1].Value })
+        $siteManifestEntries += [pscustomobject]@{ Id = $row.Groups[1].Value; Hosts = $hosts }
+    }
+}
+if ($siteManifestEntries.Count -eq 0) {
+    throw "SiteManifest.kt yielded no site rows; the site allowlist redlines cannot be derived."
+}
+
+$liveSiteIdNames = ($siteManifestEntries | ForEach-Object { [regex]::Escape($_.Id) }) -join '|'
+$liveSiteIdPattern = [regex]("\bSiteId\s*\.\s*(?:" + $liveSiteIdNames + ")\b")
+
+# Domain fragments: base domains keep every subdomain of a site; fully qualified hosts stay exact.
+$hostFragments = foreach ($entry in $siteManifestEntries) {
+    foreach ($fullHost in $entry.Hosts) {
+        $bare = $fullHost -replace '^www\.', ''
+        $labels = $bare.Split('.')
+        if ($labels.Count -le 2) { [regex]::Escape($bare) + '(?![\w.-])' }
+        else { [regex]::Escape($fullHost) }
+    }
+}
+$liveSiteDomainLiteralPattern = [regex]('(?i)(?:' + (($hostFragments | Sort-Object -Unique) -join '|') + ')')
 $okHttpPoolAllowlist = @(
     'core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt'
 )
