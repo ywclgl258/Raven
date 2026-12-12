@@ -268,6 +268,63 @@ Raven 已有（无需从这三个项目学）：
 - 现有 `feedPath()` 对 `videos` 段使用路径 `albums/with-video`，与站点真实路径一致，这部分没有问题。
 - 若要接入 `videos.xml`，需要**独立的视频枚举器**（读 `sm:`/`video:` 命名空间，去重三种语言），不能复用 album 的 sitemap 解析。
 
+### 6.3 static.xml 与 taxonomy.xml 全量实测：确认未发现新的「图集/视频 id」免验证入口
+
+**数据来源**（两者均完整收尾，单次整包下载）：
+
+| 子图 | 字节 | 下载耗时 | `<url>` 块 | 唯一 loc | 带 `image:image` |
+|---|---|---|---|---|---|
+| `static.xml` | 8,713 | 3 s | **76** | 76 | 0 |
+| `taxonomy.xml` | 2,398,879 | 7 s | **18,561** | 18,561 | 0 |
+
+#### static.xml（76 条，纯固定页面）
+
+路径形态：`/albums` ×9、`/page` ×8 及其 `/en/`、`/ja/` 副本（共 50 条），其余为 `/categories`、`/games`、`/reels`、`/tags`、`/2257` 等站点级页面。**不含任何 album/video id，无枚举价值。**
+
+#### taxonomy.xml（18,561 条 = 6,187 × 3 语言）
+
+去语言前缀后的中文唯一页：**6,187**
+
+| 类型 | 数量 |
+|---|---|
+| `/tag/{slug}` | **4,488** |
+| `/coser/{uuid}` | **1,074** |
+| `/category/{slug}`（普通） | **527** |
+| `/category/{slug}/with-video` | **1,056** |
+| 合计 | **6,187** |
+
+**同样遵循三语言镜像**（每类 ×3，重复率 66.7%），且**全部不带 `<image:image>`**。
+
+#### 分类页的可达性与枚举能力（实测）
+
+| 页面 | HTTP | 挑战 | 卡片 | album id | video id |
+|---|---|---|---|---|---|
+| `/category/ouxiangdashi` | 200 | 无 | — | **14** | 0 |
+| `/category/ouxiangdashi/with-video` | 200 | 无 | 1 | **1** | **0** |
+| `/coser/{uuid}` | 200 | 无 | 25 | **24** | 0 |
+| `/tag/rem` | 301 | 无 | 0 | 0 | 0 |
+| `/albums/with-video`（频道页） | 200 | 无 | 25 | 0 | **24** |
+
+**结论：分类页确实免验证且能直接给出 album id，但有两个硬限制：**
+
+1. **分类/标签页不分页**——`/category/{slug}/page/2` 实测 **404**；`/coser/{uuid}` 页**无 `rel="next"`、无 `/page/N` 标记**，固定只列 24 个图集。因此单个分类页只是**部分枚举**，不能靠翻页取全。
+2. **分类页不列 video id**（`videoIds=0`），只有 `/albums/with-video` 频道页和 `videos.xml` 才有视频 id。
+
+#### 全局免验证枚举入口清单（本次研究汇总）
+
+| 入口 | 免验证 | 产出 | 是否完整 |
+|---|---|---|---|
+| `/sitemaps/albums/zh-0..3.xml` | **是** | 8,027 图集 id + 页数 + lastmod | **完整**（图集全集） |
+| `/sitemaps/videos.xml` | **是** | 2,318 视频 id | **完整**（视频全集） |
+| `/sitemaps/taxonomy.xml` | **是** | 6,187 分类/作者/标签页 | **完整**（分类全集） |
+| `/sitemaps/static.xml` | **是** | 76 固定页 | 完整（无 id） |
+| `/albums/with-video` | **是** | 24 视频 id/页 | 分页（未验证上限） |
+| `/category/{slug}` | **是** | ~14 图集 id | **部分**（不分页，404） |
+| `/coser/{uuid}` | **是** | 24 图集 id | **部分**（不分页、无 next） |
+| `/album/{uuid}`、`/video/{uuid}` | **否（403 challenge）** | 详情与图片 id | — |
+
+**因此：`static.xml` 与 `taxonomy.xml` 都没有暴露新的 album/video id 免验证入口。** 真正能拿到**完整 id 全集**的仍然只有 4 个 albums 子图（8,027）与 `videos.xml`（2,318）；taxonomy 的价值是**分类导航结构**，可用于构建筛选器/分类浏览，而非补全 id。
+
 #### 对 P0 方案的影响
 
 - **确定可用**：sitemap 提供**全部 2,018 个图集的完整清单 + 每图集精确页数（最多 9 页）+ lastmod**，且完全免验证。这是「枚举」问题的真实解药——**不需要打开详情页就能知道有哪些图集、各有几页**。
