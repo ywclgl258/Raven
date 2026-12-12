@@ -101,6 +101,7 @@ flowchart LR
 ### 1.3 `SettingsDataStore` 固定偏好与动态站点键
 
 - `SettingsKeys.kt` 声明 **71** 个由 `KEY_*` 常量命名的固定偏好字段和 **2** 类动态站点键。`SettingsDataStore.kt` 提供读写入口，两个文件均位于 `core/database/src/main/kotlin/com/raven/app/core/database/datastore/`。
+- **首入引导可见性**：`seen_tutorials` 键缺失时的语义由安装态决定——全新安装视为「未读」（各引导在对应界面出现一次），从旧版本升级视为「已读」（不打扰老用户）。安装态由 `RavenInstallState` 依据系统包信息的首次安装时间与最后更新时间判定（两者相同即全新安装），探测失败按升级处理。
 - 带恢复 ID 的偏好恢复会在同一次 DataStore 写入中保存 `applied_backup_restore_id`，供重试识别已经应用的恢复。`discovery_scope` 和 `discovery_interest` 是 `DiscoverySettings` 的本地键。
 - **持久化文件**：`raven_settings.preferences_pb` 损坏时由 `ReplaceFileCorruptionHandler` 重置偏好。若主 PIN 仍存在且没有保存明确的停用设置，应用保持锁定，只接受主 PIN 或已启用的生物识别。暂时的 `IOException` 仍按读取场景报告或重试。
 - `SettingsPortableBackup.kt` 维护 `PORTABLE_BACKUP_KEYS` 的 **40** 项。设备本地存储根、引导已读状态、WebDAV 本地同步元数据、主/访客 PIN 与站点凭证保留在本机。
@@ -131,7 +132,7 @@ flowchart LR
 | 21 | `ui_sound_effects_enabled` | `Boolean` | `true` | 是 | 是否启用界面音效 |
 | 22 | `auto_update_check` | `Boolean` | `true` | 是 | 是否启用 12 小时自动检查更新 |
 | 23 | `site_switch_tutorial_seen` | `Boolean` | `false` | 否 | 站点切换引导状态；严格单次消费 |
-| 24 | `seen_tutorials` | `String` (JSON 数组) | `"[]"` | 否 | 已读引导 ID 集合；严格单次消费 |
+| 24 | `seen_tutorials` | `String` (JSON 数组) | `"[]"` | 否 | 已读引导 ID 集合；键缺失时按安装态判定：全新安装视为未读（各出现一次），升级视为已读（不打扰） |
 | 25 | `tag_dict_auto_sync` | `Boolean` | `true` | 是 | 是否自动同步标签词典 |
 | 26 | `tag_dict_etag` | `String` | `""` | 否 | 标签词典 HTTP ETag |
 | 27 | `tag_dict_release_tag` | `String` | `""` | 否 | 标签词典 Release 标记 |

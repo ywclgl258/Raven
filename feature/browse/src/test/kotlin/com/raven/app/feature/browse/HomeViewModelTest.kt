@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import app.cash.turbine.test
+import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FavoriteItem
@@ -425,6 +426,54 @@ class HomeViewModelTest {
             vm3.uiState.test {
                 advanceUntilIdle()
                 assertFalse(expectMostRecentItem().showSiteSwitchTutorial)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `home guide shows once on a fresh install and never shows for upgraded installs`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val (registry, _, _) = buildRegistry()
+
+            val freshHarness = BrowseTestHarness(
+                mainDispatcherRule.dispatcher,
+                installState = RavenInstallState.FRESH_INSTALL,
+            )
+            val freshVm = HomeViewModel(
+                siteRegistry = registry,
+                preferencesRepository = freshHarness.preferencesRepository,
+                historyRepository = freshHarness.historyRepository,
+                favoriteRepository = freshHarness.favoriteRepository,
+                shelfRepository = freshHarness.shelfRepository,
+                browsePositionRepository = freshHarness.browsePositionRepository,
+                dispatchers = freshHarness.dispatchers,
+            )
+            freshVm.uiState.test {
+                advanceUntilIdle()
+                assertTrue(expectMostRecentItem().showHomeTutorial)
+
+                freshVm.completeHomeTutorial()
+                advanceUntilIdle()
+                val afterDismiss = expectMostRecentItem()
+                assertFalse(afterDismiss.showHomeTutorial)
+                // 欢迎引导与站点切换卡互斥：欢迎引导关闭后，站点切换卡仍会顶上，不会被吞掉。
+                assertTrue(afterDismiss.showSiteSwitchTutorial)
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            val upgradedHarness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val upgradedVm = HomeViewModel(
+                siteRegistry = registry,
+                preferencesRepository = upgradedHarness.preferencesRepository,
+                historyRepository = upgradedHarness.historyRepository,
+                favoriteRepository = upgradedHarness.favoriteRepository,
+                shelfRepository = upgradedHarness.shelfRepository,
+                browsePositionRepository = upgradedHarness.browsePositionRepository,
+                dispatchers = upgradedHarness.dispatchers,
+            )
+            upgradedVm.uiState.test {
+                advanceUntilIdle()
+                assertFalse(expectMostRecentItem().showHomeTutorial)
                 cancelAndIgnoreRemainingEvents()
             }
         }

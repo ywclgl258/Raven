@@ -73,9 +73,9 @@ internal object SettingsPortableBackup {
         Keys.KEY_AUTO_DELETE_READ_CHAPTERS,
     ) + SettingsAudioNovelBackup.keys
 
-    fun readSnapshot(prefs: Preferences): Pair<AppSettings, Map<String, String>> {
+    fun readSnapshot(prefs: Preferences, installState: RavenInstallState): Pair<AppSettings, Map<String, String>> {
         val legacy = decodeLegacyPortableSettings(prefs[Keys.LEGACY_PORTABLE_SETTINGS])
-        val current = mapSettingsSnapshot(prefs)
+        val current = mapSettingsSnapshot(prefs, installState)
         return current to buildPortableMap(current, legacy)
     }
 

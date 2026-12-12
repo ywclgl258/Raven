@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -61,7 +62,8 @@ val coreDatabaseModule: Module = module {
 
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
-    single { SettingsDataStore(get()) }
+    single<RavenInstallState> { RavenInstallState.detect(androidContext()) }
+    single { SettingsDataStore(get<DataStore<Preferences>>(), get<RavenInstallState>()) }
     single {
         val dispatchers = getOrNull<AppDispatchers>() ?: DefaultAppDispatchers()
         PrivateLibraryAccess(

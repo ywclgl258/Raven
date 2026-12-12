@@ -202,6 +202,7 @@
 ### 8.4 零废话微文案与非阻断原则
 - 禁止在 `SectionHeader` / `TopBar` 副标题中常驻“轻点… · 长按…”操作说明书，或复述下方已可见的分区标题。
 - 禁止在首次进入 5 大主 Tab、搜索、详情页或阅读器时自动弹出**阻断式**多步 `RavenFeatureTutorialDialog`；首次进入引导改为**非阻断内联提示**（`RavenInlineBanner` / `RavenCompactBanner` + 「知道了」按钮），与内容同屏共存、可随时关闭；完整功能指南保留于设置页按需查阅。
+- 首入引导的可见性遵循**新装显示一次、升级不打扰**：全新安装时各引导在对应界面出现一次；旧版本升级时沿用历史行为，不打扰老用户。
 
 ### 8.5 光学与装饰特效白名单（由 `RavenDesignSystemRulesTest` 锁定）
 - `ambientHeroGlow`、`RavenAmbientBackdrop`、`ravenSpringTilt`、`RavenShimmerText` 仅限 **Hero Banner、详情页首屏、播放器/阅读器 HUD、目录加载态、锁屏浮层、资料库个人页**（`ProfileHeroCard` 的绯红环境光晕属资料库个性表达）与 **设计系统内部两处通用基元**（`RavenTopBarContainer` 的顶栏环境光、`RavenStatusPill` 的扫光脉冲态）；常规瀑布流、搜索结果与设置页禁止常驻装饰光晕与扫光。白名单以文件级 + 场景级双重锁定，`feature/*` 外的设计系统内部用法由本节文字约束。

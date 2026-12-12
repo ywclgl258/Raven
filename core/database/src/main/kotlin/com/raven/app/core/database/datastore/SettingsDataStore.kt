@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.retryWhen
  * Writes are grouped by capability so callers depend only on the surface they need:
  * [sites], [playback], [reader], [privacy], [appearance], [downloads], [sync] and [tutorials].
  */
-class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
+class SettingsDataStore(
+    private val dataStore: DataStore<Preferences>,
+    private val installState: RavenInstallState = RavenInstallState.UPGRADE,
+) {
     private val incognito = IncognitoSettings(dataStore)
 
     val discovery = DiscoverySettings(dataStore)
@@ -46,7 +49,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
 
     private val persistedSettings = dataStore.data.map { prefs ->
         incognito.seedFromEmission(prefs)
-        mapSettingsSnapshot(prefs)
+        mapSettingsSnapshot(prefs, installState)
     }
 
     // Long-lived subscribers retry transient I/O. One-shot persisted snapshots surface failures.
@@ -65,7 +68,7 @@ class SettingsDataStore(private val dataStore: DataStore<Preferences>) {
     suspend fun exportPortableSettings(): Map<String, String> = readPortableSettingsSnapshot().second
 
     internal suspend fun readPortableSettingsSnapshot(): Pair<AppSettings, Map<String, String>> =
-        SettingsPortableBackup.readSnapshot(dataStore.data.first())
+        SettingsPortableBackup.readSnapshot(dataStore.data.first(), installState)
 
     internal suspend fun applyBackupHiddenSites(hiddenSites: Set<SiteId>) = sites.applyBackupHiddenSites(hiddenSites)
 

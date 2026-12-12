@@ -22,6 +22,7 @@ import com.raven.app.core.database.dao.TagSubscriptionDao
 import com.raven.app.core.database.dao.TagTranslationDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.dao.WatchProgressDao
+import com.raven.app.core.database.datastore.RavenInstallState
 import com.raven.app.core.database.datastore.SettingsDataStore
 import com.raven.app.core.database.entity.BrowsePositionEntity
 import com.raven.app.core.database.entity.DownloadItemEntity
@@ -127,6 +128,7 @@ internal class InMemoryPreferencesDataStore(
 internal class BrowseTestHarness(
     dispatcher: TestDispatcher,
     var nowMs: Long = 1_700_000_000_000L,
+    installState: RavenInstallState = RavenInstallState.UPGRADE,
 ) {
     val dispatchers = CustomAppDispatchers(dispatcher)
     val clock: () -> Long = { nowMs }
@@ -161,7 +163,7 @@ internal class BrowseTestHarness(
         ),
     )
 
-    val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore())
+    val settingsDataStore = SettingsDataStore(InMemoryPreferencesDataStore(), installState)
     val preferencesRepository = PreferencesRepository(settingsDataStore, playbackPrefsDao, readerPrefsDao)
     val historyRepository = HistoryRepository(watchDao, readingDao, transactionRunner)
     val favoriteRepository = FavoriteRepository(favoriteDao, transactionRunner, clock)
