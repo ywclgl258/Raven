@@ -1,4 +1,4 @@
-﻿# Raven source redlines. Compatible with Windows PowerShell 5.1 and PowerShell 7+.
+# Raven source redlines. Compatible with Windows PowerShell 5.1 and PowerShell 7+.
 # Use -UpdateBaseline to record an intentional reduction or adoption of existing size debt.
 param([switch]$UpdateBaseline)
 
@@ -162,8 +162,8 @@ $constantPattern = [regex]"(?m)\bconst\s+val\s+(?<name>[A-Za-z_]\w*)\s*(?::\s*St
 $arguments = '\((?>[^()]|\((?<paren>)|\)(?<-paren>))*(?(paren)(?!))\)'
 $composablePattern = [regex]"(?m)^[ \t]*@(?:androidx\.compose\.runtime\.)?Composable\b(?:\s+|@[\w.]+(?:[ \t]*$arguments)?)*?(?:(?:private|internal|public|protected|inline|operator|override|tailrec|suspend)\s+)*fun\s+[^\r\n({}=]*?(?<name>[A-Za-z_]\w*)\s*$arguments(?:\s*:[^\r\n={]*)?\s*(?:=[^\r\n{]*)?(?<brace>\{)"
 $deprecatedPattern = [regex]'@(?:kotlin\.)?Deprecated\b(?:\s*\((?:[^()]|\((?<Paren>)|\)(?<-Paren>))*(?(Paren)(?!))\))?\s*(?:(?:@\w+|\b\w+)\s+)*?(?:(?:fun\s+(?:<[^>]+>\s*)?(?:[\w.<>?]+\.)?|(?:class|interface|object|typealias|val|var)\s+)(?<name>\w+))'
-$liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|JABLE|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|ASMR100|HOHOJ|FOAMGIRL|XXCOSPLAY|LEAKGALLERY|JAVMENU|COSPIE|COSWIVES|COSBLAY|LINOVELIB|COPYNOVEL|SFACG)\b'
-$liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|jable\.(?:vip|tv)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|asmr100\.|hohoj\.tv|foamgirl\.net|xxcosplay\.com|leakgallery\.com|javmenu\.com|cospie\.xyz|coswives\.com|cosblay\.com|linovelib\.com|sfacg\.com)'
+$liveSiteIdPattern = [regex]'\bSiteId\s*\.\s*(?:R34V|HANIME1|IWARA|MISSAV|ROUVIDEO|PORNHUB|EHENTAI|EXHENTAI|NHENTAI|HITOMI|WNACG|JMCOMIC|MANGACOPY|RELAMANHUA|MANWA2|BAOZIMH|GUAZIMANHUA|HIPMH|FOURKHD|EVERIA|FOURKUP|GALLERYEPIC|COSPLAYTELE|ASMR100|HOHOJ|FOAMGIRL|XXCOSPLAY|LEAKGALLERY|JAVMENU|COSPIE|COSWIVES|COSBLAY|LINOVELIB|COPYNOVEL)\b'
+$liveSiteDomainLiteralPattern = [regex]'(?i)(?:rule34video\.com|hanime1\.me|iwara\.tv|missav\.(?:ws|ai|com|live)|rou\.video|pornhub\.com|e-hentai\.org|exhentai\.org|nhentai\.net|hitomi\.la|wnacg\.(?:com|org)|18comic\.|jmcomic|mangacopy\.|relamanhua\.|manwa2?\.|baozimh\.|guazimanhua\.|hipmh\.|4khd\.|everia\.club|4kup\.|galleryepic\.|cosplaytele\.|asmr100\.|hohoj\.tv|foamgirl\.net|xxcosplay\.com|leakgallery\.com|javmenu\.com|cospie\.xyz|coswives\.com|cosblay\.com|linovelib\.com)'
 $okHttpPoolAllowlist = @(
     'core/network/src/main/kotlin/com/raven/app/core/network/RavenOkHttpPool.kt'
 )

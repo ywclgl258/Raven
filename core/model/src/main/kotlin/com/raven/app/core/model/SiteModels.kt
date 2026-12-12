@@ -47,7 +47,6 @@ value class SiteId(val value: String) {
         val HANIME1 = SiteId("hanime1")
         val IWARA = SiteId("iwara")
         val MISSAV = SiteId("missav")
-        val JABLE = SiteId("jable")
         val ROUVIDEO = SiteId("rouvideo")
         val PORNHUB = SiteId("pornhub")
         val HOHOJ = SiteId("hohoj")
@@ -89,7 +88,6 @@ value class SiteId(val value: String) {
         // Novel sites
         val LINOVELIB = SiteId("linovelib")
         val COPYNOVEL = SiteId("copynovel")
-        val SFACG = SiteId("sfacg")
 
         private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI, COPYNOVEL to MANGACOPY)
 
@@ -110,11 +108,13 @@ value class SiteId(val value: String) {
         val RETIRED_NUDEBIRD = SiteId("nudebird")
         val RETIRED_COSERTV = SiteId("cosertv")
         val RETIRED_ASMRPLEASURE = SiteId("asmrpleasure")
+        val RETIRED_JABLE = SiteId("jable")
+        val RETIRED_SFACG = SiteId("sfacg")
 
-        val AV_SITES: Set<SiteId> = setOf(MISSAV, JABLE, HOHOJ, JAVMENU)
+        val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU)
 
         val VIDEO_SITES: List<SiteId> = listOf(
-            HANIME1, R34V, IWARA, MISSAV, JABLE, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE,
+            HANIME1, R34V, IWARA, MISSAV, ROUVIDEO, PORNHUB, HOHOJ, LEAKGALLERY, JAVMENU, COSPIE,
         )
 
         val COMIC_SITES: List<SiteId> = listOf(
@@ -131,7 +131,7 @@ value class SiteId(val value: String) {
         )
 
         val AUDIO_SITES: List<SiteId> = listOf(ASMR100)
-        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL, SFACG)
+        val NOVEL_SITES: List<SiteId> = listOf(LINOVELIB, COPYNOVEL)
 
         /** All live network sites in switcher display order. */
         val ALL_LIVE: List<SiteId> = VIDEO_SITES + COMIC_SITES + SERIAL_COMIC_SITES + PHOTO_SITES + AUDIO_SITES + NOVEL_SITES
@@ -152,6 +152,8 @@ value class SiteId(val value: String) {
             RETIRED_NUDEBIRD to "nudebird.biz",
             RETIRED_COSERTV to "coser.tv",
             RETIRED_ASMRPLEASURE to "asmrpleasure.com",
+            RETIRED_JABLE to "jable.vip",
+            RETIRED_SFACG to "sfacg.com",
         )
 
         fun of(raw: String): SiteId = SiteId(raw.trim().lowercase(Locale.ROOT))

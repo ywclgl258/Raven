@@ -368,69 +368,6 @@ class VideoSitesUpgradesTest {
         assertEquals(listOf("4k-uhd"), detail.tags.map { it.slug })
     }
 
-    // ==================== JABLE ====================
-
-    @OptIn(ExperimentalEncodingApi::class)
-    @Test
-    fun `jable decodes MacCMS encrypt 1 and 2 streams and parses card duration and detail metadata`() = runTest {
-        val fakeHttp = FakeHttpClientAdapter()
-        val plugin = JableSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
-
-        assertTrue(SearchScope.TAG in plugin.searchSource.supportedScopes)
-        assertTrue(AdvancedFilterField.DURATION in plugin.searchSource.supportedFilters)
-
-        val rawM3u8 = "https://cdn.senlin2026.com/hls/777/index.m3u8"
-        val urlEncoded = "https%3A%2F%2Fcdn.senlin2026.com%2Fhls%2F777%2Findex.m3u8"
-        val base64Encoded = Base64.encode(urlEncoded.toByteArray(Charsets.UTF_8))
-
-        val enc1 = JableSitePlugin.extractStreams("""<script>var player_aaaa={"encrypt":1,"url":"$urlEncoded"}</script>""")
-        assertEquals(rawM3u8, enc1.single().url)
-        val enc2 = JableSitePlugin.extractStreams("""<script>var player_aaaa={"encrypt":2,"url":"$base64Encoded"}</script>""")
-        assertEquals(rawM3u8, enc2.single().url)
-
-        fakeHttp.onGet(
-            "https://jable.vip/label/new/",
-            body = """
-                <html><body>
-                <div class="video-img-box">
-                    <img class="lazyload" data-src="https://img.senlin2026.com/777.jpg" data-preview="https://img.senlin2026.com/777.mp4" />
-                    <span class="label">01:10:00</span>
-                    <h6 class="title"><a href="/vodplay/777-1-1/">SSIS-777</a></h6>
-                    <p class="sub-title"><span>10K</span><span>200</span><span>2026-04-05</span></p>
-                </div>
-                </body></html>
-            """.trimIndent(),
-        )
-        fakeHttp.onGet(
-            "https://jable.vip/vodplay/777-1-1/",
-            body = """
-                <html>
-                <head>
-                    <title>《SSIS-777 完整版》在线播放 | Jable</title>
-                    <meta property="og:video:duration" content="4200" />
-                    <meta property="video:release_date" content="2026-04-05" />
-                </head>
-                <body>
-                    <div class="header-left"><span class="views">15.4K</span></div>
-                    <span id="likes">320</span>
-                    <div class="models"><a href="/models/yua-mikami/" title="Yua Mikami">Yua Mikami</a></div>
-                    <script>var player_aaaa={"encrypt":2,"url":"$base64Encoded"};</script>
-                </body></html>
-            """.trimIndent(),
-        )
-        val feed = plugin.feedSource.loadFeed(FeedRequest(SiteId.JABLE, section = "new"))
-        assertEquals(4200, feed.items.single().durationSeconds)
-        assertEquals("https://img.senlin2026.com/777.mp4", feed.items.single().previewUrl)
-        assertEquals("2026-04-05", feed.items.single().dateLabel)
-
-        val detail = plugin.videoSource.loadVideoDetail("https://jable.vip/vodplay/777-1-1/")
-        assertEquals(4200, detail.item.durationSeconds)
-        assertEquals("2026-04-05", detail.item.dateLabel)
-        assertEquals(15_400L, detail.item.views)
-        assertEquals(320L, detail.item.likes)
-        assertEquals("yua-mikami", detail.authors.single().id)
-    }
-
     // ==================== ROUVIDEO ====================
 
     @OptIn(ExperimentalEncodingApi::class)

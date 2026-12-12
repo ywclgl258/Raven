@@ -13,30 +13,6 @@ import org.junit.Test
 class VideoCardParsersContractTest {
 
     @Test
-    fun `jable card uses title anchor, skips template thumbnails and maps stats`() {
-        val doc = Jsoup.parse(
-            """
-            <div class="video-img-box">
-              <h6 class="title"><a href="/vodplay/12345-1-1/"> Jable 标题 </a></h6>
-              <img data-src="/template/placeholder.jpg" src="https://cdn.jable.test/cover.jpg" alt="alt">
-              <p class="sub-title"><span>1.2k</span><span>2025-01-02</span></p>
-              <span class="label">12:34</span>
-              <div data-preview="https://cdn.jable.test/preview.mp4"></div>
-            </div>
-            """.trimIndent(),
-        )
-        val item = JableSitePlugin.parseCards(doc).single()
-        assertEquals(SiteId.JABLE, item.siteId)
-        assertEquals("12345", item.id)
-        assertEquals("Jable 标题", item.title)
-        assertEquals("https://cdn.jable.test/cover.jpg", item.coverUrl)
-        assertEquals(754, item.durationSeconds)
-        assertEquals(1_200L, item.views)
-        assertEquals("2025-01-02", item.dateLabel)
-        assertEquals("https://cdn.jable.test/preview.mp4", item.previewUrl)
-    }
-
-    @Test
     fun `missav card keeps canonical url, cleans title and ignores data uri thumbnails`() {
         val doc = Jsoup.parse(
             """

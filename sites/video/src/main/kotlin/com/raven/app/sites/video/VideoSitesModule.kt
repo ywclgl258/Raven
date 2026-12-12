@@ -14,7 +14,6 @@ val videoSitesModule: Module = module {
     single { HanimeSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
     single { IwaraSitePlugin(http = get(), sessionStore = get()) } bind SitePlugin::class
     single { MissavSitePlugin(http = get()) } bind SitePlugin::class
-    single { JableSitePlugin(http = get()) } bind SitePlugin::class
     single { RouvideoSitePlugin(http = get()) } bind SitePlugin::class
     single { PornhubSitePlugin(http = get()) } bind SitePlugin::class
     single { HohojSitePlugin(get()) } bind SitePlugin::class

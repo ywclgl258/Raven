@@ -94,66 +94,6 @@ class JavAndStreamVideoPluginsTest {
         assertEquals("https://missav.ws/abp-123", link.canonicalUrl)
     }
 
-    // ==================== JABLE ====================
-
-    @Test
-    fun `jable parses MacCMS feed, player_aaaa brace object HLS, bracket title, and jable tv mirror link`() = runTest {
-        val fakeHttp = FakeHttpClientAdapter()
-        assertEquals(
-            "https://jable.vip/vodsearch/midv-hits-----2---/",
-            JableSitePlugin.resolveFeedUrl(
-                FeedRequest(SiteId.JABLE, query = "midv", sort = FeedSort.POPULAR, page = 2),
-            ),
-        )
-        fakeHttp.onGet(
-            "https://jable.vip/label/new/",
-            body = """
-                <html><body>
-                <div class="video-img-box">
-                    <img class="lazyload" src="/template/default/img/loading.gif" data-src="https://img.senlin2026.com/555.jpg" />
-                    <h6 class="title"><a href="/vodplay/555-1-1/">MIDV-555 Demo</a></h6>
-                    <p class="sub-title"><span>12.5K</span><span>430</span></p>
-                </div>
-                <ul class="pagination"><a href="/label/new/page/8/">8</a></ul>
-                </body></html>
-            """.trimIndent(),
-        )
-        fakeHttp.onGet(
-            "https://jable.vip/vodplay/555-1-1/",
-            body = """
-                <html>
-                <head>
-                    <title>中文字幕《MIDV-555 完整片名》在线播放 - 高清 | Jable</title>
-                    <meta property="og:image" content="https://img.senlin2026.com/555.jpg" />
-                </head>
-                <body>
-                    <a href="/vodtype/28/">中文字幕</a>
-                    <a href="/vodsearch/OL-time----------/">OL</a>
-                    <script>
-                        var player_aaaa={"flag":"play","encrypt":0,"vod_data":{"vod_name":"x","nested":{"a":1}},"url":"https:\/\/cdn.senlin2026.com\/hls\/555\/index.m3u8"}
-                    </script>
-                </body></html>
-            """.trimIndent(),
-        )
-
-        val plugin = JableSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
-        val feed = plugin.feedSource.loadFeed(FeedRequest(SiteId.JABLE, section = "new"))
-        assertEquals("555", feed.items.single().id)
-        assertEquals("https://img.senlin2026.com/555.jpg", feed.items.single().coverUrl)
-        assertEquals(8, feed.totalPages)
-
-        val detail = plugin.videoSource.loadVideoDetail("https://jable.tv/vodplay/555-1-1/")
-        assertEquals("MIDV-555 完整片名", detail.item.title)
-        assertEquals("https://cdn.senlin2026.com/hls/555/index.m3u8", detail.streams.single().url)
-        assertTrue(detail.streams.single().isHls)
-        assertEquals("28", detail.categories.single().slug)
-
-        val tvLink = plugin.linkResolver.resolve("https://jable.tv/videos/midv-555/") as ResolvedLink.Feed
-        assertEquals("midv-555", tvLink.request.query)
-        val vipVideo = plugin.linkResolver.resolve("https://jable.vip/vodplay/555-1-1/") as ResolvedLink.Video
-        assertEquals("555", vipVideo.id)
-    }
-
     // ==================== ROUVIDEO ====================
 
     @Test
@@ -324,7 +264,7 @@ class JavAndStreamVideoPluginsTest {
     }
 
     @Test
-    fun `missav, jable, pornhub, kbjfree, and rouvideo wire search sort params and supportedSearchSorts`() {
+    fun `missav, pornhub, kbjfree, and rouvideo wire search sort params and supportedSearchSorts`() {
         val http = FakeHttpClientAdapter()
 
         // MissAV
@@ -367,21 +307,6 @@ class JavAndStreamVideoPluginsTest {
         )
         val savedLink = missav.linkResolver.resolve("https://missav.ws/search/midv?sort=saved") as ResolvedLink.Feed
         assertEquals(FeedSort.LIKES, savedLink.request.sort)
-
-        // Jable
-        val jable = JableSitePlugin(http, rateLimitBackoffMs = 0L)
-        assertEquals(
-            listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.POPULAR),
-            jable.searchSource.supportedSearchSorts(SearchScope.ALL),
-        )
-        assertEquals(
-            "https://jable.vip/vodsearch/midv-time----------/",
-            JableSitePlugin.resolveFeedUrl(FeedRequest(SiteId.JABLE, query = "midv", sort = FeedSort.NEWEST)),
-        )
-        assertEquals(
-            "https://jable.vip/vodsearch/midv-hits----------/",
-            JableSitePlugin.resolveFeedUrl(FeedRequest(SiteId.JABLE, query = "midv", sort = FeedSort.VIEWS)),
-        )
 
         // Pornhub
         val pornhub = PornhubSitePlugin(http, rateLimitBackoffMs = 0L)
@@ -533,7 +458,6 @@ class JavAndStreamVideoPluginsTest {
             IwaraSitePlugin::class.java,
             Class.forName("com.raven.app.sites.video.IwaraPayloadParser"),
             MissavSitePlugin::class.java,
-            JableSitePlugin::class.java,
             RouvideoSitePlugin::class.java,
             PornhubSitePlugin::class.java,
             Class.forName("com.raven.app.sites.video.PornhubParser"),
@@ -598,26 +522,8 @@ class JavAndStreamVideoPluginsTest {
     }
 
     @Test
-    fun `jable preserves unencoded TagRef slug, pornhub separates mp4 quality, and rouvideo loads directory`() = runTest {
+    fun `pornhub separates mp4 quality, and rouvideo loads directory`() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
-        fakeHttp.onGet(
-            "https://jable.vip/vodplay/9999-1-1/",
-            body = """
-                <html><body>
-                <meta property="og:title" content="《MIDV-999》中文字幕" />
-                <a href="/vodsearch/%E5%B7%A8%E4%B9%B3-time----------/">巨乳</a>
-                <script>var player_aaaa = {"url":"https://cdn.jable.test/midv999/index.m3u8"};</script>
-                </body></html>
-            """.trimIndent(),
-        )
-        val jable = JableSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
-        val jableDetail = jable.videoSource.loadVideoDetail("https://jable.vip/vodplay/9999-1-1/")
-        assertEquals("巨乳", jableDetail.tags.single().slug)
-        assertEquals(
-            "https://jable.vip/vodsearch/%E5%B7%A8%E4%B9%B3-time----------/",
-            JableSitePlugin.resolveFeedUrl(FeedRequest(SiteId.JABLE, query = jableDetail.tags.single().slug, scope = SearchScope.TAG)),
-        )
-
         fakeHttp.onGet(
             "https://www.pornhub.com/view_video.php?viewkey=PHmixed1234",
             body = """

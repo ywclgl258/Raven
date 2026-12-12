@@ -94,14 +94,13 @@ class AppDiGraphTest {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(38, registry.size)
+        assertEquals(35, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
         assertNotNull(registry.get(SiteId.FOURKHD))
         assertNotNull(registry.get(SiteId.LINOVELIB))
         assertNotNull(registry.get(SiteId.COPYNOVEL))
-        assertNotNull(registry.get(SiteId.SFACG))
         assertEquals(SiteId.HANIME1, orderedIds.first())
-        assertEquals(SiteId.SFACG, orderedIds.last())
+        assertEquals(SiteId.COPYNOVEL, orderedIds.last())
         assertEquals(orderedIds.size, orderedIds.toSet().size)
         assertEquals(orderedIds, registry.allDescriptors().map { it.id })
 
@@ -147,7 +146,7 @@ class AppDiGraphTest {
             assertNotNull(koinApp.koin.get<SiteErrorReporter>())
 
             val registry = koinApp.koin.get<SiteRegistry>()
-            assertEquals(38, registry.size)
+            assertEquals(35, registry.size)
             SiteId.ALL_LIVE.forEach { id ->
                 assertNotNull("Missing SitePlugin for $id", registry.get(id))
             }
@@ -198,11 +197,6 @@ class AppDiGraphTest {
         assertNotNull(missav)
         assertEquals(SiteId.MISSAV, missav!!.first.id)
         assertTrue(missav.second is ResolvedLink.Video)
-
-        val jable = registry.resolveLink("https://jable.vip/vodplay/555-1-1/")
-        assertNotNull(jable)
-        assertEquals(SiteId.JABLE, jable!!.first.id)
-        assertTrue(jable.second is ResolvedLink.Video)
 
         // Comic sites
         val ehentai = registry.resolveLinkFromText("Look at https://e-hentai.org/g/101/abcd1234/")

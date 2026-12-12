@@ -27,16 +27,16 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ---
 
-## 支持的 37 个在线站点（+ 本地库）
+## 支持的 35 个在线站点（+ 本地库）
 
 | 类别 | 数量 | 站点列表 |
 |---|---:|---|
-| 视频 | 11 | R34Video · Hanime1 · Iwara（双媒体：视频 + 图集）· MissAV · Jable · Rou.video（PNG-HLS）· Pornhub · HohoJ · LeakGallery · JavMenu · Cospie |
+| 视频 | 10 | R34Video · Hanime1 · Iwara（双媒体：视频 + 图集）· MissAV · Rou.video（PNG-HLS）· Pornhub · HohoJ · LeakGallery · JavMenu · Cospie |
 | 漫画 | 6 | E-Hentai · ExHentai（WebView 登录态门禁）· nhentai · Hitomi.la · WNACG · JMComic（镜像租约 + 条带还原） |
 | 连载漫画 | 6 | 拷贝漫画（镜像 + API 列表）· 热辣漫画（HotManga 同源 API）· 漫蛙2（动态主机 + AES 图页）· 包子漫畫（多镜像 + 章节分页）· 嬉皮漫畫（双读图线路）· 瓜子漫画（章节图页直读） |
 | 写真 / 图集 | 10 | 4KHD · Everia · 4KUP · GalleryEpic · CosplayTele（双媒体：图集 + Cossora AES HLS）· FoamGirl · XXCosplay · CosWives · CosBlay · CosersLove（Cloudflare 验证通道 + 分页图集） |
 | 音声 / ASMR | 1 | ASMR-100（音声专辑与在线 / 离线播放） |
-| 轻小说 | 3 | 哔哩轻小说 · 拷贝轻小说（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载）· SF轻小说（站内搜索、月票榜与免费章节） |
+| 轻小说 | 2 | 哔哩轻小说 · 拷贝轻小说（官方 3.1.1 签名通道、与拷贝漫画共享账号、分卷懒加载） |
 | 本地库 | 1 | SAF 导入本地 CBZ / ZIP 漫画包、图片目录与视频文件，离线管理与阅读 |
 
 coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开图集时在官方页面完成一次人工验证后，加密会话在有效期内复用；图床 img.coserslove.com 的 avif 直连读取。
@@ -88,12 +88,12 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 分组 | 模块 | 职责 |
 |---|---|---|
 | 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
-| 站点插件 | :sites:video（11 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（10 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（3 个轻小说站点插件） | 合计 37 个 SitePlugin SPI 实现，跨站公共协议与解析工具复用 :core:site-spi |
+| 站点插件 | :sites:video（10 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（10 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 35 个 SitePlugin SPI 实现，跨站公共协议与解析工具复用 :core:site-spi |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v19）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：2,090 处 JVM `@Test`（427 个文件）与 119 处 `androidTest` `@Test`（44 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖：Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。代码规模：2,082 处 JVM `@Test`（425 个文件）与 119 处 `androidTest` `@Test`（44 个文件），JVM 注解统计涵盖各模块的 src/test 与 src/testDebug；Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 
@@ -106,9 +106,9 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | [docs/ONBOARDING.md](docs/ONBOARDING.md) | 新开发者接手与日常开发指南（环境、AGP 9、API 37.1 红线、8 条代码红线） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构与工程蓝图：21 模块依赖 DAG、Koin 装配、加密备份与站点协议 |
 | [docs/DESIGN_AND_UI_GUIDE.md](docs/DESIGN_AND_UI_GUIDE.md) | 设计系统与 UI 架构手册 |
-| [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 37 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
+| [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 35 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
 | [docs/SIGNING.md](docs/SIGNING.md) | 正式版签名、备份、CI 注入与验签实操 |
-| [docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md) | 37 站频道与能力速查：各原生站点的「本站频道」、目录索引与支持能力对应说明 |
+| [docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md) | 35 站频道与能力速查：各原生站点的「本站频道」、目录索引与支持能力对应说明 |
 | [docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md) | 数据、媒体内核、加密备份与更新器 |
 
 ---

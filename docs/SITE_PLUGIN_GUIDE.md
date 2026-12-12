@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、37 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、35 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -69,7 +69,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 37 个原生站点（11 视频、6 漫画、6 连载漫画、10 写真、1 音声、3 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 35 个原生站点（10 视频、6 漫画、6 连载漫画、10 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真或音声。Iwara、Cosplaytele 和 XXCosplay 同时支持 `VIDEO` 和 `PHOTO`。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -133,7 +133,6 @@ flowchart LR
 | 工具类 | 源码路径（相对 `core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/`） | 核心能力与公开 API | 使用站点 / 消费者 |
 |---|---|---|---|
 | `Base62Packer` | `Base62Packer.kt` | Dean Edwards `eval(function(p,a,c,k,e,...)` 纯 Kotlin 解包器；支持 2–62 进制，单遍（single-pass）token 替换防止字典值被二次展开；API：`unpack(source)`、`unpackAll(html)`、`encodeBaseToken(value, base)` | `MissavSitePlugin` |
-| `JsExtractor` | `JsExtractor.kt` | 字符串感知的 JS 字面量与对象提取器；API：`extractBraceObject(source, marker, fromIndex)`（花括号平衡配对）、`extractBalanced(source, startIndex, openChar, closeChar)`（支持 `{}`/`[]`）、`extractJsStringVar(source, varName)`、`unescapeJsString(raw)`（处理 `\/`、`\uXXXX`、`\xXX` 等）、`extractNextRscFlightChunks(html)`（拼接并反转义 `self.__next_f.push([1,"..."])`） | `R34vSitePlugin`、`HanimeSitePlugin`、`JableSitePlugin`、`PornhubSitePlugin`、`WnacgSitePlugin`、`WordPressPhotoEngine` |
 | `DualLanguageMerger` | `DualLanguageMerger.kt` | 无原生 `OR` 语种语法时的双流归并分页器；通过 `DualCursor(pageA, indexA, pageB, indexB)` 编码为 `"pA,iA,pB,iB"` 字符串游标，支持 `DualMergeStrategy.DESCENDING_NUMERIC_ID`（按数字 ID 降序合并最新流）和 `INTERLEAVED`（热门流交替归并），自动跨流去重 | `NhentaiSitePlugin`、`HitomiSitePlugin`、`WnacgSitePlugin` |
 | `MirrorLeaseRouter` | `MirrorLeaseRouter.kt` | 实现 `HostRouter` 的路由键控镜像租约路由器；默认租约 10 分钟（`DEFAULT_LEASE_DURATION_MS = 600_000L`）、故障冷却 2 分钟（`DEFAULT_FAILURE_COOLDOWN_MS = 120_000L`）；当网络切换/代理变化导致 `routeKey` 变更或当前节点失败时，通过 `Mutex` 串行探活并自动切至健康镜像；支持 `invalidate()` | `MissavSitePlugin`、`JmcomicSitePlugin` |
 | `LruCache` | `LruCache.kt` | 线程安全（`synchronized`）有界 LRU 缓存，支持可选全局/单条 TTL 过期、懒淘汰与主动 `evictExpired()`；API：`get`、`put`、`getOrPut`、`getOrPutSuspend`、`remove`、`clear`、`size` | `IwaraSitePlugin`、`EhSharedEngine`、`NhentaiSitePlugin`、`HitomiSitePlugin`、`WnacgSitePlugin`、`JmcomicSitePlugin`、`WordPressPhotoEngine` |
@@ -156,7 +155,7 @@ flowchart LR
 
 ---
 
-## 3. 全部 37 个在线站点维护总表
+## 3. 全部 35 个在线站点维护总表
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 
@@ -168,7 +167,6 @@ flowchart LR
 | `hanime1` | `HanimeSitePlugin.kt` | `hanime1.me`（无镜像） | `WebViewCookie`，导入会话后解析用户 ID，供账号频道使用 | `Feed`, `Video`, `Search`, `Auth`, `Link` | Laravel SSR，公开浏览与搜索使用 `/search`，账号列表使用 `/user/<uid>/…`。详情优先读 `video#player source[src]`（按 `size` 标清晰度），兜底 `JsExtractor.extractJsStringVar(html, "source")`。支持多标签包含 |
 | `iwara` | `IwaraSitePlugin.kt` | `www.iwara.tv` / `iwara.tv`；API：`apiq.iwara.tv`, `api.iwara.tv`；媒体：`*.iwara.tv`（图片 `i.iwara.tv`，片源 `files[q].iwara.tv`） | `JwtBearer`（`POST /auth/login` 获 JWT；**`Authorization: Bearer` 严格仅发往 `API_HOSTS`**；`Origin`/`x-site` 发往 Iwara 域） | `Feed`, `Video`, `Gallery`（**双媒**）, `Search`, `Auth`, `Link` | REST JSON；0-based 分页（`page = request.page - 1`, `limit = 20`），每次响应动态重算 `totalPages`；搜索参数 `type` **强制复数** `videos`/`images`；`files*.iwara.tv` 必须附 `X-Version = SHA-1("${fileId}_${expires}_${salt}")`，缺失 `Source` 时热拉 `/main.*.js` 刷新盐值（10 分钟冷却、5 秒超时）；`/subscriptions/videos` 校验 `authEpoch` 防串号；`GallerySource` 自动剔除图集内的视频附件 |
 | `missav` | `MissavSitePlugin.kt` | `missav.ws` / 镜像 `missav.media`；媒体：`*.mrstcdn.store` | `None` | `Feed`, `Video`, `Search`, `Directory`, `HostRouter`, `Link` | `MirrorLeaseRouter` 驱动 `.ws`/`.media` 自动切镜像；链接规范化去除语言前缀（`/cn/`、`/ja/`）；详情用 `Base62Packer.unpackAll(html)` 单遍解包提取 UUID `playlist.m3u8`；目录支持 `/genres` 与 `/actresses` |
-| `jable` | `JableSitePlugin.kt` | `jable.vip` / 镜像识别 `jable.tv`；媒体：`senlin2026.com`, `sl260204.top` | `None` | `Feed`, `Video`, `Search`, `Link` | MacCMS SSR；详情路径 `/vodplay/<id>-1-1/`；用 `JsExtractor.extractBraceObject(html, "player_aaaa")` 抽 `"url"` 并反转义为 HLS；无 `<h1>` 时优先从 `<title>` 的 `《...》` 提取纯净标题；识别分享的旧 `jable.tv/videos/<slug>/` 并转站内搜索 |
 | `rouvideo` | `RouvideoSitePlugin.kt` | `rou.video`；媒体：`rn221.xyz`, `rn252.xyz` | `None` | `Feed`, `Video`, `Search`, `Directory`, `MediaTransportHook`, `Link` | TanStack Start SSR；详情页用 `RouPngProtocol.extractEvFromHtml` + `decodeEv`（Base64 后逐字节减偏移 `k`）解出 `/api/hls/<id>` 与 `thumbVTTUrl`；**挂载 `RouPngProtocol.transportHook`**，由播放器 DataSource 透明剥离 PNG `roUd` 壳并 zlib 解压 m3u8/TS |
 | `pornhub` | `PornhubSitePlugin.kt` | `www.pornhub.com` / `pornhub.com`；媒体：`*.phncdn.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 双 DOM 解析：优先桌面端 `li.pcVideoListItem`，自动回退移动端 `li[data-video-vkey]`；详情从 `flashvars_*` 的 `mediaDefinitions` 数组（`JsExtractor.extractBalanced(..., '[', ']')` + 正则兜底）提取多档 HLS/MP4，排序 HLS 优先、高分辨率优先；目录支持 `/categories` 与 `/pornstars` |
 | `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com` 与 `video-7.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |

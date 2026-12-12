@@ -538,18 +538,15 @@ class SubscriptionsViewModelTest {
             )
             harness.subscriptionRepository.subscribe(
                 TagSubscription(
-                    siteId = SiteId.JABLE,
+                    siteId = SiteId.EVERIA,
                     slug = "expand",
                     label = "旧全站",
-                    url = "https://jable.tv",
+                    url = "https://everia.club",
                     scope = SearchScope.TAG,
                 ),
             )
             advanceUntilIdle()
             val expandGroup = expectMostRecentItem().subscriptionGroups.single { it.slug == "expand" }
-            harness.subscriptionRepository.upsertInboxItems(
-                listOf(tagInboxEntry(tagSourceId(SiteId.JABLE, "expand"), SiteId.JABLE, "expand-old")),
-            )
             advanceUntilIdle()
             vm.updateSubscriptionGroup(
                 group = expandGroup,
@@ -564,13 +561,7 @@ class SubscriptionsViewModelTest {
             assertEquals("新全站", expandUpdated.label)
             val expandRows = harness.subscriptionRepository.observeAllSubscriptions().first()
                 .filter { it.slug == "expand" }
-            assertFalse(expandRows.any { it.siteId == SiteId.JABLE })
             assertTrue(expandRows.all { it.label == "新全站" })
-            assertTrue(
-                harness.subscriptionRepository.observeInbox().first().none {
-                    it.sourceId == tagSourceId(SiteId.JABLE, "expand")
-                },
-            )
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -1289,11 +1280,10 @@ private fun eligibleSubscriptionPlugin(
 
 private fun nonEligibleSubscriptionPlugin(): SitePlugin = FakeLibrarySitePlugin(
     descriptor = SiteDescriptor(
-        id = SiteId.JABLE,
-        displayName = "Jable",
-        shortName = "Jable",
-        primaryKind = MediaKind.VIDEO,
-        defaultHost = "jable.tv",
+        id = SiteId.COSBLAY,
+        displayName = "CosBlay",
+        primaryKind = MediaKind.PHOTO,
+        defaultHost = "cosblay.com",
     ),
 )
 

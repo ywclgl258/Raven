@@ -78,7 +78,6 @@ class VideoSitesModuleTest {
                 "https://www.iwara.tv/video/abc123/test" to SiteId.IWARA,
                 "https://apiq.iwara.tv/images?page=0&sort=likes" to SiteId.IWARA,
                 "https://missav.media/cn/dldss-584" to SiteId.MISSAV,
-                "https://jable.tv/vodplay/777-1-1/" to SiteId.JABLE,
                 "https://rou.video/v/abcdefghijklmnop1234" to SiteId.ROUVIDEO,
                 "https://pornhub.com/view_video.php?viewkey=ph1234567890" to SiteId.PORNHUB,
             )
