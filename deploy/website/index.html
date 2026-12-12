@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.8</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.9</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.0.8 · 正式版</div>
+          <div class="version">v1.0.9 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 11.17 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 8.51 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.8/Raven-v1.0.8-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.8-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.9/Raven-v1.0.9-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.9-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">45d72673043e5acfd8ce5018e823489a45b232fac0bc8ded67a532b01dd551c1</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.8/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">f7f0ce0bf6299d625e840b7b392282bb8a35287920e8e31a193afe0ed44dacca</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.9/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -379,6 +379,18 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.0.9</span><span class="label">CosersLove 视频免验证播放与全集枚举</span><time datetime="2026-12-12">2026-12-12</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>含视频频道改为站点清单驱动：一次拿到全部 2,318 个视频，不再受频道页 43 页上限（只能翻到 1,018 个）限制；翻到末尾返回空页而不是报错。</li>
+              <li>视频直接走免验证的 HLS 播放列表，点开即播，不再需要先通过安全验证页面；分段作品每一段都能单独播放。</li>
+              <li>站点清单收敛为单一来源，减少多处维护造成的漂移。</li>
+              <li>移除 ASMRPleasure、Jable 与 SF轻小说：已转为 VIP 制或含付费墙，不符合只收录完全免费站点的原则。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.0.9">查看 v1.0.9 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.0.8</span><span class="label">体积文案统一与本地导入精度修正</span><time datetime="2026-12-11">2026-12-11</time></summary>
           <div class="release-content">
             <ul>
