@@ -300,10 +300,6 @@ jobs:
         shell: pwsh
         run: ./scripts/audit-r8.ps1
 
-      - name: Verify native upscaler binaries match Rust sources
-        shell: pwsh
-        run: ./scripts/verify-native-upscaler.ps1
-
   database-migration:
     name: Database Migration Gate (Android 14)
     needs: changes
@@ -405,6 +401,10 @@ jobs:
           set -euo pipefail
           export RAVEN_SIGNING_HOME="$(mktemp -d "$RUNNER_TEMP/raven-r8-signing.XXXXXX")"
           ./gradlew :app:minifyReleaseWithR8 --no-daemon
+
+      - name: Audit dex method headroom from the R8 output
+        shell: pwsh
+        run: ./scripts/audit-apk-size.ps1 -DexDirectory app/build/intermediates/dex/release/minifyReleaseWithR8
 
   r8-device-smoke:
     name: R8 Minified Device Smoke (Android 14)

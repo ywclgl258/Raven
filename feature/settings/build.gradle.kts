@@ -5,6 +5,11 @@ plugins {
 
 android {
     namespace = "com.raven.app.feature.settings"
+
+    testOptions {
+        // Robolectric Compose UI tests need this module's merged resources.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
@@ -36,4 +41,11 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+
+    // Compose UI test for the two-step download confirmation rows (Robolectric JVM runner).
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

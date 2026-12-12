@@ -141,7 +141,7 @@ flowchart TB
 
 ### 2.2 全部 21 模块清册
 
-> 源码静态计数为 **2,087 处 JVM `@Test`** 和 **119 处 `androidTest` `@Test`**（`:app` 76 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块。
+> 源码静态计数为 **2,089 处 JVM `@Test`**（427 个文件）和 **119 处 `androidTest` `@Test`**（44 个文件）（`:app` 76 处、`:core:database` 21 处、`:core:media` 9 处）。运行 `pwsh -File .\scripts\audit-stats.ps1` 可复算当前工作树的注解数量，执行结果以 Gradle 测试报告为准。共有 18 个 Koin 模块。
 
 | # | 模块 | 类型 | 包名 / Namespace | Koin 模块 | 核心源码入口文件 | 单模块测试命令 |
 |---|---|---|---|---|---|---|
@@ -213,9 +213,12 @@ flowchart TB
 pwsh -File scripts/check-redlines.ps1
 pwsh -File scripts/audit-stats.ps1 -Verify
 
-# R8 keep 规则审计与 Rust 原生库一致性校验（均不构建 APK）
+# R8 keep 规则审计（不构建 APK）
 pwsh -File scripts/audit-r8.ps1
-pwsh -File scripts/verify-native-upscaler.ps1
+
+# APK / dex 体积闸门：需要已有产物，缺失即失败（不静默跳过）
+pwsh -File scripts/audit-apk-size.ps1
+pwsh -File scripts/audit-apk-size.ps1 -DexDirectory app/build/intermediates/dex/release/minifyReleaseWithR8
 
 # JVM 单测覆盖率（Kover）：生成各模块 XML/HTML 报告并校验分层行覆盖门槛
 # 报告位置：<module>/build/reports/kover/
@@ -247,7 +250,8 @@ try {
 - `:detekt` 报告保存在 `build/reports/detekt/`。以 CLI 默认 `light` 纯语法模式运行，复杂度上限由 `config/detekt/detekt.yml` 指定：单方法 150 行、圈复杂度 30、嵌套 6 层、每文件 40 个函数、每类 30 个函数（需 Analysis API 的参数数量上限由 `check-redlines.ps1` 承担）。现有问题按签名记录在 `config/detekt/baseline.xml`（当前 0 条），新增命中会使 CI 失败。清理存量问题或调整规则后，可在上述临时签名目录作用域内运行 `.\gradlew.bat :detektBaseline --no-daemon`，核对 XML 差异后提交。
 - `check-redlines.ps1` 对 `src/main` 源码执行架构、体积与参数数量红线检查（方案 B 分层有效行上限：`:core:designsystem` ≤ 350、其余模块 ≤ 450，有效行不计空行与顶层 `package`/`import`；单个 `@Composable` ≤ 80 行；参数数量上限：普通函数 ≤ 10、`@Composable` ≤ 14、非 `data` 类构造 ≤ 12；禁用硬编码 `Color(0x...)` / 裸 M3 控件 / 未转义 `Regex` 右括号、`Thread.sleep`、新建 `OkHttpClient`、跨模块 `when (siteId)` 及 `:core:network` 站点硬编码，覆盖全部 38 个在线站点），新增违规会使 CI 失败。`config/redlines-baseline.json` 登记存量超限文件/组件行数、参数数量上限与规则上限（当前 0 条）；拆分或清理存量债务后运行 `pwsh -File scripts/check-redlines.ps1 -UpdateBaseline`，核对差异只缩不增后再提交。
 - Kover 覆盖率按模块设 ratchet 门槛（行覆盖，排除 Android/KSP 生成类，Room `_Impl` 已排除）：当前 ratchet 为 `:core:security` ≥ 82%、`:core:database` ≥ 74%、`:core:common` ≥ 90%、`:core:network` ≥ 73%、`:core:model` ≥ 66%、`:core:site-spi` ≥ 57%、`:core:designsystem` ≥ 49%、`:core:media` ≥ 43%；`:sites:*` ≥ 82%；`:feature:browse` ≥ 33%、`:feature:library` ≥ 31%、`:feature:player` ≥ 45%、`:feature:reader` ≥ 37%、`:feature:settings` ≥ 31%、`:feature:widget` ≥ 11%；`:app` ≥ 40%、`:tools:site-canary` ≥ 72%。最终目标：整体行覆盖 ≥ 55%、`:core:database`/`:core:security`/`:core:network` ≥ 70%、`:feature:*` ≥ 45%、`:app` ≥ 50%。2026-12-09 实测整体行覆盖 **51.28%**（此前 48.96%），缺口主要在 Compose/UI、Robolectric 与 instrumentation 未覆盖行；不得为达标伪造覆盖。当前数值取实测基线向下取整并只升不降；补测后请同步上调 `build-logic/src/main/kotlin/RavenCoveragePlugin.kt` 与本段。仅有 `src/test`/`src/testDebug` 的模块参与校验；Android 模块校验 `debug` 变体，Kotlin/JVM 模块校验 total 报告。
-- `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`verify-native-upscaler.ps1` 用 `native/raven-upscaler/prebuilt.sha256` 固定三个 ABI 的 `.so` 与 Rust 源码哈希，并核对 JNI 导出符号；重建 `.so` 后必须运行 `-UpdateManifest` 并提交清单。`libncnn.so`（约 10.5 MB）不再随 APK 分发：仓库副本位于 `deploy/models/engine/libncnn-arm64-v8a.so`，由 `deploy/upload-upscale-models.ps1` 上传到模型通道，客户端首次启用 AI 超分时按 `model_catalog.json` 的 `engines` 条目下载、校验 SHA-256 后 `System.load`；替换该库必须同步更新 `core/media/src/main/assets/raven_sr/model_catalog.json` 与 `deploy/models/manifest.json` 的 `sizeBytes`/`sha256`。Release 变体通过 `abiFilters` 只打包 `arm64-v8a` 与 `armeabi-v7a`，`x86`/`x86_64` 仅供调试与模拟器。
+- `audit-apk-size.ps1` 有两种模式：默认模式解析 `app/build/outputs/apk/release/app-release.apk`，断言 Release APK ≤ 9,500,000 B（9.06 MB），且任一 dex 的 `method_ids` ≤ 64,000（DEX 格式单 dex 上限 65,536）；`-DexDirectory <dir>` 模式只审该目录下的 `classes*.dex` 方法引用余量。两者任一超标即失败：前者防止体积悄悄涨回基线，后者防止 `classes2.dex` 逼近上限后被 R8 切出第三个 dex。**输入缺失即失败，不静默跳过**——闸门不能因为找不到产物而假装通过。CI 挂载位置：dex 模式在 `ci.yml` 的 `r8-preflight`（每次 PR 触发，用 R8 中间产物，实测与 APK 内 dex 同为 63,304 方法引用），APK 模式在 `release-verify.yml` 的 `:app:assembleRelease` 之后（PR 通道无法产出正式签名包，`:app:validateReleaseSigning` 不允许绕过）。
+- `audit-r8.ps1` 校验 Release 仍启用 `isMinifyEnabled`/`isShrinkResources`，并拒绝 `-dontshrink`、`-dontoptimize`、`-dontobfuscate`、通配 `-keep class *` 等会架空 R8 的规则。`libncnn.so`（约 10.5 MB）不再随 APK 分发：仓库副本位于 `deploy/models/engine/libncnn-arm64-v8a.so`，由 `deploy/upload-upscale-models.ps1` 上传到模型通道，客户端首次启用 AI 超分时按 `model_catalog.json` 的 `engines` 条目下载、校验 SHA-256 后 `System.load`；替换该库必须同步更新 `core/media/src/main/assets/raven_sr/model_catalog.json` 与 `deploy/models/manifest.json` 的 `sizeBytes`/`sha256`。Release 变体通过 `abiFilters` 只打包 `arm64-v8a`（32 位 `armeabi-v7a` 与 `x86`/`x86_64` 仅供调试与模拟器；`jniLibs` 里的其余 ABI 文件保留不删）。
 
 ### 3.3 真机 / 模拟器安装、冒烟测试与 Logcat 排错
 
@@ -325,12 +329,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\local-gate.ps1 -Mode Quick
 
 | CI Job | 触发时机 | 覆盖范围 |
 |---|---|---|
-| `static-gates` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1` |
+| `static-gates` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | `audit-stats.ps1 -Verify`、Detekt 基线、`check-redlines.ps1`、`audit-r8.ps1` |
 | `verify` | 每次 `push` / `pull_request` / `schedule` / `workflow_dispatch` | 验证 Wrapper 启动器与构建 JVM 均为 JDK 17，运行 21 模块 JVM 单测、`lintDebug`、Debug APK 与 `androidTest` 编译 |
 | `screenshot-verify` | Push / PR 命中应用源码、设计系统、功能模块或相关构建配置（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_screenshots`，默认 `true`） | Ubuntu 24.04 下 `verifyRoborazziDebug` 截图回归 |
-| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器运行空签名 `:app:minifyReleaseWithR8`，验证正式版 R8 混淆与裁剪规则 |
+| `r8-preflight` | 混淆规则、构建配置、生产 Kotlin 或 Manifest 等路径变更（diff 失败时兜底），或每日夜间 `schedule`、手动 `workflow_dispatch`（`run_r8`，默认 `true`） | 无模拟器运行空签名 `:app:minifyReleaseWithR8`，验证正式版 R8 混淆与裁剪规则；并对 R8 产物执行 dex `method_ids` 闸门（`audit-apk-size.ps1 -DexDirectory`） |
 | `r8-device-smoke` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_r8_smoke`，默认 `true`），不阻塞日常 `push` | 构建 `-Praven.r8Smoke=true` Debug 混淆包并在 Android 14 模拟器执行 `RavenR8SmokeInstrumentation` |
 | `device-tests` | 仅每日夜间 `schedule` 或手动 `workflow_dispatch`（`run_device_tests`，默认 `true`），不阻塞日常 `push` | API 34 分别运行导航与 Room、运行时与媒体用例；API 27 与 API 36 使用 Debug APK 验证系统验签路径与离线图库导入 |
+
+Release APK 体积闸门（≤ 9,500,000 B）挂在 `.github/workflows/release-verify.yml` 的 `:app:assembleRelease` 之后：该工作流是唯一产出正式签名 APK 的通道，PR 通道只跑 dex 闸门。
 
 ---
 

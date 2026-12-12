@@ -6,8 +6,6 @@ import kotlinx.serialization.Serializable
 enum class ImageUpscaleMode(val factor: Int, val label: String) {
     OFF(1, "关闭"),
     X2(2, "2x"),
-    X4(4, "4x"),
-    X8(8, "8x"),
     ;
 
     val isEnabled: Boolean get() = factor > 1

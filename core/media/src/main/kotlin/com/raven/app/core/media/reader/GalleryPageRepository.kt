@@ -148,7 +148,7 @@ class GalleryPageRepository(
                 val ai = if (allowAi) aiUpscaler?.upscale(decoded, upscaleMode, maxOut) else null
                 aiEnhanced = ai != null
                 if (ai != null && cacheKey != null) upscale.srCache?.put(cacheKey, ai)
-                val upscaled = ai ?: upscale.imageUpscaler.upscale(decoded, upscaleMode, maxOut)
+                val upscaled = ai ?: decoded
                 if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
                 upscaled
             }

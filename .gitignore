@@ -49,5 +49,3 @@ deploy/models/*.zip
 .agents/
 skills-lock.json
 
-# Rust native build outputs
-native/raven-upscaler/target/

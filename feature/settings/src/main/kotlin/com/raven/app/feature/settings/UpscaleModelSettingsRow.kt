@@ -143,6 +143,7 @@ private fun AiUpscaleModelPackageRow(upscale: UpscaleModelRowState) {
     val state = upscale.state
     val model = upscale.model ?: return
     val colors = LocalRavenColors.current
+    var confirming by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -167,17 +168,17 @@ private fun AiUpscaleModelPackageRow(upscale: UpscaleModelRowState) {
                     color = colors.inkPrimary,
                 )
                 Text(
-                    text = statusText(state, model),
+                    text = statusText(state, model, confirming),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
                 )
             }
             RavenTextButton(
-                text = actionLabel(state),
+                text = actionLabel(state, confirming),
                 onClick = {
                     when (state) {
                         is UpscaleModelState.Ready, is UpscaleModelState.Downloading -> upscale.onDelete()
-                        else -> upscale.onDownload()
+                        else -> confirming = !confirming
                     }
                 },
                 size = RavenButtonSize.Small,
@@ -193,10 +194,38 @@ private fun AiUpscaleModelPackageRow(upscale: UpscaleModelRowState) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        if (confirming && state !is UpscaleModelState.Ready && state !is UpscaleModelState.Downloading) {
+            AiUpscaleModelConfirmRow(
+                sizeBytes = model.sizeBytes,
+                onConfirm = {
+                    confirming = false
+                    upscale.onDownload()
+                },
+            )
+        }
         Text(
-            text = "引擎与模型都不打包进 APK，下载后保存在应用私有目录并校验 SHA-256；未安装时 2x 自动回退经典算法。",
+            text = "引擎与模型都不打包进 APK，下载后保存在应用私有目录并校验 SHA-256；未安装时不放大图片。",
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
+        )
+    }
+}
+
+@Composable
+private fun AiUpscaleModelConfirmRow(sizeBytes: Long, onConfirm: () -> Unit) {
+    val colors = LocalRavenColors.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "首次使用需下载 ${megabytes(sizeBytes)} MB，之后离线可用。",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkTertiary,
+            modifier = Modifier.weight(1f),
+        )
+        RavenTextButton(
+            text = "确认下载",
+            onClick = onConfirm,
+            size = RavenButtonSize.Small,
+            modifier = Modifier.testTag("settings_ai_upscale_confirm"),
         )
     }
 }
@@ -222,19 +251,22 @@ private fun engineStatusText(
     else -> "ncnn · ${megabytes(entry.sizeBytes)} MB · 未安装"
 }
 
-private fun actionLabel(state: UpscaleModelState): String = when (state) {
+private fun actionLabel(state: UpscaleModelState, confirming: Boolean): String = when (state) {
     is UpscaleModelState.Ready -> "删除"
     is UpscaleModelState.Downloading -> "取消"
     is UpscaleModelState.Failed -> "重试"
-    UpscaleModelState.NotDownloaded -> "下载"
+    UpscaleModelState.NotDownloaded -> if (confirming) "取消" else "下载"
 }
 
-private fun statusText(state: UpscaleModelState, model: UpscaleModelEntry): String = when (state) {
+private fun statusText(state: UpscaleModelState, model: UpscaleModelEntry, confirming: Boolean): String = when (state) {
     is UpscaleModelState.Ready -> "已就绪 · ${model.displayName} · ${model.license}"
     is UpscaleModelState.Downloading -> "下载中 ${percent(state.downloadedBytes, state.totalBytes)}% · ${model.displayName}"
     is UpscaleModelState.Failed -> "下载失败：${state.message}"
-    UpscaleModelState.NotDownloaded ->
+    UpscaleModelState.NotDownloaded -> if (confirming) {
+        "等待确认下载"
+    } else {
         "${model.displayName} · ${megabytes(model.sizeBytes)} MB · ${model.description}"
+    }
 }
 
 private fun percent(downloaded: Long, total: Long): Int {

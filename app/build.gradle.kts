@@ -94,6 +94,11 @@ android {
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$expectedReleaseCertSha256\"")
     }
 
+    // 体积：只保留中英文资源，裁掉依赖库自带的 60+ 语种。
+    androidResources {
+        localeFilters += listOf("zh", "en")
+    }
+
     signingConfigs {
         if (externalReleaseSigning != null) {
             create("release") {
@@ -129,6 +134,23 @@ android {
         buildConfig = true
     }
 
+    packaging {
+        // 体积：压缩 .so，缩小下载体积（安装后由系统解压，磁盘占用略增）。
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.txt",
+                "META-INF/**/LICENSE*",
+                "META-INF/**/NOTICE*",
+                "META-INF/**/*.txt",
+            )
+        }
+    }
+
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
     if (r8Smoke) {
         sourceSets.named("debug") {
@@ -155,9 +177,9 @@ android {
             if (r8Smoke) isDebuggable = false
         }
         release {
-            // Emulator ABIs (x86/x86_64) only pad the published download; keep them for debug.
+            // 体积：正式包只保留 arm64-v8a；32 位与模拟器 ABI 仅供 debug/模拟器使用。
             ndk {
-                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                abiFilters += listOf("arm64-v8a")
             }
             signingConfigs.findByName("release")?.let { releaseSigning ->
                 signingConfig = releaseSigning

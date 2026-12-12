@@ -48,7 +48,7 @@ internal fun ReaderUpscalePreferenceRow(
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("图片超分增强（全局）", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
-                Text("Rust 原生重采样与边缘锐化，对长边与像素做防 OOM 上限保护", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                Text("AI 模型按需下载后启用，对长边与像素做防 OOM 上限保护", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

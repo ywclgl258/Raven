@@ -98,6 +98,10 @@ jobs:
           ./gradlew :app:validateReleaseSigning :app:assembleRelease \
             --no-daemon --no-build-cache --no-configuration-cache --no-scan
 
+      - name: Audit release APK size and dex method headroom
+        shell: pwsh
+        run: ./scripts/audit-apk-size.ps1
+
       - name: Verify APK signature and package metadata
         shell: bash
         run: |

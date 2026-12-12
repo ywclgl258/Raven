@@ -16,7 +16,6 @@ data class GalleryPageOptions(
 
 /** 图集页仓储的超分与缓存设施。 */
 data class GalleryUpscaleSupport(
-    val imageUpscaler: ImageUpscaler = NativeImageUpscalerBridge,
     val upscaleModelManager: UpscaleModelManager? = null,
     val upscaleEngineInstaller: UpscaleEngineInstaller? = null,
     val srCache: SrBitmapCache? = null,
