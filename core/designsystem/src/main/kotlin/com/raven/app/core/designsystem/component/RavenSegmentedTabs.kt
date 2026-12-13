@@ -208,7 +208,7 @@ private fun RavenSegmentedTabItem(
                     Modifier
                 },
             )
-            .padding(horizontal = if (compact) 10.dp - SegmentInset else 10.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 4.dp else 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
