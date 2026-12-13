@@ -3,17 +3,11 @@ package com.raven.app.feature.browse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -29,93 +23,6 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
-internal fun SingleSiteSearchFilters(
-    queryActions: SearchQueryActions,
-    uiState: SearchUiState,
-    overlays: SearchOverlays,
-    activeSite: SiteDescriptor?,
-    isCustomSort: Boolean,
-    hasDateFilter: Boolean,
-    dateChipLabel: String,
-    controlsVisible: MutableState<Boolean>,
-) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
-            .testTag("search_single_controls_row"),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        searchFilterItems(
-            sort = uiState.sort,
-            isCustomSort = isCustomSort,
-            dateChipLabel = dateChipLabel,
-            hasDateFilter = hasDateFilter,
-            onOpenSortSheet = { overlays.open(SearchOverlay.Sort) },
-            onOpenDateRangeSheet = { overlays.open(SearchOverlay.DateRange) },
-            mediaKind = activeSite?.primaryKind,
-        )
-        if (uiState.supportsExcludeTags) {
-            item(key = "search_exclude_syntax_chip", contentType = "search_filter") {
-                RavenFilterChip(
-                    label = "-排除",
-                    selected = false,
-                    leadingIcon = RavenIcons.Outlined.RemoveCircleOutline,
-                    onClick = {
-                        controlsVisible.value = true
-                        queryActions.onQueryChange(appendExcludeTagToken(uiState.query))
-                    },
-                    modifier = Modifier.testTag("search_exclude_syntax_chip"),
-                )
-            }
-        }
-        if (uiState.supportedScopes.size > 1) {
-            items(uiState.supportedScopes, key = { "scope_${it.name}" }, contentType = { "scope" }) { scope ->
-                SearchScopeChip(scope, uiState.scope, queryActions.onSelectScope)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SearchModeFilters(
-    queryActions: SearchQueryActions,
-    sites: SearchSiteActions,
-    uiState: SearchUiState,
-    overlays: SearchOverlays,
-    activeSite: SiteDescriptor?,
-    controlsVisible: MutableState<Boolean>,
-) {
-    val isCustomSort = uiState.sort != uiState.nativeSorts.firstOrNull()
-    val hasDateFilter = uiState.advancedFilters.hasDateFilter
-    val dateChipLabel = uiState.advancedFilters.dateChipLabel
-    when (uiState.mode) {
-        SearchMode.SINGLE_SITE -> {
-            SingleSiteSearchFilters(
-                queryActions, uiState, overlays, activeSite, isCustomSort, hasDateFilter,
-                dateChipLabel, controlsVisible,
-            )
-        }
-        SearchMode.CROSS_SITE -> {
-            CrossSiteSourceSelectorBar(
-                sort = uiState.sort,
-                isCustomSort = isCustomSort,
-                dateChipLabel = dateChipLabel,
-                hasDateFilter = hasDateFilter,
-                onOpenSortSheet = { overlays.open(SearchOverlay.Sort) },
-                onOpenDateRangeSheet = { overlays.open(SearchOverlay.DateRange) },
-                searchableSites = uiState.searchableSites,
-                selectedSiteIds = uiState.selectedCrossSiteIds,
-                onSelectAll = sites.onSelectAllCrossSites,
-                onToggleKind = sites.onToggleCrossSitesByKind,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SearchScopeChip(scope: SearchScope, selectedScope: SearchScope, onSelectScope: (SearchScope) -> Unit) {
     RavenFilterChip(
         label = scope.displayLabel(),
@@ -126,7 +33,7 @@ private fun SearchScopeChip(scope: SearchScope, selectedScope: SearchScope, onSe
 }
 
 @Composable
-internal fun CompactSearchFiltersButton(uiState: SearchUiState, onClick: () -> Unit) {
+internal fun SearchFiltersButton(uiState: SearchUiState, onClick: () -> Unit) {
     val isSingleSite = uiState.mode == SearchMode.SINGLE_SITE
     val filterCount = if (isSingleSite) uiState.activeAdvancedFilterCount else uiState.dateFilterCount
     val sortCount = if (uiState.sort != uiState.nativeSorts.firstOrNull()) 1 else 0
@@ -136,6 +43,7 @@ internal fun CompactSearchFiltersButton(uiState: SearchUiState, onClick: () -> U
         label = if (count == 0) stringResource(R.string.browse_search_filters) else {
             stringResource(R.string.browse_search_filters_count, count)
         },
+        leadingIcon = RavenIcons.Outlined.Tune,
         selected = count > 0,
         onClick = onClick,
         modifier = Modifier.testTag("search_filters_button"),
@@ -144,7 +52,7 @@ internal fun CompactSearchFiltersButton(uiState: SearchUiState, onClick: () -> U
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CompactSearchFiltersSheet(
+internal fun SearchFiltersSheet(
     uiState: SearchUiState,
     queryActions: SearchQueryActions,
     activeSite: SiteDescriptor?,

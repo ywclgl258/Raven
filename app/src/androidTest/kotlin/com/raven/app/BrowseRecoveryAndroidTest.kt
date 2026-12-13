@@ -125,6 +125,10 @@ class BrowseRecoveryAndroidTest {
                 submit(crossQuery, scenario)
                 await(compose.onNodeWithText("$crossQuery 1:1"))
                 assertEquals(setOf(secondSite.id), requests.filter { it.query == crossQuery }.map { it.siteId }.toSet())
+                awaitTag("cross_site_progress_pill").performClick()
+                awaitTag("cross_status_${secondSite.id.value}").performClick()
+                awaitTag("cross_status_clear_filter").performClick()
+                awaitTag("cross_site_results_grid")
                 await(compose.onNodeWithContentDescription("返回")).performClick()
                 await(compose.onNodeWithText("Home 1:1"))
             }
@@ -133,6 +137,28 @@ class BrowseRecoveryAndroidTest {
                 history.removeEntry(SiteId.GLOBAL, singleQuery, SearchScope.TAG)
                 history.removeEntry(SiteId.GLOBAL, crossQuery, SearchScope.TAG)
             }
+        }
+    }
+
+    @Test
+    fun switchingSitesReusesTheConfirmedQueryAndKeepsTheSearchControls() {
+        val requests = ConcurrentLinkedQueue<FeedRequest>()
+        val first = BrowseFixture(displayName = "First", onSearch = requests::add)
+        val second = BrowseFixture(siteId = SiteId.of("switch-second"), displayName = "Second", onSearch = requests::add)
+        val query = "SwitchQuery"
+        withBrowseFixture(fixture = first, additionalSites = listOf(second)) { scenario ->
+            awaitTag("home_search_button").performClick()
+            submit(query, scenario)
+            await(compose.onNodeWithText("$query 1:1"))
+            listOf(second, first).forEach { site ->
+                awaitTag("site_switcher_pill").performClick()
+                awaitTag("site_tile_${site.id.value}").performClick()
+                compose.waitUntil(15_000) { requests.lastOrNull()?.siteId == site.id }
+                await(compose.onNodeWithText("$query 1:1"))
+                awaitTag("search_query_field")
+                compose.onNodeWithTag("search_discovery_panel").assertDoesNotExist()
+            }
+            assertEquals(listOf(first.id, second.id, first.id), requests.filter { it.query == query }.map { it.siteId })
         }
     }
 

@@ -1,18 +1,8 @@
 package com.raven.app.feature.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyItemScope
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenLargeTitleHeader
-import com.raven.app.core.designsystem.component.RavenSearchField
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 internal enum class SettingsSheetKind {
@@ -27,34 +17,35 @@ internal enum class SettingsSheetKind {
     SITE_INCOGNITO,
 }
 
-internal enum class SettingsGroup(val key: String, val label: String) {
-    GENERAL("section_general_appearance", "通用与外观"),
-    PRIVACY("section_privacy_security", "隐私与安全"),
-    PLAYBACK("section_video_playback", "视频播放"),
-    READING("section_comic_photo_reading", "漫画与写真阅读"),
-    STORAGE("section_download_storage_cache", "下载、存储与缓存"),
-    SYNC("section_notification_background_sync", "通知与后台同步"),
-    SITES("section_sites_filter_network", "站点与网络"),
-    ABOUT("section_data_about", "数据与关于"),
+internal enum class SettingsGroup(
+    @StringRes val label: Int,
+    @StringRes val summary: Int,
+    val icon: () -> ImageVector,
+) {
+    GENERAL(R.string.settings_general, R.string.settings_general_hint, { RavenIcons.Outlined.Palette }),
+    PRIVACY(R.string.settings_privacy, R.string.settings_privacy_hint, { RavenIcons.Outlined.Shield }),
+    SITES(R.string.settings_sites, R.string.settings_sites_hint, { RavenIcons.Outlined.Public }),
+    PLAYBACK(R.string.settings_playback, R.string.settings_playback_hint, { RavenIcons.Outlined.PlayCircle }),
+    READING(R.string.settings_reading, R.string.settings_reading_hint, { RavenIcons.Outlined.AutoStories }),
+    STORAGE(R.string.settings_storage, R.string.settings_storage_hint, { RavenIcons.Outlined.Folder }),
+    NOTIFICATIONS(R.string.settings_notifications, R.string.settings_notifications_hint, { RavenIcons.Outlined.Notifications }),
+    SYNC(R.string.settings_sync, R.string.settings_sync_hint, { RavenIcons.Outlined.Sync }),
+    ABOUT(R.string.settings_about, R.string.settings_about_hint, { RavenIcons.Outlined.Info });
+
+    val tag = "settings_category_${name.lowercase()}"
+
+    @StringRes
+    fun title(isDecoy: Boolean) = if (this == SYNC && isDecoy) R.string.settings_lan else label
+
+    @StringRes
+    fun hint(isDecoy: Boolean) = if (this == SYNC && isDecoy) R.string.settings_lan_hint else summary
 }
 
-internal fun LazyListScope.settingsGroup(
-    group: SettingsGroup,
-    visibleGroups: Set<SettingsGroup>,
-    content: @Composable LazyItemScope.() -> Unit,
-) {
-    if (group in visibleGroups) {
-        item(key = group.key) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
+internal val settingsDirectory = listOf(
+    listOf(SettingsGroup.GENERAL, SettingsGroup.PRIVACY, SettingsGroup.SITES),
+    listOf(SettingsGroup.PLAYBACK, SettingsGroup.READING, SettingsGroup.STORAGE),
+    listOf(SettingsGroup.NOTIFICATIONS, SettingsGroup.SYNC, SettingsGroup.ABOUT),
+)
 
 internal class SettingsListContent(
     val uiState: SettingsUiState,
@@ -64,70 +55,5 @@ internal class SettingsListContent(
     val accountsExpanded: Boolean,
     val onExpandAccounts: (Boolean) -> Unit,
     val upscale: UpscaleModelRowState,
+    val snackbarHost: SnackbarHostState,
 )
-
-internal fun LazyListScope.settingsListItems(
-    content: SettingsListContent,
-    visibleGroups: Set<SettingsGroup>,
-    compactCollapseFraction: Float,
-    expanded: Boolean,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    snackbarHost: SnackbarHostState,
-) {
-    if (!expanded) {
-        item(key = "settings_large_title_header") {
-            RavenLargeTitleHeader(
-                title = "设置",
-                subtitle = "渡鸦 Raven 偏好与安全中心",
-                collapseFraction = compactCollapseFraction,
-                topSpacerHeight = 0.dp,
-                applyStatusBarsPadding = false,
-            )
-        }
-        item(key = "settings_search_bar") {
-            RavenSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-                placeholder = "搜索设置项（如 隐私、WebDAV、缓存…）",
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .testTag("settings_search_field"),
-            )
-        }
-    }
-    if (visibleGroups.isEmpty()) {
-        item(key = "settings_search_empty") {
-            RavenEmptyState(
-                title = "未找到匹配的设置项",
-                message = "尝试更换关键词，如「无痕」「PIN」「缓存」「WebDAV」或「站点」。",
-                icon = RavenIcons.Outlined.Search,
-                actionLabel = "清除搜索",
-                onActionClick = { onSearchQueryChange("") },
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .testTag("settings_search_empty"),
-            )
-        }
-        return
-    }
-    // 1. 通用与外观
-    generalGroup(content.uiState, content.navigator, content.actions, content.onOpenSheet, visibleGroups)
-
-    // 2. 隐私与安全（隐私敏感应用核心设置提权）
-    privacyGroup(content.uiState, content.actions, content.onOpenSheet, visibleGroups)
-
-    // 3–5. 视频播放 / 漫画与写真阅读 / 下载、存储与缓存
-    mediaAndStorageGroups(
-        content.uiState, content.navigator, content.actions, content.onOpenSheet, visibleGroups, content.upscale,
-    )
-
-    // 6. 通知与后台同步
-    backgroundSyncGroup(content.uiState, content.navigator, content.actions, visibleGroups)
-
-    // 7. 站点与网络
-    sitesGroup(content, visibleGroups, snackbarHost)
-
-    // 8. 数据与关于
-    dataGroup(content.uiState, content.navigator, content.actions, content.onOpenSheet, visibleGroups)
-}

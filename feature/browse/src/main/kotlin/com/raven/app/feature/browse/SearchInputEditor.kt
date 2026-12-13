@@ -38,13 +38,22 @@ internal class SearchInputEditor(
         if (query.isNotEmpty() || (mode == SearchMode.SINGLE_SITE && !snapshot.advancedFilters.isEmpty)) session.submit()
     }
 
-    fun selectActiveSite(siteId: SiteId) {
-        if (sites.browse.visible().none { it.id == siteId }) return
+    fun selectActiveSite(siteId: SiteId, currentSiteId: SiteId?) {
+        if (sites.selectedSiteId(currentSiteId) == siteId || sites.browse.visible().none { it.id == siteId }) return
+        val snapshot = input.value
+        val repeatSearch = snapshot.mode == SearchMode.SINGLE_SITE && snapshot.query.isNotBlank() &&
+            snapshot.query.trim() == snapshot.submittedQuery
+        session.cancelPending()
+        session.single.reset(siteId, loading = repeatSearch)
         sites.overrideSite(siteId)
-        session.resetResults(SearchMode.SINGLE_SITE, siteId)
         input.update {
-            it.copy(scope = SearchScope.ALL, mediaKind = null, sort = FeedSort.DEFAULT, languageOverride = null, advancedFilters = AdvancedSearchFilters())
+            it.copy(
+                submittedQuery = if (repeatSearch) snapshot.submittedQuery else "",
+                scope = SearchScope.ALL, mediaKind = null, sort = FeedSort.DEFAULT,
+                languageOverride = null, advancedFilters = AdvancedSearchFilters(), lastSavedNotice = null,
+            )
         }
+        if (repeatSearch) session.submit(overrideSingleSiteId = siteId)
         scope.launch { preferences.sites.recordSiteOpen(siteId) }
     }
 

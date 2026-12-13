@@ -22,6 +22,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ internal fun SearchTagSuggestions(
     uiState: SearchUiState,
     controlsVisible: MutableState<Boolean>,
 ) {
+    val focus = LocalFocusManager.current
     val feedback = LocalRavenFeedback.current
     val colors = LocalRavenColors.current
     if (uiState.tagSuggestions.isNotEmpty()) {
@@ -98,7 +100,7 @@ internal fun SearchTagSuggestions(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(uiState.tagSuggestions, key = { "${it.namespace}:${it.slug}" }) { sug ->
+            items(uiState.tagSuggestions, key = { "${it.namespace}:${it.slug}" }, contentType = { "tag" }) { sug ->
                 Row(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -114,6 +116,7 @@ internal fun SearchTagSuggestions(
                             .ravenSpringPress()
                             .clickable(role = Role.Button) {
                                 feedback.perform(RavenFeedbackEffect.TAP)
+                                focus.clearFocus()
                                 queryActions.onApplySuggestion(sug)
                             }
                             .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -136,7 +139,7 @@ internal fun SearchTagSuggestions(
                     if (uiState.supportsExcludeTags) {
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minWidth = 40.dp, minHeight = 48.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                 .clickable(role = Role.Button) {
                                     feedback.perform(RavenFeedbackEffect.TAP)
                                     controlsVisible.value = true

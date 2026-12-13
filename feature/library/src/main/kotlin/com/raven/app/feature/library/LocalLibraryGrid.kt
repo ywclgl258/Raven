@@ -62,7 +62,7 @@ internal fun LocalLibraryContents(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 localGridHeader(uiState, actions, pickers)
-                localGridBooks(uiState, actions, navigator, pickers.archive, onBookActions)
+                localGridBooks(uiState, actions, navigator, onBookActions)
             }
         }
         if (uiState.selectionMode) {
@@ -99,6 +99,7 @@ private fun LazyStaggeredGridScope.localGridHeader(
         )
     }
 
+    if (uiState.totalCount == 0 && uiState.kindFilter == LocalLibraryKindFilter.ALL) return
     item(key = "local_filters", span = StaggeredGridItemSpan.FullLine) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             RavenFilterChipRow(
@@ -125,21 +126,20 @@ private fun LazyStaggeredGridScope.localGridBooks(
     uiState: LocalLibraryUiState,
     actions: LocalLibraryActions,
     navigator: LibraryNavigator,
-    launchArchivePicker: () -> Unit,
     onBookActions: (LocalBook) -> Unit,
 ) {
+    if (uiState.totalCount == 0 && uiState.searchQuery.isBlank()) return
     if (uiState.books.isEmpty()) {
         item(key = "local_empty", span = StaggeredGridItemSpan.FullLine) {
             RavenEmptyState(
-                title = if (uiState.totalCount == 0) "本地库为空" else "没有匹配的本地内容",
-                message = if (uiState.totalCount == 0) {
-                    "导入 CBZ/ZIP、图片目录、视频或 EPUB/TXT 小说，即可离线浏览并统一管理。"
-                } else {
-                    "尝试更换关键词或切换类型筛选。"
-                },
+                title = "没有匹配的本地内容",
+                message = "更换关键词或查看全部类型。",
                 icon = RavenIcons.Outlined.FolderZip,
-                actionLabel = if (uiState.totalCount == 0) "导入 CBZ / ZIP" else null,
-                onActionClick = if (uiState.totalCount == 0) launchArchivePicker else null,
+                actionLabel = "清除筛选",
+                onActionClick = {
+                    actions.filters.updateSearchQuery("")
+                    actions.filters.selectKindFilter(LocalLibraryKindFilter.ALL)
+                },
             )
         }
     } else {

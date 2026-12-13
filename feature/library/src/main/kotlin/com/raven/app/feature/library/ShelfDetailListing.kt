@@ -28,6 +28,7 @@ internal fun LazyListScope.shelfFilterItem(
     onResetFilters: () -> Unit,
     controls: ShelfDetailControls,
 ) {
+    if (uiState.totalItemCount == 0 && !uiState.filterState.hasActiveFilters) return
     item(key = "shelf_search_and_filter") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ShelfDetailSearch(uiState, onResetFilters, controls)
@@ -109,37 +110,39 @@ internal fun ShelfDetailList(
         contentPadding = PaddingValues(top = listTopPadding, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-    if (!uiState.message.isNullOrBlank()) {
-        item(key = "shelf_msg") {
-            LibraryFeedbackBanner(
-                message = uiState.message,
-                tone = RavenStatusTone.ACCENT,
-                onDismiss = onClearMessage,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
+        if (!uiState.message.isNullOrBlank()) {
+            item(key = "shelf_msg") {
+                LibraryFeedbackBanner(
+                    message = uiState.message,
+                    tone = RavenStatusTone.ACCENT,
+                    onDismiss = onClearMessage,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
         }
-    }
 
-    // Header metadata card (notes / smart rule / sequential CTAs)
-    item(key = "shelf_header_card") {
-        ShelfHeaderActionsCard(
-            uiState = uiState,
-            onStartOnlineQueue = onStartOnlineQueue,
-            onStartOfflineQueue = onStartOfflineQueue,
-            onOpenOfflinePrep = { controls.showOfflinePrepSheet = true },
-            modifier = Modifier.padding(horizontal = 16.dp),
+        // Header metadata card (notes / smart rule / sequential CTAs)
+        if (uiState.totalItemCount > 0 || uiState.note.isNotBlank() || uiState.smartShelf != null) {
+            item(key = "shelf_header_card") {
+                ShelfHeaderActionsCard(
+                    uiState = uiState,
+                    onStartOnlineQueue = onStartOnlineQueue,
+                    onStartOfflineQueue = onStartOfflineQueue,
+                    onOpenOfflinePrep = { controls.showOfflinePrepSheet = true },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        // Collapsible multi-filter bar (search moved to top bar)
+        shelfFilterItem(
+            uiState, filterActions.onSelectCompletion, filterActions.onSelectMediaKind,
+            filterActions.onSelectSite, filterActions.onSelectAddedWindow,
+            filterActions.onResetFilters, controls,
         )
-    }
 
-    // Collapsible multi-filter bar (search moved to top bar)
-    shelfFilterItem(
-        uiState, filterActions.onSelectCompletion, filterActions.onSelectMediaKind,
-        filterActions.onSelectSite, filterActions.onSelectAddedWindow,
-        filterActions.onResetFilters, controls,
-    )
-
-    shelfDetailEntries(
-        uiState, navigator, filterActions.onResetFilters, onMoveUp, onMoveDown, controls,
-    )
+        shelfDetailEntries(
+            uiState, navigator, filterActions.onResetFilters, onMoveUp, onMoveDown, controls,
+        )
     }
 }

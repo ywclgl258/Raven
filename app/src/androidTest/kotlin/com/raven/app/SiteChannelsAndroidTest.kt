@@ -171,6 +171,7 @@ class SiteChannelsAndroidTest {
         uiState: HomeUiState,
         navigator: BrowseNavigator,
     ) {
+        val actionTarget = remember { mutableStateOf<MediaItem?>(null) }
         HomeScreenContent(
             uiState = uiState,
             navigator = navigator,
@@ -182,13 +183,13 @@ class SiteChannelsAndroidTest {
                 onLoadNextPage = {},
                 onDismissTutorial = {},
                 onDismissRestoredPosition = {},
-                onItemLongClick = {},
+                onItemLongClick = { actionTarget.value = it },
                 onSaveBrowsePosition = { _, _, _ -> },
                 onSelectLanguage = {},
                 onToggleWatchLater = {},
             ),
             showSiteSwitcher = rememberSaveable { mutableStateOf(false) },
-            actionTargetItem = remember { mutableStateOf<MediaItem?>(null) },
+            actionTargetItem = actionTarget,
         )
     }
 

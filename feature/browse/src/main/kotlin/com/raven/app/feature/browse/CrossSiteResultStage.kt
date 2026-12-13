@@ -27,8 +27,6 @@ internal fun ColumnScope.CrossSiteResultStage(
     gridState: LazyStaggeredGridState,
     aspectRatioCache: MutableMap<String, Float>,
     siteShortNames: Map<SiteId, String>,
-    completedBuckets: Int,
-    totalBuckets: Int,
 ) {
     val allCrossFailed = uiState.crossSiteBuckets.isNotEmpty() &&
         uiState.crossSiteBuckets.none { it.status == CrossSiteStatus.LOADING } &&
@@ -38,12 +36,15 @@ internal fun ColumnScope.CrossSiteResultStage(
     val hasAnyDirectoryJumps = uiState.crossSiteDirectoryBuckets.any {
         it.status == CrossSiteStatus.SUCCESS && it.items.isNotEmpty()
     }
-    val hasAnyLoadableBuckets = uiState.crossSiteBuckets.any { it.hasMore || it.isLoadingMore }
+    val hasAnyLoadableBuckets = uiState.crossSiteBuckets.any {
+        (uiState.crossSiteFilterSiteId == null || it.site.id == uiState.crossSiteFilterSiteId) &&
+            (it.hasMore || it.isLoadingMore)
+    }
 
     when {
         uiState.isCrossSiteSearching && uiState.crossSiteMediaItems.isEmpty() && !hasAnyDirectoryJumps -> {
             SearchActiveLoadingState(
-                subtitle = "正在跨站并发搜索（$completedBuckets/$totalBuckets）…",
+                subtitle = stringResource(R.string.browse_search_loading, uiState.crossSiteBuckets.size),
             ) {
                 GalleryMasonrySkeleton()
             }
@@ -56,8 +57,11 @@ internal fun ColumnScope.CrossSiteResultStage(
             !uiState.isCrossSiteSearching &&
             !hasAnyLoadableBuckets -> {
             RavenEmptyState(
-                title = "跨站搜索暂无结果",
-                message = "上方可点击失败站点胶囊单独重试，或切换更多来源站点。",
+                title = stringResource(R.string.browse_search_no_matches),
+                message = stringResource(
+                    if (uiState.crossSiteErrorCount > 0) R.string.browse_search_cross_error_hint
+                    else R.string.browse_search_cross_empty_hint,
+                ),
                 icon = RavenIcons.Outlined.Search,
             )
         }
@@ -81,7 +85,7 @@ private fun CrossSiteFailure(buckets: List<CrossSiteBucketState>, navigator: Bro
         needsAgeConfirmation -> stringResource(R.string.browse_cross_site_age_gate_message)
         sharedMessage != null -> sharedMessage
         connectionIssue -> stringResource(R.string.browse_cross_site_connection_failure)
-        else -> "所选站点请求失败，请使用上方站点按钮重试或登录。"
+        else -> stringResource(R.string.browse_search_cross_error_hint)
     }
     BrowseSiteErrorState(message, navigator, onRetry, connectionIssue = connectionIssue)
 }

@@ -13,6 +13,16 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.koin.core.context.GlobalContext
 
+internal fun ComposeTestRule.hasSettingsSidebar(): Boolean =
+    onAllNodesWithTag("settings_category_list").fetchSemanticsNodes().isNotEmpty()
+
+internal fun ComposeTestRule.openSettingsCategory(category: String) {
+    val list = if (hasSettingsSidebar()) "settings_category_list" else "settings_list"
+    val tag = "settings_category_$category"
+    onNodeWithTag(list).performScrollToNode(hasTestTag(tag))
+    onNodeWithTag(tag).performClick()
+}
+
 internal fun chooseStartupSiteInSettings(compose: ComposeTestRule) {
     val preferences = GlobalContext.get().get<PreferencesRepository>()
     val original = runBlocking { preferences.currentSettings().startupDefaultSiteId }

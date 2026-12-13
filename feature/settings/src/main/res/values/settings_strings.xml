@@ -1,0 +1,106 @@
+<resources>
+    <string name="settings_title">设置</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_search_hint">搜索设置</string>
+    <string name="settings_no_results">未找到匹配的设置</string>
+    <string name="settings_search_suggestion">换个关键词试试，例如「无痕」「倍速」或「缓存」。</string>
+    <string name="settings_clear_search">清除搜索</string>
+    <string name="settings_result_title">%1$s · %2$s</string>
+
+    <string name="settings_general">通用与外观</string>
+    <string name="settings_general_hint">启动站点、主题、动效与标签翻译</string>
+    <string name="settings_privacy">隐私与安全</string>
+    <string name="settings_privacy_hint">无痕浏览、应用锁、防截屏</string>
+    <string name="settings_sites">站点与网络</string>
+    <string name="settings_sites_hint">站点账号、安全验证、网络诊断</string>
+    <string name="settings_playback">视频播放</string>
+    <string name="settings_playback_hint">清晰度、倍速、画中画</string>
+    <string name="settings_reading">漫画与写真</string>
+    <string name="settings_reading_hint">翻页、预加载、图片超分</string>
+    <string name="settings_storage">下载与存储</string>
+    <string name="settings_storage_hint">离线保留、存储位置、清理缓存</string>
+    <string name="settings_notifications">订阅与通知</string>
+    <string name="settings_notifications_hint">后台检查、追更缓存、收件箱提醒</string>
+    <string name="settings_sync">备份与同步</string>
+    <string name="settings_sync_hint">加密备份、WebDAV、局域网同步</string>
+    <string name="settings_lan">局域网同步</string>
+    <string name="settings_lan_hint">在同一网络内同步设备数据</string>
+    <string name="settings_about">关于与反馈</string>
+    <string name="settings_about_hint">版本更新、开源许可、问题反馈</string>
+
+    <string name="settings_startup">启动与引导</string>
+    <string name="settings_theme">应用主题</string>
+    <string name="settings_interaction">显示与交互</string>
+    <string name="settings_translation">标签翻译</string>
+    <string name="settings_browsing">浏览与屏幕保护</string>
+    <string name="settings_lock">应用锁</string>
+    <string name="settings_lock_footer">PIN 仅在本机验证，不会随备份导出。</string>
+    <string name="settings_disguise">应用伪装</string>
+    <string name="settings_access">账号与验证</string>
+    <string name="settings_access_footer">账号凭据在设备上加密保存，不会发送给媒体或更新服务器。</string>
+    <string name="settings_diagnostics">网络诊断</string>
+    <string name="settings_quality">画质与倍速</string>
+    <string name="settings_behavior">播放行为</string>
+    <string name="settings_buffer">播放缓存</string>
+    <string name="settings_navigation">翻页与显示</string>
+    <string name="settings_loading">图片加载</string>
+    <string name="settings_upscale">图片超分</string>
+    <string name="settings_offline">下载与离线保留</string>
+    <string name="settings_metered">当前使用计费网络，下载将在恢复非计费网络后继续</string>
+    <string name="settings_tools">存储管理</string>
+    <string name="settings_cache">清理缓存</string>
+    <string name="settings_subscriptions">订阅更新</string>
+    <string name="settings_inbox">收件箱通知</string>
+    <string name="settings_inbox_footer">开启应用锁或无痕模式时，通知会隐藏内容详情。</string>
+    <string name="settings_backup">本地备份</string>
+    <string name="settings_backup_hint">导出或导入收藏、历史、订阅和设置等数据</string>
+    <string name="settings_backup_footer">备份不包含账号凭据或媒体文件。</string>
+    <string name="settings_devices">多设备同步</string>
+    <string name="settings_versions">版本与更新</string>
+    <string name="settings_updates_footer">从 GitHub 或官方镜像检查更新，安装前校验包名、版本和签名。</string>
+    <string name="settings_support">帮助与许可</string>
+
+    <string name="settings_pin_lock">启动时验证 PIN</string>
+    <string name="settings_pin_disable_hint">关闭前需验证主 PIN 或生物识别</string>
+    <string name="settings_pin_setup_hint">设置 4 至 8 位数字密码并开启应用锁</string>
+    <string name="settings_pin_change_hint">操作前需验证主 PIN 或生物识别</string>
+    <string name="settings_guest_pin">访客 PIN</string>
+    <string name="settings_guest_pin_hint">使用访客 PIN 解锁时，模糊封面并隐藏私密空间</string>
+    <string name="settings_incognito_hint">暂停记录搜索、观看与阅读历史</string>
+    <string name="settings_site_incognito_hint">指定站点不记录历史和续看进度</string>
+    <string name="settings_cover_blur">模糊封面</string>
+    <string name="settings_cover_blur_hint">遮挡应用内的作品封面</string>
+    <string name="settings_secure">防截屏保护</string>
+    <string name="settings_secure_hint">禁止截屏和录屏，隐藏最近任务预览</string>
+
+    <string name="settings_autoplay_hint">在详情页内播放，保持小窗显示</string>
+    <string name="settings_fullscreen">手动播放时自动全屏</string>
+    <string name="settings_fullscreen_hint">按视频方向全屏，自动播放时无效</string>
+    <string name="settings_background_hint">离开播放器或锁屏后继续收听</string>
+    <string name="settings_pip">自动画中画</string>
+    <string name="settings_pip_hint">播放时离开播放器生效（Android 12+）</string>
+    <string name="settings_stream_hint">复用已播放的片段，节省流量</string>
+    <string name="settings_seek">回看缓存</string>
+    <string name="settings_seek_hint">暂存已看片段，拖回进度时加载更快</string>
+    <string name="settings_speed_hint">0.25×–3.00×，可按站点单独调整</string>
+
+    <string name="settings_reset_tutorials">重置新手引导</string>
+    <string name="settings_translate_tags">翻译标签</string>
+    <string name="settings_translate_hint">在标签和搜索建议中显示中文译名</string>
+    <string name="settings_motion_hint">关闭视差、呼吸灯和装饰动画</string>
+    <string name="settings_haptic_hint">点击、切换和长按时轻微振动</string>
+    <string name="settings_sounds_hint">点击时播放音效，静音或振动时关闭</string>
+
+    <string name="settings_tap_zones">点击翻页</string>
+    <string name="settings_tap_hint">轻触两侧翻页，轻触中间开关工具栏</string>
+    <string name="settings_status_bar">底部状态栏</string>
+    <string name="settings_status_bar_hint">隐藏工具栏后仍显示页码和时间</string>
+    <string name="settings_split_hint">竖屏时按阅读方向拆分跨页图</string>
+    <string name="settings_prefetch_hint">提前加载后续页面，减少翻页等待</string>
+    <string name="settings_memory_hint">超过上限时自动释放图片缓存</string>
+    <string name="settings_threads_hint">按站点限制自动调整请求间隔</string>
+
+    <string name="settings_update_hint">启动时检查新版本，间隔至少 12 小时</string>
+
+    <string name="settings_lan_sync_hint">在同一 Wi-Fi 下加密同步收藏、进度和片单</string>
+</resources>

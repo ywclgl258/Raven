@@ -74,6 +74,9 @@ internal class SearchScreenStateFlow(
 
     val discovery = SearchDiscoveryController(
         dispatchers, registry, sites.activeSiteId, sites.browse.visibility, sessionStore,
+        discoveryVisible = combine(session.input, session.single.state) { input, result ->
+            input.mode == SearchMode.SINGLE_SITE && !result.hasSearched
+        }.distinctUntilChanged(),
     )
 
     private val recentHistory = combine(
@@ -168,7 +171,7 @@ internal class SearchScreenStateFlow(
         scope,
         SharingStarted.WhileSubscribed(5_000L),
         initialValue = if (dependencies.hasPrivateLibrary) {
-            SearchUiState(mode = session.input.value.mode)
+            SearchUiState(mode = session.input.value.mode, resolvingSites = true)
         } else {
             SearchUiState(
                 mode = session.input.value.mode,

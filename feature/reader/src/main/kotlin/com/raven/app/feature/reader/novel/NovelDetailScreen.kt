@@ -5,33 +5,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.raven.app.core.designsystem.component.RavenBackAction
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenErrorState
-import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenTextButton
-import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.NovelChapterRef
@@ -55,7 +50,10 @@ fun NovelDetailScreen(
 
     Column(modifier = Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
         val detail = uiState.detail
-        NovelDetailTopBar(title = detail?.item?.title ?: "轻小说详情", onBack = onBack)
+        RavenTopBar(
+            title = detail?.item?.title?.takeIf(String::isNotBlank) ?: "轻小说详情",
+            navigationIcon = { RavenBackAction(onClick = onBack) },
+        )
         uiState.actionMessage?.let { msg ->
             RavenInlineBanner(
                 message = msg,
@@ -67,7 +65,8 @@ fun NovelDetailScreen(
             when {
                 uiState.isLoading && detail == null -> NovelCenteredLoading(message = "正在加载目录与简介…")
                 uiState.errorMessage != null && detail == null -> RavenErrorState(
-                    message = uiState.errorMessage ?: "加载失败",
+                    title = "无法打开轻小说",
+                    message = uiState.errorMessage ?: "请稍后重试",
                     onRetry = viewModel::load,
                 )
                 detail != null -> NovelDetailBody(
@@ -99,26 +98,6 @@ fun NovelDetailScreen(
             initialIndex = 0,
             siteId = lightboxDetail.item.siteId,
             onDismiss = { showCoverLightbox = false },
-        )
-    }
-}
-
-@Composable
-private fun NovelDetailTopBar(title: String, onBack: () -> Unit) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        RavenIconButton(onClick = onBack, icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回")
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.inkPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
         )
     }
 }

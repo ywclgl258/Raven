@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.raven.app.core.database.repository.HistoryRepository
@@ -217,24 +218,23 @@ class RavenSmokeAndroidTest {
 
         if (hasSideNavigation) home.assertIsDisplayed() else home.assertDoesNotExist()
 
+        val split = composeRule.hasSettingsSidebar()
+        if (!split) composeRule.onNodeWithTag("settings_startup_default_site_row").assertDoesNotExist()
+        composeRule.openSettingsCategory("general")
         chooseStartupSiteInSettings(composeRule)
-
-        // Verify Apple HIG grouped sections render across Settings list
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("通用与外观"))
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_reduce_transparency"))
         composeRule.onNodeWithTag("settings_reduce_transparency").assertIsDisplayed()
+        if (!split) pressBack()
 
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("视频播放"))
-        composeRule.onNodeWithText("视频播放").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("下载、存储与缓存"))
-        composeRule.onNodeWithText("下载、存储与缓存").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("settings_list")
-            .performScrollToNode(hasText("数据与关于"))
-        composeRule.onNodeWithTag("settings_backup_restore_row").assertIsDisplayed()
+        mapOf(
+            "playback" to "settings_preferred_quality",
+            "storage" to "settings_download_unmetered",
+            "sync" to "settings_backup_restore_row",
+        ).forEach { (category, row) ->
+            composeRule.openSettingsCategory(category)
+            composeRule.onNodeWithTag(row).assertIsDisplayed()
+            if (!split) composeRule.onNodeWithTag("settings_back_button").performClick()
+        }
 
         composeRule.onNodeWithTag("settings_back_button").performClick()
         waitForTag("profile_screen")
@@ -245,4 +245,23 @@ class RavenSmokeAndroidTest {
         composeRule.onNodeWithTag("site_quick_prefs_sheet").assertIsDisplayed()
     }
 
+
+    @Test
+    fun settingsSearchNarrowsToRelevantControlsAndBackRestoresDirectory() {
+        waitForTag("browse_home_screen")
+        composeRule.onNodeWithTag("nav_profile").performClick()
+        waitForTag("profile_settings_button")
+        composeRule.onNodeWithTag("profile_settings_button").performClick()
+        waitForTag("settings_search_field")
+        val field = composeRule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("settings_search_field")))
+        field.performTextReplacement("WebDAV")
+        waitForTag("settings_lan_sync_row")
+        composeRule.onNodeWithText("WebDAV 云同步").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_backup_restore_row").assertDoesNotExist()
+        field.performTextReplacement("missing-setting-xyz")
+        waitForTag("settings_search_empty")
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+        waitForTag("settings_category_general")
+        composeRule.onNodeWithTag("settings_search_empty").assertDoesNotExist()
+    }
 }

@@ -167,9 +167,9 @@ internal fun DownloadsEmptyState(
         RavenEmptyState(
             title = if (noDownloadsAtAll) "还没有下载任务" else "当前分类下暂无下载项",
             message = if (noDownloadsAtAll) {
-                "在视频详情页、漫画详情页或片单「离线准备」中可以将作品缓存到本地离线观看。"
+                "在作品详情页点下载，或从片单批量准备离线内容。"
             } else {
-                "切换上方状态标签或清除筛选条件即可查看其他下载任务。"
+                "试试其他任务状态，或清除筛选条件。"
             },
             icon = RavenIcons.Outlined.Download,
             actionLabel = if (noDownloadsAtAll) "去搜索作品" else "清除筛选",

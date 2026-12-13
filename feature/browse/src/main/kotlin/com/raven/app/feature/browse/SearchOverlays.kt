@@ -11,13 +11,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButton
 import com.raven.app.core.designsystem.component.RavenButtonEmphasis
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenButtonTone
 import com.raven.app.core.designsystem.component.RavenInlineBanner
-import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.state.enumListStateSaver
 import com.raven.app.core.model.AdvancedSearchFilters
@@ -91,10 +91,6 @@ internal fun SearchMediaSheet(
     )
 }
 
-/**
- * 首次进入搜索页的非阻断内联引导：与结果流同屏共存，可随时关闭；
- * 完整功能指南保留在设置页，这里只保留两条要点。
- */
 @Composable
 internal fun SearchTutorial(
     uiState: SearchUiState,
@@ -102,12 +98,11 @@ internal fun SearchTutorial(
     onSkipAllTutorials: () -> Unit,
 ) {
     if (!uiState.showSearchTutorial) return
-    val steps = searchTutorialSteps()
     RavenInlineBanner(
-        title = "搜索与筛选导览",
-        message = steps.joinToString("\n") { "· ${it.title}：${it.description}" },
-        icon = steps.first().icon,
-        messageMaxLines = 6,
+        title = stringResource(R.string.browse_search_guide),
+        message = stringResource(R.string.browse_search_guide_message),
+        icon = RavenIcons.Outlined.Search,
+        messageMaxLines = 4,
         modifier = Modifier.testTag("search_inline_tutorial"),
         action = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,20 +127,6 @@ internal fun SearchTutorial(
     )
 }
 
-/** 搜索页首次进入引导的两条要点文案。 */
-private fun searchTutorialSteps(): List<RavenTutorialStep> = listOf(
-    RavenTutorialStep(
-        title = "中文标签联想与跨站聚合",
-        description = "一次检索多个站点",
-        icon = RavenIcons.Outlined.Search,
-    ),
-    RavenTutorialStep(
-        title = "排序、日期筛选与保存搜索",
-        description = "筛选组合可保存后回访",
-        icon = RavenIcons.Outlined.DateRange,
-    ),
-)
-
 @Composable
 internal fun SearchSiteSwitcher(
     sites: SearchSiteActions,
@@ -157,7 +138,11 @@ internal fun SearchSiteSwitcher(
 ) {
     if (SearchOverlay.Sites in overlays && activeSite != null) {
         SiteSwitcherSheet(
-            scopeDescription = "仅切换当前单站搜索的站点",
+            scopeDescription = stringResource(
+                if (uiState.query.isNotBlank() && uiState.query.trim() == uiState.submittedQuery) {
+                    R.string.browse_search_switch_and_search
+                } else R.string.browse_search_switch_only,
+            ),
             state = SiteSwitcherState(
                 sites = uiState.allSites,
                 activeSiteId = activeSite.id,
@@ -207,7 +192,7 @@ internal fun SearchFilterSheets(
     activeSite: SiteDescriptor?,
 ) {
     if (SearchOverlay.Filters in overlays) {
-        CompactSearchFiltersSheet(
+        SearchFiltersSheet(
             uiState, queryActions, activeSite,
             onOpenEditor = {
                 overlays.close(SearchOverlay.Filters)

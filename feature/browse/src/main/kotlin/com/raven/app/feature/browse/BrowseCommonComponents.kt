@@ -7,13 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,6 +25,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonRow
+import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenErrorCategory
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
@@ -169,21 +171,34 @@ internal fun BrowseSiteErrorState(
         }
         else -> null
     }
-    Column(
-        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        RavenErrorState(
-            message = message,
-            onRetry = onRetry,
-            secondaryActionLabel = secondary?.first,
-            onSecondaryActionClick = secondary?.second,
-        )
-        if (connectionIssue && site != null) {
-            RavenTextButton(
-                text = stringResource(R.string.browse_network_diagnostics_action),
-                onClick = { navigator.openNetworkDiagnostics(site.id) },
-                modifier = Modifier.padding(bottom = 16.dp),
+    RavenErrorState(
+        message = message,
+        onRetry = onRetry,
+        category = if (connectionIssue) RavenErrorCategory.NETWORK else null,
+        secondaryActionLabel = secondary?.first,
+        onSecondaryActionClick = secondary?.second,
+        supportingAction = if (connectionIssue && site != null) {
+            {
+                RavenTextButton(
+                    text = stringResource(R.string.browse_network_diagnostics_action),
+                    onClick = { navigator.openNetworkDiagnostics(site.id) },
+                )
+            }
+        } else null,
+    )
+}
+
+@Composable
+internal fun BrowseSiteAvailability(loading: Boolean, openSettings: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (loading) {
+            RavenCircularProgress()
+        } else {
+            RavenEmptyState(
+                title = "暂无可见站点",
+                message = "在「站点与网络」中查看站点可见性。",
+                actionLabel = "打开设置",
+                onActionClick = openSettings,
             )
         }
     }

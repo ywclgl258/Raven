@@ -1,5 +1,5 @@
 plugins {
-    id("raven.android.library")
+    id("raven.compose.library")
 }
 
 android {

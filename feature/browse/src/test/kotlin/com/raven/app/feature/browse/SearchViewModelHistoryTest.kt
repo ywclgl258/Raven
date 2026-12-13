@@ -221,6 +221,95 @@ class SearchViewModelHistoryTest {
         }
     }
 
+    @Test
+    fun `switching sites keeps a submitted query in results and never submits a draft`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val first = searchableSite(SiteId.R34V)
+        val release = CompletableDeferred<Unit>()
+        val second = delayedSite(release)
+        harness.preferencesRepository.sites.setActiveSiteId(first.id)
+        val vm = harness.viewModel(first, second, route = RavenRoute.Search(initialQuery = "confirmed"))
+        val states = mutableListOf<SearchUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        advanceUntilIdle()
+        assertEquals(first.id, states.last().singleSiteItems.single().siteId)
+        vm.selectActiveSite(first.id)
+        advanceUntilIdle()
+        assertEquals(1, first.searchRequests.size)
+        assertTrue(states.last().hasSearchedSingleSite)
+
+        states.clear()
+        vm.selectActiveSite(second.id)
+        advanceUntilIdle()
+        assertEquals("confirmed", second.searchRequests.single().query)
+        assertTrue(states.last().singleSiteLoading)
+        assertTrue(states.all { it.hasSearchedSingleSite && it.singleSiteItems.isEmpty() })
+        assertTrue(second.feedRequests.isEmpty() && second.homeRequests.isEmpty())
+        vm.selectActiveSite(first.id)
+        advanceUntilIdle()
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(first.id, states.last().singleSiteItems.single().siteId)
+        assertTrue(states.all { it.hasSearchedSingleSite && it.singleSiteItems.all { item -> item.siteId == first.id } })
+
+        vm.updateQuery("draft")
+        vm.selectActiveSite(second.id)
+        advanceUntilIdle()
+        assertEquals("draft", states.last().query)
+        assertEquals("", states.last().submittedQuery)
+        assertEquals(1, second.searchRequests.size)
+        assertTrue(!states.last().hasSearchedSingleSite)
+    }
+
+    @Test
+    fun `late sites append without displacing earlier relevance results`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val release = CompletableDeferred<Unit>()
+        val slow = delayedSite(release)
+        val fast = searchableSite(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(slow.id)
+        val vm = harness.viewModel(slow, fast, route = RavenRoute.Search(crossSite = true, initialQuery = "test"))
+        vm.uiState.test {
+            advanceUntilIdle()
+            val early = expectMostRecentItem().crossSiteMediaItems
+            assertEquals(listOf(fast.id), early.map { it.siteId })
+            release.complete(Unit)
+            advanceUntilIdle()
+            val complete = expectMostRecentItem().crossSiteMediaItems
+            assertEquals(listOf(fast.id, slow.id), complete.map { it.siteId })
+            assertTrue(slow.feedRequests.isEmpty() && slow.homeRequests.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `adding a new source only requests its missing results for a confirmed search`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val first = searchableSite(SiteId.R34V)
+        val second = searchableSite(SiteId.IWARA)
+        harness.preferencesRepository.sites.setCrossSearchSiteIds(listOf(first.id))
+        val vm = harness.viewModel(first, second, route = RavenRoute.Search(crossSite = true, initialQuery = "first"))
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(listOf(first.id), expectMostRecentItem().crossSiteMediaItems.map { it.siteId })
+            vm.applyCrossSearchSites(listOf(first.id, second.id))
+            advanceUntilIdle()
+            assertEquals(listOf(first.id, second.id), expectMostRecentItem().crossSiteMediaItems.map { it.siteId })
+            assertEquals(1, first.searchRequests.size)
+            assertEquals("first", second.searchRequests.single().query)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private fun delayedSite(release: CompletableDeferred<Unit>) = FakeSitePlugin(
+        descriptor = searchableSite(SiteId.IWARA).descriptor,
+        feedHandler = { FeedPage(items = emptyList()) },
+        searchHandler = {
+            release.await()
+            FeedPage(items = listOf(sampleMediaItem(it.siteId, "delayed", MediaKind.VIDEO)))
+        },
+    )
+
     private fun BrowseTestHarness.viewModel(
         vararg plugins: FakeSitePlugin,
         route: RavenRoute.Search = RavenRoute.Search(),

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
@@ -169,7 +170,7 @@ private fun SiteAccountSignInContent(
     modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var passwordVisible by remember { mutableStateOf(false) }
     var dialog by rememberSaveable(saver = nullableEnumStateSaver(AccountDialog.entries)) { mutableStateOf(null) }
     val onTogglePassword = { passwordVisible = !passwordVisible }
     val onImport = { dialog = AccountDialog.COOKIES }
@@ -188,7 +189,7 @@ private fun SiteAccountSignInContent(
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val authModeLabel = authModeLabels.getValue(uiState.authMode::class)
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.fillMaxWidth().imePadding()) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),

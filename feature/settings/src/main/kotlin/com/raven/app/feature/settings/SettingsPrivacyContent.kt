@@ -8,17 +8,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
-import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -73,24 +72,23 @@ internal fun SettingsAppLockRows(
     actions: SettingsPageActions,
     onOpenSheet: (SettingsSheetKind) -> Unit,
 ) {
-    RavenGroupedSwitchRow(
-        title = "应用启动 PIN 锁",
-        subtitle = if (uiState.hasAppPin) "已配置 4–8 位数字解锁码（关闭前需校验主 PIN 或生物识别）" else "需先点击下方设置解锁 PIN",
-        icon = RavenIcons.Outlined.Lock,
-        checked = uiState.hasAppPin && (uiState.settings.appLockEnabled || !uiState.settings.appLockExplicitlyDisabled),
-        onCheckedChange = { enabled ->
-            if (!enabled && uiState.hasAppPin) {
-                onOpenSheet(SettingsSheetKind.VERIFY_DISABLE_LOCK)
-            } else {
-                actions.security.onToggleAppLock(enabled)
-            }
-        },
-        modifier = Modifier.testTag("settings_app_lock_switch"),
-    )
-    RavenGroupedDivider(insetWithIcon = true)
+    if (uiState.hasAppPin) {
+        RavenGroupedSwitchRow(
+            title = stringResource(R.string.settings_pin_lock),
+            subtitle = stringResource(R.string.settings_pin_disable_hint),
+            icon = RavenIcons.Outlined.Lock,
+            checked = uiState.settings.appLockEnabled || !uiState.settings.appLockExplicitlyDisabled,
+            onCheckedChange = { enabled ->
+                if (enabled) actions.security.onToggleAppLock(true)
+                else onOpenSheet(SettingsSheetKind.VERIFY_DISABLE_LOCK)
+            },
+            modifier = Modifier.testTag("settings_app_lock_switch"),
+        )
+        RavenGroupedDivider(insetWithIcon = true)
+    }
     RavenGroupedRow(
         title = if (uiState.hasAppPin) "修改或清除解锁 PIN" else "设置应用锁 PIN",
-        subtitle = if (uiState.hasAppPin) "修改或清除前均需校验当前主 PIN 或生物识别" else "设置 4 至 8 位数字密码保护本地资料库与浏览记录",
+        subtitle = stringResource(if (uiState.hasAppPin) R.string.settings_pin_change_hint else R.string.settings_pin_setup_hint),
         value = if (uiState.hasAppPin) "已配置" else "未设置",
         icon = RavenIcons.Outlined.Security,
         showChevron = true,
@@ -100,8 +98,8 @@ internal fun SettingsAppLockRows(
     if (uiState.hasAppPin && !uiState.isDecoySession) {
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
-            title = "访客 / 伪装 PIN（Decoy Vault）",
-            subtitle = "锁屏输入访客 PIN 后自动进入安全封面模糊 + 隐藏私密空间的访客视图（不纳入备份）",
+            title = stringResource(R.string.settings_guest_pin),
+            subtitle = stringResource(R.string.settings_guest_pin_hint),
             value = if (uiState.hasDecoyPin) "已配置" else "未设置",
             icon = RavenIcons.Outlined.Shield,
             showChevron = true,
@@ -111,63 +109,48 @@ internal fun SettingsAppLockRows(
     }
 }
 
-internal fun LazyListScope.privacyGroup(
-    uiState: SettingsUiState,
-    actions: SettingsPageActions,
-    onOpenSheet: (SettingsSheetKind) -> Unit,
-    visibleGroups: Set<SettingsGroup>,
-) {
-    settingsGroup(SettingsGroup.PRIVACY, visibleGroups) {
-        RavenGroupedSection(
-            title = SettingsGroup.PRIVACY.label,
-            footer = "无痕模式会停止写入新的搜索、观影与阅读历史；PIN 锁与访客 PIN 均使用加盐 PBKDF2 + AndroidKeyStore 加密校验，绝不纳入导出备份。",
-        ) {
-            RavenGroupedSwitchRow(
-                title = "无痕模式",
-                subtitle = "暂停写入新历史记录与搜索联想痕迹",
-                icon = RavenIcons.Outlined.VisibilityOff,
-                checked = uiState.settings.incognitoMode,
-                onCheckedChange = actions.privacy.onToggleIncognitoMode,
-                modifier = Modifier.testTag("settings_incognito_switch"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            val incognitoCount = uiState.settings.incognitoSiteIds.size
-            RavenGroupedRow(
-                title = "按站点自动无痕",
-                subtitle = "为指定敏感站点独立启用无痕浏览，不记录历史与首页续看",
-                value = if (incognitoCount > 0) "已选 $incognitoCount 站" else "未设置",
-                icon = RavenIcons.Outlined.Public,
-                showChevron = true,
-                onClick = { onOpenSheet(SettingsSheetKind.SITE_INCOGNITO) },
-                modifier = Modifier.testTag("settings_site_incognito_row"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedSwitchRow(
-                title = "一键封面模糊（安全视图）",
-                subtitle = if (uiState.isDecoySession) {
-                    "当前处于访客安全视图，已强制启用封面模糊保护"
-                } else {
-                    "公共场合瞬时对全应用封面启用高斯模糊或深曜石遮罩（Boss Key）"
-                },
-                icon = RavenIcons.Outlined.BlurOn,
-                checked = uiState.safeCoverMode,
-                enabled = !uiState.isDecoySession,
-                onCheckedChange = actions.privacy.onToggleSafeCoverMode,
-                modifier = Modifier.testTag("settings_safe_cover_mode_switch"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedSwitchRow(
-                title = "全局防截屏保护 (FLAG_SECURE)",
-                subtitle = "禁止系统截屏、录屏及多任务最近列表缩略图预览",
-                icon = RavenIcons.Outlined.PrivacyTip,
-                checked = uiState.settings.privacyScreenSecure,
-                onCheckedChange = actions.privacy.onTogglePrivacyScreenSecure,
-                modifier = Modifier.testTag("settings_screen_secure_switch"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            SettingsAppLockRows(uiState, actions, onOpenSheet)
-            if (!uiState.isDecoySession) SettingsLockTimeout(uiState, actions)
-            actions.extras.privacyExtras()
-        }
-    }
+@Composable
+internal fun SettingsListContent.BrowsingPrivacyRows() {
+    RavenGroupedSwitchRow(
+        title = "无痕模式",
+        subtitle = stringResource(R.string.settings_incognito_hint),
+        icon = RavenIcons.Outlined.VisibilityOff,
+        checked = uiState.settings.incognitoMode,
+        onCheckedChange = actions.privacy.onToggleIncognitoMode,
+        modifier = Modifier.testTag("settings_incognito_switch"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    val incognitoCount = uiState.settings.incognitoSiteIds.size
+    RavenGroupedRow(
+        title = "按站点自动无痕",
+        subtitle = stringResource(R.string.settings_site_incognito_hint),
+        value = if (incognitoCount > 0) "已选 $incognitoCount 站" else "未设置",
+        icon = RavenIcons.Outlined.Public,
+        showChevron = true,
+        onClick = { onOpenSheet(SettingsSheetKind.SITE_INCOGNITO) },
+        modifier = Modifier.testTag("settings_site_incognito_row"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    RavenGroupedSwitchRow(
+        title = stringResource(R.string.settings_cover_blur),
+        subtitle = if (uiState.isDecoySession) {
+            "当前处于访客安全视图，已强制启用封面模糊保护"
+        } else {
+            stringResource(R.string.settings_cover_blur_hint)
+        },
+        icon = RavenIcons.Outlined.BlurOn,
+        checked = uiState.safeCoverMode,
+        enabled = !uiState.isDecoySession,
+        onCheckedChange = actions.privacy.onToggleSafeCoverMode,
+        modifier = Modifier.testTag("settings_safe_cover_mode_switch"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    RavenGroupedSwitchRow(
+        title = stringResource(R.string.settings_secure),
+        subtitle = stringResource(R.string.settings_secure_hint),
+        icon = RavenIcons.Outlined.PrivacyTip,
+        checked = uiState.settings.privacyScreenSecure,
+        onCheckedChange = actions.privacy.onTogglePrivacyScreenSecure,
+        modifier = Modifier.testTag("settings_screen_secure_switch"),
+    )
 }

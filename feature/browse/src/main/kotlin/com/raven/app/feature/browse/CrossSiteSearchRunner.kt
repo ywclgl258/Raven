@@ -182,9 +182,18 @@ internal class CrossSiteSearchRunner(
 
     private fun updateBucket(bucket: CrossSiteBucketState) {
         _state.update { current ->
-            val nextMap = LinkedHashMap(current.bucketsBySite)
-            nextMap[bucket.site.id] = bucket
-            current.copy(bucketsBySite = nextMap)
+            val before = current.bucketsBySite[bucket.site.id]?.items.orEmpty()
+            val order = current.resultOrder
+            // Preserve the reading position as slower sites and additional pages arrive.
+            val nextOrder = when {
+                before === bucket.items || bucket.isDirectorySearch -> order
+                bucket.currentPage > 1 -> order + bucket.items.drop(before.size).map { it.compositeKey }
+                else -> (order - before.map { it.compositeKey }.toSet()) + bucket.items.map { it.compositeKey }
+            }
+            current.copy(
+                bucketsBySite = current.bucketsBySite + (bucket.site.id to bucket),
+                resultOrder = nextOrder,
+            )
         }
     }
 

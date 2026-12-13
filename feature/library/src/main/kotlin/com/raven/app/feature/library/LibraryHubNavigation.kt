@@ -43,7 +43,7 @@ internal fun ShelfHubNavigation(
             labelProvider = LibraryHubTab::label,
             onItemSelected = onSelectTab,
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("library_hub_tabs"),
         )
     }
@@ -70,7 +70,7 @@ internal fun ColumnScope.LibraryHubPanes(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(LibraryHubTab.entries, key = { it.name }) { tab ->
+                items(LibraryHubTab.entries, key = { it.name }, contentType = { "section" }) { tab ->
                     RavenListDetailItem(
                         label = tab.label,
                         selected = selectedTab == tab,

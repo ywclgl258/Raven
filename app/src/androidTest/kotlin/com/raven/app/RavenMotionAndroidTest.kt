@@ -1,6 +1,7 @@
 package com.raven.app
 
 import android.Manifest
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +34,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.raven.app.core.designsystem.component.RavenAnimatedCounter
 import com.raven.app.core.designsystem.component.RavenAnimatedLabel
+import com.raven.app.core.designsystem.component.RavenContentCrossfade
+import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
@@ -48,6 +51,45 @@ import org.junit.runner.RunWith
 class RavenMotionAndroidTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun stageChangesImmediatelyRetireOldActionsDuringAnimation() {
+        val stage = mutableStateOf("加载")
+        compose.setContent {
+            MaterialTheme {
+                RavenContentCrossfade(stage.value) { Text(it) }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        for (next in listOf("重试", "作品", "加载")) {
+            val previous = stage.value
+            compose.runOnIdle { stage.value = next }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText(previous).assertDoesNotExist()
+            compose.onNodeWithText(next).assertExists()
+        }
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun compactErrorKeepsRecoveryActionsReachableAtDoubleFontSize() {
+        var recovered = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                MaterialTheme {
+                    RavenErrorState(
+                        message = "连接站点超时，请稍后重试。",
+                        onRetry = {},
+                        secondaryActionLabel = "离线下载",
+                        onSecondaryActionClick = { recovered = true },
+                        modifier = Modifier.width(280.dp).height(172.dp),
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("离线下载").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, recovered) }
+    }
 
     @Test
     fun narrowRtlTabsStaySelectableAtLargeFontSize() {
@@ -224,12 +266,13 @@ class RavenMotionNavigationAndroidTest {
         }
         compose.onNodeWithText("离线下载", useUnmergedTree = true).performClick()
         waitForTag("downloads_screen")
-        val attentionTab = hasText("需处理 ", substring = true)
+        val inDownloads = hasAnyAncestor(hasTestTag("downloads_status_tabs"))
+        val attentionTab = inDownloads and hasText("需处理", substring = true)
         compose.onNode(attentionTab).performClick()
         compose.waitUntil(timeoutMillis = 15_000L) {
             compose.onAllNodes(attentionTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
         }
-        val allTab = hasText("全部 ", substring = true)
+        val allTab = inDownloads and hasText("全部", substring = true)
         compose.onNode(allTab).performClick()
         compose.waitUntil(timeoutMillis = 15_000L) {
             compose.onAllNodes(allTab and isSelected()).fetchSemanticsNodes().isNotEmpty()
@@ -239,6 +282,7 @@ class RavenMotionNavigationAndroidTest {
         waitForTag("profile_settings_button")
         compose.onNodeWithTag("profile_settings_button").performClick()
         waitForTag("settings_list")
+        compose.openSettingsCategory("sites")
         val accountToggle = compose.onNodeWithTag("settings_manage_accounts_toggle")
         compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_manage_accounts_toggle"))
         accountToggle.performClick()
@@ -254,6 +298,7 @@ class RavenMotionNavigationAndroidTest {
         waitForTag("profile_settings_button")
         compose.onNodeWithTag("profile_settings_button").performClick()
         waitForTag("settings_list")
+        compose.openSettingsCategory("about")
         compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_feedback_row"))
         compose.onNodeWithTag("settings_feedback_row").performClick()
         waitForTag("feedback_screen")

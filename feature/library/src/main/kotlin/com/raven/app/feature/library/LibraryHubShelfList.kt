@@ -1,37 +1,33 @@
 package com.raven.app.feature.library
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
+import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SmartShelf
@@ -41,56 +37,55 @@ internal fun LazyListScope.watchLaterShelf(
     navigator: LibraryNavigator,
 ) {
     item(key = "hub_watch_later_shelf") {
-        val colors = LocalRavenColors.current
+        val openWatchLater = { navigator.openShelfDetail(Shelf.WATCH_LATER_ID) }
+        if (uiState.watchLaterItems.isEmpty()) {
+            HubShelfAction(
+                title = "稍后观看",
+                subtitle = "在作品菜单中添加，留到有空时再看",
+                icon = RavenIcons.Outlined.BookmarkAdd,
+                tag = "hub_watch_later_shelf",
+                onClick = openWatchLater,
+            )
+            return@item
+        }
         RavenHorizontalShelf(
             title = "稍后观看",
             subtitle = "${uiState.watchLaterItems.size} 项待看",
-            actionLabel = if (uiState.watchLaterItems.isNotEmpty()) "管理全部" else null,
-            onActionClick = { navigator.openShelfDetail(Shelf.WATCH_LATER_ID) },
+            actionLabel = "管理全部",
+            onActionClick = openWatchLater,
             modifier = Modifier.testTag("hub_watch_later_shelf"),
         ) {
-            if (uiState.watchLaterItems.isEmpty()) {
-                item(key = "hub_watch_later_empty") {
-                    Text(
-                        text = "这里展示你标记为稍后观看的作品",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkTertiary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+            items(
+                items = uiState.watchLaterItems,
+                key = { "wl_${it.compositeKey}" },
+            ) { shelfItem ->
+                val mediaItem = MediaItem(
+                    siteId = shelfItem.siteId,
+                    id = shelfItem.mediaId,
+                    url = shelfItem.url,
+                    kind = shelfItem.kind,
+                    title = shelfItem.title,
+                    coverUrl = shelfItem.coverUrl,
+                    durationSeconds = shelfItem.durationSeconds,
+                    pageCount = shelfItem.pageCount,
+                )
+                val badge = uiState.siteLabels[shelfItem.siteId]
+                    ?: shelfItem.siteId.value
+                if (shelfItem.kind.isVideo) {
+                    RavenVideoCard(
+                        item = mediaItem,
+                        onClick = { navigator.openMedia(mediaItem) },
+                        badgeText = badge,
+                        subtitleOverride = if (shelfItem.completed) "已看完" else null,
+                        modifier = Modifier.width(216.dp),
                     )
-                }
-            } else {
-                items(
-                    items = uiState.watchLaterItems,
-                    key = { "wl_${it.compositeKey}" },
-                ) { shelfItem ->
-                    val mediaItem = MediaItem(
-                        siteId = shelfItem.siteId,
-                        id = shelfItem.mediaId,
-                        url = shelfItem.url,
-                        kind = shelfItem.kind,
-                        title = shelfItem.title,
-                        coverUrl = shelfItem.coverUrl,
-                        durationSeconds = shelfItem.durationSeconds,
-                        pageCount = shelfItem.pageCount,
+                } else {
+                    RavenGalleryCard(
+                        item = mediaItem,
+                        onClick = { navigator.openMedia(mediaItem) },
+                        badgeText = badge,
+                        modifier = Modifier.width(142.dp),
                     )
-                    val badge = uiState.siteLabels[shelfItem.siteId]
-                        ?: shelfItem.siteId.value
-                    if (shelfItem.kind.isVideo) {
-                        RavenVideoCard(
-                            item = mediaItem,
-                            onClick = { navigator.openMedia(mediaItem) },
-                            badgeText = badge,
-                            subtitleOverride = if (shelfItem.completed) "已看完" else null,
-                            modifier = Modifier.width(216.dp),
-                        )
-                    } else {
-                        RavenGalleryCard(
-                            item = mediaItem,
-                            onClick = { navigator.openMedia(mediaItem) },
-                            badgeText = badge,
-                            modifier = Modifier.width(142.dp),
-                        )
-                    }
                 }
             }
         }
@@ -146,33 +141,20 @@ internal fun LibraryShelfList(
 
 /** 横排片单区末尾 / 空态用的「新建」卡片。 */
 @Composable
-internal fun HubCreateActionCard(
+internal fun HubShelfAction(
     title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRavenColors.current
-    Column(
-        modifier = modifier
-            .heightIn(min = 88.dp)
-            .ravenCardSurface()
-            .ravenSpringPress()
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag("hub_create_action_card"),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "+",
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.crimson,
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    RavenGroupedRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        iconTint = LocalRavenColors.current.crimson,
+        showChevron = true,
+        onClick = onClick,
+        modifier = Modifier.padding(horizontal = 16.dp).ravenCardSurface().testTag(tag),
+    )
 }

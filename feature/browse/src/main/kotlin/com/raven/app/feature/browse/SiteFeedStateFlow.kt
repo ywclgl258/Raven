@@ -6,8 +6,6 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.ShelfRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
-import com.raven.app.core.model.ComicLanguage
-import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
@@ -85,7 +83,7 @@ internal class SiteFeedStateFlow(
             siteName = descriptor?.displayName ?: siteId?.value ?: route.siteId,
         )
         val subtitle = buildList {
-            descriptor?.shortName?.let { add(it) }
+            descriptor?.takeUnless { title == it.displayName || title == it.shortName }?.let { add(it.shortName) }
             if (querySlug != null && scope != SearchScope.ALL) add(scope.displayLabel())
         }.joinToString(" · ").ifBlank { null }
         return SiteFeedUiState(
@@ -108,6 +106,7 @@ internal class SiteFeedStateFlow(
             isLoadingMore = net.isLoadingMore,
             authGateRequired = net.authGateRequired,
             errorMessage = net.errorMessage,
+            connectionIssue = net.connectionIssue,
             paginationErrorMessage = net.paginationErrorMessage,
             hasMore = net.hasMore,
             currentPage = net.currentPage,

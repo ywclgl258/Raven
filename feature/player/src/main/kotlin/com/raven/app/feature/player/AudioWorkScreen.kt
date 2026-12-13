@@ -356,10 +356,9 @@ private fun BoxScope.AudioWorkTopBar(
                     Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
-            AudioWorkTopBarActions(
-                ui = ui,
-                onToggleFavorite = actions.library.toggleFavorite,
-            )
+            if (ui.detail != null) {
+                AudioWorkTopBarActions(ui = ui, onToggleFavorite = actions.library.toggleFavorite)
+            }
         },
         modifier = Modifier
             .align(Alignment.TopCenter)

@@ -19,10 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
-import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -31,55 +31,37 @@ import com.raven.app.core.model.ImageUpscaleMode
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ReaderNavigationRows(
-    uiState: SettingsUiState,
-    onToggleReaderTapZones: (Boolean) -> Unit,
-    onToggleReaderShowStatusBar: (Boolean) -> Unit,
-    onToggleReaderAutoSplit: (Boolean) -> Unit,
-) {
+internal fun SettingsListContent.ReaderNavigationRows() {
     RavenGroupedSwitchRow(
-        title = "阅读器三段点击翻页",
-        subtitle = "左右边缘点击翻页，中间点击显隐阅读 HUD 工具栏",
+        title = stringResource(R.string.settings_tap_zones),
+        subtitle = stringResource(R.string.settings_tap_hint),
         icon = RavenIcons.Outlined.TouchApp,
         checked = uiState.settings.readerTapZonesEnabled,
-        onCheckedChange = onToggleReaderTapZones,
+        onCheckedChange = actions.reader.onToggleReaderTapZones,
         modifier = Modifier.testTag("settings_reader_tap_zones"),
     )
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedSwitchRow(
-        title = "阅读器底部状态栏进度",
-        subtitle = "沉浸隐藏 HUD 时保留精简页码与时间指示",
+        title = stringResource(R.string.settings_status_bar),
+        subtitle = stringResource(R.string.settings_status_bar_hint),
         icon = RavenIcons.AutoMirrored.ChromeReaderMode,
         checked = uiState.settings.readerShowStatusBar,
-        onCheckedChange = onToggleReaderShowStatusBar,
+        onCheckedChange = actions.reader.onToggleReaderShowStatusBar,
         modifier = Modifier.testTag("settings_reader_status_bar"),
     )
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedSwitchRow(
         title = "双页宽图自动分割",
-        subtitle = "纵屏阅读日漫跨页图时按阅读方向自动拆分为两页",
+        subtitle = stringResource(R.string.settings_split_hint),
         icon = RavenIcons.Outlined.AutoStories,
         checked = uiState.settings.readerAutoSplitWidePages,
-        onCheckedChange = onToggleReaderAutoSplit,
+        onCheckedChange = actions.reader.onToggleReaderAutoSplit,
         modifier = Modifier.testTag("settings_reader_auto_split"),
     )
-    RavenGroupedDivider(insetWithIcon = true)
 }
 
-/** 组 3：漫画与写真阅读 —— 阅读器行为独立成组，不再与外观混排。 */
 @Composable
-internal fun SettingsReadingGroup(
-    title: String,
-    uiState: SettingsUiState,
-    onToggleReaderTapZones: (Boolean) -> Unit,
-    onToggleReaderShowStatusBar: (Boolean) -> Unit,
-    onToggleReaderAutoSplit: (Boolean) -> Unit,
-    onChangeReaderPrefetch: (Int) -> Unit,
-    onChangeReaderMemoryBudget: (Int) -> Unit,
-    onChangeImageLoadConcurrency: (Int) -> Unit,
-    onChangeReaderImageUpscaleScale: (Int) -> Unit = {},
-    upscale: UpscaleModelRowState,
-) {
+internal fun SettingsListContent.ReaderLoadingRows() {
     var sliderPrefetch by remember(uiState.settings.readerPrefetchPages) {
         mutableIntStateOf(uiState.settings.readerPrefetchPages)
     }
@@ -87,49 +69,46 @@ internal fun SettingsReadingGroup(
         mutableIntStateOf(uiState.settings.readerMemoryBudgetMb)
     }
 
-    RavenGroupedSection(
-        title = title,
-        footer = "阅读内存解码上限按设备分档约束单页位图尺寸，超出当前锚点范围与上限的缓存自动回收。",
-    ) {
-        ReaderNavigationRows(uiState, onToggleReaderTapZones, onToggleReaderShowStatusBar, onToggleReaderAutoSplit)
-        RavenGroupedSliderRow(
-            title = "阅读预加载页数",
-            subtitle = "提前缓冲后续页面以减少翻页白屏等待",
-            icon = RavenIcons.Outlined.CloudDownload,
-            value = sliderPrefetch.toFloat(),
-            valueRange = 1f..6f,
-            steps = 4,
-            valueLabel = "$sliderPrefetch 页",
-            onValueChange = { sliderPrefetch = it.roundToInt().coerceIn(1, 6) },
-            onValueChangeFinished = { onChangeReaderPrefetch(sliderPrefetch) },
-            modifier = Modifier.testTag("settings_reader_prefetch_slider"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        RavenGroupedSliderRow(
-            title = "阅读内存解码上限",
-            subtitle = "超出当前锚点范围与上限的图片缓存将自动回收",
-            icon = RavenIcons.Outlined.Memory,
-            value = sliderMemoryMb.toFloat(),
-            valueRange = 16f..96f,
-            steps = 4,
-            valueLabel = "$sliderMemoryMb MiB",
-            onValueChange = { sliderMemoryMb = it.roundToInt().coerceIn(16, 96) },
-            onValueChangeFinished = { onChangeReaderMemoryBudget(sliderMemoryMb) },
-            modifier = Modifier.testTag("settings_reader_memory_slider"),
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        ImageLoadConcurrencyRow(
-            selectedThreads = uiState.settings.imageLoadConcurrency.coerceIn(2, 3),
-            onSelectThreads = onChangeImageLoadConcurrency,
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        ImageUpscaleChipRow(
-            selectedFactor = uiState.settings.readerImageUpscaleScale,
-            onSelectFactor = onChangeReaderImageUpscaleScale,
-        )
-        RavenGroupedDivider(insetWithIcon = true)
-        AiUpscaleModelRow(upscale)
-    }
+    RavenGroupedSliderRow(
+        title = "阅读预加载页数",
+        subtitle = stringResource(R.string.settings_prefetch_hint),
+        icon = RavenIcons.Outlined.CloudDownload,
+        value = sliderPrefetch.toFloat(),
+        valueRange = 1f..6f,
+        steps = 4,
+        valueLabel = "$sliderPrefetch 页",
+        onValueChange = { sliderPrefetch = it.roundToInt().coerceIn(1, 6) },
+        onValueChangeFinished = { actions.reader.onChangeReaderPrefetch(sliderPrefetch) },
+        modifier = Modifier.testTag("settings_reader_prefetch_slider"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    RavenGroupedSliderRow(
+        title = "阅读内存解码上限",
+        subtitle = stringResource(R.string.settings_memory_hint),
+        icon = RavenIcons.Outlined.Memory,
+        value = sliderMemoryMb.toFloat(),
+        valueRange = 16f..96f,
+        steps = 4,
+        valueLabel = "$sliderMemoryMb MiB",
+        onValueChange = { sliderMemoryMb = it.roundToInt().coerceIn(16, 96) },
+        onValueChangeFinished = { actions.reader.onChangeReaderMemoryBudget(sliderMemoryMb) },
+        modifier = Modifier.testTag("settings_reader_memory_slider"),
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    ImageLoadConcurrencyRow(
+        selectedThreads = uiState.settings.imageLoadConcurrency.coerceIn(2, 3),
+        onSelectThreads = actions.diagnostics.onChangeImageLoadConcurrency,
+    )
+}
+
+@Composable
+internal fun SettingsListContent.ReaderUpscaleRows() {
+    ImageUpscaleChipRow(
+        selectedFactor = uiState.settings.readerImageUpscaleScale,
+        onSelectFactor = actions.reader.onChangeReaderImageUpscaleScale,
+    )
+    RavenGroupedDivider(insetWithIcon = true)
+    AiUpscaleModelRow(upscale)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -163,7 +142,7 @@ private fun ImageLoadConcurrencyRow(
                     color = colors.inkPrimary,
                 )
                 Text(
-                    text = "建议 2–3 线程，自动按站点限流策略与浏览器节拍错峰请求",
+                    text = stringResource(R.string.settings_threads_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
                 )

@@ -41,7 +41,7 @@ internal fun StorageMigrationToolbar(
 ) {
     RavenTopBar(
         title = "存储位置管理",
-        subtitle = "私有沙盒与公共目录 SHA-256 校验迁移",
+        subtitle = "迁移时逐个校验文件完整性",
         navigationIcon = {
             RavenBackAction(
                 onClick = navigator::navigateBack,

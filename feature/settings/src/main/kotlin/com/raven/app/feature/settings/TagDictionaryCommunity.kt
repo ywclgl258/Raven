@@ -54,8 +54,8 @@ internal fun LazyListScope.communityDictionary(
 ) {
     item(key = "tag_dict_community_section") {
         RavenGroupedSection(
-            title = "社区词库自动补充 (EhTagTranslation)",
-            footer = "通过无凭据 GitHub Releases 增量同步 40,000+ 社区标签译名，遵循系统代理并优先于内置词典生效；用户自定义译名拥有最高优先级。",
+            title = "社区词库",
+            footer = "从 GitHub 同步 EhTagTranslation 词库。优先使用自定义译名，其次是社区词库和内置词典。",
         ) {
             RavenGroupedRow(
                 title = "社区词条状态",
@@ -68,7 +68,7 @@ internal fun LazyListScope.communityDictionary(
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedSwitchRow(
                 title = "每周自动更新",
-                subtitle = "应用启动时按 7 天周期在后台静默检查并增量更新词库",
+                subtitle = "启动应用时检查，每 7 天更新一次",
                 icon = RavenIcons.Outlined.Sync,
                 checked = uiState.autoSyncEnabled,
                 onCheckedChange = onToggleAutoSync,
@@ -82,7 +82,7 @@ internal fun LazyListScope.communityDictionary(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SettingsPrimaryButton(
-                    text = if (uiState.isSyncing) "正在同步社区词库…" else "立即同步社区词库 (40,000+)",
+                    text = if (uiState.isSyncing) "正在同步社区词库…" else "立即同步词库",
                     icon = RavenIcons.Outlined.CloudDownload,
                     loading = uiState.isSyncing,
                     onClick = onSyncNow,
@@ -103,7 +103,7 @@ internal fun LazyListScope.communityDictionary(
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "清空社区缓存",
-                subtitle = "移除本地缓存的 EhTagTranslation 词条（不影响内置与自定义译名）",
+                subtitle = "保留内置词典和自定义译名",
                 icon = RavenIcons.Outlined.DeleteSweep,
                 destructive = true,
                 enabled = stats.communityCount > 0 && !uiState.isSyncing,

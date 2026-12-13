@@ -38,6 +38,8 @@ internal class SearchSites(
     private val manualSiteOverride = MutableStateFlow<SiteId?>(null)
     val activeSiteId = combine(preferences.settings, manualSiteOverride, browse.visibility, ::resolve).distinctUntilChanged()
 
+    fun selectedSiteId(fallback: SiteId?): SiteId? = manualSiteOverride.value ?: fallback
+
     fun overrideSite(siteId: SiteId) {
         manualSiteOverride.value = siteId
     }

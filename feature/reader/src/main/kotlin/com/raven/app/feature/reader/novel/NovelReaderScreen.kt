@@ -5,17 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +21,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.model.NovelReadingDirection
+import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
@@ -31,7 +29,10 @@ import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.feature.reader.ReaderNavigator
 import com.raven.app.feature.reader.ReaderWindowSession
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class NovelReaderEvents {
     val seekPercent = MutableSharedFlow<Int>(extraBufferCapacity = 4)
@@ -126,6 +127,18 @@ private fun NovelReaderStage(
     onToggleTts: () -> Unit,
     onExportTxt: () -> Unit,
 ) {
+    val error = uiState.errorMessage
+    if (!uiState.isLoading && uiState.content == null && error != null) {
+        RavenErrorState(
+            title = "无法打开章节",
+            message = error,
+            onRetry = actions.navigationActions.reloadCurrent,
+            secondaryActionLabel = "返回",
+            onSecondaryActionClick = onBack,
+            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -137,7 +150,7 @@ private fun NovelReaderStage(
     ) {
         val content = uiState.content
         NovelReaderBody(uiState, actions, content, palette, ttsState, events, onPagedMetrics, onOpenImage)
-        if (content != null && uiState.typography.showStatusBar && !uiState.showChrome) {
+        if (content != null && uiState.typography.showStatusBar && !uiState.showChrome && !ttsState.isActive) {
             val pagedLabel = if (uiState.typography.readingDirection == NovelReadingDirection.SCROLL) null else "${pagedInfo.first + 1}/${pagedInfo.second}"
             NovelBottomStatusBar(content.title, uiState.readingPercent, pagedLabel, palette, Modifier.align(Alignment.BottomCenter))
         }

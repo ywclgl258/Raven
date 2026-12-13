@@ -7,7 +7,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -91,21 +92,21 @@ internal fun LazyListScope.profileActivityItems(
         }
 
         // Empty guidance when user has neither hero nor continue activity
-        if (uiState.heroItem == null && uiState.continueItems.isEmpty()) {
-            item(key = "profile_empty") {
-                RavenEmptyState(
-                    title = "还没有观看或阅读记录",
-                    message = "浏览视频、漫画、写真或音声后，未看完的作品与订阅更新会自动汇集到这里。",
-                    icon = RavenIcons.Outlined.BookmarkBorder,
-                    actionLabel = "前往搜索发现",
-                    onActionClick = { navigator.openSearch() },
-                )
-            }
-        }
-
-        // 2. 动态与追踪：订阅更新 / 历史 / 统计（明确「我的 = 消费动态」边界）
         item(key = "profile_activity_tracking") {
             ProfileActivityLinks(uiState, navigator)
+        }
+        if (uiState.heroItem == null && uiState.continueItems.isEmpty()) {
+            item(key = "profile_empty") {
+                RavenGroupedSection(Modifier.padding(horizontal = 16.dp)) {
+                    RavenGroupedRow(
+                        title = "搜索作品",
+                        subtitle = "播放或阅读后，可在这里继续上次的进度。",
+                        icon = RavenIcons.Outlined.Search,
+                        showChevron = true,
+                        onClick = { navigator.openSearch() },
+                    )
+                }
+            }
         }
     }
 }

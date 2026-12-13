@@ -39,6 +39,7 @@ internal fun InboxToolbar(
     layout: LibraryCollectionLayout,
     onToggle: () -> Unit,
 ) {
+    if (uiState.totalInboxCount == 0) return
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -51,9 +52,9 @@ internal fun InboxToolbar(
             onToggle = onToggle,
         )
         Text(
-            text = if (uiState.unreadCount > 0) "${uiState.unreadCount} 条未读" else "全部已读",
+            text = "共 ${uiState.totalInboxCount} 条更新",
             style = RavenTabularMediumTextStyle,
-            color = if (uiState.unreadCount > 0) colors.crimson else colors.inkTertiary,
+            color = colors.inkSecondary,
             modifier = Modifier.weight(1f),
         )
         RavenIconButton(
@@ -112,7 +113,8 @@ fun GlobalInboxScreen(
         onClearMessage = viewModel::clearMessage,
         onRefresh = { viewModel.refreshAllUpdates() },
         onSearchQueryChange = viewModel::updateInboxSearchQuery,
-        onToggleUnreadOnly = { viewModel.setInboxUnreadOnly(!uiState.inboxUnreadOnly) },        onSelectSourceFilter = viewModel::selectInboxSourceFilter,
+        onToggleUnreadOnly = { viewModel.setInboxUnreadOnly(!uiState.inboxUnreadOnly) },
+        onSelectSourceFilter = viewModel::selectInboxSourceFilter,
         onSelectSiteFilter = viewModel::selectInboxSiteFilter,
         onItemClick = { entry ->
             if (!entry.isRead) viewModel.markRead(entry.id)

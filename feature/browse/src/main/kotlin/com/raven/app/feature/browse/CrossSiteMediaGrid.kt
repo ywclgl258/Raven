@@ -39,6 +39,7 @@ internal fun LazyStaggeredGridScope.crossSiteMediaCards(
     items(
         items = uiState.crossSiteMediaItems,
         key = { "cross_${it.compositeKey}" },
+        contentType = { it.kind },
     ) { item ->
         val siteBadge = siteShortNames[item.siteId] ?: item.siteId.value
         if (item.kind.isVideo) {
@@ -93,13 +94,11 @@ internal fun ColumnScope.CrossSiteMediaGrid(
                 .fillMaxSize()
                 .testTag("cross_site_results_grid"),
         ) {
-            // Directory-only sites rendered as clean jump cards
-            directoryResultItems(uiState, pluginResolver, navigator)
-
-            // Mixed media result grid with explicit site badges
             crossSiteMediaCards(
                 uiState, navigator, onItemLongClick, aspectRatioCache, siteShortNames,
             )
+
+            directoryResultItems(uiState, pluginResolver, navigator)
 
             val footerBuckets = uiState.crossSiteBuckets.filter {
                 (uiState.crossSiteFilterSiteId == null || it.site.id == uiState.crossSiteFilterSiteId) &&

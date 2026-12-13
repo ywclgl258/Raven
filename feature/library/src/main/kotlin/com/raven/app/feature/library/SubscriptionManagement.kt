@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenLinearProgress
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -90,46 +89,35 @@ internal fun LazyListScope.subscriptionManagementItems(
             )
         }
     }
-        if (uiState.visibleSubscriptionGroups.isEmpty()) {
-            item(key = "sub_empty") {
-                RavenEmptyState(
-                    title = if (uiState.selectedSiteId == null) "暂无订阅设置" else "当前站点暂无订阅",
-                    message = "添加标签 Slug 并选择单站点、多站点或全站点范围，即可在多个站点聚合成一条逻辑订阅。",
-                    icon = RavenIcons.Outlined.Subscriptions,
-                    actionLabel = "添加订阅",
-                    onActionClick = onAdd,
-                )
-            }
-        } else {
-            item(key = "sub_add_entry") {
-                RavenPrimaryButton(
-                    text = "添加标签订阅",
-                    onClick = onAdd,
-                    leadingIcon = RavenIcons.Outlined.Add,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .testTag("subscriptions_add_entry_button"),
-                )
-            }
-            items(
-                items = uiState.visibleSubscriptionGroups,
-                key = { it.key },
-            ) { group ->
-                val isChecking = group.subscriptions.any { sub ->
-                    SubscriptionsViewModel.subscriptionSourceId(sub) in uiState.checkingSourceIds
-                }
-                SubscriptionGroupRow(
-                    group = group,
-                    siteLabels = uiState.siteLabels,
-                    isChecking = isChecking,
-                    onCheck = { actions.groups.checkSubscriptionGroup(group) },
-                    onEdit = { onEdit(group) },
-                    onDelete = { onDelete(group) },
-                    modifier = libraryItemMotion().padding(horizontal = 16.dp),
-                )
-            }
+    if (uiState.visibleSubscriptionGroups.isEmpty()) {
+        item(key = "sub_empty") {
+            RavenEmptyState(
+                title = if (uiState.selectedSiteId == null) "暂无标签订阅" else "当前站点暂无订阅",
+                message = "输入标签并选择要关注的站点。同一标签可以一起追踪多个站点。",
+                icon = RavenIcons.Outlined.Subscriptions,
+                actionLabel = "添加订阅",
+                onActionClick = onAdd,
+            )
         }
+    } else {
+        items(
+            items = uiState.visibleSubscriptionGroups,
+            key = { it.key },
+        ) { group ->
+            val isChecking = group.subscriptions.any { sub ->
+                SubscriptionsViewModel.subscriptionSourceId(sub) in uiState.checkingSourceIds
+            }
+            SubscriptionGroupRow(
+                group = group,
+                siteLabels = uiState.siteLabels,
+                isChecking = isChecking,
+                onCheck = { actions.groups.checkSubscriptionGroup(group) },
+                onEdit = { onEdit(group) },
+                onDelete = { onDelete(group) },
+                modifier = libraryItemMotion().padding(horizontal = 16.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -138,6 +126,7 @@ internal fun SubscriptionsToolbar(
     actions: SubscriptionsScreenActions,
     onAdd: () -> Unit,
 ) {
+    if (uiState.visibleSubscriptionGroups.isEmpty()) return
     val colors = LocalRavenColors.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),

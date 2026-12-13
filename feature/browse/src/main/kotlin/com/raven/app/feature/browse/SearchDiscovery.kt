@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
@@ -20,7 +21,6 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** 搜索发现面板：历史、保存的搜索、热门标签与作品榜单。从 `SearchScreen.kt` 拆出，包名与 `testTag` 契约不变。 */
 /**
  * 标签热度排行由单个站点的作品与缓存标签统计而来（[buildTrendingTags] 的 `siteId` 维度），
  * 跨站模式下这些「热度」没有跨站含义，因此只在单站模式展示。
@@ -30,68 +30,69 @@ internal fun shouldShowSiteTagRanking(mode: SearchMode, hasRanking: Boolean): Bo
 
 @Composable
 internal fun SearchDiscoveryPanel(
-    data: SearchDiscoveryData,
+    uiState: SearchUiState,
     saved: SavedSearchActions,
+    sites: SearchSiteActions,
+    callbacks: SearchScreenCallbacks,
     onSelectTagSlug: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onLongClickMedia: (MediaItem) -> Unit,
-    onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
-    val showRankedTags = shouldShowSiteTagRanking(data.mode, data.hotTagRanking.isNotEmpty())
-    val isEmpty = data.searchHistory.isEmpty() && data.savedSearches.isEmpty() && data.trendingTags.isEmpty() &&
-        !showRankedTags && data.hotWorksRanking.isEmpty()
-    if (isEmpty) {
-        RavenEmptyState(
-            title = "开始探索与检索",
-            message = "输入关键词、英文或中文标签开始搜索；可随时切换单站高级筛选或跨站并发搜索。",
-            icon = RavenIcons.Outlined.Search,
-        )
-        return
-    }
-
-    val discoveryListState = rememberLazyListState()
-    RavenReselectScrollEffect(discoveryListState)
-    ReportSearchListTop(discoveryListState, onAtTopChange)
+    val crossSite = uiState.mode == SearchMode.CROSS_SITE
+    val listState = rememberLazyListState()
+    RavenReselectScrollEffect(listState)
     LazyColumn(
-        state = discoveryListState,
-        contentPadding = PaddingValues(vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search_discovery_panel"),
+        state = listState,
+        contentPadding = PaddingValues(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().testTag("search_discovery_panel"),
     ) {
-        if (data.savedSearches.isNotEmpty()) {
-            item(key = "saved_searches_block") {
-                SavedSearchSection(data.savedSearches, saved.onApplySavedSearch, saved.onDeleteSavedSearch)
+        if (uiState.showSearchTutorial && uiState.query.isBlank()) {
+            item(key = "guide", contentType = "guide") {
+                SearchTutorial(uiState, callbacks.onCompleteSearchTutorial, callbacks.onSkipAllTutorials)
             }
         }
-        if (data.searchHistory.isNotEmpty()) {
-            item(key = "search_history_block") {
-                SearchHistorySection(
-                    data.searchHistory, data.siteShortNames,
-                    saved.onSelectHistory, saved.onRemoveHistory, saved.onClearHistory,
+        if (crossSite && uiState.searchableSites.isNotEmpty()) {
+            item(key = "kinds", contentType = "kinds") {
+                CrossSiteQuickKinds(
+                    uiState.searchableSites, uiState.selectedCrossSiteIds,
+                    sites.onSelectAllCrossSites, sites.onToggleCrossSitesByKind,
                 )
             }
         }
-
-        if (data.trendingTags.isNotEmpty()) {
-            item(key = "search_trending_tags_block") {
-                TrendingTagSection(data.activeSite, data.trendingTags, onSelectTagSlug)
+        if (uiState.searchHistory.isNotEmpty()) {
+            item(key = "history", contentType = "shortcuts") {
+                SearchHistorySection(uiState.searchHistory, saved)
             }
         }
-
-        if (data.hotWorksRanking.isNotEmpty()) {
-            item(key = "search_hot_works_ranking_block") {
+        if (uiState.savedSearches.isNotEmpty()) {
+            item(key = "saved", contentType = "shortcuts") {
+                SavedSearchSection(uiState.savedSearches, saved)
+            }
+        }
+        if (shouldShowSiteTagRanking(uiState.mode, uiState.trendingTags.isNotEmpty())) {
+            item(key = "tags", contentType = "tags") {
+                TrendingTagSection(uiState.trendingTags, uiState.hotTagRanking, onSelectTagSlug)
+            }
+        }
+        if (!crossSite && uiState.hotWorksRanking.isNotEmpty()) {
+            item(key = "works", contentType = "works") {
                 HotWorksShelf(
-                    data.activeSite, data.hotWorksRanking, data.watchProgressMap, data.readingProgressMap,
+                    uiState.activeSite, uiState.hotWorksRanking, uiState.watchProgressMap, uiState.readingProgressMap,
                     onOpenMedia, onLongClickMedia,
                 )
             }
         }
-
-        if (showRankedTags) {
-            item(key = "search_hot_tag_ranking_block") {
-                RankedTagsSection(data.hotTagRanking, onSelectTagSlug)
+        val noSites = crossSite && uiState.searchableSites.isEmpty()
+        if (noSites || (!crossSite && uiState.searchHistory.isEmpty() && uiState.savedSearches.isEmpty() &&
+            uiState.trendingTags.isEmpty() && uiState.hotWorksRanking.isEmpty())
+        ) {
+            item(key = "empty", contentType = "empty") {
+                RavenEmptyState(
+                    title = stringResource(if (noSites) R.string.browse_search_no_sites else R.string.browse_search_empty),
+                    message = stringResource(if (noSites) R.string.browse_search_no_sites_hint else R.string.browse_search_query_hint),
+                    icon = RavenIcons.Outlined.Search,
+                )
             }
         }
     }

@@ -22,9 +22,9 @@ internal fun downloadHeaders(
 ) {
     // v3.2 §8.2: 同屏最多 1 条顶部横幅，优先级「网络策略 > 批量入队 > 离线超分」。
     val topBanners = buildList<RavenTopBannerItem> {
-        if (!uiState.networkPolicy.isConnected ||
+        val constrained = !uiState.networkPolicy.isConnected ||
             (uiState.networkPolicy.unmeteredOnly && uiState.networkPolicy.isMetered)
-        ) {
+        if (constrained && (uiState.inProgressCount > 0 || uiState.pausedCount > 0)) {
             add(
                 RavenTopBannerItem(key = "dl_net_policy", priority = 0) {
                     DownloadsNetworkPolicyBanners(uiState, horizontalPadding = horizontalPadding)

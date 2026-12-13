@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.database.model.OfflineAutoCleanupPolicy
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
@@ -13,6 +14,8 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 
+private val retentionOptions = listOf(0, 3, 5, 10, 20)
+
 @Composable
 internal fun OfflineRetentionRows(
     uiState: SettingsUiState,
@@ -20,11 +23,14 @@ internal fun OfflineRetentionRows(
     onSelectOfflineCleanup: (OfflineAutoCleanupPolicy) -> Unit,
     onSelectSeriesRetentionMaxChapters: (Int) -> Unit,
     onToggleAutoDeleteReadChapters: (Boolean) -> Unit,
-    retentionOptions: List<Int>,
 ) {
     RavenGroupedSwitchRow(
         title = "仅非计费网络下载",
-        subtitle = "使用移动数据等计费网络时自动暂停后台下载",
+        subtitle = if (uiState.isMeteredNetwork && uiState.settings.downloadUnmeteredOnly) {
+            stringResource(R.string.settings_metered)
+        } else {
+            "使用移动数据等计费网络时自动暂停后台下载"
+        },
         icon = RavenIcons.Outlined.Wifi,
         checked = uiState.settings.downloadUnmeteredOnly,
         onCheckedChange = onToggleDownloadUnmeteredOnly,

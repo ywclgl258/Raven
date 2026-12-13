@@ -6,10 +6,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -22,17 +20,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.model.SiteDescriptor
 
 @Composable
 internal fun ColumnScope.SearchCollapsibleControls(
     queryActions: SearchQueryActions,
-    sites: SearchSiteActions,
     saved: SavedSearchActions,
     uiState: SearchUiState,
     overlays: SearchOverlays,
-    activeSite: SiteDescriptor?,
-    compactFilters: Boolean,
     controlsVisible: MutableState<Boolean>,
     headerEnter: EnterTransition,
     headerExit: ExitTransition,
@@ -45,22 +39,11 @@ internal fun ColumnScope.SearchCollapsibleControls(
         modifier = Modifier.testTag("search_collapsible_controls"),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            SearchQueryField(queryActions, uiState, overlays, activeSite, controlsVisible, compactFilters)
-            SearchSavedNotice(saved, uiState)
+            SearchQueryField(queryActions, uiState)
+            SearchScopeControls(uiState, overlays::open)
             SearchTagSuggestions(queryActions, uiState, controlsVisible)
-            if (!compactFilters) {
-                SearchModeFilters(queryActions, sites, uiState, overlays, activeSite, controlsVisible)
-            } else if (uiState.mode == SearchMode.CROSS_SITE && uiState.searchableSites.isNotEmpty()) {
-                CrossSiteQuickKindRow(
-                    searchableSites = uiState.searchableSites,
-                    selectedSiteIds = uiState.selectedCrossSiteIds,
-                    onSelectAll = sites.onSelectAllCrossSites,
-                    onToggleKind = sites.onToggleCrossSitesByKind,
-                )
-            }
-
+            SearchSavedNotice(saved, uiState)
             HorizontalDivider(
-                modifier = Modifier.padding(top = 4.dp),
                 thickness = 0.5.dp,
                 color = colors.hairline,
             )
@@ -79,10 +62,10 @@ internal fun rememberSearchScrollConnection(
     val currentHasResults by rememberUpdatedState(hasActiveResults)
     val autoHideScrollConnection = remember(controlsVisible) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (!currentHasResults) return Offset.Zero
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (available.y < 0f && controlsVisible.value) {
+                if (consumed.y < 0f && controlsVisible.value) {
                     controlsVisible.value = false
                 }
                 return Offset.Zero
@@ -90,18 +73,4 @@ internal fun rememberSearchScrollConnection(
         }
     }
     return autoHideScrollConnection
-}
-
-@Composable
-internal fun SearchControlsAtListTop(
-    resultsAtTop: Boolean,
-    onVisibilityChange: (Boolean) -> Unit,
-) {
-    LaunchedEffect(resultsAtTop) {
-        if (SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = resultsAtTop)) {
-            onVisibilityChange(true)
-        } else {
-            onVisibilityChange(false)
-        }
-    }
 }

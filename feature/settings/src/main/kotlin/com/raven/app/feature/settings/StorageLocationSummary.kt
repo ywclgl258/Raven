@@ -2,12 +2,13 @@ package com.raven.app.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -17,11 +18,10 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
-import com.raven.app.core.model.StorageLocation
-import androidx.compose.foundation.lazy.LazyListScope
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.media.storage.StorageStatus
+import com.raven.app.core.model.StorageLocation
 
 internal fun LazyListScope.storageLocationSummary(
     colors: RavenExtendedColors,
@@ -32,11 +32,6 @@ internal fun LazyListScope.storageLocationSummary(
 ) {
     item(key = "storage_hero_card") {
         val screenTones = storageScreenTones(uiState)
-        val locationTone = if (activeLocation == StorageLocation.SHARED) {
-            RavenStatusTone.SUCCESS
-        } else {
-            RavenStatusTone.ACCENT
-        }
         val permissionTone = when {
             !uiState.sharedSupported -> RavenStatusTone.NEUTRAL
             status == null || !status.sharedPermissionGranted -> RavenStatusTone.WARNING
@@ -50,22 +45,11 @@ internal fun LazyListScope.storageLocationSummary(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (activeLocation == StorageLocation.SHARED) "当前：公共共享目录" else "当前：应用内私有目录",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.inkPrimary,
-                )
-                RavenStatusPill(
-                    text = if (activeLocation == StorageLocation.SHARED) "SHARED" else "PRIVATE",
-                    tone = resolveStatusTone(locationTone, screenTones),
-                    icon = statusIconFor(locationTone),
-                )
-            }
+            Text(
+                text = if (activeLocation == StorageLocation.SHARED) "当前使用公共目录" else "当前使用应用内目录",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.inkPrimary,
+            )
 
             Text(
                 text = status?.activePath ?: uiState.privatePath,
@@ -73,11 +57,11 @@ internal fun LazyListScope.storageLocationSummary(
                 color = colors.inkSecondary,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 RavenStatusPill(
                     text = when {
                         !uiState.sharedSupported -> "无外部存储卷"
-                        status == null || !status.sharedPermissionGranted -> "未授予所有文件权限"
+                        status == null || !status.sharedPermissionGranted -> "公共目录未授权"
                         status.sharedWritable -> "公共目录可读写"
                         else -> "公共目录暂不可写"
                     },
@@ -86,7 +70,7 @@ internal fun LazyListScope.storageLocationSummary(
                 )
                 if (pendingLocation != null) {
                     RavenStatusPill(
-                        text = "待重启切换 -> ${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内"}",
+                        text = "重启后切换至${if (pendingLocation == StorageLocation.SHARED) "公共目录" else "应用内"}",
                         tone = resolveStatusTone(RavenStatusTone.WARNING, screenTones),
                         icon = statusIconFor(RavenStatusTone.WARNING),
                     )

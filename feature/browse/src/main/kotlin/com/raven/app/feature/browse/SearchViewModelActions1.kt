@@ -24,7 +24,7 @@ internal fun SearchViewModel.getPlugin(siteId: SiteId): SitePlugin? = siteRegist
 
 internal fun SearchViewModel.setMode(mode: SearchMode) = input.setMode(mode) { uiState.value.activeSite?.id }
 
-internal fun SearchViewModel.selectActiveSite(siteId: SiteId) = input.selectActiveSite(siteId)
+internal fun SearchViewModel.selectActiveSite(siteId: SiteId) = input.selectActiveSite(siteId, uiState.value.activeSite?.id)
 
 internal fun SearchViewModel.togglePinnedSite(siteId: SiteId) = browseSites.togglePinnedSite(siteId)
 
@@ -59,7 +59,15 @@ internal fun SearchViewModel.selectAllCrossSearchSites() = sites.selectAllCrossS
 
 internal fun SearchViewModel.toggleCrossSearchSitesByKind(kind: MediaKind) = sites.toggleCrossSearchSitesByKind(kind)
 
-internal fun SearchViewModel.applyCrossSearchSites(siteIds: Collection<SiteId>) = sites.applyCrossSearchSites(siteIds)
+internal fun SearchViewModel.applyCrossSearchSites(siteIds: Collection<SiteId>) {
+    sites.applyCrossSearchSites(siteIds)
+    val input = session.input.value
+    if (input.mode != SearchMode.CROSS_SITE || input.query.isBlank() || input.query.trim() != input.submittedQuery) return
+    val searched = session.cross.state.value
+    if (searched.hasSearched) {
+        siteIds.distinct().filterNot(searched.bucketsBySite::containsKey).forEach(session::retryCrossSite)
+    }
+}
 
 internal fun SearchViewModel.selectHistoryEntry(entry: SearchHistoryEntry) = history.selectHistoryEntry(entry)
 

@@ -63,7 +63,7 @@ fun SubscriptionsUpdatesScreen(
     ) {
         RavenTopBar(
             title = "订阅与更新",
-            subtitle = if (inboxState.unreadCount > 0) "${inboxState.unreadCount} 条未读更新" else "全部已读",
+            subtitle = if (inboxState.unreadCount > 0) "${inboxState.unreadCount} 条未读更新" else null,
             navigationIcon = {
                 RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                     Icon(

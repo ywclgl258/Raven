@@ -28,8 +28,6 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.ravenCardSurface
-import com.raven.app.core.model.SearchHistoryEntry
-import com.raven.app.core.model.SiteId
 
 @Composable
 internal fun DirectoryJumpCard(
@@ -95,13 +93,4 @@ internal fun DirectoryJumpCard(
             modifier = Modifier.size(18.dp),
         )
     }
-}
-
-internal fun historySiteLabel(
-    entry: SearchHistoryEntry,
-    siteShortNames: Map<SiteId, String>,
-): String = if (entry.siteId.isGlobal) {
-    "跨站"
-} else {
-    siteShortNames[entry.siteId] ?: entry.siteId.value
 }

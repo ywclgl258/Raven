@@ -65,6 +65,7 @@ data class ExploreUiState(
     val isLoadingMore: Boolean = false,
     val authGateRequired: Boolean = false,
     val errorMessage: String? = null,
+    val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,

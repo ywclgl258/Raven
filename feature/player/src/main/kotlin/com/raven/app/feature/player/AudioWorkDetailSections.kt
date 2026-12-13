@@ -6,11 +6,9 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
@@ -35,8 +32,6 @@ import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
-import com.raven.app.core.designsystem.component.RavenPrimaryButtonVariant
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -83,7 +78,7 @@ internal fun AudioWorkDescription(description: String) {
     val interactionSource = remember { MutableInteractionSource() }
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(description) { mutableStateOf(false) }
     var hasOverflow by remember(description) { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -93,6 +88,8 @@ internal fun AudioWorkDescription(description: String) {
             )
             .ravenSpringPress(interactionSource = interactionSource)
             .clickable(
+                enabled = hasOverflow || expanded,
+                onClickLabel = if (expanded) "收起简介" else "展开简介",
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
@@ -236,33 +233,6 @@ internal fun AudioRelatedRow(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-        }
-    }
-}
-
-@Composable
-internal fun AudioWorkErrorPane(
-    message: String,
-    onRetry: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            RavenPrimaryButton(
-                text = "重试",
-                onClick = onRetry,
-                variant = RavenPrimaryButtonVariant.Cta,
-            )
         }
     }
 }

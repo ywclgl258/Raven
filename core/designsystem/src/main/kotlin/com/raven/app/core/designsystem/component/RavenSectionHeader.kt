@@ -59,6 +59,7 @@ fun RavenSectionHeader(
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null,
     collapseFraction: Float = 0f,
+    showActionChevron: Boolean = true,
 ) {
     val colors = LocalRavenColors.current
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
@@ -115,6 +116,7 @@ fun RavenSectionHeader(
                 actionLabel = actionLabel,
                 onActionClick = onActionClick,
                 actionStyle = actionStyle,
+                showChevron = showActionChevron,
             )
         }
     }
@@ -125,6 +127,7 @@ private fun SectionHeaderAction(
     actionLabel: String?,
     onActionClick: () -> Unit,
     actionStyle: TextStyle,
+    showChevron: Boolean,
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
@@ -146,12 +149,14 @@ private fun SectionHeaderAction(
             style = actionStyle,
             maxLines = 1,
         )
-        Spacer(modifier = Modifier.width(2.dp))
-        Icon(
-            imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
+        if (showChevron) {
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = RavenIcons.AutoMirrored.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 

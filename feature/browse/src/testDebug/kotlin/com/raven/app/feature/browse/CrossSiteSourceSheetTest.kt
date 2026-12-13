@@ -32,6 +32,40 @@ class CrossSiteSourceSheetTest {
     )
 
     @Test
+    fun statusActionsTargetTheRightSiteAndEmptyResultsStayCollapsed() {
+        val sites = sampleSites()
+        val buckets = listOf(
+            CrossSiteBucketState(sites[0], CrossSiteStatus.SUCCESS, hasMore = true),
+            CrossSiteBucketState(sites[1], CrossSiteStatus.ERROR),
+            CrossSiteBucketState(sites[2], CrossSiteStatus.AUTH_REQUIRED),
+            CrossSiteBucketState(sites[3], CrossSiteStatus.EMPTY),
+        )
+        val actions = mutableListOf<Pair<String, SiteId>>()
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                CrossSiteStatusSheet(
+                    SearchUiState(crossSiteBuckets = buckets),
+                    onRetry = { actions += "retry" to it },
+                    onLoadMore = { actions += "more" to it },
+                    onFilter = { actions += "filter" to it },
+                    onAuthenticate = { actions += "login" to it },
+                    onDismiss = {},
+                )
+            }
+        }
+        fun status(index: Int) = compose.onNodeWithTag("cross_status_${sites[index].id.value}")
+        status(3).assertDoesNotExist()
+        compose.onNodeWithTag("cross_load_more_${sites[0].id.value}").performClick()
+        (0..2).forEach { status(it).performClick() }
+        compose.onNodeWithTag("cross_status_empty_toggle").performClick()
+        status(3).assertIsDisplayed()
+        assertEquals(
+            listOf("more" to sites[0].id, "filter" to sites[0].id, "retry" to sites[1].id, "login" to sites[2].id),
+            actions,
+        )
+    }
+
+    @Test
     fun pinnedCategoryBarAndToggleAllWorkWithoutScrolling() {
         val sites = sampleSites()
         var appliedIds: List<SiteId> = emptyList()

@@ -101,10 +101,10 @@ internal fun DownloadsStatusFilterTabs(
     RavenFilterChipRow(
         items = DownloadStatusTab.entries,
         selectedItem = uiState.selectedTab,
-        labelProvider = { tab -> "${tab.label} ${uiState.countForTab(tab)}" },
+        labelProvider = { tab -> if (uiState.allCount == 0) tab.label else "${tab.label} ${uiState.countForTab(tab)}" },
         onItemSelected = onSelectTab,
         keyProvider = { it.name },
         contentPadding = PaddingValues(horizontal = horizontalPadding),
-        modifier = modifier,
+        modifier = modifier.testTag("downloads_status_tabs"),
     )
 }

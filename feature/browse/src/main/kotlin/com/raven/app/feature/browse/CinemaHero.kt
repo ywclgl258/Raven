@@ -12,11 +12,11 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenHeroBanner
+import com.raven.app.core.designsystem.component.heroBannerHeight
 import com.raven.app.core.designsystem.component.rememberRavenCoverTint
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -27,11 +27,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
 @Composable
-internal fun cinemaHeroHeight(): Dp {
-    val height = rememberRavenWindowSize().heightDp
-    val minHeight = (240f + (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f) * 90f).dp
-    return if (height in 1..600) (height * 0.65f).dp.coerceIn(minOf(minHeight, 430.dp), 430.dp) else 430.dp
-}
+internal fun cinemaHeroHeight(): Dp = heroBannerHeight(430.dp, rememberRavenWindowSize().heightDp)
 
 @Composable
 internal fun cinemaHeroAmbientTint(

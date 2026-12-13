@@ -32,8 +32,7 @@ internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNav
     ) {
         RavenGroupedRow(
             title = "订阅与更新",
-            subtitle = "标签、保存的搜索与连载追更的统一收件箱",
-            value = if (uiState.unreadInboxCount > 0) "${uiState.unreadInboxCount} 条未读" else "已全部阅读",
+            value = if (uiState.unreadInboxCount > 0) "${uiState.unreadInboxCount} 条未读" else "全部已读",
             icon = if (uiState.unreadInboxCount > 0) RavenIcons.Filled.NotificationsActive else RavenIcons.Outlined.NotificationsActive,
             iconTint = if (uiState.unreadInboxCount > 0) colors.crimson else colors.inkPrimary,
             showChevron = true,
@@ -43,7 +42,7 @@ internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNav
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
             title = "观看与阅读历史",
-            value = "${uiState.totalHistoryCount} 条",
+            value = uiState.totalHistoryCount.takeIf { it > 0 }?.let { "$it 条" },
             icon = RavenIcons.Outlined.History,
             showChevron = true,
             onClick = navigator::openHistory,
@@ -52,7 +51,7 @@ internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNav
         RavenGroupedDivider(insetWithIcon = true)
         RavenGroupedRow(
             title = "观看与阅读统计",
-            subtitle = "时长、页数、站点分布与标签偏好",
+            subtitle = "时长、页数与偏好",
             icon = RavenIcons.Outlined.BarChart,
             showChevron = true,
             onClick = navigator::openStats,

@@ -12,47 +12,20 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 
-@Composable
-internal fun SearchDiscoveryStage(
-    actions: SearchScreenActions,
-    uiState: SearchUiState,
-    layout: SearchLayoutState,
-    pluginResolver: (SiteId) -> SitePlugin?,
-    navigator: BrowseNavigator,
-) {
-    SearchDiscoveryPanel(
-        data = SearchDiscoveryData(
-            mode = uiState.mode,
-            activeSite = layout.activeSite,
-            searchHistory = uiState.searchHistory,
-            savedSearches = uiState.savedSearches,
-            siteShortNames = layout.siteShortNames,
-            trendingTags = uiState.trendingTags,
-            hotTagRanking = uiState.hotTagRanking,
-            hotWorksRanking = uiState.hotWorksRanking,
-            watchProgressMap = uiState.watchProgressMap,
-            readingProgressMap = uiState.readingProgressMap,
-        ),
-        saved = actions.saved,
-        onSelectTagSlug = { slug ->
-            actions.query.onQueryChange(slug)
-            actions.query.onSubmitSearch()
-        },
-        onOpenMedia = { navigator.openSearchResultItem(pluginResolver(it.siteId), it) },
-        onLongClickMedia = { layout.overlays.actionTargetItem = it },
-    )
-}
-
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.SearchStageContent(
     actions: SearchScreenActions,
+    callbacks: SearchScreenCallbacks,
     uiState: SearchUiState,
     layout: SearchLayoutState,
     pluginResolver: (SiteId) -> SitePlugin?,
     navigator: BrowseNavigator,
 ) {
     val stageState = rememberSaveableStateHolder()
+    val onAtTopChange: (Boolean) -> Unit = { atTop ->
+        layout.controlsVisible.value = SearchControlsVisibility.shouldShow(false, atTop)
+    }
     Box(
         modifier = Modifier
             .weight(1f)
@@ -65,15 +38,20 @@ internal fun ColumnScope.SearchStageContent(
             SearchMode.SINGLE_SITE -> if (uiState.hasSearchedSingleSite) "single_results" else "discovery"
             SearchMode.CROSS_SITE -> if (uiState.hasSearchedCrossSite) "cross_results" else "discovery"
         }
-        stageState.SaveableStateProvider(searchStage) {
+        val stageKey = if (searchStage == "discovery") {
+            "discovery_${uiState.mode.name}_${uiState.mode.historySiteId(uiState.activeSite?.id)?.value}"
+        } else searchStage
+        stageState.SaveableStateProvider(stageKey) {
             when (searchStage) {
                 "discovery" -> {
-                    SearchDiscoveryStage(
-                        actions = actions,
-                        uiState = uiState,
-                        layout = layout,
-                        pluginResolver = pluginResolver,
-                        navigator = navigator,
+                    SearchDiscoveryPanel(
+                        uiState, actions.saved, actions.sites, callbacks,
+                        onSelectTagSlug = { slug ->
+                            actions.query.onQueryChange(slug)
+                            actions.query.onSubmitSearch()
+                        },
+                        onOpenMedia = { navigator.openSearchResultItem(pluginResolver(it.siteId), it) },
+                        onLongClickMedia = { layout.overlays.actionTargetItem = it },
                     )
                 }
                 "single_results" -> {
@@ -84,7 +62,7 @@ internal fun ColumnScope.SearchStageContent(
                         onRetry = actions.query.onSubmitSearch,
                         onLoadMore = actions.pagination.onLoadMoreSingleSite,
                         onItemLongClick = { layout.overlays.actionTargetItem = it },
-                        onAtTopChange = { layout.resultsAtTop.value = it },
+                        onAtTopChange = onAtTopChange,
                     )
                 }
                 else -> {
@@ -100,7 +78,7 @@ internal fun ColumnScope.SearchStageContent(
                         onLoadMoreSite = actions.pagination.onLoadMoreCrossSite,
                         onRetryAll = actions.query.onSubmitSearch,
                         onItemLongClick = { layout.overlays.actionTargetItem = it },
-                        onAtTopChange = { layout.resultsAtTop.value = it },
+                        onAtTopChange = onAtTopChange,
                     )
                 }
             }

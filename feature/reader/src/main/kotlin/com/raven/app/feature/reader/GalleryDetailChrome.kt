@@ -119,7 +119,7 @@ internal fun BoxScope.GalleryDetailTopBar(
     var resolvedAmbientTint by resolvedAmbientTintState
     var measuredTopBarHeightDp by measuredTopBarHeightDpState
     RavenTopBar(
-        title = uiState.detail?.item?.title ?: uiState.siteDisplayName,
+        title = uiState.detail?.item?.title?.takeIf { it.isNotBlank() } ?: uiState.siteDisplayName,
         style = RavenTopBarStyle(
             frostedFraction = if (stageKey == 3) scrollFrostedFraction else 0f,
             ambientTint = if (stageKey == 3 && resolvedAmbientTint != null) topBarAmbientTint else null,
@@ -129,7 +129,7 @@ internal fun BoxScope.GalleryDetailTopBar(
             RavenBackAction(onClick = navigator::navigateBack)
         },
         actions = {
-            if (!uiState.isLocal) {
+            if (!uiState.isLocal && uiState.detail != null) {
                 RavenIconButton(
                     onClick = actions.loadActions.loadDetail,
                     contentDescription = "刷新",

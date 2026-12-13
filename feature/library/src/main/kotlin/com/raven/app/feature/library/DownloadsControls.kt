@@ -57,6 +57,9 @@ internal fun DownloadsSearchAndPresentationRow(
     onSearchExpandedChange: (Boolean) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
+    if (uiState.allCount == 0 && uiState.activeExtraFilterCount == 0 && !searchExpanded &&
+        uiState.searchQuery.isEmpty() && !uiState.filtersExpanded && uiState.availableGroups.isEmpty()
+    ) return
     val summaryText = "已完成 ${uiState.completedCount} 项 · ${RavenFormatters.formatByteSize(uiState.totalCompletedBytes)}"
 
     val filterAndSortButtons: @Composable () -> Unit = {

@@ -4,18 +4,21 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -56,7 +59,8 @@ internal fun RavenShellScaffold(
 ) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val isReader = currentDestination?.hasRoute<RavenRoute.Reader>() == true
+    val isReader = currentDestination?.hasRoute<RavenRoute.Reader>() == true ||
+        currentDestination?.hasRoute<RavenRoute.NovelReader>() == true
     val activeTopDestination: RavenTopDestination? =
         if (navBackStackEntry == null) RavenTopDestination.HOME else navBackStackEntry?.resolveTopLevelDestination()
 
@@ -79,6 +83,7 @@ internal fun RavenShellScaffold(
         isAudioWork = currentDestination?.hasRoute<RavenRoute.AudioWork>() == true,
     )
 
+    val miniBarHeight = remember { mutableIntStateOf(0) }
     RavenAdaptiveScaffold(
         currentDestination = activeTopDestination ?: lastTopDestination,
         onDestinationSelected = selectTopDestination,
@@ -94,7 +99,8 @@ internal fun RavenShellScaffold(
         bottomOverlay = { applyNavigationBarsPadding ->
             AudioMiniBar(
                 visible = showAudioMiniBar,
-                applyNavigationBarsPadding = applyNavigationBarsPadding,
+                modifier = (if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+                    .onSizeChanged { miniBarHeight.intValue = it.height },
                 onOpen = { route -> navController.navigate(route) { launchSingleTop = true } },
             )
         },
@@ -105,10 +111,10 @@ internal fun RavenShellScaffold(
             if (hostSnackbarState != null) {
                 // Keep host snackbars above the floating audio orb instead of behind it.
                 // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
-                val clearance = if (showAudioMiniBar) 76.dp else 0.dp
                 RavenSnackbarHost(
                     hostSnackbarState,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = clearance),
+                    Modifier.align(Alignment.BottomCenter),
+                    bottomClearance = with(LocalDensity.current) { miniBarHeight.intValue.toDp() },
                 )
             }
         }

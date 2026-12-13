@@ -93,6 +93,7 @@ data class SearchUiState(
     val showSearchTutorial: Boolean = false,
     val lastSavedSearchNotice: String? = null,
     internal val singleSiteConnectionIssue: Boolean = false,
+    internal val resolvingSites: Boolean = false,
 ) {
     val activeAdvancedFilterCount: Int
         get() = advancedFilters.activeFilterCount(

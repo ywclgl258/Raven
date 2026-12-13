@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 
@@ -81,10 +80,7 @@ internal fun ExploreFeedStage(
         when (stage) {
             ExploreStage.NoSite -> {
                 BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
-                    RavenEmptyState(
-                        title = "暂无可见站点",
-                        message = "可在设置中查看站点的可见性。",
-                    )
+                    BrowseSiteAvailability(uiState.isLoading, navigator::openSettings)
                 }
             }
             ExploreStage.Auth -> {
@@ -131,17 +127,13 @@ internal fun ExploreFeedError(
     activeSite: SiteDescriptor?,
     chrome: ExploreFeedChromeState,
 ) {
-    val canVerifyChallenge = activeSite?.let {
-        com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
-    } == true
     BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
-        RavenErrorState(
-            message = uiState.errorMessage ?: "加载失败",
+        BrowseSiteErrorState(
+            message = uiState.errorMessage ?: "请稍后重试",
+            navigator = navigator,
             onRetry = feed.onRefresh,
-            secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
-            onSecondaryActionClick = if (canVerifyChallenge) {
-                { navigator.openSiteChallenge(activeSite.id) }
-            } else null,
+            site = activeSite,
+            connectionIssue = uiState.connectionIssue,
         )
     }
 }
