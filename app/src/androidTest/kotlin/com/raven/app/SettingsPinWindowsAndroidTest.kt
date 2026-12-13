@@ -6,11 +6,12 @@ import android.util.Log
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.filters.SdkSuppress
@@ -74,7 +75,8 @@ class SettingsPinWindowsAndroidTest {
 
     private fun verifySheet(host: MainActivity, secure: Boolean, row: String, sheet: String) {
         val previous = onMain { WindowInspector.getGlobalWindowViews().toSet() }
-        compose.onNodeWithTag(row).performScrollTo().performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag(row))
+        compose.onNodeWithTag(row).performClick()
         compose.waitUntil(10_000) { compose.onNodeWithTag(sheet).isDisplayed() }
         lateinit var modal: View
         compose.waitUntil(5_000) {

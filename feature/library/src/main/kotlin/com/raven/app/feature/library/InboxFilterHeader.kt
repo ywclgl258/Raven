@@ -79,6 +79,9 @@ internal fun SubscriptionUpdatesHeader(
             )
         }
 
+        if (uiState.totalInboxCount == 0 && uiState.inboxSearchQuery.isEmpty() && !uiState.inboxUnreadOnly &&
+            uiState.inboxSourceFilter == InboxSourceFilter.ALL && uiState.inboxSiteFilter == null
+        ) return@Column
         RavenSearchField(
             query = uiState.inboxSearchQuery,
             onQueryChange = onSearchQueryChange,
@@ -136,6 +139,7 @@ internal fun SubscriptionUpdatesEmptyState(
     onClearSearch: () -> Unit,
     onViewAll: () -> Unit,
 ) {
+    if (uiState.refreshProgress.isRefreshing) return
     val isSearching = uiState.inboxSearchQuery.isNotBlank()
     RavenEmptyState(
         title = when {
@@ -146,7 +150,7 @@ internal fun SubscriptionUpdatesEmptyState(
         message = when {
             isSearching -> "尝试更换关键词，或清除搜索与筛选条件后重试。"
             uiState.inboxUnreadOnly -> "所有标签订阅与保存搜索的新内容均已阅读。"
-            else -> "点击刷新按钮可同时检查所有标签订阅与保存搜索的最新作品（首次检查自动建立基线）。"
+            else -> "首次检查会记住当前进度，此后只显示新增作品。"
         },
         icon = RavenIcons.Outlined.NotificationsActive,
         actionLabel = when {

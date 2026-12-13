@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -160,18 +161,21 @@ internal fun ColumnScope.ShelfHubTabContent(
     scrollSink: (Float) -> Unit,
     collectionLayout: MutableState<LibraryCollectionLayout>,
 ) {
+    val tabStates = rememberSaveableStateHolder()
     CompositionLocalProvider(LocalLibraryHubScrollSink provides scrollSink) {
         Box(Modifier.weight(1f)) {
-            when (selectedTab) {
-                LibraryHubTab.FAVORITES -> favoritesContent?.invoke(collectionLayout.value, scrollSink)
-                LibraryHubTab.SHELVES -> shelvesContent()
-                LibraryHubTab.DOWNLOADS -> downloadsContent?.invoke(collectionLayout.value, scrollSink)
-                LibraryHubTab.LOCAL -> localLibrary()
-                LibraryHubTab.IMAGE_FAVORITES -> ImageFavoritesScreen(
-                    navigator = navigator,
-                    embedded = true,
-                    onScrollFractionChange = scrollSink,
-                )
+            tabStates.SaveableStateProvider(selectedTab.name) {
+                when (selectedTab) {
+                    LibraryHubTab.FAVORITES -> favoritesContent?.invoke(collectionLayout.value, scrollSink)
+                    LibraryHubTab.SHELVES -> shelvesContent()
+                    LibraryHubTab.DOWNLOADS -> downloadsContent?.invoke(collectionLayout.value, scrollSink)
+                    LibraryHubTab.LOCAL -> localLibrary()
+                    LibraryHubTab.IMAGE_FAVORITES -> ImageFavoritesScreen(
+                        navigator = navigator,
+                        embedded = true,
+                        onScrollFractionChange = scrollSink,
+                    )
+                }
             }
         }
     }
@@ -185,7 +189,7 @@ internal fun DownloadsSyncButton(syncing: Boolean, onSync: () -> Unit) {
         onClick = onSync,
         enabled = !syncing,
         modifier = Modifier.testTag("downloads_sync_disk_button"),
-        contentDescription = if (syncing) null else "同步磁盘离线记录",
+        contentDescription = if (syncing) "正在同步离线记录" else "同步磁盘离线记录",
     ) {
         if (syncing) {
             RavenCircularProgress(

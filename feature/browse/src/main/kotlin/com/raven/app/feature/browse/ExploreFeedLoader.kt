@@ -34,6 +34,7 @@ internal data class ExploreLoadState(
     val isLoadingMore: Boolean = false,
     val authGateRequired: Boolean = false,
     val errorMessage: String? = null,
+    val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
     val rawItems: List<MediaItem> = emptyList(),
     val currentPage: Int = 1,
@@ -94,7 +95,7 @@ internal class ExploreFeedLoader(
             }
             state.update { current ->
                 if (isRefresh && current.loadedKey == key) {
-                    current.copy(isRefreshing = true, isLoading = false, errorMessage = null, paginationErrorMessage = null, isLoadingMore = false)
+                    current.copy(isRefreshing = true, isLoading = false, errorMessage = null, connectionIssue = false, paginationErrorMessage = null, isLoadingMore = false)
                 } else {
                     ExploreLoadState(loadedKey = key)
                 }
@@ -135,12 +136,15 @@ internal class ExploreFeedLoader(
                 throw error
             } catch (error: Throwable) {
                 if (generation != requestGeneration) return@launch
-                val isAuth = error.isAuthError()
+                val failure = error.recordBrowseFailure("ExploreFeed", deviceConnected = null)
                 state.update { current ->
-                    if (isRefresh && current.loadedKey == key && !isAuth) {
-                        current.copy(isLoading = false, isRefreshing = false, errorMessage = error.toBrowseErrorMessage())
+                    if (isRefresh && current.loadedKey == key && !failure.authRequired) {
+                        current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
                     } else {
-                        ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = isAuth, errorMessage = error.toBrowseErrorMessage())
+                        ExploreLoadState(
+                            loadedKey = key, isLoading = false, authGateRequired = failure.authRequired,
+                            errorMessage = failure.message, connectionIssue = failure.connectionIssue,
+                        )
                     }
                 }
             }

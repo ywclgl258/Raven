@@ -3,7 +3,6 @@ package com.raven.app.feature.browse
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.model.SiteDescriptor
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -32,16 +31,12 @@ internal fun SiteFeedError(
     onRefresh: () -> Unit,
     site: SiteDescriptor?,
 ) {
-    val canVerifyChallenge = site?.let {
-        com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION in it.capabilities
-    } == true
-    RavenErrorState(
-        message = uiState.errorMessage ?: "加载失败，请重试",
+    BrowseSiteErrorState(
+        message = uiState.errorMessage ?: "请稍后重试",
+        navigator = navigator,
         onRetry = onRefresh,
-        secondaryActionLabel = if (canVerifyChallenge) "打开安全验证" else null,
-        onSecondaryActionClick = if (canVerifyChallenge) {
-            { navigator.openSiteChallenge(site.id) }
-        } else null,
+        site = site,
+        connectionIssue = uiState.connectionIssue,
     )
 }
 

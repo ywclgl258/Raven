@@ -49,13 +49,13 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
             EnterTransition.None
         } else {
             RavenMotion.mediaChromeEnter(motionReduced) +
-                slideInVertically(tween(RavenMotion.NAV_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
+                slideInVertically(tween(RavenMotion.NAV_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it / 4 }
         },
         exit = if (motionReduced) {
             ExitTransition.None
         } else {
             RavenMotion.mediaChromeExit(motionReduced) +
-                slideOutVertically(tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it }
+                slideOutVertically(tween(RavenMotion.CHIP_TRANSITION_DURATION_MS, easing = RavenMotion.HarmonyDecelerationEasing)) { it / 4 }
         },
         modifier = Modifier
             .align(Alignment.BottomCenter)

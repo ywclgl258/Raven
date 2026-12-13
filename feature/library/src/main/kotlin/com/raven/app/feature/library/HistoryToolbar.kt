@@ -32,7 +32,7 @@ internal fun BoxScope.HistoryToolbar(
     RavenExpandableSearchTopBar(
         state = RavenSearchTopBarState(
             title = "观看与阅读历史",
-            subtitle = "共 ${uiState.entries.size} / ${uiState.totalCount} 条",
+            subtitle = uiState.totalCount.takeIf { it > 0 }?.let { "${uiState.entries.size} / $it 条" },
             searchQuery = uiState.searchQuery,
             onSearchQueryChange = actions.filters.updateSearchQuery,
             searchExpanded = effectiveSearchExpanded,
@@ -50,7 +50,7 @@ internal fun BoxScope.HistoryToolbar(
                 RavenBackAction(onClick = navigator::navigateBack)
             },
             actions = {
-                RavenIconButton(
+                if (uiState.totalCount > 0 || uiState.selectionMode) RavenIconButton(
                     onClick = actions.selection.toggleSelectionMode,
                     modifier = Modifier.testTag("history_multiselect_button"),
                     contentDescription = "批量管理",

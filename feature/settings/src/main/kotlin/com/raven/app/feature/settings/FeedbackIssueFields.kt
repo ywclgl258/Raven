@@ -35,16 +35,17 @@ internal fun FeedbackIssueFields(
 ) {
     RavenGroupedSection(
         title = "问题类型",
-        footer = "不会上传账号、Cookie 或备份。日志中的口令、Cookie 与令牌会在设备上先打码。",
     ) {
         FlowRow(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            maxItemsInEachRow = 3,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FeedbackCategory.entries.forEach { category ->
                 RavenFilterChip(
                     label = category.label,
+                    modifier = Modifier.weight(1f),
                     selected = uiState.category == category,
                     enabled = !uiState.isSubmitting,
                     onClick = { onSelectCategory(category) },

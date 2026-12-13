@@ -4,11 +4,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.SavedSearch
-import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
 
 /**
  * 搜索页的承载对象集合。
@@ -44,29 +40,12 @@ internal data class SearchScreenChrome(
     val onToggleSafeCoverMode: (() -> Unit)? = null,
 )
 
-/** 搜索页布局态：覆盖层、当前站点、紧凑模式与滚动/转场控制器。 */
+/** 搜索页布局态：覆盖层、当前站点与滚动/转场控制器。 */
 internal data class SearchLayoutState(
     val overlays: SearchOverlays,
     val activeSite: SiteDescriptor?,
-    val siteShortNames: Map<SiteId, String>,
-    val compactFilters: Boolean,
     val controlsVisible: MutableState<Boolean>,
-    val resultsAtTop: MutableState<Boolean>,
     val autoHideScrollConnection: NestedScrollConnection,
     val headerEnter: EnterTransition,
     val headerExit: ExitTransition,
-)
-
-/** 发现面板（历史 / 保存的搜索 / 榜单）的展示数据。 */
-internal data class SearchDiscoveryData(
-    val mode: SearchMode,
-    val activeSite: SiteDescriptor?,
-    val searchHistory: List<SearchHistoryEntry>,
-    val savedSearches: List<SavedSearch>,
-    val siteShortNames: Map<SiteId, String>,
-    val trendingTags: List<SearchTrendingTag>,
-    val hotTagRanking: List<SearchTrendingTag>,
-    val hotWorksRanking: List<MediaItem>,
-    val watchProgressMap: Map<String, Float>,
-    val readingProgressMap: Map<String, Float>,
 )

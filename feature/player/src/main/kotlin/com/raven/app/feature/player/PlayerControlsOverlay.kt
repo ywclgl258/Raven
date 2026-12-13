@@ -37,25 +37,26 @@ internal fun PlayerControlsOverlay(
         }
 
         val waitingLabel = playerWaitingLabel(uiState, activeError)
-        val showChrome = state.controlsVisible && !uiState.showQueueNextOverlay
+        val showChrome = (state.controlsVisible || activeError != null) && !uiState.showQueueNextOverlay
+        val showTransport = showChrome && activeError == null
         var timelineHeightPx by remember { mutableIntStateOf(0) }
         val timelineHeight = with(LocalDensity.current) { timelineHeightPx.toDp() }
 
         PlayerHeaderOverlay(
             uiState, chrome.onBackClick, chrome.onToggleLock, chrome.onRequestPip,
-            chrome.onOpenSettingsSheet, chrome.onCycleOrientationLock, showChrome, supportsPip,
+            chrome.onOpenSettingsSheet, chrome.onCycleOrientationLock, showChrome, supportsPip && activeError == null,
         )
         PlayerPlayButtonOverlay(uiState, transport.onTogglePlayPause, activeError, waitingLabel, showChrome)
         PlayerTimelineOverlay(
             uiState, state.scrubbingPreviewFrame, transport.onTogglePlayPause, transport.onScrubStart,
             transport.onScrubPositionChange, transport.onScrubCommit, transport.onOpenSpeedSheet,
             transport.onOpenQualitySheet, transport.onToggleFullscreen, state.progressStateFlow,
-            transport.onScrubCancel, transport.onOpenAbLoopSheet, showChrome,
+            transport.onScrubCancel, transport.onOpenAbLoopSheet, showTransport,
             onHeightChanged = { timelineHeightPx = it },
         )
 
-        PlayerTemporarySpeedOverlay(uiState, chrome.onUnlockTempSpeed, showChrome)
-        PlayerNoticeOverlay(uiState, prompts.onDismissNotice, showChrome)
+        PlayerTemporarySpeedOverlay(uiState, chrome.onUnlockTempSpeed, showTransport)
+        PlayerNoticeOverlay(uiState, prompts.onDismissNotice, showTransport)
         PlayerCastOverlay(uiState, prompts.onStopCast, activeError, showChrome)
         PlayerSkipOverlay(
             uiState, prompts.onExecuteSkipPrompt, prompts.onDismissSkipPrompt,

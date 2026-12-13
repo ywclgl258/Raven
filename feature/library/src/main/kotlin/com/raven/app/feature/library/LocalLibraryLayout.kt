@@ -50,9 +50,10 @@ internal fun LocalLibraryLayout(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val effectiveSearchExpanded = searchExpanded || uiState.searchQuery.isNotEmpty()
     val capacitySummary = buildString {
-        append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
+        if (uiState.totalCount > 0) append("${uiState.totalCount} 项 · 已用 ${RavenFormatters.formatByteSize(uiState.totalBytes)}")
         uiState.availableBytes?.let { available ->
-            append(" · 可用 ${RavenFormatters.formatByteSize(available)}")
+            if (isNotEmpty()) append(" · ")
+            append("设备可用 ${RavenFormatters.formatByteSize(available)}")
         }
     }
     val pageModifier = modifier.fillMaxSize().background(colors.canvas).testTag("local_library_screen")
@@ -118,7 +119,7 @@ private fun LocalLibraryStandaloneTopBar(
             onSearchQueryChange = actions.filters.updateSearchQuery,
             searchExpanded = searchExpanded,
             onSearchExpandedChange = onSearchExpandedChange,
-            searchPlaceholder = "搜索本地漫画或视频…",
+            searchPlaceholder = "搜索漫画、视频或小说",
             searchButtonTestTag = "local_library_search_button",
         ),
         style = RavenSearchTopBarStyle(
@@ -159,12 +160,23 @@ private fun LocalLibraryEmbeddedHeader(
     onToggleSelectionMode: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    if (uiState.totalCount == 0 && !searchExpanded && !uiState.selectionMode) {
+        if (capacitySummary.isNotBlank()) {
+            Text(
+                text = capacitySummary,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = colors.inkSecondary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        return
+    }
     LibraryExpandableInlineSearchRow(
         query = uiState.searchQuery,
         onQueryChange = onSearchQueryChange,
         expanded = searchExpanded,
         onExpandedChange = onSearchExpandedChange,
-        placeholder = "搜索本地漫画或视频…",
+        placeholder = "搜索漫画、视频或小说",
         searchButtonTestTag = "local_library_search_button",
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         leadingContent = {

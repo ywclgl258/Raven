@@ -27,6 +27,9 @@ import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 
 internal fun LazyListScope.statsOverview(colors: RavenExtendedColors, uiState: StatsUiState) {
+    if (uiState.totalWatchedCount == 0 && uiState.totalReadCount == 0 && uiState.favoriteCount == 0 &&
+        uiState.downloadCompletedCount == 0 && uiState.downloadTotalBytes == 0L
+    ) return
     item(key = "stats_overview_cards") {
         Column(
             modifier = Modifier
@@ -73,7 +76,7 @@ internal fun LazyListScope.statsOverview(colors: RavenExtendedColors, uiState: S
                 )
             }
             Text(
-                text = "统计口径：观看为当前播放进度时长之和，阅读为当前页数之和，并非累计播放或累计阅读。收藏按收藏时间、下载按最后更新时间计入所选范围。",
+                text = "观看和阅读按当前进度统计，收藏按收藏时间、下载按最后更新时间计入。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
             )
@@ -105,7 +108,9 @@ internal fun LazyListScope.statsActivity(navigator: LibraryNavigator, uiState: S
         }
     }
 
-    if (uiState.siteBreakdowns.isEmpty() && uiState.topTags.isEmpty()) {
+    if (uiState.siteBreakdowns.isEmpty() && uiState.topTags.isEmpty() &&
+        uiState.totalReadingDurationMs <= 0 && uiState.topReadBooks.isEmpty()
+    ) {
         item(key = "stats_empty") {
             val rangeEmpty = uiState.selectedRange != StatsTimeRange.ALL && uiState.hasAnyData
             val actionLabel = if (rangeEmpty) "查看历史" else "去搜索"
@@ -115,11 +120,11 @@ internal fun LazyListScope.statsActivity(navigator: LibraryNavigator, uiState: S
                 { navigator.openSearch() }
             }
             RavenEmptyState(
-                title = if (rangeEmpty) "当前范围暂无行为统计数据" else "暂无行为统计数据",
+                title = if (rangeEmpty) "这段时间暂无记录" else "暂无使用记录",
                 message = if (rangeEmpty) {
-                    "本地已有观看、阅读、收藏或下载记录，但所选时间范围内没有更新。切换时间范围，或查看完整历史。"
+                    "试试其他时间范围，或查看完整历史。"
                 } else {
-                    "开始观看视频、阅读漫画或收藏作品后，系统会自动汇总各站点分布与高频标签。"
+                    "观看、阅读、收藏或下载后，可在这里查看站点分布和常用标签。"
                 },
                 icon = RavenIcons.Outlined.BarChart,
                 actionLabel = actionLabel,
@@ -137,7 +142,7 @@ internal fun LazyListScope.statsNavigation(navigator: LibraryNavigator, uiState:
         ) {
             RavenGroupedRow(
                 title = "前往离线下载",
-                subtitle = RavenFormatters.formatByteSize(uiState.downloadTotalBytes),
+                subtitle = uiState.downloadTotalBytes.takeIf { it > 0 }?.let { RavenFormatters.formatByteSize(it) },
                 icon = RavenIcons.Outlined.Download,
                 showChevron = true,
                 onClick = { navigator.openDownloads() },
@@ -145,7 +150,7 @@ internal fun LazyListScope.statsNavigation(navigator: LibraryNavigator, uiState:
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = "查看完整历史记录",
-                subtitle = "观看 ${uiState.totalWatchedCount} 项 · 阅读 ${uiState.totalReadCount} 项",
+                subtitle = if (uiState.hasAnyData) "观看 ${uiState.totalWatchedCount} 项 · 阅读 ${uiState.totalReadCount} 项" else null,
                 icon = RavenIcons.AutoMirrored.MenuBook,
                 showChevron = true,
                 onClick = navigator::openHistory,

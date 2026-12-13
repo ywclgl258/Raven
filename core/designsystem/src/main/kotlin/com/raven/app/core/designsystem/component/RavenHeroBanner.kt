@@ -117,7 +117,7 @@ fun RavenHeroBanner(
 internal fun resolveHeroMaxPills(fontScale: Float, screenHeightDp: Int): Int =
     if (fontScale >= 1.5f || screenHeightDp in 1..600) 2 else 3
 
-internal fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int): Dp {
+fun heroBannerHeight(bannerHeight: Dp, screenHeightDp: Int): Dp {
     if (screenHeightDp <= 0 || resolveRavenHeightClass(screenHeightDp) != RavenHeightClass.SHORT) {
         return bannerHeight
     }

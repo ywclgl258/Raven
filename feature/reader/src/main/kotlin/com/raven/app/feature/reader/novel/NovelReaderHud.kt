@@ -23,7 +23,9 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSlider
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.tabular
 import kotlin.math.roundToInt
 
@@ -41,8 +43,14 @@ internal fun NovelReaderHudOverlay(
     actions: NovelReaderActions,
 ) {
     val colors = LocalRavenColors.current
+    val motionReduced = LocalMotionReduced.current
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(visible = uiState.showChrome, modifier = Modifier.align(Alignment.TopCenter)) {
+        AnimatedVisibility(
+            visible = uiState.showChrome,
+            enter = RavenMotion.mediaChromeEnter(motionReduced),
+            exit = RavenMotion.mediaChromeExit(motionReduced),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -50,7 +58,7 @@ internal fun NovelReaderHudOverlay(
                 RavenIconButton(onClick = onBack, icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回")
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(uiState.content?.title ?: uiState.novelTitle, style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (uiState.novelTitle.isNotBlank()) {
+                    if (uiState.novelTitle.isNotBlank() && uiState.content?.title != uiState.novelTitle) {
                         Text(uiState.novelTitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -76,7 +84,12 @@ internal fun NovelReaderHudOverlay(
                 )
             }
         }
-        AnimatedVisibility(visible = uiState.showChrome, modifier = Modifier.align(Alignment.BottomCenter)) {
+        AnimatedVisibility(
+            visible = uiState.showChrome,
+            enter = RavenMotion.mediaChromeEnter(motionReduced),
+            exit = RavenMotion.mediaChromeExit(motionReduced),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             Column(
                 modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             ) {

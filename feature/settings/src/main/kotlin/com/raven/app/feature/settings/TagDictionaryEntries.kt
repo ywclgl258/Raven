@@ -44,7 +44,7 @@ internal fun LazyListScope.dictionaryEditorHeader(
                 )
                 Text(
                     text = if (uiState.searchQuery.isBlank()) {
-                        "点击右上角搜索筛选，或新增自定义译名"
+                        "优先使用你添加的译名"
                     } else {
                         "筛选中：${uiState.searchQuery}"
                     },
@@ -75,26 +75,18 @@ internal fun LazyListScope.customTranslations(
             RavenEmptyState(
                 title = if (uiState.searchQuery.isBlank()) "暂无自定义中文译名" else "未找到匹配的自定义译名",
                 message = if (uiState.searchQuery.isBlank()) {
-                    "点击「新增」或在作品详情页长按任意标签选择「编辑中文译名」，自定义译名将立即生效并可随加密备份迁移。"
+                    "也可以在作品详情页长按标签，选择「编辑中文译名」。译名会随加密备份迁移。"
                 } else {
                     "没有包含「${uiState.searchQuery}」的自定义译名条目。"
                 },
                 icon = RavenIcons.Outlined.Translate,
-                actionLabel = if (uiState.searchQuery.isBlank()) "新增自定义译名" else null,
-                onActionClick = if (uiState.searchQuery.isBlank()) {
-                    {
-                        onEdit(null)
-                    }
-                } else {
-                    null
-                },
             )
         }
     } else {
         item(key = "tag_dict_custom_list") {
             RavenGroupedSection(
                 title = "自定义中文译名（${uiState.customEntries.size} / ${uiState.totalCustomCount}）",
-                footer = "点击条目即可编辑或删除；自定义译名自动覆盖社区词库与内置词典。",
+                footer = "点按译名可编辑或删除。",
             ) {
                 uiState.customEntries.forEachIndexed { idx, entry ->
                     if (idx > 0) RavenGroupedDivider(insetWithIcon = true)

@@ -18,6 +18,10 @@ internal fun FavoritesGroupingBar(
     onSearchExpandedChange: (Boolean) -> Unit,
     horizontalPadding: Dp,
 ) {
+    if (uiState.totalCount == 0 && uiState.searchQuery.isEmpty() && !searchExpanded &&
+        uiState.folders.isEmpty() && uiState.groupMode == FavoriteGroupMode.NONE && uiState.siteFilter == null &&
+        uiState.kindFilter == FavoriteKindFilter.ALL
+    ) return
     val chips: @Composable (PaddingValues, Modifier) -> Unit = { padding, modifier ->
         RavenFilterChipRow(
             items = FavoriteGroupMode.entries,

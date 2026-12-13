@@ -32,7 +32,7 @@ internal fun BoxScope.ShelfDetailTopBar(
     RavenExpandableSearchTopBar(
         state = RavenSearchTopBarState(
             title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
-            subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
+            subtitle = uiState.totalItemCount.takeIf { it > 0 }?.let { "${uiState.visibleEntries.size} / $it 项 · ${uiState.filterState.viewSort.label}" },
             searchQuery = uiState.filterState.searchQuery,
             onSearchQueryChange = onSearchQueryChange,
             searchExpanded = effectiveSearchExpanded,
@@ -50,27 +50,29 @@ internal fun BoxScope.ShelfDetailTopBar(
                 RavenBackAction(onClick = navigator::navigateBack)
             },
             actions = {
-                RavenIconButton(
-                    onClick = { controls.showOfflinePrepSheet = true },
-                    modifier = Modifier.testTag("shelf_offline_prep_button"),
-                    contentDescription = "离线准备",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.CloudDownload,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
-                RavenIconButton(
-                    onClick = { controls.showSortSheet = true },
-                    modifier = Modifier.testTag("shelf_sort_button"),
-                    contentDescription = "视图排序",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.AutoMirrored.Sort,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
+                if (uiState.totalItemCount > 0) {
+                    RavenIconButton(
+                        onClick = { controls.showOfflinePrepSheet = true },
+                        modifier = Modifier.testTag("shelf_offline_prep_button"),
+                        contentDescription = "离线准备",
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.CloudDownload,
+                            contentDescription = null,
+                            tint = colors.inkPrimary,
+                        )
+                    }
+                    RavenIconButton(
+                        onClick = { controls.showSortSheet = true },
+                        modifier = Modifier.testTag("shelf_sort_button"),
+                        contentDescription = "视图排序",
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.AutoMirrored.Sort,
+                            contentDescription = null,
+                            tint = colors.inkPrimary,
+                        )
+                    }
                 }
                 RavenIconButton(
                     onClick = { controls.showEditSheet = true },

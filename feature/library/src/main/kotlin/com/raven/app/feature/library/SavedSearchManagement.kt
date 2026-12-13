@@ -112,7 +112,7 @@ internal fun LazyListScope.savedSearchesManagementSection(
     item(key = "saved_searches_section") {
         val colors = LocalRavenColors.current
         RavenGroupedSection(
-            title = "保存的搜索 (${savedSearches.size})",
+            title = if (savedSearches.isEmpty()) "保存的搜索" else "保存的搜索 (${savedSearches.size})",
             modifier = Modifier
                 .padding(horizontal = 16.dp)
                 .testTag("subscriptions_saved_searches_section"),

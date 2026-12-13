@@ -1,7 +1,6 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,17 +14,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenSectionHeader
+import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.model.SiteSectionSpec
 
 @Composable
@@ -84,10 +81,8 @@ private fun ExploreLanding(
                 }
                 if (state.interests.cards.isEmpty()) interestShelf(state, navigator, onManageInterests)
             }
-        } else if (!state.isLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                RavenEmptyState(title = "暂无可浏览站点", message = "可在设置中查看站点的可见性。")
-            }
+        } else {
+            BrowseSiteAvailability(state.isLoading, navigator::openSettings)
         }
     }
 }
@@ -100,7 +95,11 @@ private fun LazyListScope.interestShelf(state: ExploreUiState, navigator: Browse
 
 @Composable
 internal fun ExploreKindSelector(state: ExploreUiState, actions: ExploreDiscoveryActions) {
+    val selected = state.mediaKinds.indexOf(state.effectiveMediaKind).coerceAtLeast(0)
+    val kinds = rememberLazyListState(initialFirstVisibleItemIndex = selected)
     LazyRow(
+        state = kinds,
+        modifier = Modifier.ravenHorizontalEdgeFade(listState = kinds),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -117,7 +116,10 @@ internal fun ExploreKindSelector(state: ExploreUiState, actions: ExploreDiscover
 private fun DiscoveryDirectories(entries: List<SiteSectionSpec>, onOpen: (SiteSectionSpec) -> Unit) {
     Column {
         RavenSectionHeader(title = "目录索引")
+        val directories = rememberLazyListState()
         LazyRow(
+            state = directories,
+            modifier = Modifier.ravenHorizontalEdgeFade(listState = directories),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -143,12 +145,7 @@ private fun DiscoveryChannels(
         RavenGroupedSection(modifier = Modifier.padding(horizontal = 16.dp)) {
             if (entries.isEmpty()) RavenGroupedRow("浏览作品", showChevron = true, onClick = onBrowseAll)
             entries.forEachIndexed { index, spec ->
-                if (index > 0) RavenGroupedDivider()
-                RavenGroupedRow(
-                    title = spec.title, subtitle = spec.subtitle.ifBlank { null }, showChevron = true,
-                    icon = spec.channelIcon(spec.requiresAuth), onClick = { onOpen(spec) },
-                    modifier = Modifier.testTag("explore_channel_${spec.channelKey}"),
-                )
+                SiteChannelRow(spec, index, spec.requiresAuth, "explore_channel_", onOpen = onOpen)
             }
         }
     }

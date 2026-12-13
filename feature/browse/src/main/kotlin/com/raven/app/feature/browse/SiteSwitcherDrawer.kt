@@ -12,7 +12,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -122,8 +122,7 @@ private fun SiteSwitcherResults(
     val listing = rememberSiteListing(
         sites, pinnedSiteIds, tiles.startupDefaultSiteId, siteOpenCounts, dynamicSiteSorting, category, query, showPins, dragOrder,
     )
-    val listState = rememberLazyListState()
-    LaunchedEffect(category, query, tiles.editPinsMode, tiles.startupSiteMode) { listState.scrollToItem(0) }
+    val listState = key(category, query, tiles.editPinsMode, tiles.startupSiteMode) { rememberLazyListState() }
     BoxWithConstraints(modifier = modifier.fillMaxWidth().testTag("site_switcher_content")) {
         val columns = computeSiteSwitcherColumns(maxWidth.value.toInt())
         LazyColumn(

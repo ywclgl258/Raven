@@ -9,12 +9,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
-import androidx.glance.action.clickable
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
@@ -26,6 +31,8 @@ import com.raven.app.core.designsystem.theme.RavenWidgetTokens
 
 /** Home-screen shortcut widget: continue reading, offline downloads, cross-site search. */
 class RavenWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val reading = shortcutIntent(context, "raven://shortcut/reading")
         val downloads = shortcutIntent(context, "raven://shortcut/downloads")
@@ -36,26 +43,38 @@ class RavenWidget : GlanceAppWidget() {
 
 @Composable
 private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Intent) {
+    val context = LocalContext.current
+    val showTitle = LocalSize.current.height >= 164.dp
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .background(ColorProvider(Color(WIDGET_CANVAS)))
-            .padding(12.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        Text("Raven", style = TextStyle(color = ColorProvider(Color(WIDGET_CRIMSON)), fontSize = 13.sp))
-        WidgetActionRow("继续阅读", reading)
-        WidgetActionRow("离线下载", downloads)
-        WidgetActionRow("跨站搜索", search)
+        if (showTitle) {
+            Text(
+                context.getString(R.string.widget_title),
+                modifier = GlanceModifier.padding(horizontal = 8.dp),
+                style = TextStyle(color = ColorProvider(Color(WIDGET_CRIMSON)), fontSize = 13.sp),
+            )
+        }
+        listOf(
+            R.string.widget_continue to reading,
+            R.string.widget_downloads to downloads,
+            R.string.widget_search to search,
+        ).forEach { (label, intent) ->
+            Box(
+                modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity(intent)),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = context.getString(label),
+                    style = TextStyle(color = ColorProvider(Color(WIDGET_INK)), fontSize = 14.sp),
+                    modifier = GlanceModifier.padding(horizontal = 8.dp),
+                    maxLines = 1,
+                )
+            }
+        }
     }
-}
-
-@Composable
-private fun WidgetActionRow(label: String, intent: Intent) {
-    Text(
-        text = label,
-        style = TextStyle(color = ColorProvider(Color(WIDGET_INK)), fontSize = 14.sp),
-        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 4.dp)
-            .clickable(actionStartActivity(intent)),
-    )
 }
 
 private fun shortcutIntent(context: Context, uri: String): Intent =

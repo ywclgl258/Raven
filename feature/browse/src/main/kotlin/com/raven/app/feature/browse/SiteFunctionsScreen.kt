@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -27,7 +26,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -167,23 +165,39 @@ private fun LazyListScope.channelGroup(
     onOpen: (SiteSectionSpec) -> Unit,
 ) {
     if (sections.isEmpty()) return
-    item(key = key, contentType = "heading") {
-        RavenSectionHeader(title = groupTitle ?: stringResource(title))
-    }
-    items(sections, key = { it.channelKey }, contentType = { "channel" }) { section ->
-        val locked = !uiState.authState.isAuthenticated && (uiState.requiresAuthGate || section.requiresAuth)
-        RavenGroupedSection {
-            RavenGroupedRow(
-                title = section.title,
-                subtitle = section.subtitle.ifBlank { null },
-                value = if (locked) stringResource(R.string.browse_site_channel_sign_in) else null,
-                icon = section.channelIcon(locked),
-                showChevron = true,
-                onClick = { onOpen(section) },
-                modifier = Modifier.testTag("site_channel_${section.channelKey}"),
-            )
+    item(key = key, contentType = "channels") {
+        RavenGroupedSection(title = groupTitle?.takeIf { it.isNotBlank() } ?: stringResource(title)) {
+            sections.forEachIndexed { index, section ->
+                val locked = !uiState.authState.isAuthenticated && (uiState.requiresAuthGate || section.requiresAuth)
+                SiteChannelRow(
+                    section, index, locked, "site_channel_",
+                    value = if (locked) stringResource(R.string.browse_site_channel_sign_in) else null,
+                    onOpen = onOpen,
+                )
+            }
         }
     }
+}
+
+@Composable
+internal fun SiteChannelRow(
+    section: SiteSectionSpec,
+    index: Int,
+    locked: Boolean,
+    tagPrefix: String,
+    value: String? = null,
+    onOpen: (SiteSectionSpec) -> Unit,
+) {
+    if (index > 0) RavenGroupedDivider(insetWithIcon = true)
+    RavenGroupedRow(
+        title = section.title,
+        subtitle = section.subtitle.ifBlank { null },
+        value = value,
+        icon = section.channelIcon(locked),
+        showChevron = true,
+        onClick = { onOpen(section) },
+        modifier = Modifier.testTag("$tagPrefix${section.channelKey}"),
+    )
 }
 
 @Composable

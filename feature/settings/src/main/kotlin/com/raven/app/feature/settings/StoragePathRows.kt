@@ -34,7 +34,7 @@ internal fun LazyListScope.storagePathsAndPermission(
             footer = "公共目录自动写入 .nomedia 防止系统相册扫描，且卸载重装后可自动扫描恢复已下载作品。",
         ) {
             RavenGroupedRow(
-                title = "应用内私有目录 (PRIVATE)",
+                title = "应用内私有目录",
                 subtitle = uiState.privatePath.ifBlank { "应用沙盒 filesDir" },
                 icon = RavenIcons.Outlined.Folder,
                 trailingContent = if (activeLocation == StorageLocation.PRIVATE) {
@@ -46,7 +46,7 @@ internal fun LazyListScope.storagePathsAndPermission(
             )
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
-                title = "公共共享目录 (SHARED)",
+                title = "公共共享目录",
                 subtitle = status?.sharedPath ?: "设备未暴露外部共享目录",
                 icon = RavenIcons.Outlined.FolderShared,
                 trailingContent = {
@@ -74,7 +74,7 @@ internal fun LazyListScope.storagePathsAndPermission(
     if (uiState.canGrantSharedPermission) {
         item(key = "storage_permission_cta") {
             RavenGroupedSection(
-                title = "第一步：授予外部存储权限",
+                title = "使用公共目录所需的权限",
                 footer = "Android 11+ 需要“所有文件访问权限”才能在 /storage/emulated/0/Raven 读写离线视频与漫画目录。",
             ) {
                 Column(
@@ -84,7 +84,7 @@ internal fun LazyListScope.storagePathsAndPermission(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "请前往系统设置授予渡鸦 Raven 访问外部存储权限，授权返回后页面将自动刷新状态。",
+                        text = "仅在使用公共目录时需要授权。返回后会自动检查权限。",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary,
                     )

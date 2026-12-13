@@ -16,9 +16,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.component.RavenSheetDetent
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.state.RAVEN_SITE_SWITCH_STATE_TAG
+import com.raven.app.core.designsystem.state.shouldShowSiteSwitcherSearch
 
 private enum class SiteSwitcherMode { Browse, Manage, Startup }
 
@@ -33,7 +35,9 @@ fun SiteSwitcherSheet(
     scopeSelector: (@Composable () -> Unit)? = null,
 ) {
     var mode by rememberSaveable { mutableStateOf(SiteSwitcherMode.Browse) }
+    val searchable = shouldShowSiteSwitcherSearch(state.sites.size)
     RavenBottomSheet(
+        detent = if (searchable) RavenSheetDetent.Large else RavenSheetDetent.Auto,
         onDismissRequest = onDismissRequest,
         modifier = modifier.testTag("site_switcher_sheet"),
         title = stringResource(R.string.site_switcher_title),
@@ -71,7 +75,8 @@ fun SiteSwitcherSheet(
                 onToggleStartupSiteMode = {
                     mode = if (mode == SiteSwitcherMode.Startup) SiteSwitcherMode.Manage else SiteSwitcherMode.Startup
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
+                modifier = if (searchable) Modifier.fillMaxWidth().weight(1f)
+                else Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
             )
         }
     }

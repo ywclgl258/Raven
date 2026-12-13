@@ -85,4 +85,5 @@ internal data class CrossSiteResultState(
     val hasSearched: Boolean = false,
     val fetchedSort: FeedSort? = null,
     val bucketsBySite: Map<SiteId, CrossSiteBucketState> = emptyMap(),
+    val resultOrder: List<String> = emptyList(),
 )

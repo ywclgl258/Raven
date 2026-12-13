@@ -43,10 +43,8 @@ internal class SearchHistoryActions(
             return
         }
         sites.overrideSite(siteId)
-        scope.launch {
-            preferences.sites.recordSiteOpen(siteId)
-            session.submit(overrideMode = targetMode, overrideSingleSiteId = siteId)
-        }
+        session.submit(overrideMode = targetMode, overrideSingleSiteId = siteId)
+        scope.launch { preferences.sites.recordSiteOpen(siteId) }
     }
 
     fun removeHistoryEntry(entry: SearchHistoryEntry) {
@@ -120,28 +118,26 @@ internal class SearchHistoryActions(
             source?.supportsExcludeTags(savedSearch.scope) == true
         val query = if (supportsExcludeTags) savedSearch.query else parseSearchTagExclusions(savedSearch.query).query
         session.resetResults(targetMode, validSites.firstOrNull())
-        scope.launch {
-            if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
-                sites.overrideSite(validSites.first())
-            } else if (targetMode == SearchMode.CROSS_SITE) {
-                sites.restoreCrossSearchSites(validSites)
-            }
-            input.update {
-                it.copy(
-                    mode = targetMode,
-                    query = query,
-                    scope = savedSearch.scope,
-                    mediaKind = savedSearch.mediaKind,
-                    sort = savedSearch.sort,
-                    languageOverride = savedSearch.language.takeUnless {
-                        it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
-                    },
-                    advancedFilters = savedSearch.filters,
-                    crossSiteFilterSiteId = null,
-                )
-            }
-            session.submit(targetMode, validSites.firstOrNull(), validSites.takeIf { targetMode == SearchMode.CROSS_SITE })
+        if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
+            sites.overrideSite(validSites.first())
+        } else if (targetMode == SearchMode.CROSS_SITE) {
+            scope.launch { sites.restoreCrossSearchSites(validSites) }
         }
+        input.update {
+            it.copy(
+                mode = targetMode,
+                query = query,
+                scope = savedSearch.scope,
+                mediaKind = savedSearch.mediaKind,
+                sort = savedSearch.sort,
+                languageOverride = savedSearch.language.takeUnless {
+                    it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
+                },
+                advancedFilters = savedSearch.filters,
+                crossSiteFilterSiteId = null,
+            )
+        }
+        session.submit(targetMode, validSites.firstOrNull(), validSites.takeIf { targetMode == SearchMode.CROSS_SITE })
     }
 
     fun deleteSavedSearch(id: String) {

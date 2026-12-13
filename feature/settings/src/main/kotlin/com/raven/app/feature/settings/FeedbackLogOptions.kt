@@ -36,7 +36,7 @@ internal fun DiagnosticLogOptions(
 ) {
     RavenGroupedSection(
         title = "诊断日志",
-        footer = "诊断报告包含应用事件、错误、崩溃栈和匿名站点错误统计。",
+        footer = "诊断日志包含应用事件、错误、崩溃栈和匿名站点统计。口令、Cookie 与令牌会先在本机打码，不会上传账号和备份。",
     ) {
         RavenGroupedSwitchRow(
             title = "附带诊断日志",

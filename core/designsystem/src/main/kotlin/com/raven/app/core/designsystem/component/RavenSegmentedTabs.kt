@@ -80,7 +80,8 @@ fun <T> RavenSegmentedTabs(
             .border(0.5.dp, trackBorderBrush, RavenShapes.ControlShape),
     ) {
         val viewportPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-        val minimumSegmentPx = with(density) { (84.dp * fontScale).roundToPx() }
+        val minimumWidth = if (items.size >= 5 && density.fontScale <= 1.15f) 68.dp else 84.dp
+        val minimumSegmentPx = with(density) { (minimumWidth * fontScale).roundToPx() }
         val segmentPx = maxOf(viewportPx / items.size, minimumSegmentPx)
         RavenSegmentedTabTrack(
             items = items,
@@ -179,7 +180,9 @@ private fun RavenSegmentedTabItem(
         },
         label = "ravenSegmentLabel",
     )
-    val labelStyle = MaterialTheme.typography.labelLarge.tabular().copy(
+    val compact = segmentWidth < 84.dp * LocalDensity.current.fontScale
+    val typography = MaterialTheme.typography
+    val labelStyle = (if (compact) typography.labelMedium else typography.labelLarge).tabular().copy(
         textAlign = TextAlign.Center,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
     )
@@ -205,7 +208,7 @@ private fun RavenSegmentedTabItem(
                     Modifier
                 },
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 10.dp - SegmentInset else 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(

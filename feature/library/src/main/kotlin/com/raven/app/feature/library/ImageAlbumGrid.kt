@@ -41,6 +41,7 @@ internal fun LazyGridScope.imageAlbumHeaders(
             LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = actions.items.clearMessage)
         }
     }
+    if (uiState.totalCount == 0 && uiState.searchQuery.isBlank() && uiState.siteFilter == null && onClear == null) return
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             RavenSearchField(

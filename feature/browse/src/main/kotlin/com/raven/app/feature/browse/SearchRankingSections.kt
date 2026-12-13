@@ -2,11 +2,8 @@ package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -27,7 +24,6 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HotWorksShelf(
     activeSite: SiteDescriptor?,
@@ -53,7 +49,8 @@ internal fun HotWorksShelf(
         ) {
             itemsIndexed(
                 items = hotWorksRanking,
-                key = { idx, media -> "hot_work_${idx + 1}_${media.compositeKey}" },
+                key = { _, media -> media.compositeKey },
+                contentType = { _, media -> media.kind },
             ) { idx, media ->
                 val rank = idx + 1
                 if (media.kind.isVideo) {
@@ -80,18 +77,14 @@ internal fun HotWorksShelf(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RankedTagsSection(
     hotTagRanking: List<SearchTrendingTag>,
     onSelectTagSlug: (String) -> Unit,
 ) {
     RavenGroupedSection(
-        title = stringResource(R.string.browse_search_ranked_tags),
         footer = stringResource(R.string.browse_search_ranked_tags_description),
-        modifier = Modifier
-            .padding(horizontal = 16.dp)
-            .testTag("search_hot_tag_ranking_section"),
+        modifier = Modifier.testTag("search_hot_tag_ranking_section"),
     ) {
         hotTagRanking.forEachIndexed { idx, tag ->
             if (idx > 0) RavenGroupedDivider()

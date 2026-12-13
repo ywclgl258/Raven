@@ -2,7 +2,6 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.runtime.Composable
 import com.raven.app.core.database.model.NovelReadingDirection
-import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.model.NovelChapterContent
 
@@ -20,7 +19,6 @@ internal fun NovelReaderBody(
 ) {
     when {
         uiState.isLoading && content == null -> NovelCenteredLoading(message = "正在加载章节正文…")
-        uiState.errorMessage != null && content == null -> RavenErrorState(uiState.errorMessage, actions.navigationActions.reloadCurrent)
         content != null && uiState.typography.readingDirection == NovelReadingDirection.SCROLL -> NovelScrollContentView(
             content = content,
             typography = uiState.typography,

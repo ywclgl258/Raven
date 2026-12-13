@@ -23,19 +23,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import com.raven.app.core.designsystem.component.RavenBackAction
+import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenExpandableSearchTopBar
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenPullToRefreshBox
 import com.raven.app.core.designsystem.component.RavenSearchTopBarState
 import com.raven.app.core.designsystem.component.RavenSearchTopBarStyle
+import com.raven.app.core.designsystem.component.RavenTopBar
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.SitePlugin
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -134,6 +138,10 @@ fun SiteDirectoryScreenContent(
     onLoadNextPage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (plugin != null && plugin.directorySource == null) {
+        UnsupportedDirectory(plugin.descriptor, navigator, modifier)
+        return
+    }
     val colors = LocalRavenColors.current
     val listState = rememberLazyListState()
     val topBarScrollFraction by rememberRavenTopBarScrollFraction(listState, thresholdDp = 56.dp)
@@ -190,5 +198,23 @@ fun SiteDirectoryScreenContent(
                 onLoadNextPage = onLoadNextPage,
             )
         }
+    }
+}
+
+@Composable
+private fun UnsupportedDirectory(site: SiteDescriptor, navigator: BrowseNavigator, modifier: Modifier) {
+    Column(modifier.fillMaxSize().background(LocalRavenColors.current.canvas).testTag("browse_site_directory_screen")) {
+        RavenTopBar(
+            title = "目录索引",
+            subtitle = site.displayName,
+            navigationIcon = { RavenBackAction(onClick = navigator::navigateBack) },
+        )
+        RavenEmptyState(
+            title = "本站暂无目录索引",
+            message = "可在站点频道里浏览现有分类和榜单。",
+            icon = RavenIcons.Outlined.FolderOpen,
+            actionLabel = "查看站点频道",
+            onActionClick = { navigator.openSiteFunctions(site.id) },
+        )
     }
 }

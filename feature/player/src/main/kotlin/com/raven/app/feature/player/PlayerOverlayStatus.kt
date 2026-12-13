@@ -5,6 +5,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +65,9 @@ internal fun BoxScope.PlayerErrorOverlay(
         visible = activeError != null,
         enter = RavenMotion.overlayFadeEnter(motionReduced),
         exit = RavenMotion.overlayFadeExit(motionReduced),
-        modifier = Modifier.align(Alignment.Center),
+        modifier = Modifier.align(Alignment.Center)
+            .then(if (uiState.local.isFullscreen) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
+            .padding(top = 60.dp),
     ) {
         if (activeError != null) {
             PlayerSurfaceErrorOverlay(

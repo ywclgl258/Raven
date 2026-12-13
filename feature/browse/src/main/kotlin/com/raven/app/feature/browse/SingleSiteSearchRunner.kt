@@ -54,10 +54,15 @@ internal class SingleSiteSearchRunner(
         paginateJob = null
     }
 
-    fun reset(siteId: SiteId?) {
+    fun reset(siteId: SiteId?, loading: Boolean = false) {
         cancel()
         activeSubmittedRequest = null
-        _state.value = SingleSiteResultState(siteId = siteId)
+        _state.value = SingleSiteResultState(
+            siteId = siteId,
+            authEpoch = sessionStore.browseEpoch(siteId?.let(siteRegistry::get)),
+            hasSearched = loading,
+            isLoading = loading,
+        )
     }
 
     fun loadNextPage() {

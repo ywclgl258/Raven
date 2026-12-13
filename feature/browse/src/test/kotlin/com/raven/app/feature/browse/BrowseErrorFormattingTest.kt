@@ -41,6 +41,8 @@ class BrowseErrorFormattingTest {
         val cause = UnknownHostException("Unable to resolve host fixture.invalid")
         val dnsError = SiteHttpErrorMapper.fromThrowable(cause)
         assertTrue(dnsError.cause === cause)
+        assertTrue(dnsError.toBrowseErrorMessage().contains("解析站点地址"))
+        assertFalse(dnsError.toBrowseErrorMessage().contains("fixture.invalid"))
         assertTrue(dnsError.toBrowseFailure().message.contains("解析站点地址"))
         assertTrue(dnsError.toBrowseFailure(deviceConnected = true).message.contains("解析站点地址"))
         assertTrue(dnsError.toBrowseFailure(deviceConnected = false).message.contains("设备未连接网络"))

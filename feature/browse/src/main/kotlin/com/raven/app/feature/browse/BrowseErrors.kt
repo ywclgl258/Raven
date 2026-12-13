@@ -33,6 +33,9 @@ private val errorFallbacks = mapOf(
 
 /** Retains the formatted site message for discovery, directory, and channel lists. */
 fun Throwable.toBrowseErrorMessage(): String {
+    if (this is IOException || this is TimeoutException || (this is SiteException.Network && cause != null)) {
+        return toBrowseFailure().message
+    }
     val fallback = fallbackBrowseMessage()
     if (this is SiteException.RateLimited || this is SiteException.Cancelled) return fallback
     val text = message?.trim().orEmpty()

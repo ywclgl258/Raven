@@ -32,7 +32,6 @@ internal fun LauncherAppearanceSettings(appearance: LauncherAppearance = koinInj
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedRow(
         title = "桌面图标",
         subtitle = "更换桌面入口的名称和图标",

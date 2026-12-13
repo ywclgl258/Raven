@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenPrimaryButton
@@ -66,10 +68,10 @@ internal fun PlayerSurfaceErrorOverlay(
         shape = RavenShapes.CardShape,
         reduceTransparency = LocalReduceTransparency.current,
         borderColor = colors.rimHighlight,
-        modifier = modifier.padding(horizontal = 24.dp),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 480.dp),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -77,9 +79,7 @@ internal fun PlayerSurfaceErrorOverlay(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.inkPrimary,
-                textAlign = if (isLocalVideoMissing) TextAlign.Center else TextAlign.Start,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             PlayerErrorActionButtons(
                 primaryLabel = primaryLabel,

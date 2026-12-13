@@ -72,7 +72,8 @@ internal fun buildSearchUiState(
         input = input, supportsExcludeTags = scope.supportsExcludeTags, tagDictionary = tagDictionary,
     )
     val dateFiltered = dateFilter(advancedFilters.hasDateFilter, advancedFilters)
-    val singleSlice = singleSiteSlice(
+    val singleMode = input.mode == SearchMode.SINGLE_SITE
+    val singleSlice = if (!singleMode) SingleSiteSlice(emptyList(), 0, false) else singleSiteSlice(
         single = single,
         activeSiteId = activeSiteId,
         credentialEpoch = credentialEpoch,
@@ -88,7 +89,7 @@ internal fun buildSearchUiState(
         .filter { it in searchableIdSet }
         .ifEmpty { searchableDescriptors.map { it.id } }
     val singleCrossSource = selectedCrossIds.singleOrNull()
-    val orderedCrossBuckets = resolveCrossBuckets(
+    val orderedCrossBuckets = if (singleMode) emptyList() else resolveCrossBuckets(
         selectedCrossIds = selectedCrossIds,
         cross = cross,
         credentialEpoch = credentialEpoch,
@@ -97,12 +98,13 @@ internal fun buildSearchUiState(
         translateTags = translateTags,
     )
 
-    val hotWorks = discovery?.works.orEmpty()
+    val showDiscovery = singleMode && !(singleSlice.aligned && single.hasSearched)
+    val hotWorks = discovery?.takeIf { showDiscovery }?.works.orEmpty()
         .distinctBy { it.compositeKey }
         .take(SearchViewModel.MAX_HOT_WORKS_RANKING)
         .withLocalizedTags(tagDictionary, translateTags)
 
-    val rankedTags = buildTrendingTags(
+    val rankedTags = if (!showDiscovery) emptyList() else buildTrendingTags(
         siteId = activeSiteId,
         works = hotWorks,
         cachedTagsByKey = db.cachedTagsByKey,
@@ -110,14 +112,15 @@ internal fun buildSearchUiState(
         tagDictionary = tagDictionary,
     )
 
-    val directoryBuckets = orderedCrossBuckets.filter { it.isDirectorySearch }
-    val mediaBuckets = orderedCrossBuckets.filterNot { it.isDirectorySearch }
     val activeFilterSite = input.crossSiteFilterSiteId?.takeIf { filterId ->
-        mediaBuckets.any { it.site.id == filterId }
+        orderedCrossBuckets.any { it.site.id == filterId }
     }
+    val (directoryBuckets, mediaBuckets) = orderedCrossBuckets
+        .filter { activeFilterSite == null || it.site.id == activeFilterSite }
+        .partition { it.isDirectorySearch }
     val mixedMediaItems = mixedMediaItems(
-        input = input,
-        buckets = visibleMediaBuckets(mediaBuckets, activeFilterSite),
+        resultOrder = cross.resultOrder,
+        buckets = mediaBuckets,
         effectiveSort = plan.effectiveSort,
     )
 
@@ -148,7 +151,7 @@ internal fun buildSearchUiState(
         trendingTags = rankedTags.take(SearchViewModel.MAX_TRENDING_TAGS),
         hotTagRanking = rankedTags.take(SearchViewModel.MAX_HOT_TAG_RANKING),
         hotWorksRanking = hotWorks,
-        isLoadingDiscovery = discovery?.isLoading == true,
+        isLoadingDiscovery = showDiscovery && discovery?.isLoading == true,
         searchHistory = db.history?.takeIf { it.siteId == input.mode.historySiteId(activeSiteId) }?.entries.orEmpty(),
         savedSearches = when (input.mode) {
             SearchMode.SINGLE_SITE -> db.savedSearches.filter { recipe ->
@@ -175,7 +178,7 @@ internal fun buildSearchUiState(
         crossSiteMediaItems = mixedMediaItems,
         crossSiteDirectoryBuckets = directoryBuckets,
         crossSiteFilterSiteId = activeFilterSite,
-        hasSearchedCrossSite = cross.hasSearched,
+        hasSearchedCrossSite = !singleMode && cross.hasSearched,
         watchProgressMap = db.watchProgressMap,
         readingProgressMap = db.readingProgressMap,
         watchLaterKeys = db.watchLaterKeys,
@@ -319,23 +322,15 @@ private fun resolveCrossBuckets(
     )
 }
 
-private fun visibleMediaBuckets(
-    mediaBuckets: List<CrossSiteBucketState>,
-    filterSiteId: SiteId?,
-): List<CrossSiteBucketState> = if (filterSiteId == null) {
-    mediaBuckets
-} else {
-    mediaBuckets.filter { it.site.id == filterSiteId }
-}
-
 private fun mixedMediaItems(
-    input: SearchInputState,
+    resultOrder: List<String>,
     buckets: List<CrossSiteBucketState>,
     effectiveSort: FeedSort,
 ): List<MediaItem> {
-    val interleaved = interleaveCrossSiteBuckets(buckets)
-    val needsClientSort = input.mode == SearchMode.CROSS_SITE &&
-        effectiveSort != FeedSort.RELEVANCE &&
-        effectiveSort != FeedSort.DEFAULT
-    return if (needsClientSort) sortMediaItemsClientSide(interleaved, effectiveSort) else interleaved
+    if (effectiveSort != FeedSort.RELEVANCE && effectiveSort != FeedSort.DEFAULT) {
+        return sortMediaItemsClientSide(interleaveCrossSiteBuckets(buckets), effectiveSort)
+    }
+    if (buckets.size <= 1) return buckets.firstOrNull()?.items.orEmpty()
+    val visibleItems = buckets.flatMap { it.items }.associateBy { it.compositeKey }
+    return resultOrder.mapNotNull(visibleItems::get)
 }

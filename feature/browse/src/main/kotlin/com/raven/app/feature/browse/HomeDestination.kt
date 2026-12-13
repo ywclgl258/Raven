@@ -19,7 +19,6 @@ import com.raven.app.core.designsystem.component.RavenButton
 import com.raven.app.core.designsystem.component.RavenButtonEmphasis
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenButtonTone
-import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTutorialStep
@@ -71,15 +70,7 @@ internal fun HomeDestination(
     ) {
         HomeActionMessage(actionMessage, onDismissActionMessage)
         when {
-            activeSite == null -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    RavenEmptyState(
-                        title = "暂无可见站点",
-                        message = "可在设置中查看站点的可见性。",
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-            }
+            activeSite == null -> BrowseSiteAvailability(uiState.isLoading, navigator::openSettings)
             uiState.usesCinemaLayout -> {
                 CinemaVideoHome(
                     uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,

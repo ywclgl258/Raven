@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
@@ -65,15 +66,12 @@ internal fun AudioWorkBody(
         ) {
             RavenCircularProgress(color = colors.crimson)
         }
-        ui.loadError != null && ui.detail == null -> Box(
-            modifier = Modifier
-                .fillMaxSize(),
-        ) {
-            AudioWorkErrorPane(
-                message = ui.loadError.orEmpty(),
-                onRetry = actions.transport.reload,
-            )
-        }
+        ui.loadError != null && ui.detail == null -> RavenErrorState(
+            title = "无法加载音声作品",
+            message = ui.loadError.orEmpty(),
+            onRetry = actions.transport.reload,
+            modifier = Modifier.fillMaxSize().padding(top = topBarClearance),
+        )
         else -> Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 AudioAdaptiveBody(

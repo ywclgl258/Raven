@@ -52,14 +52,14 @@ internal fun LanPairingCode(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "一次性配对码",
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.inkPrimary,
                 )
                 Text(
-                    text = if (uiState.pairingPin.isNotEmpty()) "请在另一台设备输入此 6 位数字" else "生成新配对码后即可配对",
+                    text = if (uiState.pairingPin.isNotEmpty()) "在另一台设备上输入这 6 位数字" else "生成新配对码后即可配对",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
                 )
@@ -70,7 +70,7 @@ internal fun LanPairingCode(
             )
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RavenShapes.CardShape)
@@ -78,7 +78,7 @@ internal fun LanPairingCode(
                 .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = formatPinDisplay(uiState.pairingPin),
@@ -88,7 +88,7 @@ internal fun LanPairingCode(
                     letterSpacing = 3.sp,
                 ),
                 color = colors.crimson,
-                modifier = Modifier.testTag("lan_sync_pin_text"),
+                modifier = Modifier.align(Alignment.CenterVertically).testTag("lan_sync_pin_text"),
             )
             SettingsSecondaryButton(
                 text = if (uiState.pairingPin.isEmpty()) "生成" else "刷新",
@@ -101,7 +101,7 @@ internal fun LanPairingCode(
 
         if (uiState.pairingQrUri != null) {
             SettingsSecondaryButton(
-                text = "展示一次性配对二维码",
+                text = "显示配对二维码",
                 icon = RavenIcons.Outlined.QrCode2,
                 onClick = { onOpen(LanSyncDialog.QR_DISPLAY) },
                 modifier = Modifier

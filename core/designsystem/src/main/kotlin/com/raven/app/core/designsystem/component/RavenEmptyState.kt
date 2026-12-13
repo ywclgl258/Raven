@@ -4,13 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,44 +49,30 @@ fun RavenEmptyState(
     val colors = LocalRavenColors.current
     val isDefaultIcon = icon == RavenIcons.Outlined.Inbox
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("raven_empty_state"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RavenEmptyStatePresence(icon = icon, isDefaultIcon = isDefaultIcon)
+    RavenStatePanel(modifier, "raven_empty_state") { compact ->
+        if (!compact) RavenEmptyStatePresence(icon = icon, isDefaultIcon = isDefaultIcon)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.inkPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.inkPrimary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+            textAlign = TextAlign.Center,
+        )
+
+        if (!actionLabel.isNullOrBlank() && onActionClick != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            RavenPrimaryButton(
+                text = actionLabel,
+                onClick = onActionClick,
+                variant = RavenPrimaryButtonVariant.Cta,
             )
-
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-                textAlign = TextAlign.Center,
-            )
-
-            if (!actionLabel.isNullOrBlank() && onActionClick != null) {
-                Spacer(modifier = Modifier.height(4.dp))
-                RavenPrimaryButton(
-                    text = actionLabel,
-                    onClick = onActionClick,
-                    variant = RavenPrimaryButtonVariant.Cta,
-                )
-            }
         }
     }
 }
@@ -119,6 +110,29 @@ private fun RavenEmptyStatePresence(
                     modifier = Modifier.size(14.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun RavenStatePanel(
+    modifier: Modifier,
+    tag: String,
+    content: @Composable ColumnScope.(compact: Boolean) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        val compact = maxHeight < 280.dp
+        val scroll = if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier
+        Column(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().then(scroll)
+                .padding(horizontal = 20.dp, vertical = if (compact) 12.dp else 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        ) {
+            content(compact)
         }
     }
 }

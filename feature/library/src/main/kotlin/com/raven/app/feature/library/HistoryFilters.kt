@@ -20,6 +20,9 @@ internal fun LazyListScope.historyFilters(actions: HistoryScreenActions, uiState
         }
     }
 
+    if (uiState.totalCount == 0 && uiState.mediaFilter == LibraryMediaFilter.ALL &&
+        uiState.completionFilter == ShelfCompletionFilter.ALL && uiState.siteFilter == null
+    ) return
     item(key = "hist_media_chips") {
         LibraryMediaFilterChips(
             selected = uiState.mediaFilter,

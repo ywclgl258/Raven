@@ -1,7 +1,6 @@
 package com.raven.app.feature.settings
 
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -10,7 +9,6 @@ import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenExpandableSection
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
-import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -79,39 +77,30 @@ internal fun SettingsAccountRows(
     }
 }
 
-internal fun LazyListScope.sitesGroup(
-    content: SettingsListContent,
-    visibleGroups: Set<SettingsGroup>,
-    snackbarHost: SnackbarHostState,
-) {
-    val activeSite = content.uiState.activeSite
-    val activeSiteId = activeSite?.id ?: content.uiState.settings.activeSiteId
-    settingsGroup(SettingsGroup.SITES, visibleGroups) {
-        RavenGroupedSection(
-            title = SettingsGroup.SITES.label,
-            footer = "所有站点 Cookie 与 Bearer 令牌统一经 AndroidKeyStore AES-256-GCM 加密隔离，绝不发往媒体 CDN 或更新服务器。",
-        ) {
-            SettingsAccountRows(content.uiState, content.navigator, content.accountsExpanded, content.onExpandAccounts, activeSiteId)
+@Composable
+internal fun SettingsListContent.SiteAccessRows() {
+    val activeSiteId = uiState.activeSite?.id ?: uiState.settings.activeSiteId
+    SettingsAccountRows(uiState, navigator, accountsExpanded, onExpandAccounts, activeSiteId)
+    RavenGroupedDivider(insetWithIcon = true)
+    ChallengeSessionSettingsRow(
+        onLaunchChallenge = { navigator.launchChallengeVerification(it) },
+        snackbarHostState = snackbarHost,
+    )
+}
 
-            RavenGroupedDivider(insetWithIcon = true)
-            ChallengeSessionSettingsRow(
-                onLaunchChallenge = { siteId -> content.navigator.launchChallengeVerification(siteId) },
-                snackbarHostState = snackbarHost,
-            )
-
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "网络诊断与镜像状态",
-                subtitle = "查看系统代理、路由纪元 #${content.uiState.routeEpoch}、站点镜像租约与 DNS/TLS 实测",
-                value = if (content.uiState.isConnectedNetwork) "在线" else "离线",
-                icon = RavenIcons.Outlined.NetworkCheck,
-                showChevron = true,
-                onClick = {
-                    content.actions.diagnostics.onOpenDiagnostics(activeSiteId)
-                    content.onOpenSheet(SettingsSheetKind.DIAGNOSTICS)
-                },
-                modifier = Modifier.testTag("settings_network_diagnostics_row"),
-            )
-        }
-    }
+@Composable
+internal fun SettingsListContent.NetworkDiagnosticsRow() {
+    val activeSiteId = uiState.activeSite?.id ?: uiState.settings.activeSiteId
+    RavenGroupedRow(
+        title = "网络诊断与镜像状态",
+        subtitle = "查看系统代理、路由纪元 #${uiState.routeEpoch}、站点镜像租约与 DNS/TLS 实测",
+        value = if (uiState.isConnectedNetwork) "在线" else "离线",
+        icon = RavenIcons.Outlined.NetworkCheck,
+        showChevron = true,
+        onClick = {
+            actions.diagnostics.onOpenDiagnostics(activeSiteId)
+            onOpenSheet(SettingsSheetKind.DIAGNOSTICS)
+        },
+        modifier = Modifier.testTag("settings_network_diagnostics_row"),
+    )
 }

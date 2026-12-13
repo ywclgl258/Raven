@@ -1,55 +1,169 @@
 package com.raven.app.feature.settings
 
-import java.util.Locale
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
 
-private val settingsGroupSearchKeywords: Map<SettingsGroup, List<String>> = mapOf(
-    SettingsGroup.GENERAL to listOf(
-        "通用", "外观", "启动", "默认站点", "降低透明度", "磨砂", "减弱动效", "动效", "动画",
-        "音效", "触感", "触感反馈", "震动", "motion", "haptic",
-        "标签翻译", "词典", "教程", "引导", "主题", "深色", "浅色", "动态取色", "theme", "dynamic",
+/** 每个小节同时提供详情内容和搜索入口，搜索结果沿用相同的权限与操作。 */
+internal enum class SettingsSection(
+    val group: SettingsGroup,
+    @StringRes val title: Int,
+    val keywords: String,
+    val ownerKeywords: String = "",
+    val ownerOnly: Boolean = false,
+    @StringRes val footer: Int? = null,
+    val rows: @Composable SettingsListContent.() -> Unit,
+) {
+    STARTUP(
+        SettingsGroup.GENERAL, R.string.settings_startup, "启动默认站点 首页 重置新手引导 重置功能新手引导 教程",
+        rows = { StartupRows() },
     ),
-    SettingsGroup.PRIVACY to listOf(
-        "隐私", "安全", "无痕", "站点无痕", "封面模糊", "安全视图", "boss key",
-        "防截屏", "录屏", "flag_secure", "应用锁", "pin", "密码", "生物识别", "指纹",
-        "访客", "伪装", "decoy", "锁定超时", "桌面图标", "应用伪装", "私密空间", "lock",
+    THEME(
+        SettingsGroup.GENERAL, R.string.settings_theme, "深色 浅色 跟随系统 动态配色 动态取色 theme dynamic",
+        rows = {
+            ThemeAppearanceSettings(
+                mode = uiState.settings.themeMode,
+                dynamicColorEnabled = uiState.settings.dynamicColorEnabled,
+                onSelectMode = actions.appearance.onSelectThemeMode,
+                onToggleDynamicColor = actions.appearance.onToggleDynamicColor,
+            )
+        },
     ),
-    SettingsGroup.PLAYBACK to listOf(
-        "视频", "播放", "画质", "清晰度", "倍速", "自动播放", "全屏", "横屏",
-        "后台音频", "流媒体缓存", "seek", "拖拽", "播放器", "video", "audio",
+    INTERACTION(
+        SettingsGroup.GENERAL, R.string.settings_interaction,
+        "减少透明效果 降低透明度 磨砂 减弱动效 动画 交互短音效 触感反馈 震动 振动 motion haptic",
+        rows = { GeneralExperienceSwitches(uiState, actions) },
     ),
-    SettingsGroup.READING to listOf(
-        "漫画", "写真", "阅读", "阅读器", "三段点击", "翻页", "状态栏", "宽图", "分割",
-        "预加载", "内存", "解码", "并发", "线程", "reader", "comic", "prefetch",
+    TAGS(
+        SettingsGroup.GENERAL, R.string.settings_translation, "翻译标签 中文标签词典翻译 标签中文词典 译名 字典",
+        rows = { TranslationRows() },
     ),
-    SettingsGroup.STORAGE to listOf(
-        "下载", "存储", "缓存", "wi-fi", "wifi", "流量", "自动清理", "连载", "章节",
-        "迁移", "存储健康", "重复", "去重", "图片缓存", "清理", "storage", "cache",
+    BROWSING(
+        SettingsGroup.PRIVACY, R.string.settings_browsing,
+        "无痕模式 按站点自动无痕 站点无痕 一键封面模糊 模糊封面 安全视图 boss key 全局防截屏保护 截图 录屏 flag_secure 历史",
+        rows = { BrowsingPrivacyRows() },
     ),
-    SettingsGroup.SYNC to listOf(
-        "通知", "后台", "同步", "订阅", "追更", "自动缓存", "收件箱", "提醒",
-        "webdav", "云同步", "sync", "notification",
+    LOCK(
+        SettingsGroup.PRIVACY, R.string.settings_lock,
+        "启动时验证 pin 应用启动 设置应用锁 修改或清除解锁 密码 生物识别 指纹 lock",
+        ownerKeywords = "访客 伪装 decoy 后台自动锁定超时", footer = R.string.settings_lock_footer,
+        rows = {
+            SettingsAppLockRows(uiState, actions, onOpenSheet)
+            if (!uiState.isDecoySession) SettingsLockTimeout(uiState, actions)
+        },
     ),
-    SettingsGroup.SITES to listOf(
-        "站点", "网络", "账号", "登录", "cookie", "屏蔽词", "过滤", "诊断", "镜像",
-        "代理", "连通性", "account", "mirror", "diagnostics",
+    DISGUISE(
+        SettingsGroup.PRIVACY, R.string.settings_disguise, "桌面图标", ownerKeywords = "私密空间",
+        rows = { actions.extras.privacyExtras() },
     ),
-    SettingsGroup.ABOUT to listOf(
-        "数据", "关于", "备份", "恢复", "加密备份", "局域网", "多设备", "lan",
-        "反馈", "日志", "版本", "更新", "开源许可", "license", "backup", "update",
+    ACCOUNTS(
+        SettingsGroup.SITES, R.string.settings_access,
+        "管理站点账号 账户 登录 注销 cookie 站点安全验证会话 年龄验证 cloudflare account",
+        footer = R.string.settings_access_footer,
+        rows = { SiteAccessRows() },
     ),
-)
+    NETWORK(
+        SettingsGroup.SITES, R.string.settings_diagnostics,
+        "网络诊断与镜像状态 代理 连通性 路由 mirror diagnostics dns tls",
+        rows = { NetworkDiagnosticsRow() },
+    ),
+    QUALITY(
+        SettingsGroup.PLAYBACK, R.string.settings_quality, "默认清晰度 分辨率 全局默认倍速 速度 画质",
+        rows = { PlaybackQualityRows() },
+    ),
+    BEHAVIOR(
+        SettingsGroup.PLAYBACK, R.string.settings_behavior,
+        "自动播放详情页视频 手动播放自动匹配方向全屏 手动播放时自动全屏 横屏 后台音频继续播放 切出播放器自动画中画 video audio pip",
+        rows = { PlaybackBehaviorRows() },
+    ),
+    BUFFER(
+        SettingsGroup.PLAYBACK, R.string.settings_buffer, "流媒体缓存 流式缓存 seek 会话缓存 拖拽 回看缓存",
+        rows = { PlaybackCacheRows() },
+    ),
+    NAVIGATION(
+        SettingsGroup.READING, R.string.settings_navigation,
+        "阅读器三段点击翻页 阅读器底部状态栏进度 双页宽图自动分割 reader comic",
+        rows = { ReaderNavigationRows() },
+    ),
+    LOADING(
+        SettingsGroup.READING, R.string.settings_loading,
+        "阅读预加载页数 阅读内存解码上限 图集并发加载与下载线程 prefetch",
+        rows = { ReaderLoadingRows() },
+    ),
+    UPSCALE(
+        SettingsGroup.READING, R.string.settings_upscale, "图片阅读超分放大 超分辨率 ai 超分引擎 超分模型 upscale",
+        rows = { ReaderUpscaleRows() },
+    ),
+    OFFLINE(
+        SettingsGroup.STORAGE, R.string.settings_offline,
+        "仅非计费网络下载 wi-fi wifi 流量 读完后自动清理离线文件 每连载仅保留最新 已读章节自动清理",
+        rows = {
+            OfflineRetentionRows(
+                uiState, actions.cache.onToggleDownloadUnmeteredOnly, actions.cache.onSelectOfflineCleanup,
+                actions.sync.onSelectSeriesRetentionMaxChapters, actions.sync.onToggleAutoDeleteReadChapters,
+            )
+        },
+    ),
+    STORAGE(
+        SettingsGroup.STORAGE, R.string.settings_tools,
+        "存储位置管理 存储空间体检 存储健康 迁移 路径 目录 重复漫画检查 去重 storage",
+        rows = {
+            StorageToolRows(uiState, navigator::openStorageMigration, navigator::openStorageHealth, navigator::openDuplicateScanner)
+        },
+    ),
+    CACHE(
+        SettingsGroup.STORAGE, R.string.settings_cache,
+        "清除缓存 阅读缓存占用 流媒体与 seek 缓存 封面与缩略图缓存 图片缓存 全部临时缓存 cache",
+        rows = { CacheCleanupRows() },
+    ),
+    SUBSCRIPTIONS(
+        SettingsGroup.NOTIFICATIONS, R.string.settings_subscriptions, "后台检查订阅更新 后台同步 追更自动缓存数量 追更缓存",
+        rows = { SubscriptionRows() },
+    ),
+    INBOX(
+        SettingsGroup.NOTIFICATIONS, R.string.settings_inbox, "收件箱更新通知 系统通知权限 提醒 notification",
+        footer = R.string.settings_inbox_footer,
+        rows = { NotificationRows() },
+    ),
+    BACKUP(
+        SettingsGroup.SYNC, R.string.settings_backup, "数据 加密备份与恢复 导入 导出 backup",
+        ownerOnly = true, footer = R.string.settings_backup_footer,
+        rows = { BackupRow() },
+    ),
+    SYNC(
+        SettingsGroup.SYNC, R.string.settings_devices, "局域网多设备同步 局域网同步 lan sync",
+        ownerKeywords = "webdav 云同步",
+        rows = { SyncRows() },
+    ),
+    VERSION(
+        SettingsGroup.ABOUT, R.string.settings_versions, "当前版本 自动检查更新 检查应用版本更新 update",
+        footer = R.string.settings_updates_footer,
+        rows = { VersionRows() },
+    ),
+    SUPPORT(
+        SettingsGroup.ABOUT, R.string.settings_support, "反馈问题 日志 开源许可与免责说明 license",
+        rows = { SupportRows() },
+    ),
+}
 
-internal fun filterSettingsGroups(query: String): Set<SettingsGroup> {
-    val tokens = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter(String::isNotEmpty)
-    if (tokens.isEmpty()) return SettingsGroup.entries.toSet()
-    return SettingsGroup.entries.filterTo(LinkedHashSet()) { group ->
-        val haystack = buildString {
-            append(group.label.lowercase(Locale.ROOT))
-            settingsGroupSearchKeywords[group].orEmpty().forEach {
-                append(' ')
-                append(it.lowercase(Locale.ROOT))
-            }
+private val whitespace = Regex("\\s+")
+
+internal fun filterSettingsSections(
+    query: String,
+    isDecoy: Boolean,
+    text: (Int) -> String,
+): List<SettingsSection> {
+    val visible = SettingsSection.entries.filterNot { isDecoy && it.ownerOnly }
+    if (query.isBlank()) return visible
+    val tokens = query.trim().lowercase().split(whitespace)
+    return visible.groupBy { it.group }.flatMap { (group, sections) ->
+        val category = text(group.title(isDecoy)).lowercase()
+        val index = sections.associateWith { section ->
+            val extras = if (isDecoy) "" else section.ownerKeywords
+            "${text(section.title)} ${section.keywords} $extras".lowercase()
         }
-        tokens.all { token -> haystack.contains(token) }
+        // 分类名可限定搜索范围。小节能直接命中时，避免把同类的其他设置一起带出。
+        index.filterValues { words -> tokens.all { it in words } }.keys.ifEmpty {
+            index.filterValues { words -> tokens.all { it in category || it in words } }.keys
+        }
     }
 }

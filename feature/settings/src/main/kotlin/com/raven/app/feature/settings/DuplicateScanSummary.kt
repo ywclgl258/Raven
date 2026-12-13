@@ -30,6 +30,9 @@ internal fun LazyListScope.duplicateScanSummary(
     onRescan: () -> Unit,
     onCancelScan: () -> Unit,
 ) {
+    if (!uiState.isScanning && (uiState.report == null && !uiState.errorMessage.isNullOrBlank() ||
+        uiState.report != null && uiState.scannedBooks == 0)
+    ) return
     item(key = "duplicate_hero_summary") {
         val screenTones = duplicateScreenTones(uiState)
         val groupTone = if (uiState.groups.isNotEmpty()) RavenStatusTone.WARNING else RavenStatusTone.SUCCESS
@@ -129,10 +132,12 @@ internal fun LazyListScope.duplicateScanStatus(
 
     if (!uiState.isScanning && uiState.report != null && uiState.groups.isEmpty()) {
         item(key = "duplicate_empty_state") {
+            val empty = uiState.scannedBooks == 0
             RavenEmptyState(
-                title = "未发现重复漫画",
-                message = "已检查 ${uiState.scannedBooks} 本完整下载与本地导入漫画，所有作品内容指纹均唯一。",
-                icon = RavenIcons.Outlined.CheckCircle,
+                title = if (empty) "暂无可检查的漫画" else "未发现重复漫画",
+                message = if (empty) "下载完整漫画或导入本地漫画后，可在这里检查重复文件。"
+                else "已检查 ${uiState.scannedBooks} 本完整下载和本地导入的漫画。",
+                icon = if (empty) RavenIcons.Outlined.Folder else RavenIcons.Outlined.CheckCircle,
             )
         }
     }

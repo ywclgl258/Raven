@@ -5,14 +5,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -38,17 +35,13 @@ internal fun CrossSiteResultsBody(
     onAtTopChange: ((Boolean) -> Unit)? = null,
 ) {
     val colors = LocalRavenColors.current
-    val gridState = key(uiState.submittedQuery, uiState.crossSiteFilterSiteId?.value) {
+    val gridState = key(uiState.submittedQuery, uiState.crossSiteFilterSiteId?.value, uiState.sort) {
         rememberLazyStaggeredGridState()
     }
     val aspectRatioCache = remember { mutableStateMapOf<String, Float>() }
-    val showEmptyBuckets = rememberSaveable(uiState.submittedQuery) { mutableStateOf(false) }
     CrossSiteGridScroll(onAtTopChange, gridState)
     val siteShortNames = remember(uiState.allSites) {
         uiState.allSites.associate { it.id to it.shortName }
-    }
-    val (emptyBuckets, primaryBuckets) = remember(uiState.crossSiteBuckets) {
-        uiState.crossSiteBuckets.partition { it.status == CrossSiteStatus.EMPTY }
     }
     val totalBuckets = uiState.crossSiteBuckets.size
     val completedBuckets = uiState.crossSiteCompletedCount.coerceIn(0, totalBuckets)
@@ -65,15 +58,13 @@ internal fun CrossSiteResultsBody(
                     .testTag("cross_site_progress_bar"),
             )
         }
-        // Per-site live status / retry / load-more pills (collapses with search header on scroll down)
         CrossSiteStatusBar(
             uiState, navigator, statusBarVisible, statusBarEnter, statusBarExit,
-            onToggleFilterSite, onRetrySite, onLoadMoreSite, emptyBuckets, primaryBuckets,
-            completedBuckets, totalBuckets, showEmptyBuckets,
+            onToggleFilterSite, onRetrySite, onLoadMoreSite,
         )
         CrossSiteResultStage(
             uiState, pluginResolver, navigator, onLoadMoreSite, onRetryAll, onItemLongClick,
-            gridState, aspectRatioCache, siteShortNames, completedBuckets, totalBuckets,
+            gridState, aspectRatioCache, siteShortNames,
         )
     }
 }

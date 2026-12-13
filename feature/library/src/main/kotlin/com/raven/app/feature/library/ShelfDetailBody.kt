@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,7 +46,6 @@ internal fun ShelfDetailContent(
             Column(modifier = Modifier.fillMaxSize()) {
                 RavenTopBar(
                     title = uiState.title.ifBlank { if (uiState.isSmartShelf) "智能片单" else "片单详情" },
-                    subtitle = "${uiState.visibleEntries.size} / ${uiState.totalItemCount} 项 · ${uiState.filterState.viewSort.label}",
                     navigationIcon = {
                         RavenIconButton(onClick = navigator::navigateBack, contentDescription = "返回") {
                             Icon(

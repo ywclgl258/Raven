@@ -43,6 +43,7 @@ internal class SearchDiscoveryController(
     private val activeSiteIdFlow: Flow<SiteId>,
     private val visibilityFlow: Flow<PrivateLibraryVisibility?> = flowOf(null),
     private val sessionStore: SiteSessionStore? = null,
+    private val discoveryVisible: Flow<Boolean> = flowOf(true),
 ) {
     private val cache = HashMap<SiteDiscoveryKey, SiteDiscoverySnapshot>()
 
@@ -63,14 +64,15 @@ internal class SearchDiscoveryController(
 
     val flow: Flow<SiteDiscoverySnapshot> = channelFlow {
         var load: Job? = null
-        targets.collect { (key, policy) ->
+        combine(targets, discoveryVisible, ::Pair).collect { (target, visible) ->
+            val (key, policy) = target
             if (!key.isCurrent()) return@collect
             // Publish the new site's or account's state even if the previous fetch is still unwinding.
             load?.cancel()
             val cached = cachedSnapshot(key, policy)
             val plugin = siteRegistry.get(key.siteId)
             when {
-                policy?.allowsSite(key.siteId) == false || plugin?.feedSource == null ->
+                !visible || policy?.allowsSite(key.siteId) == false || plugin?.feedSource == null ->
                     send(SiteDiscoverySnapshot(key))
                 cached != null && System.currentTimeMillis() - cached.fetchedAtMs < SearchViewModel.DISCOVERY_CACHE_TTL_MS ->
                     send(cached)
