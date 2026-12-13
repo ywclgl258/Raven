@@ -129,9 +129,13 @@ internal suspend fun JmcomicSitePlugin.fetchDocument(
             val location = response.header("Location")
                 ?: throw SiteException.Network("禁漫天堂跳转缺少目标地址", siteId = SiteId.JMCOMIC)
             val target = current.resolve(location)
-                ?.takeIf { isRedirectAllowed(initial, it) }
-                ?: throw SiteException.Network("禁漫天堂页面发生非预期跳转：$location", siteId = SiteId.JMCOMIC)
-            current = target
+            if (initial.encodedPath == JmcomicSitePlugin.SEARCH_PATH && target != null &&
+                isSiteUrl(target) && target.encodedPath == "/error/invalid_search"
+            ) {
+                throw SiteException.Unsupported("站点不接受此搜索词，请尝试更完整的关键词", SiteId.JMCOMIC)
+            }
+            current = target?.takeIf { isRedirectAllowed(initial, it) }
+                ?: throw SiteException.Network("禁漫天堂页面发生非预期跳转", siteId = SiteId.JMCOMIC)
             return@repeat
         }
 

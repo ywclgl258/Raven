@@ -31,11 +31,17 @@ internal object LeakGalleryParser {
     private val numericId = Regex("[1-9][0-9]*")
 
     fun recognizesPage(html: String): Boolean =
-        html.contains("id=\"ng-state\"") && (html.contains("<app-medias-album") || html.contains("<video"))
+        html.contains("id=\"ng-state\"") && (html.contains("<app-medias-album") || html.contains("<video") ||
+            html.contains("<app-search") && html.contains("<app-models-album"))
 
     fun feed(document: Document): List<MediaItem> {
-        if (document.selectFirst("app-medias-album") == null) throw parseError("未找到视频列表")
-        val records = state(document).values.asSequence().flatMap { value ->
+        val transfer = state(document)
+        if (document.selectFirst("app-medias-album") == null) {
+            val search = siteUri(document.location())?.path?.startsWith("/search/") == true
+            if (search && document.selectFirst("app-search app-models-album") != null) return emptyList()
+            throw parseError("未找到视频列表")
+        }
+        val records = transfer.values.asSequence().flatMap { value ->
             val items = when (value) {
                 is JsonArray -> value
                 is JsonObject -> value["items"] as? JsonArray

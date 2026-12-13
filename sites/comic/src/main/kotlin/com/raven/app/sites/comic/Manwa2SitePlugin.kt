@@ -143,6 +143,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
 
         val ALL_SITE_HOSTS: List<String> = listOf(
             "manwauu.cc",
+            "www.manwacs.cc",
             "manwari.cc",
             "manwaan.cc",
             "manwaye.cc",
@@ -185,7 +186,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
             primaryKind = MediaKind.SERIAL_COMIC,
             supportedKinds = setOf(MediaKind.SERIAL_COMIC),
             defaultHost = "manwauu.cc",
-            mirrorHosts = ALL_SITE_HOSTS.drop(1) + ALL_SITE_HOSTS.map { "www.$it" },
+            mirrorHosts = ALL_SITE_HOSTS.drop(1) + ALL_SITE_HOSTS.filterNot { it.startsWith("www.") }.map { "www.$it" },
             accessNote = "支持多镜像自动跳转、多图源 CDN 自愈及 AES-CBC 图片透明解密",
             capabilities = setOf(
                 SiteCapability.FEED,

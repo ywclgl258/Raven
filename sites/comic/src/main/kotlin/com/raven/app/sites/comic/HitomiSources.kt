@@ -35,7 +35,7 @@ internal fun hitomiFeedSource(plugin: HitomiSitePlugin): FeedSource = object : F
         )
         suspend fun loadRanking(section: String): FeedSection? {
             val request = FeedRequest(SiteId.HITOMI, section = section, sort = FeedSort.POPULAR, language = language)
-            val rankedPage = runCatching { loadFeed(request) }
+            val rankedPage = runCatching { plugin.executeFeed(request, previewSize = 6) }
                 .onFailure { if (it is CancellationException) throw it }.getOrNull()
                 ?.takeIf { it.items.isNotEmpty() } ?: return null
             return FeedSection(

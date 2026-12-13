@@ -24,6 +24,21 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class Asmr100SitePluginTest {
+    @Test
+    fun imageOnlyWorkPreservesMetadataWithoutInventingAudio() = runBlocking {
+        val http = FakeHttpClientAdapter()
+        val api = Asmr100SitePlugin.API_BASE
+        http.onMatching({ it.url == "$api/api/search/" }) { request ->
+            com.raven.app.core.sitespi.SiteHttpResponse(200, request.url, body = searchPayload(workNode(30001)).encodeToByteArray())
+        }
+        http.onGet("$api/api/work/30001", body = workNode(30001).toString())
+        http.onGet("$api/api/tracks/30001?v=2", body = """[{"type":"image","title":"cover.jpg"}]""")
+        val detail = pluginFor(http).videoSource.loadVideoDetail("https://www.asmr-100.com/work/RJ30001")
+        assertEquals("RJ30001", detail.item.id)
+        assertTrue(detail.streams.isEmpty())
+        assertTrue(detail.downloadStreams.isEmpty())
+    }
+
 
     // ---- fixtures ----
 

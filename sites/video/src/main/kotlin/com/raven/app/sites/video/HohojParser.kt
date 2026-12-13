@@ -87,7 +87,9 @@ internal object HohojParser {
     fun videoId(uri: URI?): String? = idAtPath(uri, "/video")
 
     fun embedId(doc: Document): String? {
-        val src = doc.selectFirst("div.player-col > iframe.player[src]:not([srcdoc])")?.attr("src")
+        val frame = "iframe.player[src]:not([srcdoc])"
+        val src = doc.select("div.player-col > $frame, div.player-col > .hh-player > $frame")
+            .singleOrNull()?.attr("src")
         return playbackId(VideoSiteSupport.resolveAbsolute(BASE_URL, src), "/embed")
     }
 
@@ -119,6 +121,7 @@ internal object HohojParser {
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("meta[property=og:title]")?.attr("content").orEmpty())
             .ifBlank { jsonLd?.title.orEmpty() }
+            .ifBlank { HtmlUrlCleaner.cleanText(doc.selectFirst("h1.hh-watch__title")?.text().orEmpty()) }
             .ifBlank { HtmlUrlCleaner.cleanText(doc.title()) }
         val cover = coverUrl(doc.selectFirst("meta[property=og:image]")?.attr("content"))
             .ifBlank { coverUrl(jsonLd?.thumbnailUrl) }

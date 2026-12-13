@@ -109,20 +109,10 @@ class CanaryRunnerTest {
 
     @Test
     fun `challenge-capable sites skip challenge-protected search and detail while running public home`() = runTest {
-        val homeHtml = """
-            <div class="page-content">
-              <div class="category-page video-list-item">
-                <div class="card my-1">
-                  <a href="/DEMO-123"><img src="/cover.jpg"></a>
-                  <div class="card-body"><h5 class="card-title">Sample Clip</h5></div>
-                </div>
-              </div>
-            </div>
-        """.trimIndent()
         val registry = productionRegistry(FixtureHttp { request ->
             val path = URI(request.url).path
             if (path == "/censored/filter") {
-                SiteHttpResponse(200, request.url, body = homeHtml.toByteArray())
+                SiteHttpResponse(200, request.url, body = JAVMENU_HOME.toByteArray())
             } else {
                 SiteHttpResponse(
                     code = 403,
@@ -151,7 +141,32 @@ class CanaryRunnerTest {
         }
     }
 
+    @Test
+    fun verifiedMetadataWithoutAPlayerDoesNotPassPlaybackProbe() = runTest {
+        val registry = productionRegistry(FixtureHttp { request ->
+            val body = if (request.url.endsWith("/DEMO-123")) {
+                """<link rel="canonical" href="/DEMO-123"><meta property="og:url" content="/DEMO-123">
+                <h1 class="display-5">Sample</h1>"""
+            } else JAVMENU_HOME
+            SiteHttpResponse(200, request.url, body = body.encodeToByteArray())
+        })
+        val probes = CanaryRunner(listOf(registry.require(SiteId.JAVMENU))).run().sites.single().probes
+        assertEquals(listOf("passed", "passed", "skipped"), probes.map { it.outcome })
+        assertEquals("detail-unavailable", probes.last().reason)
+    }
+
     private companion object {
+        val JAVMENU_HOME = """
+            <div class="page-content">
+              <div class="category-page video-list-item">
+                <div class="card my-1">
+                  <a href="/DEMO-123"><img src="/cover.jpg"></a>
+                  <div class="card-body"><h5 class="card-title">Sample Clip</h5></div>
+                </div>
+              </div>
+            </div>
+        """.trimIndent()
+
         val FEED_HTML = """
             <div class="thumbs">
               <div data-video-card-id="1001" class="item thumb">

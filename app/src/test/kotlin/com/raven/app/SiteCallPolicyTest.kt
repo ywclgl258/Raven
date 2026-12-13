@@ -55,12 +55,13 @@ class SiteCallPolicyTest {
     @Test fun credentialsAreRebuiltByHostAndReadOnlyRequestsCannotSendThemInPostBodies() {
         val policy = SiteCallPolicy(site, accountEpoch = 3, handle = "opaque")
         val get = request.copy(
-            method = SiteHttpMethod.GET, body = null, contentType = null, rangeHeader = "bytes=12-45",
+            method = SiteHttpMethod.GET, body = null, contentType = null, rangeHeader = "bytes=12-45", timeoutMs = 90_000L,
             headers = mapOf("Authorization" to "Bearer opaque", "X-Site" to "demo.example"),
         )
         val approved = policy.authorize(get)
         assertEquals(mapOf("X-Site" to "demo.example"), approved.headers)
         assertEquals(get.rangeHeader, approved.rangeHeader)
+        assertEquals(40_000L, approved.timeoutMs)
         assertEquals(3L, approved.authEpoch)
         assertTrue(runCatching { policy.authorize(get.copy(headers = mapOf("Authorization" to "Bearer real"))) }.isFailure)
         assertTrue(runCatching { policy.authorize(get.copy(rangeHeader = "bytes=12-45,55-60")) }.isFailure)

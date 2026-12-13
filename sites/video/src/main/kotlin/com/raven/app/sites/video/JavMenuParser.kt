@@ -41,8 +41,7 @@ internal object JavMenuParser {
     fun detail(document: Document, link: ResolvedLink.Video): VideoDetail {
         val finalLink = videoLink(document.location())
         if (finalLink?.id != link.id) throw SiteException.ParseError("JavMenu 详情地址与所选作品不匹配", siteId)
-        val player = document.selectFirst(PLAYER)
-            ?: throw SiteException.ParseError("JavMenu 详情缺少主播放器", siteId)
+        val player = document.selectFirst(PLAYER) ?: return metadataDetail(document, finalLink)
         val playlist = mediaUrl(player.attr("data-m3u8"), document.baseUri())
             .takeIf { value -> httpsUri(value)?.rawPath?.endsWith(".m3u8", ignoreCase = true) == true }
             ?: throw SiteException.ParseError("JavMenu 主播放器未提供有效的 HLS 清单", siteId)
@@ -89,6 +88,23 @@ internal object JavMenuParser {
         val uri = siteUri(url) ?: return null
         val code = HtmlUrlCleaner.decodePathSegments(sitePath(uri)).singleOrNull()?.takeIf(workCode::matches) ?: return null
         return ResolvedLink.Video(siteId, code.uppercase(Locale.ROOT), "$BASE_URL/$code")
+    }
+
+    private fun metadataDetail(document: Document, link: ResolvedLink.Video): VideoDetail {
+        val title = HtmlUrlCleaner.cleanText(document.selectFirst("h1.display-5")?.text().orEmpty())
+        val canonical = document.selectFirst("link[rel=canonical]")?.absUrl("href")
+        val share = document.selectFirst("meta[property=og:url]")?.absUrl("content")
+        if (title.isBlank() || document.selectFirst("#primary-player, video#seo-main-video") != null ||
+            listOf(canonical, share).any { it == null || videoLink(it)?.id != link.id }
+        ) {
+            throw SiteException.ParseError("JavMenu 详情缺少可验证的作品信息", siteId)
+        }
+        val description = document.selectFirst("meta[property=og:description]")?.attr("content").orEmpty()
+        return VideoDetail(
+            item = MediaItem(siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, title),
+            description = HtmlUrlCleaner.cleanText(description),
+            related = cards(document).filter { it.id != link.id },
+        )
     }
 
     private fun cards(document: Document): List<MediaItem> = document.select(CARD).mapNotNull { card ->

@@ -76,7 +76,7 @@ internal suspend fun Manwa2SitePlugin.resolveActualHost(): String {
                 if (resp.isSuccessful) {
                     val parsedFinal = ComicUrl.parseStrictHttps(resp.finalUrl)
                         ?.takeIf { descriptor.matchesHost(it.host) || it.host in mirrors }
-                    val finalHost = parsedFinal?.host ?: candidate
+                    val finalHost = parsedFinal?.host ?: continue
                     mirrorRouter.reportHostSuccess(candidate, routeKey)
                     resolvedHost = Manwa2SitePlugin.ResolvedHost(finalHost, routeKey, mirrors, clockMs() + MirrorLeaseRouter.DEFAULT_LEASE_DURATION_MS)
                     return@withLock finalHost
@@ -121,8 +121,6 @@ internal suspend fun Manwa2SitePlugin.refreshAesKeyIfNeeded() {
 
 internal fun Manwa2SitePlugin.apiHeaders(host: String): Map<String, String> = mapOf(
     "Accept" to "*/*",
-    "Authorization" to "Bearer null",
-    "Cookie" to "route_idx=0; typeId=1",
     "Origin" to "https://$host",
     "Referer" to "https://$host/cate?page=1",
     "X-Requested-With" to "XMLHttpRequest",

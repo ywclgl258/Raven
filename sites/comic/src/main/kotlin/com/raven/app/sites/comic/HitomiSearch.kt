@@ -99,10 +99,37 @@ internal suspend fun HitomiSitePlugin.searchTermIds(term: HitomiSitePlugin.Searc
             fetchBinary(HitomiSitePlugin.nozomiUrl(term.value, popular = false), allowMissing = true).bytes,
         )
     } else {
-        lookupWordInBTree(term.value)
+        lookupWordInBTree(term.value)?.let { result ->
+            wordMatchCount(result)
+            HitomiSitePlugin.decodeNozomiIds(result.copyOfRange(4, result.size))
+        }.orEmpty()
     }
 
-internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): List<Int> {
+private fun wordMatchCount(data: ByteArray): Int {
+    if (data.size !in 4..HitomiProtocol.MAX_INDEX_BYTES) {
+        throw SiteException.ParseError("Hitomi 搜索结果长度无效", siteId = SiteId.HITOMI)
+    }
+    val count = ByteBuffer.wrap(data).order(ByteOrder.BIG_ENDIAN).int
+    if (count < 0 || count * 4L + 4L != data.size.toLong()) {
+        throw SiteException.ParseError("Hitomi 搜索结果长度校验失败", siteId = SiteId.HITOMI)
+    }
+    return count
+}
+
+internal suspend fun pageWordMatches(data: ByteArray, offset: Int, oldest: Boolean): HitomiSearchPage {
+    // A frequent single word can exceed the boxed-set limit. Keep IDs packed and retain only one page.
+    val count = wordMatchCount(data)
+    val buffer = ByteBuffer.wrap(data, 4, data.size - 4).order(ByteOrder.BIG_ENDIAN)
+    val context = currentCoroutineContext()
+    val ids = IntArray(count) { index ->
+        if ((index and 0xFFF) == 0) context.ensureActive()
+        buffer.int.also { if (it <= 0) throw SiteException.ParseError("Hitomi 搜索编号无效", siteId = SiteId.HITOMI) }
+    }
+    ids.sort()
+    return pageHitomiExclusions(null, listOf(ids), emptySet(), offset, HitomiSitePlugin.PAGE_SIZE, oldest)
+}
+
+internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): ByteArray? {
     val version = fetchBinary("${HitomiSitePlugin.CDN_BASE}/galleriesindex/version").bytes
         .toString(Charsets.UTF_8).trim()
     if (!HitomiSitePlugin.INDEX_VERSION_REGEX.matches(version)) {
@@ -127,18 +154,10 @@ internal suspend fun HitomiSitePlugin.lookupWordInBTree(term: String): List<Int>
         }
         if (idx < node.keys.size && HitomiSitePlugin.compareUnsignedBytes(key, node.keys[idx]) == 0) {
             val (dataOffset, dataLength) = node.data[idx]
-            val dataBytes = fetchBinary("$base.data", offset = dataOffset, length = dataLength).bytes
-            if (dataBytes.size < 4) {
-                throw SiteException.ParseError("Hitomi 搜索结果不完整", siteId = SiteId.HITOMI)
-            }
-            val count = ByteBuffer.wrap(dataBytes).order(ByteOrder.BIG_ENDIAN).int.toLong()
-            if (count < 0L || count * 4L + 4L != dataBytes.size.toLong()) {
-                throw SiteException.ParseError("Hitomi 搜索结果长度校验失败", siteId = SiteId.HITOMI)
-            }
-            return HitomiSitePlugin.decodeNozomiIds(dataBytes.copyOfRange(4, dataBytes.size))
+            return fetchBinary("$base.data", offset = dataOffset, length = dataLength).bytes
         }
         val nextChild = node.children.getOrNull(idx) ?: 0L
-        if (nextChild == 0L) return emptyList()
+        if (nextChild == 0L) return null
         address = nextChild
     }
 

@@ -47,11 +47,13 @@ internal fun canaryClient(localProxyPort: Int? = null): OkHttpClient {
         .followRedirects(false)
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
+        .readTimeout(MAX_PAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         .build()
 }
 
 private const val REQUEST_TIMEOUT_MS = 10_000L
+private const val MAX_PAGE_TIMEOUT_MS = 40_000L
 
 internal class CanaryHttpClient(
     private val client: OkHttpClient = canaryClient(),
@@ -129,7 +131,8 @@ internal class CanaryHttpClient(
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(outgoing.build())
             request.timeoutMs?.takeIf { it > 0L }?.let {
-                call.timeout().timeout(it.coerceAtMost(REQUEST_TIMEOUT_MS), TimeUnit.MILLISECONDS)
+                val cap = if (request.kind == SiteRequestKind.PAGE) MAX_PAGE_TIMEOUT_MS else REQUEST_TIMEOUT_MS
+                call.timeout().timeout(it.coerceAtMost(cap), TimeUnit.MILLISECONDS)
             }
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

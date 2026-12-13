@@ -16,6 +16,22 @@ import org.junit.Test
 
 class JavMenuSitePluginTest {
     @Test
+    fun verifiedWorkWithoutPlayerHasMetadataOnlyButRejectsForeignIdentity() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val html = """<link rel="canonical" href="$DETAIL"><meta property="og:url" content="$DETAIL">
+            <meta property="og:description" content="Summary"><h1 class="display-5">Sample</h1>"""
+        http.onGet(DETAIL, body = html)
+        val detail = plugin.loadVideoDetail(DETAIL)
+        assertEquals("Sample", detail.item.title)
+        assertTrue(detail.streams.isEmpty())
+        val other = "$ORIGIN/DEMO-456"
+        http.onGet(other, body = html)
+        val invalid = suspendRunCatching { plugin.loadVideoDetail(other) }.exceptionOrNull()
+        assertTrue(invalid is SiteException.ParseError)
+    }
+
+    @Test
     fun browsesVerifiedCategoriesAndUsesSameListingPagination() = runTest {
         val http = FakeHttpClientAdapter()
         http.onGet("$ORIGIN/censored/filter", body = listing("/DEMO-123") + """

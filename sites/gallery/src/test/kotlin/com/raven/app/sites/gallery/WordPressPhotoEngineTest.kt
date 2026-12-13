@@ -156,6 +156,7 @@ class WordPressPhotoEngineTest {
         val plugin = EveriaSitePlugin(fakeHttp)
 
         val empty = plugin.searchSource.search(FeedRequest(SiteId.EVERIA, query = "missing"))
+        assertEquals(40_000L, fakeHttp.recordedRequests.last().timeoutMs)
         assertTrue(empty.items.isEmpty())
         assertFalse(empty.hasMore)
 

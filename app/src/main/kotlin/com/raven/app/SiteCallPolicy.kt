@@ -71,6 +71,8 @@ internal class SiteCallPolicy(
         val authorized = base.copy(
             headers = headers,
             rangeHeader = range,
+            timeoutMs = request.timeoutMs?.takeIf { !post && login == null && site.id.isLive && it > 0 }
+                ?.coerceAtMost(40_000L),
             sessionScope = if (useSession) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
             allowCookies = useSession,
             authEpoch = accountEpoch,

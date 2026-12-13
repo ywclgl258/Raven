@@ -22,6 +22,13 @@ internal class JmcomicChapterParser(
         }
         val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h1.pull-left")?.text().orEmpty())
         val images = doc.select("img[id^=album_photo]")
+        if (images.isEmpty() && doc.select(".scramble-page.thewayhome a[href]").any { link ->
+                val target = base.resolve(link.attr("href"))
+                target?.host == base.host && target.isDefaultHttpsPort && target.encodedPath == "/payment"
+            }
+        ) {
+            throw SiteException.Unsupported("原站仅返回付费提示，未提供公开阅读页", SiteId.JMCOMIC)
+        }
         if (title.isBlank() || images.isEmpty()) {
             throw SiteException.ParseError("禁漫天堂未返回可识别的公开图页", siteId = SiteId.JMCOMIC)
         }

@@ -9,6 +9,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import java.util.concurrent.TimeUnit
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -50,7 +51,11 @@ internal class SiteRequestHeaderInterceptor(
         } else if (effectiveKind == SiteRequestKind.MEDIA) {
             BrowserHeaders.applyMediaShape(builder, fetchSite = "cross-site")
         }
-        return chain.proceed(builder.build())
+        val timeout = tag?.siteRequest?.timeoutMs
+        val transport = if (effectiveKind == SiteRequestKind.PAGE && timeout != null && timeout > chain.readTimeoutMillis()) {
+            chain.withReadTimeout(timeout.coerceAtMost(40_000L).toInt(), TimeUnit.MILLISECONDS)
+        } else chain
+        return transport.proceed(builder.build())
     }
 
     private fun resolvePlugin(tag: SiteRequestTag?, host: String): SitePlugin? {

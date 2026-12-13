@@ -19,6 +19,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FetchSiteHeadersTest {
+    @Test
+    fun slowPageTimeoutIsBoundedAndDoesNotCarryToOtherCalls() {
+        val registry = SiteRegistry(emptyList())
+        val observed = mutableListOf<Int>()
+        val client = OkHttpClient.Builder()
+            .readTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
+            .addInterceptor(SiteRequestHeaderInterceptor(SiteRequestKind.PAGE) { registry })
+            .addInterceptor { chain ->
+                observed += chain.readTimeoutMillis()
+                okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(204).message("No Content").build()
+            }.build()
+        val page = SiteHttpRequest("https://photo.example/", timeoutMs = 60_000L)
+        for (siteRequest in listOf(page, page.copy(timeoutMs = null), page.copy(kind = SiteRequestKind.API))) {
+            val request = Request.Builder().url(page.url)
+                .tag(SiteRequestTag::class.java, SiteRequestTag(siteRequest = siteRequest)).build()
+            client.newCall(request).execute().use { assertEquals(204, it.code) }
+        }
+        assertEquals(listOf(40_000, 12_000, 12_000), observed)
+    }
+
 
     private fun descriptor(
         id: String = "photosite",

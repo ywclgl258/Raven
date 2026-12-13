@@ -45,7 +45,8 @@ internal suspend fun WordPressPhotoEngine.loadHomePage(language: ComicLanguage):
 internal suspend fun WordPressPhotoEngine.loadFeedPage(request: FeedRequest): FeedPage {
     val page = request.page.coerceAtLeast(1)
     val url = resolveFeedUrl(request)
-    val (doc, fromCache) = this.fetchDocument(url)
+    val timeout = if (request.query.isNullOrBlank()) null else 40_000L
+    val (doc, fromCache) = this.fetchDocument(url, timeoutMs = timeout)
     return parseFeedDocument(doc, request.copy(page = page), fromCache)
 }
 

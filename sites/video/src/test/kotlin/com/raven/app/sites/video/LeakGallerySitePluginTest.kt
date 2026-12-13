@@ -15,6 +15,20 @@ import org.junit.Test
 
 class LeakGallerySitePluginTest {
     @Test
+    fun creatorOnlySearchHasNoVideoHitsAndAChallengeHeaderStillWins() = runTest {
+        val http = FakeHttpClientAdapter()
+        val body = """<!-- DDoS-Guard --><app-search><app-models-album></app-models-album></app-search>
+            <script id="ng-state" type="application/json">{"models":[]}</script>"""
+        http.onGet("$SITE/search/a", body = body)
+        http.onGet("$SITE/search/b", body = body, headers = mapOf("cf-mitigated" to listOf("challenge")))
+        val plugin = LeakGallerySitePlugin(http)
+        val request = FeedRequest(SiteId.LEAKGALLERY, query = "a")
+        assertTrue(plugin.search(request).items.isEmpty())
+        val error = runCatching { plugin.search(request.copy(query = "b")) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+    }
+
+    @Test
     fun homeOnlyListsSiteVideosWithMatchingState() = runTest {
         val http = FakeHttpClientAdapter()
         http.onGet(

@@ -85,7 +85,10 @@ class SiteIsolationTest {
             "$origin/" to """<div class="inside-article"><div class="post-image"><a href="$origin/12345.html">
                 <img src="$origin/cover.jpg"></a></div><h2 class="entry-title"><a href="$origin/12345.html">Item</a></h2></div>""",
             video to """<meta property="og:title" content="Sample">
-                <div class="player-col"><iframe class="player" src="/embed?id=101"></iframe></div>""",
+                <div class="player-col"><div class="hh-player"><iframe class="player" src="/embed?id=101"></iframe></div></div>""",
+            "https://www.manwacs.cc/cate?page=1" to "<html></html>",
+            "https://www.manwacs.cc/api/search?type=mh&page=1&pageSize=20&keyword=sample" to
+                """{"code":200,"data":{"list":[{"id":102,"title":"Sample"}],"total":1}}""",
             "https://hohoj.tv/embed?id=101" to """<video id="my-video" src="$stream"></video>""",
             chapter to """<h1>Title</h1><div id="TextContent"><p>第一段</p></div>""",
         )
@@ -93,6 +96,9 @@ class SiteIsolationTest {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
                 assertFalse(request.allowCookies)
                 assertFalse(request.followRedirects)
+                if (request.url == "https://manwauu.cc/cate?page=1") {
+                    return SiteHttpResponse(301, request.url, mapOf("Location" to listOf("https://www.manwacs.cc/cate?page=1")))
+                }
                 val html = samples.getValue(request.url)
                 return SiteHttpResponse(200, request.url, body = html.encodeToByteArray())
             }
@@ -130,6 +136,9 @@ class SiteIsolationTest {
         assertEquals("12345", Json.decodeFromString<FeedPage>(feed).items.single().id)
         val detail = parse(SiteId.HOHOJ, "video", video)
         assertEquals(stream, Json.decodeFromString<VideoDetail>(detail).streams.single().url)
+        val request = FeedRequest(SiteId.MANWA2, query = "sample")
+        val search = parse(request.siteId, "search", Json.encodeToString(request))
+        assertEquals("102", Json.decodeFromString<FeedPage>(search).items.single().id)
         val novel = parse(SiteId.LINOVELIB, "chapter", chapter)
         assertEquals(NovelContentBlock.Paragraph("第一段"), Json.decodeFromString<NovelChapterContent>(novel).blocks.single())
     }

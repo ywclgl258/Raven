@@ -7,6 +7,20 @@ import org.junit.Test
 
 class Manwa2ChapterPaginationTest {
     @Test
+    fun migratedCataloguePinsTheApprovedDestinationBeforePost() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ it.url == "https://manwauu.cc/cate?page=1" }) {
+            FakeHttpClientAdapter.htmlResponse("https://www.manwacs.cc/cate?page=1", "<html></html>")
+        }
+        val plugin = Manwa2SitePlugin(http)
+        assertEquals("www.manwacs.cc", plugin.resolveActualHost())
+        assertEquals(false, plugin.descriptor.matchesHost("www.manwacs.cc.example.org"))
+        val headers = plugin.apiHeaders("www.manwacs.cc")
+        assertEquals(null, headers["Authorization"])
+        assertEquals(null, headers["Cookie"])
+    }
+
+    @Test
     fun middlePageWithoutPaginationStillLoadsTheDeclaredLastPage() = runTest {
         val requestedPages = mutableListOf<Int>()
         val plugin = chapterPlugin { page ->

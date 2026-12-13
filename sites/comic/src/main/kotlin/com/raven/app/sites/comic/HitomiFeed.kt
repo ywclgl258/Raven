@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.withPermit
 internal suspend fun HitomiSitePlugin.executeFeed(
     request: FeedRequest,
     excludeTags: List<String> = emptyList(),
+    previewSize: Int = HitomiSitePlugin.PAGE_SIZE,
 ): FeedPage = coroutineScope {
     if (request.page !in 1..HitomiSitePlugin.MAX_PAGE) {
         throw SiteException.ParseError("页码无效：${request.page}", siteId = SiteId.HITOMI)
@@ -91,7 +92,7 @@ internal suspend fun HitomiSitePlugin.executeFeed(
 
     val routing = fetchRouting(forceRefresh = false)
     val permits = Semaphore(HitomiSitePlugin.CONCURRENT_METADATA_PERMITS)
-    val cards = pageIds.map { id ->
+    val cards = pageIds.take(previewSize).map { id ->
         async {
             permits.withPermit {
                 try {
@@ -160,6 +161,14 @@ internal suspend fun HitomiSitePlugin.executeSearch(
     if (terms.isNotEmpty() && terms.all { it.excluded }) {
         return searchCache.getOrPutSuspend("$cacheKey|${request.page}") {
             executeExclusionSearch(terms, request.language, offset, popular, oldest, popularPeriod)
+        }
+    }
+
+    val word = terms.singleOrNull()?.takeIf { !it.excluded && ':' !in it.value }
+    if (word != null && !popular && request.language.languageKeys().isEmpty()) {
+        return searchCache.getOrPutSuspend("$cacheKey|${request.page}") {
+            val data = lookupWordInBTree(word.value) ?: return@getOrPutSuspend HitomiSearchPage(emptyList())
+            pageWordMatches(data, offset, oldest)
         }
     }
 

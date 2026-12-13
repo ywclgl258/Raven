@@ -9,6 +9,7 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.stringOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import com.raven.app.core.sitespi.safeArray
@@ -34,7 +35,8 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
         val tracksNodes = tracksDeferred.await()
 
         val trackSummary = Asmr100Parsers.parseTrackTree(tracksNodes)
-        if (trackSummary.streams.isEmpty()) {
+        val imageOnly = trackSummary.imageCount > 0 && tracksNodes.all { it.stringOrNull("type") == "image" }
+        if (trackSummary.streams.isEmpty() && !imageOnly) {
             throw SiteException.ParseError(
                 "作品没有可播放的音轨，可能已下架或为空",
                 siteId = Asmr100SitePlugin.SITE_ID,
@@ -103,7 +105,7 @@ internal fun asmrVideoSource(plugin: Asmr100SitePlugin): VideoSource = object : 
     override suspend fun refreshStreams(url: String): List<VideoStream> {
         val summary = refreshTrackSummary(url)
         if (summary.streams.isEmpty()) {
-            throw SiteException.ParseError("作品没有可播放的音轨", siteId = Asmr100SitePlugin.SITE_ID)
+            throw SiteException.Unsupported("作品没有可播放的音轨", siteId = Asmr100SitePlugin.SITE_ID)
         }
         return summary.streams
     }

@@ -15,6 +15,22 @@ import org.junit.Test
 
 class HohojSitePluginTest {
     @Test
+    fun wrappedMainPlayerKeepsIdentityAndRejectsOtherFrames() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_URL, body = """
+            <h1 class="hh-watch__title">Sample</h1>
+            <div class="player-col">
+                <div class="ad"><iframe class="player" src="/embed?id=202"></iframe></div>
+                <div class="hh-player"><iframe class="player" src="/embed?id=101"></iframe></div>
+            </div>
+        """)
+        http.onGet(EMBED_URL, body = """<video id="my-video" src="$STREAM_URL"></video>""")
+        val detail = HohojSitePlugin(http).videoSource.loadVideoDetail(DETAIL_URL)
+        assertEquals(STREAM_URL, detail.streams.single().url)
+        assertEquals("Sample", detail.item.title)
+    }
+
+    @Test
     fun homeKeepsUniqueCanonicalCards() = runTest {
         val http = FakeHttpClientAdapter()
         http.onGet(

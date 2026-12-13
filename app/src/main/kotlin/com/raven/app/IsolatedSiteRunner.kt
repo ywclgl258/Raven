@@ -57,7 +57,8 @@ internal class IsolatedSiteRunner(
         )
         val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle)
         val result = slots.withPermit {
-            withTimeoutOrNull(20_000) {
+            val slowSearch = site.id.isLive && operation in setOf("search", "feed")
+            withTimeoutOrNull(if (slowSearch) 45_000L else 20_000L) {
                 withWorker { socket -> exchange(socket, site, bundle, operation, payload, policy, session) }
             } ?: throw IOException("Isolated worker timed out")
         }
@@ -139,14 +140,15 @@ internal class IsolatedSiteRunner(
         val submitted = mutableSetOf<String>()
         var authorized = false
         var budget = 12 * 1024 * 1024
-        repeat(13) { count ->
+        val requestLimit = if (site.id.isLive && operation in setOf("home", "feed", "search")) 24 else 12
+        repeat(requestLimit + 1) { count ->
             val kind = input.readUTF()
             if (kind == "auth") throw SiteException.AuthRequired("请检查登录信息", site.id)
             if (kind == "result") {
                 require(!login || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
             }
-            require(kind == "http" && operation != "inspect" && count < 12 && budget > 0)
+            require(kind == "http" && operation != "inspect" && count < requestLimit && budget > 0)
             val request = policy.authorize(wire.request())
             val submit = login && request.method == SiteHttpMethod.POST
             if (submit) require(!authorized && submitted.add(request.url))
@@ -163,6 +165,6 @@ internal class IsolatedSiteRunner(
     }
 
     private companion object {
-        val RESPONSE_HEADERS = setOf("content-type", "content-range", "retry-after", "date")
+        val RESPONSE_HEADERS = setOf("content-type", "content-range", "retry-after", "date", "cf-mitigated")
     }
 }

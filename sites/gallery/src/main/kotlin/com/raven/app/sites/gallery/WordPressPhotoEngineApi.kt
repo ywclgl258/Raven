@@ -4,7 +4,7 @@ import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteHttpRequest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -27,14 +27,11 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
     url: String,
     headers: Map<String, String> = emptyMap(),
     allowCache: Boolean = true,
+    timeoutMs: Long? = null,
 ): Pair<Document, Boolean> {
     val siteId = descriptor.id
-    val response = httpClient.getText(
-        url = url,
-        siteId = siteId,
-        kind = SiteRequestKind.PAGE,
-        headers = headers,
-        allowCache = allowCache,
+    val response = httpClient.execute(
+        SiteHttpRequest(url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs),
     )
     val body = response.bodyText()
     val cfMitigated = response.header("cf-mitigated")

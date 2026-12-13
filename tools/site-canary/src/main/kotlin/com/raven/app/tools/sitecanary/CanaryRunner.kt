@@ -15,6 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -43,6 +44,7 @@ internal data class HttpObservation(val host: String, val status: Int)
 private class ProbeBudgetExceeded : CancellationException("Canary request budget exhausted")
 
 internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineContextElement(Key) {
+    var usedAlternateQuery = false
     private var requests = 0
     private val responses = mutableListOf<HttpObservation>()
 
@@ -69,7 +71,7 @@ internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineCon
 
 internal class CanaryRunner(
     private val plugins: List<SitePlugin>,
-    private val stageTimeoutMs: Long = 30_000L,
+    private val stageTimeoutMs: Long = 45_000L,
     private val detailPlugin: (SitePlugin) -> SitePlugin = { it },
 ) {
     suspend fun run(): CanaryReport = coroutineScope {
@@ -111,7 +113,14 @@ internal class CanaryRunner(
                 MediaKind.PHOTO -> "cosplay"
                 MediaKind.NOVEL -> "轻小说"
             }
-            val page = source.search(FeedRequest(plugin.id, language = descriptor.defaultLanguage, query = query, scope = scope))
+            val request = FeedRequest(plugin.id, language = descriptor.defaultLanguage, query = query, scope = scope)
+            val page = try {
+                source.search(request)
+            } catch (unsupported: SiteException.Unsupported) {
+                if (descriptor.primaryKind != MediaKind.COMIC || query.length != 1) throw unsupported
+                currentCoroutineContext()[ProbeTrace]?.usedAlternateQuery = true
+                source.search(request.copy(query = "love"))
+            }
             if (page.items.isEmpty() && (page.totalCount ?: 0) > 0) {
                 throw SiteException.ParseError("Search reported hits without usable items", plugin.id)
             }
@@ -138,7 +147,11 @@ internal class CanaryRunner(
         val item = when {
             sample.kind.isVideo || sample.kind.isAudio -> {
                 val source = plugin.videoSource ?: throw SiteException.Unsupported("No video/audio detail source", plugin.id)
-                source.loadVideoDetail(sample.url).item
+                val detail = source.loadVideoDetail(sample.url)
+                if (detail.streams.isEmpty() && detail.externalPlayers.isEmpty()) {
+                    throw SiteException.Unsupported("No playable source", plugin.id)
+                }
+                detail.item
             }
             sample.kind.isNovel -> {
                 val source = plugin.novelSource ?: throw SiteException.Unsupported("No novel detail source", plugin.id)
@@ -172,7 +185,7 @@ internal class CanaryRunner(
             if (value == null) {
                 Measurement(result("failed", SiteException.Network("Canary probe timed out", descriptor.id), "timeout"))
             } else {
-                Measurement(result("passed"), value)
+                Measurement(result("passed", reason = "alternate-query".takeIf { trace.usedAlternateQuery }), value)
             }
         } catch (_: ProbeBudgetExceeded) {
             Measurement(result("skipped", reason = "request-budget-exhausted"))
