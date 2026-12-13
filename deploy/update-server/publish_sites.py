@@ -1,0 +1,292 @@
+"""Prepare an offline-signable site catalog and publish a verified snapshot to nginx."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+from publish import PublishLock, _fsync_dir, atomic_write_text
+from publish_mirrors import LABEL, unique_pairs
+
+
+def bounded(path, limit):
+    with path.open("rb") as stream:
+        body = stream.read(limit + 1)
+    if not 0 < len(body) <= limit:
+        raise ValueError(f"Invalid file size: {path.name}")
+    return body
+
+
+def positive(value):
+    return type(value) is int and 0 < value < 2**63
+
+
+def parse_index(body, *, draft=False):
+    data = json.loads(body.decode(), object_pairs_hook=unique_pairs)
+    if not isinstance(data, dict):
+        raise ValueError("Invalid index")
+    fields = {"schemaVersion", "revision", "entries"}
+    if data.get("schemaVersion") == 2 and not draft:
+        fields.add("workerSha256")
+        require_hash(data.get("workerSha256"))
+    if set(data) != fields:
+        raise ValueError("Unexpected site catalog fields")
+    if not positive(data["schemaVersion"]) or data["schemaVersion"] not in (1, 2) or not positive(data["revision"]):
+        raise ValueError("Unsupported schema or revision")
+    entries = data["entries"]
+    if not isinstance(entries, list) or len(entries) > 128:
+        raise ValueError("Expected up to 128 sites")
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            raise ValueError("Expected a site entry")
+        site = entry["id"]
+        if not re.fullmatch("[a-z0-9][a-z0-9_-]{0,39}", site) or site == "local" or site in seen:
+            raise ValueError("Invalid or duplicate site ID")
+        seen.add(site)
+        if entry.get("status") not in ("active", "maintenance", "disabled", "retired"):
+            raise ValueError(f"Unsupported status for {site}")
+        fields = {"id", "status"}
+        if "entry" in entry:
+            fields.add("entry")
+            name = entry["entry"]
+            if (data["schemaVersion"] != 2 or "version" not in entry or not isinstance(name, str)
+                    or not re.fullmatch(r"com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin", name)):
+                raise ValueError("Invalid executable entry")
+        if "descriptor" in entry:
+            fields.add("descriptor")
+            if "entry" not in entry:
+                raise ValueError("Standalone site requires code")
+            check_descriptor(site, entry["descriptor"])
+        if "version" in entry:
+            if not positive(entry["version"]):
+                raise ValueError("Invalid rule version")
+            fields.add("version")
+            if not draft:
+                fields.add("sha256")
+                require_hash(entry.get("sha256"))
+        if set(entry) != fields:
+            raise ValueError("Unexpected site fields")
+    if (data["schemaVersion"] == 2) != any("entry" in row for row in entries):
+        raise ValueError("Executable entries require schema 2")
+    return data
+
+
+def require_hash(value):
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
+        raise ValueError("Invalid SHA-256")
+
+
+def dex(folder, site, limit):
+    body = bounded(folder / f"{site}.dex", limit)
+    if not re.match(rb"dex\n[0-9]{3}\x00", body):
+        raise ValueError("Expected DEX")
+    return body
+
+
+def assets(folder, data):
+    size = 0
+    if data["schemaVersion"] == 2:
+        body = dex(folder, "worker", 8 << 20)
+        size += len(body)
+        yield data, "workerSha256", "dex", body
+    for row in data["entries"]:
+        if "version" not in row:
+            continue
+        site = row["id"]
+        native = "entry" in row
+        body = dex(folder, site, 1 << 20) if native else rule(folder, site)
+        size += len(body)
+        if size > 16 << 20:
+            raise ValueError("Site packages exceed cache budget")
+        yield row, "sha256", "dex" if native else "json", body
+
+
+TEMPLATES = {"cosblay": "cosblay.com", "4khd": "www.4khd.com", "4kup": "4kup.net"}
+
+
+def check_host(host):
+    labels = host.split(".") if isinstance(host, str) else []
+    if (len(labels) < 2 or len(host) > 253 or not all(LABEL.fullmatch(label) for label in labels)
+            or not re.fullmatch("[a-z]+", labels[-1]) or labels[-1] in {"localhost", "local", "internal", "lan", "onion"}):
+        raise ValueError("Invalid origin")
+
+
+PUBLIC_CAPABILITIES = {
+    "FEED", "EXPLORE", "SEARCH", "ADVANCED_SEARCH", "DIRECTORY", "TAGS", "AUTHORS",
+    "CHARACTERS", "COMMENTS", "RELATED", "LANGUAGE_FILTER", "STREAM_QUALITIES", "DUAL_MEDIA",
+    "PREVIEW_ONLY", "LISTING_TAGS", "SERVER_EXCLUDE_TAGS",
+}
+KINDS = {"VIDEO", "AUDIO", "NOVEL", "PHOTO", "COMIC", "SERIAL_COMIC"}
+
+
+def check_descriptor(site, info):
+    if not isinstance(info, dict) or info.get("id") != site or site == "worker":
+        raise ValueError("Invalid standalone identity")
+    host = info.get("defaultHost")
+    check_host(host)
+    root = host.removeprefix("www.")
+    if "." not in root or info.get("mirrorHosts") or info.get("nativeTagSettingsUrl") is not None:
+        raise ValueError("Unsupported standalone origin")
+    name = info.get("displayName")
+    for label in (name, info.get("shortName", name)):
+        if not isinstance(label, str) or not label.strip() or len(label.encode("utf-16-le")) > 96 or not label.isprintable():
+            raise ValueError("Invalid display name")
+    capabilities = info.get("capabilities")
+    kind = info.get("primaryKind")
+    kinds = info.get("supportedKinds", [kind])
+    if (not isinstance(capabilities, list) or "FEED" not in capabilities or
+            not all(isinstance(v, str) and v in PUBLIC_CAPABILITIES for v in capabilities) or
+            not isinstance(kinds, list) or kind not in kinds or
+            not all(isinstance(v, str) and v in KINDS for v in kinds)):
+        raise ValueError("Unsupported site capabilities")
+    sections = info.get("sections", [])
+    if not isinstance(sections, list) or any(
+            not isinstance(row, dict) or row.get("requiresAuth") or row.get("mediaKind", kind) not in kinds
+            for row in sections):
+        raise ValueError("Invalid standalone section")
+    profile = info.get("networkProfile", {})
+    if not isinstance(profile, dict) or profile.keys() - {"apiHosts", "mediaDomains"}:
+        raise ValueError("Unsupported network profile")
+    for domains in profile.values():
+        if not isinstance(domains, list):
+            raise ValueError("Invalid host list")
+        for domain in domains:
+            check_host(domain)
+            if domain != root and not domain.endswith("." + root):
+                raise ValueError("Unrelated host")
+
+
+def rule(folder, site):
+    body = bounded(folder / f"{site}.json", 4096)
+    data = json.loads(body.decode(), object_pairs_hook=unique_pairs)
+    if not isinstance(data, dict) or data.get("engine") != "wordpress-photo-v1":
+        raise ValueError("Unknown rule engine")
+    host = data.get("host")
+    check_host(host)
+    if site in TEMPLATES and host != TEMPLATES[site]:
+        raise ValueError("Invalid template origin")
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name.encode("utf-16-le")) > 96 or not name.isprintable():
+        raise ValueError("Invalid name")
+    if "search" in data and (site in TEMPLATES or data["search"] != "s"):
+        raise ValueError("Unsupported search mode")
+    for key in data.keys() - {"engine", "name", "host", "search"}:
+        value = data[key]
+        if (key not in {"item", "link", "thumb", "container", "image", "pager"}
+                or not isinstance(value, str) or len(value) > 96
+                or not re.fullmatch(r"[a-zA-Z0-9_.#-]+(?: [a-zA-Z0-9_.#-]+){0,4}", value)):
+            raise ValueError("Invalid photo selector")
+    return body
+
+
+def prepare(source, index):
+    data = parse_index(bounded(source, 65536), draft=True)
+    for row, key, _, payload in assets(index.parent, data):
+        row[key] = hashlib.sha256(payload).hexdigest()
+    text = json.dumps(data, indent=2) + "\n"
+    if len(text.encode()) > 65536:
+        raise ValueError("Index too large")
+    atomic_write_text(index, text)
+
+
+def check_upgrade(old, new):
+    if new["revision"] <= old["revision"]:
+        raise ValueError("Revision must increase")
+    current = {row["id"]: row for row in new["entries"]}
+    for previous in old["entries"]:
+        row = current.get(previous["id"])
+        if row is None or previous["status"] == "retired" and row["status"] != "retired":
+            raise ValueError("A published identity cannot disappear or leave retirement")
+        if row.get("descriptor", {}).get("defaultHost") != previous.get("descriptor", {}).get("defaultHost"):
+            raise ValueError("A standalone identity cannot move to a different origin")
+        if row.get("version", 0) < previous.get("version", 0) or (
+                row.get("version") == previous.get("version") and
+                any(row.get(key) != previous.get(key) for key in ("sha256", "entry", "descriptor"))):
+            raise ValueError("A changed package requires a higher version")
+
+
+def install(path, body, *, mutable=False):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not mutable:
+        if path.read_bytes() != body:
+            raise ValueError("Immutable package conflict")
+        return
+    with tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        target = Path(scratch) / path.name
+        with target.open("xb") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        target.chmod(0o644)
+        if mutable and path.exists():
+            # nginx ETags combine second-resolution mtime and size.
+            stamp = max(int(time.time()), int(path.stat().st_mtime) + 1)
+            os.utime(target, (stamp, stamp))
+        os.replace(target, path)
+        _fsync_dir(path.parent)
+
+
+def verify(body, sig, public_key):
+    with tempfile.TemporaryDirectory() as scratch:
+        proof = Path(scratch) / "index.sig"
+        proof.write_bytes(sig)
+        subprocess.run(["openssl", "dgst", "-sha256", "-keyform", "DER", "-verify", str(public_key),
+                        "-signature", str(proof)], input=body, check=True)
+
+
+def publish(index, signature, public_key, web_root, code_signature=None, code_public_key=None):
+    body = bounded(index, 65536)
+    sig = bounded(signature, 512)
+    digest = hashlib.sha256(body).hexdigest()
+    verify(body, sig, public_key)
+    data = parse_index(body)
+    code_sig = None
+    if data["schemaVersion"] == 2:
+        if not code_signature or not code_public_key or public_key.read_bytes() == code_public_key.read_bytes():
+            raise ValueError("Independent code signature required")
+        code_sig = bounded(code_signature, 512)
+        verify(body, code_sig, code_public_key)
+    packages = {}
+    for row, key, ext, payload in assets(index.parent, data):
+        if hashlib.sha256(payload).hexdigest() != row[key]:
+            raise ValueError("Unverified package contents")
+        packages[f"{row[key]}.{ext}"] = payload
+    root = web_root / "raven/sites"
+    root.mkdir(parents=True, exist_ok=True)
+    current = root / "index.json"
+    with PublishLock(root / ".lock"):
+        old = bounded(current, 65536) if current.exists() else None
+        if old and old != body:
+            check_upgrade(parse_index(old), data)
+        for key, package in packages.items():
+            install(root / f"packages/{key}", package)
+        if code_sig:
+            install(root / f"signatures/{digest}.code.sig", code_sig)
+        install(root / f"signatures/{digest}.sig", sig)
+        if old != body:
+            install(current, body, mutable=True)
+    return digest
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    build = commands.add_parser("prepare")
+    build.add_argument("source", type=Path)
+    build.add_argument("index", type=Path)
+    upload = commands.add_parser("publish")
+    for name in ("index", "signature", "public-key", "web-root"):
+        upload.add_argument("--" + name, type=Path, required=True)
+    upload.add_argument("--code-signature", type=Path)
+    upload.add_argument("--code-public-key", type=Path)
+    args = parser.parse_args()
+    if args.mode == "prepare":
+        prepare(args.source, args.index)
+    else:
+        print(publish(args.index, args.signature, args.public_key, args.web_root,
+                      args.code_signature, args.code_public_key))

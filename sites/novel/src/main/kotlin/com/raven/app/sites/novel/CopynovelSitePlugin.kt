@@ -31,7 +31,7 @@ import kotlinx.serialization.json.Json
  * 复用拷贝官方 3.1.1 签名协议并与 `SiteId.MANGACOPY` 共享账号凭证桶；
  * 轻小说分卷懒加载、TXT 编码解码与 CDN 隔离设计参考 `caolib/kira`。
  */
-class CopynovelSitePlugin(
+class CopynovelSitePlugin @JvmOverloads constructor(
     httpClient: HttpClientAdapter,
     private val sessionStore: SiteSessionStore? = null,
     clockMs: () -> Long = System::currentTimeMillis,

@@ -24,8 +24,8 @@ data class LanMediaOffer(
     internal val downloadId: String
         get() = if (kind == DownloadKind.VIDEO) "${siteId.value}:$mediaId:$quality" else "${siteId.value}:$mediaId"
 
-    internal fun validate() {
-        requireMedia(siteId.isKnown && !siteId.isLocal && !siteId.isGlobal, "站点标识无效")
+    internal fun validate(knownSource: (SiteId) -> Boolean = { it.isKnown }) {
+        requireMedia(knownSource(siteId) && !siteId.isLocal && !siteId.isGlobal, "站点标识无效")
         requireMedia(mediaId.length in 1..512 && mediaId.none(Char::isISOControl), "媒体标识无效")
         requireMedia(quality.length <= 128 && ':' !in quality && quality.none(Char::isISOControl), "清晰度标识无效")
         requireMedia((kind == DownloadKind.VIDEO) == quality.isNotBlank(), "媒体类型与清晰度不符")
@@ -62,18 +62,20 @@ class LanMediaExport(val file: File) : AutoCloseable {
 }
 
 interface LanMediaSource {
+    val knownSource: (SiteId) -> Boolean get() = { it.isKnown }
     suspend fun offers(): List<LanMediaOffer>
     suspend fun export(offer: LanMediaOffer): LanMediaExport
 }
 
 interface LanMediaDestination {
+    val knownSource: (SiteId) -> Boolean get() = { it.isKnown }
     suspend fun receive(peerId: String, offer: LanMediaOffer, block: suspend (File) -> Unit)
     suspend fun install(offer: LanMediaOffer, payload: File)
 }
 
 internal suspend fun sendMedia(channel: LanMediaChannel, source: LanMediaSource): Int {
     val offers = source.offers()
-    val byId = indexValidatedOffers(offers)
+    val byId = indexValidatedOffers(offers, source.knownSource)
     channel.send(CATALOG, offers)
     val selection = channel.receive<List<String>>(SELECTION)
     requireMedia(selection.size <= offers.size && selection.toSet().size == selection.size, "媒体选择无效")
@@ -116,7 +118,7 @@ internal suspend fun receiveSelectedMedia(
     choose: suspend (List<LanMediaOffer>) -> Set<String>,
 ): Int {
     val offers = channel.receive<List<LanMediaOffer>>(CATALOG)
-    val byId = indexValidatedOffers(offers)
+    val byId = indexValidatedOffers(offers, destination.knownSource)
     val selection = choose(offers).toList()
     requireMedia(selection.all(byId::containsKey), "媒体选择无效")
     channel.send(SELECTION, selection)
@@ -134,9 +136,9 @@ internal suspend fun receiveSelectedMedia(
     return selection.size
 }
 
-private fun indexValidatedOffers(offers: List<LanMediaOffer>): Map<String, LanMediaOffer> {
+private fun indexValidatedOffers(offers: List<LanMediaOffer>, knownSource: (SiteId) -> Boolean): Map<String, LanMediaOffer> {
     requireMedia(offers.size <= MAX_MEDIA_OFFERS, "离线媒体清单超限")
-    offers.forEach(LanMediaOffer::validate)
+    offers.forEach { it.validate(knownSource) }
     val byId = offers.associateBy { it.offerId }
     requireMedia(byId.size == offers.size, "媒体清单包含重复条目")
     return byId

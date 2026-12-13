@@ -19,7 +19,7 @@ internal class BackupValidationContext(val registry: SiteRegistry) {
     }
 
     fun validateSite(siteId: SiteId) {
-        val supported = siteId.isLocal || siteId.isRetired || registry.get(siteId) != null
+        val supported = siteId.isLocal || siteId.isRetired || registry.knownDescriptor(siteId) != null
         checkRule(supported) { "备份包含未知来源站点：${siteId.value}" }
         sitesPresent.add(siteId)
     }
@@ -72,7 +72,6 @@ internal class BackupValidationContext(val registry: SiteRegistry) {
             val bare = retired.removePrefix("www.")
             return host == bare || host == "www.$bare"
         }
-        val plugin = registry.get(siteId) ?: return false
-        return plugin.descriptor.matchesRequestHost(host)
+        return registry.knownDescriptor(siteId)?.matchesRequestHost(host) == true
     }
 }

@@ -29,7 +29,7 @@ import kotlinx.serialization.json.Json
  * - 章节阅读：`GET /v2/chapter?hid=<apiHid>`，严格校验 `qM9`/`Vx`/`pL0`/`Z7` 混淆编码及诱饵页剔除，
  *   配合 `LruCache` 缓存与双线图床（`tx` <-> `cf`）`reloadUrlOnError` 自动切换自愈
  */
-class HipmhSitePlugin(
+class HipmhSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

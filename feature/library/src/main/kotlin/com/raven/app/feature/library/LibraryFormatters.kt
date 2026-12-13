@@ -75,7 +75,7 @@ fun buildSmartShelfRuleBadges(
 fun SiteRegistry.resolveWatchMediaKind(siteId: SiteId, quality: String? = null): MediaKind {
     val storedAudio = quality?.startsWith("track:") == true &&
         quality.length > 6 && quality.substring(6).all { it in '0'..'9' }
-    return if (storedAudio || get(siteId)?.descriptor?.primaryKind == MediaKind.AUDIO) MediaKind.AUDIO else MediaKind.VIDEO
+    return if (storedAudio || knownDescriptor(siteId)?.primaryKind == MediaKind.AUDIO) MediaKind.AUDIO else MediaKind.VIDEO
 }
 
 data class SiteFilterOption(
@@ -89,8 +89,8 @@ data class SiteFilterOption(
  */
 fun SiteRegistry.displayNameFor(siteId: SiteId): String {
     if (siteId.isLocal) return "本地库"
-    get(siteId)?.descriptor?.shortName?.takeIf { it.isNotBlank() }?.let { return it }
-    return if (siteId.isRetired) "${siteId.value} (已归档)" else siteId.value
+    val name = knownDescriptor(siteId)?.shortName?.takeIf { it.isNotBlank() } ?: siteId.value
+    return if (isRetired(siteId)) "$name (已归档)" else name
 }
 
 /**
@@ -136,7 +136,7 @@ fun SiteRegistry.buildSiteFilterOptions(
                 ordered[siteId] = SiteFilterOption(
                     siteId = siteId,
                     label = displayNameFor(siteId),
-                    primaryKind = get(siteId)?.descriptor?.primaryKind,
+                    primaryKind = knownDescriptor(siteId)?.primaryKind,
                 )
             }
         }

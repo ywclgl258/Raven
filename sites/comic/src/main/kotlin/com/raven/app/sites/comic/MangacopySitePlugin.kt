@@ -36,7 +36,7 @@ import kotlinx.serialization.json.JsonObject
  *    - 章节图页：拷贝 `/chapter2/`（按 `words` 重排）-> 拷贝 `/chapter/` -> 热辣 `/chapter/` -> 桌面 HTML AES-CBC；
  * 4. 内存 LRU+TTL 缓存详情、章节目录与图页列表，减少重复请求触发风控。
  */
-class MangacopySitePlugin(
+class MangacopySitePlugin @JvmOverloads constructor(
     httpClient: HttpClientAdapter,
     sessionStore: SiteSessionStore? = null,
     clockMs: () -> Long = System::currentTimeMillis,

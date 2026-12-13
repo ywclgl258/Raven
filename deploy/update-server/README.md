@@ -176,3 +176,126 @@ python3 deploy/update-server/publish_mirrors.py --manifest mirrors.json --signat
 ```
 
 部署本目录中的 nginx 配置后，`/raven/releases/mirrors.json` 和 `/raven/releases/mirrors.json.sig` 提供当前版本。客户端按内容 SHA-256 请求对应的不可变签名，避免两次 GET 之间切换版本而误报篡改。客户端在首帧后先重新验证本地缓存，再按 12 小时间隔使用 ETag 检查更新。网络暂时不可用或清单返回 HTTP 404 时保留已验签缓存。签名缺失、签名无效、格式或版本校验失败时删除覆盖配置。回滚时用新的 `publishedAt` 签发旧镜像列表或空 `entries`。
+
+## 8. 站点目录与写真规则更新（协议 v1）
+
+站点通道使用 `/raven/sites/`，与 APK 的 `/raven/releases/latest` 和镜像的 `mirrors.json` 各自独立。
+需要先安装带目录同步功能的客户端。原版 1.0.10 不会请求该通道。沿用第 7 节的离线配置签名身份和 APK 内置公钥，禁止使用 APK 发布密钥。第一版只接受数据，不加载 DEX、脚本或原生库。
+
+### 维护者准备文件
+
+在私有工作目录中保存一份完整的 `source.json`。首次发布可以只列出需要改变的内置站点，其余沿用 APK。此后保留所有已发布过的 ID。
+
+```json
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "entries": [
+    {"id": "cosblay", "status": "active", "version": 1}
+  ]
+}
+```
+
+- `revision` 每次发布严格递增。清单最多 128 行，签名原文最多 64 KiB。
+- 仅切换内置站点状态时只填 `id` 和 `status`。可用值为 `active`、`maintenance`、`disabled`、`retired`。后三种状态从在线目录移除，保留离线身份。只有 `retired` 禁止恢复。短期故障优先使用 `maintenance`。
+- 有 `version` 的条目须提供同目录下的 `<id>.json`（包括停用和退役条目）。修改规则字节必须递增该站版本，回滚也需用更高版本重发旧内容。站点 ID、原站域名和作品 ID 语义保持稳定。新站 ID 使用 1 到 40 个小写字母、数字、下划线或短横线，以字母或数字开头，避开所有现役、退役、特殊来源及现有站点域名。
+- 每份规则最多 4096 字节，使用 UTF-8 无 BOM。现有站点允许覆盖 `cosblay`、`4khd`、`4kup`，沿用各自的域名、名称、栏目和搜索能力。下例是同目录下的 `cosblay.json`。
+
+```json
+{
+  "engine": "wordpress-photo-v1",
+  "host": "cosblay.com",
+  "name": "CosBlay",
+  "item": "div.inside-article",
+  "link": "h2.entry-title a",
+  "container": "div.entry-content"
+}
+```
+
+新站仅支持与 CosBlay 路由相同的匿名 WordPress 写真站，文章形如 `/<数字>.html`，列表翻页为 `/page/2/`，图片限原站或其子域。新站可加 `"search": "s"` 开启 `/?s=关键词` 搜索。规则站页面请求固定 HTTPS，不携带站点会话，不跟随重定向。
+必填 `engine`、`name` 和不带协议、端口或路径的 `host`。可选 `item`、`link`、`thumb`、`pager`、`container`、`image` 依次选择列表卡片、详情链接、封面、翻页链接、正文容器和图片。只支持简单标签、类、ID 和空格分隔的后代选择器，最多 5 段、96 字符。未填字段沿用模板。发布前用目标站页面样本验证解析结果，验签无法验证网页结构是否匹配。
+
+### 生成和发布
+
+在可信离线环境执行以下步骤。发布工具与同目录下的 `publish.py`、`publish_mirrors.py` 一起使用，要求 Python 3.10+ 和 OpenSSL。准备命令把规则包摘要写入待签名清单。
+
+```bash
+python3 deploy/update-server/publish_sites.py prepare /private/sites/source.json /private/sites/index.json
+openssl dgst -sha256 -sign /private/keys/mirror-private.pem -out /private/sites/index.json.sig /private/sites/index.json
+```
+
+将 `index.json`、`index.json.sig` 及每站的规则 JSON 原样复制到 VPS 的私有暂存目录。不要上传任何私钥。确认线上 Nginx 已加载本目录配置中的两个 `/raven/sites/` 路由。以下命令只在明确授权发布后执行。
+
+```bash
+python3 deploy/update-server/publish_sites.py publish \
+  --index /private/stage/index.json --signature /private/stage/index.json.sig \
+  --public-key /etc/raven/mirror-signing-public.der --web-root /var/www/raven-update/public
+```
+
+发布器先验签，再校验规则摘要和版本，先写入 `packages/<规则摘要>.json`、`signatures/<清单摘要>.sig`，最后原子替换 `index.json`。历史摘要资源需保留以支持在途客户端。可在临时目录将 `--web-root` 指向本地空目录演练。
+
+客户端启动时重新验证本地缓存，首帧后及每次从后台返回时使用 ETag 检查清单。无变化复用缓存，变化时只下载本地没有通过摘要校验的规则。整份目录验证通过后，在同一笔独立 DataStore 事务中替换清单、签名和规则，再切换内存快照。网络失败、404、缺包、签名不符、版本回退或字段不兼容均不覆盖已安装快照。没有可用缓存时使用 APK 内置目录。
+
+## 9. 独立站点解析包（协议 v2）
+
+当前支持对已有 Kotlin 站点的公开首页、分页、搜索、分类目录、图集与视频详情、漫画章节列表、小说详情、分卷及正文进行更新。宿主保留站点身份、允许访问的域名、能力声明、鉴权、播放、下载和其他接口。需要账号、挑战会话、特殊请求头、POST、跨站重定向或未获准域名的操作继续由内置实现处理。新增匿名公开站点可以按第 10 节独立编译，符合第 8 节模板的新写真站点可以直接发 JSON。停用和永久废弃仍通过清单状态控制。
+
+- 仅面向自分发客户端。Android 10 及以上用独立的隔离服务执行每次调用。主进程只代理当前站点许可的 HTTPS 匿名 GET，禁用 Cookie、缓存和重定向。每次调用最多 12 次请求、12 MiB 响应和 20 秒。解析失败或结果越界时回退内置实现。
+- 代码通道需要在首次构建客户端前将独立的 RSA 公钥（X.509 DER，2048 至 4096 位）放在 `app/src/main/assets/site-code-signing-public.der`。严禁复用 APK 签名身份及镜像配置密钥。只有公钥可以进入仓库。没有独立公钥或低于 Android 10 时仅应用状态和 JSON 规则，不下载代码。
+- 清单沿用第 8 节的配置签名，另需用代码密钥签署同一份原始清单。发现代码签名不正确时，已启用代码通道的客户端保留上次完整快照。共享运行库上限 8 MiB，单站 DEX 上限 1 MiB，全部包上限 16 MiB。缓存不参与系统备份。
+
+### 构建与验证
+
+使用本仓库的 Gradle Wrapper、版本目录中的 AGP 编译器及 `ANDROID_HOME` 指向的 Android SDK。从根目录运行以下任务。
+
+```powershell
+.\gradlew.bat :tools:site-canary:bundleSites
+$folder = (Resolve-Path tools/site-canary/build/site-plugins).Path
+python3 -B deploy/update-server/publish_sites.py prepare "$folder/draft.json" "$folder/index.json"
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest "-Praven.siteTestAssets=$folder"
+```
+
+输出包含 `worker.dex`、每个站点的 `<id>.dex` 及初始 `draft.json`。单站构建可加 `-Psite=cosblay`，只将新文件合并到已有的完整发布快照，不能用单站草稿覆盖已发布的清单。共享运行库变化时须重新验证所有站点。测试资源参数只用于本地 Android 测试 APK。
+
+在一次性模拟器安装两个 Debug 包后，运行 `adb shell am instrument -w -e class com.raven.app.SiteIsolationTest com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。全量验证用测试临时密钥对 35 站清单双签名，通过本地模拟响应同步全部包，重新打开磁盘缓存，逐站核对隔离进程返回的描述，并用样本检查写真列表、视频详情和小说正文。未注入测试资源时跳过。
+
+### 离线签名与发布
+
+在可信目录中把草稿另存为 `source.json`。保留旧清单中全部 ID，合并状态和规则，递增 `revision`，为变更了内容或入口类的站点递增 `version`。沿用第 8 节 `prepare` 命令生成 `index.json` 和配置签名。再由独立代码签名者对同一文件做 SHA256withRSA 签名，产出 `index.code.sig`。仅将公开包、清单和两份签名传入 VPS 暂存区。明确授权发布后，在第 8 节的 `publish` 命令后追加以下参数。
+
+```bash
+--code-signature /private/stage/index.code.sig --code-public-key /etc/raven/site-code-signing-public.der
+```
+
+Nginx 需启用本目录的更新路由。客户端按摘要获取 `signatures/<摘要>.code.sig` 与 `packages/<摘要>.dex`。一个站点变更只需下载新内容，清单未变时沿用本地缓存。
+
+## 10. 不改 APK 新增原生站点
+
+适用于已安装本版宿主、已内置独立代码公钥的 Android 10 及以上设备。新站需使用 Raven 现有内容类型和匿名公开读取接口。需要登录、挑战验证、表单提交、自定义请求头、额外凭据或新媒体协议时，仍需先在宿主中实现相应支持。
+
+### 插件源码
+
+独立源码目录放在 App 模块以外，仅在发布机上编译经过审核的源码。入口使用 `com.raven.app.sites.<分类>.<名称>SitePlugin`，提供 `HttpClientAdapter` 构造器，或额外接收只驻留隔离进程的 `SiteSessionStore`。最小示例见 [独立测试站](../../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt)。示例使用测试域名，仅用于离线验证。
+
+- 在 `SiteDescriptor` 中声明全新 ID、显示名称、主域名、内容类型和能力。ID 使用 1 到 40 个小写字母、数字、下划线或短横线，首字符为字母或数字。不能复用内置、已退役或保留身份。主域名随 ID 固定。
+- 至少提供 `FEED` 与 `FeedSource`。视频和音频实现 `VideoSource`，图集和漫画实现 `GallerySource`，连载漫画另需 `SeriesSource`，小说实现 `NovelSource`。声明搜索或目录能力时必须提供相应数据源。
+- 仅允许 HTTPS。默认使用主域名，`networkProfile` 仅允许配置同一主域下的 `apiHosts` 和 `mediaDomains`。禁止占用其他站点或更新服务的域名。页面和媒体地址返回绝对 URL。新站没有 APK 内置解析回退，运行失败时只报告本站错误。
+
+### 在本地演练
+
+以下示例从独立源目录编译测试站点，同时生成其余内置站点的包，输出到独立的 `external-sites` 目录。不会修改 App 注册表。只构建新站可额外传入 `-Psite=samplefeed`。多入口用逗号分隔。源码目录相对于 `tools/site-canary`，也可传入绝对路径。
+
+```powershell
+.\gradlew.bat :tools:site-canary:bundleSites "-PsiteSources=src/siteTest/kotlin" "-PsiteEntry=com.raven.app.sites.portable.SampleSitePlugin"
+$folder = (Resolve-Path tools/site-canary/build/external-sites).Path
+python3 -B deploy/update-server/publish_sites.py prepare "$folder/draft.json" "$folder/index.json"
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest "-Praven.siteTestAssets=$folder"
+```
+
+在临时模拟器按第 9 节运行全量测试。测试确认宿主类加载器找不到独立站入口，签名清单和本地缓存恢复后可以访问该站首页、搜索、详情和播放地址。禁止把测试目录发布到生产。
+
+### 上线及退役
+
+用实际源码重新构建，将新站草稿条目及 DEX 合并到完整的私有发布目录。保留构建器输出的 `descriptor`，每次改动站点描述、入口或包内容时递增站点 `version`。按第 8、9 节准备完整清单并双签名。更新共享运行库时要重新核验其余站点的兼容性。
+
+客户端检查双签名和摘要后，在无网络访问的隔离进程核对新站的实际入口、身份和能力。检查失败会保留先前的目录。暂时下线用 `disabled` 或 `maintenance`，恢复用 `active`。永久下线用 `retired`，保留完整条目和历史包以支持离线身份识别与在途客户端。

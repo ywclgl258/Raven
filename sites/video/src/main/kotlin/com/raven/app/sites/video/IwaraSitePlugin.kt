@@ -29,7 +29,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** Dual-media Iwara plugin for videos and image galleries. */
-class IwaraSitePlugin(
+class IwaraSitePlugin @JvmOverloads constructor(
     http: HttpClientAdapter,
     sessionStore: SiteSessionStore,
     clockMs: () -> Long = System::currentTimeMillis,

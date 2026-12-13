@@ -25,6 +25,26 @@ class SiteRegistryAndHttpTest {
     }
 
     @Test
+    fun catalogSwitchesAtomicallyAndRetainsOfflineIdentities() {
+        val first = fakePlugin(SiteDescriptor(SiteId.IWARA, "A", primaryKind = MediaKind.VIDEO, defaultHost = "a.example"))
+        val added = fakePlugin(first.descriptor.copy(id = SiteId("newphoto"), defaultHost = "b.example"))
+        val registry = SiteRegistry(listOf(first))
+        val initial = registry.allPlugins()
+        registry.install(SiteCatalog(listOf(first, added), mapOf(first.id to SiteStatus.RETIRED)))
+        assertEquals(listOf(first), initial)
+        assertEquals(listOf(added), registry.allPlugins())
+        assertNull(registry.get(first.id))
+        assertNull(registry.findForHost("a.example"))
+        val denied = runCatching { registry.forRequest(first.id, "b.example") }
+        assertTrue(denied.exceptionOrNull() is SiteException.Unsupported)
+        assertEquals(added, registry.forRequest(null, "b.example"))
+        assertEquals(first.descriptor, registry.knownDescriptor(first.id))
+        assertTrue(registry.isRetired(first.id))
+        assertEquals(added, registry.findForHost("b.example"))
+        assertTrue(runCatching { SiteCatalog(listOf(first, first)) }.isFailure)
+    }
+
+    @Test
     fun `registry indexes plugins by id kind capability host and link`() {
         val iwara = fakePlugin(
             descriptor = SiteDescriptor(

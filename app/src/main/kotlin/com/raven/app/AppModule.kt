@@ -1,14 +1,19 @@
 package com.raven.app
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.coreDatabaseModule
 import com.raven.app.core.media.coreMediaModule
+import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.coreNetworkModule
 import com.raven.app.core.security.coreSecurityModule
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.feature.browse.browseFeatureModule
 import com.raven.app.feature.library.libraryFeatureModule
 import com.raven.app.feature.player.playerFeatureModule
@@ -16,18 +21,23 @@ import com.raven.app.feature.reader.readerFeatureModule
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.FeedbackDiagnosticSource
 import com.raven.app.feature.settings.RavenAppInfo
+import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.settingsFeatureModule
+import com.raven.app.feature.settings.siteConfigPublicKey
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.gallery.photoRulePlugin
 import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
+import kotlinx.serialization.json.Json
+import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
 /**
- * Builds an immutable [SiteRegistry] sorting all multi-bound [SitePlugin]s strictly by
+ * Builds the initial [SiteRegistry] sorting all multi-bound [SitePlugin]s strictly by
  * [SiteId.ALL_LIVE] order and verifying all live sites (including the audio site) are
  * registered without duplicates.
  */
@@ -49,7 +59,7 @@ fun createOrderedSiteRegistry(plugins: Collection<SitePlugin>): SiteRegistry {
 /**
  * Application-level Koin DI module per `ARCHITECTURE.md` §3.1–§3.2.
  *
- * - Multi-binds all [SitePlugin] singletons into an immutable [SiteRegistry] sorted strictly by
+ * - Multi-binds all [SitePlugin] singletons into the initial [SiteRegistry] sorted strictly by
  *   [SiteId.ALL_LIVE].
  * - Provides [RavenAppInfo] sourced directly from `:app`'s generated [BuildConfig].
  * - Provides shared [TagDictionary.default].
@@ -64,6 +74,32 @@ val appModule: Module = module {
 
     single<SiteRegistry> {
         createOrderedSiteRegistry(getAll<SitePlugin>())
+    }
+    single {
+        val context = androidContext()
+        val http = get<HttpClientAdapter>()
+        val sessions = get<SiteSessionStore>()
+        val runner = if (android.os.Build.VERSION.SDK_INT >= 29) IsolatedSiteRunner(context, http) else null
+        SiteCatalogSyncer(
+            client = get<RavenOkHttpPool>().externalApiClient,
+            pacer = get(),
+            store = PreferenceDataStoreFactory.create {
+                context.noBackupFilesDir.resolve("site_catalog.preferences_pb")
+            },
+            registry = get(),
+            publicKey = { context.assets.siteConfigPublicKey() },
+            loadRule = { id, bytes -> photoRulePlugin(id, bytes, http) },
+            codeKey = { context.assets.siteConfigPublicKey("site-code-signing-public.der") },
+            inspect = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
+                Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
+            } else null,
+            loadCode = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { original, bundle ->
+                val owners = original.id.accountStorageOwners()
+                PublicSitePlugin(original, {
+                    owners.any(sessions::hasSession) || sessions.getChallengeSession(original.id) != null
+                }) { operation, payload -> runner.call(original.descriptor, bundle, operation, payload) }
+            } else null,
+        )
     }
     single {
         AppLockSessionCoordinator(

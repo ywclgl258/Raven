@@ -18,13 +18,12 @@ import kotlinx.coroutines.sync.withLock
 
 internal class SearchSites(
     route: RavenRoute.Search,
-    registry: SiteRegistry,
+    private val registry: SiteRegistry,
     val browse: BrowseSiteSelection,
     private val preferences: PreferencesRepository,
     private val scope: CoroutineScope,
 ) {
-    val searchable = registry.allPlugins().filter { it.searchSource != null }.map { it.descriptor }
-    private val searchableIds = searchable.mapTo(HashSet()) { it.id }
+    val searchable get() = registry.allPlugins().filter { it.searchSource != null }.map { it.descriptor }
     private val mutex = Mutex()
     val initialCrossSiteIds = MutableStateFlow(
         MediaKind.entries.firstOrNull { it.name == route.initialMediaKind }
@@ -51,7 +50,7 @@ internal class SearchSites(
     fun visibleSearchable(policy: PrivateLibraryVisibility? = browse.policy()) = browse.visibleFrom(searchable, policy)
 
     fun toggleCrossSearchSite(siteId: SiteId) {
-        if (siteId !in searchableIds) return
+        if (registry.get(siteId)?.searchSource == null) return
         scope.launch {
             mutex.withLock {
                 val settings = preferences.currentSettings()

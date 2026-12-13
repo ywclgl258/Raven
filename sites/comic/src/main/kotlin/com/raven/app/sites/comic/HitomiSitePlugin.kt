@@ -26,7 +26,7 @@ import kotlinx.serialization.json.JsonObject
  * 464-byte SHA-256 disk B-Tree keyword search, regex-only `gg.js` routing (ZERO JS evaluation),
  * and `galleries/<id>.js` JSON metadata.
  */
-class HitomiSitePlugin(
+class HitomiSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     internal val clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

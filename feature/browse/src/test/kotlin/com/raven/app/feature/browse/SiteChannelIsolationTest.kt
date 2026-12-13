@@ -15,6 +15,8 @@ import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SiteCatalog
+import com.raven.app.core.sitespi.SiteStatus
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CompletableDeferred
@@ -32,6 +34,38 @@ import org.junit.Test
 class SiteChannelIsolationTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun liveCatalogChangesRefreshHomeWithoutRecreatingViewModel() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val original = SiteId.HANIME1
+        val extra = SiteId("newphoto")
+        fun plugin(id: SiteId, item: String) = FakeSitePlugin(
+            descriptor = SiteDescriptor(id, id.value, primaryKind = MediaKind.PHOTO, defaultHost = "photos.example"),
+            homeHandler = {
+                HomeFeed(siteId = id, primaryFeedPage = FeedPage(items = listOf(sampleMediaItem(id, item, MediaKind.PHOTO))))
+            },
+        )
+        val base = plugin(original, "base")
+        val registry = SiteRegistry(listOf(base))
+        val vm = HomeViewModel(
+            registry, harness.preferencesRepository, harness.historyRepository,
+            harness.favoriteRepository, harness.shelfRepository, harness.browsePositionRepository, harness.dispatchers,
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("base", expectMostRecentItem().primaryItems.single().id)
+            for (version in 1L..2L) {
+                registry.install(SiteCatalog(listOf(base, plugin(extra, "item$version")),
+                    mapOf(original to SiteStatus.DISABLED), mapOf(extra to version)))
+                advanceUntilIdle()
+                val updated = expectMostRecentItem()
+                assertEquals(listOf(extra), updated.allSites.map { it.id })
+                assertEquals("item$version", updated.primaryItems.single().id)
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `homepage paginates its primary feed independent of other shelves`() = runTest(mainDispatcherRule.dispatcher) {

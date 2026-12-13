@@ -136,12 +136,15 @@ class ExploreViewModel(
         val opened = result?.takeIf { it.scope == current && it.isPrivate == private }
         val stored = settings.exploreFilterFor(siteId).takeIf { !private && current?.kind == plugin?.descriptor?.primaryKind }
         val filter = requests.normalize(plugin, opened?.filter ?: stored ?: ExploreFilterState(), current?.kind)
-        ExploreLoadKey(siteId, current?.kind, filter, 0L, opened != null && plugin?.canBrowseDiscoveryFeed(current?.kind) == true)
+        ExploreLoadKey(
+            siteId, current?.kind, filter, 0L, opened != null && plugin?.canBrowseDiscoveryFeed(current?.kind) == true,
+            siteRegistry.version(siteId),
+        )
     }.distinctUntilChanged().flatMapLatest { key ->
         sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
     }
 
-    private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore, selection.browsableKinds)
+    private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)

@@ -151,6 +151,12 @@
             android:windowSoftInputMode="adjustResize" />
 
         <service
+            android:name=".SiteWorkerService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":site_worker" />
+
+        <service
             android:name="com.raven.app.core.media.playback.RavenPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback">

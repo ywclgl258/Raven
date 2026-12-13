@@ -1,0 +1,157 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import publish_sites as sites
+
+
+class SitePublisherTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "source.json"
+        self.rule = self.root / "newphoto.json"
+        self.rule.write_bytes(b'{"engine":"wordpress-photo-v1","host":"photos.example","name":"Example"}')
+        self.index = self.root / "index.json"
+        self.source.write_bytes(b'{"schemaVersion":1,"revision":1,"entries":['
+                                b'{"id":"iwara","status":"disabled"},'
+                                b'{"id":"newphoto","status":"active","version":1}]}')
+
+    def test_native_packages_are_bound_to_worker_and_entry(self):
+        draft = {"schemaVersion": 2, "revision": 1, "entries": [
+            {"id": "cosblay", "status": "active", "version": 1,
+             "entry": "com.raven.app.sites.gallery.CosblaySitePlugin"}]}
+        self.source.write_text(json.dumps(draft))
+        worker = b"dex\n039\0worker"
+        code = b"dex\n039\0site"
+        (self.root / "worker.dex").write_bytes(worker)
+        (self.root / "cosblay.dex").write_bytes(code)
+        sites.prepare(self.source, self.index)
+        data = sites.parse_index(self.index.read_bytes())
+        self.assertEqual(hashlib.sha256(worker).hexdigest(), data["workerSha256"])
+        self.assertEqual(hashlib.sha256(code).hexdigest(), data["entries"][0]["sha256"])
+        for bad in ["org.other.Plugin", "com.raven.app.sites...FakeSitePlugin", "../anything"]:
+            draft["entries"][0]["entry"] = bad
+            self.source.write_text(json.dumps(draft))
+            with self.assertRaises(ValueError):
+                sites.prepare(self.source, self.index)
+
+    def test_standalone_identity_is_bound_to_public_origin(self):
+        info = {"id": "sample", "displayName": "Sample", "defaultHost": "sample.example",
+                "primaryKind": "VIDEO", "capabilities": ["FEED", "SEARCH"]}
+        row = {"id": "sample", "status": "active", "version": 1,
+               "entry": "com.raven.app.sites.portable.SampleSitePlugin", "descriptor": info}
+        data = {"schemaVersion": 2, "revision": 1, "entries": [row]}
+        sites.parse_index(json.dumps(data).encode(), draft=True)
+        for patch in ({"id": "another"}, {"defaultHost": "127.0.0.1"}, {"capabilities": ["FEED", "AUTH"]},
+                      {"networkProfile": {"apiHosts": ["other.example"]}}):
+            row["descriptor"] = {**info, **patch}
+            with self.assertRaises(ValueError):
+                sites.parse_index(json.dumps(data).encode(), draft=True)
+        newer = {**data, "revision": 2, "entries": [
+            {**row, "version": 2, "descriptor": {**info, "defaultHost": "another.example"}}]}
+        row["descriptor"] = info
+        with self.assertRaises(ValueError):
+            sites.check_upgrade(data, newer)
+
+    def test_prepare_and_validate(self):
+        sites.prepare(self.source, self.index)
+        data = json.loads(self.index.read_bytes())
+        self.assertEqual(hashlib.sha256(self.rule.read_bytes()).hexdigest(), data["entries"][1]["sha256"])
+        for change in ({"revision": 0}, {"entries": data["entries"] * 2},
+                       {"entries": [{"id": "../a", "status": "active"}]},
+                       {"entries": [{"id": "photo", "status": "del"}]}):
+            with self.assertRaises(ValueError):
+                sites.parse_index(json.dumps({**data, **change}).encode())
+
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL required")
+    def test_dual_publication_verifies_both_signers_and_payloads(self):
+        draft = {"schemaVersion": 2, "revision": 1, "entries": [
+            {"id": "cosblay", "status": "active", "version": 1,
+             "entry": "com.raven.app.sites.gallery.CosblaySitePlugin"}]}
+        self.source.write_text(json.dumps(draft))
+        for name in ("worker", "cosblay"):
+            (self.root / f"{name}.dex").write_bytes(b"dex\n039\0" + name.encode())
+        sites.prepare(self.source, self.index)
+
+        def signed(name):
+            fixture = self.root / f"{name}.pem"
+            public = self.root / f"{name}.der"
+            sig = self.root / f"{name}.sig"
+            for args in (
+                    ["genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", fixture],
+                    ["pkey", "-in", fixture, "-pubout", "-outform", "DER", "-out", public],
+                    ["dgst", "-sha256", "-sign", fixture, "-out", sig, self.index]):
+                subprocess.run(["openssl", *args], capture_output=True, check=True)
+            return sig, public
+
+        web = self.root / "web"
+        config = signed("config")
+        code = signed("code")
+        args = self.index, *config, web
+        with self.assertRaises(ValueError):
+            sites.publish(*args)
+        with self.assertRaises(ValueError):
+            sites.publish(*args, *config)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sites.publish(*args, config[0], code[1])
+        digest = sites.publish(*args, *code)
+        root = web / "raven/sites"
+        self.assertEqual(code[0].read_bytes(), (root / f"signatures/{digest}.code.sig").read_bytes())
+        self.assertEqual(2, len(list((root / "packages").glob("*.dex"))))
+        (self.root / "worker.dex").write_bytes(b"dex\n039\0bad")
+        with self.assertRaises(ValueError):
+            sites.publish(*args, *code)
+        self.assertEqual(self.index.read_bytes(), (root / "index.json").read_bytes())
+
+    @unittest.skipUnless(shutil.which("openssl"), "OpenSSL required")
+    def test_atomic_publication(self):
+        public = self.root / "test.der"
+        fixture = self.root / "fixture.pem"
+        sig = self.root / "index.json.sig"
+        web = self.root / "web"
+        installed = web / "raven/sites/index.json"
+
+        def openssl(*args):
+            subprocess.run(["openssl", *args], capture_output=True, check=True)
+
+        openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", fixture)
+        openssl("pkey", "-in", fixture, "-pubout", "-outform", "DER", "-out", public)
+
+        def sign():
+            openssl("dgst", "-sha256", "-sign", fixture, "-out", sig, self.index)
+
+        def publish():
+            return sites.publish(self.index, sig, public, web)
+
+        sites.prepare(self.source, self.index)
+        sign()
+        digest = publish()
+        original = installed.read_bytes()
+        self.assertEqual(original, self.index.read_bytes())
+        self.assertEqual(sig.read_bytes(), (installed.parent / f"signatures/{digest}.sig").read_bytes())
+        self.assertEqual(digest, publish())
+        self.index.write_bytes(original.replace(b'"revision": 1', b'"revision": 2'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            publish()
+        sign()
+        self.rule.write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            publish()
+        self.assertEqual(original, installed.read_bytes())
+        self.index.write_bytes(b'{"schemaVersion":1,"revision":3,"entries":[]}')
+        sign()
+        with self.assertRaises(ValueError):
+            publish()
+        self.assertEqual(original, installed.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()

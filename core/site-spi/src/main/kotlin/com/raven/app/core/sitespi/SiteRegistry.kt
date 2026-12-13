@@ -6,38 +6,62 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Immutable registry of all active [SitePlugin] implementations.
- * Intentionally holds NO mutable `current` site — active site selection lives in reactive UI/DataStore state.
- */
-class SiteRegistry(
+enum class SiteStatus { ACTIVE, MAINTENANCE, DISABLED, RETIRED }
+
+/** Each publication replaces the whole snapshot. Inactive sites are indexed only for offline identity. */
+class SiteCatalog(
     plugins: Collection<SitePlugin>,
+    statuses: Map<SiteId, SiteStatus> = emptyMap(),
+    versions: Map<SiteId, Long> = emptyMap(),
 ) {
-    private val orderedPlugins: List<SitePlugin>
-    private val byId: Map<SiteId, SitePlugin>
+    val identities = plugins.associate { it.id to it.descriptor }
+    val statuses = statuses.toMap()
+    val versions = versions.toMap()
+    internal val active = plugins.filter { (statuses[it.id] ?: SiteStatus.ACTIVE) == SiteStatus.ACTIVE }
+    internal val byId = active.associateBy { it.id }
+    internal val descriptors = active.map { it.descriptor }
 
     init {
-        val map = LinkedHashMap<SiteId, SitePlugin>(plugins.size)
-        for (plugin in plugins) {
-            val previous = map.put(plugin.id, plugin)
-            require(previous == null) { "Duplicate SitePlugin registered for siteId=${plugin.id}" }
-        }
-        orderedPlugins = map.values.toList()
-        byId = map
+        require(identities.size == plugins.size) { "Duplicate SitePlugin registered" }
+        require(identities.keys.containsAll(statuses.keys) && identities.keys.containsAll(versions.keys))
     }
+}
+
+/** App-scoped catalog. The user's active site stays in preferences. */
+class SiteRegistry(plugins: Collection<SitePlugin>) {
+    val builtIns = plugins.toList()
+    private val snapshots = MutableStateFlow(SiteCatalog(builtIns))
+    val catalog = snapshots.asStateFlow()
+    private val orderedPlugins get() = catalog.value.active
+
+    fun install(snapshot: SiteCatalog) {
+        snapshots.value = snapshot
+    }
+
+    fun knownDescriptor(id: SiteId): SiteDescriptor? = catalog.value.identities[id]
+
+    fun isRetired(id: SiteId): Boolean = id.isRetired || catalog.value.statuses[id] == SiteStatus.RETIRED
+
+    fun version(id: SiteId): Long = catalog.value.versions[id] ?: 0L
 
     val size: Int get() = orderedPlugins.size
 
     fun allPlugins(): List<SitePlugin> = orderedPlugins
 
-    fun allDescriptors(): List<SiteDescriptor> = orderedPlugins.map { it.descriptor }
+    fun allDescriptors(): List<SiteDescriptor> = catalog.value.descriptors
 
-    fun get(siteId: SiteId): SitePlugin? = byId[siteId]
+    fun get(siteId: SiteId): SitePlugin? = catalog.value.byId[siteId]
 
-    fun require(siteId: SiteId): SitePlugin = byId[siteId] ?: throw when {
-        siteId.isRetired -> SiteException.Unsupported(
+    fun require(siteId: SiteId): SitePlugin = get(siteId) ?: throw when {
+        isRetired(siteId) -> SiteException.Unsupported(
             message = "Site '${siteId.value}' has been retired and is no longer supported",
+            siteId = siteId,
+        )
+        knownDescriptor(siteId) != null -> SiteException.Unsupported(
+            message = "站点暂不可用",
             siteId = siteId,
         )
         else -> SiteException.Unsupported(
@@ -61,9 +85,17 @@ class SiteRegistry(
     fun findForRequestHost(hostname: String): SitePlugin? =
         orderedPlugins.firstOrNull { it.descriptor.matchesRequestHost(hostname) }
 
-    fun findForMediaHost(hostname: String): SitePlugin? =
-        findForRequestHost(hostname)
-            ?: orderedPlugins.firstOrNull { it.descriptor.matchesMediaHost(hostname) }
+    fun findForMediaHost(hostname: String): SitePlugin? = forRequest(null, hostname)
+
+    /** A request from a stale screen must not switch identities after deactivation. */
+    fun forRequest(id: SiteId?, hostname: String): SitePlugin? {
+        val snapshot = catalog.value
+        if (id != null && (id in snapshot.identities || id.isRetired)) {
+            return snapshot.byId[id] ?: throw SiteException.Unsupported(message = "站点暂不可用", siteId = id)
+        }
+        return snapshot.active.firstOrNull { it.descriptor.matchesRequestHost(hostname) }
+            ?: snapshot.active.firstOrNull { it.descriptor.matchesMediaHost(hostname) }
+    }
 
     /**
      * True only when [hostname] is a registered primary or mirror site host (never CDN or update hosts).

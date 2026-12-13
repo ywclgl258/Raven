@@ -32,7 +32,7 @@ import kotlinx.serialization.json.Json
  * - 章节图页自动跟随同章多页 (`div.next_chapter a`) 并支持 `CHAPTER_FALLBACK_HOSTS` 兜底最后一话 404
  * - 图床失败支持 `reloadUrlOnError` 在 `baozimh.com` / `baozicdn.com` / `bzcdn.net` 节点间切换自愈
  */
-class BaozimhSitePlugin(
+class BaozimhSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

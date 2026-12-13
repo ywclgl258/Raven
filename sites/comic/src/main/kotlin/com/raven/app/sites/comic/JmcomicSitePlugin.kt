@@ -30,7 +30,7 @@ import com.raven.app.core.sitespi.SitePlugin
  * supports multi-chapter albums (`#chapters`), and exposes [JmcomicStripMath] via [imageUnscrambler]
  * with per-page `unscrambleSeed` and `stripCount`.
  */
-class JmcomicSitePlugin(
+class JmcomicSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

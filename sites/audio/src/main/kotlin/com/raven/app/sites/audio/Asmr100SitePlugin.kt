@@ -34,7 +34,7 @@ import kotlin.random.Random
  *
  * 音声作品复用 [VideoSource] 承载：流 URL 为直连音频，播放层按 `MediaKind.AUDIO` 自动路由至音声播放页。
  */
-class Asmr100SitePlugin(
+class Asmr100SitePlugin @JvmOverloads constructor(
     internal val http: HttpClientAdapter,
     private val sessionStore: SiteSessionStore = InMemorySiteSessionStore(),
     internal val rateLimitBackoffMs: Long = 1_000L,

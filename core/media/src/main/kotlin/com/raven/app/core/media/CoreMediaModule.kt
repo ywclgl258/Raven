@@ -53,6 +53,7 @@ val coreMediaModule: Module = module {
     single {
         StorageRootManager(
             context = androidContext(),
+            knownSource = { it.isKnown || get<SiteRegistry>().knownDescriptor(it) != null },
             settingsDataStore = get(),
             privateLibrary = get(),
             dispatchers = get(),

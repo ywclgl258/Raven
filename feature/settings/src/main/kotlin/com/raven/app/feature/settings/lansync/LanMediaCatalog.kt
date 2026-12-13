@@ -47,6 +47,7 @@ class LanMediaCatalog(
     private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) : LanMediaSource, LanMediaDestination {
+    override val knownSource get() = storageRootManager.knownSource
     private val installLocks = Array(16) { Mutex() }
 
     suspend fun listOffers(): List<LanMediaOffer> = withContext(Dispatchers.IO) {
@@ -78,7 +79,7 @@ class LanMediaCatalog(
         var staged: File? = null
         try {
             val export = withContext(Dispatchers.IO) {
-                offer.validate()
+                offer.validate(knownSource)
                 if (privateLibrary?.current(includeUnlocked = false)?.allowsMedia(offer.siteId, offer.mediaId) == false) {
                     throw LanSyncException(LanSyncErrorCode.MEDIA_NOT_FOUND, "选中的下载已不可用")
                 }
@@ -102,11 +103,11 @@ class LanMediaCatalog(
     }
 
     override suspend fun receive(peerId: String, offer: LanMediaOffer, block: suspend (File) -> Unit) {
-        LanMediaStaging.receive(exportDir(), peerId, offer, block)
+        LanMediaStaging.receive(exportDir(), peerId, offer, knownSource, block)
     }
 
     override suspend fun install(offer: LanMediaOffer, payload: File) = withContext(Dispatchers.IO) {
-        offer.validate()
+        offer.validate(knownSource)
         installLocks[offer.downloadId.hashCode().mod(installLocks.size)].withLock {
             when (offer.kind) {
                 DownloadKind.VIDEO -> installVideo(offer, payload)

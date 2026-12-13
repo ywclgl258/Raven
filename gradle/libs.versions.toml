@@ -64,6 +64,7 @@ roborazzi = "1.80.0"
 
 [libraries]
 # Build-logic and buildscript classpath
+android-dex-compiler = { module = "com.android.tools.build:builder", version.ref = "agp" }
 android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlin-compose-compiler-gradle-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin" }

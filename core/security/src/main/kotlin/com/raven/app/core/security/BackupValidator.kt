@@ -54,7 +54,7 @@ class BackupValidator(
             validateReadingSessions(payload.readingSessions)
         }
 
-        val retiredPresent = context.sitesPresent.filterTo(LinkedHashSet()) { it.isRetired }
+        val retiredPresent = context.sitesPresent.filterTo(LinkedHashSet(), context.registry::isRetired)
         return BackupSummary(
             schemaVersion = payload.schemaVersion,
             exportedAt = payload.exportedAt,

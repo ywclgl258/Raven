@@ -82,7 +82,7 @@ class SiteHttpClient(
             ?: throw SiteException.Network("无效的请求地址：$safeUrl", siteId = request.siteId)
 
         val registry = siteRegistryProvider()
-        val plugin = request.siteId?.let { registry.get(it) } ?: registry.findForMediaHost(httpUrl.host)
+        val plugin = registry.forRequest(request.siteId, httpUrl.host)
         val effectiveSiteId = request.siteId ?: plugin?.id
         val pacingPolicy = plugin?.pacingPolicy ?: SitePacingPolicy.Default
 

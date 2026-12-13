@@ -31,7 +31,7 @@ import org.jsoup.nodes.Element
 /**
  * Rule34Video (`rule34video.com`) — Kernel Video Sharing (KVS) SSR video tube.
  */
-class R34vSitePlugin(
+class R34vSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     private val sessionStore: SiteSessionStore,
     private val rateLimitBackoffMs: Long = 30_000L,

@@ -34,7 +34,7 @@ import kotlinx.serialization.json.JsonObject
  * - 暴露 [ManwaImageAesProtocol] [MediaTransportHook]，通过 `:core:network` 与 `:core:media`
  *   透明解密封面与章节加密图片，并在图床失败时自动切换多条 CDN 线路 + 刷新 `/static/assets/js/base.js` 中的 `AES_KEY`
  */
-class Manwa2SitePlugin(
+class Manwa2SitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     internal val clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

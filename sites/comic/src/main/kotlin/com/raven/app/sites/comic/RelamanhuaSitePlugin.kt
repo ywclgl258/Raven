@@ -33,7 +33,7 @@ import kotlinx.serialization.json.JsonObject
  * - 章节图页直出 JSON `/api/v3/comic/{path_word}/chapter/{uuid}?platform=3`
  * - 可选账号登录 (`POST /api/v3/login`)
  */
-class RelamanhuaSitePlugin(
+class RelamanhuaSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     internal val sessionStore: SiteSessionStore? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,

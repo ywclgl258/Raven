@@ -16,15 +16,19 @@ import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.ApplicationScope
 import com.raven.app.core.network.NetworkMonitor
-import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.core.network.SessionCacheInvalidationBinding
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.PrivateSpaceCoordinator
 import com.raven.app.feature.settings.RavenUpdater
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
+import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.syncIfDue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.getKoin
 import org.koin.android.ext.koin.androidContext
@@ -55,6 +59,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        if (android.os.Build.VERSION.SDK_INT >= 28 && android.os.Process.isIsolated()) return
 
         // Diagnostics first: everything below can fail and must land in the rolling log.
         runCatching {
@@ -80,7 +85,11 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
         val koin = getKoin()
         val lockCoordinator = koin.get<AppLockSessionCoordinator>()
         val privateSpace = koin.get<PrivateSpaceCoordinator>()
-        lockCoordinator.attach(this, privateSpace::onForegroundChanged)
+        val foreground = MutableStateFlow(false)
+        lockCoordinator.attach(this) { visible ->
+            privateSpace.onForegroundChanged(visible)
+            foreground.value = visible
+        }
         val networkMonitor = koin.get<NetworkMonitor>()
         runCatching { networkMonitor.start() }
             .onFailure { RavenLog.w(TAG, "Failed to start NetworkMonitor", it) }
@@ -93,6 +102,16 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             // registry, DownloadCoordinator, and TagDictionary never delays the first frame.
             val preferencesRepository = koin.get<PreferencesRepository>()
             val siteRegistry = koin.get<SiteRegistry>()
+            val catalog = koin.get<SiteCatalogSyncer>()
+            suspendRunCatching { catalog.restore() }
+                .onFailure { RavenLog.w(TAG, "Cannot restore signed site catalog", it) }
+            launch {
+                firstFrame.await()
+                foreground.filter { it }.collect {
+                    suspendRunCatching { catalog.refresh() }
+                        .onFailure { RavenLog.w(TAG, "Keeping installed site catalog", it) }
+                }
+            }
             val storageRootManager = koin.get<StorageRootManager>()
             val downloadCoordinator = koin.get<DownloadCoordinator>()
             val tagDictionaryRepository = koin.get<TagDictionaryRepository>()

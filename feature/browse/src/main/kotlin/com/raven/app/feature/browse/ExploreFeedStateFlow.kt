@@ -33,7 +33,6 @@ internal class ExploreFeedStateFlow(
     private val requests: ExploreFeedRequests,
     private val tagDictionary: TagDictionary,
     private val sessionStore: SiteSessionStore?,
-    private val browsableKinds: Map<SiteId, Set<MediaKind>>,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
@@ -102,6 +101,7 @@ internal class ExploreFeedStateFlow(
         } else {
             matchingSiteAndKind
         }
+        val browsableKinds = registry.discoveryKindsBySite()
         val discoverable = sites.visible(policy).filter { it.id in browsableKinds }
         val availableKinds = discoverable.associate { it.id to browsableKinds[it.id].orEmpty() }
         return ExploreUiState(

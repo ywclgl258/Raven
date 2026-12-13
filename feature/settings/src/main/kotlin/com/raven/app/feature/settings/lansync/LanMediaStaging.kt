@@ -1,6 +1,7 @@
 package com.raven.app.feature.settings.lansync
 
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.SiteId
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,8 +15,14 @@ internal object LanMediaStaging {
     private const val PREFIX = "lan-incoming-"
     private val locks = Array(32) { Mutex() }
 
-    suspend fun receive(dir: File, peerId: String, offer: LanMediaOffer, block: suspend (File) -> Unit) {
-        offer.validate()
+    suspend fun receive(
+        dir: File,
+        peerId: String,
+        offer: LanMediaOffer,
+        knownSource: (SiteId) -> Boolean = { it.isKnown },
+        block: suspend (File) -> Unit,
+    ) {
+        offer.validate(knownSource)
         val key = StorageRootManager.sha256Hex("$peerId|${offer.offerId}")
         pruneExpired(dir)
         lockFor(key).withLock {

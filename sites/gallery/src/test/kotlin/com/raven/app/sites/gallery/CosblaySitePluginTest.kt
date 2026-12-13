@@ -13,6 +13,59 @@ import org.junit.Test
 class CosblaySitePluginTest {
 
     @Test
+    fun signedRulesCanChangeFeedSelectorsOrAddAnIndependentPhotoSite() = runTest {
+        val config = """{"engine":"wordpress-photo-v1","host":"photos.example","name":"Photo","item":"div.changed"}"""
+        val id = SiteId("newphoto")
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("https://photos.example/", listing("177140").replace(BASE, "https://photos.example")
+                .replace("inside-article", "changed"))
+        }
+        val plugin = photoRulePlugin(id, config.encodeToByteArray(), http)
+        val item = requireNotNull(plugin.feedSource).loadFeed(FeedRequest(id)).items.single()
+        assertEquals(id, item.siteId)
+        assertEquals("177140", item.id)
+        val patch = config.replace("photos.example", "cosblay.com")
+        assertEquals(SiteId.COSBLAY, photoRulePlugin(SiteId.COSBLAY, patch.encodeToByteArray(), http).id)
+        assertTrue(runCatching { photoRulePlugin(SiteId.IWARA, patch.encodeToByteArray(), http) }.isFailure)
+        assertTrue(runCatching { photoRulePlugin(SiteId.COSBLAY, config.encodeToByteArray(), http) }.isFailure)
+        assertTrue(runCatching { photoRulePlugin(id, config.replace("div.changed", ":matches(.*)").encodeToByteArray(), http) }.isFailure)
+    }
+
+    @Test
+    fun ruleSitesRejectUnrelatedImageHostsAndDoNotShareCookies() = runTest {
+        val id = SiteId("newphoto")
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml("https://photos.example/1.html", """
+                <h1>Sample</h1><div class="entry-content">
+                <img src="https://unrelated.example/photos.example/bad.jpg">
+                <img src="https://img.photos.example/images/ok.jpg"></div>
+            """.trimIndent())
+        }
+        val config = """{"engine":"wordpress-photo-v1","host":"photos.example","name":"Photo"}"""
+        val plugin = photoRulePlugin(id, config.encodeToByteArray(), http)
+        val detail = requireNotNull(plugin.gallerySource).loadGalleryDetail("https://photos.example/1.html")
+        assertEquals(listOf("https://img.photos.example/images/ok.jpg"), detail.pages.map { it.imageUrl })
+        assertTrue(http.recordedRequests.all { !it.allowCookies && !it.followRedirects })
+    }
+
+    @Test
+    fun ruleTemplatesRetainBuiltInSearchAndCanEnableWordPressSearch() = runTest {
+        val http = FakeHttpClientAdapter()
+        for (site in listOf(FourKhdSitePlugin(http), FourKupSitePlugin(http))) {
+            val host = site.descriptor.defaultHost
+            val rules = """{"engine":"wordpress-photo-v1","host":"$host","name":"Photo","item":"article"}"""
+            val updated = photoRulePlugin(site.id, rules.encodeToByteArray(), http)
+            assertEquals(site.descriptor, updated.descriptor)
+            assertEquals(site.searchSource?.supportedScopes, updated.searchSource?.supportedScopes)
+        }
+        val id = SiteId("newphoto")
+        val rules = """{"engine":"wordpress-photo-v1","host":"photos.example","name":"Photo","search":"s"}"""
+        http.stubHtml("https://photos.example/?s=sample", listing("177140").replace(BASE, "https://photos.example"))
+        val search = requireNotNull(photoRulePlugin(id, rules.encodeToByteArray(), http).searchSource)
+        assertEquals("177140", search.search(FeedRequest(id, query = "sample")).items.single().id)
+    }
+
+    @Test
     fun feedReadsGeneratePressCardsAndCategoryPagination() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$BASE/", listing("177140"), fromCache = true)

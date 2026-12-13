@@ -7,6 +7,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -16,8 +17,9 @@ internal class BrowseSiteSelection(
     private val preferences: PreferencesRepository,
     private val scope: CoroutineScope,
 ) {
-    val all = registry.allDescriptors()
-    val visibility = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    val all get() = registry.allDescriptors()
+    private val policyFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
+    val visibility = combine(policyFlow, registry.catalog) { policy, _ -> policy }
     fun policy() = privateLibrary?.snapshot(includeUnlocked = true)
 
     fun visible(policy: PrivateLibraryVisibility? = policy()): List<SiteDescriptor> =

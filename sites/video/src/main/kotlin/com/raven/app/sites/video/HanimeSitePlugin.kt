@@ -26,7 +26,7 @@ import org.jsoup.nodes.Document
  * Hanime1 (`hanime1.me`) — Laravel SSR anime/hentai video site.
  * All browse, genre, tag, brand, year/month, and search routes funnel through `/search?...`.
  */
-class HanimeSitePlugin(
+class HanimeSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     private val sessionStore: SiteSessionStore,
     private val rateLimitBackoffMs: Long = 1_000L,

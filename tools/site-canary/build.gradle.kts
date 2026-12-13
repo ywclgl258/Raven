@@ -12,6 +12,9 @@ java {
 }
 
 kotlin {
+    providers.gradleProperty("siteSources").orNull?.let { folder ->
+        sourceSets.named("main") { kotlin.srcDir(folder) }
+    }
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
@@ -21,7 +24,10 @@ application {
     mainClass.set("com.raven.app.tools.sitecanary.MainKt")
 }
 
+val siteCompiler = configurations.create("siteCompiler") { isTransitive = false }
+
 dependencies {
+    siteCompiler(libs.android.dex.compiler)
     implementation(project(":core:site-spi"))
     implementation(project(":sites:video"))
     implementation(project(":sites:comic"))
@@ -37,4 +43,18 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+}
+
+// The distributable worker and site DEX files are never packaged into the host APK.
+tasks.register<JavaExec>("bundleSites") {
+    group = "distribution"
+    description = "Build a shared isolated worker and independent site DEX packages"
+    classpath(tasks.jar, configurations.runtimeClasspath)
+    mainClass.set("com.raven.app.tools.sitecanary.BundleSitesKt")
+    args(
+        layout.buildDirectory.dir(if (providers.gradleProperty("siteSources").isPresent) "external-sites" else "site-plugins").get().asFile,
+        providers.gradleProperty("site").orNull ?: "",
+        siteCompiler.singleFile,
+        providers.gradleProperty("siteEntry").orNull ?: "",
+    )
 }

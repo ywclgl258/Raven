@@ -83,7 +83,8 @@ internal class HomeFeedStateFlow(
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
         val key = siteId to language
-        val aligned = network.loadedKey == HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin)) && cachedLocal.key == key
+        val aligned = network.loadedKey == HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin), registry.version(siteId)) &&
+            cachedLocal.key == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()

@@ -94,7 +94,7 @@ internal class WordPressPhotoDetailParser(
     }
 
     private fun isAcceptedGalleryImage(url: String, allowedSubstrings: Set<String>): Boolean {
-        if (!GalleryUrlUtils.isSafeHttps(url)) return false
+        if (!GalleryUrlUtils.isSafeHttps(url) || !config.allowsMedia(url)) return false
         if (GalleryUrlUtils.isLikelyAdOrIconUrl(url)) return false
         if (allowedSubstrings.isEmpty()) return true
         return allowedSubstrings.any { url.contains(it, ignoreCase = true) }
@@ -120,7 +120,7 @@ internal class WordPressPhotoDetailParser(
 
     fun extractDetailCover(doc: Document, images: List<String>): String {
         val og = doc.selectFirst("meta[property=og:image]")?.attr("content").orEmpty().trim()
-            .takeIf { GalleryUrlUtils.isSafeHttps(it) && !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
+            .takeIf { GalleryUrlUtils.isSafeHttps(it) && config.allowsMedia(it) && !GalleryUrlUtils.isLikelyAdOrIconUrl(it) }
         if (config.metadataSpec.preferOgImageCover && og != null) {
             return og
         }

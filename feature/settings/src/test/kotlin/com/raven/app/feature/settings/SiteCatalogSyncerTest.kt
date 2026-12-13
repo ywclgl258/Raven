@@ -1,0 +1,293 @@
+package com.raven.app.feature.settings
+
+import androidx.datastore.preferences.core.byteArrayPreferencesKey
+import androidx.datastore.preferences.core.edit
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.network.HostPacer
+import com.raven.app.core.sitespi.SiteRegistry
+import java.security.KeyPairGenerator
+import java.security.Signature
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SiteCatalogSyncerTest {
+    private val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+    private val store = InMemoryPreferencesDataStore()
+    private val base = stubPlugin(SiteId.IWARA, "Base", "base.example")
+    private val extra = SiteId("newphoto")
+    private val client = OkHttpClient.Builder().build()
+
+    private fun syncer(server: MockWebServer, registry: SiteRegistry) = SiteCatalogSyncer(
+        client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+        { id, bytes -> stubPlugin(id, bytes.decodeToString(), "photo.example") },
+        server.url("/sites/index.json").toString(),
+    )
+
+    private fun index(revision: Int, rules: String, status: String = "maintenance", version: Int = 1): String {
+        val hash = rules.encodeUtf8().sha256().hex()
+        return """{"schemaVersion":1,"revision":$revision,"entries":[
+            {"id":"iwara","status":"$status"},
+            {"id":"newphoto","status":"active","version":$version,"sha256":"$hash"}]}"""
+    }
+
+    private fun MockWebServer.publish(body: String, signed: String = body) {
+        enqueue(MockResponse().setBody(body).setHeader("ETag", "\"r1\""))
+        val signature = Signature.getInstance("SHA256withRSA").run {
+            initSign(keys.private)
+            update(signed.encodeToByteArray())
+            sign()
+        }
+        enqueue(MockResponse().setBody(Buffer().write(signature)))
+    }
+
+    @Test fun executableCatalogRequiresSecondSignatureAndVerifiesCachedCode() = runBlocking {
+        val signer = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val worker = "worker"
+        var code = "code"
+        val index = """{"schemaVersion":2,"revision":1,"workerSha256":"${worker.encodeUtf8().sha256().hex()}",
+            "entries":[{"id":"iwara","entry":"com.raven.app.sites.video.IwaraSitePlugin",
+            "version":5,"status":"active","sha256":"${code.encodeUtf8().sha256().hex()}"}]}"""
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            var opened = 0
+            fun sync() = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { _, _ -> error("Not a rule") }, server.url("/sites/index.json").toString(),
+                codeKey = { signer.public.encoded },
+                loadCode = { original, bundle ->
+                    assertEquals(base, original)
+                    assertEquals(worker, bundle.worker.decodeToString())
+                    assertEquals(code, bundle.site.decodeToString())
+                    opened++
+                    original
+                },
+            )
+            server.publish(index)
+            server.enqueue(MockResponse().setBody(Buffer().write(ByteArray(256))))
+            assertTrue(runCatching { sync().refresh() }.isFailure)
+            assertEquals(0, opened)
+            fun publish(body: String) {
+                val proof = Signature.getInstance("SHA256withRSA").run {
+                    initSign(signer.private)
+                    update(body.encodeToByteArray())
+                    sign()
+                }
+                server.publish(body)
+                server.enqueue(MockResponse().setBody(Buffer().write(proof)))
+            }
+            publish(index)
+            server.enqueue(MockResponse().setBody(worker))
+            server.enqueue(MockResponse().setBody(code))
+            sync().refresh()
+            assertEquals(1, opened)
+            assertEquals(5L, registry.version(base.id))
+            sync().restore()
+            assertEquals(2, opened)
+            assertEquals(8, server.requestCount)
+            val previous = code.encodeUtf8().sha256().hex()
+            code = "updated"
+            val update = index.replace("\"revision\":1", "\"revision\":2")
+                .replace("\"version\":5", "\"version\":6").replace(previous, code.encodeUtf8().sha256().hex())
+            publish(update)
+            server.enqueue(MockResponse().setBody(code))
+            sync().refresh()
+            val changed = List(server.requestCount) { server.takeRequest().path }.drop(8)
+            assertEquals(4, changed.size)
+            assertEquals(listOf("/sites/packages/${code.encodeUtf8().sha256().hex()}.dex"),
+                changed.filter { it?.endsWith(".dex") == true })
+            assertEquals(6L, registry.version(base.id))
+            assertEquals(3, opened)
+            store.edit { it[byteArrayPreferencesKey(code.encodeUtf8().sha256().hex())] = "modified".encodeToByteArray() }
+            assertTrue(runCatching { sync().restore() }.isFailure)
+            assertEquals(3, opened)
+        }
+    }
+
+    @Test fun standaloneSiteCanJoinUpdateAndRetireWithoutBuiltInRegistration() = runBlocking {
+        val signer = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val runtime = "runtime".encodeUtf8().sha256().hex()
+        fun manifest(rev: Int, version: Int, status: String, host: String = "portable.example"): String {
+            val hash = "site-$version".encodeUtf8().sha256().hex()
+            return """{"schemaVersion":2,"revision":$rev,"workerSha256":"$runtime","entries":[
+                {"id":"newphoto","entry":"com.raven.app.sites.portable.SampleSitePlugin",
+                 "version":$version,"status":"$status","sha256":"$hash",
+                 "descriptor":{"id":"newphoto","displayName":"Sample","defaultHost":"$host",
+                 "primaryKind":"PHOTO","capabilities":["FEED","SEARCH"]}}]}"""
+        }
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val sync = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { _, _ -> error("Unexpected rule") }, server.url("/sites/index.json").toString(),
+                codeKey = { signer.public.encoded }, loadCode = { original, _ -> original },
+                inspect = { descriptor, bundle ->
+                    if (bundle.site.decodeToString() == "site-3") descriptor.copy(displayName = "Mismatch")
+                    else descriptor
+                },
+            )
+            fun send(body: String, vararg packages: String) {
+                server.publish(body)
+                val sig = Signature.getInstance("SHA256withRSA").run {
+                    initSign(signer.private)
+                    update(body.encodeToByteArray())
+                    sign()
+                }
+                server.enqueue(MockResponse().setBody(Buffer().write(sig)))
+                packages.forEach { server.enqueue(MockResponse().setBody(it)) }
+            }
+            send(manifest(1, 1, "active"), "runtime", "site-1")
+            sync.refresh()
+            assertEquals(extra, registry.findForHost("portable.example")?.id)
+            send(manifest(2, 2, "active"), "site-2")
+            sync.refresh()
+            assertEquals(2L, registry.version(extra))
+            send(manifest(3, 3, "active"), "site-3")
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            assertEquals(2L, registry.version(extra))
+            assertEquals("Sample", registry.require(extra).descriptor.displayName)
+            send(manifest(3, 2, "disabled"))
+            sync.refresh()
+            assertNull(registry.get(extra))
+            assertEquals("Sample", registry.knownDescriptor(extra)?.displayName)
+            send(manifest(4, 2, "retired"))
+            sync.refresh()
+            assertTrue(registry.isRetired(extra))
+            val restarted = SiteRegistry(listOf(base))
+            syncer(server, restarted).restore()
+            assertNull(restarted.get(extra))
+            assertEquals(base, restarted.require(base.id))
+        }
+    }
+
+    @Test fun missingCodeKeyStillAppliesStatusWithoutFetchingExecutables() = runBlocking {
+        val digest = "x".encodeUtf8().sha256().hex()
+        val index = """{"schemaVersion":2,"revision":1,"workerSha256":"$digest","entries":[
+            {"id":"iwara","entry":"com.raven.app.sites.video.IwaraSitePlugin",
+            "version":1,"status":"disabled","sha256":"$digest"}]}"""
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            server.publish(index)
+            val sync = syncer(server, registry)
+            sync.refresh()
+            assertEquals(2, server.requestCount)
+            assertNull(registry.get(base.id))
+            assertEquals(0L, registry.version(base.id))
+        }
+    }
+
+    @Test fun refreshRestoresOfflineReusesPackagesAndRetiresExplicitly() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val first = index(1, "First")
+            server.publish(first)
+            server.enqueue(MockResponse().setBody("First"))
+            syncer(server, registry).refresh()
+            assertNull(registry.get(base.id))
+            assertEquals("First", registry.require(extra).descriptor.displayName)
+            assertEquals("/sites/index.json", server.takeRequest().path)
+            assertEquals("/sites/signatures/${first.encodeUtf8().sha256().hex()}.sig", server.takeRequest().path)
+            assertEquals("/sites/packages/${"First".encodeUtf8().sha256().hex()}.json", server.takeRequest().path)
+
+            val restarted = SiteRegistry(listOf(base))
+            val next = syncer(server, restarted)
+            next.restore()
+            assertEquals(1L, restarted.version(extra))
+            assertNull(restarted.get(base.id))
+            server.enqueue(MockResponse().setResponseCode(304))
+            next.refresh()
+            assertEquals("\"r1\"", server.takeRequest().getHeader("If-None-Match"))
+            server.publish(index(2, "First", "retired"))
+            next.refresh()
+            assertEquals(6, server.requestCount)
+            assertTrue(restarted.isRetired(base.id))
+            assertEquals(base.descriptor, restarted.knownDescriptor(base.id))
+            server.publish(index(3, "Updated", "retired", 2))
+            server.enqueue(MockResponse().setBody("Updated"))
+            next.refresh()
+            assertEquals("Updated", restarted.require(extra).descriptor.displayName)
+        }
+    }
+
+    @Test fun statusOnlyChangesRestoreBuiltInsAndNeverDownloadCode() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val sync = syncer(server, registry)
+            fun status(n: Int, state: String) =
+                """{"schemaVersion":1,"revision":$n,"entries":[{"id":"iwara","status":"$state"}]}"""
+            server.publish(status(1, "disabled"))
+            sync.refresh()
+            assertTrue(registry.allPlugins().isEmpty())
+            server.publish(status(2, "active"))
+            sync.refresh()
+            assertEquals(base, registry.require(base.id))
+            server.publish(status(3, "active").replace("iwara", "unknown"))
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            server.publish(status(3, "active").replace("\"active\"", "\"active\",\"url\":\"file:///test.dex\""))
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            assertEquals(8, server.requestCount)
+            assertEquals(base, registry.require(base.id))
+        }
+    }
+
+    @Test fun damagedPackageDoesNotEraseRetirementHistoryOnRestart() = runBlocking {
+        MockWebServer().use { server ->
+            val first = SiteRegistry(listOf(base))
+            server.publish(index(1, "First", "retired"))
+            server.enqueue(MockResponse().setBody("First"))
+            syncer(server, first).refresh()
+            store.edit { it.remove(byteArrayPreferencesKey("First".encodeUtf8().sha256().hex())) }
+
+            val fresh = SiteRegistry(listOf(base))
+            val sync = syncer(server, fresh)
+            assertTrue(runCatching { sync.restore() }.isFailure)
+            assertTrue(fresh.isRetired(base.id))
+            assertNull(fresh.get(base.id))
+            server.publish(index(2, "First", "active"))
+            server.publish(index(1, "First", "retired"))
+            server.enqueue(MockResponse().setBody("First"))
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            assertEquals(5, server.requestCount)
+            sync.refresh()
+            assertEquals("First", fresh.require(extra).descriptor.displayName)
+            assertTrue(fresh.isRetired(base.id))
+        }
+    }
+
+    @Test fun invalidRevisionsCannotReplaceLastGoodCatalog() = runBlocking {
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val sync = syncer(server, registry)
+            server.publish(index(4, "First"))
+            server.enqueue(MockResponse().setBody("First"))
+            sync.refresh()
+            server.enqueue(MockResponse().setResponseCode(404))
+            sync.refresh()
+            server.publish(index(5, "First"), "wrong")
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            for (bad in listOf(
+                index(3, "First"), index(4, "First", "active"), index(5, "Second"),
+                index(5, "First", "unknown"), index(5, "First").replace("newphoto", "iwara"),
+                """{"schemaVersion":1,"revision":5,"entries":[]}""",
+            )) {
+                server.publish(bad)
+                assertTrue(runCatching { sync.refresh() }.isFailure)
+            }
+            server.publish(index(6, "Second", "active", 2))
+            server.enqueue(MockResponse().setBody("damaged"))
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            assertNull(registry.get(base.id))
+            val fresh = SiteRegistry(listOf(base))
+            syncer(server, fresh).restore()
+            assertEquals("First", fresh.require(extra).descriptor.displayName)
+            assertNull(fresh.get(base.id))
+        }
+    }
+}

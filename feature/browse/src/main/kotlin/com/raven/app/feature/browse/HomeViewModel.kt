@@ -115,10 +115,10 @@ class HomeViewModel(
 
     private val siteKeyFlow = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
         val siteId = sites.resolve(settings.activeSiteId, policy)
-        siteId to siteRegistry.homeLanguage(siteId, settings)
+        Triple(siteId, siteRegistry.homeLanguage(siteId, settings), siteRegistry.version(siteId))
     }.distinctUntilChanged()
-        .flatMapLatest { (siteId, language) ->
-            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { HomeFeedKey(siteId, language, it) }
+        .flatMapLatest { (siteId, language, version) ->
+            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { HomeFeedKey(siteId, language, it, version) }
         }
 
     val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore)

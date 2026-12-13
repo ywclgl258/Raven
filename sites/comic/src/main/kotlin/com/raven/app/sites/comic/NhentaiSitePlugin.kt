@@ -28,7 +28,7 @@ import kotlinx.serialization.json.JsonObject
  * Features validated `/api/v2/cdn` server allowlisting, duplicate image extension cleanup via
  * [HtmlUrlCleaner.deduplicateImageExtension], and [DualLanguageMerger] for `CHINESE_AND_JAPANESE`.
  */
-class NhentaiSitePlugin(
+class NhentaiSitePlugin @JvmOverloads constructor(
     internal val httpClient: HttpClientAdapter,
     internal val clockMs: () -> Long = System::currentTimeMillis,
 ) : SitePlugin {

@@ -32,7 +32,7 @@ class SubscriptionsViewModel(
     initialSiteId: SiteId? = null,
     private val subscriptionRepository: SubscriptionRepository,
     private val preferencesRepository: PreferencesRepository,
-    siteRegistry: SiteRegistry,
+    private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     clockMs: () -> Long = System::currentTimeMillis,
     syncRunner: SubscriptionSyncRunner = SubscriptionSyncRunner(
@@ -45,7 +45,7 @@ class SubscriptionsViewModel(
     private val privateLibrary: PrivateLibraryAccess? = null,
 ) : ViewModel() {
     private val visibilityFlow = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
-    private val onlineTagSearchSites = siteRegistry.allPlugins()
+    private val onlineTagSearchSites get() = siteRegistry.allPlugins()
         .filter { it.searchSource != null && SearchScope.TAG in it.descriptor.searchScopes }
         .map { plugin ->
             SiteFilterOption(
@@ -54,7 +54,7 @@ class SubscriptionsViewModel(
                 primaryKind = plugin.descriptor.primaryKind,
             )
         }
-    private val onlineTagSearchSiteIds = onlineTagSearchSites.mapTo(linkedSetOf()) { it.siteId }
+    private val onlineTagSearchSiteIds get() = onlineTagSearchSites.mapTo(linkedSetOf()) { it.siteId }
 
     private fun visibleOnlineTagSearchSites(policy: PrivateLibraryVisibility?): List<SiteFilterOption> =
         onlineTagSearchSites.filter { policy?.allowsSite(it.siteId) != false }
@@ -81,7 +81,8 @@ class SubscriptionsViewModel(
         controls,
         preferencesRepository.settings,
         visibilityFlow,
-    ) { repo, ctrl, appSettings, policy ->
+        siteRegistry.catalog,
+    ) { repo, ctrl, appSettings, policy, _ ->
         repo.toUiState(
             ctrl = ctrl,
             policy = policy,

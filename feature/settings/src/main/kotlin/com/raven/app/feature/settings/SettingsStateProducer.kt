@@ -39,7 +39,7 @@ internal fun settingsUiState(
     }
     val visibility = privateLibrary?.observe() ?: flowOf<PrivateLibraryVisibility?>(null)
     val lockSession = appLockCoordinator?.state ?: flowOf(AppLockSessionState())
-    val settingsAndVisibility = combine(preferences.settings, visibility, lockSession) { settings, policy, lockState ->
+    val settingsAndVisibility = combine(preferences.settings, visibility, lockSession, sites.catalog) { settings, policy, lockState, _ ->
         Triple(settings, policy, lockState)
     }
 
@@ -54,7 +54,7 @@ internal fun settingsUiState(
             activeSite = activePlugin?.descriptor,
             activeSiteSupportsAuth = activePlugin != null && activePlugin.authProvider.mode != AuthMode.None,
             tagDictionaryStats = dictStats,
-            authSites = aux.authSites.filter { policy?.allowsSite(it.descriptor.id) != false },
+            authSites = aux.authSites.filter { sites.get(it.descriptor.id) != null && policy?.allowsSite(it.descriptor.id) != false },
             allSites = settings.sortSitesByUsage(visiblePlugins.map { it.descriptor }) { it.id },
             readingCache = aux.readingCache,
             mediaCache = aux.mediaCache,

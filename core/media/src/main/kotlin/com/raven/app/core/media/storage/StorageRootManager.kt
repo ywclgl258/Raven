@@ -7,6 +7,7 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.datastore.SettingsDataStore
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.io.File
 import java.io.IOException
@@ -25,6 +26,7 @@ class StorageRootManager(
     internal val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     clockMs: () -> Long = System::currentTimeMillis,
     privateLibrary: PrivateLibraryAccess? = null,
+    val knownSource: (SiteId) -> Boolean = { it.isKnown },
     private val downloadSpaceProvider: (File) -> Long = ::downloadAvailableBytes,
 ) {
     constructor(
@@ -45,7 +47,7 @@ class StorageRootManager(
     private val directories = StorageDirectories(context, privateRootOverride, sharedRootOverride, sharedPermissionProvider)
     private val location = StorageLocationState(directories, settingsDataStore, privateLibrary)
     internal val knownSharedComics = LinkedHashSet<String>()
-    internal val sidecars = StorageSidecarIndex(context, clockMs) { folder -> noteSharedGallery(folder) }
+    internal val sidecars = StorageSidecarIndex(context, clockMs, knownSource) { folder -> noteSharedGallery(folder) }
 
     val privateRoot: File get() = directories.privateRoot
     val sharedRoot: File? get() = directories.sharedRoot

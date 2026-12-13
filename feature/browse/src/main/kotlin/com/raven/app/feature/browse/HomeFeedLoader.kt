@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class HomeFeedKey(val siteId: SiteId, val language: ComicLanguage, val authEpoch: Long)
+internal data class HomeFeedKey(val siteId: SiteId, val language: ComicLanguage, val authEpoch: Long, val pluginVersion: Long = 0)
 
 internal data class HomeFeedLoadState(
     val loadedKey: HomeFeedKey? = null,
@@ -78,7 +78,9 @@ internal class HomeFeedLoader(
         scope.launch {
             val settings = preferences.currentSettings()
             val siteId = sites.resolve(settings.activeSiteId)
-            val key = HomeFeedKey(siteId, registry.homeLanguage(siteId, settings), sessionStore.browseEpoch(registry.get(siteId)))
+            val key = HomeFeedKey(
+                siteId, registry.homeLanguage(siteId, settings), sessionStore.browseEpoch(registry.get(siteId)), registry.version(siteId),
+            )
             val current = state.value
             load(key, current.loadedKey == key && (current.rawPrimaryItems.isNotEmpty() || current.rawHeroItems.isNotEmpty()))
         }

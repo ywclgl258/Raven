@@ -35,7 +35,7 @@ import org.jsoup.nodes.Document
  * Decodes `ev` base64 + byte-offset `-k` payload via [RouPngProtocol] -> `/api/hls/<id>`,
  * and exposes [RouPngProtocol.transportHook] on [mediaTransportHook] for PNG `roUd` unwrapping.
  */
-class RouvideoSitePlugin(
+class RouvideoSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     private val rateLimitBackoffMs: Long = 1_000L,
 ) : SitePlugin {

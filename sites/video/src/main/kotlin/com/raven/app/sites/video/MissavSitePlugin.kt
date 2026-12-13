@@ -33,7 +33,7 @@ import org.jsoup.nodes.Document
  * MissAV (`missav.ws` / `missav.media`) — JAV tube with `.ws` / `.media` mirror failover
  * via [MirrorLeaseRouter] and single-pass [com.raven.app.core.sitespi.Base62Packer] HLS playlist extraction.
  */
-class MissavSitePlugin(
+class MissavSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     clockMs: () -> Long = System::currentTimeMillis,
     private val rateLimitBackoffMs: Long = 1_000L,

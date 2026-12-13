@@ -251,5 +251,14 @@ data class PhotoSiteConfig(
     val metadataSpec: DetailMetadataSpec = DetailMetadataSpec(),
     val directoryConfig: DirectoryConfig? = null,
     val sortsForRequest: ((FeedRequest) -> List<FeedSort>)? = null,
+    val restrictMediaHosts: Boolean = false,
     val embeddedVideoExtractor: ((doc: Document, canonicalUrl: String, articleTitle: String, coverUrl: String) -> List<MediaItem>)? = null,
-)
+) {
+    internal fun allowsMedia(url: String): Boolean {
+        if (!restrictMediaHosts) return true
+        val uri = GalleryUrlUtils.parseUri(url) ?: return false
+        val host = uri.host ?: return false
+        return uri.scheme == "https" && uri.rawUserInfo == null && (uri.port == -1 || uri.port == 443) &&
+            descriptor.matchesMediaHost(host)
+    }
+}

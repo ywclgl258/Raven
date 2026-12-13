@@ -1,0 +1,321 @@
+package com.raven.app
+
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.DirectoryEntry
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.CatalogSite
+import com.raven.app.core.sitespi.DirectorySource
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.NovelSource
+import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.SiteWire
+import com.raven.app.core.sitespi.VideoSource
+import java.net.URI
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+
+private fun SiteDescriptor.checkUrl(url: String, media: Boolean = false) {
+    require(url.length in 1..8192)
+    val uri = URI.create(url)
+    val host = requireNotNull(uri.host)
+    require(uri.scheme == "https" && uri.rawAuthority == host)
+    require(if (media) matchesMediaHost(host) else matchesRequestHost(host))
+}
+
+internal fun publicSiteRequest(descriptor: SiteDescriptor, kind: String, url: String): SiteHttpRequest {
+    descriptor.checkUrl(url)
+    val type = SiteRequestKind.valueOf(kind)
+    require(type == SiteRequestKind.PAGE || type == SiteRequestKind.API)
+    return SiteHttpRequest(
+        url = url,
+        siteId = descriptor.id,
+        kind = type,
+        followRedirects = false,
+        allowCookies = false,
+        allowCache = false,
+        allowRetry = false,
+        sessionScope = RequestSessionScope.ISOLATED,
+        maxResponseBytes = SiteWire.MAX_BODY.toLong(),
+    )
+}
+
+/** Only public read operations go to the worker. The installed adapter owns identity and account state. */
+internal class PublicSitePlugin(
+    host: SitePlugin,
+    private val hasSession: () -> Boolean,
+    private val call: suspend (String, String) -> String,
+) : SitePlugin by host {
+    private val standalone = host is CatalogSite
+    private val kinds = host.descriptor.supportedKinds
+
+    private fun <S : Any> adapt(source: S?, supported: Boolean, wrap: (S?) -> S): S? =
+        if (source != null || standalone && supported) wrap(source) else null
+
+    override val feedSource = adapt(host.feedSource, true) { source ->
+        object : FeedSource {
+            override fun supportedSorts(request: FeedRequest) = source?.supportedSorts(request) ?: descriptor.feedSorts
+
+            override suspend fun loadHome(language: ComicLanguage): HomeFeed =
+                source.attempt({ loadHome(language) }) {
+                    val home = query<HomeFeed>("home", FeedRequest(id, language = language))
+                    require(home.siteId == id)
+                    checkItems(home.heroItems)
+                    home.primaryFeedPage?.let { checkItems(it.items) }
+                    home.primaryFeedRequest?.let { require(it.siteId == id) }
+                    home.sections.forEach { section ->
+                        checkItems(section.items)
+                        section.seeAllRequest?.let { require(it.siteId == id) }
+                    }
+                    home
+                }
+
+            override suspend fun loadFeed(request: FeedRequest): FeedPage =
+                source.attempt({ loadFeed(request) }) { page("feed", request) }
+        }
+    }
+
+    override val searchSource = adapt(host.searchSource, descriptor.hasCapability(SiteCapability.SEARCH)) { source ->
+        object : SearchSource {
+            override val supportedScopes = source?.supportedScopes ?: descriptor.searchScopes.toSet()
+            override val supportedFilters = source?.supportedFilters ?: descriptor.supportedFilters
+            override val supportsExcludeTags = source?.supportsExcludeTags
+                ?: descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS)
+            override val isDirectorySearch = source?.isDirectorySearch ?: false
+            override fun supportsExcludeTags(scope: SearchScope) =
+                source?.supportsExcludeTags(scope) ?: super.supportsExcludeTags(scope)
+            override fun isDirectorySearch(scope: SearchScope) =
+                source?.isDirectorySearch(scope) ?: super.isDirectorySearch(scope)
+            override fun supportedSearchSorts(scope: SearchScope) = source?.supportedSearchSorts(scope) ?: descriptor.feedSorts
+
+            override suspend fun search(request: FeedRequest): FeedPage =
+                source.attempt({ search(request) }) { page("search", request) }
+        }
+    }
+
+    private val catalogPages = object : GallerySource {
+        override suspend fun loadGalleryDetail(url: String): GalleryDetail =
+            detail<GalleryDetail>("gallery", url).also(::checkDetail)
+
+        override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage {
+            require(detail.item.siteId == id)
+            val page = detail.pages.firstOrNull { it.index == pageIndex }
+                ?: throw SiteException.ParseError("图集缺少对应页面", id)
+            if (page.imageUrl.isNotBlank() && !forceReload) return page
+            return resolvePageImage(page.pageUrl, forceReload = forceReload).copy(index = pageIndex)
+        }
+
+        override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean): GalleryPage =
+            host.gallerySource.attempt({ resolvePageImage(pageUrl, preferOriginal, forceReload) }) {
+                detail<GalleryPage>("image", pageUrl).also(::checkImage)
+            }
+    }
+
+    override val gallerySource = adapt(host.gallerySource, kinds.any { it.isGallery }) { source ->
+        object : GallerySource by (source ?: catalogPages) {
+            override suspend fun loadGalleryDetail(url: String): GalleryDetail =
+                source.attempt({ loadGalleryDetail(url) }) { catalogPages.loadGalleryDetail(url) }
+        }
+    }
+
+    override val directorySource = adapt(host.directorySource, descriptor.hasCapability(SiteCapability.DIRECTORY)) { source ->
+        object : DirectorySource {
+            override fun directorySections() = source?.directorySections() ?: descriptor.sections.filter { it.isDirectory }
+
+            override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> =
+                source.attempt({ loadDirectory(section, page, query) }) {
+                    val request = FeedRequest(id, section = section, page = page, query = query)
+                    val entries = query<List<DirectoryEntry>>("directory", request)
+                    entries.forEach {
+                        require(it.siteId == id)
+                        descriptor.checkUrl(it.url)
+                        media(it.coverUrl)
+                    }
+                    entries
+                }
+        }
+    }
+
+    override val seriesSource = adapt(host.seriesSource, kinds.any { it.isSerialComic }) { source ->
+        object : SeriesSource {
+            override suspend fun loadChapters(seriesId: String): List<MediaItem> =
+                source.attempt({ loadChapters(seriesId) }) {
+                    if ("://" in seriesId) descriptor.checkUrl(seriesId)
+                    Json.decodeFromString<List<MediaItem>>(call("series", seriesId)).also(::checkItems)
+                }
+        }
+    }
+
+    override val videoSource = adapt(host.videoSource, kinds.any { it.isVideo || it.isAudio }) { source ->
+        object : VideoSource {
+            override suspend fun refreshStreams(url: String) = source?.refreshStreams(url) ?: super.refreshStreams(url)
+            override suspend fun refreshDownloadStreams(url: String) =
+                source?.refreshDownloadStreams(url) ?: super.refreshDownloadStreams(url)
+
+            override suspend fun loadVideoDetail(url: String): VideoDetail =
+                source.attempt({ loadVideoDetail(url) }) { detail<VideoDetail>("video", url).also(::checkVideo) }
+        }
+    }
+
+    override val novelSource = adapt(host.novelSource, kinds.any { it.isNovel }) { source ->
+        object : NovelSource {
+            override suspend fun loadNovelDetail(url: String): NovelDetail =
+                source.attempt({ loadNovelDetail(url) }) { detail<NovelDetail>("novel", url).also(::checkNovel) }
+
+            override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent =
+                source.attempt({ loadChapterContent(chapterUrl) }) {
+                    detail<NovelChapterContent>("chapter", chapterUrl).also(::checkContent)
+                }
+
+            override suspend fun loadVolumeChapters(volumeUrl: String): List<NovelChapterRef> =
+                source.attempt({ loadVolumeChapters(volumeUrl) }) {
+                    detail<List<NovelChapterRef>>("volume", volumeUrl).also(::checkChapters)
+                }
+        }
+    }
+
+    private suspend inline fun <reified T> detail(operation: String, url: String): T {
+        descriptor.checkUrl(url)
+        return Json.decodeFromString(call(operation, url))
+    }
+
+    private suspend fun <S : Any, T> S?.attempt(fallback: suspend S.() -> T, run: suspend () -> T): T {
+        if (this != null && (hasSession() || descriptor.networkProfile.requiresAuthGate || authProvider.requiresAuthGate)) {
+            return fallback()
+        }
+        try {
+            val value = run()
+            if (this == null || !hasSession()) return value
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (this == null) {
+                if (failure is SiteException) throw failure
+                throw SiteException.ParseError("站点插件解析失败", id, failure)
+            }
+            RavenLog.w("SiteWorker", "Using built-in adapter for $id (${failure.javaClass.simpleName})")
+        }
+        return requireNotNull(this).fallback()
+    }
+
+    private suspend inline fun <reified T> query(operation: String, request: FeedRequest): T {
+        require(request.siteId == id)
+        val filters = request.advancedFilters
+        val scoped = request.copy(advancedFilters = filters.copy(siteLanguages = filters.siteLanguages.filterKeys { it == id }))
+        return Json.decodeFromString(call(operation, Json.encodeToString(scoped)))
+    }
+
+    private suspend fun page(operation: String, request: FeedRequest) =
+        query<FeedPage>(operation, request).also { checkItems(it.items) }
+
+    private fun checkItems(items: List<MediaItem>) {
+        require(items.size <= 1000)
+        items.forEach { item ->
+            require(item.siteId == id && item.id.isNotBlank() && item.kind in descriptor.supportedKinds)
+            descriptor.checkUrl(item.url)
+            media(item.coverUrl)
+            media(item.previewUrl)
+            item.extra.forEach { (key, value) ->
+                if (key.endsWith("Url", ignoreCase = true) || key == "imageReferer" || "://" in value) media(value)
+            }
+            item.author?.let(::author)
+            item.tags.forEach(::tag)
+        }
+    }
+
+    private fun checkNovel(novel: NovelDetail) {
+        checkItems(listOf(novel.item) + novel.related)
+        novel.authors.forEach(::author)
+        novel.tags.forEach(::tag)
+        novel.volumes.forEach { volume ->
+            media(volume.coverUrl)
+            if (volume.detailUrl.isNotEmpty()) descriptor.checkUrl(volume.detailUrl)
+            checkChapters(volume.chapters)
+        }
+    }
+
+    private fun checkChapters(chapters: List<NovelChapterRef>) {
+        chapters.forEach { descriptor.checkUrl(it.url) }
+    }
+
+    private fun checkContent(chapter: NovelChapterContent) {
+        require(chapter.siteId == id)
+        listOfNotNull(chapter.url, chapter.prevChapterUrl, chapter.nextChapterUrl).forEach { descriptor.checkUrl(it) }
+        chapter.blocks.filterIsInstance<NovelContentBlock.Image>().forEach {
+            media(it.url)
+            if (it.referer.isNotEmpty()) descriptor.checkUrl(it.referer)
+        }
+    }
+
+    private fun checkVideo(video: VideoDetail) {
+        checkItems(listOf(video.item) + video.related)
+        video.authors.forEach(::author)
+        (video.tags + video.categories + video.characters).forEach(::tag)
+        video.comments.forEach { media(it.avatarUrl) }
+        media(video.seekPreviewVttUrl)
+        video.externalPlayers.forEach { descriptor.checkUrl(it.url) }
+        (video.streams + video.downloadStreams).forEach { stream ->
+            descriptor.checkUrl(stream.url, media = true)
+            stream.subtitles.forEach { media(it.url) }
+            stream.headers.forEach { (name, value) ->
+                require(name.equals("Referer", true) || name.equals("Origin", true))
+                descriptor.checkUrl(value)
+            }
+        }
+    }
+
+    private fun checkDetail(detail: GalleryDetail) {
+        checkItems(listOf(detail.item) + detail.related + detail.embeddedVideos)
+        detail.tags.forEach(::tag)
+        detail.characters.forEach(::tag)
+        detail.categories.forEach(::tag)
+        detail.authors.forEach(::author)
+        detail.comments.forEach { media(it.avatarUrl) }
+        detail.chaptersUrl?.let { descriptor.checkUrl(it) }
+        media(detail.archiveDownloadUrl)
+        require(detail.pageCount in 0..10000 && detail.pages.size <= 10000)
+        detail.pages.forEach(::checkImage)
+    }
+
+    private fun checkImage(page: GalleryPage) {
+        media(page.pageUrl)
+        media(page.imageUrl)
+        media(page.thumbUrl)
+        media(page.originalImageUrl)
+    }
+
+    private fun media(url: String?) {
+        if (!url.isNullOrEmpty()) descriptor.checkUrl(url, media = true)
+    }
+
+    private fun author(author: AuthorRef) {
+        if (author.url.isNotEmpty()) descriptor.checkUrl(author.url)
+        media(author.avatarUrl)
+    }
+
+    private fun tag(tag: TagRef) {
+        if (tag.url.isNotEmpty()) descriptor.checkUrl(tag.url)
+    }
+}

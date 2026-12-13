@@ -21,6 +21,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Assert.assertFalse
@@ -35,6 +36,15 @@ class LanMediaResumeTest {
         mediaOfferId(DownloadKind.COMIC, SiteId.HITOMI, "book", ""),
         DownloadKind.COMIC, SiteId.HITOMI, "book", "book",
     )
+
+    @Test fun dynamicPhotoOfferRequiresLocalKnowledgeOfTheSite() {
+        val id = SiteId("newphoto")
+        val photo = offer.copy(
+            siteId = id, kind = DownloadKind.PHOTO, offerId = mediaOfferId(DownloadKind.PHOTO, id, "book", ""),
+        )
+        assertThrows(LanSyncException::class.java) { photo.validate() }
+        photo.validate { it == id }
+    }
 
     @Test fun stagingWithoutParentReturnsValidationErrorBeforeReadingOrWriting() = runBlocking {
         val header = LanMediaHeader(offer, 1L, "a".repeat(64))

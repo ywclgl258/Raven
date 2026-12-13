@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings
 
+import android.content.res.AssetManager
 import android.os.Build
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.common.log.RavenLog
@@ -24,6 +25,13 @@ import org.koin.core.module.Module
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
+fun AssetManager.siteConfigPublicKey(asset: String = "mirror-signing-public.der"): ByteArray? = try {
+    open(asset).use { it.readBytes() }
+} catch (_: java.io.FileNotFoundException) {
+    RavenLog.i("SettingsServices", "Missing public key asset $asset")
+    null
+}
+
 internal val settingsServicesModule: Module = module {
     includes(storageSettingsModule)
     single<ChallengeHtmlTransport> {
@@ -39,14 +47,7 @@ internal val settingsServicesModule: Module = module {
             pacer = get(),
             store = get(),
             registry = get(),
-            publicKey = {
-                try {
-                    assets.open("mirror-signing-public.der").use { it.readBytes() }
-                } catch (_: java.io.FileNotFoundException) {
-                    RavenLog.i("SettingsServices", "mirror signing public key asset is not bundled")
-                    null
-                }
-            },
+            publicKey = { assets.siteConfigPublicKey() },
         )
     }
 

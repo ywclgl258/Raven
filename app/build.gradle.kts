@@ -151,6 +151,10 @@ android {
         }
     }
 
+    providers.gradleProperty("raven.siteTestAssets").orNull?.let { folder ->
+        sourceSets.named("androidTest") { assets.directories.add(folder) }
+    }
+
     val r8Smoke = providers.gradleProperty("raven.r8Smoke").orNull == "true"
     if (r8Smoke) {
         sourceSets.named("debug") {

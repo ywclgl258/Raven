@@ -89,7 +89,7 @@ internal class WordPressPhotoCardParser(
         if (title.isBlank()) return null
 
         val coverUrl = if (thumbEl != null) {
-            GalleryUrlUtils.extractImgElementUrl(thumbEl, baseUrl).orEmpty()
+            GalleryUrlUtils.extractImgElementUrl(thumbEl, baseUrl)?.takeIf(config::allowsMedia).orEmpty()
         } else {
             ""
         }

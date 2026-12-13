@@ -221,7 +221,7 @@ internal class GalleryDownloadAudit(
             for (siteDir in layout.comicsDir.listFiles().orEmpty()) {
                 if (shouldStop()) return emptyList()
                 if (!siteDir.isDirectory || !StorageRootManager.directChild(layout.comicsDir, siteDir)) continue
-                val siteId = runCatching { SiteId.of(siteDir.name) }.getOrNull()?.takeIf { it.isKnown } ?: continue
+                val siteId = runCatching { SiteId.of(siteDir.name) }.getOrNull()?.takeIf(storage.knownSource) ?: continue
                 for (folder in siteDir.listFiles().orEmpty()) {
                     if (shouldStop()) return emptyList()
                     if (!folder.isDirectory || !StorageRootManager.directChild(siteDir, folder)) continue

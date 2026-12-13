@@ -27,7 +27,7 @@ import org.jsoup.nodes.Document
  * and mobile (`li[data-video-vkey]`) DOM parser with `mediaDefinitions` HLS/MP4 extraction
  * and `/video/get_media` fallback resolution.
  */
-class PornhubSitePlugin(
+class PornhubSitePlugin @JvmOverloads constructor(
     private val http: HttpClientAdapter,
     private val rateLimitBackoffMs: Long = 1_000L,
 ) : SitePlugin {

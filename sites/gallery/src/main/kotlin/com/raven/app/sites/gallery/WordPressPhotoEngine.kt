@@ -20,6 +20,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePlugin
 import org.jsoup.nodes.Document
 
 /**
@@ -38,9 +39,14 @@ class WordPressPhotoEngine(
     val config: PhotoSiteConfig,
     internal val httpClient: HttpClientAdapter,
     cacheCapacity: Int = 32,
-) : FeedSource, GallerySource, SearchSource, LinkResolver {
+) : SitePlugin, FeedSource, GallerySource, SearchSource, LinkResolver {
 
-    val descriptor: SiteDescriptor get() = config.descriptor
+    override val feedSource: FeedSource get() = this
+    override val gallerySource: GallerySource get() = this
+    override val linkResolver: LinkResolver get() = this
+    override val searchSource: SearchSource? get() = takeIf { supportedScopes.isNotEmpty() }
+    override val directorySource: DirectorySource? get() = optionalDirectorySource
+    override val descriptor: SiteDescriptor get() = config.descriptor
     internal val routes = WordPressPhotoRoutes(config)
     internal val cardParser = WordPressPhotoCardParser(config, routes)
     internal val detailParser = WordPressPhotoDetailParser(config, routes)

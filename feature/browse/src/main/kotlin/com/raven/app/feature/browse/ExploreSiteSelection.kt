@@ -21,17 +21,16 @@ import kotlinx.coroutines.sync.withLock
 
 internal class ExploreSiteSelection(
     private val sites: BrowseSiteSelection,
-    registry: SiteRegistry,
+    private val registry: SiteRegistry,
     private val preferences: PreferencesRepository,
     private val scope: CoroutineScope,
 ) {
     private val sessionScope = MutableStateFlow<DiscoveryScope?>(null)
     private val changes = Mutex()
-    val browsableKinds = registry.allPlugins().associate { it.id to it.discoveryKinds() }
-        .filterValues { it.isNotEmpty() }
 
     val selection = combine(preferences.settings, preferences.discovery.preferences, sites.visibility, sessionScope) {
             settings, discovery, policy, session ->
+        val browsableKinds = registry.discoveryKindsBySite()
         val visible = sites.visible(policy).filter { it.id in browsableKinds }
         val choice = session?.takeIf { candidate ->
             settings.isDiscoveryPrivate(candidate.siteId) && visible.any { it.id == candidate.siteId }
@@ -52,12 +51,12 @@ internal class ExploreSiteSelection(
     }
 
     fun kindFor(site: SiteDescriptor, preferred: MediaKind?): MediaKind? {
-        val kinds = browsableKinds[site.id].orEmpty()
+        val kinds = registry.get(site.id)?.discoveryKinds().orEmpty()
         return preferred?.takeIf { it in kinds } ?: site.primaryKind.takeIf { it in kinds } ?: kinds.firstOrNull()
     }
 
     fun select(site: SiteDescriptor, kind: MediaKind) {
-        if (kind !in browsableKinds[site.id].orEmpty()) return
+        if (kind !in registry.get(site.id)?.discoveryKinds().orEmpty()) return
         val next = DiscoveryScope(site.id, kind)
         scope.launch {
             changes.withLock {
@@ -73,6 +72,9 @@ internal class ExploreSiteSelection(
         }
     }
 }
+
+internal fun SiteRegistry.discoveryKindsBySite() = allPlugins().associate { it.id to it.discoveryKinds() }
+    .filterValues { it.isNotEmpty() }
 
 internal fun SitePlugin.discoveryKinds(): Set<MediaKind> {
     val primary = descriptor.primaryKind

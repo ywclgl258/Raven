@@ -1,12 +1,12 @@
 package com.raven.app.core.security
 
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.validatedOriginHost
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.net.URI
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.interfaces.RSAPublicKey
@@ -21,18 +21,11 @@ class SignedMirrorManifest private constructor(val publishedAt: Long, val entrie
         const val MAX_SIGNATURE_BYTES = 512
         private val manifestFields = setOf("schemaVersion", "publishedAt", "entries")
         private val patchFields = setOf("hosts", "apiHosts", "disabledReason")
-        private val forbiddenSuffixes = setOf("localhost", "local", "internal", "lan", "onion")
 
         fun verify(bytes: ByteArray, signature: ByteArray, publicKeyDer: ByteArray): SignedMirrorManifest {
             require(bytes.size in 1..MAX_BYTES && signature.size in 256..MAX_SIGNATURE_BYTES)
             try {
-                val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKeyDer)) as RSAPublicKey
-                require(key.modulus.bitLength() in 2048..4096)
-                require(Signature.getInstance("SHA256withRSA").run {
-                    initVerify(key)
-                    update(bytes)
-                    verify(signature)
-                }) { "Mirror signature rejected" }
+                verifyManifestSignature(bytes, signature, publicKeyDer)
                 return decode(bytes)
             } catch (invalid: Exception) {
                 throw IllegalArgumentException("Invalid signed mirror manifest", invalid)
@@ -71,27 +64,25 @@ class SignedMirrorManifest private constructor(val publishedAt: Long, val entrie
             require(field is JsonArray && field.size <= 16)
             val hosts = field.map { entry ->
                 require(entry is JsonPrimitive && entry.isString)
-                originHost(entry.content)
+                validatedOriginHost(entry.content)
             }
             require(hosts.distinct().size == hosts.size)
             return hosts
         }
+    }
+}
 
-        private fun originHost(origin: String): String {
-            val uri = URI(origin)
-            val host = requireNotNull(uri.host)
-            require(uri.scheme == "https" && uri.rawAuthority == host)
-            require(uri.rawPath.isEmpty() || uri.rawPath == "/")
-            require(uri.rawQuery == null && uri.rawFragment == null && host.length <= 253)
-            val labels = host.split('.')
-            require(labels.size >= 2 && labels.all(::isDnsLabel))
-            val tld = labels.last()
-            require(tld.all { it in 'a'..'z' } && tld !in forbiddenSuffixes)
-            return host
-        }
-
-        private fun isDnsLabel(label: String): Boolean =
-            label.length in 1..63 && label.first() != '-' && label.last() != '-' &&
-                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+fun verifyManifestSignature(bytes: ByteArray, signature: ByteArray, publicKeyDer: ByteArray) {
+    require(signature.size in 256..SignedMirrorManifest.MAX_SIGNATURE_BYTES)
+    try {
+        val key = KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKeyDer)) as RSAPublicKey
+        require(key.modulus.bitLength() in 2048..4096)
+        require(Signature.getInstance("SHA256withRSA").run {
+            initVerify(key)
+            update(bytes)
+            verify(signature)
+        }) { "Manifest signature rejected" }
+    } catch (invalid: java.security.GeneralSecurityException) {
+        throw IllegalArgumentException("Invalid signature or public key", invalid)
     }
 }

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.Json
 internal class StorageSidecarIndex(
     private val context: Context?,
     private val clockMs: () -> Long,
+    private val knownSource: (SiteId) -> Boolean,
     private val noteSharedGallery: (String) -> Unit,
 ) {
     private val lock = Any()
@@ -137,7 +138,7 @@ internal class StorageSidecarIndex(
         for (siteDir in children(folder)) {
             checkActive()
             if (!siteDir.isDirectory || !StorageRootManager.directChild(folder, siteDir) || siteDir.name.isBlank()) continue
-            val siteId = SiteId.of(siteDir.name).takeIf { it.isKnown } ?: continue
+            val siteId = SiteId.of(siteDir.name).takeIf(knownSource) ?: continue
             for (bookDir in children(siteDir)) {
                 checkActive()
                 if (!bookDir.isDirectory || !StorageRootManager.directChild(siteDir, bookDir)) continue
