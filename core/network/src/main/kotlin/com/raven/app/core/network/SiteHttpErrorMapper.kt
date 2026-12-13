@@ -12,6 +12,8 @@ import javax.net.ssl.SSLException
  */
 object SiteHttpErrorMapper {
     private val contentMarkers = listOf(
+        "article-fulltext",
+        "items-row",
         "entry-title",
         "generate-columns",
         "post-thumbnail",

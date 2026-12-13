@@ -140,9 +140,9 @@ internal fun AudioTrackListPane(
 internal fun AudioPlaylistHeader(
     trackCount: Int,
     activeIndex: Int,
+    modifier: Modifier = Modifier,
     resumeTrackIndex: Int? = null,
     visibleCount: Int = trackCount,
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     Row(
@@ -182,9 +182,9 @@ internal fun AudioTrackRowItem(
     active: Boolean,
     isPlaying: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     isResumeMark: Boolean = false,
     showFolder: Boolean = true,
-    modifier: Modifier = Modifier,
 ) {
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }

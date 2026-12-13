@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpMethod
@@ -77,6 +78,7 @@ internal suspend fun JmcomicSitePlugin.probeMirror(host: String): Boolean {
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
+        RavenLog.d("JmcomicRouting", "Mirror document unavailable")
         false
     }
 }

@@ -179,8 +179,8 @@ class SessionVaultTest {
         assertTrue(vault.authEpoch(SiteId.IWARA) > iwEpoch1)
         assertNull(vault.getBearerToken(SiteId.IWARA))
         assertNull(vault.getUsername(SiteId.IWARA))
-        assertFalse(vault.hasAnySession(SiteId.IWARA))
-        assertTrue(vault.hasAnySession(SiteId.EXHENTAI))
+        assertFalse(vault.hasSession(SiteId.IWARA))
+        assertTrue(vault.hasSession(SiteId.EXHENTAI))
         assertEquals("new-ig", vault.getCookies(SiteId.EXHENTAI)["igneous"])
     }
 

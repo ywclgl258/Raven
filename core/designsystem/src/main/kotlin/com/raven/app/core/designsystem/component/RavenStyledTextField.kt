@@ -82,8 +82,8 @@ data class RavenTextFieldConfig(
 fun RavenStyledTextField(
     value: String,
     onValueChange: (String) -> Unit,
-    variant: RavenTextFieldVariant = RavenTextFieldVariant.SingleLine,
     modifier: Modifier = Modifier,
+    variant: RavenTextFieldVariant = RavenTextFieldVariant.SingleLine,
     config: RavenTextFieldConfig = RavenTextFieldConfig(),
 ) {
     val colors = LocalRavenColors.current

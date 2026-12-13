@@ -36,11 +36,11 @@ internal fun ExploreRecommendationSection(
     onOpenMedia: (MediaItem) -> Unit,
     onRefresh: () -> Unit,
     onAdjustTag: (TagRef, LibraryTagPreference) -> Unit,
+    modifier: Modifier = Modifier,
     onExposed: (MediaItem) -> Unit = {},
     onSkipped: (MediaItem) -> Unit = {},
     onBlocked: (MediaItem) -> Unit = {},
     onRestoreBlocked: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     var feedbackTarget by remember { mutableStateOf<MediaItem?>(null) }
     BoxWithConstraints(modifier.fillMaxSize()) {

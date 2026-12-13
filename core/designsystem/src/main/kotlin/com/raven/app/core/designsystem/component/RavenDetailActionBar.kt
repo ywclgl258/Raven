@@ -114,7 +114,7 @@ private fun RavenDetailActionSlot(
         action.active -> colors.crimson
         else -> colors.inkPrimary
     }
-    val surfaceModifier = detailActionSurfaceModifier(frosted, action.active)
+    val surfaceModifier = Modifier.detailActionSurface(frosted, action.active)
 
     Column(
         modifier = modifier
@@ -152,17 +152,17 @@ private fun RavenDetailActionSlot(
 }
 
 @Composable
-private fun detailActionSurfaceModifier(frosted: Boolean, active: Boolean): Modifier {
+private fun Modifier.detailActionSurface(frosted: Boolean, active: Boolean): Modifier {
     val colors = LocalRavenColors.current
     val borderColor = if (active) colors.crimson.copy(alpha = 0.45f) else colors.hairline
     return if (frosted) {
-        Modifier.ravenFrostedSurface(
+        ravenFrostedSurface(
             reduceTransparency = LocalReduceTransparency.current,
             shape = RavenShapes.CardShape,
             borderColor = borderColor,
         )
     } else {
-        Modifier.ravenCardSurface(borderColor = borderColor)
+        ravenCardSurface(borderColor = borderColor)
     }
 }
 
@@ -170,16 +170,16 @@ private fun detailActionSurfaceModifier(frosted: Boolean, active: Boolean): Modi
 private fun RavenDetailActionGlyph(
     action: RavenDetailActionItem,
     tint: Color,
-    iconModifier: Modifier,
+    modifier: Modifier,
 ) {
     if (action.iconContent != null) {
-        action.iconContent.invoke(tint, iconModifier)
+        action.iconContent.invoke(tint, modifier)
     } else if (action.icon != null) {
         Icon(
             imageVector = action.icon,
             contentDescription = action.label,
             tint = tint,
-            modifier = iconModifier.size(20.dp),
+            modifier = modifier.size(20.dp),
         )
     }
 }

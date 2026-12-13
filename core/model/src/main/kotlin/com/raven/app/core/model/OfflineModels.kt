@@ -8,7 +8,9 @@ enum class DownloadKind(val offlineMedia: Boolean) {
     COMIC(false),
     PHOTO(false),
     AUDIO(true),
-    NOVEL(true),
+    NOVEL(true);
+
+    val isGallery: Boolean get() = this == COMIC || this == PHOTO
 }
 
 @Serializable

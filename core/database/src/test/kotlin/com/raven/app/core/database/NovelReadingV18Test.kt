@@ -198,6 +198,33 @@ class NovelReadingV18Test {
         }
     }
 
+    @Test
+    fun mergeSeparatesDeviceIdsAndReimportIsIdempotent() {
+        val local = annotation(1, 100, "A").copy(createdAt = 90)
+        val other = local.copy(mediaId = "book-b", note = "B", updatedAt = 200)
+        val sameBook = local.copy(createdAt = 95, note = "C")
+        val merged = mergeNovelAnnotations(listOf(local), listOf(other, sameBook))
+        assertEquals(setOf("A", "B", "C"), merged.map { it.note }.toSet())
+        assertEquals(3, merged.distinctBy { it.id }.size)
+        assertEquals(merged, mergeNovelAnnotations(merged, listOf(sameBook, other)))
+        val fresh = mergeNovelAnnotations(emptyList(), listOf(other.copy(id = 9), local))
+        assertEquals(2, fresh.size)
+        assertEquals(fresh, mergeNovelAnnotations(fresh, listOf(local, other.copy(id = 9))))
+    }
+
+    @Test
+    fun reimportPreservesLegacyNotesWithoutCreationTimeOrUsableIds() {
+        val local = annotation(1, 10, "local")
+        val legacy = listOf(
+            annotation(1, 20, "other").copy(mediaId = "different"),
+            annotation(0, 30, "first"),
+            annotation(0, 40, "second"),
+        )
+        val merged = mergeNovelAnnotations(listOf(local), legacy)
+        assertEquals(4, merged.size)
+        assertEquals(merged, mergeNovelAnnotations(merged, legacy.reversed()))
+    }
+
     private fun annotation(id: Long, updatedAt: Long, note: String) = NovelAnnotation(
         id = id,
         siteId = SiteId.of("a"),

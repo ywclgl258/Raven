@@ -28,7 +28,11 @@ internal fun DownloadItem.toGalleryMediaItem(): MediaItem = MediaItem(
     siteId = siteId,
     id = mediaId,
     url = url,
-    kind = if (kind == DownloadKind.PHOTO) MediaKind.PHOTO else MediaKind.COMIC,
+    kind = when (kind) {
+        DownloadKind.PHOTO -> MediaKind.PHOTO
+        DownloadKind.COMIC -> MediaKind.COMIC
+        else -> error("仅漫画与写真可以进入图集队列")
+    },
     title = title,
     coverUrl = coverUrl,
     pageCount = totalUnits.takeIf { it > 0 },

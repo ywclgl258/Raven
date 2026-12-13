@@ -3,7 +3,10 @@ package com.raven.app.core.media.reader
 import android.content.Context
 import android.os.Build
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
+import com.raven.app.core.media.storage.toDigestHex
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -69,17 +72,33 @@ class UpscaleEngineInstaller internal constructor(
         _state.value = if (installedPath() != null) UpscaleEngineState.Ready else UpscaleEngineState.NotInstalled
     }
 
-    /** Absolute path of the verified engine, or null when it is missing or incomplete. */
+    /** Lightweight installation check for the UI. Native loading must use verifiedPathForLoad. */
     fun installedPath(): String? {
         val artifact = entry ?: return null
         val target = installedFile(artifact)
         return if (upscaleEngineFileMatches(target, artifact)) target.absolutePath else null
     }
 
+    internal fun verifiedPathForLoad(): String? {
+        val artifact = entry ?: return null
+        val target = installedFile(artifact)
+        if (!upscaleEngineFileMatches(target, artifact)) return null
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            target.forEachBlock(64 * 1024) { bytes, size -> digest.update(bytes, 0, size) }
+            if (digest.digest().toDigestHex().equals(artifact.sha256, ignoreCase = true)) return target.absolutePath
+        } catch (error: IOException) {
+            RavenLog.w(TAG, "Unable to read AI upscale engine", error)
+        }
+        if (!target.delete()) RavenLog.w(TAG, "Could not remove invalid upscale engine")
+        _state.value = UpscaleEngineState.Failed("引擎校验失败，请重新下载")
+        return null
+    }
+
     fun download() {
         val artifact = entry ?: return
         if (downloadJob?.isActive == true) return
-        if (installedPath() != null) {
+        if (_state.value !is UpscaleEngineState.Failed && installedPath() != null) {
             refresh()
             return
         }
@@ -110,14 +129,15 @@ class UpscaleEngineInstaller internal constructor(
                     throw cancelled
                 } catch (error: Throwable) {
                     lastError = error
-                    RavenLog.w(TAG, "Engine download failed from $url", error)
+                    RavenLog.w(TAG, "Engine download failed", error)
                 }
             }
             if (lastError != null) throw lastError
             val target = installedFile(artifact)
             target.parentFile?.mkdirs()
-            target.delete()
-            check(temp.renameTo(target)) { "Unable to install ${artifact.libName}" }
+            currentCoroutineContext().ensureActive()
+            check(upscaleEngineFileMatches(temp, artifact)) { "Downloaded engine size mismatch" }
+            AtomicFiles.publish(temp, target)
             check(upscaleEngineFileMatches(target, artifact)) { "Installed engine size mismatch" }
             _state.value = UpscaleEngineState.Ready
             RavenLog.i(TAG, "AI upscale engine ready: ${artifact.libName} (${artifact.abi})")
@@ -153,7 +173,7 @@ class UpscaleEngineInstaller internal constructor(
                     }
                 }
             }
-            val actual = digest.digest().joinToString("") { byte -> "%02X".format(byte) }
+            val actual = digest.digest().toDigestHex()
             check(actual.equals(artifact.sha256, ignoreCase = true)) {
                 "SHA-256 mismatch: expected ${artifact.sha256}, got $actual"
             }

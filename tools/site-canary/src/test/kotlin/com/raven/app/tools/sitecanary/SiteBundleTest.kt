@@ -2,6 +2,7 @@ package com.raven.app.tools.sitecanary
 
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SiteId
@@ -56,6 +57,23 @@ class SiteBundleTest {
             <img src="$url/cover.jpg"></a></div><h2 class="entry-title"><a href="$url/12345.html">Item</a></h2></div>"""
         val raw = parse(id, "feed", Json.encodeToString(FeedRequest(id)), "$url/" to body)
         assertEquals("12345", Json.decodeFromString<FeedPage>(raw).items.single().id)
+    }
+
+    @Test fun newSitesRoundTripTypedFeedItemsThroughTheIsolatedWorker() {
+        val pages = mapOf(
+            SiteId.BUONDUA to ("https://buondua.com/hot" to """<h2><a href="/sample-10">Album</a></h2>"""),
+            SiteId.JAV_GURU to ("https://jav.guru/" to """<article><h2><a href="/10/sample/">Clip</a></h2></article>"""),
+            SiteId.XASIAT to ("https://www.xasiat.com/latest-updates/" to
+                """<a href="/videos/10/sample/"><img alt="Clip" src="/cover.jpg"></a>"""),
+            SiteId.PIXIBB to ("https://hub.pixibb.com/home/" to
+                """<article><h2 class="post-title"><a href="https://sexy.pixibb.com/sample/videos/">Clip</a></h2></article>"""),
+        )
+        pages.forEach { (site, page) ->
+            val raw = parse(site, "feed", Json.encodeToString(FeedRequest(site)), page)
+            val item = Json.decodeFromString<FeedPage>(raw).items.single()
+            assertEquals(site, item.siteId)
+            assertEquals(if (site == SiteId.BUONDUA) MediaKind.PHOTO else MediaKind.VIDEO, item.kind)
+        }
     }
 
     @Test fun isolatedNovelReturnsTypedParagraphs() {

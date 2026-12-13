@@ -1163,9 +1163,9 @@ internal class InMemoryReadingSessionDao : ReadingSessionDao {
     override fun observeTotalDurationMs(kind: String?): Flow<Long> =
         rows.map { list -> list.filter { kind == null || it.mediaKind == kind }.sumOf { it.durationMs } }
 
-    override fun observeTopBooks(kind: String?, limit: Int): Flow<List<ReadingSessionAggregateRow>> =
+    override fun observeTopBooks(kind: String?, limit: Int, since: Long): Flow<List<ReadingSessionAggregateRow>> =
         rows.map { list ->
-            list.filter { kind == null || it.mediaKind == kind }
+            list.filter { it.startedAt >= since && (kind == null || it.mediaKind == kind) }
                 .groupBy { it.siteId to it.mediaId }
                 .map { (key, sessions) ->
                     val latestTitle = sessions.sortedWith(

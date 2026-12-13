@@ -88,11 +88,7 @@ internal object LanCastDiscovery {
         val service = serviceBlock.findAll(xml).map { it.value }
             .firstOrNull { it.contains("AVTransport", ignoreCase = true) } ?: return null
         val relControl = controlUrl.find(service)?.groupValues?.getOrNull(1)?.trim() ?: return null
-        val control = try {
-            location.resolve(relControl)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
+        val control = location.resolve(parseLanCastUri(relControl) ?: return null)
         if (!isAllowedLanUri(control)) return null
 
         val host = location.host.orEmpty()
@@ -113,5 +109,6 @@ internal object LanCastDiscovery {
 internal fun parseLanCastUri(rawUrl: String): URI? = try {
     URI(rawUrl.trim())
 } catch (_: URISyntaxException) {
+    RavenLog.d("LanCast", "Ignored malformed device URI")
     null
 }

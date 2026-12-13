@@ -4,6 +4,8 @@ import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.database.dao.DownloadItemDao
 import com.raven.app.core.database.entity.DownloadItemEntity
 import com.raven.app.core.database.repository.DownloadStateRepository
+import com.raven.app.core.media.download.isRunnableGalleryTask
+import com.raven.app.core.media.download.toGalleryMediaItem
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadKind
@@ -11,15 +13,19 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StorageLocation
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,7 +55,7 @@ class FileDownloadEngineTest {
         waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
         assertEquals(listOf("01.mp3", "02.mp3"), source.written)
         assertEquals(2, dao.rows[item.id]?.completedUnits)
-        assertTrue(File(dao.rows[item.id]!!.localPath!!, "01.mp3").isFile)
+        assertTrue(File(requireNotNull(dao.rows[item.id]?.localPath), "01.mp3").isFile)
         scope.cancel()
     }
 
@@ -69,7 +75,7 @@ class FileDownloadEngineTest {
             ),
         )
         waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
-        val folder = File(dao.rows[item.id]!!.localPath!!)
+        val folder = File(requireNotNull(dao.rows[item.id]?.localPath))
         assertTrue(File(folder, "ch1.json").isFile)
         assertTrue(File(folder, "raven-download.json").isFile)
         scope.cancel()
@@ -85,11 +91,111 @@ class FileDownloadEngineTest {
             FileDownloadSpec(SiteId.of("asmr100"), "w2", DownloadKind.AUDIO, "t", units = listOf(FileUnit("a", "a.mp3"))),
         )
         waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
-        val folder = File(dao.rows[item.id]!!.localPath!!)
+        val folder = File(requireNotNull(dao.rows[item.id]?.localPath))
         engine.delete(item.id)
         assertFalse(folder.exists())
         assertTrue(dao.rows.isEmpty())
         scope.cancel()
+    }
+
+    @Test
+    fun policyWaitsForNetworkAndPreservesManualPauses() = runBlocking {
+        var allowed = false
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val source = RecordingSource(DownloadKind.AUDIO)
+        val engine = FileDownloadEngine(storage(), DownloadStateRepository(dao), scope, listOf(source), networkAllowed = { allowed })
+        val item = engine.enqueue(FileDownloadSpec(
+            SiteId.of("asmr100"), "audio", DownloadKind.AUDIO, "title", units = listOf(FileUnit("1", "a.mp3")),
+        ))
+        listOf(DownloadKind.AUDIO, DownloadKind.NOVEL).forEach { kind ->
+            val queued = item.copy(kind = kind)
+            assertFalse(queued.isRunnableGalleryTask)
+            assertFalse(queued.copy(status = DownloadStatus.DOWNLOADING).isRunnableGalleryTask)
+            assertTrue(runCatching { queued.toGalleryMediaItem() }.isFailure)
+        }
+        engine.pauseAll()
+        allowed = true
+        engine.onNetworkChanged(true)
+        assertEquals(DownloadStatus.PAUSED, dao.rows[item.id]?.status)
+        assertTrue(source.written.isEmpty())
+        engine.resumeAll()
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val folder = File(requireNotNull(dao.rows[item.id]?.localPath))
+        assertTrue(File(folder, "raven-download.json").delete())
+        dao.upsert(requireNotNull(dao.rows[item.id]).copy(status = DownloadStatus.FAILED))
+        assertFalse(engine.retryFailed(item.id))
+        engine.delete(item.id, folder.absolutePath)
+        assertFalse(folder.exists())
+        scope.cancel()
+    }
+
+    @Test
+    fun policyInterruptsInFlightFetchAndRestartsOnlyAfterItExits() = runBlocking {
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val allowed = AtomicBoolean(true)
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val source = object : FileDownloadSource {
+            override fun supports(kind: DownloadKind) = kind == DownloadKind.AUDIO
+            override suspend fun fetch(siteId: SiteId, unit: FileUnit, target: File): Boolean {
+                if (started.complete(Unit)) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        stopped.complete(Unit)
+                    }
+                }
+                check(stopped.isCompleted)
+                target.writeText("audio")
+                return true
+            }
+        }
+        val engine = FileDownloadEngine(storage(), DownloadStateRepository(dao), scope, listOf(source), networkAllowed = allowed::get)
+        try {
+            val spec = FileDownloadSpec(
+                SiteId.of("asmr100"), "track", DownloadKind.AUDIO, "title", units = listOf(FileUnit("1", "a.mp3")),
+            )
+            val item = engine.enqueue(spec)
+            withTimeout(5_000) { started.await() }
+            allowed.set(false)
+            engine.onNetworkChanged(false)
+            assertTrue(stopped.isCompleted)
+            assertEquals(DownloadStatus.QUEUED, dao.rows[item.id]?.status)
+            allowed.set(true)
+            engine.onNetworkChanged(true)
+            waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun coldStartRestoresInterruptedNovelAndRejectsDamagedManifest() = runBlocking {
+        val dao = FakeDao()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val storage = storage()
+        val repo = DownloadStateRepository(dao)
+        val sources = listOf(RecordingSource(DownloadKind.NOVEL))
+        try {
+            val paused = FileDownloadEngine(storage, repo, scope, sources, networkAllowed = { false })
+            val item = paused.enqueue(FileDownloadSpec(
+                SiteId.of("copynovel"), "book", DownloadKind.NOVEL, "title", units = listOf(FileUnit("1", "ch.json")),
+            ))
+            assertEquals(DownloadStatus.QUEUED, dao.rows[item.id]?.status)
+            dao.upsert(dao.rows.getValue(item.id).copy(status = DownloadStatus.DOWNLOADING))
+            val engine = FileDownloadEngine(storage, repo, scope, sources)
+            engine.onNetworkChanged(true)
+            waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+            val folder = File(requireNotNull(dao.rows[item.id]?.localPath))
+            File(folder, "raven-download.json").writeText("{")
+            dao.upsert(dao.rows.getValue(item.id).copy(status = DownloadStatus.FAILED))
+            assertFalse(engine.retryFailed(item.id))
+            assertEquals(DownloadStatus.FAILED, dao.rows[item.id]?.status)
+        } finally {
+            scope.cancel()
+        }
     }
 
     private suspend fun waitFor(condition: () -> Boolean) {

@@ -5,6 +5,8 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.Keep
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ImageUpscaleMode
 import java.util.concurrent.Semaphore
@@ -32,10 +34,11 @@ class NcnnImageUpscalerBridge(
     /** Loads the downloaded engine on first use, so installing it later needs no restart. */
     fun isReady(): Boolean = ensureLoaded() && adapterCount > 0
 
+    @Synchronized
     private fun ensureLoaded(): Boolean {
         if (adapterCount > ADAPTERS_UNRESOLVED) return true
         val now = SystemClock.elapsedRealtime()
-        if (now - lastLoadFailureAt < LOAD_RETRY_COOLDOWN_MS) return false
+        if (lastLoadFailureAt != 0L && now - lastLoadFailureAt < LOAD_RETRY_COOLDOWN_MS) return false
         val loaded = loadLibraries()
         if (!loaded) lastLoadFailureAt = now
         return loaded
@@ -95,7 +98,7 @@ class NcnnImageUpscalerBridge(
             val work = if (scaleDown < 1.0) {
                 val workW = (readable.width * scaleDown).roundToInt().coerceAtLeast(1)
                 val workH = (readable.height * scaleDown).roundToInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(readable, workW, workH, true).also { scaledCopy = it }
+                readable.scale(workW, workH, filter = true).also { scaledCopy = it }
             } else {
                 readable
             }
@@ -107,14 +110,14 @@ class NcnnImageUpscalerBridge(
 
             val started = SystemClock.elapsedRealtime()
             val previousPriority = Process.getThreadPriority(Process.myTid())
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             val destination = try {
-                Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
+                createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
             } catch (error: Throwable) {
                 RavenLog.w(TAG, "Unable to allocate ${dstW}x$dstH AI bitmap", error)
                 return null
             }
             val success = try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 upscaleBitmapNative(
                     work,
                     destination,
@@ -162,8 +165,12 @@ class NcnnImageUpscalerBridge(
 
     /** Prefers the downloaded engine; falls back to a bundled copy on development builds. */
     private fun loadNcnnEngine() {
-        val downloaded = engineInstaller?.installedPath()
-        if (downloaded != null) System.load(downloaded) else System.loadLibrary("ncnn")
+        if (engineInstaller == null) {
+            System.loadLibrary("ncnn")
+            return
+        }
+        val path = engineInstaller.verifiedPathForLoad() ?: throw UnsatisfiedLinkError("No verified upscale engine")
+        System.load(path)
     }
 
     private fun isHardwareBitmap(bitmap: Bitmap): Boolean =

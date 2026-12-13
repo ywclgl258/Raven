@@ -19,30 +19,22 @@ data class ReadingBookEntry(
     val kind: ReadingTimeKind,
 )
 
-/** Total reading time (comic + novel) + merged top works across both categories. */
-internal data class ReadingTimeSnapshot(
-    val totalDurationMs: Long = 0L,
-    val topBooks: List<ReadingBookEntry> = emptyList(),
-)
+internal data class ReadingTimeSnapshot(val entries: List<ReadingBookEntry> = emptyList()) {
+    val totalDurationMs: Long get() = entries.sumOf { it.stat.totalDurationMs }
+    val topBooks: List<ReadingBookEntry> get() = entries.take(ReadingSessionRepository.DEFAULT_TOP_BOOKS)
 
-/**
- * Reads the comic and novel reading-time streams in one place so [StatsViewModel]'s combine stays
- * readable. Only [ReadingSessionKind.COMIC] and [ReadingSessionKind.NOVEL] are counted; merged top
- * works are sorted by accumulated time and truncated to [ReadingSessionRepository.DEFAULT_TOP_BOOKS].
- * The repository is optional (tests may omit it), in which case the snapshot is empty.
- */
-internal fun readingTimeFlow(repository: ReadingSessionRepository?): Flow<ReadingTimeSnapshot> =
+    fun visibleTo(allows: (ReadingTimeStat) -> Boolean) = ReadingTimeSnapshot(entries.filter { allows(it.stat) })
+}
+
+// Rank after applying the library visibility rules, including when the first ten rows are private.
+internal fun readingTimeFlow(repository: ReadingSessionRepository?, since: Long = 0L): Flow<ReadingTimeSnapshot> =
     repository?.let { repo ->
         combine(
-            repo.totalDurationMs(ReadingSessionKind.COMIC),
-            repo.totalDurationMs(ReadingSessionKind.NOVEL),
-            repo.topBooks(ReadingSessionKind.COMIC),
-            repo.topBooks(ReadingSessionKind.NOVEL),
-        ) { comicTotal, novelTotal, comicTop, novelTop ->
-            val merged = (comicTop.map { ReadingBookEntry(it, ReadingTimeKind.COMIC) } +
-                novelTop.map { ReadingBookEntry(it, ReadingTimeKind.NOVEL) })
-                .sortedByDescending { it.stat.totalDurationMs }
-                .take(ReadingSessionRepository.DEFAULT_TOP_BOOKS)
-            ReadingTimeSnapshot(totalDurationMs = comicTotal + novelTotal, topBooks = merged)
+            repo.topBooks(ReadingSessionKind.COMIC, Int.MAX_VALUE, since),
+            repo.topBooks(ReadingSessionKind.NOVEL, Int.MAX_VALUE, since),
+        ) { comics, novels ->
+            val books = comics.map { ReadingBookEntry(it, ReadingTimeKind.COMIC) } +
+                novels.map { ReadingBookEntry(it, ReadingTimeKind.NOVEL) }
+            ReadingTimeSnapshot(books.sortedByDescending { it.stat.totalDurationMs })
         }
     } ?: flowOf(ReadingTimeSnapshot())

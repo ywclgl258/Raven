@@ -173,9 +173,11 @@ class GalleryPageRepository(
         )
     }
 
+    internal fun aiUpscaleInstalled(): Boolean =
+        upscale.upscaleEngineInstaller?.installedPath() != null && upscale.upscaleModelManager?.readyModel() != null
+
     fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean =
-        mode == ImageUpscaleMode.X2 && upscale.upscaleEngineInstaller?.installedPath() != null &&
-            aiUpscaler?.isReady() == true && upscale.upscaleModelManager?.readyModel() != null
+        mode == ImageUpscaleMode.X2 && aiUpscaleInstalled() && aiUpscaler?.isReady() == true
 
     fun cancelAiEnhancement() {
         aiUpscaler?.cancelActive()

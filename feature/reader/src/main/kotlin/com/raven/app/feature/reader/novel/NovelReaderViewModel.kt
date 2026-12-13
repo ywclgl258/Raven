@@ -15,9 +15,12 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.reader.NOVEL_SESSION_FLUSH_INTERVAL_MS
 import com.raven.app.feature.reader.ReadingSessionRecorder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +42,9 @@ class NovelReaderViewModel(
     private val localNovelStore: com.raven.app.core.media.storage.LocalNovelStore? = null,
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
+    private var chapterJob: Job? = null
+    private fun isPrivateReading() = preferencesRepository.privacy.isIncognitoForSite(siteId)
+
     internal val _uiState = MutableStateFlow(NovelReaderUiState(novelTitle = route.novelTitle, coverUrl = route.coverUrl))
     val uiState: StateFlow<NovelReaderUiState> = _uiState.asStateFlow()
 
@@ -61,7 +67,6 @@ class NovelReaderViewModel(
 
     override fun onCleared() {
         sessionRecorder.stop()
-        super.onCleared()
     }
 
     internal fun openAdjacentChapter(step: Int): Boolean {
@@ -84,14 +89,14 @@ class NovelReaderViewModel(
 
     internal val progressDelegate = NovelReaderProgressDelegate(
         scope = viewModelScope, dispatchers = dispatchers, historyRepository = historyRepository,
-        novelChapterCache = novelChapterCache, siteId = siteId, route = route,
+        novelChapterCache = novelChapterCache, siteId = siteId, route = route, isPrivate = ::isPrivateReading,
         state = { _uiState.value }, update = ::applyState,
     )
 
     private val prefetch = NovelPrefetch(
         scope = viewModelScope, dispatchers = dispatchers, siteRegistry = siteRegistry,
         siteId = siteId, cache = novelChapterCache, state = { _uiState.value }, update = ::applyState,
-        sourceProvider = ::resolveNovelSource,
+        sourceProvider = ::resolveNovelSource, isPrivate = ::isPrivateReading,
     )
 
     internal val volumeDelegate = NovelVolumeDelegate(
@@ -147,8 +152,8 @@ class NovelReaderViewModel(
 
     private fun loadCatalog() {
         viewModelScope.launch {
-            runCatching {
-                val source = resolveNovelSource() ?: return@runCatching
+            suspendRunCatching {
+                val source = resolveNovelSource() ?: return@suspendRunCatching
                 val detail = withContext(dispatchers.io) { source.loadNovelDetail(route.novelUrl) }
                 _uiState.update {
                     it.copy(
@@ -166,36 +171,46 @@ class NovelReaderViewModel(
         volumeDelegate.ensureActiveLoaded(_uiState.value.content?.chapterId, route)
 
     internal fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
-        viewModelScope.launch {
+        chapterJob?.cancel()
+        prefetch.cancel()
+        chapterJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
+                val privateAtStart = preferencesRepository.privacy.isIncognitoForSiteAsync(siteId.value)
                 val resolvedId = chapterIdHint?.takeIf(String::isNotBlank) ?: resolveNovelChapterIdFromUrl(chapterUrl)
                 val cached = if (!forceNetwork && resolvedId != null) {
                     withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, resolvedId) }
                 } else null
                 val content = cached ?: withContext(dispatchers.io) {
                     val source = resolveNovelSource() ?: error("站点 ${siteId.value} 不支持轻小说读取")
-                    source.loadChapterContent(chapterUrl).also { novelChapterCache.writeChapter(it) }
+                    source.loadChapterContent(chapterUrl).also {
+                        ensureActive()
+                        if (!privateAtStart && !isPrivateReading()) novelChapterCache.writeChapter(it)
+                    }
                 }
                 val savedProgress = withContext(dispatchers.io) {
                     novelChapterCache.readProgressMap(siteId, route.mediaId)[content.chapterId]
                 }
+                ensureActive()
                 val searchHit = _uiState.value.search.activeHit?.takeIf { it.chapterId == content.chapterId }
                 val startBlock = searchHit?.blockIndex ?: savedProgress?.blockIndex ?: 0
                 val startPercent = savedProgress?.percent ?: 0
                 _uiState.update {
                     it.copy(
                         isLoading = false, content = content, initialBlockIndex = startBlock,
-                        readingPercent = startPercent, cachedChapterIds = it.cachedChapterIds + content.chapterId,
+                        readingPercent = startPercent,
+                        cachedChapterIds = if (privateAtStart || isPrivateReading()) it.cachedChapterIds
+                        else it.cachedChapterIds + content.chapterId,
                         highlightBlockIndex = searchHit?.blockIndex,
                     )
                 }
                 ensureActiveVolumeLoaded()
-                progressDelegate.persistInitial(content, startPercent, startBlock)
-                prefetch.prefetchNext(content)
+                progressDelegate.persistInitial(content, startPercent, startBlock, privateAtStart)
+                if (!privateAtStart) prefetch.prefetchNext(content)
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
+                ensureActive()
                 _uiState.update { it.copy(isLoading = false, errorMessage = error.message?.takeIf(String::isNotBlank) ?: "章节加载失败") }
             }
         }

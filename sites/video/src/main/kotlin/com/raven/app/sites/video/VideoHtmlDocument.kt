@@ -10,7 +10,7 @@ internal suspend fun HttpClientAdapter.fetchVideoDocument(
     descriptor: SiteDescriptor,
     url: String,
     allowCache: Boolean,
-    recognizesPage: (String) -> Boolean,
+    recognizesPage: ((String) -> Boolean)? = null,
     acceptsUrl: (String) -> Boolean,
     allowCookies: Boolean = true,
 ): Pair<Document, Boolean> {

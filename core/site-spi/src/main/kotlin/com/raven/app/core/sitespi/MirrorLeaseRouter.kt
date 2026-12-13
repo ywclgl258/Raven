@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.log.RavenLog
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -96,7 +97,8 @@ class MirrorLeaseRouter(
                         probe.invoke(host)
                     } catch (ce: CancellationException) {
                         throw ce
-                    } catch (_: Throwable) {
+                    } catch (_: Exception) {
+                        RavenLog.d("MirrorLeaseRouter", "Mirror availability check failed")
                         false
                     }
                     if (ok) {

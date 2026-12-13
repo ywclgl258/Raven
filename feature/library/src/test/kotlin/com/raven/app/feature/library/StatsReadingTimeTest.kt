@@ -43,6 +43,19 @@ class StatsReadingTimeTest {
     }
 
     @Test
+    fun timeWindowAndVisibilityApplyBeforeRankingAndTotals() = runTest {
+        val repo = LibraryTestHarness(MainDispatcherRule().dispatcher, tempFolder.newFolder()).readingSessionRepository
+        repeat(10) { repo.record(SiteId.MANGACOPY, "hidden$it", "", "COMIC", 100, 200) }
+        repo.record(SiteId.MANGACOPY, "old", "", "COMIC", 99, 500)
+        repo.record(SiteId.MANGACOPY, "visible", "", "COMIC", 100, 50)
+        val snapshot = readingTimeFlow(repo, since = 100).first()
+        val visible = snapshot.visibleTo { !it.mediaId.startsWith("hidden") }
+        assertEquals(50L, visible.totalDurationMs)
+        assertEquals("visible", visible.topBooks.single().stat.mediaId)
+        assertEquals(0L, snapshot.visibleTo { false }.totalDurationMs)
+    }
+
+    @Test
     fun `null repository yields an empty snapshot`() = runTest {
         val snapshot = readingTimeFlow(null).first()
         assertEquals(0L, snapshot.totalDurationMs)

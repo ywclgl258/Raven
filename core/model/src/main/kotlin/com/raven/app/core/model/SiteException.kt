@@ -29,12 +29,17 @@ sealed class SiteException(
         cause: Throwable? = null,
     ) : SiteException(message, siteId, cause)
 
-    class Forbidden(
+    open class Forbidden(
         val isChallenge: Boolean = false,
         message: String = "Access forbidden",
         siteId: SiteId? = null,
         cause: Throwable? = null,
     ) : SiteException(message, siteId, cause)
+
+    class RegionRestricted(siteId: SiteId) : Forbidden(
+        message = "站点暂不向当前地区提供访问。可在网络诊断中查看连接状态。",
+        siteId = siteId,
+    )
 
     class NotFound(
         message: String = "Resource not found",

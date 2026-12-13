@@ -3,10 +3,12 @@ package com.raven.app.feature.settings.auth
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -14,6 +16,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.Keep
+import androidx.annotation.RequiresApi
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.raven.app.core.common.log.RavenLog
@@ -206,6 +209,19 @@ internal class WebViewChallengeHtmlTransport(
             }
 
             web.webViewClient = object : WebViewClient() {
+                @RequiresApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    if (webView === view) {
+                        handler.removeCallbacks(idleDestroy)
+                        currentOrigin = null
+                        webView = null
+                        view.destroy()
+                        failPendingFetches()
+                    }
+                    finish(null)
+                    return true
+                }
+
                 override fun onPageStarted(view: WebView, startedUrl: String, favicon: android.graphics.Bitmap?) {
                     status = 200
                 }
@@ -240,6 +256,7 @@ internal class WebViewChallengeHtmlTransport(
                 }
 
                 override fun onPageFinished(view: WebView, finishedUrl: String) {
+                    if (done.get() || webView !== view) return
                     if (!expandDom) {
                         captureHtml(view, finishedUrl, status, ::finish)
                         return
@@ -248,6 +265,7 @@ internal class WebViewChallengeHtmlTransport(
                     // loads more images from the site's own API. Expanding that content is not a
                     // challenge interaction, so the captured HTML matches what a reader can see.
                     view.evaluateJavascript(EXPAND_CONTENT_JS) { clickedRaw ->
+                        if (done.get() || webView !== view) return@evaluateJavascript
                         if (decodeJsString(clickedRaw) != "1") {
                             captureHtml(view, finishedUrl, status, ::finish)
                         } else {
@@ -257,7 +275,11 @@ internal class WebViewChallengeHtmlTransport(
                 }
             }
             web.loadUrl(url)
-            continuation.invokeOnCancellation { web.stopLoading() }
+            continuation.invokeOnCancellation {
+                handler.post {
+                    if (done.compareAndSet(false, true) && webView === web) web.stopLoading()
+                }
+            }
         }
 
     private fun captureHtml(

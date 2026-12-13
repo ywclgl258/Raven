@@ -19,7 +19,7 @@ internal fun DownloadMenuSheet(
         val canReorder = if (item.kind == DownloadKind.VIDEO) {
             item.status == DownloadStatus.QUEUED
         } else {
-            item.status.isInProgressBucket()
+            item.kind.isGallery && item.status.isInProgressBucket()
         }
         DownloadItemActionSheet(
             item = item,
@@ -46,7 +46,7 @@ internal fun DownloadMenuSheet(
                 onMoveDown = if (canReorder) {
                     { actions.item.movePriority(item.id, -1) }
                 } else null,
-                onInspectIntegrity = if (item.kind != DownloadKind.VIDEO) {
+                onInspectIntegrity = if (item.kind.isGallery) {
                     { actions.item.inspectIntegrity(item) }
                 } else null,
                 onUpscale = if (item.isUpscalableGallery() && item.status == DownloadStatus.COMPLETED) {

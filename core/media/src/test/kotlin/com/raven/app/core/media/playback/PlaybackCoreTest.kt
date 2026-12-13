@@ -83,6 +83,16 @@ class PlaybackCoreTest {
         assertNull(timeline.timeToNextCueChangeMs(positionMs = 2_700L, offsetMs = 200))
     }
 
+    @Test
+    fun savedLoopRequiresSeekableMediaAndFitsKnownDuration() {
+        val range = VideoLoopRange(1_000, 2_000)
+        assertFalse(range.canPlay(seekable = false, durationMs = 4_000))
+        assertFalse(range.canPlay(seekable = true, durationMs = 1_999))
+        assertFalse(VideoLoopRange.NONE.canPlay(seekable = true, durationMs = 0))
+        assertTrue(range.canPlay(seekable = true, durationMs = 0))
+        assertTrue(range.canPlay(seekable = true, durationMs = 2_000))
+    }
+
     // ---- VideoLoopRange & PiP Aspect Ratio ----
 
     @Test

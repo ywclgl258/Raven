@@ -235,4 +235,4 @@ private fun downloadSlice(personal: PlayerPersonalBindings): DownloadSlice = Dow
 )
 
 /** Returns [this] only while [active], otherwise the neutral [fallback]. */
-private inline fun <T> T.takeIfActive(active: Boolean, fallback: T): T = if (active) this else fallback
+private fun <T> T.takeIfActive(active: Boolean, fallback: T): T = if (active) this else fallback

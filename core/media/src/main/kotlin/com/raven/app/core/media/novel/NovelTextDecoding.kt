@@ -1,5 +1,6 @@
 package com.raven.app.core.media.novel
 
+import com.raven.app.core.common.log.RavenLog
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -35,6 +36,7 @@ object NovelTextDecoding {
             .decode(ByteBuffer.wrap(bytes))
             .toString()
     } catch (_: CharacterCodingException) {
+        RavenLog.d("NovelTextDecoding", "Input is not valid ${charset.name()}")
         null
     }
 

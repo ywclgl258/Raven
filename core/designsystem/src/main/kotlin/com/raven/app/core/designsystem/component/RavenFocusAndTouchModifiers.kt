@@ -182,7 +182,7 @@ private class RavenTouchTargetNode(
  * is true so replacing an icon/label with a spinner never causes layout jump.
  */
 @Composable
-internal fun rememberLockedLoadingWidthModifier(loading: Boolean): Modifier {
+internal fun Modifier.lockLoadingWidth(loading: Boolean): Modifier {
     val density = LocalDensity.current
     var lockedWidthPx by remember { mutableIntStateOf(0) }
     val minWidthModifier = if (loading && lockedWidthPx > 0) {
@@ -190,7 +190,7 @@ internal fun rememberLockedLoadingWidthModifier(loading: Boolean): Modifier {
     } else {
         Modifier
     }
-    return Modifier
+    return this
         .onSizeChanged { if (!loading && it.width > 0) lockedWidthPx = it.width }
         .then(minWidthModifier)
 }

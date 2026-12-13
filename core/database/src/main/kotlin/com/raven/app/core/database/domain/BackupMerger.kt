@@ -86,26 +86,50 @@ object BackupMerger {
     internal const val MAX_BLOCKED_PER_SITE: Int = RavenBackupPayload.MAX_BLOCKED_PER_SITE
 }
 
-/**
- * Annotations are keyed by their stable row id: local rows win on a tie, an incoming row with a
- * newer `updatedAt` replaces the local one, and incoming-only rows are renumbered above the local
- * max so they can never collide with local ids.
- */
+// An annotation keeps its creation instant and anchor when edited. Room ids only identify local rows.
+private data class AnnotationKey(
+    val site: String,
+    val book: String,
+    val chapter: String,
+    val block: Int,
+    val start: Int,
+    val end: Int,
+    val created: Long,
+    val legacyId: Long?,
+)
+
+private fun NovelAnnotation.mergeKey() = AnnotationKey(
+    siteId.value, mediaId, chapterId, blockIndex, startOffset, endOffset, createdAt,
+    id.takeIf { createdAt == 0L },
+)
+
 internal fun mergeNovelAnnotations(
     local: List<NovelAnnotation>,
     incoming: List<NovelAnnotation>,
 ): List<NovelAnnotation> {
-    val byId = local.filter { it.id > 0L }.associateByTo(linkedMapOf()) { it.id }
-    var nextId = (byId.keys.maxOrNull() ?: 0L) + 1L
+    val rows = local.associateByTo(linkedMapOf()) { it.id }
+    val ids = local.associateTo(mutableMapOf()) { it.mergeKey() to it.id }
+    // A legacy export may lack creation times and its original id may already be occupied.
+    val legacy = local.filter { it.createdAt == 0L }.mapTo(hashSetOf()) { it.copy(id = 0L) }
+    var nextId = (rows.keys.maxOrNull() ?: 0L) + 1
+    fun allocateId(): Long {
+        if (nextId <= 0L || nextId >= Long.MAX_VALUE - RavenBackupPayload.MAX_NOVEL_ANNOTATIONS) nextId = 1L
+        while (nextId in rows) nextId++
+        return nextId++
+    }
     for (row in incoming) {
-        val current = byId[row.id]
-        if (current != null) {
-            if (row.updatedAt > current.updatedAt) byId[row.id] = row
-        } else {
-            byId[nextId++] = row.copy(id = nextId - 1)
+        if (row.createdAt == 0L && !legacy.add(row.copy(id = 0L))) continue
+        val key = row.mergeKey()
+        val current = ids[key]?.let(rows::get)
+        if (current == null) {
+            val id = row.id.takeIf { it in 1 until Long.MAX_VALUE && it !in rows } ?: allocateId()
+            rows[id] = row.copy(id = id)
+            if (row.createdAt > 0L || row.id > 0L) ids[key] = id
+        } else if (row.updatedAt > current.updatedAt) {
+            rows[current.id] = row.copy(id = current.id)
         }
     }
-    return byId.values.sortedByDescending { it.updatedAt }.take(RavenBackupPayload.MAX_NOVEL_ANNOTATIONS)
+    return rows.values.sortedByDescending { it.updatedAt }.take(RavenBackupPayload.MAX_NOVEL_ANNOTATIONS)
 }
 
 /** Sessions have no client id on the wire; identical sessions are the same interval. */

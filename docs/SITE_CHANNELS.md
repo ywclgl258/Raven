@@ -1,10 +1,10 @@
-# 35 个原生站点的频道与能力
+# 39 个原生站点的频道与能力
 
 在 Raven 切换到目标站点后，从首页「本站频道」直接打开常用频道。点「全部频道」可浏览完整的「内容频道」与「目录索引」。也可以用首页顶部的网格按钮进入同一页。频道列表中的「搜索本站」按站点能力显示，目录条目可继续打开对应的作品列表或下级目录。带锁的频道需要站点账号。阅读或播放入口位于作品详情，有章节目录的作品可在详情中选集。 [首页入口](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteChannelShortcuts.kt) · [频道页](../feature/browse/src/main/kotlin/com/raven/app/feature/browse/SiteFunctionsScreen.kt)
 
 首页展示最多五个快捷入口。插件可用 `featuredSectionIds` 指定优先顺序，其余位置由已声明的内容频道和目录补足。频道页可按 `groupTitle` 显示相关内容频道，例如 Iwara 的视频、图库和关注。首页主列表与内容架由 `loadHome` 返回，可选内容架随响应而变。表中能力按已注册插件的描述、路由、解析器与现有夹具核对。上游待核验栏记录接入前需要的具体证据。 [站点注册顺序](../core/model/src/main/kotlin/com/raven/app/core/model/SiteModels.kt) · [频道选择规则](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteChannels.kt) · [插件维护指南](SITE_PLUGIN_GUIDE.md)
 
-## 视频（10 站）
+## 视频（12 站）
 
 | 站点 | 内容频道 | 首页主列表与内容架 | 目录、搜索与访问 | 上游待核验 |
 |---|---|---|---|---|
@@ -16,8 +16,10 @@
 | Pornhub `pornhub` | 最新、热门精选、最多播放、评分最高、最长时长 | 最新，最多播放架。快捷入口包含分类、演员、频道 | 分类、演员、频道目录，单个响应最多采用 400 条。搜索支持关键词、标签、作者 | 核对桌面和移动版的 `/channels` 与 `/pornstars` 翻页链接和空页标记 |
 | HohoJ `hohoj` | 为你推荐、最近更新、日本无码、中文字幕、日本有码、欧美 | 为你推荐 | 分类目录从首页提取，一页内筛选。关键词搜索与分类列表使用 `p` 翻页 | 核对首页分类入口的两个筛选参数及其翻页链接是否同时保留 |
 | LeakGallery `leakgallery` | 首页视频 | 首页视频 | 关键词与标签结果，首页和搜索均取公开列表首批 | 如网页能继续加载，留存下一批同站请求与结果中的独立视频 ID，确认可用的续页参数 |
-| JavMenu `javmenu` | 有码、无码、欧美、FC2 | 有码 | 关键词搜索。遇挑战时在应用内手动完成本站安全验证 | 核对四类 `/filter` 的第二页和搜索空结果页，确认分页与安全验证提示可区分 |
+| JavMenu `javmenu` | 有码、无码、欧美、FC2 | 有码 | 关键词搜索。遇挑战时在应用内手动完成本站安全验证 | 平板已核对有码列表、翻页、详情及相关推荐封面。图床拒绝第三方请求时可能无法显示 |
 | Cospie `cospie` | 首页视频 | 首页视频 | 关键词搜索和分页。应用内年龄确认可发起本站会话，用户可授权自动恢复 | 留存本站确认会话过期后的表单和返回路径，核对列表与 `/watch/<id>` 是否使用同一流程 |
+| JAV.GURU `javguru` | 最新发布 | 最新发布 | AV 分组，关键词搜索和站内验证 | 平板已核对列表、翻页和详情封面。无直链时保留站点播放器入口，地区限制单独提示 |
+| Xasiat `xasiat` | 最新更新、热门、高分 | 最新更新 | 关键词搜索和站内验证 | 已在平板核对最新列表、封面、翻页和 MP4 分段响应。搜索仍需核验 |
 
 [Iwara 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/IwaraSitePluginTest.kt) · [Hanime1 与 Rule34Video 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/R34vAndHanimeSitePluginTest.kt) · [视频站能力夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/VideoSitesUpgradesTest.kt) · [HohoJ 分类夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/HohojSitePluginTest.kt)
 
@@ -49,7 +51,7 @@
 
 [连载漫画契约夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/NewSerialComicSitesPluginTest.kt) · [扩展能力夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/ComicSitesUpgradeTest.kt) · [排序与分页夹具](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/SortAndPaginationSemanticsTest.kt)
 
-## 写真（10 站）
+## 写真（12 站）
 
 | 站点 | 内容频道 | 首页主列表与内容架 | 目录、搜索与详情 | 上游待核验 |
 |---|---|---|---|---|
@@ -62,6 +64,8 @@
 | XXCosplay `xxcosplay` | 最新作品 | 最新作品 | Coser、标签目录，条目可打开相应图集列表。关键词搜索分页，图片顺序沿用原站灯箱。灯箱内嵌视频：仅含视频的作品以视频作品打开视频详情页，图文混合作品在图集详情提供内嵌视频，列表分别标注「视频」「含视频」 | 核对 `/artists`、`/tags` 的次页和子列表排序字段；抽查纯视频与图文混合作品的视频详情与角标 |
 | CosWives `coswives` | 最新写真、热门写真 | 最新写真 | 关键词与标签搜索，详情读取完整 RSC `imagesArray`，展示 Coser 与标签 | 用 `?page=2` 与 `?q=`、`?tag=` 次页核对卡片和分页按钮；抽查含多 Coser 标签的详情 |
 | CosersLove `coserslove` | 最新图集、含视频 | 最新图集 | 图集详情分页（`/album/{uuid}/{page}`），页内「继续阅读」由挑战通道展开后再抓取；详情受 Cloudflare 保护，自动打开官方验证页 | 核对页面声明的张数与逐页并集是否一致；关注站点是否提供免验证的图集清单接口 |
+| BuonDua `buondua` | 热门写真、最新写真 | 热门写真 | 站内验证，写真按正文页顺序合并 | 平板已核对热门和最新的偏移分页、跨页原图及末图。大图集按需加载 |
+| PixiBB `pixibb` | 首页、写真、视频 | 首页 | 关键词搜索、跨域写真详情、站外分集播放 | 已核对公开列表、搜索、图集分页和分集地址，站外播放由上游提供 |
 | CosBlay `cosblay` | 最新写真、Cosplay、欧美写真、纯美写真 | 最新写真 | 分类归档与多内容页图集。原站搜索被拒绝，不提供搜索 | 用分类 `/page/2` 与 `/<id>.html/<page>` 核对分页图源；关注原站是否恢复搜索入口 |
 
 [写真搜索与目录夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/GallerySitesPluginsTest.kt) · [FoamGirl 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/FoamGirlSitePluginTest.kt) · [XXCosplay 夹具](../sites/gallery/src/test/kotlin/com/raven/app/sites/gallery/XxCosplaySitePluginTest.kt)

@@ -136,9 +136,9 @@ private fun StatusPillSurface(
     animatedAccent: Color,
     container: Color,
     contentColor: Color,
+    modifier: Modifier,
     pillRimModifier: Modifier,
     reduceTransparency: Boolean,
-    modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
     Row(

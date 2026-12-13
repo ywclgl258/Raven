@@ -136,9 +136,7 @@ class SessionVault(
 
     override fun authEpochFlow(siteId: SiteId): StateFlow<Long> = credentials.epochFlow(siteId)
 
-    fun hasAnySession(siteId: SiteId): Boolean = credentials.hasAnySession(siteId)
-
-    override fun hasSession(siteId: SiteId): Boolean = hasAnySession(siteId)
+    override fun hasSession(siteId: SiteId): Boolean = credentials.hasAnySession(siteId)
 
     override fun getChallengeSession(siteId: SiteId): ChallengeSession? = challengeStore.get(siteId)
 

@@ -17,7 +17,9 @@ import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,7 +55,10 @@ class DownloadCoordinator(
     }
     val batchProgress: StateFlow<BatchEnqueueProgress> = batchEnqueue.progress
     private val storageMigration =
-        DownloadStorageMigration(infrastructure.storageRootManager, engines.video, engines.gallery, infrastructure.downloadCaches, infrastructure.galleryPageRepository)
+        DownloadStorageMigration(
+            infrastructure.storageRootManager, engines.video, engines.gallery, engines.file,
+            infrastructure.downloadCaches, infrastructure.galleryPageRepository,
+        )
 
     fun observeBySite(siteId: SiteId): Flow<List<DownloadItem>> = downloadStateRepository.observeBySite(siteId)
 
@@ -85,8 +90,10 @@ class DownloadCoordinator(
                 withDownloadFallback("DownloadCoordinator", "Unable to resume gallery downloads", false) {
                     engines.gallery.resumePending()
                 }
-                withDownloadFallback("DownloadCoordinator", "Unable to resume file downloads", false) {
-                    engines.file.resumePending()
+            }
+            networkPolicy.map { it.isAllowed }.distinctUntilChanged().collect { allowed ->
+                withDownloadFallback("DownloadCoordinator", "Unable to apply file download policy", Unit) {
+                    engines.file.onNetworkChanged(allowed)
                 }
             }
         }
@@ -184,17 +191,19 @@ class DownloadCoordinator(
     suspend fun delete(id: String, sourceRoot: String = "") = downloadRemoval.delete(id, sourceRoot)
 
     suspend fun movePriority(id: String, delta: Int) = withContext(dispatchers.io) {
-        if (downloadStateRepository.getById(id)?.kind == DownloadKind.VIDEO) {
+        val kind = downloadStateRepository.getById(id)?.kind ?: return@withContext
+        if (kind == DownloadKind.VIDEO) {
             engines.video.movePriority(id, delta)
-        } else {
+        } else if (kind.isGallery) {
             engines.gallery.movePriority(id, delta)
         }
     }
 
     suspend fun prioritize(id: String) = withContext(dispatchers.io) {
-        if (downloadStateRepository.getById(id)?.kind == DownloadKind.VIDEO) {
+        val kind = downloadStateRepository.getById(id)?.kind ?: return@withContext
+        if (kind == DownloadKind.VIDEO) {
             engines.video.prioritize(id)
-        } else {
+        } else if (kind.isGallery) {
             engines.gallery.prioritize(id)
         }
     }
@@ -211,12 +220,13 @@ class DownloadCoordinator(
 
     suspend fun inspectIntegrity(id: String): GalleryAudit? = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext null
-        if (item.kind == DownloadKind.VIDEO) null else engines.gallery.inspect(id)
+        if (item.kind.isGallery) engines.gallery.inspect(id) else null
     }
 
     suspend fun repair(id: String): DownloadItem? = withContext(dispatchers.io) {
         val item = downloadStateRepository.getById(id) ?: return@withContext null
-        if (item.kind != DownloadKind.VIDEO) return@withContext engines.gallery.repair(id)
+        if (item.kind.isGallery) return@withContext engines.gallery.repair(id)
+        if (item.kind != DownloadKind.VIDEO) return@withContext null
         if (item.status == DownloadStatus.FAILED) engines.video.retryFailed(id)
         downloadStateRepository.getById(id)
     }

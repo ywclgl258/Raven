@@ -2,6 +2,7 @@ package com.raven.app.core.security
 
 import android.content.Context
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.common.log.RavenLog
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -61,10 +62,11 @@ class NovelTtsSourceStore(
         val encoded = storage.getString(KEY_CONFIG) ?: return@synchronized null
         val plain = runCatching {
             cipher.decrypt(Base64Codec.decode(encoded), AAD_BYTES)
-        }.getOrNull() ?: return@synchronized null
+        }.onFailure { RavenLog.w("NovelTtsSourceStore", "Unable to open voice configuration") }.getOrNull() ?: return@synchronized null
         try {
             json.decodeFromString<NovelTtsSourceConfig>(String(plain, Charsets.UTF_8))
-        } catch (e: Exception) {
+        } catch (_: IllegalArgumentException) {
+            RavenLog.w("NovelTtsSourceStore", "Invalid voice configuration")
             null
         } finally {
             plain.fill(0)
@@ -98,7 +100,7 @@ class NovelTtsSourceStore(
     fun apiKey(): String? = load()?.sealedApiKey?.takeIf(String::isNotBlank)?.let { sealed ->
         runCatching {
             String(cipher.decrypt(Base64Codec.decode(sealed), AAD_BYTES), Charsets.UTF_8)
-        }.getOrNull()
+        }.onFailure { RavenLog.w("NovelTtsSourceStore", "Unable to open voice credentials") }.getOrNull()
     }
 
     fun clear() {

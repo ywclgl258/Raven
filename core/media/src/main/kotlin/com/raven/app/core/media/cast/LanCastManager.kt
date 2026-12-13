@@ -184,6 +184,7 @@ class LanCastManager(
                 appContext.startActivity(intent)
                 true
             } catch (_: ActivityNotFoundException) {
+                RavenLog.d("LanCastManager", "No application can open the cast request")
                 false
             }
         } == true

@@ -40,7 +40,7 @@ object AtomicFiles {
         }
     }
 
-    internal fun writeText(
+    fun writeText(
         target: File,
         text: String,
         rename: (from: File, to: File) -> Boolean = { from, to -> from.renameTo(to) },

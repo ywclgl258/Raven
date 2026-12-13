@@ -2,6 +2,7 @@ package com.raven.app.core.media.storage
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteId
 import java.io.File
 import java.io.IOException
@@ -194,8 +195,10 @@ class DuplicateScanner(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: IOException) {
+                RavenLog.d("DuplicateScanner", "Skipped unreadable page during duplicate scan")
                 return null
             } catch (_: SecurityException) {
+                RavenLog.d("DuplicateScanner", "Skipped inaccessible page during duplicate scan")
                 return null
             }
             bookDigest.update(pageDigest.digest())

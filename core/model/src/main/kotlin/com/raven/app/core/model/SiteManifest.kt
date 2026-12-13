@@ -32,7 +32,7 @@ data class SiteManifestEntry(
 internal object SiteManifest {
     /** Every live site exactly once; group declaration order drives switcher order. */
     val entries: List<SiteManifestEntry> = listOf(
-        // Video (10)
+        // Video (12)
         entry(SiteId.HANIME1, SiteGroup.VIDEO, "hanime1.me"),
         entry(SiteId.R34V, SiteGroup.VIDEO, "rule34video.com"),
         entry(SiteId.IWARA, SiteGroup.VIDEO, "www.iwara.tv", "iwara.tv"),
@@ -43,6 +43,8 @@ internal object SiteManifest {
         entry(SiteId.LEAKGALLERY, SiteGroup.VIDEO, "leakgallery.com"),
         entry(SiteId.JAVMENU, SiteGroup.VIDEO, "javmenu.com"),
         entry(SiteId.COSPIE, SiteGroup.VIDEO, "cospie.xyz"),
+        entry(SiteId.JAV_GURU, SiteGroup.VIDEO, "jav.guru"),
+        entry(SiteId.XASIAT, SiteGroup.VIDEO, "www.xasiat.com", "xasiat.com"),
 
         // Comics (6)
         entry(SiteId.EHENTAI, SiteGroup.COMIC, "e-hentai.org"),
@@ -60,7 +62,7 @@ internal object SiteManifest {
         entry(SiteId.HIPMH, SiteGroup.SERIAL_COMIC, "m.hipmh.com", "hipmh.com", "reader.hipmh.top"),
         entry(SiteId.GUAZIMANHUA, SiteGroup.SERIAL_COMIC, "www.guazimanhua.com"),
 
-        // Photo / gallery (10)
+        // Photo / gallery (12)
         entry(SiteId.FOURKHD, SiteGroup.PHOTO, "www.4khd.com"),
         entry(SiteId.EVERIA, SiteGroup.PHOTO, "everia.club"),
         entry(SiteId.FOURKUP, SiteGroup.PHOTO, "4kup.net"),
@@ -71,6 +73,8 @@ internal object SiteManifest {
         entry(SiteId.COSWIVES, SiteGroup.PHOTO, "coswives.com"),
         entry(SiteId.COSBLAY, SiteGroup.PHOTO, "cosblay.com"),
         entry(SiteId.COSERSLOVE, SiteGroup.PHOTO, "coserslove.com"),
+        entry(SiteId.BUONDUA, SiteGroup.PHOTO, "buondua.com"),
+        entry(SiteId.PIXIBB, SiteGroup.PHOTO, "hub.pixibb.com", "cosplay.pixibb.com", "sexy.pixibb.com", "www.pixieugirls.com"),
 
         // Audio (1)
         entry(SiteId.ASMR100, SiteGroup.AUDIO, "www.asmr-100.com"),

@@ -53,7 +53,7 @@ internal data class PlayerKeyboardParams(
 
 /** Lifecycle effects, navigation and keyboard wiring for the video player screen. */
 @Composable
-internal fun PlayerEffectsHost(
+internal fun rememberPlayerNavigationWithEffects(
     host: PlayerHostEffectParams,
     overlayEffects: PlayerOverlayEffectParams,
     keyboard: PlayerKeyboardParams,

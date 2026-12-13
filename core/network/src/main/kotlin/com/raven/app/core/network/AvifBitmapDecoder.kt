@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Size
 import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
+import com.raven.app.core.common.log.RavenLog
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.sqrt
@@ -109,6 +110,7 @@ object AvifBitmapDecoder {
             }
             platformResult ?: decodeSoftware(encoded.toDirect(), boundedOutputSize(MAX_SOFTWARE_SOURCE_PIXELS))
         } catch (_: InvalidSourceSize) {
+            RavenLog.d("AvifBitmapDecoder", "Rejected invalid AVIF dimensions")
             null
         }
     }
@@ -160,8 +162,10 @@ object AvifBitmapDecoder {
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: IOException) {
+            RavenLog.d("AvifBitmapDecoder", "Platform image decoder could not read AVIF, trying software")
             null
         } catch (_: RuntimeException) {
+            RavenLog.d("AvifBitmapDecoder", "Platform AVIF decoder failed, trying software")
             null
         }
     }

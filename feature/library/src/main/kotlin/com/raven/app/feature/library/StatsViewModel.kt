@@ -19,19 +19,21 @@ import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private data class StatsLibrarySnapshot(
     val shelves: List<ShelfWithSummary>,
     val downloads: List<DownloadItem>,
     val cachedTags: Map<String, List<TagRef>>,
-    val range: StatsTimeRange,
     val visibility: PrivateLibraryVisibility?,
 )
 
@@ -55,6 +57,11 @@ class StatsViewModel(
         selectedRange.value = range
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val readingTimes = selectedRange.flatMapLatest { range ->
+        readingTimeFlow(readingSessionRepository, range.startEpochMs(clock()) ?: 0L).map { range to it }
+    }
+
     val uiState: StateFlow<StatsUiState> = combine(
         combine(
             historyRepository.observeAllWatchProgress(),
@@ -67,19 +74,17 @@ class StatsViewModel(
             shelfRepository.observeShelvesWithSummary(),
             downloadGateway.downloads,
             mediaTagCacheRepository.observeAllTags(),
-            selectedRange,
             privateLibrary?.observe(includeUnlocked = true) ?: flowOf(null),
-        ) { shelves, downloads, cachedTags, range, visibility ->
+        ) { shelves, downloads, cachedTags, visibility ->
             StatsLibrarySnapshot(
                 shelves = shelves,
                 downloads = downloads,
                 cachedTags = cachedTags,
-                range = range,
                 visibility = visibility,
             )
         },
-        readingTimeFlow(readingSessionRepository),
-    ) { (watches, readingPair, favorites), library, readingTime ->
+        readingTimes,
+    ) { (watches, readingPair, favorites), library, (range, readingTime) ->
         val (rawReadings, workReadings) = readingPair
         val policy = library.visibility
         val visibleWatches = if (policy == null) watches else {
@@ -102,13 +107,14 @@ class StatsViewModel(
         val visibleShelves = if (policy == null) library.shelves else {
             library.shelves.filter { policy.allowsShelf(it.shelf.id) }
         }
-        val (totalReadingDurationMs, topReadBooks) = readingTime.totalDurationMs to readingTime.topBooks
-        val visibleTopReadBooks = if (policy == null) topReadBooks else {
-            topReadBooks.filter { policy.allowsMedia(it.stat.siteId, it.stat.mediaId) }
+        val visibleTime = if (policy == null) readingTime else {
+            readingTime.visibleTo { policy.allowsMedia(it.siteId, it.mediaId) }
         }
+        val totalReadingDurationMs = visibleTime.totalDurationMs
+        val visibleTopReadBooks = visibleTime.topBooks
 
         val nowMs = clock()
-        val cutoff = library.range.startEpochMs(nowMs)
+        val cutoff = range.startEpochMs(nowMs)
 
         fun inRange(epochMs: Long): Boolean = cutoff == null || epochMs >= cutoff
 
@@ -184,11 +190,11 @@ class StatsViewModel(
             rangedFavorites.forEach { add(it.addedAt) }
             completedDownloads.forEach { add(it.updatedAt) }
         }
-        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, library.range.bucketDays)
+        val dailyActivity = buildDailyActivityBuckets(activityTimestamps, nowMs, range.bucketDays)
 
         StatsUiState(
             isLoading = false,
-            selectedRange = library.range,
+            selectedRange = range,
             hasAnyData = hasAnyData,
             totalWatchDurationMs = rangedWatches.sumOf { it.positionMs.coerceAtLeast(0L) },
             totalWatchedCount = rangedWatches.size,

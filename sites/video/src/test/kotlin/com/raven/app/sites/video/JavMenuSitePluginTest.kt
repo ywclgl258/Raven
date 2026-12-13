@@ -20,11 +20,17 @@ class JavMenuSitePluginTest {
         val http = FakeHttpClientAdapter()
         val plugin = JavMenuSitePlugin(http)
         val html = """<link rel="canonical" href="$DETAIL"><meta property="og:url" content="$DETAIL">
-            <meta property="og:description" content="Summary"><h1 class="display-5">Sample</h1>"""
+            <meta property="og:description" content="Summary"><meta property="og:image" content="$COVER">
+            <h1 class="display-5">Sample</h1>"""
         http.onGet(DETAIL, body = html)
         val detail = plugin.loadVideoDetail(DETAIL)
         assertEquals("Sample", detail.item.title)
+        assertEquals(COVER, detail.item.coverUrl)
         assertTrue(detail.streams.isEmpty())
+        val relatedCover = "https://fmtu.sl2025p.com/related.jpg"
+        http.onGet(DETAIL, body = html + listing("/DEMO-999", lazyImage(relatedCover)))
+        assertEquals(relatedCover, plugin.loadVideoDetail(DETAIL).related.single().coverUrl)
+        assertFalse(plugin.descriptor.matchesRequestHost("fmtu.sl2025p.com"))
         val other = "$ORIGIN/DEMO-456"
         http.onGet(other, body = html)
         val invalid = suspendRunCatching { plugin.loadVideoDetail(other) }.exceptionOrNull()
@@ -51,6 +57,60 @@ class JavMenuSitePluginTest {
         assertEquals("DEMO-456", second.items.single().id)
         assertFalse(second.hasMore)
         assertTrue(http.requests.all { !it.allowCookies && it.sessionScope == RequestSessionScope.SITE })
+    }
+
+    @Test
+    fun coverUsesTheLazyCardImageInsteadOfTheLogoAcrossAllSections() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val hosts = mapOf(
+            "censored" to "c0.jdbstatic.com",
+            "uncensored" to "pp2.xbp261111.top",
+            "fc2" to "666.9989641.xyz",
+            "western" to "pic.sex8sex844.com",
+        )
+        for ((section, host) in hosts) {
+            val path = "//$host/images/cover.jpg?v=2&amp;w=480#ignored"
+            http.onGet("$ORIGIN/$section/filter", body = listing("/DEMO-123", lazyImage(path)))
+            val item = plugin.loadFeed(FeedRequest(plugin.id, section = section)).items.single()
+            assertEquals("https://$host/images/cover.jpg?v=2&w=480", item.coverUrl)
+            assertTrue(plugin.descriptor.matchesMediaHost(host))
+            assertFalse(plugin.descriptor.matchesRequestHost(host))
+        }
+    }
+
+    @Test
+    fun ignoresPlaceholdersAndRejectsUntrustedCoversWithoutDroppingCards() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val images = listOf(
+            lazyImage("https://c0.jdbstatic.com.example.test/bad.jpg"),
+            lazyImage("http://c0.jdbstatic.com/bad.jpg"),
+            lazyImage("https://user@c0.jdbstatic.com/bad.jpg"),
+            lazyImage("", "/theme/javmenu/images/website_building.png?v=5"),
+            """<img class="card-img-top" src="/theme/javmenu/images/no_preview.png">""",
+            lazyImage("data:image/gif;base64,AA==", "/real.jpg"),
+            """<img data-src="$COVER">""",
+        )
+        val body = images.mapIndexed { i, image -> listing("/DEMO-$i", image) }.joinToString("")
+        http.onGet("$ORIGIN/search?wd=sample", body = body)
+        val items = plugin.search(FeedRequest(plugin.id, query = "sample")).items
+        assertEquals(listOf("", "", "", "", "", "$ORIGIN/real.jpg", COVER), items.map { it.coverUrl })
+    }
+
+    @Test
+    fun posterFallsBackToPageMetadataAndRelatedCardsUseLazyImages() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val html = detail(PLAYLIST).replace("/cover.jpg", LOADING) +
+            """<meta property="og:image" content="$COVER">""" + listing("/DEMO-456", lazyImage("/related.jpg"))
+        http.onGet(DETAIL, body = html)
+        val video = plugin.loadVideoDetail(DETAIL)
+        assertEquals(COVER, video.item.coverUrl)
+        assertEquals("$ORIGIN/related.jpg", video.related.single().coverUrl)
+        http.onGet(DETAIL, body = detail("https://c0.jdbstatic.com/video.m3u8"))
+        val rejected = suspendRunCatching { plugin.loadVideoDetail(DETAIL) }.exceptionOrNull()
+        assertTrue(rejected is SiteException.ParseError)
     }
 
     @Test
@@ -120,11 +180,19 @@ class JavMenuSitePluginTest {
         const val DETAIL = "$ORIGIN/DEMO-123"
         const val PLAYLIST = "https://t36.cdn2020.com/sample/master.m3u8"
 
-        fun listing(path: String) = """
+        const val COVER = "https://c0.jdbstatic.com/images/cover.jpg"
+        const val LOADING = "/theme/javmenu/images/loading_3_green_dot.gif"
+
+        fun lazyImage(url: String, fallback: String = LOADING) = """
+            <img class="w-100" src="$ORIGIN/theme/javmenu/images/button_logo.png">
+            <img class="card-img-top embed-responsive-item lazyload" src="$fallback" data-src="$url">
+        """.trimIndent()
+
+        fun listing(path: String, image: String = """<img src="/cover.jpg">""") = """
             <div class="page-content">
               <div class="category-page video-list-item">
                 <div class="card my-1">
-                  <a href="$path"><img src="/cover.jpg"></a>
+                  <a href="$path">$image</a>
                   <div class="card-body"><h5 class="card-title">Sample &amp; Clip</h5></div>
                 </div>
               </div>

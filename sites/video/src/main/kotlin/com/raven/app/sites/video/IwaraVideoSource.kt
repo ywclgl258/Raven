@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -89,6 +90,7 @@ internal class IwaraVideoSource(
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
+            RavenLog.d("IwaraVideoSource", "Source refresh unavailable, using previous result")
             return first
         }
         if (!hasSourceStream(retried)) return first
@@ -113,6 +115,7 @@ internal class IwaraVideoSource(
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
+            RavenLog.d("IwaraVideoSource", "Could not refresh source metadata")
             null
         }
     }

@@ -20,4 +20,6 @@ val gallerySitesModule: Module = module {
     single { CoswivesSitePlugin(get()) } bind SitePlugin::class
     single { CosblaySitePlugin(get()) } bind SitePlugin::class
     single { CosersloveSitePlugin(get()) } bind SitePlugin::class
+    single { BuonDuaSitePlugin(get()) } bind SitePlugin::class
+    single { PixiBBSitePlugin(get()) } bind SitePlugin::class
 }

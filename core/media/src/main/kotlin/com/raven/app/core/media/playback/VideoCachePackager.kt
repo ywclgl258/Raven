@@ -9,6 +9,7 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.SimpleCache
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.StorageLayout
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -182,8 +183,10 @@ class VideoCachePackager(
             val primary = manifest.validate(expectedKey, payloadBytes) ?: return null
             manifest to primary
         } catch (_: EOFException) {
+            RavenLog.w("VideoCachePackager", "Incomplete video cache header")
             null
         } catch (_: SerializationException) {
+            RavenLog.w("VideoCachePackager", "Cannot decode video cache manifest")
             null
         }
     }

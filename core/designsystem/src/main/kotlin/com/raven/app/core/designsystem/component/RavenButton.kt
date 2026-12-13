@@ -127,7 +127,7 @@ private fun RavenButtonCore(
     )
     val resolvedLeadingIcon = config.leadingIcon
         ?: if (tone == RavenButtonTone.Danger) RavenIcons.Outlined.DeleteOutline else null
-    val lockedWidthModifier = rememberLockedLoadingWidthModifier(config.loading)
+    val lockedWidthModifier = Modifier.lockLoadingWidth(config.loading)
 
     Button(
         onClick = { feedback.perform(RavenFeedbackEffect.TAP); onClick() },

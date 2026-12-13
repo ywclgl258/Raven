@@ -238,6 +238,7 @@ val coreMediaModule: Module = module {
 
     single {
         FileDownloadEngine(
+            networkAllowed = { get<DownloadPolicyController>().isNetworkAllowed },
             storage = get(),
             repository = get(),
             scope = get(NetworkQualifiers.APPLICATION_SCOPE),

@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.Downloader
 import androidx.media3.exoplayer.offline.DownloaderFactory
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.sitespi.MediaTransportHook
 import java.util.concurrent.Executor
 import kotlinx.serialization.Serializable
@@ -71,6 +72,7 @@ object HlsDownloadSupport {
     private fun decodeSnapshot(raw: String): HlsSnapshot? = try {
         json.decodeFromString(HlsSnapshot.serializer(), raw)
     } catch (_: SerializationException) {
+        RavenLog.w("HlsDownloadSupport", "Discarded malformed HLS snapshot")
         null
     }
 

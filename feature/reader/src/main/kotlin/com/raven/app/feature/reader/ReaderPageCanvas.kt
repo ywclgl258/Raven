@@ -32,8 +32,8 @@ internal fun PagedReaderCanvas(
     page: ReaderPageContent,
     actions: ReaderCanvasActions,
     viewport: ReaderCanvasViewport,
-    canvasBackground: Color = LocalRavenColors.current.canvas,
     modifier: Modifier = Modifier,
+    canvasBackground: Color = LocalRavenColors.current.canvas,
 ) {
     val transform = rememberReaderZoomState(page.pageKey)
 

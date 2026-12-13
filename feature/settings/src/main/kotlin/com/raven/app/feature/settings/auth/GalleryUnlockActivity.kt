@@ -92,13 +92,14 @@ class GalleryUnlockActivity : ComponentActivity() {
                 style = MaterialTheme.typography.bodySmall,
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
+                if (!failed) AndroidView(
                     factory = { ctx ->
-                        buildUnlockWebView(ctx, unlockHosts) { _, url -> onLoaded(url) }.also {
+                        buildUnlockWebView(ctx, unlockHosts, ::onRendererGone, ::onLoaded).also {
                             webView = it
                             it.loadUrl(albumUrl)
                         }
                     },
+                    onRelease = ::releaseBrowser,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -128,7 +129,8 @@ class GalleryUnlockActivity : ComponentActivity() {
         return albumId.isNotBlank()
     }
 
-    private fun onLoaded(url: String) {
+    private fun onLoaded(view: WebView) {
+        if (webView !== view || failed) return
         if (currentPage == 1 && totalPages == 1) {
             evaluate(GalleryUnlockScripts.discoverPages()) { json ->
                 val probe = runCatching { JSONObject(json ?: "{}") }.getOrDefault(JSONObject())
@@ -168,7 +170,10 @@ class GalleryUnlockActivity : ComponentActivity() {
             val settled = count > 0 && !grown && nextStable >= STABLE_POLLS
             val timedOut = waitedMs >= MAX_WAIT_MS
             if (!settled && !timedOut) {
-                webView?.postDelayed({ pollCollected(count, nextStable, waitedMs + POLL_INTERVAL_MS) }, POLL_INTERVAL_MS)
+                val view = webView ?: return@evaluate
+                view.postDelayed({
+                    if (webView === view) pollCollected(count, nextStable, waitedMs + POLL_INTERVAL_MS)
+                }, POLL_INTERVAL_MS)
                 return@evaluate
             }
             commitItems(items)
@@ -199,7 +204,10 @@ class GalleryUnlockActivity : ComponentActivity() {
     }
 
     private fun evaluate(script: String, callback: (String?) -> Unit) {
-        webView?.evaluateJavascript(script) { raw -> callback(decodeEvaluatedString(raw)) }
+        val view = webView ?: return
+        view.evaluateJavascript(script) { raw ->
+            if (webView === view && !failed) callback(decodeEvaluatedString(raw))
+        }
     }
 
     private fun finishWithResult() {
@@ -232,16 +240,20 @@ class GalleryUnlockActivity : ComponentActivity() {
         advancing.set(false)
         progress = 0f
         statusText = "正在重新打开图集…"
-        webView?.loadUrl(albumUrl)
     }
 
-    override fun onDestroy() {
-        runCatching {
-            webView?.stopLoading()
-            webView?.destroy()
-        }.onFailure { RavenLog.w(TAG, "unlock webview dispose failed") }
+    private fun onRendererGone(view: WebView) {
+        if (webView !== view) return
+        failed = true
+        statusText = "网页进程已退出，请重试。"
+        releaseBrowser(view)
+    }
+
+    private fun releaseBrowser(view: WebView) {
+        if (webView !== view) return
         webView = null
-        super.onDestroy()
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        runCatching { view.destroy() }.onFailure { RavenLog.w(TAG, "unlock webview dispose failed") }
     }
 
     companion object {

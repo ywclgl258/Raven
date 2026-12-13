@@ -16,8 +16,10 @@ import com.raven.app.feature.reader.MainDispatcherRule
 import com.raven.app.feature.reader.ReaderTestHarness
 import com.raven.app.feature.reader.sampleSiteDescriptor
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -75,30 +77,84 @@ class NovelReaderViewModelTest {
     fun `reader entry loads the chapter without touching uninitialised delegates`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
-            val plugin = object : SitePlugin {
-                override val descriptor = sampleSiteDescriptor(SiteId.COPYNOVEL, primaryKind = MediaKind.NOVEL)
-                override val novelSource = fakeNovelSource
-            }
-
-            val viewModel = NovelReaderViewModel(
-                route = RavenRoute.NovelReader(
-                    siteId = SiteId.COPYNOVEL.value,
-                    mediaId = "overlord",
-                    novelUrl = novelUrl,
-                    chapterId = "7-e0",
-                    chapterUrl = chapterUrl,
-                    novelTitle = "不死者之王",
-                ),
-                siteRegistry = SiteRegistry(listOf(plugin)),
-                historyRepository = harness.historyRepository,
-                preferencesRepository = harness.preferencesRepository,
-                novelChapterCache = NovelChapterCache(File(tempFolder.newFolder(), "novel-cache")),
-                dispatchers = harness.dispatchers,
-            )
+            val viewModel = reader(harness, tempFolder.newFolder())
 
             advanceUntilIdle()
 
             assertEquals("序章", viewModel.uiState.value.content?.title)
             assertEquals(listOf("7-e0"), viewModel.uiState.value.volumes.flatMap { volume -> volume.chapters.map { it.id } })
         }
+
+    @Test
+    fun incognitoNeverPersistsChaptersOrReadingPositions() = runTest(mainDispatcherRule.dispatcher) {
+        for (global in listOf(true, false)) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val cacheDir = tempFolder.newFolder()
+            val privacy = harness.preferencesRepository.privacy
+            if (global) privacy.setIncognitoMode(true) else privacy.setIncognitoSiteIds(setOf(SiteId.COPYNOVEL.value))
+            val reader = reader(harness, cacheDir)
+            advanceUntilIdle()
+            reader.progressDelegate.report(7, 42)
+            advanceUntilIdle()
+            assertEquals(42, reader.uiState.value.readingPercent)
+            assertEquals(emptyList<File>(), cacheDir.walk().filter { it.isFile }.toList())
+            assertEquals(0, harness.readingDao.getAll().size)
+        }
+    }
+
+    @Test
+    fun leavingPrivateModeDoesNotFlushThePrivatePositionOnExit() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val dir = tempFolder.newFolder()
+        val reader = reader(harness, dir)
+        advanceUntilIdle()
+        reader.progressDelegate.report(3, 25)
+        advanceUntilIdle()
+        val privacy = harness.preferencesRepository.privacy
+        privacy.setIncognitoMode(true)
+        reader.progressDelegate.report(9, 90)
+        privacy.setIncognitoMode(false)
+        reader.progressDelegate.flush()
+        advanceUntilIdle()
+        val reopened = reader(harness, dir)
+        advanceUntilIdle()
+        assertEquals(25, reopened.uiState.value.readingPercent)
+        assertEquals(3, reopened.uiState.value.initialBlockIndex)
+    }
+
+    @Test
+    fun changingChaptersIgnoresAnOlderResponse() = runTest(mainDispatcherRule.dispatcher) {
+        val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+        val gate = CompletableDeferred<Unit>()
+        val source = object : NovelSource by fakeNovelSource {
+            override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
+                if (chapterUrl == "slow") gate.await()
+                return fakeNovelSource.loadChapterContent(chapterUrl).copy(chapterId = chapterUrl)
+            }
+        }
+        val reader = reader(harness, tempFolder.newFolder(), source)
+        advanceUntilIdle()
+        reader.loadChapter("slow", "slow")
+        runCurrent()
+        reader.loadChapter("fast", "fast")
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("fast", reader.uiState.value.content?.chapterId)
+    }
+
+    private fun reader(harness: ReaderTestHarness, dir: File, source: NovelSource = fakeNovelSource): NovelReaderViewModel {
+        val plugin = object : SitePlugin {
+            override val descriptor = sampleSiteDescriptor(SiteId.COPYNOVEL, primaryKind = MediaKind.NOVEL)
+            override val novelSource = source
+        }
+        return NovelReaderViewModel(
+            route = RavenRoute.NovelReader(SiteId.COPYNOVEL.value, "overlord", novelUrl, "7-e0", chapterUrl, "不死者之王"),
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            historyRepository = harness.historyRepository,
+            preferencesRepository = harness.preferencesRepository,
+            novelChapterCache = NovelChapterCache(dir),
+            dispatchers = harness.dispatchers,
+        )
+    }
 }

@@ -2,6 +2,7 @@ package com.raven.app.feature.reader.novel
 
 import android.content.Context
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.SiteId
 import java.io.File
@@ -49,20 +50,10 @@ class NovelChapterCache(
     }
 
     fun writeChapter(content: NovelChapterContent) {
-        val dir = novelDir(content.siteId, content.novelId).apply { mkdirs() }
         val target = chapterFile(content.siteId, content.novelId, content.chapterId)
-        val temp = File(dir, "${target.name}.tmp")
         runCatching {
-            temp.writeText(json.encodeToString(NovelChapterContent.serializer(), content))
-            if (target.exists()) target.delete()
-            if (!temp.renameTo(target)) {
-                target.writeText(temp.readText())
-                temp.delete()
-            }
-        }.onFailure { err ->
-            RavenLog.w(TAG, "Failed to write cached chapter ${content.chapterId}", err)
-            temp.delete()
-        }
+            AtomicFiles.writeText(target, json.encodeToString(NovelChapterContent.serializer(), content))
+        }.onFailure { err -> RavenLog.w(TAG, "Failed to write cached chapter", err) }
     }
 
     fun cachedChapterIds(siteId: SiteId, novelId: String): Set<String> {
@@ -106,9 +97,7 @@ class NovelChapterCache(
         percent: Int,
         blockIndex: Int,
     ) {
-        val dir = novelDir(siteId, novelId).apply { mkdirs() }
         val file = progressFile(siteId, novelId)
-        val temp = File(dir, "${file.name}.tmp")
         val next = readProgressMap(siteId, novelId).toMutableMap()
         next[sanitizeToken(chapterId)] = NovelChapterProgress(
             percent = percent.coerceIn(0, 100),
@@ -116,16 +105,8 @@ class NovelChapterCache(
             updatedAt = System.currentTimeMillis(),
         )
         runCatching {
-            temp.writeText(json.encodeToString(progressMapSerializer, next))
-            if (file.exists()) file.delete()
-            if (!temp.renameTo(file)) {
-                file.writeText(temp.readText())
-                temp.delete()
-            }
-        }.onFailure { err ->
-            RavenLog.w(TAG, "Failed to persist novel chapter progress", err)
-            temp.delete()
-        }
+            AtomicFiles.writeText(file, json.encodeToString(progressMapSerializer, next))
+        }.onFailure { err -> RavenLog.w(TAG, "Failed to persist novel chapter progress", err) }
     }
 
     @Synchronized

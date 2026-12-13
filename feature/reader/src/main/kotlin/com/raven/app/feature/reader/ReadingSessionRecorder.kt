@@ -33,17 +33,16 @@ internal class ReadingSessionRecorder(
     private val flushIntervalMs: Long,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
-    private var startedAtMs: Long = 0L
-    private var lastTickMs: Long = 0L
-    private var pagesRead: Int = 0
+    private var lastTickMs = 0L
+    private var pagesRead = 0
     private var ticker: Job? = null
 
     val isRunning: Boolean get() = ticker?.isActive == true
 
     fun start() {
-        if (isRunning) return
-        startedAtMs = clockMs()
-        lastTickMs = startedAtMs
+        if (isRunning || repository == null) return
+        lastTickMs = clockMs()
+        pagesRead = 0
         ticker = scope.launch {
             while (isActive) {
                 delay(flushIntervalMs)
@@ -52,46 +51,29 @@ internal class ReadingSessionRecorder(
         }
     }
 
-    /** Call on each settled page turn; accumulates into the pending batch. */
     fun onPageRead() {
-        pagesRead += 1
+        if (isRunning) pagesRead++
     }
 
     fun stop() {
-        ticker?.cancel()
+        val job = ticker ?: return
         ticker = null
-        val repo = repository ?: return
-        val duration = clockMs() - lastTickMs
-        if (duration <= 0L) return
-        val pages = pagesRead
-        pagesRead = 0
-        scope.launch { record(repo, duration, pages) }
+        job.cancel()
+        flush()
     }
 
-    private suspend fun flush() {
+    private fun flush() {
         val repo = repository ?: return
-        val now = clockMs()
-        val duration = now - lastTickMs
-        if (duration <= 0L) return
-        lastTickMs = now
+        val start = lastTickMs
+        lastTickMs = clockMs()
+        val duration = lastTickMs - start
         val pages = pagesRead
         pagesRead = 0
-        record(repo, duration, pages)
-        // Next interval starts at the flush boundary so long sessions never collapse into one row.
-        startedAtMs = now
-    }
-
-    private suspend fun record(repo: ReadingSessionRepository, durationMs: Long, pages: Int) {
-        val id = mediaId().ifBlank { return }
-        // Passive recording: `bypassIncognito` stays false so the repository drops private sites.
-        repo.record(
-            siteId = siteId,
-            mediaId = id,
-            mediaTitle = mediaTitle().take(ReadingSession.MAX_TITLE_LENGTH),
-            mediaKind = mediaKind,
-            startedAt = startedAtMs,
-            durationMs = durationMs,
-            pagesRead = pages,
-        )
+        val id = mediaId()
+        if (duration <= 0L || id.isBlank()) return
+        val title = mediaTitle().take(ReadingSession.MAX_TITLE_LENGTH)
+        scope.launch {
+            repo.record(siteId, id, title, mediaKind, start, duration, pages)
+        }
     }
 }

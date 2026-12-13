@@ -199,7 +199,7 @@ private fun RavenAnchoredSheet(
             runCatching { focusRequester.requestFocus() }
         }
         val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
-        val detentModifier = resolveAnchoredSheetDetentModifier(detent, shortMaxHeight)
+        val detentModifier = Modifier.anchoredSheetDetent(detent, shortMaxHeight)
         val sheetBackdropModifier = if (frosted) {
             Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
         } else {
@@ -219,13 +219,13 @@ internal fun resolveAnchoredSheetMaxHeight(viewportHeightDp: Int): Dp? {
     return (viewportHeightDp * RavenLayout.SHEET_CENTER_MAX_HEIGHT_FRACTION).dp.coerceAtLeast(160.dp)
 }
 
-private fun resolveAnchoredSheetDetentModifier(detent: RavenSheetDetent, shortMaxHeight: Dp?): Modifier =
+private fun Modifier.anchoredSheetDetent(detent: RavenSheetDetent, shortMaxHeight: Dp?): Modifier =
     when (detent) {
-        is RavenSheetDetent.Fixed -> Modifier.height(
+        is RavenSheetDetent.Fixed -> height(
             if (shortMaxHeight != null) detent.height.coerceAtMost(shortMaxHeight) else detent.height,
         )
-        RavenSheetDetent.Large -> if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier.fillMaxHeight()
-        else -> if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
+        RavenSheetDetent.Large -> if (shortMaxHeight != null) heightIn(max = shortMaxHeight) else fillMaxHeight()
+        else -> if (shortMaxHeight != null) heightIn(max = shortMaxHeight) else this
     }
 
 @Composable

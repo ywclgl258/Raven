@@ -12,13 +12,14 @@ internal suspend fun fetchGalleryDocument(
     http: HttpClientAdapter,
     descriptor: SiteDescriptor,
     url: String,
+    allowCache: Boolean = true,
 ): Pair<Document, Boolean> {
     val response = http.getText(
         url = url,
         siteId = descriptor.id,
         kind = SiteRequestKind.PAGE,
         headers = mapOf("Referer" to "${descriptor.baseUrl}/"),
-        allowCache = true,
+        allowCache = allowCache,
     )
     val body = response.bodyText()
     val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the primary page buffer: decode window, memory budget, concurrency, prefetch depth and the
@@ -133,8 +134,9 @@ internal class ReaderPageBufferController(
         val visible = state.value.currentSheetPages.toSet()
         buffer.updateWindow(page = current, visible = visible)
 
-        if (upscaleMode == ImageUpscaleMode.X2 && pageLoader.aiUpscaleReady(upscaleMode)) {
+        if (upscaleMode == ImageUpscaleMode.X2) {
             enhanceJob = scope.launch(dispatchers.main) {
+                if (!withContext(dispatchers.io) { pageLoader.aiUpscaleReady(upscaleMode) }) return@launch
                 buffer.state
                     .map { it.anchorPage }
                     .distinctUntilChanged()

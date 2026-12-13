@@ -65,12 +65,16 @@ class OfflineUpscaleService(
         if (targets.isEmpty()) return false
         job?.cancel()
         repository.cancelAiEnhancement()
-        if (!repository.aiUpscaleReady(ImageUpscaleMode.X2)) {
+        if (!repository.aiUpscaleInstalled()) {
             _progress.value = OfflineUpscaleProgress(message = MODEL_NOT_READY_MESSAGE)
             return false
         }
         _progress.value = OfflineUpscaleProgress(totalItems = targets.size, isRunning = true)
-        job = scope.launch(dispatchers.io) { run(targets) }
+        job = scope.launch(dispatchers.io) {
+            val ready = repository.aiUpscaleReady(ImageUpscaleMode.X2)
+            currentCoroutineContext().ensureActive()
+            if (ready) run(targets) else _progress.value = OfflineUpscaleProgress(message = MODEL_NOT_READY_MESSAGE)
+        }
         return true
     }
 

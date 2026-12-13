@@ -81,20 +81,16 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
     }
 }
 
-internal suspend fun WordPressPhotoEngine.fetchContentPagesInBatches(
-    canonical: String,
-    contentPageCount: Int,
-): Map<Int, ExtractedImages> {
-    val engine = this
+internal suspend fun <T> fetchAlbumPages(contentPageCount: Int, load: suspend (Int) -> T): Map<Int, T> {
     val semaphore = Semaphore(CONTENT_PAGE_CONCURRENCY)
-    val result = LinkedHashMap<Int, ExtractedImages>(contentPageCount)
+    val result = LinkedHashMap<Int, T>(contentPageCount)
     for (windowStart in 2..contentPageCount step CONTENT_PAGE_BATCH_SIZE) {
         val windowEnd = (windowStart + CONTENT_PAGE_BATCH_SIZE - 1).coerceAtMost(contentPageCount)
         val batch = coroutineScope {
             val deferreds = (windowStart..windowEnd).map { contentPage ->
                 async {
                     semaphore.withPermit {
-                        contentPage to engine.loadAndCacheContentPage(canonical, contentPage, forceReload = false)
+                        contentPage to load(contentPage)
                     }
                 }
             }

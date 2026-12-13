@@ -1,5 +1,6 @@
 package com.raven.app.core.media.playback
 
+import androidx.core.net.toUri
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.common.log.RavenLog
@@ -9,9 +10,9 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * Downloads a site-declared remote subtitle over HTTPS into validated bytes plus a resolved MIME type.
@@ -45,7 +46,7 @@ internal class RemoteSubtitleLoader(
     /** Parses already-downloaded bytes; separated so it stays off the network coroutine and remains testable. */
     fun parse(bytes: RemoteSubtitleBytes, label: String): PlayerSubtitleDocument = try {
         PlayerSubtitleDocument(
-            android.net.Uri.parse(bytes.url),
+            bytes.url.toUri(),
             bytes.mime,
             bytes.bytes,
             parseSubtitleDocument(label.ifBlank { "在线字幕" }, bytes.mime, bytes.bytes),

@@ -84,6 +84,7 @@ internal class GalleryPageLoader(
             } catch (error: CancellationException) {
                 throw error
             } catch (_: IllegalArgumentException) {
+                RavenLog.d("GalleryPageLoader", "Preview page outside local book range")
                 // Preview selection can fall outside the current book's page range.
                 null
             } catch (error: IllegalStateException) {

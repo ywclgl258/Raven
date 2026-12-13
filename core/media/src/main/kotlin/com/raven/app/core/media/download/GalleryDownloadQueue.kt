@@ -4,7 +4,6 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.reader.GalleryPageRepository
 import com.raven.app.core.media.storage.StorageLayout
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import java.util.concurrent.ConcurrentHashMap
@@ -37,9 +36,9 @@ internal class GalleryDownloadQueue(
     private val _changes = MutableStateFlow(0L)
     val changes = _changes.asStateFlow()
 
-    suspend fun allTasks(): List<DownloadItem> = repository.observeAll().first().filter { it.kind != DownloadKind.VIDEO }
+    suspend fun allTasks(): List<DownloadItem> = repository.observeAll().first().filter { it.kind.isGallery }
 
-    suspend fun getTask(id: String): DownloadItem? = repository.getById(id)?.takeIf { it.kind != DownloadKind.VIDEO }
+    suspend fun getTask(id: String): DownloadItem? = repository.getById(id)?.takeIf { it.kind.isGallery }
 
     suspend fun enqueue(
         item: MediaItem,
@@ -206,7 +205,7 @@ internal class GalleryDownloadQueue(
 }
 
 internal val DownloadItem.isRunnableGalleryTask: Boolean
-    get() = status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING
+    get() = kind.isGallery && (status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING)
 
 internal fun DownloadItem.requeued(now: Long): DownloadItem = copy(
     status = DownloadStatus.QUEUED,

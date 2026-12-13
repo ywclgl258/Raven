@@ -1,10 +1,12 @@
 package com.raven.app.feature.widget
 
+import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +19,21 @@ import org.w3c.dom.Element
  * wiring, all on the JVM without a device or network.
  */
 class FeatureWidgetContractTest {
+    @Test
+    fun titleFitsAtTheBoundaryAndShortcutsStayInOrder() {
+        assertFalse(showWidgetTitle(163.dp))
+        assertTrue(showWidgetTitle(164.dp))
+        assertTrue(showWidgetTitle(240.dp))
+        assertEquals(
+            listOf(
+                R.string.widget_continue to "raven://shortcut/reading",
+                R.string.widget_downloads to "raven://shortcut/downloads",
+                R.string.widget_search to "raven://shortcut/search",
+            ),
+            widgetShortcuts,
+        )
+    }
+
 
     private fun moduleFile(relative: String): File {
         val direct = File(relative)

@@ -284,7 +284,7 @@ internal fun AudioQueueEditSheet(
                 siteLabel = item.siteId.value,
                 current = index == queue.currentIndex,
                 canRemove = index != queue.currentIndex,
-                handle = handle,
+                modifier = handle,
                 onRemove = { onRemove(index) },
             )
         }
@@ -298,7 +298,7 @@ private fun AudioQueueEditRow(
     siteLabel: String,
     current: Boolean,
     canRemove: Boolean,
-    handle: Modifier,
+    modifier: Modifier,
     onRemove: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -341,7 +341,7 @@ private fun AudioQueueEditRow(
             imageVector = RavenIcons.Outlined.SwapVert,
             contentDescription = "拖动排序",
             tint = colors.inkTertiary,
-            modifier = handle.size(28.dp),
+            modifier = modifier.size(28.dp),
         )
         RavenIconButton(
             onClick = onRemove,

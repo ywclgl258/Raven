@@ -21,6 +21,10 @@ internal object VideoSiteResponse {
         "thumbnail group",
     )
 
+    private val regionNotice = Regex(
+        """(?i)\b(?:(?:your|this) (?:country|region)|(?:country|region) (?:is )?(?:restricted|blocked))\b""",
+    )
+
     private val rateLimitMarkers = listOf(
         "error 1015",
         "you are being rate limited",
@@ -105,6 +109,7 @@ internal object VideoSiteResponse {
                 message = "站点触发限流或风控 (HTTP 403)，建议切换代理路线/节点或稍后重试",
                 siteId = siteId,
             )
+            bodyText.length <= 512 && regionNotice.containsMatchIn(bodyText) -> SiteException.RegionRestricted(siteId)
             isChallengeResponse(response, bodyText) -> SiteException.Forbidden(
                 isChallenge = true,
                 message = "站点触发浏览器验证挑战 (HTTP 403)",
@@ -128,6 +133,7 @@ internal object VideoSiteResponse {
                 message = "站点触发限流或过载 (HTTP 503)，建议切换代理路线/节点或稍后重试",
                 siteId = siteId,
             )
+            bodyText.length <= 512 && regionNotice.containsMatchIn(bodyText) -> SiteException.RegionRestricted(siteId)
             isChallengeResponse(response, bodyText) -> SiteException.Forbidden(
                 isChallenge = true,
                 message = "站点触发浏览器验证挑战 (HTTP 503)",

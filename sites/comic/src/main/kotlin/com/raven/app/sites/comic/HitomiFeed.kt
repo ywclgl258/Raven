@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -98,8 +99,10 @@ internal suspend fun HitomiSitePlugin.executeFeed(
                 try {
                     parseGalleryDetail(fetchGalleryInfo(id.toString(), forceRefresh = false), routing).item
                 } catch (_: SiteException.NotFound) {
+                    RavenLog.d("HitomiFeed", "Skipped missing catalog entry")
                     null
                 } catch (_: SiteException.Forbidden) {
+                    RavenLog.d("HitomiFeed", "Skipped inaccessible catalog entry")
                     null
                 }
             }

@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、35 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、39 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、五个 `:sites:*` 模块及 `:app` 的 Koin 装配。
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -21,9 +21,9 @@ flowchart LR
     end
 
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
-        SV[":sites:video (10 站)\nvideoSitesModule"]
+        SV[":sites:video (12 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
-        SG[":sites:gallery (10 站)\ngallerySitesModule"]
+        SG[":sites:gallery (12 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
         SN[":sites:novel (2 站)\nnovelSitesModule"]
     end
@@ -70,7 +70,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 35 个原生站点（10 视频、6 漫画、6 连载漫画、10 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 39 个原生站点（12 视频、6 漫画、6 连载漫画、12 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真或音声。Iwara、Cosplaytele 和 XXCosplay 同时支持 `VIDEO` 和 `PHOTO`。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -118,9 +118,9 @@ flowchart LR
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
   1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
-     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，10 站，首站默认 `hanime1`）
+     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，12 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
-     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，10 站）
+     - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
      - `sites/novel/src/main/kotlin/com/raven/app/sites/novel/NovelSitesModule.kt`（`novelSitesModule`，2 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
@@ -130,7 +130,7 @@ flowchart LR
 
 ## 1.5 启动同步与站点热更新
 
-35 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时检查 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。同步失败保留上次可用目录。
+39 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时检查 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。同步失败保留上次可用目录。
 
 - `active` 正常显示。临时维护或停用用 `maintenance` 或 `disabled`，恢复时改回 `active`。永久退役用 `retired`，保留原有 ID 和离线记录。省略旧站 ID 会导致整个更新被拒绝。
 - Android 10 及以上可执行独立签名的 DEX。站点解析、允许的 API 请求和已有密码登录流程可随清单更新。新增站点仅开放受限的匿名能力。Android 7 至 9 继续使用内置实现、状态清单和兼容的 JSON 规则。
@@ -166,11 +166,11 @@ flowchart LR
 
 ---
 
-## 3. 全部 35 个在线站点维护总表
+## 3. 全部 39 个在线站点维护总表
 
 首页导航、原生能力与现有夹具核验记录见 [站点频道与能力总表](SITE_CHANNELS.md)。
 
-### 3.1 视频站点（`:sites:video`，10 站）
+### 3.1 视频站点（`:sites:video`，12 站）
 
 | `SiteId` | 实现类（`sites/video/src/main/kotlin/com/raven/app/sites/video/`） | 主域名 / 镜像 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -182,8 +182,10 @@ flowchart LR
 | `pornhub` | `PornhubSitePlugin.kt` | `www.pornhub.com` / `pornhub.com`；媒体：`*.phncdn.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 双 DOM 解析：优先桌面端 `li.pcVideoListItem`，自动回退移动端 `li[data-video-vkey]`；详情从 `flashvars_*` 的 `mediaDefinitions` 数组（`JsExtractor.extractBalanced(..., '[', ']')` + 正则兜底）提取多档 HLS/MP4，排序 HLS 优先、高分辨率优先；目录支持 `/categories` 与 `/pornstars` |
 | `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com` 与 `video-7.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
 | `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 读取公开列表的首批视频、关键词与标签结果，从匹配作品记录的播放器标签提取 MP4 |
-| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `*.cdn2020.com` HLS | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。详情读取主播放器的 `data-m3u8`。验证会话限定于 JavMenu 主站 |
+| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `*.cdn2020.com` HLS | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。列表优先读取 `img.card-img-top` 的 `data-src`，忽略按钮图标与加载占位图。详情读取播放器封面、JSON-LD 或页面分享图。相关推荐也支持 `fmtu.sl2025p.com` 的图片。图片 CDN 不参与登录和主播放器 `data-m3u8` 的地址校验。验证会话限定于 JavMenu 主站 |
 | `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | 应用内年龄确认 | `Feed`, `Video`, `Search`, `Link` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
+| `javguru` | `JavGuruSitePlugin`（`VideoArchiveSites.kt`） | `jav.guru`，封面 `cdn.javguru.cc` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | AV 分组。WordPress 列表与关键词搜索，数字作品 ID。未提供公开直链时打开原站播放器 |
+| `xasiat` | `XasiatSitePlugin`（`VideoArchiveSites.kt`） | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道各自分页。识别公开 MP4 或 HLS，无直链时提供原站入口 |
 
 ### 3.2 漫画站点（`:sites:comic`，6 站）
 
@@ -211,7 +213,7 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 
 > 连载漫画统一使用 `MediaKind.SERIAL_COMIC`，在站点切换器、媒体筛选与 `LibraryMediaFilter` 中单独成组。
 
-### 3.4 写真站点（`:sites:gallery`，10 站）
+### 3.4 写真站点（`:sites:gallery`，12 站）
 
 | `SiteId` | 实现类（`sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/`） | 主域名 & 媒体域 | 认证方式 | 暴露能力接口 | 核心解析与特殊协议要点 |
 |---|---|---|---|---|---|
@@ -224,6 +226,8 @@ Hitomi 的首页榜单优先显示今日热门。回退时展示年度热门，�
 | `xxcosplay` | `XxCosplaySitePlugin.kt` | `xxcosplay.com`，媒体域 `media.xxcosplay.com` | `None` | `Feed`, `Gallery`, `Video`（**双媒**）, `Search`, `Directory`, `Link` | `/albums/<slug>` 作品：灯箱图片按原站顺序成为图页，灯箱内 `<video>` 成为 `GalleryDetail.embeddedVideos`。仅含视频的作品在列表中以 `VIDEO` 条目出现并带 `#video-N` 片段，经 `VideoSource` 在视频详情页播放（补 `Referer: https://xxcosplay.com/`）；图文混合作品保留图集入口并带「含视频」角标。`/search?q=` 支持分页 |
 | `nudebird` | `NudeBirdSitePlugin.kt` | `nudebird.biz` | `None` | `Feed`, `Gallery`, `Search`, `Link` | `/latest-posts/` 和分类分页，WordPress 关键词搜索，图集按正文灯箱链接读取站内原图 |
 | `coserslove` | `CosersloveSitePlugin.kt`（解析器按 `CosersloveSite` / `ListingParser` / `AlbumParser` / `ImageExtractor` / `DirectoryParser` / `Routes` / `Http` 拆分） | `coserslove.com`；媒体：`img.coserslove.com` | `None`（Cloudflare 人工验证） | `Feed`, `Gallery`, `Search`, `OriginalImages`, `ChallengeVerification`, `Link` | Astro `div.masonry-grid article.masonry-item` 列表与 `nav[aria-label=Pagination]`；`/album/{uuid}` 仅接受本图集 `/pic/{album}/{img}/{md\|lg\|xl}.avif`（3 档变体表驱动，跨图集 UUID 隔离）；支持 `astro-island` 与内联脚本提取、多内容分页；关键词搜索走 `/api/search.json?q=`（album/coser/tag 分页，无需人工验证）；HTML 路由受 Cloudflare Challenge 保护，验证后复用加密会话，OkHttp 被拒时回落到共享验证 Profile 的无头 WebView 只读拉取 HTML |
+| `buondua` | `BuonDuaSitePlugin.kt` | `buondua.com` 及其图床子域 | 手动验证 | `Feed`, `Gallery`, `Link` | 列表按 `start` 偏移翻页，详情按 `page` 分页。页数和张数匹配时按需加载正文，使用 `PhotoPageAddress` 恢复原图位置 |
+| `pixibb` | `PixiBBSitePlugin.kt` | `hub.pixibb.com`、`cosplay.pixibb.com`、`sexy.pixibb.com`、`www.pixieugirls.com` | 公开页面 | `Feed`, `Gallery`, `Video`, `Search`, `Link` | 主分类为写真。作品按域名、路径和媒体类型区分。写真合并正文分页，视频从站点的播放列表提取外部分集入口 |
 | `coswives` | `CoswivesSitePlugin.kt`（列表与详情解析在 `CoswivesParsers.kt`，图集读取在 `CoswivesGallerySource.kt`） | `coswives.com`；媒体：`coswives-cdn.b-cdn.net` | `None` | `Feed`, `Gallery`, `Search`, `Tags`, `Authors`, `Link` | Next.js 站点，列表 `article.post-card` 以 `?page=N` 翻页，`/popular` 为热门榜；搜索 `/?q=`、标签 `/?tag=`。详情 DOM 仅含 25 张缩略图，完整 `imagesArray` 从 RSC Flight 载荷提取；`a.post-hero-tag` 提供 Coser 与标签元数据 |
 | `cosblay` | `CosblaySitePlugin.kt`（委托 `WordPressPhotoEngine`） | `cosblay.com`；媒体：`c1.cosblay.com` | `None` | `Feed`, `Gallery`, `Link` | GeneratePress 写真站，列表 `div.inside-article` + `a.page-numbers` 翻页，分类 `/category/<slug>`。文章路径 `/<id>.html`，多内容页 `/<id>.html/<page>` 由 `.post-page-numbers` 驱动；正文图限定 `cosblay.com/wp-content/uploads/`。原站搜索被拒绝，未声明搜索能力 |
 

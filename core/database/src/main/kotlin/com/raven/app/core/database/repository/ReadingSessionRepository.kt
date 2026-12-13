@@ -45,8 +45,8 @@ class ReadingSessionRepository(
     fun totalDurationMs(kind: String? = null): Flow<Long> = dao.observeTotalDurationMs(kind)
 
     /** Top works by accumulated time; titles come from the latest non-blank session snapshot. */
-    fun topBooks(kind: String? = null, limit: Int = DEFAULT_TOP_BOOKS): Flow<List<ReadingTimeStat>> =
-        dao.observeTopBooks(kind, limit).map { rows ->
+    fun topBooks(kind: String? = null, limit: Int = DEFAULT_TOP_BOOKS, since: Long = 0L): Flow<List<ReadingTimeStat>> =
+        dao.observeTopBooks(kind, limit, since).map { rows ->
             rows.map { row ->
                 ReadingTimeStat(
                     siteId = SiteId.of(row.siteId),

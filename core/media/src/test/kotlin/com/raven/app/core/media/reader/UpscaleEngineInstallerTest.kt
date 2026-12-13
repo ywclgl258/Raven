@@ -54,9 +54,12 @@ class UpscaleEngineInstallerTest {
                 installer.state.first { it is UpscaleEngineState.Ready || it is UpscaleEngineState.Failed }
             }
             assertTrue("state=$state", state is UpscaleEngineState.Ready)
-            val path = installer.installedPath()
-            assertTrue(path != null)
-            assertArrayEquals(payload, File(path!!).readBytes())
+            val installed = File(requireNotNull(installer.verifiedPathForLoad()))
+            assertArrayEquals(payload, installed.readBytes())
+            installed.writeBytes(ByteArray(payload.size))
+            assertNull(installer.verifiedPathForLoad())
+            assertTrue(installer.state.value is UpscaleEngineState.Failed)
+            assertNull(installer.installedPath())
         } finally {
             server.shutdown()
         }

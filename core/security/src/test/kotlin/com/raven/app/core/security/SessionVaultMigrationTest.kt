@@ -32,7 +32,7 @@ class SessionVaultMigrationTest {
         vault.clearSite(alias)
         assertNull(storage.getString(SessionVault.storageKey(canonical)))
         assertNull(storage.getString(SessionVault.storageKey(alias)))
-        assertFalse(SessionVault(cipher, storage).hasAnySession(canonical))
+        assertFalse(SessionVault(cipher, storage).hasSession(canonical))
 
         vault.saveCookies(canonical, mapOf("sid" to "fresh"))
         assertFalse(vault.storeSessionSnapshotIfEpoch(alias, oldEpoch, mapOf("sid" to "stale"), emptyMap()))

@@ -7,6 +7,8 @@ package com.raven.app.sites.gallery
  */
 internal object GalleryChallengeDetector {
     private val contentMarkers = listOf(
+        "article-fulltext",
+        "items-row",
         "entry-title",
         "entry-content",
         "generate-columns",

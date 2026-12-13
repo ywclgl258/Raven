@@ -62,6 +62,7 @@ internal fun Throwable.recordBrowseFailure(operation: String, deviceConnected: B
 internal fun Throwable.toBrowseFailure(deviceConnected: Boolean? = null): BrowseFailure {
     val error = SiteHttpErrorMapper.fromThrowable(this)
     if (error is SiteException.Network) return networkFailure(error, deviceConnected)
+    if (error is SiteException.RegionRestricted) return BrowseFailure(error.message, connectionIssue = true)
     val message = if (error is SiteException.Forbidden) {
         if (error.isChallenge) "站点要求完成人机验证。" else "站点拒绝访问，请调整网络路线或稍后重试。"
     } else {

@@ -69,6 +69,10 @@ class BrowseErrorFormattingTest {
         assertFalse(challenge.authRequired)
         assertTrue(challenge.message.contains("人机验证"))
         assertFalse(challenge.message.contains("403"))
+        val restricted = SiteException.RegionRestricted(SiteId.JAV_GURU).toBrowseFailure()
+        assertTrue(restricted.connectionIssue)
+        assertFalse(restricted.authRequired)
+        assertTrue(restricted.message.contains("地区"))
     }
 
     @Test

@@ -1,0 +1,206 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.ExternalPlayerLink
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SitePageRoutes
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.VideoCardFields
+import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.publicMediaUrl
+import java.net.URI
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+
+class JavGuruSitePlugin(http: HttpClientAdapter) : SitePlugin by VideoArchive(http, GuruRoutes)
+class XasiatSitePlugin(http: HttpClientAdapter) : SitePlugin by VideoArchive(http, XasiatRoutes)
+
+private abstract class VideoRoutes(
+    site: SiteId,
+    name: String,
+    host: String,
+    sections: List<SiteSectionSpec>,
+    val cards: String,
+    coverDomains: Set<String> = emptySet(),
+) : SitePageRoutes(
+    SiteDescriptor(
+        id = site, displayName = name, primaryKind = MediaKind.VIDEO, defaultHost = host,
+        sections = sections,
+        capabilities = setOf(
+            SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.CHALLENGE_VERIFICATION,
+        ),
+        networkProfile = SiteNetworkProfile(
+            referer = "https://$host/", mediaReferer = "https://$host/",
+            mediaDomains = coverDomains + host.removePrefix("www."), useBrowserChallengeHtml = true,
+        ),
+    ),
+) {
+    val base = descriptor.baseUrl
+    fun video(url: String) = resolve(url) as? ResolvedLink.Video
+    fun feed(section: String, page: Int, query: String? = null) =
+        ResolvedLink.Feed(FeedRequest(descriptor.id, section, page = page, query = query))
+}
+
+private object GuruRoutes : VideoRoutes(
+    SiteId.JAV_GURU, "JAV.GURU", "jav.guru", listOf(SiteSectionSpec("latest", "最新发布")),
+    ".grid1, article, .inside-article",
+    coverDomains = setOf("cdn.javguru.cc"),
+) {
+    override fun feedUrl(request: FeedRequest): String? {
+        if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
+        val page = if (request.page > 1) "page/${request.page}/" else ""
+        val query = request.query?.trim().orEmpty()
+        return "$base/$page" + if (query.isBlank()) "" else "?s=${HtmlUrlCleaner.encodeQueryParam(query)}"
+    }
+
+    override fun parse(uri: URI): ResolvedLink? {
+        val path = uri.rawPath.trim('/').split('/').filter(String::isNotEmpty)
+        val query = VideoSiteSupport.queryParam(uri, "s")
+        if (path.isEmpty()) return feed("latest", 1, query)
+        if (path.size == 2 && path.first() == "page") {
+            return path.last().toIntOrNull()?.takeIf { it > 0 }?.let { feed("latest", it, query) }
+        }
+        val id = path.first().toLongOrNull()?.takeIf { it > 0 }?.toString() ?: return null
+        if (path.size > 2) return null
+        return ResolvedLink.Video(descriptor.id, id, "$base/${path.joinToString("/")}/")
+    }
+}
+
+private object XasiatRoutes : VideoRoutes(
+    SiteId.XASIAT, "Xasiat", "www.xasiat.com",
+    listOf(SiteSectionSpec("latest-updates", "最新更新"), SiteSectionSpec("most-popular", "热门"), SiteSectionSpec("top-rated", "高分")),
+    ".list-videos .item, .list-videos .video, .thumb-holder, .video-item, a[href*=/videos/]:has(img)",
+    coverDomains = setOf("pic.xascdn.li"),
+) {
+    override fun feedUrl(request: FeedRequest): String? {
+        val query = request.query?.trim().orEmpty()
+        val section = request.section ?: descriptor.sections.first().id
+        if (query == "." || query == "..") return null
+        val path = if (query.isNotBlank()) "search/${HtmlUrlCleaner.encodePathSegment(query)}"
+            else descriptor.sections.find { it.id == section }?.id ?: return null
+        return "$base/$path/" + if (request.page > 1) "${request.page}/" else ""
+    }
+
+    override fun parse(uri: URI): ResolvedLink? {
+        val path = uri.rawPath.trim('/').split('/').filter(String::isNotEmpty)
+        if (path.isEmpty()) return feed("latest-updates", 1)
+        if (path.first() == "videos" && path.size in 2..3) {
+            val id = path[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            return ResolvedLink.Video(descriptor.id, id.toString(), "$base/${path.joinToString("/")}/")
+        }
+        val search = path.first() == "search"
+        val query = if (search) HtmlUrlCleaner.decodePathSegment(path.getOrNull(1) ?: return null) else null
+        val section = if (search) "latest-updates" else descriptor.sections.find { it.id == path.first() }?.id ?: return null
+        val count = if (search) 2 else 1
+        if (path.size == count) return feed(section, 1, query)
+        if (path.size != count + 1) return null
+        return path.last().toIntOrNull()?.takeIf { it > 0 }?.let { feed(section, it, query) }
+    }
+}
+
+private class VideoArchive(private val http: HttpClientAdapter, override val linkResolver: VideoRoutes) :
+    SitePlugin, FeedSource, SearchSource, VideoSource {
+    override val descriptor = linkResolver.descriptor
+    override val feedSource: FeedSource = this
+    override val searchSource: SearchSource = this
+    override val videoSource: VideoSource = this
+
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+        val first = descriptor.sections.first()
+        val request = FeedRequest(id, first.id, language = language)
+        return VideoSiteSupport.buildHomeFeed(id, first.title, loadFeed(request), request)
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        val url = linkResolver.requireFeedUrl(request)
+        val (doc, cached) = http.fetchVideoDocument(
+            descriptor, url, true,
+            acceptsUrl = { linkResolver.resolve(it) is ResolvedLink.Feed },
+        )
+        val items = doc.select(linkResolver.cards).mapNotNull(::card).distinctBy { it.id }
+        if (items.isEmpty() && request.query.isNullOrBlank()) throw SiteException.ParseError("未找到视频列表", id)
+        val links = doc.select("a[href]").eachAttr("abs:href")
+        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), request.query, cached)
+    }
+
+    override suspend fun search(request: FeedRequest): FeedPage =
+        if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+
+    private fun card(element: Element): MediaItem? {
+        val (link, work) = element.select("a[href]").firstNotNullOfOrNull { link ->
+            linkResolver.video(link.absUrl("href"))?.let { link to it }
+        } ?: return null
+        val img = element.selectFirst("img")
+        val heading = element.selectFirst("h2, h3, .title")?.text().orEmpty().ifBlank { link.attr("title") }
+        val title = VideoCardFields.title(heading, img?.attr("alt")).ifBlank { link.text() }
+        if (title.isBlank()) return null
+        val cover = listOf("data-original", "data-webp", "data-src", "data-thumb", "src")
+            .firstNotNullOfOrNull { descriptor.publicMediaUrl(element.baseUri(), img?.attr(it)) }
+        return MediaItem(
+            id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
+            durationSeconds = VideoSiteSupport.parseDurationSeconds(element.selectFirst(".duration, .time")?.text()),
+        )
+    }
+
+    override suspend fun loadVideoDetail(url: String): VideoDetail {
+        val work = linkResolver.video(url) ?: throw SiteException.Unsupported("无效的视频链接", id)
+        val (doc, _) = http.fetchVideoDocument(
+            descriptor, work.canonicalUrl, false,
+            acceptsUrl = { linkResolver.video(it)?.id == work.id },
+        )
+        val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)
+        val title = VideoCardFields.title(doc.selectFirst("h1")?.text(), meta?.title)
+        if (title.isBlank()) throw SiteException.ParseError("未找到视频标题", id)
+        val cover = listOf(
+            doc.selectFirst("meta[property=og:image]")?.attr("content"), meta?.thumbnailUrl,
+            doc.selectFirst("video[poster]")?.attr("poster"), doc.selectFirst(".large-screenimg img, .entry-content img")?.attr("src"),
+        ).firstNotNullOfOrNull { descriptor.publicMediaUrl(doc.location(), it) }
+        val item = MediaItem(
+            id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
+            durationSeconds = meta?.durationSeconds, views = meta?.views, dateLabel = meta?.uploadDate,
+        )
+        val streams = streams(doc)
+        val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开站点播放器", item.url)) else emptyList()
+        return VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
+    }
+
+    private fun streams(doc: Document): List<VideoStream> {
+        val sources = doc.select("video[src], video source[src]").eachAttr("src").map { it to "" }
+        val config = doc.select("script:not([src])").flatMap { script ->
+            val fields = streamField.findAll(script.data()).associate {
+                it.groupValues[1] to JsExtractor.unescapeJsString(it.groupValues[2])
+            }
+            fields.filterKeys { !it.endsWith("_text") }.map { (key, value) ->
+                value to fields["${key}_text"].orEmpty()
+            }
+        }
+        return (sources + config).mapNotNull { (raw, quality) ->
+            val url = descriptor.publicMediaUrl(doc.location(), raw) ?: return@mapNotNull null
+            val path = url.substringBefore('?').trimEnd('/').lowercase()
+            val hls = path.endsWith(".m3u8")
+            if (!hls && !path.endsWith(".mp4")) return@mapNotNull null
+            VideoStream(quality.ifBlank { "auto" }, quality.ifBlank { "自动" }, url, isHls = hls)
+        }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
+    }
+}
+
+private val streamField = Regex("""\b(video_(?:alt_)?url\d*(?:_text)?)['"]?\s*:\s*['"]([^'"]+)['"]""")

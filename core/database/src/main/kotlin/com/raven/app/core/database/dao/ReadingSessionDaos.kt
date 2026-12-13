@@ -65,19 +65,21 @@ interface ReadingSessionDao {
                    (SELECT latest.media_title FROM reading_sessions AS latest
                     WHERE latest.site_id = reading_sessions.site_id
                       AND latest.media_id = reading_sessions.media_id
+                      AND (:kind IS NULL OR latest.media_kind = :kind)
+                      AND latest.started_at >= :since
                       AND latest.media_title <> ''
                     ORDER BY latest.started_at DESC, latest.id DESC
                     LIMIT 1),
                    ''
                ) AS mediaTitle
         FROM reading_sessions
-        WHERE (:kind IS NULL OR media_kind = :kind)
+        WHERE (:kind IS NULL OR media_kind = :kind) AND started_at >= :since
         GROUP BY site_id, media_id
         ORDER BY totalDurationMs DESC
         LIMIT :limit
         """,
     )
-    fun observeTopBooks(kind: String?, limit: Int): Flow<List<ReadingSessionAggregateRow>>
+    fun observeTopBooks(kind: String?, limit: Int, since: Long = 0L): Flow<List<ReadingSessionAggregateRow>>
 
     @Query("SELECT * FROM reading_sessions ORDER BY started_at DESC")
     suspend fun getAll(): List<ReadingSessionEntity>

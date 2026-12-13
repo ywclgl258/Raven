@@ -114,7 +114,7 @@ class OfflineAutoCleanup(
         }
         val maxChapters = settings.seriesRetentionMaxChapters
         val autoDeleteRead = settings.autoDeleteReadChapters
-        if (candidate.kind == DownloadKind.VIDEO || (maxChapters <= 0 && !autoDeleteRead)) return false
+        if (!candidate.kind.isGallery || (maxChapters <= 0 && !autoDeleteRead)) return false
 
         val progress = readingProgressDao.getOne(candidate.siteId, candidate.mediaId)
         val eligible = (autoDeleteRead && isFinishedSerialChapter(candidate, progress)) ||
@@ -154,7 +154,7 @@ class OfflineAutoCleanup(
         if (maxChapters > 0 || autoDeleteRead) {
             val completedComics = dao.getAll().filter { entity ->
                 entity.status == DownloadStatus.COMPLETED &&
-                    entity.kind != DownloadKind.VIDEO &&
+                    entity.kind.isGallery &&
                     entity.siteId !in hiddenSet
             }
             val readingByKey = readingProgressDao.getAll().associateBy { "${it.siteId}:${it.mediaId}" }

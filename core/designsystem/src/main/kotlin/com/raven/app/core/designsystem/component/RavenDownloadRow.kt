@@ -107,10 +107,10 @@ fun shouldEmitDownloadBytesUpdate(lastUpdateMs: Long, nowMs: Long): Boolean =
 @Composable
 fun RavenDownloadRow(
     model: RavenDownloadRowUiModel,
+    modifier: Modifier = Modifier,
     onPrimaryAction: (() -> Unit)? = null,
     onSecondaryAction: (() -> Unit)? = null,
     onOverflowClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
     val tone = resolveDownloadRowTone(model.state)

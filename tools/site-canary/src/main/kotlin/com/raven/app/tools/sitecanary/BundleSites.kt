@@ -18,7 +18,26 @@ private val offline = object : HttpClientAdapter {
 }
 
 fun main(args: Array<String>) {
-    val output = File(args.first()).apply { mkdirs() }
+    val sdk = File(requireNotNull(System.getenv("ANDROID_HOME")))
+    val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
+    bundleSites(args, classpath, sdk.resolve("platforms/android-37.1/android.jar")) { command ->
+        ProcessBuilder(command).inheritIO().start().waitFor()
+    }
+}
+
+internal fun bundleSites(
+    args: Array<String>,
+    classpath: List<File>,
+    android: File,
+    runCompiler: (List<String>) -> Int,
+) {
+    require(args.size == 4) { "Expected output directory, site ID, compiler and additional plugins" }
+    val compiler = File(args[2])
+    require(compiler.isFile && android.isFile) { "Missing Android SDK compiler or platform" }
+    val source = requireNotNull(classpath.singleOrNull { it.name == "site-canary.jar" && it.isFile }) {
+        "Expected one site-canary.jar on the classpath"
+    }
+    val output = File(args.first())
     val additions = args[3].split(',').filter(String::isNotBlank).map { name ->
         require(name.matches(Regex("""com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin""")))
         openSite(name, offline).also { CatalogSite(it.descriptor).verifyImplementation(it) }
@@ -27,20 +46,21 @@ fun main(args: Array<String>) {
     require(all.distinctBy { it.id }.size == all.size) { "Duplicate site ID" }
     val sites = all.filter { args[1].isBlank() || args[1] == it.id.value }
     require(sites.isNotEmpty()) { "Unknown site" }
-    val classpath = System.getProperty("java.class.path").split(File.pathSeparator).map(::File)
-    val sdk = File(requireNotNull(System.getenv("ANDROID_HOME")))
-    val compiler = File(args[2])
-    val android = sdk.resolve("platforms/android-37.1/android.jar")
-    require(compiler.isFile && android.isFile) { "Missing Android SDK compiler or platform" }
     val runtime = classpath.filter { jar ->
         jar.name in setOf("common.jar", "model.jar", "site-spi.jar") ||
             listOf("kotlin-stdlib-", "kotlinx-coroutines-core-jvm-", "kotlinx-serialization-", "jsoup-")
                 .any(jar.name::startsWith)
     }
+    require(output.isDirectory || output.mkdirs()) { "Cannot create output directory" }
     val worker = output.resolve("worker.jar")
-    JarFile(classpath.single { it.name == "site-canary.jar" }).use { jar ->
+    JarFile(source).use { jar ->
+        val prefix = "com/raven/app/tools/sitecanary/SiteWorker"
+        val classes = setOf(prefix, "${prefix}Kt")
+        val entries = jar.entries().asSequence().filter {
+            it.name.endsWith(".class") && it.name.removeSuffix(".class").substringBefore('$') in classes
+        }.toList()
+        require(entries.any { it.name == "$prefix.class" }) { "Missing SiteWorker.class" }
         JarOutputStream(worker.outputStream()).use { out ->
-            val entries = jar.entries().asSequence().filter { it.name.startsWith("com/raven/app/tools/sitecanary/SiteWorker") }
             entries.forEach { entry ->
                 out.putNextEntry(JarEntry(entry.name).apply { time = 0 })
                 jar.getInputStream(entry).use { it.copyTo(out) }
@@ -48,7 +68,7 @@ fun main(args: Array<String>) {
             }
         }
     }
-    val dex = DexCompiler(compiler, android, output)
+    val dex = DexCompiler(compiler, android, output, runCompiler)
     dex.compile("worker", runtime + worker)
     val entries = sites.map { plugin ->
         val entry = plugin.javaClass
@@ -72,7 +92,12 @@ fun main(args: Array<String>) {
     output.resolve("draft.json").writeText(Json.encodeToString(draft) + "\n")
 }
 
-private class DexCompiler(val compiler: File, val android: File, val output: File) {
+private class DexCompiler(
+    private val compiler: File,
+    private val android: File,
+    private val output: File,
+    private val runCompiler: (List<String>) -> Int,
+) {
     fun compile(id: String, sources: List<File>, entry: String? = null, libs: List<File> = emptyList()) {
         val scratch = Files.createTempDirectory(output.toPath(), "dex-").toFile()
         try {
@@ -97,7 +122,7 @@ private class DexCompiler(val compiler: File, val android: File, val output: Fil
                 libs.forEach { command.addAll(listOf("--lib", it.path)) }
             }
             command.addAll(sources.map(File::getPath))
-            check(ProcessBuilder(command).inheritIO().start().waitFor() == 0) { "DEX compilation failed for $id" }
+            check(runCompiler(command) == 0) { "DEX compilation failed for $id" }
             val result = scratch.listFiles().orEmpty().single { it.extension == "dex" }
             result.copyTo(output.resolve("$id.dex"), overwrite = true)
         } finally {

@@ -99,10 +99,10 @@ fun HomeScreenContent(
     feed: HomeFeedActions,
     showSiteSwitcher: MutableState<Boolean>,
     actionTargetItem: MutableState<MediaItem?>,
+    modifier: Modifier = Modifier,
     actionMessage: BrowseActionMessage? = null,
     onDismissActionMessage: (Long) -> Unit = {},
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
-    modifier: Modifier = Modifier,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val activeSite = uiState.activeSite

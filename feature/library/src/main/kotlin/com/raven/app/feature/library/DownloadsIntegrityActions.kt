@@ -2,7 +2,6 @@ package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.DownloadItem
-import com.raven.app.core.model.DownloadKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,7 +21,7 @@ internal class DownloadsIntegrityActions(
     private var inspectJob: Job? = null
 
     fun inspect(item: DownloadItem) {
-        if (item.kind == DownloadKind.VIDEO) {
+        if (!item.kind.isGallery) {
             feedback.show("完整性逐页校验仅适用于漫画与写真任务")
             return
         }

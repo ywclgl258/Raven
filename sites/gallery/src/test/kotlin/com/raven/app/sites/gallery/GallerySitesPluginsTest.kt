@@ -456,7 +456,7 @@ class GallerySitesPluginsTest {
             val registry = SiteRegistry(plugins.sortedBy { order[it.id] ?: Int.MAX_VALUE })
             assertEquals(SiteId.PHOTO_SITES, registry.byPrimaryKind(MediaKind.PHOTO).map { it.id })
             assertEquals(
-                listOf(SiteId.COSPLAYTELE, SiteId.XXCOSPLAY),
+                listOf(SiteId.COSPLAYTELE, SiteId.XXCOSPLAY, SiteId.PIXIBB),
                 registry.supportingKind(MediaKind.VIDEO).map { it.id },
             )
 
@@ -465,6 +465,10 @@ class GallerySitesPluginsTest {
             assertEquals(SiteId.FOURKUP, registry.findForMediaHost("blogger.googleusercontent.com")?.id)
             assertEquals(SiteId.GALLERYEPIC, registry.findForMediaHost("static.galleryepic.xyz")?.id)
             assertEquals(SiteId.COSPLAYTELE, registry.findForMediaHost("hls-cdn.cossora.stream")?.id)
+            assertEquals(SiteId.BUONDUA, registry.findForMediaHost("i2.buondua.com")?.id)
+            assertEquals(SiteId.PIXIBB, registry.findForMediaHost("imgx005.pixibb.com")?.id)
+            assertEquals(SiteId.PIXIBB, registry.findForHost("www.pixieugirls.com")?.id)
+            assertNull(registry.findForRequestHost("imgx005.pixibb.com"))
             // Everia intentionally registers zero fixed mediaDomains (rotating CDNs)
             assertNull(registry.findForMediaHost("karubox.top"))
 

@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
- * Snapshot of unified download network policy across both Video (Media3) and Gallery engines.
+ * Snapshot of unified download network policy for video, galleries and file downloads.
  */
 data class DownloadNetworkPolicy(
     val isAllowed: Boolean = true,
@@ -34,7 +34,7 @@ data class DownloadNetworkPolicy(
 
 /**
  * Synchronizes [NetworkMonitor.connectivity] and
- * [SettingsDataStore.settings] `downloadUnmeteredOnly` across both video and gallery download engines
+ * [SettingsDataStore.settings] `downloadUnmeteredOnly` across all download engines
  * without ever overriding manual pause state.
  */
 class DownloadPolicyController(

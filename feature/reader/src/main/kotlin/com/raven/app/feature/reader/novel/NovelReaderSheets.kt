@@ -33,6 +33,7 @@ import com.raven.app.core.designsystem.component.RavenSegmentedTabs
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.designsystem.theme.RavenShapes
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -111,7 +112,7 @@ private fun NovelTypographyMetrics(
             title = "行距倍率",
             value = typography.lineHeight,
             onValueChange = { v -> onUpdateTypography { it.copy(lineHeight = (v * 10f).roundToInt() / 10f) } },
-            valueLabel = String.format("%.1fx", typography.lineHeight),
+            valueLabel = String.format(Locale.ROOT, "%.1fx", typography.lineHeight),
             valueRange = NovelTypographySettings.MIN_LINE_HEIGHT..NovelTypographySettings.MAX_LINE_HEIGHT,
             steps = 8,
         )

@@ -38,7 +38,7 @@ internal class PlayerLoopController(
 
     fun playLoop(range: VideoLoopRange): Boolean {
         val exo = player() ?: return false
-        if (!exo.isCurrentMediaItemSeekable || !range.isActive || !isLoopValid(exo, range)) return false
+        if (!range.canPlay(exo.isCurrentMediaItemSeekable, exo.duration)) return false
         updateLoop(range)
         seekToLoopStart(exo, range)
         exo.play()

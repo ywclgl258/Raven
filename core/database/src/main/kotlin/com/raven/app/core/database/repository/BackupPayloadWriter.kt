@@ -1,6 +1,9 @@
 package com.raven.app.core.database.repository
 
+import com.raven.app.core.database.dao.FavoriteDao
+import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
+import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.ReadingSession
@@ -19,10 +22,7 @@ internal class BackupPayloadWriter(private val daos: BackupDaos) {
             daos.readingProgressDao.upsertAll(payload.readingProgress.map { it.toEntity() })
         }
 
-        daos.favoriteDao.deleteAll()
-        if (payload.favorites.isNotEmpty()) {
-            daos.favoriteDao.upsertAll(payload.favorites.map { it.toEntity() })
-        }
+        daos.favoriteDao.restoreFavorites(payload.favorites)
 
         // Delete children before parents and insert parents before children to satisfy FK constraints.
         daos.shelfItemDao.deleteAll()
@@ -108,8 +108,6 @@ internal class BackupPayloadWriter(private val daos: BackupDaos) {
         replaceReadingSessions(payload.readingSessions)
     }
 
-    // Annotations keep their ids across devices so the merge key (id) stays stable; payloads are
-    // capped at RavenBackupPayload.MAX_NOVEL_ANNOTATIONS / MAX_READING_SESSIONS, so insert whole.
     private suspend fun replaceNovelAnnotations(rows: List<NovelAnnotation>) {
         val dao = daos.novelAnnotationDao ?: return
         dao.deleteAll()
@@ -121,4 +119,13 @@ internal class BackupPayloadWriter(private val daos: BackupDaos) {
         dao.deleteAll()
         if (rows.isNotEmpty()) dao.upsertAll(rows.map { it.toEntity() })
     }
+}
+
+// Removing a favorite cascades to its device-local folder memberships, even inside a transaction.
+internal suspend fun FavoriteDao.restoreFavorites(merged: List<FavoriteItem>) {
+    val retained = merged.mapTo(hashSetOf()) { it.compositeKey }
+    getAll().filterNot { it.toDomain().compositeKey in retained }.forEach { row ->
+        delete(row.siteId, row.kind, row.targetId)
+    }
+    if (merged.isNotEmpty()) upsertAll(merged.map { it.toEntity() })
 }

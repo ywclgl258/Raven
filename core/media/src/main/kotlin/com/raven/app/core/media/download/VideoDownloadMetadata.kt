@@ -74,6 +74,7 @@ internal fun parseVideoDownloadSiteId(id: String): SiteId? {
     return try {
         SiteId.of(siteId)
     } catch (_: IllegalArgumentException) {
+        RavenLog.d("VideoDownloadMetadata", "Discarded unknown persisted site ID")
         null // Malformed or unrecognized persisted ID.
     }
 }

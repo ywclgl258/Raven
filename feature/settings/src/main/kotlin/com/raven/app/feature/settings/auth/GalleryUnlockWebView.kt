@@ -2,11 +2,14 @@ package com.raven.app.feature.settings.auth
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.util.Locale
@@ -26,7 +29,8 @@ import java.util.Locale
 internal fun buildUnlockWebView(
     context: Context,
     allowedHosts: Set<String>,
-    onPageFinished: (WebView, String) -> Unit,
+    onRendererGone: (WebView) -> Unit,
+    onLoaded: (WebView) -> Unit,
 ): WebView {
     val web = WebView(context)
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -56,7 +60,13 @@ internal fun buildUnlockWebView(
             return !isAllowedUnlockNavigation(request.url.toString(), allowedHosts)
         }
 
-        override fun onPageFinished(view: WebView, url: String) = onPageFinished(view, url)
+        override fun onPageFinished(view: WebView, url: String) = onLoaded(view)
+
+        @RequiresApi(Build.VERSION_CODES.O)
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onRendererGone(view)
+            return true
+        }
     }
     return web
 }

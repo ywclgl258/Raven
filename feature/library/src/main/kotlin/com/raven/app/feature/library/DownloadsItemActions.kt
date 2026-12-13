@@ -12,7 +12,7 @@ internal fun DownloadsUiState.hasBatchControls(): Boolean =
 
 /** Comic/photo downloads whose pages can be pre-rendered through the AI upscaler. */
 internal fun DownloadItem.isUpscalableGallery(): Boolean =
-    kind == DownloadKind.COMIC || kind == DownloadKind.PHOTO
+    kind.isGallery
 
 internal fun handleDownloadPrimaryAction(
     navigator: LibraryNavigator,

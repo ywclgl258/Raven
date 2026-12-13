@@ -76,6 +76,7 @@ flowchart LR
 
 - **无痕模式 DB / 缓存层统一写守卫**：
   - `SettingsDataStore` 维护内存镜像 `_incognitoMode` 与 `_incognitoSiteIds`，对外提供 `isIncognitoForSite(siteId)` / `isIncognitoForSiteAsync(siteId)`（合并全局无痕 `incognito_mode` 与按站自动无痕 `incognito_site_ids`）。
+  - 小说阅读器在读取无痕策略后才决定是否自动缓存章节和预取下一章。无痕期间仅更新界面位置，退出时不会补写无痕位置。用户主动发起的离线下载保持可用。
   - 在 `:core:database` 层统一注入 `HistoryRepository`、`SearchHistoryRepository`、`BrowsePositionRepository`、`MediaTagCacheRepository`、`NovelAnnotationRepository`、`ReadingSessionRepository`、`FeedEventRepository` 与 `LikeRepository` 的写入口作为最终防线（仅撤销删除等用户显式恢复操作通过 `bypassIncognito = true` 放行）；无痕态切站与探索筛选仅留存在 `SettingsDataStore` 内存叠加层，不写 `ACTIVE_SITE_ID` 与 `site_explore_filter_<siteId>`。
   - 在 `:core:media` 层：`PlayerSessionController` / `PlayerMediaSourceAssembler` 强制关闭流式缓存与 Seek 缓存写盘（`streamCacheEnabled && !incognito`、`seekCacheEnabled && !incognito`）；`GalleryPageRepository` 在无痕态改走纯内存瞬态 `incognitoCache`（支持 `clearIncognitoCache()`），不向磁盘写入图集 JSON/链接/图片缓存。
 - **私密空间屏障（`PrivateLibraryAccess`）**：统一过滤隐藏站点与隐藏片单（含 `DownloadStateRepository`、`LibrarySearchRepository` 的多站智能片单二次过滤与未读连载 `HIDDEN_LIBRARY_CTE`）；`duringRestore` 具备 `try/finally` 异常复位，杜绝恢复超时永久锁死资料库。
@@ -428,13 +429,16 @@ flowchart LR
     UI["Feature UI / ViewModel"] --> COORD["DownloadCoordinator\n(统一入队/暂停/恢复/删除/批量/审计/迁移)"]
     POLICY["DownloadPolicyController\ncombine(isConnected, isMetered, downloadUnmeteredOnly)"] -->|Requirements| VENG["VideoDownloadEngine\n+ VideoDownloadService\n+ DeletionGenerationGuard"]
     POLICY -->|networkAllowed| GENG["GalleryDownloadEngine\n+ GalleryDownloadService\n+ DownloadErrorClassifier"]
-    COORD --> VENG & GENG
+    POLICY -->|networkAllowed| FILES["FileDownloadEngine\n音声和小说"]
+    COORD --> VENG & GENG & FILES
     COORD --> ROOT["StorageRootManager\n(PRIVATE / SHARED)"]
-    VENG & GENG --> DB["DownloadStateRepository\n(Room: download_items)"]
+    VENG & GENG & FILES --> DB["DownloadStateRepository\n(Room: download_items)"]
 ```
 
-- **`DownloadCoordinator`**：统一对外暴露单条入队、可取消批量入队（`enqueueBatch`）、暂停/恢复/重试/删除、优先级与分组管理、完整性审计与修复、重装后扫描恢复 `syncFromDisk()`、`findOfflineHandle` 以及协同迁移 `migrateToSharedStorage`（先暂停视频下载，并通过 `withWritersStopped` 排空图集写入器后再拷贝文件）。
-- **`DownloadPolicyController`**：响应式组合 `NetworkMonitor.isConnected`、`isMetered` 与 `SettingsDataStore.settings` 中的 `downloadUnmeteredOnly`，动态下发 Media3 `Requirements(NETWORK_UNMETERED / NETWORK)` 与图集下载网络门禁；**仅在自动等待态与恢复态之间切换，绝不覆盖用户手动暂停的任务**。
+- **`DownloadCoordinator`**：统一对外暴露单条入队、可取消批量入队（`enqueueBatch`）、暂停/恢复/重试/删除、优先级与分组管理、完整性审计与修复、重装后扫描恢复 `syncFromDisk()`、`findOfflineHandle` 以及协同迁移 `migrateToSharedStorage`（先暂停视频、音声和小说下载，等待写入结束，并通过 `withWritersStopped` 排空图集写入器后再拷贝文件）。
+- **`DownloadPolicyController`**：响应式组合 `NetworkMonitor.isConnected`、`isMetered` 与 `SettingsDataStore.settings` 中的 `downloadUnmeteredOnly`，动态下发 Media3 `Requirements(NETWORK_UNMETERED / NETWORK)` 与图集、音声和小说的下载网络门禁；**仅在自动等待态与恢复态之间切换，绝不覆盖用户手动暂停的任务**。
+
+图集队列仅接收漫画和写真。音声和小说按单元写入临时文件，写完后原子替换。文件引擎在网络策略就绪后才开始传输。网络受限时，正在下载的任务回到排队状态，已完成的单元会保留。清单缺失或损坏时，用户需要重新添加下载。
 
 ### 5.2 视频下载引擎与“防僵尸复活”（`VideoDownloadEngine` & `VideoDownloadService`）
 
@@ -620,9 +624,11 @@ stateDiagram-v2
    - 校验每条记录的域名归属（必须匹配 `SiteRegistry` 对应站点 `matchesRequestHost` 或 `SiteId.RETIRED_HOSTS`）及 HTTPS 约束；校验 `LOCAL` 单图收藏必须为 64 位 SHA-256 且**禁止携带本地文件路径**。
    - **设置白名单**：仅放行 `ALLOWED_SETTINGS_KEYS` 与 `legacy_subscription_order_*`，彻底阻断 Cookie、Token、密钥、密码或本地存储路径混入备份。
 3. **单一事务合并与 FTS 触发器重建（`BackupDataRepository.applyBackup` + `BackupMerger`）**：
-   - 恢复全程包在 `privateLibrary.duringRestore` 隐私屏障与 `transactionRunner.runWithoutFtsTriggers` **单个 Room 事务**内：进入事务先暂停卸载全部 FTS4 同步触发器 → 读取本地快照 → `BackupMerger.merge(local, incoming)` 确定性合并 → 全表覆写（先删 `shelf_items` 再删 `shelves`，先插 `shelves` 再插 `shelf_items`）并写入 `backup_restore_journal` → 批量 `LibrarySearchIndex.rebuildIndex(db)` → 在 `finally` 重装 FTS4 触发器后提交。
+   - 恢复全程包在 `privateLibrary.duringRestore` 隐私屏障与 `transactionRunner.runWithoutFtsTriggers` **单个 Room 事务**内：进入事务先暂停卸载全部 FTS4 同步触发器 → 读取本地快照 → `BackupMerger.merge(local, incoming)` 确定性合并 → 分表写回（先删 `shelf_items` 再删 `shelves`，先插 `shelves` 再插 `shelf_items`）并写入 `backup_restore_journal` → 批量 `LibrarySearchIndex.rebuildIndex(db)` → 在 `finally` 重装 FTS4 触发器后提交。
    - **严禁在 Room 事务外提前改写 `SettingsDataStore`**：事务内任意异常自动全量回滚且 `SettingsDataStore` 保持原封不动；仅当 Room 事务提交成功后才提交便携 DataStore 配置并清理恢复日志（若此时进程崩溃，下次冷启动通过 `recoverPendingSettings()` 幂等重放）。
    - **冲突解决规则**：
+     - 收藏夹和成员关系保留在本机。恢复时只删除合并结果中已移除的收藏，其余收藏原位更新，避免级联删除成员关系。
+     - 小说笔记按站点、书籍、章节、段落位置、字符范围和创建时间匹配。同一笔记保留较新内容，行号冲突时重新分配本机编号。缺少创建时间的旧记录使用位置、原编号和内容辅助匹配。
      - 观看与阅读进度按 `updatedAt` 合并。每站保留最近的 500 部阅读作品及其章节进度。
      - 片单条目：取最早正值 `addedAt`，`completed` 状态按父片单最新 `modifiedAt`（平局按 `addedAt` 再按逻辑 OR）合并；清理悬空 `coverCompositeKey`。
      - 更新收件箱：同一条目合并时强制保留已读态（`isRead = prev.isRead || entry.isRead`）。

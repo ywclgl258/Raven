@@ -12,11 +12,13 @@ import com.raven.app.core.sitespi.ResolvedLink
 import java.net.URI
 import java.util.Locale
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 internal object JavMenuParser {
     const val HOST = "javmenu.com"
     const val BASE_URL = "https://$HOST"
     const val CDN_DOMAIN = "cdn2020.com"
+    val coverHosts = setOf("c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com")
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video[data-m3u8]"
     private val emptyResultText = setOf("no results", "no results found", "no videos found", "未找到影片", "未找到视频", "沒有搜尋結果")
@@ -49,12 +51,11 @@ internal object JavMenuParser {
         val title = metadata?.title.orEmpty()
             .ifBlank { HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()) }
             .ifBlank { link.id }
-        val cover = mediaUrl(player.attr("data-poster"), document.baseUri())
-            .ifBlank { mediaUrl(metadata?.thumbnailUrl.orEmpty(), document.baseUri()) }
         return VideoDetail(
             item = MediaItem(
                 siteId = siteId, id = link.id, url = finalLink.canonicalUrl, kind = MediaKind.VIDEO,
-                title = title, coverUrl = cover, durationSeconds = metadata?.durationSeconds,
+                title = title, coverUrl = detailCover(document, player, metadata?.thumbnailUrl),
+                durationSeconds = metadata?.durationSeconds,
                 dateLabel = metadata?.uploadDate, views = metadata?.views,
             ),
             description = metadata?.description.orEmpty(),
@@ -101,7 +102,10 @@ internal object JavMenuParser {
         }
         val description = document.selectFirst("meta[property=og:description]")?.attr("content").orEmpty()
         return VideoDetail(
-            item = MediaItem(siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, title),
+            item = MediaItem(
+                siteId, link.id, link.canonicalUrl, MediaKind.VIDEO, title,
+                coverUrl = detailCover(document, null, VideoJsonLdSupport.extractJsonLdVideoMetadata(document)?.thumbnailUrl),
+            ),
             description = HtmlUrlCleaner.cleanText(description),
             related = cards(document).filter { it.id != link.id },
         )
@@ -112,15 +116,30 @@ internal object JavMenuParser {
             ?: return@mapNotNull null
         val title = HtmlUrlCleaner.cleanText(card.selectFirst(".card-title")?.text().orEmpty())
             .ifBlank { return@mapNotNull null }
-        val cover = mediaUrl(card.selectFirst("img[src]")?.attr("src").orEmpty(), document.baseUri())
+        val image = card.selectFirst("img.card-img-top") ?: card.selectFirst("img[data-src], img[data-original]")
+            ?: card.selectFirst("img[src]")
+        val cover = coverUrl(document, image?.attr("data-src"), image?.attr("data-original"), image?.attr("src"))
         MediaItem(siteId = siteId, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO, title = title, coverUrl = cover)
     }.distinctBy(MediaItem::id)
 
-    private fun mediaUrl(raw: String, baseUrl: String): String {
+    private fun detailCover(document: Document, player: Element?, thumbnail: String?): String = coverUrl(
+        document, player?.attr("data-poster"), player?.attr("poster"), thumbnail,
+        document.selectFirst("meta[property=og:image]")?.attr("content"),
+        document.selectFirst("meta[name=twitter:image]")?.attr("content"),
+    )
+
+    private fun coverUrl(document: Document, vararg candidates: String?): String =
+        candidates.firstNotNullOfOrNull { raw ->
+            mediaUrl(raw, document.baseUri(), isCover = true).takeIf(String::isNotBlank)
+        }.orEmpty()
+
+    private fun mediaUrl(raw: String?, baseUrl: String, isCover: Boolean = false): String {
         val url = VideoSiteSupport.resolveAbsolute(baseUrl, raw)
         val uri = httpsUri(url) ?: return ""
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
-        if (!isSiteHost(host) && host != CDN_DOMAIN && !host.endsWith(".$CDN_DOMAIN")) return ""
+        if (isCover && uri.path.orEmpty().startsWith("/theme/javmenu/")) return ""
+        val allowed = isSiteHost(host) || host == CDN_DOMAIN || host.endsWith(".$CDN_DOMAIN")
+        if (!allowed && !(isCover && host in coverHosts)) return ""
         return HtmlUrlCleaner.stripFragment(url)
     }
 

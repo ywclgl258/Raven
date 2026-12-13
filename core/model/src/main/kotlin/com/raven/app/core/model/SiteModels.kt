@@ -53,6 +53,8 @@ value class SiteId(val value: String) {
         val LEAKGALLERY = SiteId("leakgallery")
         val JAVMENU = SiteId("javmenu")
         val COSPIE = SiteId("cospie")
+        val JAV_GURU = SiteId("javguru")
+        val XASIAT = SiteId("xasiat")
 
         // Comic sites (6)
         val EHENTAI = SiteId("ehentai")
@@ -81,6 +83,8 @@ value class SiteId(val value: String) {
         val COSWIVES = SiteId("coswives")
         val COSBLAY = SiteId("cosblay")
         val COSERSLOVE = SiteId("coserslove")
+        val BUONDUA = SiteId("buondua")
+        val PIXIBB = SiteId("pixibb")
 
         // Audio sites
         val ASMR100 = SiteId("asmr100")
@@ -111,7 +115,7 @@ value class SiteId(val value: String) {
         val RETIRED_JABLE = SiteId("jable")
         val RETIRED_SFACG = SiteId("sfacg")
 
-        val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU)
+        val AV_SITES: Set<SiteId> = setOf(MISSAV, HOHOJ, JAVMENU, JAV_GURU)
 
         // Derived from SiteManifest: add or remove a site there, never in this file.
         val VIDEO_SITES: List<SiteId> = SiteManifest.ids(SiteGroup.VIDEO)

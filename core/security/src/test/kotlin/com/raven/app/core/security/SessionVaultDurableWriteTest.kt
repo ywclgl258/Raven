@@ -69,7 +69,7 @@ class SessionVaultDurableWriteTest {
 
         assertEquals(1, storage.durableClears)
         assertTrue(backing.snapshotRawEntries().isEmpty())
-        assertFalse(vault.hasAnySession(SiteId.IWARA))
+        assertFalse(vault.hasSession(SiteId.IWARA))
     }
 
     private class TrackingStorage(private val delegate: VaultStorage) : VaultStorage by delegate {

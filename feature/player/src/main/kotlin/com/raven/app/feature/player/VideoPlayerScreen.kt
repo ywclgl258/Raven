@@ -61,7 +61,7 @@ fun VideoPlayerScreen(
     val detailActions = remember(viewModel, navigator, uiState) {
         playerDetailActions(viewModel, navigator, uiState, overlay)
     }
-    val navigation = PlayerEffectsHost(
+    val navigation = rememberPlayerNavigationWithEffects(
         host = PlayerHostEffectParams(
             sideEffects = viewModel.sideEffects, pendingQueueNavigation = viewModel.pendingQueueNavigation,
             deliverQueueNavigation = viewModel::deliverQueueNavigation, activeLaunchArgs = viewModel.activeLaunchArgs,

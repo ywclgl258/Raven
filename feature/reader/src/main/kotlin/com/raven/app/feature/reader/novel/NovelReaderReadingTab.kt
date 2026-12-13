@@ -14,6 +14,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -85,7 +86,7 @@ internal fun NovelReadingTab(
                 title = "听书语速",
                 value = typography.ttsSpeechRate,
                 onValueChange = { v -> onUpdateTypography { it.copy(ttsSpeechRate = (v * 10f).roundToInt() / 10f) } },
-                valueLabel = String.format("%.1fx", typography.ttsSpeechRate),
+                valueLabel = String.format(Locale.ROOT, "%.1fx", typography.ttsSpeechRate),
                 valueRange = NovelTypographySettings.MIN_TTS_SPEECH_RATE..NovelTypographySettings.MAX_TTS_SPEECH_RATE,
                 steps = 13,
             )

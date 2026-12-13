@@ -1,12 +1,15 @@
 package com.raven.app.core.media.download.file
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 
 /**
@@ -23,8 +26,8 @@ class NovelFileDownloadSource(
         val source = sites.get(siteId)?.novelSource ?: return false
         return try {
             val content: NovelChapterContent = source.loadChapterContent(unit.url)
-            target.parentFile?.mkdirs()
-            target.writeText(json.encodeToString(NovelChapterContent.serializer(), content))
+            currentCoroutineContext().ensureActive()
+            AtomicFiles.writeText(target, json.encodeToString(NovelChapterContent.serializer(), content))
             true
         } catch (cancel: CancellationException) {
             throw cancel

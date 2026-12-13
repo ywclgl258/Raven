@@ -2,11 +2,12 @@ package com.raven.app.feature.widget
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -34,17 +35,23 @@ class RavenWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val reading = shortcutIntent(context, "raven://shortcut/reading")
-        val downloads = shortcutIntent(context, "raven://shortcut/downloads")
-        val search = shortcutIntent(context, "raven://shortcut/search")
-        provideContent { RavenWidgetContent(reading, downloads, search) }
+        val shortcuts = widgetShortcuts.map { (label, uri) -> label to shortcutIntent(context, uri) }
+        provideContent { RavenWidgetContent(shortcuts) }
     }
 }
 
+internal val widgetShortcuts = listOf(
+    R.string.widget_continue to "raven://shortcut/reading",
+    R.string.widget_downloads to "raven://shortcut/downloads",
+    R.string.widget_search to "raven://shortcut/search",
+)
+
+internal fun showWidgetTitle(height: Dp): Boolean = height >= 164.dp
+
 @Composable
-private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Intent) {
+private fun RavenWidgetContent(shortcuts: List<Pair<Int, Intent>>) {
     val context = LocalContext.current
-    val showTitle = LocalSize.current.height >= 164.dp
+    val showTitle = showWidgetTitle(LocalSize.current.height)
     Column(
         modifier = GlanceModifier.fillMaxSize()
             .background(ColorProvider(Color(WIDGET_CANVAS)))
@@ -57,11 +64,7 @@ private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Inten
                 style = TextStyle(color = ColorProvider(Color(WIDGET_CRIMSON)), fontSize = 13.sp),
             )
         }
-        listOf(
-            R.string.widget_continue to reading,
-            R.string.widget_downloads to downloads,
-            R.string.widget_search to search,
-        ).forEach { (label, intent) ->
+        shortcuts.forEach { (label, intent) ->
             Box(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight().clickable(actionStartActivity(intent)),
                 contentAlignment = Alignment.CenterStart,
@@ -78,7 +81,7 @@ private fun RavenWidgetContent(reading: Intent, downloads: Intent, search: Inten
 }
 
 private fun shortcutIntent(context: Context, uri: String): Intent =
-    Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+    Intent(Intent.ACTION_VIEW, uri.toUri())
         .setClassName(context.packageName, "com.raven.app.LauncherShortcutEntry")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 

@@ -55,7 +55,7 @@ fun RavenPrimaryButton(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val interactive = enabled && !loading
     val (containerColor, contentColor) = ravenPrimaryButtonColors(variant, interactive, success, isHovered || isFocused)
-    val lockedWidthModifier = rememberLockedLoadingWidthModifier(loading)
+    val lockedWidthModifier = Modifier.lockLoadingWidth(loading)
 
     Button(
         onClick = {

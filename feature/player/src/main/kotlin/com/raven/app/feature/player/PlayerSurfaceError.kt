@@ -83,7 +83,7 @@ internal fun PlayerSurfaceErrorOverlay(
             )
             PlayerErrorActionButtons(
                 primaryLabel = primaryLabel,
-                primaryTag = primaryTag,
+                modifier = primaryTag,
                 primaryAction = primaryAction,
                 showRefreshIcon = !requiresAuth && !canVerifyChallenge && !isLocalVideoMissing,
                 isLocalVideoMissing = isLocalVideoMissing,
@@ -100,7 +100,7 @@ internal fun PlayerSurfaceErrorOverlay(
 @Composable
 private fun PlayerErrorActionButtons(
     primaryLabel: String,
-    primaryTag: Modifier,
+    modifier: Modifier,
     primaryAction: () -> Unit,
     showRefreshIcon: Boolean,
     isLocalVideoMissing: Boolean,
@@ -117,7 +117,7 @@ private fun PlayerErrorActionButtons(
         RavenPrimaryButton(
             text = primaryLabel,
             onClick = primaryAction,
-            modifier = primaryTag,
+            modifier = modifier,
             size = RavenButtonSize.Small,
             variant = RavenPrimaryButtonVariant.Cta,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),

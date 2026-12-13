@@ -128,7 +128,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
 
             // Finish a restore interrupted between its Room commit and its settings write before
             // anything reads AppSettings, so the app never boots with restored data + stale settings.
-            runCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
+            suspendRunCatching { koin.get<BackupDataRepository>().recoverPendingSettings() }
                 .onFailure { RavenLog.w(TAG, "Failed to recover pending backup restore settings", it) }
 
             launch(dispatchers.main) {
@@ -140,13 +140,13 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
                 }
             }
             launch {
-                runCatching {
+                suspendRunCatching {
                     applyStartupDefaultSiteOnColdStart(preferencesRepository, siteRegistry)
                 }.onFailure { RavenLog.w(TAG, "Failed to apply startup default site", it) }
             }
             launch {
                 firstFrame.await()
-                runCatching {
+                suspendRunCatching {
                     runStartupUpdateCheck(koin.get<RavenUpdater>(), preferencesRepository)
                 }.onFailure { RavenLog.w(TAG, "Startup update check failed", it) }
             }
@@ -159,22 +159,22 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             }
             launch {
                 firstFrame.await()
-                runCatching { koin.get<RemoteMirrorConfigSyncer>().syncIfDue() }
+                suspendRunCatching { koin.get<RemoteMirrorConfigSyncer>().syncIfDue() }
                     .onFailure { RavenLog.w(TAG, "Failed to refresh site mirrors", it) }
             }
             launch {
-                runCatching { storageRootManager.applyPendingOnColdStart() }
+                suspendRunCatching { storageRootManager.applyPendingOnColdStart() }
                     .onFailure { RavenLog.w(TAG, "Failed to apply pending storage location on cold start", it) }
-                runCatching { downloadCoordinator.start() }
+                suspendRunCatching { downloadCoordinator.start() }
                     .onFailure { RavenLog.w(TAG, "Failed to start DownloadCoordinator", it) }
-                runCatching { RavenBackgroundMaintenanceWorker.schedulePeriodic(this@RavenApplication) }
+                suspendRunCatching { RavenBackgroundMaintenanceWorker.schedulePeriodic(this@RavenApplication) }
                     .onFailure { RavenLog.w(TAG, "Failed to schedule periodic background maintenance", it) }
             }
             launch {
-                runCatching { tagDictionaryRepository.hydrateRuntimeDictionary() }
+                suspendRunCatching { tagDictionaryRepository.hydrateRuntimeDictionary() }
                     .onFailure { RavenLog.w(TAG, "Failed to hydrate TagDictionary on startup", it) }
                 firstFrame.await()
-                runCatching { koin.get<EhTagTranslationSyncer>().syncIfDue() }
+                suspendRunCatching { koin.get<EhTagTranslationSyncer>().syncIfDue() }
                     .onFailure { RavenLog.w(TAG, "Failed to auto-sync EhTagTranslation dictionary", it) }
             }
         }

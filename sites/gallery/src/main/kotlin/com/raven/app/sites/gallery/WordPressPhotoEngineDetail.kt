@@ -40,7 +40,7 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         val thumbsByPage = LinkedHashMap<Int, List<String?>>(contentPageCount)
         val sizes = ArrayList<Int>(contentPageCount)
         val fetchedExtras = if (contentPageCount > 1) {
-            this.fetchContentPagesInBatches(canonical, contentPageCount)
+            fetchAlbumPages(contentPageCount) { loadAndCacheContentPage(canonical, it, forceReload = false) }
         } else {
             emptyMap()
         }

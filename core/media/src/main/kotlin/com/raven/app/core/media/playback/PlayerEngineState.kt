@@ -24,6 +24,9 @@ data class VideoLoopRange(
         }
     }
 
+    internal fun canPlay(seekable: Boolean, durationMs: Long): Boolean =
+        seekable && isActive && (durationMs <= 0L || isValidFor(durationMs))
+
     fun isValidFor(durationMs: Long): Boolean =
         startMs < 0L || (durationMs > startMs && (endMs < 0L || (isActive && endMs <= durationMs)))
 

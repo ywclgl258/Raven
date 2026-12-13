@@ -83,7 +83,9 @@ $androidTestCount = Get-MatchCount $androidFiles '@Test\b'
 $databaseSource = Get-Content -Raw -LiteralPath "core/database/src/main/kotlin/com/raven/app/core/database/RavenDatabase.kt"
 $entities = ([regex]::Matches($databaseSource, '\w+Entity::class')).Count
 $schemaVersion = [regex]::Match($databaseSource, 'SCHEMA_VERSION:\s*Int\s*=\s*(\d+)').Groups[1].Value
-$migrations = ([regex]::Matches($databaseSource, 'Migration\(\s*\d+\s*,\s*\d+\s*\)')).Count
+$migrationRegistry = [regex]::Match($databaseSource, '(?s)ALL_MIGRATIONS:\s*Array<Migration>\s*=\s*arrayOf\((.*?)\)').Groups[1].Value
+$registeredMigrations = @([regex]::Matches($migrationRegistry, '\bMIGRATION_\d+_\d+\b') | ForEach-Object { $_.Value })
+$migrations = $registeredMigrations.Count
 $exportedSchemas = @(Get-ChildItem -Path "core/database/schemas/com.raven.app.core.database.RavenDatabase" -Filter *.json -File).Count
 
 # 4. DataStore Key
@@ -148,6 +150,12 @@ Write-Host "把以上数字与 README.md / docs/*.md 中的声明逐项核对。
 
 if ($Verify) {
     $failures = New-Object System.Collections.Generic.List[string]
+    $expectedMigrations = for ($from = 1; $from -lt [int]$schemaVersion; $from++) {
+        "MIGRATION_${from}_$($from + 1)"
+    }
+    if (-not $schemaVersion -or ($registeredMigrations -join ',') -cne ($expectedMigrations -join ',')) {
+        $failures.Add("RavenDatabase.ALL_MIGRATIONS must contain the ordered steps from v1 to v$schemaVersion")
+    }
 
     function Assert-DocPattern([string]$Doc, [string]$Pattern, [string]$Label) {
         $docPath = Join-Path $root $Doc

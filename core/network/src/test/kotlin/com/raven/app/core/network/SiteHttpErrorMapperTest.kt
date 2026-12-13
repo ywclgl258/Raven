@@ -13,6 +13,10 @@ class SiteHttpErrorMapperTest {
 
     @Test
     fun ordinaryPagesMentioningCloudflareAreNotChallenges() {
+        val article = """<div class="article-fulltext"><img src="/1.jpg"></div>"""
+        val passive = """<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>"""
+        assertFalse(SiteHttpErrorMapper.isChallengeHtml(article + passive))
+        assertTrue(SiteHttpErrorMapper.isChallengeHtml(SOFT_CHALLENGE + passive))
         assertFalse(
             SiteHttpErrorMapper.isChallengeHtml(
                 """<html><body><main><article><h1>Behind Cloudflare</h1></article></main></body></html>""",
