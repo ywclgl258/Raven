@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.0.10</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.0</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.0.10 · 正式版</div>
+          <div class="version">v1.1.0 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 8.52 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 8.51 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.0.10/Raven-v1.0.10-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.0.10-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.0/Raven-v1.1.0-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.0-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">79752e87b5f73ea62b1d73abd5f8df9a4270be81989e6e9d40069ec6cd9a41a9</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.0.10/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">7e88c2932b5cb6795e4deb2830f9b3af3c442a43a29bc6b04528c102bd4d6027</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.0/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -378,7 +378,21 @@
         <p>近期版本的更新摘要。更早的记录在 <a href="https://github.com/ywclgl258/Raven/releases">GitHub 完整发布记录</a>里。</p>
       </div>
       <div>
-                <details class="release" open>
+        <details class="release" open>
+          <summary><span class="version release-version">v1.1.0</span><span class="label">新增四个站点，支持独立更新站点解析器</span><time datetime="2026-12-14">2026-12-14</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>新增 BuonDua、JAV.GURU、Xasiat 和 PixiBB，内置站点增至 39 个。PixiBB 可浏览写真和视频。</li>
+              <li>新增站点目录更新。Android 10 及以上可独立更新经过签名校验的站点解析器，更新失败时继续使用上次可用的目录。</li>
+              <li>修复 JavMenu、BuonDua 和 JAV.GURU 部分封面加载失败的问题。BuonDua 大图集按需加载，打开时无需等待整本图集。</li>
+              <li>修复部分站点搜索翻页、镜像域名切换和视频播放问题，改善断点续播、阅读记录和离线下载的稳定性。</li>
+              <li>整理设置、搜索和切换站点的入口，优化手机与平板上的片库布局。阅读器优先显示当前页码。</li>
+              <li>加强站点登录会话隔离，改进备份恢复和投屏时的数据保护。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.1.0">查看 v1.1.0 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.0.10</span><span class="label">拷贝漫画解析修复与作者页路由修正</span><time datetime="2026-12-13">2026-12-13</time></summary>
           <div class="release-content">
             <ul>
