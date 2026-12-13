@@ -12,6 +12,20 @@ import org.junit.Test
 
 class SessionVaultTest {
 
+    @Test fun pluginLoginCommitsOnceAndRejectsLogoutRace() {
+        val (vault, _) = newVault()
+        val id = SiteId.IWARA
+        val start = vault.authEpoch(id)
+        val login = com.raven.app.core.sitespi.SiteLoginResult("fixture-user", "fixture-token")
+        assertTrue(vault.commitSiteLogin(id, start, login))
+        assertEquals(start + 1, vault.authEpoch(id))
+        assertEquals("fixture-token", vault.getBearerToken(id))
+        assertEquals("fixture-user", vault.getUsername(id))
+        vault.clearSite(id)
+        assertFalse(vault.commitSiteLogin(id, start, login))
+        assertNull(vault.getBearerToken(id))
+    }
+
     private fun newVault(
         cipher: VaultCipher = SoftwareAesGcmVaultCipher(),
         storage: InMemoryVaultStorage = InMemoryVaultStorage(),

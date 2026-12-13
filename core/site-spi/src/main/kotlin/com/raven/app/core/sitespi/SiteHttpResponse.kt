@@ -5,6 +5,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 
+@kotlinx.serialization.Serializable
 data class SiteHttpResponse(
     val code: Int,
     val finalUrl: String,

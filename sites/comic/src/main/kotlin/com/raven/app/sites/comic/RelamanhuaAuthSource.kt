@@ -14,6 +14,7 @@ import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
 
 internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider = object : AuthProvider {
+    override val credentialEndpoints get() = CopyHotApiSupport.HOTMANGA_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 

@@ -238,9 +238,11 @@ python3 deploy/update-server/publish_sites.py publish \
 
 ## 9. 独立站点解析包（协议 v2）
 
-当前支持对已有 Kotlin 站点的公开首页、分页、搜索、分类目录、图集与视频详情、漫画章节列表、小说详情、分卷及正文进行更新。宿主保留站点身份、允许访问的域名、能力声明、鉴权、播放、下载和其他接口。需要账号、挑战会话、特殊请求头、POST、跨站重定向或未获准域名的操作继续由内置实现处理。新增匿名公开站点可以按第 10 节独立编译，符合第 8 节模板的新写真站点可以直接发 JSON。停用和永久废弃仍通过清单状态控制。
+现有 35 站可分别构建解析包。支持更新首页、分页、搜索、分类目录、图集与视频详情、漫画章节列表、小说详情、分卷及正文。宿主保留站点身份、域名授权、浏览器验证、Cookie 导入、年龄确认、播放和下载。新增匿名站点可按第 10 节独立编译，符合第 8 节模板的新写真站点也可以使用 JSON。
 
-- 仅面向自分发客户端。Android 10 及以上用独立的隔离服务执行每次调用。主进程只代理当前站点许可的 HTTPS 匿名 GET，禁用 Cookie、缓存和重定向。每次调用最多 12 次请求、12 MiB 响应和 20 秒。解析失败或结果越界时回退内置实现。
+- 仅面向自分发客户端。Android 10 及以上每次调用使用独立的隔离进程。每次调用最多 12 次请求、12 MiB 响应和 20 秒。解析失败或结果越界时回退到内置实现。独立新增站点只开放匿名 HTTPS GET。
+- 内置站点可使用受限请求头、单段 Range 和隔离的 JSON 或表单 POST。宿主强制关闭自动重试、缓存和跳转，按账号版本检查同站读取。插件只能拿到临时令牌标识，已保存的令牌由宿主按授权域名附加。存在有效挑战会话或必须先过鉴权门槛时，由宿主处理。
+- 现有 7 个密码登录流程在临时会话内执行。宿主只在内置 `AuthProvider.credentialEndpoints` 声明的精确 HTTPS 地址、账号相符且密码占位符正确的 POST 中填入密码。插件可解析登录响应中的新令牌或 Cookie。成功后按原账号版本一次写入 `SessionVault`，失败不重放密码请求。新增登录地址或协议需更新宿主。
 - 代码通道需要在首次构建客户端前将独立的 RSA 公钥（X.509 DER，2048 至 4096 位）放在 `app/src/main/assets/site-code-signing-public.der`。严禁复用 APK 签名身份及镜像配置密钥。只有公钥可以进入仓库。没有独立公钥或低于 Android 10 时仅应用状态和 JSON 规则，不下载代码。
 - 清单沿用第 8 节的配置签名，另需用代码密钥签署同一份原始清单。发现代码签名不正确时，已启用代码通道的客户端保留上次完整快照。共享运行库上限 8 MiB，单站 DEX 上限 1 MiB，全部包上限 16 MiB。缓存不参与系统备份。
 
@@ -257,7 +259,9 @@ python3 -B deploy/update-server/publish_sites.py prepare "$folder/draft.json" "$
 
 输出包含 `worker.dex`、每个站点的 `<id>.dex` 及初始 `draft.json`。单站构建可加 `-Psite=cosblay`，只将新文件合并到已有的完整发布快照，不能用单站草稿覆盖已发布的清单。共享运行库变化时须重新验证所有站点。测试资源参数只用于本地 Android 测试 APK。
 
-在一次性模拟器安装两个 Debug 包后，运行 `adb shell am instrument -w -e class com.raven.app.SiteIsolationTest com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。全量验证用测试临时密钥对 35 站清单双签名，通过本地模拟响应同步全部包，重新打开磁盘缓存，逐站核对隔离进程返回的描述，并用样本检查写真列表、视频详情和小说正文。未注入测试资源时跳过。
+在一次性模拟器安装两个 Debug 包后，运行 `adb shell am instrument -w -e class com.raven.app.SiteIsolationTest com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。若测试资源目录中存在 `index.code.sig`，测试使用 APK 内的两把公钥和实际清单签名。否则使用临时密钥与测试签名。通过模拟响应同步全部包、重新打开磁盘缓存、逐站校验隔离进程返回的描述，并检查列表、视频详情、小说正文、7 个密码登录流程以及登录失败后原账号的状态。未注入测试资源时跳过。
+
+独立联网探测使用 `.\gradlew.bat :tools:site-canary:run --args="build/reports/live.json"`。可在输出路径后加空格和本机 HTTP 代理端口。探测使用 JVM 适配器、匿名公开请求，报告区分通过、失败和跳过。该命令不验证设备上的 DEX 执行或真实账号登录。
 
 ### 离线签名与发布
 

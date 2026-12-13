@@ -1,6 +1,7 @@
 package com.raven.app.core.security
 
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteLoginResult
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -69,6 +70,23 @@ internal class SessionCredentialStore(
             if (current.cookies == cookies) return@mutate
             records.write(key, current.copy(cookies = LinkedHashMap(cookies)))
             epochs.bumpLocked(key)
+        }
+    }
+
+    /** A failed or stale worker must leave the previous encrypted account intact. */
+    fun commitSiteLogin(siteId: SiteId, expected: Long, result: SiteLoginResult): Boolean {
+        val owner = siteId.accountId
+        require(result.cookies.isNotEmpty() || !result.bearerToken.isNullOrBlank())
+        return epochs.mutate {
+            if (epochs.epoch(owner) != expected) return@mutate false
+            records.write(owner, SiteVaultRecord(
+                username = result.username,
+                bearerToken = result.bearerToken,
+                cookies = result.cookies.toMap(),
+                secrets = result.secrets.toMap(),
+            ))
+            epochs.bumpLocked(owner)
+            true
         }
     }
 

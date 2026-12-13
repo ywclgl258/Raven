@@ -20,6 +20,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
@@ -62,10 +63,11 @@ internal fun publicSiteRequest(descriptor: SiteDescriptor, kind: String, url: St
     )
 }
 
-/** Only public read operations go to the worker. The installed adapter owns identity and account state. */
+/** The installed adapter owns identity, challenge handling and credential storage. */
 internal class PublicSitePlugin(
     host: SitePlugin,
-    private val hasSession: () -> Boolean,
+    private val needsHost: () -> Boolean,
+    override val authProvider: AuthProvider = host.authProvider,
     private val call: suspend (String, String) -> String,
 ) : SitePlugin by host {
     private val standalone = host is CatalogSite
@@ -202,15 +204,16 @@ internal class PublicSitePlugin(
     }
 
     private suspend fun <S : Any, T> S?.attempt(fallback: suspend S.() -> T, run: suspend () -> T): T {
-        if (this != null && (hasSession() || descriptor.networkProfile.requiresAuthGate || authProvider.requiresAuthGate)) {
+        if (this != null && (needsHost() || descriptor.networkProfile.requiresAuthGate || authProvider.requiresAuthGate)) {
             return fallback()
         }
         try {
             val value = run()
-            if (this == null || !hasSession()) return value
+            if (this == null || !needsHost()) return value
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (failure is SiteException.Cancelled) throw failure
             if (this == null) {
                 if (failure is SiteException) throw failure
                 throw SiteException.ParseError("站点插件解析失败", id, failure)

@@ -3,6 +3,7 @@ package com.raven.app.core.sitespi
 import com.raven.app.core.model.SiteId
 
 /** Immutable description of one outgoing site request. */
+@kotlinx.serialization.Serializable
 data class SiteHttpRequest(
     val url: String,
     val siteId: SiteId? = null,

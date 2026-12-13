@@ -20,9 +20,9 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
 fun main(args: Array<String>) {
-    require(args.size == 1) { "Usage: site-canary <report.json>" }
-    val output = Path.of(args.single()).toAbsolutePath()
-    val report = CanaryHttpClient().use { transport ->
+    require(args.size in 1..2) { "Usage: site-canary <report.json> [local-http-proxy-port]" }
+    val output = Path.of(args.first()).toAbsolutePath()
+    val report = CanaryHttpClient(canaryClient(args.getOrNull(1)?.toInt())).use { transport ->
         val registry = productionRegistry(transport)
         // Some feeds populate the plugin's detail cache. A fresh registry exercises detail over HTTP.
         val detailRegistry by lazy { productionRegistry(transport) }

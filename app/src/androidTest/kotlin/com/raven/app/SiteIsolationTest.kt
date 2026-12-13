@@ -11,15 +11,28 @@ import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.network.HostPacer
+import com.raven.app.core.security.InMemoryVaultStorage
+import com.raven.app.core.security.SessionVault
+import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.SiteCodeBundle
+import com.raven.app.feature.settings.siteConfigPublicKey
+import com.raven.app.sites.audio.Asmr100SitePlugin
+import com.raven.app.sites.comic.MangacopySitePlugin
+import com.raven.app.sites.comic.RelamanhuaSitePlugin
+import com.raven.app.sites.novel.CopynovelSitePlugin
+import com.raven.app.sites.video.HanimeSitePlugin
+import com.raven.app.sites.video.IwaraSitePlugin
+import com.raven.app.sites.video.R34vSitePlugin
 import java.io.File
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -98,6 +111,7 @@ class SiteIsolationTest {
             id
         }
         assertEquals(if (standalone) SiteId.ALL_LIVE + sampleId else SiteId.ALL_LIVE, loaded)
+        verifyLogin(bundles)
         if (standalone) {
             val added = registry.require(sampleId)
             assertEquals(added, registry.findForHost("sample.example"))
@@ -120,12 +134,68 @@ class SiteIsolationTest {
         assertEquals(NovelContentBlock.Paragraph("第一段"), Json.decodeFromString<NovelChapterContent>(novel).blocks.single())
     }
 
+    private suspend fun verifyLogin(bundles: Map<SiteId, SiteCodeBundle>) {
+        val vault = SessionVault(GlobalContext.get().get<VaultCipher>(), InMemoryVaultStorage())
+        val transport = LoginFixtures()
+        val runner = IsolatedSiteRunner(InstrumentationRegistry.getInstrumentation().targetContext, transport, vault)
+        val hosts = listOf(
+            IwaraSitePlugin(transport, vault), Asmr100SitePlugin(transport, vault),
+            R34vSitePlugin(transport, vault), HanimeSitePlugin(transport, vault),
+            MangacopySitePlugin(transport, vault), RelamanhuaSitePlugin(transport, vault),
+            CopynovelSitePlugin(transport, vault),
+        )
+        for (host in hosts) {
+            val auth = SiteWorkerAuth(host, vault) { input ->
+                assertFalse(input.payload.contains("fixture-password"))
+                runner.call(host.descriptor, bundles.getValue(host.id), "login", input.payload, input)
+            }
+            val signedIn = auth.loginWithCredentials("demo", "fixture-password")
+            assertEquals(host.id.value, "demo", signedIn.username)
+            assertEquals(host.id.value, 1, transport.posts[host.id])
+            if (host.id == SiteId.IWARA) {
+                val failure = runCatching { auth.loginWithCredentials("other", "fixture-password") }.exceptionOrNull()
+                assertEquals(SiteException.AuthRequired::class.java, failure?.javaClass)
+                assertEquals(2, transport.posts[host.id])
+                assertEquals(signedIn, auth.currentAuthState())
+                assertEquals("fixture-session", vault.getBearerToken(host.id))
+            }
+        }
+    }
+
+    private class LoginFixtures : HttpClientAdapter {
+        val posts = mutableMapOf<SiteId, Int>()
+
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            assertFalse(request.allowCookies || request.followRedirects || request.allowRetry)
+            val id = requireNotNull(request.siteId)
+            if (request.method == SiteHttpMethod.GET) {
+                if (id in posts) return SiteHttpResponse(404, request.url)
+                val csrf = """<input name="_token" value="csrf"><input name="remember_me_csrf_token" value="csrf">"""
+                return SiteHttpResponse(200, request.url, body = csrf.encodeToByteArray())
+            }
+            posts[id] = posts.getOrDefault(id, 0) + 1
+            if (id == SiteId.IWARA) {
+                assertEquals("https://apiq.iwara.tv/auth/login", request.url)
+                val fields = Json.parseToJsonElement(requireNotNull(request.body).decodeToString()).jsonObject
+                assertEquals("fixture-password", fields.getValue("password").jsonPrimitive.content)
+                if (posts[id] != 1) return SiteHttpResponse(401, request.url, body = "{}".encodeToByteArray())
+            }
+            val cookies = mapOf("Set-Cookie" to listOf("PHPSESSID=demo; Path=/", "hanime1_session=demo; Path=/"))
+            val body = """{"token":"fixture-session","code":200,"results":{"token":"fixture-session"}}"""
+            val form = id == SiteId.HANIME1 || id == SiteId.R34V
+            return SiteHttpResponse(200, request.url, if (form) cookies else emptyMap(), body.encodeToByteArray())
+        }
+    }
+
     private suspend fun installAndRestore(
         registry: SiteRegistry,
         file: File,
         runner: IsolatedSiteRunner,
         bytes: (String) -> ByteArray,
     ): Map<SiteId, SiteCodeBundle> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val pinned = "index.code.sig" in instrumentation.context.assets.list("").orEmpty()
+        val publicKeys = instrumentation.targetContext.assets
         val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
         val config = keys.generateKeyPair()
         val code = keys.generateKeyPair()
@@ -142,8 +212,8 @@ class SiteIsolationTest {
             paths.add(path)
             val data = when (path) {
                 "index.json" -> index
-                "$digest.sig" -> config.sign(index)
-                "$digest.code.sig" -> code.sign(index)
+                "$digest.sig" -> if (pinned) bytes("index.json.sig") else config.sign(index)
+                "$digest.code.sig" -> if (pinned) bytes("index.code.sig") else code.sign(index)
                 else -> bytes(assets.getValue(path.removeSuffix(".dex")) + ".dex")
             }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -155,8 +225,9 @@ class SiteIsolationTest {
             val store = PreferenceDataStoreFactory.create(scope = CoroutineScope(Dispatchers.IO + job)) { file }
             val sync = SiteCatalogSyncer(
                 client, HostPacer(delayFn = {}), store, if (pass == 0) SiteRegistry(registry.builtIns) else registry,
-                { config.public.encoded },
-                { _, _ -> error("Unexpected rule") }, codeKey = { code.public.encoded },
+                { if (pinned) publicKeys.siteConfigPublicKey() else config.public.encoded },
+                { _, _ -> error("Unexpected rule") },
+                codeKey = { if (pinned) publicKeys.siteConfigPublicKey("site-code-signing-public.der") else code.public.encoded },
                 loadCode = { plugin, bundle ->
                     if (pass == 1) loaded[plugin.id] = bundle
                     PublicSitePlugin(plugin, { false }) { operation, payload ->

@@ -1,6 +1,6 @@
 # Raven（渡鸦）站点插件架构、35 站维护手册与新站接入指南
 
-> 适用范围包括 `:core:model`、`:core:site-spi`、四个 `:sites:*` 模块及 `:app` 的 Koin 装配。  
+> 适用范围包括 `:core:model`、`:core:site-spi`、五个 `:sites:*` 模块及 `:app` 的 Koin 装配。
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
 
 ---
@@ -14,7 +14,7 @@ flowchart LR
     subgraph Core["核心契约层 (:core:model / :core:site-spi)"]
         SP["SitePlugin"]
         SD["SiteDescriptor / SiteNetworkProfile"]
-        SR["SiteRegistry (不可变)"]
+        SR["SiteRegistry (目录快照)"]
         HTTP["HttpClientAdapter"]
         SESS["SiteSessionStore"]
         SK["SiteKit 公共协议库 (9 工具类)"]
@@ -25,6 +25,7 @@ flowchart LR
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
         SG[":sites:gallery (10 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
+        SN[":sites:novel (2 站)\nnovelSitesModule"]
     end
 
     subgraph Runtime["生产实现层 (:core:network / :core:security / :app)"]
@@ -35,13 +36,13 @@ flowchart LR
 
     SHC -.实现.-> HTTP
     SVLT -.实现.-> SESS
-    SV & SC & SG & SA -->|"bind SitePlugin::class"| APP
+    SV & SC & SG & SA & SN -->|"bind SitePlugin::class"| APP
     APP --> SR
-    SV & SC & SG & SA --> HTTP & SESS & SK
+    SV & SC & SG & SA & SN --> HTTP & SESS & SK
     SP --> SD
 ```
 
-四个 `:sites:*` 均为纯 JVM 模块，站点协议通过 SPI 访问 HTTP 和会话接口。各模块可在桌面 JVM 上运行契约测试。
+五个 `:sites:*` 均为纯 JVM 模块，站点协议通过 SPI 访问 HTTP 和会话接口。各模块可在桌面 JVM 上运行契约测试。
 
 ### 1.1 核心入口：`SitePlugin` 与 `SiteDescriptor`
 
@@ -109,22 +110,32 @@ flowchart LR
 - **`SiteException`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteException.kt`）  
   强类型异常体系，取代易碎的字符串匹配：`Network`、`RateLimited(retryAfterSeconds)`、`AuthRequired`、`Forbidden(isChallenge)`、`NotFound`、`QuotaExceeded`、`ParseError`、`TlsError`、`Unsupported`、`Cancelled`。通过 `toDownloadErrorCategory()` 直接映射给下载重试调度器。
 
-### 1.4 不可变 `SiteRegistry` 与 Koin 自动装配
+### 1.4 `SiteRegistry` 目录快照与 Koin 自动装配
 
 - **`SiteRegistry`**（`core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/SiteRegistry.kt`）：
   - 构造时构建有序不可变快照，检测到重复 `SiteId` 直接 `require` 失败。
   - **刻意不保存任何可变 `current` 站点**；当前激活站点由 `SettingsDataStore` 与 UI ViewModel 响应式状态管理。
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
-  1. 四个站点模块各自通过 `bind SitePlugin::class` 注册单例。
+  1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
      - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，10 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
      - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，10 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
+     - `sites/novel/src/main/kotlin/com/raven/app/sites/novel/NovelSitesModule.kt`（`novelSitesModule`，2 站）
   2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
-  3. `RavenApplication` 加载 `allRavenKoinModules`（共 14 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
+  3. `RavenApplication` 加载 `allRavenKoinModules`（共 15 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
 
 ---
+
+## 1.5 启动同步与站点热更新
+
+35 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时检查 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。同步失败保留上次可用目录。
+
+- `active` 正常显示。临时维护或停用用 `maintenance` 或 `disabled`，恢复时改回 `active`。永久退役用 `retired`，保留原有 ID 和离线记录。省略旧站 ID 会导致整个更新被拒绝。
+- Android 10 及以上可执行独立签名的 DEX。站点解析、允许的 API 请求和已有密码登录流程可随清单更新。新增站点仅开放受限的匿名能力。Android 7 至 9 继续使用内置实现、状态清单和兼容的 JSON 规则。
+- 域名授权、账号权限、浏览器验证、年龄确认、加密存储、下载和播放引擎由宿主管理。新增凭据接收地址、鉴权方式或媒体协议仍需更新宿主。
+- 构建、双签名、模拟器验证以及新增独立站点见[更新服务手册第 8 至 10 节](../deploy/update-server/README.md)。
 
 ## 2. `SiteKit` 公共协议工具库参考
 

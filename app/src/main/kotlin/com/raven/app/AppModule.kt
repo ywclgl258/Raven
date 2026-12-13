@@ -9,11 +9,11 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.network.SiteErrorReporter
 import com.raven.app.core.network.coreNetworkModule
+import com.raven.app.core.security.SessionVault
 import com.raven.app.core.security.coreSecurityModule
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.feature.browse.browseFeatureModule
 import com.raven.app.feature.library.libraryFeatureModule
 import com.raven.app.feature.player.playerFeatureModule
@@ -78,8 +78,8 @@ val appModule: Module = module {
     single {
         val context = androidContext()
         val http = get<HttpClientAdapter>()
-        val sessions = get<SiteSessionStore>()
-        val runner = if (android.os.Build.VERSION.SDK_INT >= 29) IsolatedSiteRunner(context, http) else null
+        val sessions = get<SessionVault>()
+        val runner = if (android.os.Build.VERSION.SDK_INT >= 29) IsolatedSiteRunner(context, http, sessions) else null
         SiteCatalogSyncer(
             client = get<RavenOkHttpPool>().externalApiClient,
             pacer = get(),
@@ -94,10 +94,15 @@ val appModule: Module = module {
                 Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
             } else null,
             loadCode = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { original, bundle ->
-                val owners = original.id.accountStorageOwners()
-                PublicSitePlugin(original, {
-                    owners.any(sessions::hasSession) || sessions.getChallengeSession(original.id) != null
-                }) { operation, payload -> runner.call(original.descriptor, bundle, operation, payload) }
+                val auth = original.authProvider
+                val provider = if (original.id.isLive && auth.credentialEndpoints.isNotEmpty()) {
+                    SiteWorkerAuth(original, sessions) { login ->
+                        runner.call(original.descriptor, bundle, "login", login.payload, login)
+                    }
+                } else auth
+                PublicSitePlugin(original, { sessions.getChallengeSession(original.id) != null }, provider) { operation, payload ->
+                    runner.call(original.descriptor, bundle, operation, payload)
+                }
             } else null,
         )
     }

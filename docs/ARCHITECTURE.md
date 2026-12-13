@@ -44,7 +44,7 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ## 2. 21-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **20 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 5 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **38 live site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **21 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 6 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **35 built-in site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 
@@ -104,7 +104,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 |---|---|---|---|---|---|
 | 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (34 serializable types), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | `AppDispatchers`, `NaturalSortComparator`, `UrlSanitizer`, `TagDictionary`, `TimestampParser`, `PageSelectionParser` | **LOCKED by Foundation Lead** |
-| 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, immutable `SiteRegistry`, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
+| 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, `SiteRegistry` with immutable catalog snapshots, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
 | 5 | `:core:network` | Android Lib | `com.raven.app.core.network` | Shared `RavenOkHttpPool` (8 primary clients: `page`/`api`/`image`/`media`/`probe`/`lan` + isolated `externalApi`/`externalDownload`), coroutine `HostPacer` (driven by `SitePacingPolicy`), `Ipv4FirstDns`, `SystemProxySelector`, `MediaRedirectCache`, encrypted `SiteCookieJar`, `SiteHttpClient`, single Coil3 `ImageLoader` | Core Infra Builder |
 | 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 35 Room entities (schema v19), FTS4 library index, 22 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
@@ -124,7 +124,7 @@ All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
 
 ### 2.3 Hard Architectural Invariants for Parallel Builders
-1. **Zero global mutable site state**: `SiteRegistry` is strictly immutable. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
+1. **Zero global mutable site state**: The app-scoped `SiteRegistry` publishes immutable `SiteCatalog` snapshots after verification. The active site belongs to user preferences. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
 2. **Zero cross-site `when (siteId)` branching outside `:sites:*`**: All site-specific logic lives inside the plugin's `SiteDescriptor`, `SitePacingPolicy`, `AuthProvider`, `HostRouter`, `LinkResolver`, `MediaTransportHook`, `GallerySource`, or `ImageUnscrambler`. Static checks in `scripts/check-redlines.ps1` also block hardcoded live `SiteId.*` references and site domain literals inside `:core:network`.
 3. **Site protocol ownership**. Keep protocol implementations with the owning plugin. `:core:site-spi` supplies `MediaTransportHook`, `ImageUnscrambler`, and shared tools such as `HtmlUrlCleaner`, `Base62Packer`, `JsExtractor`, `DualLanguageMerger`, `MirrorLeaseRouter`, and `LruCache`. Core consumers obtain site capabilities through `SiteRegistry`.
 4. **Zero `Thread.sleep` in OkHttp interceptors**: Rate pacing (`HostPacer`) MUST run in the `suspend` layer via `Mutex + delay` before dispatching OkHttp calls.

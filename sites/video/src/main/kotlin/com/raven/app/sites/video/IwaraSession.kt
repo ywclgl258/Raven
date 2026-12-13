@@ -21,6 +21,7 @@ internal class IwaraSession(
     private val http: HttpClientAdapter,
     private val store: SiteSessionStore,
 ) : AuthProvider {
+    override val credentialEndpoints get() = setOf("$API_BASE/auth/login")
     override val mode: AuthMode = AuthMode.JwtBearer
 
     fun epoch(): Long = store.authEpoch(SiteId.IWARA)

@@ -126,6 +126,8 @@ data class AuthState(
 )
 
 interface AuthProvider {
+    /** Only these exact built-in HTTPS endpoints may receive a password from the host. */
+    val credentialEndpoints: Set<String> get() = emptySet()
     val mode: AuthMode
     val requiresAuthGate: Boolean get() = false
 

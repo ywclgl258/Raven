@@ -26,6 +26,11 @@ class InMemorySiteSessionStore : SiteSessionStore {
     private val challengeEpochFlows = HashMap<SiteId, MutableStateFlow<Long>>()
 
     // All keys normalize to accountId so EH/EX share one bucket and one epoch, exactly like SessionVault.
+    fun loginResult(siteId: SiteId): SiteLoginResult = synchronized(lock) {
+        val account = bucket(siteId)
+        SiteLoginResult(account.username, account.bearerToken, account.cookies.toMap(), account.secrets.toMap())
+    }
+
     private fun bucket(siteId: SiteId): SiteBucket = buckets.getOrPut(siteId.accountId) { SiteBucket() }
 
     override fun getCookies(siteId: SiteId): Map<String, String> = synchronized(lock) {

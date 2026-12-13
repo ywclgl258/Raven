@@ -8,6 +8,10 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteLoginResult
+import com.raven.app.core.sitespi.SiteWire
+import com.raven.app.core.sitespi.WorkerSession
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -26,20 +30,19 @@ class SiteBundleTest {
         DataOutputStream(request).use { stream ->
             stream.writeUTF(registry.require(id).javaClass.name)
             stream.writeUTF(id.value)
-            stream.writeUTF(op)
-            stream.writeUTF(payload)
-            pages.forEach { (_, body) ->
-                val bytes = body.encodeToByteArray()
-                stream.writeInt(bytes.size)
-                stream.write(bytes)
+            val wire = SiteWire(DataInputStream(byteArrayOf().inputStream()), stream)
+            wire.start(op, payload, WorkerSession())
+            pages.forEach { (url, body) ->
+                wire.respond(SiteHttpResponse(200, url, body = body.encodeToByteArray()))
             }
         }
         val response = ByteArrayOutputStream()
         SiteWorker.run(DataInputStream(request.toByteArray().inputStream()), DataOutputStream(response))
         return DataInputStream(response.toByteArray().inputStream()).use { stream ->
+            val wire = SiteWire(stream, DataOutputStream(ByteArrayOutputStream()))
             pages.forEach { (url, _) ->
-                assertEquals("PAGE", stream.readUTF())
-                assertEquals(url, stream.readUTF())
+                assertEquals("http", stream.readUTF())
+                assertEquals(url, wire.request().url)
             }
             assertEquals("result", stream.readUTF())
             ByteArray(stream.readInt()).also(stream::readFully).decodeToString()
@@ -72,6 +75,31 @@ class SiteBundleTest {
             "$base/embed?id=101" to """<video id="my-video" src="$stream"></video>""",
         )
         assertEquals(stream, Json.decodeFromString<VideoDetail>(raw).streams.single().url)
+    }
+
+    @Test fun credentialSiteAuthenticatesInTemporaryWorkerState() {
+        val request = ByteArrayOutputStream()
+        val id = SiteId.IWARA
+        DataOutputStream(request).use { stream ->
+            val wire = SiteWire(DataInputStream(byteArrayOf().inputStream()), stream)
+            stream.writeUTF(registry.require(id).javaClass.name)
+            stream.writeUTF(id.value)
+            wire.start("login", Json.encodeToString(mapOf("username" to "demo", "password" to "marker")), WorkerSession())
+            wire.respond(SiteHttpResponse(200, "https://apiq.iwara.tv/auth/login", body = """{"token":"fixture-token"}""".encodeToByteArray()))
+        }
+        val response = ByteArrayOutputStream()
+        SiteWorker.run(DataInputStream(request.toByteArray().inputStream()), DataOutputStream(response))
+        DataInputStream(response.toByteArray().inputStream()).use { stream ->
+            val wire = SiteWire(stream, DataOutputStream(ByteArrayOutputStream()))
+            assertEquals("http", stream.readUTF())
+            val sent = wire.request()
+            assertEquals("https://apiq.iwara.tv/auth/login", sent.url)
+            assertEquals(id, sent.siteId)
+            assertEquals("result", stream.readUTF())
+            val login = Json.decodeFromString<SiteLoginResult>(wire.readBytes(SiteWire.MAX_RESULT).decodeToString())
+            assertEquals("fixture-token", login.bearerToken)
+            assertEquals("demo", login.username)
+        }
     }
 
     @Test fun everyBuiltInOpensWithPublicTransportAndEphemeralSession() {

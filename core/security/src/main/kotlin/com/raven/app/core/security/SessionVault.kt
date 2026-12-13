@@ -2,6 +2,7 @@ package com.raven.app.core.security
 
 import android.content.Context
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SiteLoginResult
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +77,9 @@ class SessionVault(
             decrypted.fill(0)
         }
     }
+
+    fun commitSiteLogin(siteId: SiteId, epoch: Long, result: SiteLoginResult): Boolean =
+        credentials.commitSiteLogin(siteId, epoch, result)
 
     override fun getCookies(siteId: SiteId): Map<String, String> = credentials.getCookies(siteId)
 

@@ -1,0 +1,114 @@
+package com.raven.app
+
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteWire
+import java.net.URI
+import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+
+private const val JSON = "application/json"
+private const val FORM = "application/x-www-form-urlencoded"
+
+internal class SiteLoginInput(username: String, private val password: String, val endpoints: Set<String>) {
+    private val user = username.trim()
+    val marker = UUID.randomUUID().toString()
+    val payload = Json.encodeToString(mapOf("username" to username, "password" to marker))
+
+    init {
+        require(username.isNotBlank() && password.isNotEmpty() && endpoints.isNotEmpty())
+    }
+
+    fun fill(type: String, body: String): String {
+        if (type == JSON) {
+            val fields = Json.parseToJsonElement(body).jsonObject
+            require(listOfNotNull(fields["user"], fields["name"]) == listOf(JsonPrimitive(user)))
+            require(fields["password"] == JsonPrimitive(marker))
+            return JsonObject(fields + ("password" to JsonPrimitive(password))).toString()
+        }
+        val fields = body.split('&')
+        val names = fields.map { it.substringBefore('=') }
+        require(names.all { it.isNotEmpty() && it.all { ch -> ch.isLetterOrDigit() || ch == '_' } })
+        require(names.distinct().size == names.size)
+        val account = fields.single { it.startsWith("username=") || it.startsWith("email=") }
+        require(account.substringAfter('=') == HtmlUrlCleaner.encodeQueryParam(user))
+        val key = fields.single { it.startsWith("pass=") || it.startsWith("password=") }
+        val salt = fields.singleOrNull { it.startsWith("salt=") }?.substringAfter('=')?.toInt()
+        fun encode(value: String): String = HtmlUrlCleaner.encodeQueryParam(
+            if (salt == null) value else CopyAppProtocol.encodeLoginPassword(value, salt),
+        )
+        require(key.substringAfter('=') == encode(marker))
+        return fields.joinToString("&") { if (it == key) key.substringBefore('=') + "=" + encode(password) else it }
+    }
+}
+
+/** Rebuild each request from host policy. No worker-supplied session scope, epoch, redirects or retries. */
+internal class SiteCallPolicy(
+    private val site: SiteDescriptor,
+    private val accountEpoch: Long? = null,
+    private val login: SiteLoginInput? = null,
+    private val handle: String? = null,
+) {
+    private val loginHosts = login?.endpoints?.map { URI.create(it).host }.orEmpty()
+
+    fun authorize(request: SiteHttpRequest): SiteHttpRequest {
+        require(request.siteId == null || request.siteId == site.id)
+        require(login == null || site.id.isLive && login.marker !in request.url && URI.create(request.url).host in loginHosts)
+        val base = publicSiteRequest(site, request.kind.name, request.url)
+        val post = request.method == SiteHttpMethod.POST
+        require(post || request.method == SiteHttpMethod.GET && request.body == null)
+        val headers = headers(request)
+        val useSession = !post && login == null && site.id.isLive && accountEpoch != null &&
+            request.sessionScope == RequestSessionScope.SITE && request.allowCookies
+        val range = request.rangeHeader?.also { require(!post && it.matches(RANGE)) }
+        val authorized = base.copy(
+            headers = headers,
+            rangeHeader = range,
+            sessionScope = if (useSession) RequestSessionScope.SITE else RequestSessionScope.ISOLATED,
+            allowCookies = useSession,
+            authEpoch = accountEpoch,
+        )
+        if (!post) return authorized
+        require(site.id.isLive && (login == null || request.url in login.endpoints))
+        val type = (request.contentType ?: request.headers.entries.single { it.key.equals("Content-Type", true) }.value)
+            .substringBefore(';').trim().lowercase()
+        require(type == JSON || type == FORM)
+        val body = requireNotNull(request.body).decodeToString(throwOnInvalidSequence = true)
+        val data = (login?.fill(type, body) ?: body).encodeToByteArray()
+        require(data.size in 1..SiteWire.MAX_POST)
+        return authorized.copy(method = SiteHttpMethod.POST, contentType = type, body = data)
+    }
+
+    private fun headers(request: SiteHttpRequest): Map<String, String> {
+        require(request.headers.size <= 32)
+        return request.headers.filter { (name, value) ->
+            require(value.length <= 8192 && value.none(Char::isISOControl))
+            val key = name.lowercase()
+            if (key == "authorization") {
+                require(handle != null && (value == "Bearer $handle" || value == "Token $handle"))
+                return@filter false
+            }
+            require(key in SAFE_HEADERS || site.id.isLive && key in API_HEADERS || login != null && key == "cookie")
+            if (key == "origin" || key == "referer" && !(site.id.isLive && value.startsWith("com.copymanga.app-"))) {
+                publicSiteRequest(site, request.kind.name, value)
+            }
+            key != "content-type"
+        }
+    }
+
+    private companion object {
+        val RANGE = Regex("""bytes=\d+-\d+""")
+        val SAFE_HEADERS = setOf("accept", "accept-language", "user-agent", "referer", "origin", "content-type")
+        val API_HEADERS = setOf(
+            "x-requested-with", "x-site", "x-version", "source", "version", "versioncode", "platform",
+            "region", "webp", "device", "deviceinfo", "pseudoid", "umstring", "dt", "x-auth-timestamp", "x-auth-signature",
+        )
+    }
+}

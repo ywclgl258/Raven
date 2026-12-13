@@ -4,7 +4,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
-import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
@@ -17,12 +17,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
-internal fun openSite(name: String, http: HttpClientAdapter): SitePlugin {
+internal fun openSite(
+    name: String,
+    http: HttpClientAdapter,
+    sessions: SiteSessionStore = InMemorySiteSessionStore(),
+): SitePlugin {
     val type = Class.forName(name).asSubclass(SitePlugin::class.java)
     val transport = HttpClientAdapter::class.java
     val session = SiteSessionStore::class.java
     val withSession = type.constructors.firstOrNull { it.parameterTypes.contentEquals(arrayOf(transport, session)) }
-    return if (withSession != null) withSession.newInstance(http, InMemorySiteSessionStore()) as SitePlugin
+    return if (withSession != null) withSession.newInstance(http, sessions) as SitePlugin
     else type.getConstructor(transport).newInstance(http)
 }
 
@@ -34,22 +38,40 @@ object SiteWorker {
         val name = input.readUTF()
         val site = input.readUTF()
         val operation = input.readUTF()
-        val payload = input.readUTF()
+        val payload = wire.payload()
+        val session = wire.session()
+        val sessions = InMemorySiteSessionStore()
         val lock = Mutex()
         val transport = object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = lock.withLock {
-                require(request.method == SiteHttpMethod.GET && request.body == null && request.authEpoch == null)
                 require(request.siteId == null || request.siteId?.value == site)
-                wire.send(request.kind.name, request.url)
-                SiteHttpResponse(200, request.url, body = wire.readBytes(SiteWire.MAX_BODY))
+                wire.execute(request)
             }
         }
-        val plugin = openSite(name, transport)
+        val plugin = openSite(name, transport, sessions)
         require(plugin.id.value == site)
-        val result = runBlocking { operations.getValue(operation)(plugin, payload) }
+        session.tokenHandle?.let { sessions.saveBearerToken(plugin.id, it) }
+        val result = try {
+            runBlocking {
+                if (operation == "login") login(plugin, payload, sessions)
+                else operations.getValue(operation)(plugin, payload)
+            }
+        } catch (error: SiteException) {
+            output.writeUTF(if (error is SiteException.AuthRequired) "auth" else "failed")
+            output.flush()
+            return
+        }
         output.writeUTF("result")
         wire.writeBytes(result.encodeToByteArray(), SiteWire.MAX_RESULT)
         output.flush()
+    }
+
+    private suspend fun login(plugin: SitePlugin, payload: String, sessions: InMemorySiteSessionStore): String {
+        require(plugin.id.isLive)
+        val input = Json.decodeFromString<Map<String, String>>(payload)
+        val state = plugin.authProvider.loginWithCredentials(input.getValue("username"), input.getValue("password"))
+        require(state.isAuthenticated)
+        return Json.encodeToString(sessions.loginResult(plugin.id))
     }
 
     private fun SitePlugin.request(payload: String): FeedRequest =

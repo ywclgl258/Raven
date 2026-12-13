@@ -8,6 +8,7 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.UnknownHostException
 import java.util.Locale
@@ -32,9 +33,13 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-internal class CanaryHttpClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .proxy(Proxy.NO_PROXY)
+internal fun canaryClient(localProxyPort: Int? = null): OkHttpClient {
+    val proxy = localProxyPort?.let {
+        require(it in 1..65535)
+        Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", it))
+    } ?: Proxy.NO_PROXY
+    return OkHttpClient.Builder()
+        .proxy(proxy)
         .dns(object : Dns {
             override fun lookup(hostname: String): List<InetAddress> =
                 Dns.SYSTEM.lookup(hostname).filter(::isPublicAddress).ifEmpty { throw UnknownHostException() }
@@ -43,7 +48,13 @@ internal class CanaryHttpClient(
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        .build(),
+        .build()
+}
+
+private const val REQUEST_TIMEOUT_MS = 10_000L
+
+internal class CanaryHttpClient(
+    private val client: OkHttpClient = canaryClient(),
 ) : HttpClientAdapter, AutoCloseable {
     private val hosts = ConcurrentHashMap<String, HostGate>()
 
@@ -190,7 +201,6 @@ internal class CanaryHttpClient(
 
     private companion object {
         private const val MIN_INTERVAL_MS = 500L
-        private const val REQUEST_TIMEOUT_MS = 10_000L
         private const val MAX_BODY_BYTES = 8L * 1024L * 1024L
         private const val MAX_REDIRECTS = 4
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"

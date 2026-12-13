@@ -13,7 +13,11 @@ import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpMethod
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkerSession
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.feature.settings.SiteCodeBundle
 import java.io.DataInputStream
@@ -31,15 +35,35 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 @RequiresApi(29)
-internal class IsolatedSiteRunner(private val context: Context, private val http: HttpClientAdapter) {
+internal class IsolatedSiteRunner(
+    private val context: Context,
+    private val http: HttpClientAdapter,
+    private val sessions: SiteSessionStore? = null,
+) {
     private val slots = Semaphore(2)
 
-    suspend fun call(site: SiteDescriptor, bundle: SiteCodeBundle, operation: String, payload: String): String =
-        slots.withPermit {
+    suspend fun call(
+        site: SiteDescriptor,
+        bundle: SiteCodeBundle,
+        operation: String,
+        payload: String,
+        login: SiteLoginInput? = null,
+    ): String {
+        require((operation == "login") == (login != null))
+        val account = sessions?.takeIf { site.id.isLive && operation != "inspect" }
+        val epoch = account?.authEpoch(site.id)
+        val session = WorkerSession(
+            if (login == null && !account?.getBearerToken(site.id).isNullOrBlank()) UUID.randomUUID().toString() else null,
+        )
+        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle)
+        val result = slots.withPermit {
             withTimeoutOrNull(20_000) {
-                withWorker { socket -> exchange(socket, site, bundle, operation, payload) }
+                withWorker { socket -> exchange(socket, site, bundle, operation, payload, policy, session) }
             } ?: throw IOException("Isolated worker timed out")
         }
+        if (epoch != account?.authEpoch(site.id)) throw SiteException.Cancelled(siteId = site.id)
+        return result
+    }
 
     private suspend fun withWorker(block: suspend (ParcelFileDescriptor) -> String): String {
         val ready = CompletableDeferred<IBinder>()
@@ -100,26 +124,45 @@ internal class IsolatedSiteRunner(private val context: Context, private val http
         bundle: SiteCodeBundle,
         operation: String,
         payload: String,
+        policy: SiteCallPolicy,
+        session: WorkerSession,
     ): String {
         val input = DataInputStream(FileInputStream(socket.fileDescriptor).buffered())
         val output = DataOutputStream(FileOutputStream(socket.fileDescriptor).buffered())
         val wire = SiteWire(input, output)
         wire.writeBytes(bundle.worker, SiteWire.MAX_WORKER)
         wire.writeBytes(bundle.site, SiteWire.MAX_SITE)
-        wire.send(bundle.entry, site.id.value)
-        wire.send(operation, payload)
+        output.writeUTF(bundle.entry)
+        output.writeUTF(site.id.value)
+        wire.start(operation, payload, session)
+        val login = operation == "login"
+        val submitted = mutableSetOf<String>()
+        var authorized = false
         var budget = 12 * 1024 * 1024
         repeat(13) { count ->
             val kind = input.readUTF()
-            if (kind == "result") return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
-            require(operation != "inspect" && count < 12 && budget > 0)
-            val request = publicSiteRequest(site, kind, input.readUTF())
+            if (kind == "auth") throw SiteException.AuthRequired("请检查登录信息", site.id)
+            if (kind == "result") {
+                require(!login || authorized)
+                return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
+            }
+            require(kind == "http" && operation != "inspect" && count < 12 && budget > 0)
+            val request = policy.authorize(wire.request())
+            val submit = login && request.method == SiteHttpMethod.POST
+            if (submit) require(!authorized && submitted.add(request.url))
             val response = http.execute(request)
-            require(response.code == 200 && response.finalUrl == request.url)
-            wire.writeBytes(response.body, minOf(budget, SiteWire.MAX_BODY))
-            output.flush()
+            require(response.finalUrl == request.url && response.body.size <= budget)
+            if (submit && response.code in 200..399) authorized = true
+            val headers = response.headers.filterKeys { name ->
+                name.lowercase() in RESPONSE_HEADERS || login && name.equals("Set-Cookie", true)
+            }
+            wire.respond(response.copy(headers = headers))
             budget -= response.body.size
         }
         error("Worker exceeded request budget")
+    }
+
+    private companion object {
+        val RESPONSE_HEADERS = setOf("content-type", "content-range", "retry-after", "date")
     }
 }

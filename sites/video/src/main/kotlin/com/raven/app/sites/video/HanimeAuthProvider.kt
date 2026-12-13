@@ -28,6 +28,7 @@ internal class HanimeAuthProvider(
     private val sessionStore: SiteSessionStore,
 ) : AuthProvider {
 
+    override val credentialEndpoints get() = setOf("${HanimeSitePlugin.BASE_URL}/login")
     override val mode: AuthMode = AuthMode.WebViewCookie(
         loginUrl = "${HanimeSitePlugin.BASE_URL}/login",
         targetUrl = "${HanimeSitePlugin.BASE_URL}/",

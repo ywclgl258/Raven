@@ -23,6 +23,7 @@ internal class R34vAuthProvider(
     private val http: HttpClientAdapter,
     private val sessionStore: SiteSessionStore,
 ) : AuthProvider {
+    override val credentialEndpoints get() = setOf("${R34vSitePlugin.BASE_URL}/login/")
     override val mode: AuthMode = AuthMode.FormCredentials
 
     override suspend fun loginWithCredentials(username: String, password: String): AuthState {

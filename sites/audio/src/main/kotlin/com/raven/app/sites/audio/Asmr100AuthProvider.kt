@@ -45,6 +45,7 @@ internal class Asmr100AuthProvider(
     @Volatile
     private var anonymousRecommenderUuid: String? = null
 
+    override val credentialEndpoints get() = Asmr100QueryBuilder.API_BASE_CANDIDATES.map { "$it$AUTH_LOGIN_PATH" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 

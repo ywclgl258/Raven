@@ -38,6 +38,7 @@ internal class CopynovelApiClient(
     private val random = SecureRandom()
 
     val hostRouter: HostRouter = hostSelector.router
+    override val credentialEndpoints get() = CopyAppProtocol.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 

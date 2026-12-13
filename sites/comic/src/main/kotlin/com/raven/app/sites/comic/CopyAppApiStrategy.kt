@@ -33,6 +33,7 @@ internal class CopyAppApiStrategy(
 
     private val config = CopyAppConfigRefresher(httpClient, json, clockMs)
 
+    override val credentialEndpoints get() = CopyHotApiSupport.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false
 
