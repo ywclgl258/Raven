@@ -34,6 +34,7 @@ internal class SearchSession(
         SearchInputState(
             mode = if (route.crossSite) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE,
             query = route.initialQuery?.trim().orEmpty(),
+            mediaKind = sites.initialSingleKind,
         ),
     )
     // Invalidates a submit that's still preparing settings or history when a newer intent arrives.
@@ -70,9 +71,7 @@ internal class SearchSession(
         val query = snapshot.query.trim()
         val terms = parseSearchTagExclusions(query)
         val executionQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query
-        if (executionQuery.isEmpty() && snapshot.advancedFilters.isEmpty &&
-            snapshot.mediaKind == null && !snapshot.hasLanguageFilter()
-        ) return
+        if (executionQuery.isEmpty() && snapshot.advancedFilters.isEmpty && !snapshot.hasLanguageFilter()) return
 
         input.update { it.copy(submittedQuery = query, crossSiteFilterSiteId = null) }
         val submittedGeneration = ++generation
@@ -97,14 +96,14 @@ internal class SearchSession(
                 SearchMode.SINGLE_SITE -> single.start(
                     targetSiteId = activeSiteId,
                     terms = terms,
-                    inputSnapshot = snapshot,
+                    inputSnapshot = snapshot.copy(mode = mode),
                     siteLanguage = settings.languageFor(activeSiteId),
                     generation = submittedGeneration,
                 )
                 SearchMode.CROSS_SITE -> cross.start(
                     targetSiteIds = selectedCross,
                     input = snapshot.copy(
-                        query = executionQuery,
+                        mode = mode, mediaKind = null, query = executionQuery,
                         sort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
                     ),
                     generation = submittedGeneration,

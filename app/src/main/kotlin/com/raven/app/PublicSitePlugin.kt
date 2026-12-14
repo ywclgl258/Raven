@@ -116,6 +116,7 @@ internal class PublicSitePlugin(
 
     override val searchSource = adapt(host.searchSource, descriptor.hasCapability(SiteCapability.SEARCH)) { source ->
         object : SearchSource {
+            override val supportedMediaKinds = source?.supportedMediaKinds ?: emptySet()
             override val supportedScopes = source?.supportedScopes ?: descriptor.searchScopes.toSet()
             override val supportedFilters = source?.supportedFilters ?: descriptor.supportedFilters
             override val supportsExcludeTags = source?.supportsExcludeTags

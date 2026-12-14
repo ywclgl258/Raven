@@ -9,6 +9,7 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -59,6 +60,10 @@ internal fun buildSearchUiState(
     val activeDescriptor = activePlugin?.descriptor
     val searchSource = activePlugin?.searchSource
     val translateTags = settings.translateTags
+    val singleMode = input.mode == SearchMode.SINGLE_SITE
+    val mediaKinds = if (singleMode) activePlugin.searchMediaKinds() else emptyList()
+    val mediaKind = input.requestMediaKind(activePlugin, mediaKinds)
+    val resultKind = mediaKind ?: activeDescriptor?.primaryKind
 
     val scope = scopeSupport(input = input, searchSource = searchSource, activeDescriptor = activeDescriptor)
     val advancedFilters = input.advancedFilters.withExcludeTagSupport(scope.supportsExcludeTags)
@@ -66,14 +71,14 @@ internal fun buildSearchUiState(
         input = input, settings = settings, activeSiteId = activeSiteId, supportsLanguage = scope.supportsLanguage,
     )
     val plan = sortPlan(
-        input = input, activePlugin = activePlugin, activeDescriptor = activeDescriptor, effectiveScope = scope.effectiveScope,
+        input = input, activePlugin = activePlugin, resultKind = resultKind, effectiveScope = scope.effectiveScope,
     )
     val suggestions = tagSuggestions(
         input = input, supportsExcludeTags = scope.supportsExcludeTags, tagDictionary = tagDictionary,
     )
     val dateFiltered = dateFilter(advancedFilters.hasDateFilter, advancedFilters)
-    val singleMode = input.mode == SearchMode.SINGLE_SITE
-    val singleSlice = if (!singleMode) SingleSiteSlice(emptyList(), 0, false) else singleSiteSlice(
+    val kindMatches = (single.mediaKind ?: activeDescriptor?.primaryKind) == resultKind
+    val singleSlice = if (!singleMode || !kindMatches) SingleSiteSlice(emptyList(), 0, false) else singleSiteSlice(
         single = single,
         activeSiteId = activeSiteId,
         credentialEpoch = credentialEpoch,
@@ -98,7 +103,7 @@ internal fun buildSearchUiState(
         translateTags = translateTags,
     )
 
-    val showDiscovery = singleMode && !(singleSlice.aligned && single.hasSearched)
+    val showDiscovery = singleMode && resultKind == activeDescriptor?.primaryKind && !(singleSlice.aligned && single.hasSearched)
     val hotWorks = discovery?.takeIf { showDiscovery }?.works.orEmpty()
         .distinctBy { it.browseKey }
         .take(SearchViewModel.MAX_HOT_WORKS_RANKING)
@@ -127,6 +132,8 @@ internal fun buildSearchUiState(
     return SearchUiState(
         mode = input.mode,
         activeSite = activeDescriptor,
+        mediaKinds = mediaKinds,
+        mediaKind = mediaKind,
         allSites = settings.sortSitesByUsage(allDescriptors) { it.id },
         searchableSites = settings.sortSitesByUsage(searchableDescriptors) { it.id },
         pinnedSiteIds = settings.pinnedSiteIds,
@@ -137,7 +144,9 @@ internal fun buildSearchUiState(
         submittedQuery = input.submittedQuery,
         scope = scope.effectiveScope,
         supportedScopes = scope.supportedScopes,
-        supportedFilters = scope.supportedFilters,
+        supportedFilters = if (mediaKind?.isGallery == true) {
+            scope.supportedFilters - AdvancedFilterField.DURATION
+        } else scope.supportedFilters,
         supportsExcludeTags = scope.supportsExcludeTags,
         supportsLanguageFilter = scope.supportsLanguage,
         sort = plan.effectiveSort,
@@ -238,12 +247,12 @@ private class SearchSortPlan(
 private fun sortPlan(
     input: SearchInputState,
     activePlugin: SitePlugin?,
-    activeDescriptor: SiteDescriptor?,
+    resultKind: MediaKind?,
     effectiveScope: SearchScope,
 ): SearchSortPlan {
     val singleNativeSorts = SearchViewModel.resolveNativeSearchSorts(activePlugin, effectiveScope)
     val singleLocalSorts = SearchViewModel.buildLocalFallbackSorts(
-        primaryKind = activeDescriptor?.primaryKind,
+        primaryKind = resultKind,
         nativeSorts = singleNativeSorts,
     )
     val nativeSorts = if (input.mode == SearchMode.SINGLE_SITE) singleNativeSorts else SearchViewModel.CROSS_SITE_SORTS

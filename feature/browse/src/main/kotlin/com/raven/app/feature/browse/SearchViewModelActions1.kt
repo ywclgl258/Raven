@@ -40,6 +40,8 @@ internal fun SearchViewModel.clearQuery() = input.clearQuery { uiState.value.act
 
 internal fun SearchViewModel.applyTagSuggestion(suggestion: TagSuggestion, autoSubmit: Boolean = false) = input.applyTagSuggestion(suggestion, autoSubmit)
 
+internal fun SearchViewModel.selectMediaKind(kind: MediaKind) = input.selectMediaKind(kind, uiState.value.activeSite?.id)
+
 internal fun SearchViewModel.selectScope(scope: SearchScope) = input.selectScope(scope)
 
 internal fun SearchViewModel.selectSort(sort: FeedSort) = input.selectSort(sort)
@@ -69,7 +71,7 @@ internal fun SearchViewModel.applyCrossSearchSites(siteIds: Collection<SiteId>) 
     }
 }
 
-internal fun SearchViewModel.selectHistoryEntry(entry: SearchHistoryEntry) = history.selectHistoryEntry(entry)
+internal fun SearchViewModel.selectHistoryEntry(entry: SearchHistoryEntry) = history.selectHistoryEntry(entry, uiState.value.activeSite?.id)
 
 internal fun SearchViewModel.removeHistoryEntry(entry: SearchHistoryEntry) = history.removeHistoryEntry(entry)
 

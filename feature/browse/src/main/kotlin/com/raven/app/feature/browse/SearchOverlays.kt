@@ -246,7 +246,7 @@ internal fun SearchFilterSheets(
             selectedSort = uiState.sort,
             nativeSorts = uiState.nativeSorts,
             localSorts = uiState.localSorts,
-            activeSitePrimaryKind = activeSite?.primaryKind,
+            activeSitePrimaryKind = uiState.mediaKind ?: activeSite?.primaryKind,
             onSelectSort = { sort ->
                 queryActions.onSelectSort(sort)
                 overlays.close(SearchOverlay.Sort)

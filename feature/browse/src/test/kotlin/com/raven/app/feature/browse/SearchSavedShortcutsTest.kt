@@ -6,11 +6,13 @@ import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
@@ -24,6 +26,36 @@ import org.junit.Rule
 import org.junit.Test
 import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.database.repository.saveSavedSearch
+
+internal fun BrowseTestHarness.searchViewModel(
+    plugins: List<FakeSitePlugin>,
+    route: RavenRoute.Search = RavenRoute.Search(),
+) = SearchViewModel(
+    initialRoute = route,
+    dependencies = SearchViewModelDependencies(
+        siteRegistry = SiteRegistry(plugins),
+        preferencesRepository = preferencesRepository,
+        searchHistoryRepository = searchHistoryRepository,
+        subscriptionRepository = subscriptionRepository,
+        historyRepository = historyRepository,
+        shelfRepository = shelfRepository,
+        dispatchers = dispatchers,
+    ),
+)
+
+internal fun mediaSearchSite(search: suspend (FeedRequest) -> FeedPage = { FeedPage(emptyList()) }): FakeSitePlugin {
+    val kinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
+    return FakeSitePlugin(
+        descriptor = SiteDescriptor(
+            SiteId.IWARA, "Iwara", primaryKind = MediaKind.VIDEO, supportedKinds = kinds, defaultHost = "media.example",
+            capabilities = setOf(SiteCapability.SEARCH, SiteCapability.DUAL_MEDIA),
+            supportedFilters = setOf(AdvancedFilterField.DURATION),
+        ),
+        searchKinds = kinds,
+        feedHandler = { FeedPage(listOf(sampleMediaItem(it.siteId, "hot"))) },
+        searchHandler = search,
+    )
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchSavedShortcutsTest {
@@ -46,7 +78,7 @@ class SearchSavedShortcutsTest {
         harness.savedSearchDao.upsert(legacy.toEntity())
         val plugins = listOf(searchableSite(video), searchableSite(comic))
         harness.preferencesRepository.sites.setActiveSiteId(video)
-        val vm = harness.viewModel(plugins)
+        val vm = harness.searchViewModel(plugins)
 
         vm.uiState.test {
             advanceUntilIdle()
@@ -68,7 +100,7 @@ class SearchSavedShortcutsTest {
         val savedSource = searchableSite(SiteId.R34V)
         val otherSource = searchableSite(SiteId.NHENTAI)
         harness.preferencesRepository.sites.setActiveSiteId(otherSource.id)
-        val vm = harness.viewModel(listOf(savedSource, otherSource))
+        val vm = harness.searchViewModel(listOf(savedSource, otherSource))
         harness.subscriptionRepository.saveSavedSearch(
             SavedSearch("filters", "Only filters", query = "", siteIds = listOf(savedSource.id), filters = AdvancedSearchFilters(year = 2024)),
         )
@@ -114,21 +146,108 @@ class SearchSavedShortcutsTest {
         }
     }
 
-    private fun BrowseTestHarness.viewModel(
-        plugins: List<FakeSitePlugin>,
-        route: RavenRoute.Search = RavenRoute.Search(),
-    ) = SearchViewModel(
-        initialRoute = route,
-        dependencies = SearchViewModelDependencies(
-            siteRegistry = SiteRegistry(plugins),
-            preferencesRepository = preferencesRepository,
-            searchHistoryRepository = searchHistoryRepository,
-            subscriptionRepository = subscriptionRepository,
-            historyRepository = historyRepository,
-            shelfRepository = shelfRepository,
-            dispatchers = dispatchers,
-        ),
-    )
+    @Test
+    fun `gallery save restores from shortcut and management and old records default to video`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = mediaSearchSite()
+        val other = searchableSite(SiteId.R34V)
+        val plugins = listOf(site, other)
+        harness.preferencesRepository.sites.setActiveSiteId(site.id)
+        val vm = harness.searchViewModel(plugins)
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectMediaKind(MediaKind.PHOTO)
+            vm.updateQuery("render")
+            vm.saveCurrentSearch("Gallery")
+            advanceUntilIdle()
+            val saved = expectMostRecentItem().savedSearches.single()
+            assertEquals(MediaKind.PHOTO, saved.mediaKind)
+            assertTrue(site.searchRequests.isEmpty())
+            vm.selectMediaKind(MediaKind.VIDEO)
+            vm.applySavedSearch(saved)
+            advanceUntilIdle()
+            assertEquals(MediaKind.PHOTO, expectMostRecentItem().effectiveMediaKind)
+            val request = site.searchRequests.single()
+            assertEquals(MediaKind.PHOTO, request.mediaKind)
+            vm.applySavedSearch(saved.copy(mediaKind = null))
+            advanceUntilIdle()
+            assertEquals(MediaKind.VIDEO, expectMostRecentItem().effectiveMediaKind)
+            assertEquals(MediaKind.VIDEO, site.searchRequests.last().mediaKind)
+            harness.preferencesRepository.sites.setActiveSiteId(other.id)
+            val reopened = harness.searchViewModel(plugins, RavenRoute.Search(savedSearchId = saved.id))
+            reopened.uiState.test {
+                advanceUntilIdle()
+                val restored = expectMostRecentItem()
+                assertEquals(site.id, restored.activeSite?.id)
+                assertEquals(MediaKind.PHOTO, restored.effectiveMediaKind)
+                assertEquals(request, site.searchRequests.last())
+                assertTrue(other.searchRequests.isEmpty())
+                cancelAndIgnoreRemainingEvents()
+            }
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `cross routing selects sources without forwarding the single site kind to requests or saves`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = mediaSearchSite()
+        val other = searchableSite(SiteId.R34V)
+        harness.preferencesRepository.sites.setActiveSiteId(site.id)
+        harness.preferencesRepository.sites.setCrossSearchSiteIds(listOf(other.id))
+        val route = RavenRoute.Search(crossSite = true, initialMediaKind = MediaKind.PHOTO.name, initialQuery = "render")
+        val vm = harness.searchViewModel(listOf(site, other), route)
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(listOf(site.id), expectMostRecentItem().selectedCrossSiteIds)
+            assertEquals(null, site.searchRequests.single().mediaKind)
+            vm.setMode(SearchMode.SINGLE_SITE)
+            advanceUntilIdle()
+            assertEquals(MediaKind.VIDEO, site.searchRequests.last().mediaKind)
+            vm.selectMediaKind(MediaKind.PHOTO)
+            advanceUntilIdle()
+            assertEquals(MediaKind.PHOTO, site.searchRequests.last().mediaKind)
+            vm.setMode(SearchMode.CROSS_SITE)
+            vm.selectMediaKind(MediaKind.PHOTO)
+            vm.saveCurrentSearch("Cross")
+            advanceUntilIdle()
+            val cross = expectMostRecentItem()
+            assertTrue(cross.mediaKinds.isEmpty())
+            assertEquals(listOf(site.id), cross.selectedCrossSiteIds)
+            assertEquals(null, site.searchRequests.last().mediaKind)
+            assertEquals(null, cross.savedSearches.single().mediaKind)
+            assertTrue(other.searchRequests.isEmpty())
+            assertEquals(listOf(other.id), harness.preferencesRepository.currentSettings().crossSearchSiteIds)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `duration alone cannot submit an empty gallery request but shared filters survive`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = mediaSearchSite()
+        val vm = harness.searchViewModel(listOf(site))
+        vm.uiState.test {
+            advanceUntilIdle()
+            val duration = AdvancedSearchFilters(minDurationMinutes = 2)
+            vm.applyAdvancedFilters(duration, ComicLanguage.ALL)
+            advanceUntilIdle()
+            assertEquals(duration, site.searchRequests.single().advancedFilters)
+            vm.selectMediaKind(MediaKind.PHOTO)
+            advanceUntilIdle()
+            val gallery = expectMostRecentItem()
+            assertTrue(gallery.advancedFilters.isEmpty)
+            assertTrue(!gallery.hasSearchedSingleSite && !gallery.canSaveCurrentSearch)
+            assertEquals(1, site.searchRequests.size)
+            vm.applyAdvancedFilters(AdvancedSearchFilters(publishedFrom = "2025-01-01"), ComicLanguage.ALL)
+            advanceUntilIdle()
+            vm.selectMediaKind(MediaKind.VIDEO)
+            advanceUntilIdle()
+            assertEquals(listOf(MediaKind.VIDEO, MediaKind.PHOTO, MediaKind.VIDEO), site.searchRequests.map { it.mediaKind })
+            assertEquals("2025-01-01", site.searchRequests.last().advancedFilters.publishedFrom)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     private fun searchableSite(siteId: SiteId) = FakeSitePlugin(
         descriptor = SiteDescriptor(siteId, siteId.value, primaryKind = MediaKind.VIDEO, defaultHost = "${siteId.value}.example"),
@@ -151,7 +270,7 @@ class SearchSavedShortcutsTest {
         val active = searchableSite(SiteId.R34V)
         val source = searchableSite(SiteId.NHENTAI)
         harness.preferencesRepository.sites.setActiveSiteId(active.id)
-        val vm = harness.viewModel(listOf(active, source), RavenRoute.Search(sourceSiteId = source.id.value))
+        val vm = harness.searchViewModel(listOf(active, source), RavenRoute.Search(sourceSiteId = source.id.value))
 
         vm.updateQuery("source query")
         vm.submitSearch()
@@ -174,13 +293,13 @@ class SearchSavedShortcutsTest {
                 filters = AdvancedSearchFilters(publishedFrom = "2024-01-01", publishedTo = "2024-12-31", year = 2024),
             ),
         )
-        harness.viewModel(listOf(target, other)).applySavedSearch(recipe, fromMode = SearchMode.SINGLE_SITE)
+        harness.searchViewModel(listOf(target, other)).applySavedSearch(recipe, fromMode = SearchMode.SINGLE_SITE)
         advanceUntilIdle()
         val shortcutRequest = target.searchRequests.single()
         target.searchRequests.clear()
         harness.preferencesRepository.sites.setActiveSiteId(other.id)
 
-        harness.viewModel(listOf(target, other), RavenRoute.Search(savedSearchId = recipe.id))
+        harness.searchViewModel(listOf(target, other), RavenRoute.Search(savedSearchId = recipe.id))
         advanceUntilIdle()
 
         val openedRequest = target.searchRequests.single()
@@ -208,7 +327,7 @@ class SearchSavedShortcutsTest {
             ),
         )
 
-        harness.viewModel(listOf(primary, excluded, secondary), RavenRoute.Search(savedSearchId = recipe.id))
+        harness.searchViewModel(listOf(primary, excluded, secondary), RavenRoute.Search(savedSearchId = recipe.id))
         advanceUntilIdle()
 
         assertTrue(excluded.searchRequests.isEmpty())
@@ -230,7 +349,7 @@ class SearchSavedShortcutsTest {
             SavedSearch("language", "Japanese", siteIds = listOf(target.id), language = ComicLanguage.JAPANESE),
         )
 
-        harness.viewModel(listOf(target), RavenRoute.Search(savedSearchId = recipe.id))
+        harness.searchViewModel(listOf(target), RavenRoute.Search(savedSearchId = recipe.id))
         advanceUntilIdle()
 
         assertEquals(listOf(ComicLanguage.JAPANESE), target.searchRequests.map { it.language })

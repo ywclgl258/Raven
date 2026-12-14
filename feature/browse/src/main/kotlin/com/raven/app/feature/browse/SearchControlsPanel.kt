@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
@@ -18,8 +19,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
+import com.raven.app.core.model.MediaKind
 
 @Composable
 internal fun ColumnScope.SearchCollapsibleControls(
@@ -41,6 +44,7 @@ internal fun ColumnScope.SearchCollapsibleControls(
         Column(modifier = Modifier.fillMaxWidth()) {
             SearchQueryField(queryActions, uiState)
             SearchScopeControls(uiState, overlays::open)
+            SearchMediaKindSelector(uiState, queryActions.onSelectMediaKind)
             SearchTagSuggestions(queryActions, uiState, controlsVisible)
             SearchSavedNotice(saved, uiState)
             HorizontalDivider(
@@ -49,6 +53,19 @@ internal fun ColumnScope.SearchCollapsibleControls(
             )
         }
     }
+}
+
+@Composable
+internal fun SearchMediaKindSelector(uiState: SearchUiState, onSelect: (MediaKind) -> Unit) {
+    if (uiState.mode != SearchMode.SINGLE_SITE || uiState.mediaKinds.size < 2) return
+    RavenFilterChipRow(
+        items = uiState.mediaKinds,
+        selectedItem = uiState.effectiveMediaKind,
+        labelProvider = { if (it == MediaKind.PHOTO) "图库" else it.displayLabel() },
+        onItemSelected = onSelect,
+        keyProvider = { it.name },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    )
 }
 
 internal fun browseSectionTransitions(motionReduced: Boolean): Pair<EnterTransition, ExitTransition> =

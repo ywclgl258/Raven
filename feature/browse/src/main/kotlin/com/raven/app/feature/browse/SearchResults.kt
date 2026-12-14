@@ -20,7 +20,7 @@ private fun SingleSiteMediaResults(
     onAtTopChange: ((Boolean) -> Unit)?,
     activeSite: SiteDescriptor,
 ) {
-    val video = activeSite.primaryKind == MediaKind.VIDEO
+    val video = uiState.effectiveMediaKind == MediaKind.VIDEO
     val progress = if (video) uiState.watchProgressMap else uiState.readingProgressMap
     val siteProgress = remember(progress, activeSite.id) {
         val prefix = "${activeSite.id.value}:"
@@ -103,11 +103,11 @@ internal fun SingleSiteResultsBody(
         uiState.singleSiteError != null && uiState.singleSiteItems.isEmpty() -> SearchStage.Error
         uiState.singleSiteItems.isEmpty() -> SearchStage.Empty
         uiState.singleSiteIsDirectory -> SearchStage.Directory
-        activeSite.primaryKind == MediaKind.VIDEO -> SearchStage.Video
+        uiState.effectiveMediaKind == MediaKind.VIDEO -> SearchStage.Video
         else -> SearchStage.Gallery
     }
     // A fading-out empty grid can anchor the new results to the shared pagination footer.
-    key(activeSite.id, uiState.submittedQuery, uiState.scope, uiState.sort) {
+    key(activeSite.id, uiState.effectiveMediaKind, uiState.submittedQuery, uiState.scope, uiState.sort) {
         when (singleStage) {
             SearchStage.Auth -> {
                 BrowseAuthGateCard(
@@ -119,7 +119,7 @@ internal fun SingleSiteResultsBody(
             }
             SearchStage.Loading -> {
                 SearchActiveLoadingState(subtitle = "正在检索 ${activeSite.shortName}…") {
-                    ExploreLoadingGrid(isVideo = activeSite.primaryKind == MediaKind.VIDEO)
+                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
                 }
             }
             SearchStage.Error -> {

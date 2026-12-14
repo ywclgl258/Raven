@@ -28,13 +28,14 @@ internal class SearchHistoryActions(
 ) {
     private val input = session.input
 
-    fun selectHistoryEntry(entry: SearchHistoryEntry) {
+    fun selectHistoryEntry(entry: SearchHistoryEntry, currentSiteId: SiteId?) {
         val targetMode = if (entry.siteId == SiteId.GLOBAL) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE
         session.resetResults(targetMode, entry.siteId)
         input.update {
             it.copy(
                 mode = targetMode, query = entry.query, scope = entry.scope, sort = FeedSort.DEFAULT,
-                mediaKind = null, languageOverride = null, advancedFilters = AdvancedSearchFilters(), crossSiteFilterSiteId = null,
+                mediaKind = it.mediaKind.takeIf { targetMode == SearchMode.SINGLE_SITE && sites.selectedSiteId(currentSiteId) == entry.siteId },
+                languageOverride = null, advancedFilters = AdvancedSearchFilters(), crossSiteFilterSiteId = null,
             )
         }
         val siteId = entry.siteId
@@ -93,7 +94,7 @@ internal class SearchHistoryActions(
             val saved = subscriptions.saveSavedSearch(
                 SavedSearch(
                     id = "", name = name, query = query, scope = searchScope, siteIds = targetSites,
-                    mediaKind = snapshot.mediaKind, sort = sort, language = language, filters = filters,
+                    mediaKind = snapshot.requestMediaKind(plugin), sort = sort, language = language, filters = filters,
                 ),
             )
             input.update { it.copy(lastSavedNotice = "已保存搜索「${saved.name}」") }
@@ -128,14 +129,13 @@ internal class SearchHistoryActions(
                 mode = targetMode,
                 query = query,
                 scope = savedSearch.scope,
-                mediaKind = savedSearch.mediaKind,
                 sort = savedSearch.sort,
                 languageOverride = savedSearch.language.takeUnless {
                     it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
                 },
                 advancedFilters = savedSearch.filters,
                 crossSiteFilterSiteId = null,
-            )
+            ).withSearchKind(savedSearch.mediaKind.takeIf { targetMode == SearchMode.SINGLE_SITE })
         }
         session.submit(targetMode, validSites.firstOrNull(), validSites.takeIf { targetMode == SearchMode.CROSS_SITE })
     }

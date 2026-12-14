@@ -34,7 +34,7 @@ internal fun SearchDestination(
     val overlays = rememberSearchOverlays()
     val controlsVisible = rememberSaveable(
         uiState.mode, uiState.activeSite?.id, uiState.submittedQuery, uiState.crossSiteFilterSiteId,
-        uiState.hasSearchedSingleSite, uiState.hasSearchedCrossSite,
+        uiState.mediaKind, uiState.hasSearchedSingleSite, uiState.hasSearchedCrossSite,
     ) { mutableStateOf(true) }
 
     val activeSite = uiState.activeSite

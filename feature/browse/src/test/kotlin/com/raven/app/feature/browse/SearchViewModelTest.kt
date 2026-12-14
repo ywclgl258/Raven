@@ -20,7 +20,10 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -36,6 +39,114 @@ class SearchViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `switching kinds restarts the submitted query and ignores late first and next pages`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val first = CompletableDeferred<Unit>()
+        val append = CompletableDeferred<Unit>()
+        val site = mediaSearchSite { request ->
+            val kind = requireNotNull(request.mediaKind)
+            if (kind == MediaKind.VIDEO) withContext(NonCancellable) { first.await() }
+            if (kind == MediaKind.PHOTO && request.page == 3) withContext(NonCancellable) { append.await() }
+            FeedPage(
+                listOf(sampleMediaItem(request.siteId, "$kind-${request.page}", kind)),
+                nextPage = request.page + 1, nextCursor = "after-${request.page}", hasMore = true,
+            )
+        }
+        val vm = harness.searchViewModel(listOf(site), RavenRoute.Search(initialQuery = "render"))
+        vm.uiState.test {
+            try {
+                advanceUntilIdle()
+                val initial = expectMostRecentItem()
+                assertTrue(initial.singleSiteLoading)
+                assertEquals(MediaKind.VIDEO, initial.mediaKind)
+                assertEquals(listOf(MediaKind.VIDEO, MediaKind.PHOTO), initial.mediaKinds)
+                vm.selectMediaKind(MediaKind.PHOTO)
+                advanceUntilIdle()
+                assertEquals(listOf("PHOTO-1"), expectMostRecentItem().singleSiteItems.map { it.id })
+                first.complete(Unit)
+                advanceUntilIdle()
+                assertEquals(listOf("PHOTO-1"), vm.uiState.value.singleSiteItems.map { it.id })
+                vm.selectMediaKind(MediaKind.PHOTO)
+                vm.loadNextSingleSitePage()
+                advanceUntilIdle()
+                val gallery = expectMostRecentItem()
+                assertEquals(listOf("PHOTO-1", "PHOTO-2"), gallery.singleSiteItems.map { it.id })
+                assertFalse(FeedSort.DURATION in gallery.availableSorts)
+                assertFalse(AdvancedFilterField.DURATION in gallery.supportedFilters)
+                vm.loadNextSingleSitePage()
+                advanceUntilIdle()
+                assertTrue(expectMostRecentItem().singleSiteLoadingMore)
+                vm.selectMediaKind(MediaKind.VIDEO)
+                advanceUntilIdle()
+                assertEquals(listOf("VIDEO-1"), expectMostRecentItem().singleSiteItems.map { it.id })
+            } finally {
+                first.complete(Unit)
+                append.complete(Unit)
+            }
+            advanceUntilIdle()
+            assertEquals(listOf("VIDEO-1"), vm.uiState.value.singleSiteItems.map { it.id })
+            assertTrue(site.searchRequests.all { it.query == "render" })
+            assertEquals(listOf(1, 1, 2, 3, 1), site.searchRequests.map { it.page })
+            assertEquals(listOf(null, null, "after-1", "after-2", null), site.searchRequests.map { it.cursor })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `gallery selection alone does not load home submit a draft or survive a site switch`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = mediaSearchSite()
+        val ordinary = FakeSitePlugin(
+            site.descriptor.copy(id = SiteId.R34V, supportedKinds = setOf(MediaKind.VIDEO)),
+            searchHandler = { FeedPage(emptyList()) },
+        )
+        val undeclared = FakeSitePlugin(site.descriptor.copy(id = SiteId.XXCOSPLAY), searchHandler = { FeedPage(emptyList()) })
+        harness.preferencesRepository.sites.setActiveSiteId(site.id)
+        val route = RavenRoute.Search(initialMediaKind = MediaKind.PHOTO.name)
+        val vm = harness.searchViewModel(listOf(site, ordinary, undeclared), route)
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(MediaKind.PHOTO, expectMostRecentItem().effectiveMediaKind)
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertTrue(site.homeRequests.isEmpty() && site.feedRequests.isEmpty() && site.searchRequests.isEmpty())
+            vm.selectMediaKind(MediaKind.VIDEO)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().hotWorksRanking.isNotEmpty())
+            vm.updateQuery("draft")
+            vm.selectMediaKind(MediaKind.PHOTO)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().hotWorksRanking.isEmpty())
+            assertTrue(site.searchRequests.isEmpty())
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(MediaKind.PHOTO, site.searchRequests.single().mediaKind)
+            vm.clearQuery()
+            advanceUntilIdle()
+            val discovery = expectMostRecentItem()
+            assertTrue(discovery.hotWorksRanking.isEmpty())
+            vm.selectHistoryEntry(discovery.searchHistory.single())
+            advanceUntilIdle()
+            assertEquals(listOf(MediaKind.PHOTO, MediaKind.PHOTO), site.searchRequests.map { it.mediaKind })
+            vm.selectActiveSite(ordinary.id)
+            advanceUntilIdle()
+            val reset = expectMostRecentItem()
+            assertTrue(reset.mediaKinds.isEmpty())
+            assertEquals(MediaKind.VIDEO, reset.effectiveMediaKind)
+            assertEquals(null, ordinary.searchRequests.single().mediaKind)
+            vm.selectActiveSite(undeclared.id)
+            vm.selectMediaKind(MediaKind.PHOTO)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().mediaKinds.isEmpty())
+            assertEquals(null, undeclared.searchRequests.single().mediaKind)
+            vm.selectActiveSite(site.id)
+            advanceUntilIdle()
+            assertEquals(MediaKind.VIDEO, site.searchRequests.last().mediaKind)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 
     @Test
     fun `single-site search drives scopes and advanced filters from plugin, records history, and suggests tags`() =

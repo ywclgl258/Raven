@@ -5,6 +5,7 @@ import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
@@ -33,7 +34,10 @@ internal class SearchInputEditor(
             session.single.reset(activeSite())
         }
         input.update {
-            it.copy(mode = mode, submittedQuery = if (query.isEmpty()) "" else it.submittedQuery, crossSiteFilterSiteId = null)
+            it.copy(
+                mode = mode, mediaKind = null, crossSiteFilterSiteId = null,
+                submittedQuery = if (query.isEmpty()) "" else it.submittedQuery,
+            )
         }
         if (query.isNotEmpty() || (mode == SearchMode.SINGLE_SITE && !snapshot.advancedFilters.isEmpty)) session.submit()
     }
@@ -55,6 +59,24 @@ internal class SearchInputEditor(
         }
         if (repeatSearch) session.submit(overrideSingleSiteId = siteId)
         scope.launch { preferences.sites.recordSiteOpen(siteId) }
+    }
+
+    fun selectMediaKind(kind: MediaKind, currentSiteId: SiteId?) {
+        val snapshot = input.value
+        if (snapshot.mode != SearchMode.SINGLE_SITE) return
+        val siteId = sites.selectedSiteId(currentSiteId) ?: return
+        val plugin = registry.get(siteId)
+        val kinds = plugin.searchMediaKinds()
+        if (kind !in kinds || kind == snapshot.requestMediaKind(plugin, kinds)) return
+
+        val next = snapshot.withSearchKind(kind)
+        val query = next.query.trim()
+        val repeatSearch = query == next.submittedQuery && (query.isNotEmpty() ||
+            (session.single.current().hasSearched && (!next.advancedFilters.isEmpty || next.hasLanguageFilter(siteId))))
+        session.cancelPending()
+        input.value = next.copy(submittedQuery = if (repeatSearch) query else "", lastSavedNotice = null)
+        session.single.reset(siteId, loading = repeatSearch, mediaKind = kind)
+        if (repeatSearch) session.submit(overrideSingleSiteId = siteId)
     }
 
     fun updateQuery(newQuery: String) {

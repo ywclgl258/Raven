@@ -13,6 +13,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
@@ -85,6 +86,8 @@ interface GallerySource {
 
 interface SearchSource {
     suspend fun search(request: FeedRequest): FeedPage
+    /** Kinds independently searchable via FeedRequest.mediaKind; browsing support alone is not sufficient. */
+    val supportedMediaKinds: Set<MediaKind> get() = emptySet()
     val supportedScopes: Set<SearchScope> get() = setOf(SearchScope.ALL)
     val supportedFilters: Set<AdvancedFilterField> get() = emptySet()
     val supportsExcludeTags: Boolean get() = false

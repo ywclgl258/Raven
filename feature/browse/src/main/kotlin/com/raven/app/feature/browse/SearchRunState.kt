@@ -64,6 +64,7 @@ internal data class SearchInputState(
 
 internal data class SingleSiteResultState(
     val siteId: SiteId? = null,
+    val mediaKind: MediaKind? = null,
     val authEpoch: Long = 0L,
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,

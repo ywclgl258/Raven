@@ -7,6 +7,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
@@ -54,11 +55,12 @@ internal class SingleSiteSearchRunner(
         paginateJob = null
     }
 
-    fun reset(siteId: SiteId?, loading: Boolean = false) {
+    fun reset(siteId: SiteId?, loading: Boolean = false, mediaKind: MediaKind? = null) {
         cancel()
         activeSubmittedRequest = null
         _state.value = SingleSiteResultState(
             siteId = siteId,
+            mediaKind = mediaKind,
             authEpoch = sessionStore.browseEpoch(siteId?.let(siteRegistry::get)),
             hasSearched = loading,
             isLoading = loading,
@@ -181,7 +183,9 @@ internal class SingleSiteSearchRunner(
         activeSubmittedRequest = null
         val plugin = siteRegistry.get(targetSiteId)
         val epoch = sessionStore.browseEpoch(plugin)
-        val initial = SingleSiteResultState(siteId = targetSiteId, authEpoch = epoch, hasSearched = true)
+        val initial = SingleSiteResultState(
+            siteId = targetSiteId, mediaKind = inputSnapshot.requestMediaKind(plugin), authEpoch = epoch, hasSearched = true,
+        )
         searchJob = scope.launch {
             if (!isCurrent(plugin, generation, epoch)) return@launch
             val searchSource = plugin?.searchSource

@@ -67,7 +67,7 @@ internal fun SearchFiltersSheet(
         RavenGroupedSection(
             modifier = Modifier.verticalScroll(rememberScrollState()).testTag("search_filters_sheet"),
         ) {
-            val sortKind = if (isSingleSite) activeSite?.primaryKind else null
+            val sortKind = if (isSingleSite) uiState.mediaKind ?: activeSite?.primaryKind else null
             SearchFilterEditorRow(R.string.browse_search_filter_sort, uiState.sort.displayLabel(sortKind),
                 "search_sort_chip", onClick = { onOpenEditor(SearchOverlay.Sort) })
             RavenGroupedDivider()

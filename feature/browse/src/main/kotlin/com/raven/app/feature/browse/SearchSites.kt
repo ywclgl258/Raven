@@ -25,8 +25,10 @@ internal class SearchSites(
 ) {
     val searchable get() = registry.allPlugins().filter { it.searchSource != null }.map { it.descriptor }
     private val mutex = Mutex()
+    private val routeKind = MediaKind.entries.firstOrNull { it.name == route.initialMediaKind }
+    val initialSingleKind = routeKind.takeUnless { route.crossSite }
     val initialCrossSiteIds = MutableStateFlow(
-        MediaKind.entries.firstOrNull { it.name == route.initialMediaKind }
+        routeKind?.takeIf { route.crossSite }
             ?.let { kind -> searchable.filter { kind in it.supportedKinds }.map { it.id } }
             ?.takeIf { it.isNotEmpty() },
     )

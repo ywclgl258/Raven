@@ -23,6 +23,7 @@ import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
@@ -41,6 +42,22 @@ class PublicSitePluginTest {
             override suspend fun loadHome(language: com.raven.app.core.model.ComicLanguage) = error("Unused")
             override suspend fun loadFeed(request: FeedRequest) = FeedPage(emptyList(), nextPage = 1)
         }
+    }
+
+    @Test fun publicSearchOnlyOffersKindsExplicitlyDeclaredByTheHostSource() {
+        val kinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
+        val dual = host.descriptor.copy(supportedKinds = kinds, capabilities = setOf(SiteCapability.FEED, SiteCapability.SEARCH))
+        val original = object : SitePlugin by host {
+            override val descriptor = dual
+            override val searchSource = object : SearchSource {
+                override val supportedMediaKinds = kinds
+                override suspend fun search(request: FeedRequest) = FeedPage(emptyList())
+            }
+        }
+        fun advertised(site: SitePlugin) = requireNotNull(PublicSitePlugin(site, { false }) { _, _ -> error("Unexpected call") }.searchSource)
+            .supportedMediaKinds
+        assertEquals(kinds, advertised(original))
+        assertTrue(advertised(CatalogSite(dual)).isEmpty())
     }
 
     @Test fun publicVideoAndSeriesRejectCrossSiteOutputAndHeaders() = runTest {

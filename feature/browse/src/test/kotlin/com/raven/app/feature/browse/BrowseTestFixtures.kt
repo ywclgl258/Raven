@@ -220,6 +220,7 @@ internal class FakeSitePlugin(
     private val requiresAuthGateFlag: Boolean = descriptor.networkProfile.requiresAuthGate,
     var isAuthenticated: Boolean = !requiresAuthGateFlag,
     var authUsername: String? = null,
+    private val searchKinds: Set<MediaKind> = emptySet(),
 ) : SitePlugin {
 
     val homeRequests = mutableListOf<ComicLanguage>()
@@ -253,6 +254,7 @@ internal class FakeSitePlugin(
                 return searchHandler.invoke(request)
             }
 
+            override val supportedMediaKinds: Set<MediaKind> = searchKinds
             override val supportedScopes: Set<SearchScope> = supportedScopesSet
             override val supportedFilters: Set<AdvancedFilterField> = supportedFiltersSet
             override val supportsExcludeTags: Boolean = supportsExcludeTagsFlag

@@ -26,6 +26,7 @@ internal class IwaraFeedSource(
     private val api: IwaraApi,
     private val session: IwaraSession,
 ) : FeedSource, SearchSource {
+    override val supportedMediaKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
     override val supportedScopes: Set<SearchScope> = DESCRIPTOR.searchScopes.toSet()
     override val supportedFilters: Set<AdvancedFilterField> = DESCRIPTOR.supportedFilters
     override val supportsExcludeTags: Boolean = false

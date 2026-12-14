@@ -74,8 +74,10 @@ internal class SearchScreenStateFlow(
 
     val discovery = SearchDiscoveryController(
         dispatchers, registry, sites.activeSiteId, sites.browse.visibility, sessionStore,
-        discoveryVisible = combine(session.input, session.single.state) { input, result ->
-            input.mode == SearchMode.SINGLE_SITE && !result.hasSearched
+        discoveryVisible = combine(session.input, session.single.state, sites.activeSiteId) { input, result, siteId ->
+            val plugin = registry.get(siteId)
+            val kind = input.requestMediaKind(plugin)
+            input.mode == SearchMode.SINGLE_SITE && !result.hasSearched && (kind == null || kind == plugin?.descriptor?.primaryKind)
         }.distinctUntilChanged(),
     )
 

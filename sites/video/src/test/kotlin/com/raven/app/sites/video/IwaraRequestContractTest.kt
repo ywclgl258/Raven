@@ -19,6 +19,27 @@ import org.junit.Test
 
 class IwaraRequestContractTest {
     @Test
+    fun `declared media kinds dispatch the same query to separate endpoints and continue images`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val source = IwaraSitePlugin(http, InMemorySiteSessionStore()).searchSource
+        assertEquals(setOf(MediaKind.VIDEO, MediaKind.PHOTO), source.supportedMediaKinds)
+        val urls = listOf("videos" to 0, "images" to 0, "images" to 1).map { (type, page) ->
+            "https://apiq.iwara.tv/search?page=$page&limit=20&type=$type&query=render".also { url ->
+                http.onGet(url, body = """{"page":$page,"limit":20,"count":21,"results":[{"id":"work$page","title":"Render"}]}""")
+            }
+        }
+        val request = FeedRequest(SiteId.IWARA, mediaKind = MediaKind.VIDEO, query = "render")
+        assertEquals(MediaKind.VIDEO, source.search(request).items.single().kind)
+        val gallery = request.copy(mediaKind = MediaKind.PHOTO)
+        val first = source.search(gallery)
+        assertEquals(MediaKind.PHOTO, first.items.single().kind)
+        val second = source.search(gallery.copy(page = requireNotNull(first.nextPage)))
+        assertEquals(MediaKind.PHOTO, second.items.single().kind)
+        assertFalse(second.hasMore)
+        assertEquals(urls, http.requests.map { it.url })
+    }
+
+    @Test
     fun `late login response cannot replace a newer session`() = runTest {
         val http = FakeHttpClientAdapter()
         val store = InMemorySiteSessionStore()

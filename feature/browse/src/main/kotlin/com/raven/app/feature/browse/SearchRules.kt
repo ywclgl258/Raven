@@ -8,6 +8,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -40,6 +41,31 @@ internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): Li
     return result
 }
 
+/** Only explicit, independently searchable kinds can become single-site choices. */
+internal fun SitePlugin?.searchMediaKinds(): List<MediaKind> {
+    val declared = this?.searchSource?.supportedMediaKinds.orEmpty()
+    if (this == null || declared.size < 2) return emptyList()
+    return MediaKind.entries.filter { it in declared && it in descriptor.supportedKinds }
+        .takeIf { it.size > 1 }.orEmpty()
+}
+
+internal fun SearchInputState.requestMediaKind(plugin: SitePlugin?, kinds: List<MediaKind> = plugin.searchMediaKinds()): MediaKind? {
+    if (mode != SearchMode.SINGLE_SITE || plugin == null) return null
+    val primary = plugin.descriptor.primaryKind
+    // Older single-kind recipes can explicitly carry their site's native kind.
+    if (kinds.isEmpty()) return mediaKind?.takeIf { it == primary }
+    return mediaKind?.takeIf { it in kinds } ?: primary.takeIf { it in kinds } ?: kinds.first()
+}
+
+internal fun SearchInputState.withSearchKind(kind: MediaKind?): SearchInputState {
+    if (kind?.isGallery != true) return copy(mediaKind = kind)
+    return copy(
+        mediaKind = kind,
+        sort = if (sort == FeedSort.DURATION) FeedSort.DEFAULT else sort,
+        advancedFilters = advancedFilters.copy(minDurationMinutes = null, maxDurationMinutes = null),
+    )
+}
+
 internal fun SearchSource?.resolveSearchScope(requested: SearchScope): SearchScope {
     val scopes = this?.supportedScopes.orEmpty()
     return if (requested in scopes) requested else scopes.minByOrNull { it.ordinal } ?: SearchScope.ALL
@@ -49,7 +75,7 @@ internal fun AdvancedSearchFilters.withExcludeTagSupport(supported: Boolean): Ad
     if (supported || excludeTags.isEmpty()) this else copy(excludeTags = emptyList())
 
 internal fun FeedRequest.hasSearchCriteria(input: SearchInputState): Boolean =
-    query != null || !advancedFilters.isEmpty || mediaKind != null ||
+    query != null || !advancedFilters.isEmpty ||
         (language != ComicLanguage.ALL && input.hasLanguageFilter(siteId))
 
 internal fun MediaItem.matchesSearchDate(filters: AdvancedSearchFilters): Boolean =
@@ -126,7 +152,7 @@ internal fun buildSearchRequest(
         language = effectiveLanguage,
         query = terms.query.ifBlank { null },
         scope = effectiveScope,
-        mediaKind = inputSnapshot.mediaKind,
+        mediaKind = inputSnapshot.requestMediaKind(plugin),
         advancedFilters = effectiveFilters,
     )
 }

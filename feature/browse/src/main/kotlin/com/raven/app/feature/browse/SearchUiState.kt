@@ -7,6 +7,7 @@ import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchHistoryEntry
 import com.raven.app.core.model.SearchScope
@@ -41,6 +42,8 @@ data class CrossSiteBucketState(
 data class SearchUiState(
     val mode: SearchMode = SearchMode.SINGLE_SITE,
     val activeSite: SiteDescriptor? = null,
+    val mediaKinds: List<MediaKind> = emptyList(),
+    val mediaKind: MediaKind? = null,
     val allSites: List<SiteDescriptor> = emptyList(),
     val searchableSites: List<SiteDescriptor> = emptyList(),
     val pinnedSiteIds: List<SiteId> = emptyList(),
@@ -95,6 +98,8 @@ data class SearchUiState(
     internal val singleSiteConnectionIssue: Boolean = false,
     internal val resolvingSites: Boolean = false,
 ) {
+    val effectiveMediaKind: MediaKind? get() = mediaKind ?: activeSite?.primaryKind
+
     val activeAdvancedFilterCount: Int
         get() = advancedFilters.activeFilterCount(
             language = if (supportsLanguageFilter) comicLanguage else ComicLanguage.ALL,
