@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -21,16 +20,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.UpdateInboxItem
 
 internal class InboxActions(
     val onClearMessage: () -> Unit,
     val onRefresh: () -> Unit,
-    val onSearchQueryChange: (String) -> Unit,
-    val onToggleUnreadOnly: () -> Unit,
-    val onSelectSourceFilter: (InboxSourceFilter) -> Unit,
-    val onSelectSiteFilter: (SiteId?) -> Unit,
+    val filters: InboxItemActions,
+    val onToggleLayout: () -> Unit,
     val onItemClick: (UpdateInboxItem) -> Unit,
     val onItemMenuClick: (UpdateInboxItem) -> Unit,
 )
@@ -54,34 +50,22 @@ internal fun SubscriptionUpdatesWaterfall(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("subscription_update_grid"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalItemSpacing = 12.dp,
         ) {
-            item(key = "inbox_header", span = StaggeredGridItemSpan.FullLine) {
-                SubscriptionUpdatesHeader(
-                    uiState = uiState,
-                    onClearMessage = actions.onClearMessage,
-                    onSearchQueryChange = actions.onSearchQueryChange,
-                    onToggleUnreadOnly = actions.onToggleUnreadOnly,
-                    onSelectSourceFilter = actions.onSelectSourceFilter,
-                    onSelectSiteFilter = actions.onSelectSiteFilter,
-                )
+            item(key = "inbox_header", contentType = "header", span = StaggeredGridItemSpan.FullLine) {
+                SubscriptionUpdatesHeader(uiState, actions, LibraryCollectionLayout.WATERFALL)
             }
-
             if (uiState.inboxItems.isEmpty()) {
-                item(key = "inbox_empty", span = StaggeredGridItemSpan.FullLine) {
-                    SubscriptionUpdatesEmptyState(
-                        uiState = uiState,
-                        onRefresh = actions.onRefresh,
-                        onClearSearch = { actions.onSearchQueryChange("") },
-                        onViewAll = { actions.onToggleUnreadOnly() },
-                    )
+                item(key = "inbox_empty", contentType = "empty", span = StaggeredGridItemSpan.FullLine) {
+                    SubscriptionUpdatesEmptyState(uiState, actions)
                 }
             } else {
                 items(
                     items = uiState.inboxItems,
                     key = { it.id },
+                    contentType = { "update" },
                 ) { entry ->
                     val siteLabel = uiState.siteLabels[entry.item.siteId] ?: entry.item.siteId.value
                     val sourcePrefix = entry.sourceKind.displayLabel()
@@ -118,48 +102,36 @@ internal fun SubscriptionUpdatesList(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("subscription_update_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(key = "inbox_header") {
-            SubscriptionUpdatesHeader(
-                uiState = uiState,
-                onClearMessage = actions.onClearMessage,
-                onSearchQueryChange = actions.onSearchQueryChange,
-                onToggleUnreadOnly = actions.onToggleUnreadOnly,
-                onSelectSourceFilter = actions.onSelectSourceFilter,
-                onSelectSiteFilter = actions.onSelectSiteFilter,
-            )
-        }
-
-        if (uiState.inboxItems.isEmpty()) {
-            item(key = "inbox_empty") {
-                SubscriptionUpdatesEmptyState(
-                    uiState = uiState,
-                    onRefresh = actions.onRefresh,
-                    onClearSearch = { actions.onSearchQueryChange("") },
-                    onViewAll = { actions.onToggleUnreadOnly() },
-                )
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "inbox_header", contentType = "header") {
+                SubscriptionUpdatesHeader(uiState, actions, LibraryCollectionLayout.LIST)
             }
-        } else {
-            items(
-                count = uiState.inboxItems.size,
-                key = { index -> uiState.inboxItems[index].id },
-            ) { index ->
-                val entry = uiState.inboxItems[index]
-                val siteLabel = uiState.siteLabels[entry.item.siteId] ?: entry.item.siteId.value
-                val sourcePrefix = entry.sourceKind.displayLabel()
-                SubscriptionUpdateListRow(
-                    entry = entry,
-                    siteLabel = siteLabel,
-                    sourcePrefix = sourcePrefix,
-                    onClick = { actions.onItemClick(entry) },
-                    onLongClick = { actions.onItemMenuClick(entry) },
-                    onMenuClick = { actions.onItemMenuClick(entry) },
-                    modifier = libraryItemMotion().testTag("inbox_list_item_${entry.id}"),
-                )
+            if (uiState.inboxItems.isEmpty()) {
+                item(key = "inbox_empty", contentType = "empty") {
+                    SubscriptionUpdatesEmptyState(uiState, actions)
+                }
+            } else {
+                items(
+                    count = uiState.inboxItems.size,
+                    key = { index -> uiState.inboxItems[index].id },
+                    contentType = { "update" },
+                ) { index ->
+                    val entry = uiState.inboxItems[index]
+                    val siteLabel = uiState.siteLabels[entry.item.siteId] ?: entry.item.siteId.value
+                    val sourcePrefix = entry.sourceKind.displayLabel()
+                    SubscriptionUpdateListRow(
+                        entry = entry,
+                        siteLabel = siteLabel,
+                        sourcePrefix = sourcePrefix,
+                        onClick = { actions.onItemClick(entry) },
+                        onLongClick = { actions.onItemMenuClick(entry) },
+                        onMenuClick = { actions.onItemMenuClick(entry) },
+                        modifier = libraryItemMotion().testTag("inbox_list_item_${entry.id}"),
+                    )
+                }
             }
-        }
         }
         RavenScrollToTopButton(
             listState = listState,

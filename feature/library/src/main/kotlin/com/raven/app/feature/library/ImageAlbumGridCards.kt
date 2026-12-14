@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,12 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
@@ -36,7 +34,6 @@ import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.RavenTabularSmallTextStyle
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.ImageFavorite
-import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun ImageFavoritesAlbumControls(
@@ -45,30 +42,37 @@ internal fun ImageFavoritesAlbumControls(
     onPlay: () -> Unit,
     onFilterTags: () -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    LibraryFilterRow(actions = {
         if (!uiState.selection.active) {
-            item {
-                RavenTextButton(
-                    text = "幻灯片",
-                    onClick = onPlay,
-                    enabled = uiState.items.isNotEmpty(),
-                    leadingIcon = RavenIcons.Outlined.PlayArrow,
-                )
-            }
-            item { RavenTextButton("多选", actions.selection.enterSelection, enabled = uiState.items.isNotEmpty()) }
+            RavenIconButton(
+                icon = RavenIcons.Outlined.PlayArrow,
+                contentDescription = "幻灯片",
+                onClick = onPlay,
+                enabled = uiState.items.isNotEmpty(),
+            )
+            RavenIconButton(
+                icon = RavenIcons.Outlined.CheckBox,
+                contentDescription = "多选",
+                onClick = actions.selection.enterSelection,
+                enabled = uiState.items.isNotEmpty(),
+            )
         }
-        items(ImageFavoritesGrouping.entries, key = { it.name }) { grouping ->
-            RavenFilterChip(grouping.label, uiState.grouping == grouping, { actions.filters.selectGrouping(grouping) })
-        }
-        if (uiState.tagOptions.isNotEmpty()) {
-            item {
-                RavenFilterChip(
-                    label = uiState.selectedTag?.label ?: "标签筛选",
-                    selected = uiState.selectedTag != null,
-                    onClick = onFilterTags,
-                    leadingIcon = RavenIcons.Outlined.FilterList,
-                )
-            }
+    }) {
+        LibraryFilterPicker(
+            title = stringResource(R.string.library_filter_grouping),
+            options = ImageFavoritesGrouping.entries,
+            current = uiState.grouping,
+            label = ImageFavoritesGrouping::label,
+            onSelect = actions.filters.selectGrouping,
+        )
+        LibrarySiteFilter(uiState.siteOptions, uiState.siteFilter, actions.filters.selectSiteFilter)
+        if (uiState.tagOptions.isNotEmpty() || uiState.selectedTag != null) {
+            RavenFilterChip(
+                label = uiState.selectedTag?.label ?: stringResource(R.string.library_filter_tag),
+                selected = uiState.selectedTag != null,
+                onClick = onFilterTags,
+                trailingIcon = RavenIcons.Outlined.ExpandMore,
+            )
         }
     }
 }

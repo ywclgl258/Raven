@@ -56,8 +56,12 @@ fun RavenFilterChip(
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
+    trailingIcon: ImageVector? = null,
 ) {
-        RavenFilterChipImpl(label, selected, onClick, modifier, leadingIcon, enabled, onLongClick, onDismiss, null, null)
+    RavenFilterChipImpl(
+        label, selected, onClick, modifier, leadingIcon, enabled, onLongClick, onDismiss,
+        highlightState = null, highlightKey = null, trailingIcon = trailingIcon,
+    )
 }
 
 @Composable
@@ -72,6 +76,7 @@ internal fun RavenFilterChipImpl(
     onDismiss: (() -> Unit)?,
     highlightState: RavenHighlightState?,
     highlightKey: Any?,
+    trailingIcon: ImageVector? = null,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
@@ -113,6 +118,7 @@ internal fun RavenFilterChipImpl(
         selected = selected,
         contentColor = contentColor,
         leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
         enabled = enabled,
         onDismiss = onDismiss,
         containerColorState = containerColorState,
@@ -132,6 +138,7 @@ private fun FilterChipContent(
     selected: Boolean,
     contentColor: Color,
     leadingIcon: ImageVector?,
+    trailingIcon: ImageVector?,
     enabled: Boolean,
     onDismiss: (() -> Unit)?,
     containerColorState: State<Color>,
@@ -162,19 +169,22 @@ private fun FilterChipContent(
                 }
                 .then(chipRimModifier)
                 .padding(
-                    start = 14.dp,
-                    end = if (onDismiss != null) 4.dp else 14.dp,
+                    start = if (trailingIcon == null) 14.dp else 10.dp,
+                    end = when {
+                        onDismiss != null -> 4.dp
+                        trailingIcon != null -> 8.dp
+                        else -> 14.dp
+                    },
                     top = if (onDismiss != null) 1.dp else 7.dp,
                     bottom = if (onDismiss != null) 1.dp else 7.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (trailingIcon == null) 6.dp else 4.dp),
         ) {
-            if (leadingIcon != null) {
-                Icon(leadingIcon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
-            }
+            FilterChipIcon(leadingIcon, contentColor)
             Text(
                 text = label,
+                modifier = if (trailingIcon != null) Modifier.weight(1f, fill = false) else Modifier,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
@@ -182,11 +192,17 @@ private fun FilterChipContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            FilterChipIcon(trailingIcon, contentColor)
             if (onDismiss != null) {
                 FilterChipDismissButton(label = label, tint = contentColor, enabled = enabled, onDismiss = onDismiss)
             }
         }
     }
+}
+
+@Composable
+private fun FilterChipIcon(icon: ImageVector?, tint: Color) {
+    if (icon != null) Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
 }
 
 @Composable

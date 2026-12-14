@@ -7,6 +7,8 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.database.repository.deleteSavedSearch
+import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.model.FeatureTutorialIds
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SavedSearch
@@ -25,8 +27,6 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import com.raven.app.core.database.repository.deleteSavedSearch
-import com.raven.app.core.database.repository.observeSavedSearches
 
 class SubscriptionsViewModel(
     initialSiteId: SiteId? = null,
@@ -127,6 +127,17 @@ class SubscriptionsViewModel(
 
     fun selectInboxSiteFilter(siteId: SiteId?) {
         controls.update { it.copy(inboxSiteFilter = siteId) }
+    }
+
+    internal fun resetInboxFilters() {
+        controls.update {
+            it.copy(
+                inboxSearchQuery = "",
+                inboxUnreadOnly = false,
+                inboxSourceFilter = InboxSourceFilter.ALL,
+                inboxSiteFilter = null,
+            )
+        }
     }
 
     fun updateInboxSearchQuery(query: String) {

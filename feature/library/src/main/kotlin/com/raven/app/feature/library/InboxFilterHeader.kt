@@ -2,37 +2,32 @@ package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenSearchField
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.designsystem.theme.tabular
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.ravenCardSurface
+import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
-internal fun InboxRefreshProgress(colors: RavenExtendedColors, uiState: SubscriptionsUiState) {
-    if (uiState.refreshProgress.isRefreshing) {
-        val p = uiState.refreshProgress
+internal fun InboxRefreshProgress(p: InboxRefreshProgress, modifier: Modifier = Modifier) {
+    val colors = LocalRavenColors.current
+    if (p.isRefreshing) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .ravenCardSurface(shape = RavenShapes.ControlShape)
                 .padding(12.dp),
@@ -60,110 +55,78 @@ internal fun InboxRefreshProgress(colors: RavenExtendedColors, uiState: Subscrip
 @Composable
 internal fun SubscriptionUpdatesHeader(
     uiState: SubscriptionsUiState,
-    onClearMessage: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    onToggleUnreadOnly: () -> Unit,
-    onSelectSourceFilter: (InboxSourceFilter) -> Unit,
-    onSelectSiteFilter: (SiteId?) -> Unit,
+    actions: InboxActions,
+    layout: LibraryCollectionLayout,
 ) {
-    val colors = LocalRavenColors.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        InboxRefreshProgress(colors, uiState)
-
-        if (!uiState.message.isNullOrBlank()) {
-            LibraryFeedbackBanner(
-                message = uiState.message.orEmpty(),
-                tone = RavenStatusTone.ACCENT,
-                onDismiss = onClearMessage,
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        InboxRefreshProgress(uiState.refreshProgress)
+        uiState.message?.takeIf { it.isNotBlank() }?.let {
+            LibraryFeedbackBanner(message = it, tone = RavenStatusTone.ACCENT, onDismiss = actions.onClearMessage)
         }
-
-        if (uiState.totalInboxCount == 0 && uiState.inboxSearchQuery.isEmpty() && !uiState.inboxUnreadOnly &&
-            uiState.inboxSourceFilter == InboxSourceFilter.ALL && uiState.inboxSiteFilter == null
-        ) return@Column
+        if (uiState.totalInboxCount == 0 && !uiState.hasInboxFilters && uiState.inboxSearchQuery.isEmpty()) return@Column
         RavenSearchField(
             query = uiState.inboxSearchQuery,
-            onQueryChange = onSearchQueryChange,
-            placeholder = "搜索标题、站点或订阅来源…",
+            onQueryChange = actions.filters.updateInboxSearchQuery,
+            placeholder = stringResource(R.string.inbox_search_hint),
             modifier = Modifier.testTag("inbox_search_field"),
         )
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RavenFilterChip(
-                    label = "仅看未读 (${uiState.unreadCount})",
-                    selected = uiState.inboxUnreadOnly,
-                    onClick = onToggleUnreadOnly,
-                    modifier = Modifier.testTag("inbox_unread_filter_chip"),
-                )
-            }
-            RavenFilterChipRow(
-                items = InboxSourceFilter.entries,
-                selectedItem = uiState.inboxSourceFilter,
-                labelProvider = { filter ->
-                    when (filter) {
-                        InboxSourceFilter.ALL -> filter.label
-                        InboxSourceFilter.TAG_SUBSCRIPTION ->
-                            if (uiState.unreadTagCount > 0) "${filter.label} (${uiState.unreadTagCount})" else filter.label
-                        InboxSourceFilter.SAVED_SEARCH ->
-                            if (uiState.unreadSavedSearchCount > 0) "${filter.label} (${uiState.unreadSavedSearchCount})" else filter.label
-                        InboxSourceFilter.SERIES_FOLLOW ->
-                            if (uiState.unreadSeriesCount > 0) "${filter.label} (${uiState.unreadSeriesCount})" else filter.label
-                    }
-                },
-                onItemSelected = onSelectSourceFilter,
-                keyProvider = { it.name },
-                contentPadding = PaddingValues(0.dp),
+        LibraryFilterRow(actions = { LibraryCollectionLayoutButton(layout, actions.onToggleLayout) }) {
+            RavenFilterChip(
+                label = stringResource(R.string.inbox_filter_unread),
+                selected = uiState.inboxUnreadOnly,
+                onClick = { actions.filters.setInboxUnreadOnly(!uiState.inboxUnreadOnly) },
+                modifier = Modifier.testTag("inbox_unread_filter_chip"),
             )
-        }
-
-        if (uiState.inboxSiteOptions.isNotEmpty()) {
-            LibrarySiteFilterChips(
-                options = uiState.inboxSiteOptions,
-                selectedSiteId = uiState.inboxSiteFilter,
-                onSelectSite = onSelectSiteFilter,
-                contentPadding = PaddingValues(0.dp),
-            )
+            InboxSourcePicker(uiState, actions.filters.selectInboxSourceFilter)
+            LibrarySiteFilter(uiState.inboxSiteOptions, uiState.inboxSiteFilter, actions.filters.selectInboxSiteFilter)
         }
     }
 }
 
 @Composable
-internal fun SubscriptionUpdatesEmptyState(
-    uiState: SubscriptionsUiState,
-    onRefresh: () -> Unit,
-    onClearSearch: () -> Unit,
-    onViewAll: () -> Unit,
-) {
+private fun InboxSourcePicker(state: SubscriptionsUiState, onSelect: (InboxSourceFilter) -> Unit) {
+    val counts = mapOf(
+        InboxSourceFilter.TAG_SUBSCRIPTION to state.unreadTagCount,
+        InboxSourceFilter.SAVED_SEARCH to state.unreadSavedSearchCount,
+        InboxSourceFilter.SERIES_FOLLOW to state.unreadSeriesCount,
+    )
+    val sourceLabel = stringResource(R.string.inbox_source_label)
+    val unreadFormat = stringResource(R.string.inbox_source_unread)
+    LibraryFilterPicker(
+        title = stringResource(R.string.inbox_filter_source),
+        options = InboxSourceFilter.entries,
+        current = state.inboxSourceFilter,
+        onSelect = onSelect,
+        label = { if (it == InboxSourceFilter.ALL) sourceLabel else it.label },
+        optionLabel = { source ->
+            val unread = counts[source] ?: 0
+            if (unread > 0) unreadFormat.format(source.label, unread) else source.label
+        },
+    )
+}
+
+@Composable
+internal fun SubscriptionUpdatesEmptyState(uiState: SubscriptionsUiState, actions: InboxActions) {
     if (uiState.refreshProgress.isRefreshing) return
-    val isSearching = uiState.inboxSearchQuery.isNotBlank()
+    val filtered = uiState.hasInboxFilters
+    val unreadOnly = uiState.inboxUnreadOnly && uiState.unreadCount == 0
     RavenEmptyState(
         title = when {
-            isSearching -> "没有匹配的订阅更新"
-            uiState.inboxUnreadOnly -> "没有未读订阅更新"
+            unreadOnly -> stringResource(R.string.inbox_no_unread)
+            filtered -> stringResource(R.string.inbox_filter_empty)
             else -> "暂无订阅更新"
         },
         message = when {
-            isSearching -> "尝试更换关键词，或清除搜索与筛选条件后重试。"
-            uiState.inboxUnreadOnly -> "所有标签订阅与保存搜索的新内容均已阅读。"
+            unreadOnly -> stringResource(R.string.inbox_read_message)
+            filtered -> stringResource(R.string.inbox_filter_empty_message)
             else -> "首次检查会记住当前进度，此后只显示新增作品。"
         },
-        icon = RavenIcons.Outlined.NotificationsActive,
         actionLabel = when {
-            isSearching -> "清除搜索"
-            uiState.inboxUnreadOnly -> "查看全部记录"
-            else -> "立即检查更新"
+            !filtered -> "立即检查更新"
+            uiState.inboxSearchQuery.isNotBlank() -> stringResource(R.string.inbox_clear_search_filters)
+            else -> stringResource(R.string.inbox_clear_filters)
         },
-        onActionClick = {
-            when {
-                isSearching -> onClearSearch()
-                uiState.inboxUnreadOnly -> onViewAll()
-                else -> onRefresh()
-            }
-        },
+        onActionClick = if (filtered) actions.filters.resetFilters else actions.onRefresh,
+        icon = RavenIcons.Outlined.NotificationsActive,
     )
 }

@@ -41,7 +41,8 @@ internal fun LazyGridScope.imageAlbumHeaders(
             LibraryFeedbackBanner(message, tone = RavenStatusTone.ACCENT, onDismiss = actions.items.clearMessage)
         }
     }
-    if (uiState.totalCount == 0 && uiState.searchQuery.isBlank() && uiState.siteFilter == null && onClear == null) return
+    val showControls = uiState.totalCount > 0 || uiState.siteFilter != null || uiState.selectedTag != null
+    if (!showControls && uiState.searchQuery.isBlank() && onClear == null) return
     item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             RavenSearchField(
@@ -53,18 +54,8 @@ internal fun LazyGridScope.imageAlbumHeaders(
             onClear?.let { ImageFavoritesClearButton(it, enabled = selection.exportProgress == null) }
         }
     }
-    if (uiState.siteOptions.isNotEmpty()) {
-        item(key = "sites", span = { GridItemSpan(maxLineSpan) }) {
-            LibrarySiteFilterChips(
-                uiState.siteOptions,
-                uiState.siteFilter,
-                actions.filters.selectSiteFilter,
-                contentPadding = PaddingValues(0.dp),
-            )
-        }
-    }
-    if (uiState.totalCount > 0) {
-        item(key = "album_controls", span = { GridItemSpan(maxLineSpan) }) {
+    if (showControls) {
+        item(key = "album_controls", contentType = "filters", span = { GridItemSpan(maxLineSpan) }) {
             ImageFavoritesAlbumControls(uiState, actions, onPlay, onFilterTags)
         }
     }

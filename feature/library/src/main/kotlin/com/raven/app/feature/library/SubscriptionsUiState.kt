@@ -81,6 +81,10 @@ data class SubscriptionsUiState(
     val groupSaveToken: Int = 0,
 )
 
+internal val SubscriptionsUiState.hasInboxFilters: Boolean
+    get() = inboxSearchQuery.isNotBlank() || inboxUnreadOnly ||
+        inboxSourceFilter != InboxSourceFilter.ALL || inboxSiteFilter != null
+
 /** Wrapper passed through Koin `parametersOf(...)` to avoid `@JvmInline value class` boxing issues. */
 data class SubscriptionsParams(val initialSiteId: SiteId? = null)
 

@@ -35,7 +35,7 @@ internal fun LazyListScope.shelfFilterItem(
 
             ShelfDetailFilterPanel(
                 uiState, onSelectCompletion, onSelectMediaKind, onSelectSite, onSelectAddedWindow,
-                onResetFilters, controls,
+                controls,
             )
         }
     }

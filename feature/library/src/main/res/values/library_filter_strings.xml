@@ -1,0 +1,35 @@
+<resources>
+    <string name="library_filter_site">站点</string>
+    <string name="library_filter_all_sites">全部站点</string>
+    <string name="library_filter_kind">内容类型</string>
+    <string name="library_filter_all_kinds">全部类型</string>
+    <string name="library_filter_completion">完成状态</string>
+    <string name="library_filter_added">加入时间</string>
+    <string name="library_filter_sort">排序方式</string>
+    <string name="library_filter_grouping">分组方式</string>
+    <string name="library_filter_tag">标签</string>
+    <string name="library_filter_hide">收起筛选</string>
+    <string name="library_filter_show">展开筛选</string>
+    <string name="inbox_source_label">来源</string>
+    <string name="inbox_filter_source">更新来源</string>
+    <string name="inbox_filter_unread">仅看未读</string>
+    <string name="inbox_source_unread">%1$s · %2$d 条未读</string>
+    <string name="inbox_summary">共 %1$d 条</string>
+    <string name="inbox_filtered_summary">%1$d / %2$d 条</string>
+    <string name="inbox_unread_count">未读 %1$d</string>
+    <string name="inbox_mark_filtered_read">将筛选结果标为已读</string>
+    <string name="inbox_mark_all_read">全部标为已读</string>
+    <string name="inbox_no_unread">没有未读订阅更新</string>
+    <string name="inbox_read_message">所有订阅更新均已阅读。</string>
+    <string name="inbox_filter_empty">没有匹配的更新</string>
+    <string name="inbox_filter_empty_message">试试其他关键词、来源或站点。</string>
+    <string name="inbox_clear_filters">清除筛选</string>
+    <string name="inbox_clear_search_filters">清除搜索与筛选</string>
+    <string name="inbox_search_hint">搜索订阅更新</string>
+    <string name="subscriptions_updates_title">订阅与更新</string>
+    <string name="subscriptions_summary">%1$d 个标签订阅</string>
+    <string name="subscriptions_add">添加订阅</string>
+    <string name="subscriptions_refresh">检查订阅更新</string>
+    <string name="subscriptions_refreshing">正在检查订阅更新</string>
+    <string name="library_import">导入</string>
+</resources>

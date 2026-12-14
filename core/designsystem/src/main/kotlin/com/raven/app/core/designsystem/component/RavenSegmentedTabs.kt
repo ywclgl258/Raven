@@ -80,7 +80,8 @@ fun <T> RavenSegmentedTabs(
             .border(0.5.dp, trackBorderBrush, RavenShapes.ControlShape),
     ) {
         val viewportPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-        val minimumWidth = if (items.size >= 5 && density.fontScale <= 1.15f) 68.dp else 84.dp
+        val canUseCompactWidth = items.size == 2 || (items.size >= 5 && density.fontScale <= 1.15f)
+        val minimumWidth = if (canUseCompactWidth) 68.dp else 84.dp
         val minimumSegmentPx = with(density) { (minimumWidth * fontScale).roundToPx() }
         val segmentPx = maxOf(viewportPx / items.size, minimumSegmentPx)
         RavenSegmentedTabTrack(

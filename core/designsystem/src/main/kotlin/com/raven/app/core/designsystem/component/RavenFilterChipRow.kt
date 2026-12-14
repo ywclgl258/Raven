@@ -31,7 +31,11 @@ fun <T> RavenFilterChipRow(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val colors = LocalRavenColors.current
-    val activeKey: Any? = selectedItem?.let { item -> keyProvider?.invoke(item) ?: item }
+    // A nullable option can represent "All". Resolve its key just like the visible chip.
+    val activeKey = items.indexOf(selectedItem).takeIf { it >= 0 }?.let { index ->
+        val item = items[index]
+        keyProvider?.invoke(item) ?: item
+    }
 
     RavenHighlightContainer(
         activeKey = activeKey,

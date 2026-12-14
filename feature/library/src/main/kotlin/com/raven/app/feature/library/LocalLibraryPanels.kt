@@ -11,10 +11,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
@@ -76,67 +82,72 @@ internal fun LocalImportProgress(
     }
 }
 
-/** 本地库面板层：本地导入面板与本地书籍网格卡。 */
 @Composable
-internal fun LocalImportPanel(
-    importState: LocalImportState,
-    onImportArchive: () -> Unit,
-    onImportFolder: () -> Unit,
-    onImportVideo: () -> Unit,
-    onImportNovel: () -> Unit,
-    onDismissStatus: () -> Unit,
-    modifier: Modifier = Modifier,
-    onCancelImport: () -> Unit = {},
-    onRetryImport: () -> Unit = {},
+internal fun LocalLibraryControlsRow(
+    uiState: LocalLibraryUiState,
+    filters: LocalLibraryFilterActions,
+    pickers: LocalImportPickers,
 ) {
-    val colors = LocalRavenColors.current
+    val empty = uiState.totalCount == 0 && uiState.kindFilter == LocalLibraryKindFilter.ALL
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val allKinds = stringResource(R.string.library_filter_all_kinds)
+    Column {
+        if (!empty) {
+            LibraryFilterRow(actions = {
+                RavenTextButton(
+                    text = stringResource(R.string.library_import),
+                    onClick = { expanded = !expanded },
+                    leadingIcon = if (expanded) RavenIcons.Outlined.ExpandLess else RavenIcons.Outlined.Add,
+                )
+            }) {
+                LibraryFilterPicker(
+                    title = stringResource(R.string.library_filter_kind),
+                    options = LocalLibraryKindFilter.entries,
+                    current = uiState.kindFilter,
+                    label = { if (it == LocalLibraryKindFilter.ALL) allKinds else it.label },
+                    onSelect = filters.selectKindFilter,
+                )
+                LibraryFilterPicker(
+                    title = stringResource(R.string.library_filter_sort),
+                    options = LocalLibrarySort.entries,
+                    current = uiState.sort,
+                    label = LocalLibrarySort::label,
+                    onSelect = filters.selectSort,
+                )
+            }
+        }
+        if (empty || expanded) LocalImportOptions(pickers, enabled = !uiState.importState.isImporting)
+    }
+}
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        LocalImportProgress(importState, onDismissStatus, onCancelImport, onRetryImport)
-
-        RavenGroupedSection(title = "快速导入与打开") {
+@Composable
+private fun LocalImportOptions(pickers: LocalImportPickers, enabled: Boolean) {
+    val options = listOf(
+        ImportOption("导入 CBZ / ZIP 漫画包", "自动自然排序并按内容去重", RavenIcons.Outlined.FolderZip, "cbz", pickers.archive),
+        ImportOption("导入图片目录", "选择包含漫画或写真图页的文件夹", RavenIcons.Outlined.FolderOpen, "folder", pickers.folder),
+        ImportOption("导入本地视频", "支持 MP4 / MKV / WebM / MOV 等常见格式", RavenIcons.Outlined.Movie, "video", pickers.video),
+        ImportOption("导入 EPUB / TXT 小说", "自动解析章节，可在轻小说阅读器中直接阅读", RavenIcons.Outlined.MenuBook, "novel", pickers.novel),
+    )
+    RavenGroupedSection(title = "快速导入与打开") {
+        options.forEachIndexed { index, option ->
+            if (index > 0) RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
-                title = "导入 CBZ / ZIP 漫画包",
-                subtitle = "自动自然排序并按内容去重",
-                icon = RavenIcons.Outlined.FolderZip,
-                enabled = !importState.isImporting,
+                title = option.title,
+                subtitle = option.subtitle,
+                icon = option.icon,
+                enabled = enabled,
                 showChevron = true,
-                onClick = onImportArchive,
-                modifier = Modifier.testTag("local_import_cbz_button"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "导入图片目录",
-                subtitle = "选择包含漫画或写真图页的文件夹",
-                icon = RavenIcons.Outlined.FolderOpen,
-                enabled = !importState.isImporting,
-                showChevron = true,
-                onClick = onImportFolder,
-                modifier = Modifier.testTag("local_import_folder_button"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "导入本地视频",
-                subtitle = "支持 MP4 / MKV / WebM / MOV 等常见格式",
-                icon = RavenIcons.Outlined.Movie,
-                enabled = !importState.isImporting,
-                showChevron = true,
-                onClick = onImportVideo,
-                modifier = Modifier.testTag("local_import_video_button"),
-            )
-            RavenGroupedDivider(insetWithIcon = true)
-            RavenGroupedRow(
-                title = "导入 EPUB / TXT 小说",
-                subtitle = "自动解析章节，可在轻小说阅读器中直接阅读",
-                icon = RavenIcons.Outlined.MenuBook,
-                enabled = !importState.isImporting,
-                showChevron = true,
-                onClick = onImportNovel,
-                modifier = Modifier.testTag("local_import_novel_button"),
+                onClick = option.onClick,
+                modifier = Modifier.testTag("local_import_${option.key}_button"),
             )
         }
     }
 }
+
+private class ImportOption(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val key: String,
+    val onClick: () -> Unit,
+)

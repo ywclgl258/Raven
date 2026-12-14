@@ -3,7 +3,6 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
@@ -19,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
-import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.storage.LocalBook
@@ -86,39 +84,18 @@ private fun LazyStaggeredGridScope.localGridHeader(
         }
     }
 
-    item(key = "local_saf_actions", span = StaggeredGridItemSpan.FullLine) {
-        LocalImportPanel(
-            importState = uiState.importState,
-            onImportArchive = pickers.archive,
-            onImportFolder = pickers.folder,
-            onImportVideo = pickers.video,
-            onImportNovel = pickers.novel,
-            onDismissStatus = actions.imports.clearImportStatus,
-            onCancelImport = actions.imports.cancelImport,
-            onRetryImport = actions.imports.retryImport,
-        )
-    }
-
-    if (uiState.totalCount == 0 && uiState.kindFilter == LocalLibraryKindFilter.ALL) return
-    item(key = "local_filters", span = StaggeredGridItemSpan.FullLine) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            RavenFilterChipRow(
-                items = LocalLibraryKindFilter.entries,
-                selectedItem = uiState.kindFilter,
-                labelProvider = { it.label },
-                onItemSelected = actions.filters.selectKindFilter,
-                keyProvider = { it.name },
-                contentPadding = PaddingValues(horizontal = 0.dp),
-            )
-            RavenFilterChipRow(
-                items = LocalLibrarySort.entries,
-                selectedItem = uiState.sort,
-                labelProvider = { it.label },
-                onItemSelected = actions.filters.selectSort,
-                keyProvider = { it.name },
-                contentPadding = PaddingValues(horizontal = 0.dp),
+    if (uiState.importState.isImporting || !uiState.importState.lastMessage.isNullOrBlank()) {
+        item(key = "local_import_status", contentType = "progress", span = StaggeredGridItemSpan.FullLine) {
+            LocalImportProgress(
+                importState = uiState.importState,
+                onDismissStatus = actions.imports.clearImportStatus,
+                onCancelImport = actions.imports.cancelImport,
+                onRetryImport = actions.imports.retryImport,
             )
         }
+    }
+    item(key = "local_saf_actions", contentType = "controls", span = StaggeredGridItemSpan.FullLine) {
+        LocalLibraryControlsRow(uiState, actions.filters, pickers)
     }
 }
 

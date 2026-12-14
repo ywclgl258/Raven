@@ -2,20 +2,18 @@ package com.raven.app.feature.library
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenFilterChipRow
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -59,7 +57,9 @@ internal fun ShelfDetailSearch(
         }
         RavenIconButton(
             icon = RavenIcons.Outlined.FilterList,
-            contentDescription = "展开筛选",
+            contentDescription = stringResource(
+                if (controls.showFilters) R.string.library_filter_hide else R.string.library_filter_show,
+            ),
             onClick = { controls.showFilters = !controls.showFilters },
             modifier = Modifier.testTag("shelf_toggle_filters_button"),
             containerColor = if (controls.showFilters || uiState.filterState.hasActiveFilters) {
@@ -79,7 +79,6 @@ internal fun ShelfDetailFilterPanel(
     onSelectMediaKind: (MediaKind?) -> Unit,
     onSelectSite: (SiteId?) -> Unit,
     onSelectAddedWindow: (ShelfAddedWindow) -> Unit,
-    onResetFilters: () -> Unit,
     controls: ShelfDetailControls,
 ) {
     val motionReduced = LocalMotionReduced.current
@@ -88,47 +87,22 @@ internal fun ShelfDetailFilterPanel(
         enter = RavenMotion.sectionExpandEnter(motionReduced),
         exit = RavenMotion.sectionExpandExit(motionReduced),
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.testTag("shelf_multi_filters"),
-        ) {
-            RavenFilterChipRow(
-                items = ShelfCompletionFilter.entries,
-                selectedItem = uiState.filterState.completionFilter,
-                labelProvider = { it.label },
-                onItemSelected = onSelectCompletion,
-                keyProvider = { it.name },
-            )
-            LibraryMediaFilterChips(
-                selected = LibraryMediaFilter.fromKind(uiState.filterState.mediaKindFilter),
-                onSelect = { onSelectMediaKind(it.mediaKind) },
-            )
-            RavenFilterChipRow(
-                items = ShelfAddedWindow.entries,
-                selectedItem = uiState.filterState.addedWindow,
-                labelProvider = { it.label },
-                onItemSelected = onSelectAddedWindow,
-                keyProvider = { it.name },
-            )
-            LibrarySiteFilterChips(
-                options = uiState.siteOptions,
-                selectedSiteId = uiState.filterState.siteIdFilter,
+        val filters = uiState.filterState
+        LibraryFilterRow(Modifier.padding(horizontal = 16.dp).testTag("shelf_multi_filters")) {
+            LibraryMediaFilters(
+                LibraryMediaFilter.fromKind(filters.mediaKindFilter), filters.completionFilter,
+                uiState.siteOptions, filters.siteIdFilter,
+                onSelectMedia = { onSelectMediaKind(it.mediaKind) },
+                onSelectCompletion = onSelectCompletion,
                 onSelectSite = onSelectSite,
             )
-            if (uiState.filterState.hasActiveFilters) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    RavenTextButton(
-                        text = "重置筛选",
-                        onClick = onResetFilters,
-                        size = RavenButtonSize.Small,
-                    )
-                }
-            }
+            LibraryFilterPicker(
+                title = stringResource(R.string.library_filter_added),
+                options = ShelfAddedWindow.entries,
+                current = filters.addedWindow,
+                label = ShelfAddedWindow::label,
+                onSelect = onSelectAddedWindow,
+            )
         }
     }
 }
