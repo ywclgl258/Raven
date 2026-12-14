@@ -5,6 +5,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import org.jsoup.nodes.Document
 
@@ -22,6 +23,8 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
     val embeddedVideos = config.embeddedVideoExtractor
         ?.invoke(firstDoc, canonical, title, coverUrl)
         .orEmpty()
+        .filter { it.kind == MediaKind.VIDEO && it.id.isNotBlank() && it.url.isNotBlank() }
+        .distinctBy { it.id }
 
     if (firstExtracted.images.isEmpty() && embeddedVideos.isEmpty()) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} gallery contains no readable images url=${LogRedactor.redactUrl(canonical)}")

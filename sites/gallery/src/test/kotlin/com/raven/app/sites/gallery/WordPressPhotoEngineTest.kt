@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -333,5 +335,148 @@ class WordPressPhotoEngineTest {
             .distinct()
         assertEquals(pageCounts.size, contentPagesInUrls.size)
         assertEquals((1..pageCounts.size).toList(), contentPagesInUrls)
+    }
+
+    @Test
+    fun cosplayteleDetailDistinguishesPureImageMarkedMissingAndTwoVideoPostsInDocumentOrder() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val pureUrl = "https://cosplaytele.com/g05-pure-images/"
+        fakeHttp.stubHtml(
+            pureUrl,
+            """
+            <!DOCTYPE html><html><head><title>Pure Images - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/pure-1.webp" /></figure>
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/pure-2.webp" /></figure>
+                </div>
+              </div></article>
+            </body></html>
+            """.trimIndent(),
+        )
+        val markedUrl = "https://cosplaytele.com/g05-marked-missing-video/"
+        fakeHttp.stubHtml(
+            markedUrl,
+            """
+            <!DOCTYPE html><html><head><title>Marked Video Missing - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/marked-1.webp" /></figure>
+                </div>
+                <iframe src="https://example.invalid/embed/33c3b905-5871-4657-9714-6fcfa42148e3"></iframe>
+                <iframe src="//cossora.stream/embed/not-a-uuid"></iframe>
+              </div></article>
+            </body></html>
+            """.trimIndent(),
+        )
+        val firstUuid = "aaaaaaaa-1111-4111-8111-111111111111"
+        val secondUuid = "bbbbbbbb-2222-4222-8222-222222222222"
+        val outsideUuid = "cccccccc-3333-4333-8333-333333333333"
+        val twoVideoUrl = "https://cosplaytele.com/g05-two-videos/"
+        fakeHttp.stubHtml(
+            twoVideoUrl,
+            """
+            <!DOCTYPE html><html><head><title>Two Videos - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/two-1.webp" /></figure>
+                </div>
+                <iframe data-src="//cossora.stream/embed/$firstUuid"></iframe>
+                <iframe src="https://cossora.stream/embed/$secondUuid"></iframe>
+                <iframe src="https://cossora.stream/embed/$firstUuid"></iframe>
+                <iframe src="https://example.invalid/embed/$outsideUuid"></iframe>
+              </div></article>
+              <footer><iframe src="https://cossora.stream/embed/$outsideUuid"></iframe></footer>
+            </body></html>
+            """.trimIndent(),
+        )
+        val plugin = CosplayteleSitePlugin(fakeHttp)
+
+        val pure = plugin.gallerySource.loadGalleryDetail(pureUrl)
+        assertEquals(2, pure.pageCount)
+        assertTrue(pure.embeddedVideos.isEmpty())
+
+        val markedMissing = plugin.gallerySource.loadGalleryDetail(markedUrl)
+        assertEquals(1, markedMissing.pageCount)
+        assertTrue(markedMissing.embeddedVideos.isEmpty())
+
+        val twoVideos = plugin.gallerySource.loadGalleryDetail(twoVideoUrl)
+        assertEquals(1, twoVideos.pageCount)
+        assertEquals(
+            listOf("video-$firstUuid", "video-$secondUuid"),
+            twoVideos.embeddedVideos.map { it.id },
+        )
+        assertEquals(
+            listOf("$twoVideoUrl#video-$firstUuid", "$twoVideoUrl#video-$secondUuid"),
+            twoVideos.embeddedVideos.map { it.url },
+        )
+        assertEquals(listOf("文章内视频 1", "文章内视频 2"), twoVideos.embeddedVideos.map { it.title })
+    }
+
+    @Test
+    fun cosplayteleCardsShowOnlyDeclaredBadgesAndDetailDropsPlaceholderVideos() = runTest {
+        val plugin = CosplayteleSitePlugin(FakeHttpClientAdapter())
+        val cardsDoc = Jsoup.parse(
+            """
+            <html><body><main>
+              <div class="col post-item">
+                <a href="https://cosplaytele.com/pure-images/"><img class="wp-post-image" src="https://cosplaytele.com/wp-content/uploads/2026/11/pure.webp" /></a>
+                <h5 class="post-title"><a href="https://cosplaytele.com/pure-images/">Pure set "12 photos"</a></h5>
+              </div>
+              <div class="col post-item">
+                <a href="https://cosplaytele.com/zero-videos/"><img class="wp-post-image" src="https://cosplaytele.com/wp-content/uploads/2026/11/zero.webp" /></a>
+                <h5 class="post-title"><a href="https://cosplaytele.com/zero-videos/">Zero videos "12 photos and 0 videos"</a></h5>
+              </div>
+              <div class="col post-item">
+                <a href="https://cosplaytele.com/title-video/"><img class="wp-post-image" src="https://cosplaytele.com/wp-content/uploads/2026/11/title.webp" /></a>
+                <h5 class="post-title"><a href="https://cosplaytele.com/title-video/">Title video "99 photos and 1 video"</a></h5>
+              </div>
+              <div class="col post-item">
+                <a href="https://cosplaytele.com/icon-video/"><img class="wp-post-image" src="https://cosplaytele.com/wp-content/uploads/2026/11/icon.webp" /></a>
+                <div><i class="icon-play"></i></div>
+                <h5 class="post-title"><a href="https://cosplaytele.com/icon-video/">Icon video</a></h5>
+              </div>
+              <div class="col post-item">
+                <a href="https://cosplaytele.com/aria-video/" aria-label="3 videos"><img class="wp-post-image" src="https://cosplaytele.com/wp-content/uploads/2026/11/aria.webp" /></a>
+                <h5 class="post-title"><a href="https://cosplaytele.com/aria-video/">Aria video</a></h5>
+              </div>
+            </main></body></html>
+            """.trimIndent(),
+            "https://cosplaytele.com/category/video-cosplayyy/",
+        )
+        val cards = plugin.engine.parseCards(cardsDoc)
+        assertEquals(
+            listOf(null, null, "含视频", "含视频", "含视频"),
+            cards.map { it.extra["badge"] },
+        )
+
+        val validArticleUrl = "https://cosplaytele.com/placeholder-videos/"
+        val fakeHttp = FakeHttpClientAdapter()
+        fakeHttp.stubHtml(
+            validArticleUrl,
+            """
+            <!DOCTYPE html><html><head><title>Placeholder Videos - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/valid-1.webp" /></figure>
+                </div>
+              </div></article>
+            </body></html>
+            """.trimIndent(),
+        )
+        val config = buildCosplayteleConfig().copy(
+            embeddedVideoExtractor = { _, canonicalUrl, _, _ ->
+                listOf(
+                    MediaItem(siteId = SiteId.COSPLAYTELE, id = "", url = "$canonicalUrl#missing-id", kind = MediaKind.VIDEO, title = "missing id"),
+                    MediaItem(siteId = SiteId.COSPLAYTELE, id = "video-valid", url = "$canonicalUrl#video-valid", kind = MediaKind.VIDEO, title = "valid"),
+                    MediaItem(siteId = SiteId.COSPLAYTELE, id = "video-valid", url = "$canonicalUrl#duplicate", kind = MediaKind.VIDEO, title = "duplicate"),
+                    MediaItem(siteId = SiteId.COSPLAYTELE, id = "photo-entry", url = "$canonicalUrl#photo", kind = MediaKind.PHOTO, title = "photo"),
+                    MediaItem(siteId = SiteId.COSPLAYTELE, id = "video-no-url", url = "", kind = MediaKind.VIDEO, title = "no url"),
+                )
+            },
+        )
+        val detail = WordPressPhotoEngine(config, fakeHttp).loadGalleryDetail(validArticleUrl)
+        assertEquals(listOf("video-valid"), detail.embeddedVideos.map { it.id })
+        assertEquals("$validArticleUrl#video-valid", detail.embeddedVideos.single().url)
     }
 }

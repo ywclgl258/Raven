@@ -18,25 +18,28 @@ private val BLOCKQUOTE_KV_REGEX = Regex(
 )
 private val BLOCKQUOTE_LINE_SPLIT_REGEX = Regex("<br\\s*/?>|</p>|</li>|\\r?\\n", RegexOption.IGNORE_CASE)
 private val COSPLAYTELE_WHITESPACE_REGEX = Regex("\\s+")
-private val COSPLAYTELE_VIDEO_COUNT_REGEX = Regex("\\b\\d+\\s+videos?\\b", RegexOption.IGNORE_CASE)
+private val COSPLAYTELE_VIDEO_COUNT_REGEX = Regex("\\b(\\d+)\\s+videos?\\b", RegexOption.IGNORE_CASE)
+
+private fun hasDeclaredVideoCount(text: String): Boolean =
+    COSPLAYTELE_VIDEO_COUNT_REGEX.findAll(text).any { match ->
+        match.groupValues[1].toIntOrNull()?.let { it > 0 } == true
+    }
 
 /**
  * Listing cards mark video works with a Flatsome `icon-play` overlay and an
  * `"<n> photos and <m> videos"` title/aria-label, so the badge needs no extra request.
  */
 internal fun extractVideoBadge(card: Element, title: String): String? {
-    if (COSPLAYTELE_VIDEO_COUNT_REGEX.containsMatchIn(title)) return GALLERY_VIDEO_BADGE
+    if (hasDeclaredVideoCount(title)) return GALLERY_VIDEO_BADGE
     if (card.selectFirst("i.icon-play") != null) return GALLERY_VIDEO_BADGE
     val ariaLabels = card.select("a[aria-label]").joinToString(" ") { it.attr("aria-label") }
-    return GALLERY_VIDEO_BADGE.takeIf { COSPLAYTELE_VIDEO_COUNT_REGEX.containsMatchIn(ariaLabels) }
+    return GALLERY_VIDEO_BADGE.takeIf { hasDeclaredVideoCount(ariaLabels) }
 }
 
 internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
+    val root = doc.selectFirst("article") ?: doc.selectFirst("div.entry-content") ?: doc
     val embeds = LinkedHashMap<String, CossoraEmbed>()
-    for (embed in CossoraAesProtocol.extractEmbeds(doc.outerHtml())) {
-        embeds.putIfAbsent(embed.id, embed)
-    }
-    for (frame in doc.select("iframe[src], iframe[data-src], iframe[data-lazy-src]")) {
+    for (frame in root.select("iframe[src], iframe[data-src], iframe[data-lazy-src]")) {
         val candidateUrls = listOf(
             frame.absUrl("src").ifBlank { frame.attr("src") },
             frame.attr("data-src"),
@@ -47,6 +50,9 @@ internal fun extractAllCossoraEmbeds(doc: Document): List<CossoraEmbed> {
             val embed = CosplayteleLinkResolver.parseDirectCossoraEmbed(normalized) ?: continue
             embeds.putIfAbsent(embed.id, embed)
         }
+    }
+    for (embed in CossoraAesProtocol.extractEmbeds(root.outerHtml())) {
+        embeds.putIfAbsent(embed.id, embed)
     }
     return embeds.values.toList()
 }

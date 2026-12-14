@@ -37,7 +37,10 @@ internal class GalleryDetailNavigation(
         offlineOnly = uiState.offlineOnly,
         parent = parent,
     )
-    fun openVideo(item: MediaItem) = navigator.openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
+    fun openVideo(item: MediaItem) {
+        if (!item.kind.isVideo || item.id.isBlank() || item.url.isBlank()) return
+        navigator.openVideo(item.siteId, item.id, item.url, item.title, item.coverUrl)
+    }
     fun openRelated(item: MediaItem) {
         when {
             item.kind.isVideo -> openVideo(item)

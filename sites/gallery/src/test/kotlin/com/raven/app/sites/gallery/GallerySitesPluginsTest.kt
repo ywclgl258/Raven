@@ -434,6 +434,96 @@ class GallerySitesPluginsTest {
         )
     }
 
+    @Test
+    fun cosplayteleResolvesOnlyActualEmbeddedVideosInDocumentOrderAndBindsSecondVideoIdentity() = runTest {
+        val firstUuid = "11111111-2222-4333-8444-555555555555"
+        val secondUuid = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+        val outsideUuid = "99999999-9999-4999-8999-999999999999"
+        val aesKey = "03c34d8f64f8ff77b5b4d754bc8e25bf"
+        val iv = ByteArray(16) { (it * 3).toByte() }
+        val firstStream = "https://cossora.stream/api-embed/$firstUuid/index.m3u8?token=first"
+        val secondStream = "https://cossora.stream/api-embed/$secondUuid/index.m3u8?token=second"
+        fun embedHtml(stream: String) = """
+            <html><body><script>
+              const videoURL = '${CossoraAesProtocol.encrypt(stream, aesKey, iv)}';
+              const videoURLDescrypt = decryptLink(videoURL, '$aesKey');
+              var config = { file: videoURLDescrypt, defaultQuality: '1080p', type: 'hls' };
+            </script></body></html>
+        """.trimIndent()
+
+        val twoVideoUrl = "https://cosplaytele.com/g05-two-clips/"
+        val pureUrl = "https://cosplaytele.com/g05-photo-only/"
+        val markedUrl = "https://cosplaytele.com/g05-marked-missing/"
+        val fakeHttp = FakeHttpClientAdapter()
+        fakeHttp.stubHtml(
+            twoVideoUrl,
+            """
+            <!DOCTYPE html><html><head><title>G05 Two Clips - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/clip-1.webp" /></figure>
+                </div>
+                <iframe data-src="//cossora.stream/embed/$firstUuid"></iframe>
+                <iframe src="https://cossora.stream/embed/$secondUuid"></iframe>
+              </div></article>
+              <footer><iframe src="https://cossora.stream/embed/$outsideUuid"></iframe></footer>
+            </body></html>
+            """.trimIndent(),
+        )
+        fakeHttp.stubHtml(
+            pureUrl,
+            """
+            <!DOCTYPE html><html><head><title>G05 Photo Only - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/photo-1.webp" /></figure>
+                </div>
+              </div></article>
+            </body></html>
+            """.trimIndent(),
+        )
+        fakeHttp.stubHtml(
+            markedUrl,
+            """
+            <!DOCTYPE html><html><head><title>G05 Marked Missing - Cosplaytele</title></head><body>
+              <article class="post"><div class="entry-content single-page">
+                <div id="gallery-1">
+                  <figure><img src="https://cosplaytele.com/wp-content/uploads/2026/11/missing-1.webp" /></figure>
+                </div>
+                <iframe src="https://example.invalid/embed/$firstUuid"></iframe>
+                <iframe src="https://cossora.stream/embed/not-a-uuid"></iframe>
+              </div></article>
+            </body></html>
+            """.trimIndent(),
+        )
+        fakeHttp.stubHtml("https://cossora.stream/embed/$firstUuid", embedHtml(firstStream))
+        fakeHttp.stubHtml("https://cossora.stream/embed/$secondUuid", embedHtml(secondStream))
+
+        val plugin = CosplayteleSitePlugin(fakeHttp)
+
+        val pure = plugin.gallerySource.loadGalleryDetail(pureUrl)
+        assertEquals(1, pure.pageCount)
+        assertTrue(pure.embeddedVideos.isEmpty())
+
+        val markedMissing = plugin.gallerySource.loadGalleryDetail(markedUrl)
+        assertEquals(1, markedMissing.pageCount)
+        assertTrue(markedMissing.embeddedVideos.isEmpty())
+
+        val twoVideos = plugin.gallerySource.loadGalleryDetail(twoVideoUrl)
+        assertEquals(1, twoVideos.pageCount)
+        assertEquals(listOf("video-$firstUuid", "video-$secondUuid"), twoVideos.embeddedVideos.map { it.id })
+        assertEquals(listOf("文章内视频 1", "文章内视频 2"), twoVideos.embeddedVideos.map { it.title })
+
+        val first = plugin.videoSource.loadVideoDetail(twoVideos.embeddedVideos[0].url)
+        assertEquals("video-$firstUuid", first.item.id)
+        assertEquals(firstStream, first.streams.single().url)
+        val second = plugin.videoSource.loadVideoDetail(twoVideos.embeddedVideos[1].url)
+        assertEquals("video-$secondUuid", second.item.id)
+        assertEquals("$twoVideoUrl#video-$secondUuid", second.item.url)
+        assertTrue(second.item.title.contains("文章内视频 2"))
+        assertEquals(secondStream, second.streams.single().url)
+    }
+
     // ============================================================================================
     // 6. Koin DI Module & SiteRegistry Integration
     // ============================================================================================
