@@ -131,6 +131,10 @@ class ChallengeFallbackHttpClientTest {
             assertEquals(403, client.execute(privatePage).code)
             assertEquals(privatePage, delegate.requests.last())
             assertEquals(if (preferBrowser) listOf(request().url) else emptyList<String>(), transport.calls)
+            assertNotNull(store.getChallengeSession(site))
+            assertEquals(1L, store.challengeEpoch(site))
+            assertEquals("browser", client.execute(request()).bodyText())
+            assertEquals(if (preferBrowser) 2 else 1, transport.calls.size)
         }
     }
 

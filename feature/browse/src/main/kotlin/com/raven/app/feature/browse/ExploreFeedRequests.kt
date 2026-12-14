@@ -45,9 +45,6 @@ internal class ExploreFeedRequests {
         kind: MediaKind? = null,
     ): FeedRequest {
         val descriptor = plugin?.descriptor
-        val sections = descriptor?.let { site ->
-            site.sections.filter { !it.isDirectory && it.supportsDiscoveryKind(site.primaryKind, kind) }
-        }.orEmpty()
         val matchedSpec = section(plugin, filter)
         val effectiveSort = filter.sort.takeUnless { it == FeedSort.DEFAULT }
             ?: matchedSpec?.defaultSort ?: descriptor?.feedSorts?.firstOrNull() ?: FeedSort.NEWEST
@@ -58,7 +55,7 @@ internal class ExploreFeedRequests {
         }
         return FeedRequest(
             siteId = siteId,
-            section = matchedSpec?.id ?: sections.firstOrNull()?.id ?: "latest",
+            section = requestedSection(plugin, filter, kind)?.id ?: "latest",
             category = filter.category,
             sort = effectiveSort,
             language = effectiveLanguage,
@@ -67,6 +64,11 @@ internal class ExploreFeedRequests {
             mediaKind = matchedSpec?.mediaKind ?: kind,
             advancedFilters = filter.advancedFilters.withoutTagExclusions(),
         )
+    }
+
+    fun requestedSection(plugin: SitePlugin?, filter: ExploreFilterState, kind: MediaKind?): SiteSectionSpec? {
+        val site = plugin?.descriptor ?: return null
+        return section(plugin, filter) ?: site.sections.firstOrNull { !it.isDirectory && it.supportsDiscoveryKind(site.primaryKind, kind) }
     }
 
     fun section(plugin: SitePlugin?, filter: ExploreFilterState): SiteSectionSpec? {

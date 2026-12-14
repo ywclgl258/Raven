@@ -14,6 +14,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -29,6 +30,7 @@ internal class SiteFeedStateFlow(
     private val supportsLanguage: Boolean,
     private val requests: SiteFeedRequests,
     private val tagDictionary: TagDictionary,
+    private val sessionStore: SiteSessionStore?,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
@@ -68,7 +70,8 @@ internal class SiteFeedStateFlow(
 
     private fun build(settings: AppSettings, key: SiteFeedKey, local: LocalData, network: SiteFeedNetworkState): SiteFeedUiState {
         val (sort, language) = key
-        val net = network.takeIf { it.loadedKey == key } ?: SiteFeedNetworkState()
+        val aligned = network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
+        val net = if (aligned) network else SiteFeedNetworkState()
         val descriptor = plugin?.descriptor
         val baseRequest = requests.build(sort, language, page = 1, cursor = null)
         val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)

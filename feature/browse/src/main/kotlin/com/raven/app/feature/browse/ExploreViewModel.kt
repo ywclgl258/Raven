@@ -24,6 +24,8 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingCommand
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -70,6 +73,7 @@ data class ExploreUiState(
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
     val pageTitle: String? = null,
+    val privateFeedEpoch: Long? = null,
     val filteredOutCount: Int = 0,
 ) {
     val selectedSectionSpec: SiteSectionSpec?
@@ -139,7 +143,9 @@ class ExploreViewModel(
         val filter = requests.normalize(plugin, opened?.filter ?: stored ?: ExploreFilterState(), current?.kind)
         ExploreLoadKey(
             siteId, current?.kind, filter, 0L, opened != null && plugin?.canBrowseDiscoveryFeed(current?.kind) == true,
-            siteRegistry.version(siteId),
+            requiresAuth = plugin?.authProvider?.requiresAuthGate == true ||
+                requests.requestedSection(plugin, filter, current?.kind)?.requiresAuth == true,
+            pluginVersion = siteRegistry.version(siteId),
         )
     }.distinctUntilChanged().flatMapLatest { key ->
         sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
@@ -150,13 +156,27 @@ class ExploreViewModel(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
         ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
 
+    // A single Explore screen alternates between public and private feeds. Never replay a private result.
+    private val feedSharing = SharingStarted { subscribers ->
+        combine(subscribers, loader.state) { count, network ->
+            when {
+                count > 0 -> SharingCommand.START
+                network.loadedKey?.requiresAuth == true -> SharingCommand.STOP_AND_RESET_REPLAY_CACHE
+                else -> SharingCommand.STOP
+            }
+        }.distinctUntilChanged().mapLatest { command ->
+            if (command == SharingCommand.STOP) delay(5_000L)
+            command
+        }
+    }
+
     val uiState = combine(
         feedState, preferencesRepository.settings, publicVisibility,
         preferencesRepository.discovery.preferences, discoveryHome?.candidates ?: flowOf(emptyList()),
     ) { state, settings, visibility, discovery, home ->
         state.copy(interests = interests.state(state, settings, visibility, discovery.interest, home))
     }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), ExploreUiState())
+        .stateIn(viewModelScope, feedSharing, ExploreUiState())
 
     fun selectSite(siteId: SiteId) {
         val site = uiState.value.allSites.firstOrNull { it.id == siteId } ?: return

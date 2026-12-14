@@ -2,8 +2,11 @@ package com.raven.app.feature.browse
 
 import android.app.Application
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -59,6 +62,35 @@ class HanimeChannelAccessTest {
             assertEquals(CachePolicy.ENABLED, requests.getValue(null).memoryCachePolicy)
             assertEquals(CachePolicy.ENABLED, requests.getValue(null).diskCachePolicy)
         }
+    }
+
+    @Test
+    fun privateGridRestoresScrollOnlyForTheSameSession() {
+        val visible = mutableStateOf(true)
+        val epoch = mutableStateOf(1L)
+        var start = 21
+        var position = -1
+        compose.setContent {
+            val holder = rememberSaveableStateHolder()
+            if (visible.value) holder.SaveableStateProvider("feed") {
+                SiteFeedSessionScope(epoch.value) {
+                    position = rememberLazyGridState(initialFirstVisibleItemIndex = start).firstVisibleItemIndex
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(21, position)
+            visible.value = false
+        }
+        compose.runOnIdle {
+            start = 0
+            visible.value = true
+        }
+        compose.runOnIdle {
+            assertEquals(21, position)
+            epoch.value = 2L
+        }
+        compose.runOnIdle { assertEquals(0, position) }
     }
 
     @Test

@@ -82,8 +82,7 @@ internal class ExploreFeedStateFlow(
             site.directorySections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
         }.orEmpty()
         val directories = settings.sortSectionsByUsage(key.siteId, directoryEntries) { it.id }
-        val requestedSection = declared.firstOrNull { !key.filter.section.isNullOrBlank() && it.id == key.filter.section }
-            ?: declared.firstOrNull()
+        val requestedSection = requests.requestedSection(plugin, key.filter, key.kind)
         val sorts = requests.supportedSorts(plugin, key.siteId, key.filter, key.kind)
         val declaredFilters = descriptor?.supportedFilters.orEmpty()
         val supportedFilters = if (AdvancedFilterField.EXCLUDE_TAGS in declaredFilters) {
@@ -139,6 +138,7 @@ internal class ExploreFeedStateFlow(
             hasMore = aligned && network.hasMore,
             currentPage = if (aligned) network.currentPage else 1,
             pageTitle = if (aligned) network.pageTitle else null,
+            privateFeedEpoch = key.authEpoch.takeIf { aligned && key.requiresAuth && datedItems.isNotEmpty() },
             filteredOutCount = matchingSiteAndKind.size - datedItems.size,
         )
     }

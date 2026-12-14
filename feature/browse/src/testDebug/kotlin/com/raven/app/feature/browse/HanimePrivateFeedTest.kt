@@ -28,15 +28,21 @@ class HanimePrivateFeedTest {
     @get:Rule val main = MainDispatcherRule()
     private val sessions = InMemorySiteSessionStore()
     private val requests = mutableListOf<SiteHttpRequest>()
+    private var expireAppend = true
     private var beforeUnauthorized: suspend () -> Unit = {}
     private val plugin = HanimeSitePlugin(object : HttpClientAdapter {
         override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
             requests += request
-            if (request.url.endsWith("?page=2")) {
+            val secondPage = "page=2" in request.url.substringAfter('?').split('&')
+            if (secondPage && expireAppend) {
                 beforeUnauthorized()
                 return SiteHttpResponse(401, request.url)
             }
-            val id = if ("/user/222/" in request.url) "222" else "111"
+            val id = when {
+                secondPage -> "333"
+                "/user/222/" in request.url -> "222"
+                else -> "111"
+            }
             val html = """
                 <h1>list-$id</h1>
                 <div class="video-item-container" title="card-$id">
@@ -56,6 +62,14 @@ class HanimePrivateFeedTest {
             harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
             harness.subscriptionRepository, harness.dispatchers,
             SiteFeedViewModelDependencies(sessionStore = sessions),
+        )
+    }
+
+    private fun explore(): ExploreViewModel {
+        val harness = BrowseTestHarness(main.dispatcher)
+        return ExploreViewModel(
+            SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
+            harness.shelfRepository, harness.dispatchers, ExploreViewModelDependencies(sessionStore = sessions),
         )
     }
 
@@ -147,6 +161,106 @@ class HanimePrivateFeedTest {
             assertNull(vm.uiState.value.paginationErrorMessage)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun sameSessionResumesPrivatePagesWithoutRefetching() = runTest(main.dispatcher) {
+        expireAppend = false
+        signIn("111")
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.loadNextPage()
+            advanceUntilIdle()
+            assertEquals(2, expectMostRecentItem().currentPage)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.items.isEmpty())
+        vm.uiState.test {
+            advanceUntilIdle()
+            val restored = expectMostRecentItem()
+            assertEquals(2, restored.currentPage)
+            assertEquals(listOf("111", "333"), restored.items.map { it.id })
+            assertEquals(2, requests.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun explorePrivateSectionDropsExpiredPageAndTitle() = runTest(main.dispatcher) {
+        val vm = explore()
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "my_saves" })
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().authGateRequired)
+            assertTrue(requests.isEmpty())
+            signIn("111")
+            advanceUntilIdle()
+            val first = expectMostRecentItem()
+            assertEquals("111", first.items.single().id)
+            assertEquals("list-111", first.pageTitle)
+            assertEquals(sessions.browseEpoch(plugin), first.privateFeedEpoch)
+            val epoch = sessions.authEpoch(plugin.id)
+            vm.loadNextPage()
+            advanceUntilIdle()
+            val expired = expectMostRecentItem()
+            assertEquals(epoch, sessions.authEpoch(plugin.id))
+            assertTrue(expired.authGateRequired)
+            assertTrue(expired.items.isEmpty())
+            assertNull(expired.pageTitle)
+            assertNull(expired.privateFeedEpoch)
+            assertNull(expired.paginationErrorMessage)
+            assertFalse(expired.hasMore || expired.isLoadingMore)
+            assertTrue(expired.errorMessage.orEmpty().contains("重新登录"))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun stoppedExploreCannotReplayPrivateResultsAfterSwitch() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = explore()
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "my_saves" })
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        plugin.authProvider.logout()
+        signIn("222")
+        advanceUntilIdle()
+        assertEquals(1, requests.size)
+        vm.uiState.test {
+            val replay = awaitItem()
+            assertTrue(replay.items.isEmpty())
+            assertNull(replay.pageTitle)
+            advanceUntilIdle()
+            assertEquals("222", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun publicExploreKeepsReplayAndRetryablePagination() = runTest(main.dispatcher) {
+        val vm = explore()
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "recent" })
+            advanceUntilIdle()
+            vm.loadNextPage()
+            advanceUntilIdle()
+            val state = expectMostRecentItem()
+            assertNull(state.privateFeedEpoch)
+            assertFalse(state.authGateRequired)
+            assertTrue(state.hasMore && state.paginationErrorMessage != null)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+        assertEquals("111", vm.uiState.value.items.single().id)
     }
 
     @Test

@@ -24,6 +24,7 @@ internal data class ExploreLoadKey(
     val filter: ExploreFilterState,
     val authEpoch: Long,
     val isBrowsing: Boolean,
+    val requiresAuth: Boolean,
     val pluginVersion: Long = 0,
 )
 
@@ -71,7 +72,10 @@ internal class ExploreFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        state.update { it.copy(isRefreshing = false, isLoadingMore = false) }
+        state.update {
+            if (it.loadedKey?.requiresAuth == true && sessionStore == null) ExploreLoadState()
+            else it.copy(isRefreshing = false, isLoadingMore = false)
+        }
     }
 
     fun refresh() {
@@ -86,7 +90,7 @@ internal class ExploreFeedLoader(
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (!isCurrent(generation, key)) return@launch
             val plugin = registry.get(key.siteId)
             val feedSource = plugin?.feedSource
             if (plugin == null || feedSource == null) {
@@ -101,12 +105,13 @@ internal class ExploreFeedLoader(
                 }
             }
             try {
-                val needsAuth = plugin.authProvider.requiresAuthGate || requests.section(plugin, key.filter)?.requiresAuth == true
-                if (needsAuth &&
-                    !withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }.isAuthenticated
-                ) {
-                    state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
-                    return@launch
+                if (key.requiresAuth) {
+                    val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
+                    if (!isCurrent(generation, key)) return@launch
+                    if (!auth.isAuthenticated) {
+                        state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
+                        return@launch
+                    }
                 }
                 val paging = BrowseFeedPaging(emptyList(), 1, 1, null, false)
                 paging.loadFirstVisible(
@@ -120,7 +125,7 @@ internal class ExploreFeedLoader(
                     },
                 )
                 ensureActive()
-                if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
+                if (!isCurrent(generation, key)) return@launch
                 state.value = ExploreLoadState(
                     loadedKey = key,
                     isLoading = false,
@@ -132,10 +137,10 @@ internal class ExploreFeedLoader(
                     pageTitle = paging.title,
                 )
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
+                if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation != requestGeneration) return@launch
+                if (!isCurrent(generation, key)) return@launch
                 val failure = error.recordBrowseFailure("ExploreFeed", deviceConnected = null)
                 state.update { current ->
                     if (isRefresh && current.loadedKey == key && !failure.authRequired) {
@@ -163,7 +168,7 @@ internal class ExploreFeedLoader(
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (!isCurrent(generation, key)) return@launch
             val paging = BrowseFeedPaging(snapshot.rawItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
                 paging.append(
@@ -174,21 +179,28 @@ internal class ExploreFeedLoader(
                     countVisible = { items -> countVisible(items, key.filter.advancedFilters) },
                 )
                 ensureActive()
-                if (generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(plugin)) {
-                    publishAppend(key, paging, null)
-                }
+                if (isCurrent(generation, key)) publishAppend(key, paging, null)
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
+                if (isCurrent(generation, key)) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation == requestGeneration) publishAppend(key, paging, error)
+                if (isCurrent(generation, key)) publishAppend(key, paging, error)
             }
         }
     }
 
+    private fun isCurrent(generation: Long, key: ExploreLoadKey) =
+        generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(registry.get(key.siteId))
+
     private fun publishAppend(key: ExploreLoadKey, paging: BrowseFeedPaging, error: Throwable?) {
         state.update {
             if (it.loadedKey != key) return@update it
+            if (key.requiresAuth && error?.isAuthError() == true) {
+                return@update ExploreLoadState(
+                    loadedKey = key, isLoading = false, authGateRequired = true,
+                    errorMessage = "登录状态已失效，请重新登录",
+                )
+            }
             it.copy(
                 isLoadingMore = false,
                 rawItems = paging.items,

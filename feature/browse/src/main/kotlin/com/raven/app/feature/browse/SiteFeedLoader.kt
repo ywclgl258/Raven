@@ -66,7 +66,12 @@ internal class SiteFeedLoader(
         loadJob?.cancel()
         paginateJob?.cancel()
         state.update {
-            if (requests.requiresAuth) SiteFeedNetworkState() else it.copy(isRefreshing = false, isLoadingMore = false)
+            // The UI replay is reset separately. Only a verifiable, unchanged session may reuse pages.
+            if (requests.requiresAuth && (sessionStore == null || it.loadedKey?.let(::matchesSession) != true)) {
+                SiteFeedNetworkState()
+            } else {
+                it.copy(isRefreshing = false, isLoadingMore = false)
+            }
         }
     }
 

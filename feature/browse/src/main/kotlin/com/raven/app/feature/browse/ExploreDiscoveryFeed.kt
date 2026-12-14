@@ -38,7 +38,7 @@ internal fun ExploreDiscoveryFeed(
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
     filterLabels: ExploreFilterLabels,
-) {
+) = SiteFeedSessionScope(uiState.privateFeedEpoch) {
     val density = LocalDensity.current
     val motionReduced = LocalMotionReduced.current
     val reduceTransparency = LocalReduceTransparency.current

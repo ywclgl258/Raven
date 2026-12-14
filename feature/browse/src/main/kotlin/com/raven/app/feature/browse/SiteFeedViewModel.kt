@@ -105,7 +105,9 @@ class SiteFeedViewModel(
     private val loadKey = combine(selectedSort, languageFlow, sessionStore.browseEpochFlow(plugin), ::SiteFeedKey)
         .distinctUntilChanged()
 
-    val uiState = SiteFeedStateFlow(route, siteId, plugin, scope, querySlug, canSubscribe, supportsLanguage, requests, tagDictionary)
+    val uiState = SiteFeedStateFlow(
+        route, siteId, plugin, scope, querySlug, canSubscribe, supportsLanguage, requests, tagDictionary, sessionStore,
+    )
         .observe(
             preferencesRepository.settings, loadKey, loader.state, historyRepository,
             shelfRepository, subscriptionRepository, dependencies.tagDictionaryRepository,

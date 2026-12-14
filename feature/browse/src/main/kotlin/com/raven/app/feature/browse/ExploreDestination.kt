@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,7 +59,7 @@ internal fun ExploreDestination(
     onToggleSafeCoverMode: (() -> Unit)?,
     discovery: ExploreDiscoveryActions,
 ) {
-    val overlays = rememberExploreOverlays(uiState.activeSite?.id)
+    val overlays = key(uiState.privateFeedEpoch) { rememberExploreOverlays(uiState.activeSite?.id) }
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
     var showInterests by rememberSaveable { mutableStateOf(false) }
     val activeSite = uiState.activeSite
@@ -118,7 +119,7 @@ internal fun ExploreDestination(
 
     ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite)
 
-    ExploreMediaSheet(media, uiState, navigator, overlays)
+    SiteFeedSessionScope(uiState.privateFeedEpoch) { ExploreMediaSheet(media, uiState, navigator, overlays) }
 }
 
 @Composable
