@@ -67,6 +67,9 @@ data class SiteDescriptor(
             }
         }
 
+    val hasAccountWatchLater: Boolean
+        get() = sections.any { it.requiresAuth && it.accountList == SiteAccountList.WATCH_LATER }
+
     fun hasCapability(capability: SiteCapability): Boolean = capability in capabilities
 
     fun matchesHost(hostname: String): Boolean {

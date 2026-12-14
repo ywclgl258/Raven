@@ -8,9 +8,10 @@ import com.raven.app.core.designsystem.component.RavenMorphIcon
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
+import com.raven.app.core.model.Shelf
 
 internal val PlayerLocalUiState.watchLaterLabel: String
-    get() = if (hasAccountWatchLater) "本地稍后看" else "稍后看"
+    get() = if (hasAccountWatchLater) Shelf.LOCAL_WATCH_LATER_LABEL else "稍后看"
 
 internal fun buildPlayerPersonalActionItems(
     uiState: PlayerUiState,

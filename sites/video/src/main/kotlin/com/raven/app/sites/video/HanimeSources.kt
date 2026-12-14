@@ -78,7 +78,7 @@ internal fun buildHanimeFeedSource(
         )
         val doc = Jsoup.parse(html, url)
         account?.verifyResponse(url, response, doc)
-        val cards = HanimeSitePlugin.parseCards(doc, HanimeSitePlugin.BASE_URL)
+        val cards = HanimeParser.parseCards(doc, accountList = account != null)
         // Absolute links in an account list can carry private playlist parameters.
         val rawCards = if (account == null) cards else cards.map { it.copy(url = "${HanimeSitePlugin.BASE_URL}/watch?v=${it.id}") }
         val filtered = VideoSiteSupport.applyLocalFilters(

@@ -1,6 +1,11 @@
 package com.raven.app.feature.browse
 
 import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import java.io.File
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.collectAsState
@@ -146,6 +151,10 @@ class HanimeChannelAccessTest {
             }
         }
         checkChannels(signedIn = false)
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File("build/outputs/hanime-origin/account-channels.png")
+        requireNotNull(file.parentFile).mkdirs()
+        file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         runBlocking {
             hanime.authProvider.importCookiesFromVerifiedPage(
                 mapOf("hanime1_session" to "fixture"), hanime.descriptor.baseUrl,

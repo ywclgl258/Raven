@@ -45,7 +45,7 @@ internal fun PlayerShelfPickerDestination(
         shelves = uiState.shelves.map { summary ->
             RavenShelfOption(
                 id = summary.shelf.id,
-                name = summary.shelf.name,
+                name = summary.shelf.pickerName(uiState.local.hasAccountWatchLater),
                 itemCount = summary.itemCount,
                 selected = summary.shelf.id in uiState.containingShelfIds,
                 isSystem = summary.shelf.isSystem,

@@ -81,8 +81,13 @@ data class Shelf(
     val modifiedAt: Long = createdAt,
     val isHidden: Boolean = false,
 ) {
+    /** Only the built-in shelf has a contextual name; never rewrite user names. */
+    fun pickerName(hasAccountWatchLater: Boolean): String =
+        if (hasAccountWatchLater && isSystem && id == WATCH_LATER_ID) LOCAL_WATCH_LATER_LABEL else name
+
     companion object {
         const val WATCH_LATER_ID: String = "watch-later"
+        const val LOCAL_WATCH_LATER_LABEL: String = "本地稍后看"
     }
 }
 

@@ -67,6 +67,7 @@ internal fun MediaCardActionAndShelfHost(
             MediaCardActionSheet(
                 item = actionItem,
                 isInWatchLater = actionItem.compositeKey in watchLaterKeys,
+                hasAccountWatchLater = site?.hasAccountWatchLater == true,
                 isFavorite = onToggleFavorite != null && actionItem.compositeKey in favoriteKeys,
                 onDismiss = onDismiss,
                 onOpen = { onOpen(actionItem) },
@@ -95,7 +96,7 @@ internal fun MediaCardActionAndShelfHost(
                 shelves = shelfActions.shelves.map { summary ->
                     RavenShelfOption(
                         id = summary.shelf.id,
-                        name = summary.shelf.name,
+                        name = summary.shelf.pickerName(site?.hasAccountWatchLater == true),
                         itemCount = summary.itemCount,
                         selected = summary.shelf.id in shelfActions.selectedShelfIds ||
                             (summary.shelf.id == Shelf.WATCH_LATER_ID && pickerItem.compositeKey in watchLaterKeys),

@@ -51,6 +51,26 @@ class HanimeFeedSessionTest {
     }
 
     @Test
+    fun accountPageWithBrokenVideoLinksIsNotAnEmptyShelf() = runTest {
+        val body = page().decodeToString().replace("title=\"card\"", "")
+        val plugin = signedIn(FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = body.toByteArray()) })
+        val error = suspendRunCatching { plugin.feedSource.loadFeed(saves) }.exceptionOrNull()
+        assertTrue(error is SiteException.ParseError)
+        assertFalse(error?.message.orEmpty().contains("111"))
+        assertFalse(error?.message.orEmpty().contains("private-list"))
+    }
+
+    @Test
+    fun accountAdOnlyAndChallengeResponsesStayDistinct() = runTest {
+        var html = accountLink("111") + "<div class='video-item-container'><a href='/ads'>ad</a></div>"
+        val plugin = signedIn(FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = html.toByteArray()) })
+        assertTrue(plugin.feedSource.loadFeed(saves).items.isEmpty())
+        html = "<html><title>Just a moment...</title></html>"
+        val error = suspendRunCatching { plugin.feedSource.loadFeed(saves) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+    }
+
+    @Test
     fun anonymousAndWrongAccountCannotUseAuthorLinksAsIdentity() = runTest {
         val headers = listOf("""<a href="/login">login</a>""", accountLink("222"), accountLink("111") + accountLink("222"))
         for (header in headers) {

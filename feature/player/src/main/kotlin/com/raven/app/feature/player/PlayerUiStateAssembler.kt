@@ -83,7 +83,7 @@ internal fun buildPlayerUiState(
     val engineOffline = currentEngine && engine.isOffline
     val combinedNotice = engine.lastNotice.takeIfActive(currentEngine, null) ?: local.localNotice
     return PlayerUiState(
-        launchArgs = target,
+        launchArgs = if (target?.watchLaterEpoch == local.ui.watchLaterOriginEpoch) target else target?.copy(watchLaterOrigin = null),
         local = local.ui,
         siteId = target?.siteId,
         mediaId = target?.mediaId.orEmpty(),

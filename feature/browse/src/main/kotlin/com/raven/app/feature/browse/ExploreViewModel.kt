@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +77,7 @@ data class ExploreUiState(
     val currentPage: Int = 1,
     val pageTitle: String? = null,
     val privateFeedEpoch: Long? = null,
+    val accountFilterEpoch: Long? = null,
     val watchLaterFeed: AccountWatchLaterFeed? = null,
     val filteredOutCount: Int = 0,
 ) {
@@ -121,7 +123,8 @@ class ExploreViewModel(
     private val loader = ExploreFeedLoader(
         viewModelScope, dispatchers, siteRegistry, sites, requests, sessionStore,
     )
-    private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests)
+    private val filters = ExploreFilterEditor(viewModelScope, preferencesRepository, siteRegistry, requests, sessionStore)
+    internal val filterEditGuard = filters::editGuard
     private val interests = ExploreInterests(siteRegistry)
     private val publicVisibility = privateLibrary?.observe(includeUnlocked = false) ?: flowOf<PrivateLibraryVisibility?>(null)
     private val cards = BrowseCardController(
@@ -143,15 +146,21 @@ class ExploreViewModel(
         val private = settings.isDiscoveryPrivate(siteId)
         val opened = result?.takeIf { it.scope == current && it.isPrivate == private }
         val stored = settings.exploreFilterFor(siteId).takeIf { !private && current?.kind == plugin?.descriptor?.primaryKind }
+            ?.takeUnless { requests.section(plugin, it)?.accountList != null }
         val filter = requests.normalize(plugin, opened?.filter ?: stored ?: ExploreFilterState(), current?.kind)
         ExploreLoadKey(
             siteId, current?.kind, filter, 0L, opened != null && plugin?.canBrowseDiscoveryFeed(current?.kind) == true,
             requiresAuth = plugin?.authProvider?.requiresAuthGate == true ||
                 requests.requestedSection(plugin, filter, current?.kind)?.requiresAuth == true,
             pluginVersion = siteRegistry.version(siteId),
+            accountEpoch = opened?.accountEpoch,
         )
     }.distinctUntilChanged().flatMapLatest { key ->
-        sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
+        sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).mapNotNull { browseEpoch ->
+            // The editor will replace a stale draft. Never pair its filters with a new session in the meantime.
+            if (key.accountEpoch != null && key.accountEpoch != (sessionStore?.authEpoch(key.siteId) ?: 0L)) null
+            else key.copy(authEpoch = browseEpoch)
+        }
     }
 
     // Only the landing page needs the icon state. Loading a list always performs its own gate check.
@@ -165,7 +174,10 @@ class ExploreViewModel(
     private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)
         .observe(
             preferencesRepository.settings, loadKeyFlow, loader.state, historyRepository, shelfRepository, tagDictionaryRepository,
-        ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded, loader::stop)
+        ).observeFeedRequests(loadKeyFlow, loader::loadIfNeeded) {
+            loader.stop()
+            filters.discardAccountInput()
+        }
 
     // A single Explore screen alternates between public and private feeds. Never replay a private result.
     private val feedSharing = SharingStarted { subscribers ->

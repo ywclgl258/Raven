@@ -5,13 +5,23 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -21,6 +31,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -75,14 +86,19 @@ class HanimeOriginInteractionTest {
         plugin.authProvider.importCookiesFromVerifiedPage(mapOf("hanime1_session" to "fixture"), plugin.descriptor.baseUrl, profile)
     }
 
-    @Test
-    fun siteFeedSeparatesGuestEmptyAndExpiredThenOpensOnlyTheSelectedVideo() {
+    private fun renderFeed(): SiteFeedViewModel {
         val route = RavenRoute.SiteFeed(plugin.id.value, section = "my_saves", title = "稍后再看")
         val vm = SiteFeedViewModel(
             route, registry, harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
             harness.subscriptionRepository, harness.dispatchers, SiteFeedViewModelDependencies(sessionStore = sessions),
         )
         compose.setContent { RavenTheme(uiSoundEffectsEnabled = false) { SiteFeedScreen(route, navigator, viewModel = vm) } }
+        return vm
+    }
+
+    @Test
+    fun siteFeedSeparatesGuestEmptyAndExpiredThenOpensOnlyTheSelectedVideo() {
+        val vm = renderFeed()
         compose.onNodeWithText("登录 Hanime1 后", substring = true).assertIsDisplayed()
         assertTrue(requests.isEmpty())
         compose.runOnIdle { signIn() }
@@ -116,11 +132,11 @@ class HanimeOriginInteractionTest {
             registry, harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
             harness.dispatchers, ExploreViewModelDependencies(sessionStore = sessions),
         )
-        val filters = ExploreFilterActions({ vm.selectSection(it) }, {}, {}, {}, { _, _ -> }, {}, { _, _ -> })
         val feed = ExploreFeedActions(vm::refresh, vm::loadNextPage, vm::saveBrowsePosition)
         compose.setContent {
             RavenTheme(uiSoundEffectsEnabled = false) {
                 val ui by vm.uiState.collectAsState()
+                val filters = vm.filterActions(ui)
                 val overlays = rememberExploreOverlays(ui.activeSite?.id)
                 Box(Modifier.fillMaxSize().background(LocalRavenColors.current.canvas)) {
                     ExploreDiscoveryPane(ui, ExploreDiscoveryActions(), filters, overlays, navigator, false, false, {}, {}) {
@@ -141,8 +157,80 @@ class HanimeOriginInteractionTest {
         assertNull(vm.uiState.value.watchLaterFeed)
     }
 
-    private fun capture(name: String) {
-        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+    private fun renderList(): SiteFeedViewModel {
+        signIn()
+        body = profile + card
+        val vm = renderFeed()
+        compose.onNodeWithText("星空之旅").assertIsDisplayed()
+        return vm
+    }
+
+    private fun longPressCard() = compose.onNodeWithText("星空之旅").performTouchInput { longClick() }
+
+    @Test
+    fun longPressAddsAndRemovesOnlyLocalWatchLater() {
+        val vm = renderList()
+        val item = vm.uiState.value.items.single()
+        val reads = requests.size
+        longPressCard()
+        capture("long-press", compose.onNode(isRoot() and hasAnyDescendant(hasText("加入本地稍后看"))))
+        compose.onNodeWithText("加入本地稍后看").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(item.compositeKey in vm.uiState.value.watchLaterKeys) }
+        longPressCard()
+        compose.onNodeWithText("移出本地稍后看").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertTrue(vm.uiState.value.watchLaterKeys.isEmpty())
+            assertEquals(listOf(item), vm.uiState.value.items)
+            assertEquals(reads, requests.size)
+        }
+    }
+
+    @Test
+    fun longPressPickerLabelsOnlySystemShelfAndKeepsAccountCount() {
+        runBlocking { harness.shelfRepository.createShelf(name = "自选稍后看") }
+        val vm = renderList()
+        val reads = requests.size
+        longPressCard()
+        compose.onNodeWithText("加入自定义片单").performClick()
+        compose.onNodeWithText("自选稍后看").assertIsDisplayed()
+        capture("browse-picker", compose.onNodeWithTag("raven_shelf_picker_sheet"))
+        compose.onNodeWithText("本地稍后看").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val item = vm.uiState.value.items.single()
+            assertTrue(item.compositeKey in vm.uiState.value.watchLaterKeys)
+            assertTrue(Shelf.WATCH_LATER_ID in vm.inspectedShelfIds.value)
+            val system = vm.shelfPickerShelves.value.single { it.shelf.id == Shelf.WATCH_LATER_ID }.shelf
+            val otherSite = plugin.descriptor.copy(sections = emptyList(), featuredSectionIds = emptyList())
+            assertEquals(system.name, system.pickerName(otherSite.hasAccountWatchLater))
+            assertTrue(system.name != Shelf.LOCAL_WATCH_LATER_LABEL)
+            assertEquals(reads, requests.size)
+        }
+    }
+
+    @Test
+    fun cinemaHeroIdentifiesLocalActionBeforeAndAfterClick() {
+        body = card
+        val item = runBlocking { plugin.feedSource.loadFeed(com.raven.app.core.model.FeedRequest(plugin.id)).items.single() }
+        val saved = androidx.compose.runtime.mutableStateOf(false)
+        val actions = HomeFeedActions({}, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, { saved.value = !saved.value })
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                val index = remember { mutableIntStateOf(0) }
+                val ui = HomeUiState(activeSite = plugin.descriptor, heroItems = listOf(item),
+                    watchLaterKeys = if (saved.value) setOf(item.compositeKey) else emptySet())
+                LazyColumn { cinemaHero(actions, ui, navigator, index, false, Color.Transparent, true) }
+            }
+        }
+        capture("hero")
+        compose.onNodeWithText("本地稍后看").performClick()
+        compose.onNodeWithText("已加入本地稍后看").assertIsDisplayed()
+        capture("hero-saved")
+        assertTrue(saved.value)
+        assertEquals(1, requests.size)
+    }
+
+    private fun capture(name: String, node: SemanticsNodeInteraction = compose.onRoot()) {
+        val image = node.captureToImage().asAndroidBitmap()
         val output = File("build/outputs/hanime-origin/$name.png")
         requireNotNull(output.parentFile).mkdirs()
         output.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }

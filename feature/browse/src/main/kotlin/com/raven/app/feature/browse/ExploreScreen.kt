@@ -33,7 +33,6 @@ fun ExploreScreen(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val recommendations by recommendationsViewModel.uiState.collectAsStateWithLifecycle()
-    val siteId = uiState.activeSite?.id
     val state = if (!uiState.isBrowsing && uiState.availableSections.any { it.accountList != null }) {
         uiState.copy(channelAccess = viewModel.channelAccess.collectAsStateWithLifecycle(initialValue = ChannelAccess()).value)
     } else uiState
@@ -46,7 +45,7 @@ fun ExploreScreen(
             viewModel = viewModel,
             recommendationsViewModel = recommendationsViewModel,
             navigator = navigator,
-            siteId = siteId,
+            filters = viewModel.filterActions(uiState),
             shelves = shelves,
             selectedShelfIds = inspectedShelfIds,
             favoriteKeys = favoriteKeys,
@@ -65,23 +64,13 @@ private fun exploreScreenActions(
     viewModel: ExploreViewModel,
     recommendationsViewModel: ExploreRecommendationsViewModel,
     navigator: BrowseNavigator,
-    siteId: SiteId?,
+    filters: ExploreFilterActions,
     shelves: List<ShelfWithSummary>,
     selectedShelfIds: Set<String>,
     favoriteKeys: Set<String>,
     downloadStates: Map<String, MediaCardDownloadState>,
 ): ExploreScreenActions = ExploreScreenActions(
-    filters = ExploreFilterActions(
-        onSelectSection = { viewModel.selectSection(it, siteId) },
-        onSelectSort = { viewModel.selectSort(it, siteId) },
-        onSelectLanguage = { viewModel.selectLanguage(it, siteId) },
-        onClearFilters = { viewModel.clearFilters(siteId) },
-        onApplyAdvancedFilters = { filters, language ->
-            viewModel.applyAdvancedFilters(filters, language, siteId)
-        },
-        onResetAdvancedFilters = { viewModel.resetAdvancedFilters(siteId) },
-        onApplyDateRange = { from, to -> viewModel.setDateRange(from, to, siteId) },
-    ),
+    filters = filters,
     sites = BrowseSiteActions(
         onSelectSite = viewModel::selectSite,
         onTogglePinSite = viewModel::togglePinnedSite,
@@ -156,6 +145,20 @@ class ExploreDiscoveryActions(
     val onSetInterestEnabled: (Boolean) -> Unit = {},
     val onClearInterest: () -> Unit = {},
 )
+
+internal fun ExploreViewModel.filterActions(rendered: ExploreUiState): ExploreFilterActions {
+    val siteId = rendered.activeSite?.id
+    val current = filterEditGuard(rendered)
+    return ExploreFilterActions(
+        onSelectSection = { selectSection(it, siteId) },
+        onSelectSort = { if (current()) selectSort(it, siteId) },
+        onSelectLanguage = { if (current()) selectLanguage(it, siteId) },
+        onClearFilters = { if (current()) clearFilters(siteId) },
+        onApplyAdvancedFilters = { value, language -> if (current()) applyAdvancedFilters(value, language, siteId) },
+        onResetAdvancedFilters = { if (current()) resetAdvancedFilters(siteId) },
+        onApplyDateRange = { from, to -> if (current()) setDateRange(from, to, siteId) },
+    )
+}
 
 internal class ExploreFilterActions(
     val onSelectSection: (SiteSectionSpec?) -> Unit,

@@ -111,6 +111,7 @@ internal class ExploreFeedStateFlow(
             siteOpenCounts = settings.siteOpenCounts,
             startupDefaultSiteId = settings.startupDefaultSiteId,
             filter = key.filter,
+            accountFilterEpoch = key.accountEpoch,
             requestedSectionSpec = requestedSection,
             availableSections = sections,
             availableSorts = sorts,

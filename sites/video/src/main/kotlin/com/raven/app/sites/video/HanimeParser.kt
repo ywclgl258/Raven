@@ -22,14 +22,20 @@ internal object HanimeParser {
     private val ratingPercentRegex = Regex("(\\d{1,3}(?:\\.\\d+)?)%")
     private val sourceLiteralRegex = Regex("""const\s+source\s*=\s*(['"])([^'"]+)\1""")
 
-    fun parseCards(doc: Document, baseUrl: String = HanimeSitePlugin.BASE_URL): List<MediaItem> =
-        doc.select("div.video-item-container")
-            .mapNotNull { parseCard(it, baseUrl) }
-            .distinctBy { it.id }
+    private const val VIDEO_LINK = "a.video-link[href*=watch]"
+
+    fun parseCards(doc: Document, baseUrl: String = HanimeSitePlugin.BASE_URL, accountList: Boolean = false): List<MediaItem> {
+        val containers = doc.select("div.video-item-container")
+        val items = containers.mapNotNull { parseCard(it, baseUrl) }.distinctBy { it.id }
+        if (accountList && items.isEmpty() && containers.any { it.selectFirst(VIDEO_LINK) != null }) {
+            throw SiteException.ParseError("原站列表中的视频无法解析", siteId = SiteId.HANIME1)
+        }
+        return items
+    }
 
     fun parseCard(card: Element, baseUrl: String): MediaItem? {
         // Filter out ad containers by requiring a `watch?v=` link.
-        val link = card.selectFirst("a.video-link[href*=watch]") ?: return null
+        val link = card.selectFirst(VIDEO_LINK) ?: return null
         val rawHref = link.attr("href").ifBlank { link.absUrl("href") }
         val id = HanimeSitePlugin.videoId(rawHref) ?: return null
         val title = HtmlUrlCleaner.cleanText(

@@ -59,7 +59,9 @@ internal fun ExploreDestination(
     onToggleSafeCoverMode: (() -> Unit)?,
     discovery: ExploreDiscoveryActions,
 ) {
-    val overlays = key(uiState.privateFeedEpoch, uiState.requestedSectionSpec?.accountList) { rememberExploreOverlays(uiState.activeSite?.id) }
+    val overlays = key(uiState.privateFeedEpoch, uiState.accountFilterEpoch, uiState.requestedSectionSpec?.accountList) {
+        rememberExploreOverlays(uiState.activeSite?.id)
+    }
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
     var showInterests by rememberSaveable { mutableStateOf(false) }
     val activeSite = uiState.activeSite
@@ -113,12 +115,8 @@ internal fun ExploreDestination(
         }
     }
 
-    ExploreSiteSwitcher(
-        sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, discovery,
-    )
-
-    ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite)
-
+    ExploreSiteSwitcher(sites, uiState, safeCoverMode, onToggleSafeCoverMode, overlays, activeSite, discovery)
+    key(overlays) { ExploreFilterSheetHost(filters, uiState, navigator, overlays, activeSite) }
     SiteFeedSessionScope(uiState.privateFeedEpoch) { ExploreMediaSheet(media, uiState, navigator, overlays) }
 }
 

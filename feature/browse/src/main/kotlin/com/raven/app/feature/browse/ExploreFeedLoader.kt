@@ -26,6 +26,7 @@ internal data class ExploreLoadKey(
     val isBrowsing: Boolean,
     val requiresAuth: Boolean,
     val pluginVersion: Long = 0,
+    val accountEpoch: Long? = null,
 )
 
 internal data class ExploreLoadState(

@@ -140,6 +140,8 @@ internal fun ExploreFilterSheetHost(
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
 ) {
+    val locked = uiState.accountFilterEpoch != null && uiState.authGateRequired
+    if (locked && (overlays.activeSheet == ExploreSheetKind.ADVANCED || overlays.activeSheet == ExploreSheetKind.DATE)) return
     when (overlays.activeSheet) {
         ExploreSheetKind.CATEGORY -> ExploreCategorySheet(
             uiState = uiState,

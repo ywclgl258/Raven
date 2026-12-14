@@ -30,6 +30,7 @@ import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.Shelf
 import kotlinx.coroutines.launch
 
 @Composable
@@ -38,12 +39,18 @@ internal fun MediaWatchLaterAction(
     isInWatchLater: Boolean,
     onDismiss: () -> Unit,
     onToggleWatchLater: () -> Unit,
+    hasAccountWatchLater: Boolean,
 ) {
     val colors = LocalRavenColors.current
     if (item.kind.isVideo) {
+        val label = if (hasAccountWatchLater) Shelf.LOCAL_WATCH_LATER_LABEL else "稍后看"
         BrowseMorphGroupedRow(
-            title = if (isInWatchLater) "移出稍后看" else "加入稍后看",
-            subtitle = if (isInWatchLater) "当前已在稍后看书架中" else "保存到内置稍后看书架",
+            title = if (isInWatchLater) "移出$label" else "加入$label",
+            subtitle = when {
+                hasAccountWatchLater -> "只更改本地片单，不会同步到原站"
+                isInWatchLater -> "当前已在稍后看书架中"
+                else -> "保存到内置稍后看书架"
+            },
             iconBadgeModifier = Modifier.ravenBurstFeedback(
                 trigger = isInWatchLater,
                 burstColor = colors.crimson,
@@ -154,6 +161,7 @@ internal fun MediaCardActionSheet(
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onToggleWatchLater: () -> Unit,
+    hasAccountWatchLater: Boolean,
     onAddToShelf: (() -> Unit)? = null,
     onToggleFavorite: (() -> Unit)? = null,
     onDownload: (() -> Unit)? = null,
@@ -194,7 +202,7 @@ internal fun MediaCardActionSheet(
         )
         RavenGroupedSection {
             // 稍后看只服务于视频追剧；漫画/写真用收藏与追更，重复入口只会让操作变糊。
-            MediaWatchLaterAction(item, isInWatchLater, onDismiss, onToggleWatchLater)
+            MediaWatchLaterAction(item, isInWatchLater, onDismiss, onToggleWatchLater, hasAccountWatchLater)
             if (onToggleFavorite != null) {
                 if (item.kind.isVideo) RavenGroupedDivider(insetWithIcon = true)
                 MediaFavoriteAction(

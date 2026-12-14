@@ -61,6 +61,29 @@ class HanimePlayerOriginTest {
     )
 
     @Test
+    @Config(qualifiers = "w412dp-h600dp-night-xhdpi")
+    fun pickerUsesLocalNameAndChangesOnlyTheLocalShelf() {
+        val vm = harness.createViewModel(SiteRegistry(listOf(plugin)), PlayerLaunchArgs.fromMediaItem(card), sessions)
+        val overlay = PlayerOverlayState()
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                val ui by vm.uiState.collectAsState()
+                PlayerShelfPickerDestination(playerModalActions(vm), ui, overlay)
+            }
+        }
+        compose.onNodeWithText("本地稍后看").assertIsDisplayed().performClick()
+        val image = compose.onNodeWithTag("raven_shelf_picker_sheet").captureToImage().asAndroidBitmap()
+        val file = File("build/outputs/hanime-origin/player-picker.png")
+        requireNotNull(file.parentFile).mkdirs()
+        file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        compose.runOnIdle {
+            assertTrue(vm.uiState.value.inWatchLater)
+            assertEquals(listOf(card.url), plugin.detailRequests)
+            assertTrue(plugin.refreshRequests.isEmpty())
+        }
+    }
+
+    @Test
     fun sourceDoesNotSelectLocalActionAndNeverFollowsRelatedMediaOrLogout() {
         sessions.saveSecret(site, "fixture", "synthetic")
         val args = PlayerLaunchArgs.fromMediaItem(card).fromAccountWatchLater(sessions.authEpoch(site))

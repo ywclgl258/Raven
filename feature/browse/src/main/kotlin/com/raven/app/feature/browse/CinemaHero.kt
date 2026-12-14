@@ -23,6 +23,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
+import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
@@ -66,10 +67,13 @@ internal fun LazyListScope.cinemaHero(
 ) {
     if (hasHero) {
         item(key = "cinema_hero_banner") {
+            val hasAccountList = uiState.activeSite?.hasAccountWatchLater == true
             RavenHeroBanner(
                 items = uiState.heroItems,
                 onPlayClick = { navigator.openMedia(it) },
                 onWatchLaterClick = actions.onToggleWatchLater,
+                watchLaterLabel = if (hasAccountList) Shelf.LOCAL_WATCH_LATER_LABEL else "稍后看",
+                inWatchLaterLabel = if (hasAccountList) "已加入${Shelf.LOCAL_WATCH_LATER_LABEL}" else "已加入",
                 onItemClick = { navigator.openMedia(it) },
                 isInWatchLater = { it.compositeKey in uiState.watchLaterKeys },
                 primaryActionLabel = if (isAudioSite) "立即收听" else "播放",

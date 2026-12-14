@@ -4,7 +4,6 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
-import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -87,8 +86,7 @@ internal class PlayerMediaOpening(
                     session.effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
                 }
                 if (queueSelection != null && !queue.commitInPlace(queueSelection)) return@launch
-                val hasAccountList = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.descriptor?.sections.orEmpty()
-                    .any { it.requiresAuth && it.accountList == SiteAccountList.WATCH_LATER }
+                val hasAccountList = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.descriptor?.hasAccountWatchLater == true
                 val origin = normalizedArgs.watchLaterEpoch?.takeIf {
                     hasAccountList && it == session.siteSessions?.authEpoch(normalizedArgs.siteId)
                 }
