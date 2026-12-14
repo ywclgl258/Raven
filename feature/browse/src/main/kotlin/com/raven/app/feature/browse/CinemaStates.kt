@@ -19,7 +19,7 @@ internal fun HomeChannelStage(
     content: @Composable () -> Unit,
 ) {
     val channels: @Composable () -> Unit = {
-        if (uiState.featuredSections.isNotEmpty()) HomeChannelShortcuts(site.id, uiState.featuredSections, navigator)
+        if (uiState.featuredSections.isNotEmpty()) HomeChannelShortcuts(site.id, uiState, navigator)
     }
     if (stage == HomeStreamStage.LOADING && uiState.usesCinemaLayout) {
         CinemaHomeSkeleton(channels)

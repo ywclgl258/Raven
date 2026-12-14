@@ -96,7 +96,7 @@ internal fun GalleryFeedGrid(
             galleryTopBanner(actions, uiState, showSiteSwitchCard, onRestore)
             if (uiState.featuredSections.isNotEmpty()) {
                 galleryShelf(key = "home_site_channels", contentType = "site_channels") {
-                    HomeChannelShortcuts(siteId, uiState.featuredSections, navigator)
+                    HomeChannelShortcuts(siteId, uiState, navigator)
                 }
             }
             resumeReadingCard(uiState, navigator)

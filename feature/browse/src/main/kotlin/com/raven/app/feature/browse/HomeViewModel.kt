@@ -68,6 +68,7 @@ data class HomeUiState(
     val restoredPosition: BrowsePosition? = null,
     val fromCache: Boolean = false,
     val featuredSections: List<SiteSectionSpec> = emptyList(),
+    val channelAccess: ChannelAccess = ChannelAccess(),
     val isIncognito: Boolean = false,
     val primaryFeedRequest: FeedRequest? = null,
     internal val connectionIssue: Boolean = false,

@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -41,9 +43,10 @@ internal fun BrowseNavigator.openChannel(siteId: SiteId, section: SiteSectionSpe
 @Composable
 internal fun HomeChannelShortcuts(
     siteId: SiteId,
-    sections: List<SiteSectionSpec>,
+    uiState: HomeUiState,
     navigator: BrowseNavigator,
 ) {
+    val signIn = stringResource(R.string.browse_site_channel_sign_in)
     Column(modifier = Modifier.testTag("home_site_channels")) {
         RavenSectionHeader(
             title = stringResource(R.string.browse_site_channels),
@@ -55,13 +58,16 @@ internal fun HomeChannelShortcuts(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(sections, key = { it.channelKey }, contentType = { "channel" }) { section ->
+                items(uiState.featuredSections, key = { it.channelKey }, contentType = { "channel" }) { section ->
+                    val locked = uiState.channelAccess.isLocked(section)
                     RavenFilterChip(
                         label = section.title,
                         selected = false,
-                        leadingIcon = section.channelIcon(locked = false),
+                        leadingIcon = section.channelIcon(locked),
                         onClick = { navigator.openChannel(siteId, section) },
-                        modifier = Modifier.testTag("home_channel_${section.id}"),
+                        modifier = Modifier.testTag("home_channel_${section.id}").semantics {
+                            if (locked) stateDescription = signIn
+                        },
                     )
                 }
             }

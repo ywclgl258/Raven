@@ -3,7 +3,6 @@ package com.raven.app.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -20,7 +19,6 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.directorySections
 import com.raven.app.core.sitespi.feedSections
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -149,14 +147,7 @@ class SiteFunctionsViewModel(
         val targetPlugin = plugin ?: return
         authRefresh?.cancel()
         authRefresh = viewModelScope.launch {
-            val state = try {
-                withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                RavenLog.w("SiteFunctions", "Auth lookup failed (${error.javaClass.simpleName})")
-                AuthState(isAuthenticated = false)
-            }
+            val state = withContext(dispatchers.io) { targetPlugin.authProvider.channelAuthState() }
             ensureActive()
             authStateFlow.value = state
         }

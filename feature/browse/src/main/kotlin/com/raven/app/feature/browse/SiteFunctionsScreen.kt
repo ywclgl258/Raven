@@ -167,8 +167,9 @@ private fun LazyListScope.channelGroup(
     if (sections.isEmpty()) return
     item(key = key, contentType = "channels") {
         RavenGroupedSection(title = groupTitle?.takeIf { it.isNotBlank() } ?: stringResource(title)) {
+            val access = ChannelAccess(uiState.authState.isAuthenticated, uiState.requiresAuthGate)
             sections.forEachIndexed { index, section ->
-                val locked = !uiState.authState.isAuthenticated && (uiState.requiresAuthGate || section.requiresAuth)
+                val locked = access.isLocked(section)
                 SiteChannelRow(
                     section, index, locked, "site_channel_",
                     value = if (locked) stringResource(R.string.browse_site_channel_sign_in) else null,

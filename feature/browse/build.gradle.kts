@@ -29,4 +29,5 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
+    add("testDebugImplementation", project(":sites:video"))
 }

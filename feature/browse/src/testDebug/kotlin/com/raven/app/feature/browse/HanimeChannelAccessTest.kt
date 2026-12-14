@@ -1,0 +1,99 @@
+package com.raven.app.feature.browse
+
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.sites.video.HanimeSitePlugin
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w860dp-h1350dp-mdpi")
+class HanimeChannelAccessTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun shortcutsMatchAllChannelsAcrossLoginAndLogout() {
+        val harness = BrowseTestHarness(UnconfinedTestDispatcher())
+        val sessions = InMemorySiteSessionStore()
+        val hanime = HanimeSitePlugin(object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest) = error("Unexpected network request")
+        }, sessions)
+        val plugin = object : SitePlugin by hanime {
+            override val feedSource = FakeSitePlugin(hanime.descriptor, homeHandler = { HomeFeed(siteId = hanime.id) }).feedSource
+        }
+        val registry = SiteRegistry(listOf(plugin))
+        val home = HomeViewModel(
+            registry, harness.preferencesRepository, harness.historyRepository, harness.favoriteRepository,
+            harness.shelfRepository, harness.browsePositionRepository, harness.dispatchers,
+            HomeViewModelDependencies(sessionStore = sessions),
+        )
+        val channels = SiteFunctionsViewModel(
+            RavenRoute.SiteFunctions(hanime.id.value), registry, harness.preferencesRepository,
+            harness.favoriteRepository, harness.downloadStateRepository, harness.subscriptionRepository, harness.dispatchers,
+        )
+        compose.setContent {
+            RavenTheme(uiSoundEffectsEnabled = false) {
+                Column {
+                    val state by home.uiState.collectAsState()
+                    HomeChannelShortcuts(hanime.id, state, ScreenshotBrowseNavigator)
+                    SiteFunctionsScreen(channels.route, ScreenshotBrowseNavigator, viewModel = channels)
+                }
+            }
+        }
+        val privateIds = setOf("my_likes", "my_saves", "my_subscriptions")
+        fun checkChannels(signedIn: Boolean) {
+            compose.runOnIdle { channels.refreshAuthState() }
+            compose.waitForIdle()
+            val state = home.uiState.value
+            assertEquals(signedIn, channels.uiState.value.authState.isAuthenticated)
+            assertEquals(signedIn, state.channelAccess.isAuthenticated)
+            assertEquals(listOf("recent", "today") + privateIds, state.featuredSections.map { it.id })
+            val needsLogin = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "需登录")
+            val signInLabel = hasText("需登录")
+            for (section in state.featuredSections) {
+                val locked = !signedIn && section.id in privateIds
+                compose.onNodeWithTag("home_channel_${section.id}").assertIsDisplayed()
+                    .assert(if (locked) needsLogin else !needsLogin)
+                compose.onNodeWithTag("site_channel_${section.channelKey}").assertIsDisplayed()
+                    .assert(if (locked) signInLabel else !signInLabel)
+            }
+        }
+        checkChannels(signedIn = false)
+        runBlocking {
+            hanime.authProvider.importCookiesFromVerifiedPage(
+                mapOf("hanime1_session" to "fixture"), hanime.descriptor.baseUrl,
+                """<a id="user-modal-trigger" href="/user/4242">me</a>""",
+            )
+        }
+        checkChannels(signedIn = true)
+        runBlocking { hanime.authProvider.logout() }
+        checkChannels(signedIn = false)
+    }
+}

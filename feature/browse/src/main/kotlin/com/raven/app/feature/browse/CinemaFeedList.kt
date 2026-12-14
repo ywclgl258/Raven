@@ -59,7 +59,7 @@ internal fun CinemaFeedList(
 
             if (uiState.featuredSections.isNotEmpty()) {
                 item(key = "home_site_channels", contentType = "site_channels") {
-                    HomeChannelShortcuts(activeSite.id, uiState.featuredSections, navigator)
+                    HomeChannelShortcuts(activeSite.id, uiState, navigator)
                 }
             }
 

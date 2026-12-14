@@ -15,13 +15,11 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
-import com.raven.app.core.sitespi.featuredSections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -50,7 +48,6 @@ internal class HomeFeedStateFlow(
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
         val local = siteKey.map { it.siteId to it.language }.distinctUntilChanged().flatMapLatest { (siteId, language) ->
-            val featured = registry.get(siteId)?.featuredSections().orEmpty()
             val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
             combine(
                 history.observeWatchProgressBySite(siteId),
@@ -59,7 +56,7 @@ internal class HomeFeedStateFlow(
                 positions.observe(HomeViewModel.homePositionKey(siteId, language)),
                 revision,
             ) { watches, (raw, grouped), watchLater, position, rev ->
-                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language, featured)
+                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language)
             }
         }
         return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedKeys) {
@@ -138,7 +135,8 @@ internal class HomeFeedStateFlow(
             showHomeTutorial = !settings.hasSeenTutorial(FeatureTutorialIds.HOME_BROWSE),
             restoredPosition = restored,
             fromCache = aligned && network.fromCache,
-            featuredSections = local.featuredSections,
+            featuredSections = if (aligned) network.featuredSections else emptyList(),
+            channelAccess = if (aligned) network.channelAccess else ChannelAccess(),
             primaryFeedRequest = network.paginationBaseRequest.takeIf { aligned && primary.isNotEmpty() },
             isIncognito = settings.isIncognitoForSite(siteId),
         )
@@ -162,6 +160,5 @@ internal class HomeFeedStateFlow(
         val browsePosition: BrowsePosition? = null,
         val dictRevision: Long = 0L,
         val key: Pair<SiteId, ComicLanguage>? = null,
-        val featuredSections: List<SiteSectionSpec> = emptyList(),
     )
 }

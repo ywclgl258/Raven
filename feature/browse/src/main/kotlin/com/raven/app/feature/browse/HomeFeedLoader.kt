@@ -10,8 +10,10 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.featuredSections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,6 +32,8 @@ internal data class HomeFeedLoadState(
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val authGateRequired: Boolean = false,
+    val featuredSections: List<SiteSectionSpec> = emptyList(),
+    val channelAccess: ChannelAccess = ChannelAccess(),
     val errorMessage: String? = null,
     val connectionIssue: Boolean = false,
     val paginationErrorMessage: String? = null,
@@ -94,11 +98,11 @@ internal class HomeFeedLoader(
         loadJob = scope.launch {
             if (generation != requestGeneration) return@launch
             val plugin = registry.get(siteId)
-            val feedSource = plugin?.feedSource
-            if (plugin == null || feedSource == null) {
-                state.value = HomeFeedLoadState(loadedKey = key, isLoading = false, errorMessage = "当前站点不支持首页浏览")
-                return@launch
-            }
+            val initial = HomeFeedLoadState(
+                loadedKey = key,
+                featuredSections = plugin?.featuredSections().orEmpty(),
+                channelAccess = ChannelAccess(requiresAuthGate = plugin?.authProvider?.requiresAuthGate == true),
+            )
             state.update { current ->
                 if (isRefresh && current.loadedKey == key) {
                     current.copy(
@@ -106,14 +110,27 @@ internal class HomeFeedLoader(
                         errorMessage = null, connectionIssue = false, paginationErrorMessage = null,
                     )
                 } else {
-                    HomeFeedLoadState(loadedKey = key)
+                    initial
                 }
             }
+            var access = initial.channelAccess
             try {
-                if (plugin.authProvider.requiresAuthGate &&
-                    !withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }.isAuthenticated
-                ) {
-                    state.value = HomeFeedLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
+                val provider = plugin?.authProvider
+                if (provider != null && (provider.requiresAuthGate || initial.featuredSections.any { it.requiresAuth })) {
+                    val signedIn = withContext(dispatchers.io) {
+                        if (provider.requiresAuthGate) provider.currentAuthState() else provider.channelAuthState()
+                    }.isAuthenticated
+                    if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
+                    if (provider.requiresAuthGate && !signedIn) {
+                        state.value = initial.copy(isLoading = false, authGateRequired = true)
+                        return@launch
+                    }
+                    access = access.copy(isAuthenticated = signedIn)
+                    state.update { it.copy(channelAccess = access) }
+                }
+                val feedSource = plugin?.feedSource
+                if (feedSource == null) {
+                    state.update { it.copy(isLoading = false, isRefreshing = false, errorMessage = "当前站点不支持首页浏览") }
                     return@launch
                 }
                 val home = withContext(dispatchers.io) { feedSource.loadHome(language) }
@@ -126,8 +143,9 @@ internal class HomeFeedLoader(
                 val heroes = home.heroItems.distinctBy { it.compositeKey }
                 ensureActive()
                 if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
-                state.value = HomeFeedLoadState(
-                    loadedKey = key, isLoading = false, rawHeroItems = heroes, rawSections = home.sections,
+                state.value = initial.copy(
+                    channelAccess = access,
+                    isLoading = false, rawHeroItems = heroes, rawSections = home.sections,
                     rawPrimaryItems = items, paginationBaseRequest = paginationBaseRequest,
                     nextPage = primary?.nextPage, nextCursor = primary?.nextCursor, hasMore = primary?.hasMore ?: false,
                     fromCache = home.fromCache,
@@ -142,7 +160,7 @@ internal class HomeFeedLoader(
                     val failed = if (isRefresh && current.loadedKey == key && !failure.authRequired) {
                         current
                     } else {
-                        HomeFeedLoadState(loadedKey = key)
+                        initial.copy(channelAccess = access)
                     }
                     failed.copy(
                         isLoading = false,

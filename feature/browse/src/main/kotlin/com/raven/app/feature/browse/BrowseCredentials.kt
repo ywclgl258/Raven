@@ -1,13 +1,32 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+
+/** Channel visibility is independent of whether the public feed loaded successfully. */
+data class ChannelAccess(val isAuthenticated: Boolean = false, val requiresAuthGate: Boolean = false) {
+    fun isLocked(section: SiteSectionSpec): Boolean = !isAuthenticated && (requiresAuthGate || section.requiresAuth)
+}
+
+internal suspend fun AuthProvider.channelAuthState(): AuthState = try {
+    currentAuthState()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    RavenLog.w("SiteChannels", "Auth lookup failed (${error.javaClass.simpleName})")
+    AuthState(isAuthenticated = false)
+}
 
 private val SitePlugin.usesCredentials: Boolean
     get() = authProvider.mode != AuthMode.None || authProvider.requiresAuthGate || descriptor.sections.any { it.requiresAuth }
