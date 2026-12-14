@@ -5,6 +5,12 @@ import android.content.Intent
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+
+/** Ephemeral display hint. Copies targeting another work must not inherit the hint. */
+class WatchLaterOrigin internal constructor(private val siteId: SiteId, private val mediaId: String, private val epoch: Long) {
+    internal fun epochFor(target: PlayerLaunchArgs): Long? = epoch.takeIf { siteId == target.siteId && mediaId == target.mediaId }
+}
 
 /**
  * Compact launch contract for `PlayerActivity` / [VideoPlayerScreen].
@@ -23,7 +29,12 @@ data class PlayerLaunchArgs(
     val offlineOnly: Boolean = false,
     val queueToken: String? = null,
     val startPositionMs: Long? = null,
+    @Transient private val watchLaterOrigin: WatchLaterOrigin? = null,
 ) {
+    val watchLaterEpoch: Long? get() = watchLaterOrigin?.epochFor(this)
+
+    fun fromAccountWatchLater(epoch: Long) = copy(watchLaterOrigin = WatchLaterOrigin(siteId, mediaId, epoch))
+
     val compositeKey: String get() = "${siteId.value}:$mediaId"
 
     fun writeToIntent(intent: Intent): Intent = intent.apply {

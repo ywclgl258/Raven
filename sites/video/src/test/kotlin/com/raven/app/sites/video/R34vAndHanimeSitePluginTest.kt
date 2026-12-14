@@ -6,6 +6,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -935,6 +936,25 @@ class R34vAndHanimeSitePluginTest {
         assertEquals("UID 2222", store.getUsername(SiteId.HANIME1))
         assertEquals("UID 2222", plugin.authProvider.currentAuthState().username)
         assertTrue(store.authEpoch(SiteId.HANIME1) > liveEpoch)
+    }
+
+    @Test
+    fun `hanime1 groups its private lists and only accepts verified empty saves`() = runTest {
+        val profile = """<a id="user-modal-trigger" href="/user/4242">me</a>"""
+        val client = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = profile.toByteArray()) }
+        val plugin = HanimeSitePlugin(client, InMemorySiteSessionStore())
+        val privateLists = plugin.descriptor.sections.filter { it.requiresAuth }
+        assertEquals(listOf("my_likes", "my_saves", "my_subscriptions"), privateLists.map { it.id })
+        assertTrue(privateLists.all { it.groupTitle == "原站账号" })
+        val saves = privateLists.single { it.accountList == SiteAccountList.WATCH_LATER }
+        val request = FeedRequest(plugin.id, section = saves.id)
+        plugin.authProvider.importCookiesFromVerifiedPage(mapOf("hanime1_session" to "fixture"), plugin.descriptor.baseUrl, profile)
+        val empty = plugin.feedSource.loadFeed(request)
+        assertTrue(empty.items.isEmpty())
+        assertFalse(empty.hasMore)
+        assertTrue(client.requests.single().url.endsWith("/user/4242/saves"))
+        plugin.authProvider.logout()
+        assertFalse(plugin.authProvider.currentAuthState().sessionExpired)
     }
 
     @Test

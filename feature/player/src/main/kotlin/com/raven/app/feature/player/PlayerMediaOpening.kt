@@ -4,9 +4,11 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -21,6 +23,7 @@ internal class PlayerMediaOpening(
     private val privateLibrary: PrivateLibraryAccess?,
 ) {
     private var loadJob: Job? = null
+    private var originJob: Job? = null
     private val activeTarget = session.activeTarget
     private val localState = session.localState
 
@@ -84,6 +87,11 @@ internal class PlayerMediaOpening(
                     session.effectivePlaybackPrefs.value = PlaybackPreferences(siteId = normalizedArgs.siteId)
                 }
                 if (queueSelection != null && !queue.commitInPlace(queueSelection)) return@launch
+                val hasAccountList = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.descriptor?.sections.orEmpty()
+                    .any { it.requiresAuth && it.accountList == SiteAccountList.WATCH_LATER }
+                val origin = normalizedArgs.watchLaterEpoch?.takeIf {
+                    hasAccountList && it == session.siteSessions?.authEpoch(normalizedArgs.siteId)
+                }
                 activeTarget.value = normalizedArgs
                 localState.update { state ->
                     state.copy(
@@ -96,6 +104,8 @@ internal class PlayerMediaOpening(
                             challengeRequired = false,
                             supportsChallengeVerification = supportsChallenge,
                             siteDisplayName = siteDisplay,
+                            hasAccountWatchLater = hasAccountList,
+                            watchLaterOriginEpoch = origin,
                             isTemporarySpeedActive = false,
                             isTemporarySpeedLocked = false,
                             resumedFromMs = null,
@@ -113,6 +123,7 @@ internal class PlayerMediaOpening(
                         autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
                     )
                 }
+                observeOrigin(normalizedArgs.siteId, origin)
                 mediaLoader.load(normalizedArgs) {
                     if (queueSelection != null) queue.clearInPlace(queueSelection)
                     if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && !localState.value.hasLoadFailure) {
@@ -122,6 +133,16 @@ internal class PlayerMediaOpening(
             } finally {
                 if (queueSelection != null) queue.clearInPlace(queueSelection)
             }
+        }
+    }
+
+    private fun observeOrigin(siteId: SiteId, epoch: Long?) {
+        originJob?.cancel()
+        val store = session.siteSessions ?: return
+        if (epoch == null) return
+        originJob = session.scope.launch {
+            store.authEpochFlow(siteId).first { it != epoch }
+            localState.update { it.copy(ui = it.ui.copy(watchLaterOriginEpoch = null)) }
         }
     }
 
@@ -143,6 +164,7 @@ internal class PlayerMediaOpening(
     }
 
     fun cancel() {
+        originJob?.cancel()
         queue.clearInPlace()
         loadJob?.cancel()
     }

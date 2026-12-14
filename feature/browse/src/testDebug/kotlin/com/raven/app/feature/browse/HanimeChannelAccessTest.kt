@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
@@ -132,8 +133,12 @@ class HanimeChannelAccessTest {
             assertEquals(listOf("recent", "today") + privateIds, state.featuredSections.map { it.id })
             val needsLogin = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "需登录")
             val signInLabel = hasText("需登录")
+            compose.onNodeWithText("原站账号").assertIsDisplayed()
             for (section in state.featuredSections) {
                 val locked = !signedIn && section.id in privateIds
+                if (section.id in privateIds) {
+                    compose.onNodeWithTag("home_channel_${section.id}").assert(hasText("原站账号 · ${section.title}"))
+                }
                 compose.onNodeWithTag("home_channel_${section.id}").assertIsDisplayed()
                     .assert(if (locked) needsLogin else !needsLogin)
                 compose.onNodeWithTag("site_channel_${section.channelKey}").assertIsDisplayed()

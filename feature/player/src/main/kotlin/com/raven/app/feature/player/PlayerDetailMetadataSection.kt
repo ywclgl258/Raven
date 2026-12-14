@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
@@ -42,6 +43,13 @@ internal fun LazyListScope.playerDetailMetadata(
                 overflow = TextOverflow.Ellipsis,
             )
 
+            if (uiState.fromAccountWatchLater) {
+                Text(
+                    text = stringResource(R.string.player_account_watch_later_origin, uiState.local.siteDisplayName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
             VideoMetadataStrip(uiState = uiState)
 
             if (uiState.authors.isNotEmpty()) {

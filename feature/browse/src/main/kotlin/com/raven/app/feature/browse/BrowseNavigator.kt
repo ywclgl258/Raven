@@ -18,6 +18,9 @@ import com.raven.app.core.sitespi.SitePlugin
  * without introducing any feature-to-feature module dependencies.
  */
 interface BrowseNavigator {
+    /** Display-only provenance of the selected video. Never add it to MediaItem or its URL. */
+    fun openAccountWatchLaterVideo(item: MediaItem, authEpoch: Long) = openMedia(item)
+
     fun openVideo(
         siteId: SiteId,
         mediaId: String,
@@ -194,6 +197,7 @@ fun BrowseNavigator.openDirectoryEntry(
 fun BrowseNavigator.openSearchResultItem(
     plugin: SitePlugin?,
     item: MediaItem,
+    watchLaterFeed: AccountWatchLaterFeed? = null,
 ) {
     if (item.isDirectoryEntryItem()) {
         val rawKind = item.extra["directoryKind"]
@@ -210,6 +214,14 @@ fun BrowseNavigator.openSearchResultItem(
                 coverUrl = item.coverUrl,
             ),
         )
+    } else {
+        openFeedMedia(item, watchLaterFeed)
+    }
+}
+
+internal fun BrowseNavigator.openFeedMedia(item: MediaItem, source: AccountWatchLaterFeed?) {
+    if (source != null && !source.isEmpty && source.siteId == item.siteId && item.kind == MediaKind.VIDEO) {
+        openAccountWatchLaterVideo(item, source.authEpoch)
     } else {
         openMedia(item)
     }

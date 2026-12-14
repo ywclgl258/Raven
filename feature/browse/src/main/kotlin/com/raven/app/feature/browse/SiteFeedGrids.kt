@@ -27,7 +27,7 @@ internal fun SiteFeedVideoGrid(
             hasMore = uiState.hasMore,
             currentPage = uiState.currentPage,
         ),
-        onItemClick = { navigator.openSearchResultItem(plugin, it) },
+        onItemClick = { navigator.openSearchResultItem(plugin, it, uiState.watchLaterFeed) },
         onItemLongClick = { actionTargetItem.value = it },
         onLoadNextPage = onLoadNextPage,
         onSaveBrowsePosition = onSaveBrowsePosition,

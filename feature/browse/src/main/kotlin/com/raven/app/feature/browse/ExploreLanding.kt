@@ -75,7 +75,7 @@ private fun ExploreLanding(
                 }
                 if (state.canBrowseFeed) item(key = "feeds") {
                     val action = if (state.supportsAdvancedFilters) ExploreSheetKind.ADVANCED else ExploreSheetKind.DATE
-                    DiscoveryChannels(state.availableSections, { filters.onSelectSection(it) }, actions.onOpenResults) {
+                    DiscoveryChannels(state, { filters.onSelectSection(it) }, actions.onOpenResults) {
                         overlays.activeSheet = action
                     }
                 }
@@ -135,7 +135,7 @@ private fun DiscoveryDirectories(entries: List<SiteSectionSpec>, onOpen: (SiteSe
 
 @Composable
 private fun DiscoveryChannels(
-    entries: List<SiteSectionSpec>,
+    state: ExploreUiState,
     onOpen: (SiteSectionSpec) -> Unit,
     onBrowseAll: () -> Unit,
     onFilter: () -> Unit,
@@ -143,9 +143,11 @@ private fun DiscoveryChannels(
     Column {
         RavenSectionHeader(title = "分类与栏目", actionLabel = "筛选作品", onActionClick = onFilter)
         RavenGroupedSection(modifier = Modifier.padding(horizontal = 16.dp)) {
+            val entries = state.availableSections
             if (entries.isEmpty()) RavenGroupedRow("浏览作品", showChevron = true, onClick = onBrowseAll)
             entries.forEachIndexed { index, spec ->
-                SiteChannelRow(spec, index, spec.requiresAuth, "explore_channel_", onOpen = onOpen)
+                val locked = if (spec.accountList != null) state.channelAccess.isLocked(spec) else spec.requiresAuth
+                SiteChannelRow(spec, index, locked, "explore_channel_", title = spec.channelLabel, onOpen = onOpen)
             }
         }
     }

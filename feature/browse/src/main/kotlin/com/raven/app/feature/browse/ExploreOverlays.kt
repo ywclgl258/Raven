@@ -95,7 +95,7 @@ internal fun ExploreMediaSheet(
         navigator = navigator,
         watchLaterKeys = uiState.watchLaterKeys,
         onDismiss = { overlays.actionTargetItem = null },
-        onOpen = { navigator.openMedia(it) },
+        onOpen = { navigator.openFeedMedia(it, uiState.watchLaterFeed) },
         onSearchSimilar = { slug -> navigator.openSearch(initialQuery = slug, sourceSiteId = target?.siteId) },
     )
 }

@@ -66,7 +66,7 @@ internal fun ExploreCategorySheet(
                     RavenGroupedDivider()
                     val selected = uiState.selectedSectionSpec?.id == spec.id
                     RavenGroupedRow(
-                        title = spec.title,
+                        title = spec.channelLabel,
                         subtitle = spec.subtitle.ifBlank { null },
                         trailingContent = if (selected) {
                             {

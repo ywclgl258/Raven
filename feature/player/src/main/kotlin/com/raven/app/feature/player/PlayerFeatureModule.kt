@@ -31,6 +31,7 @@ val playerFeatureModule: Module = module {
     viewModel { params ->
         val session = PlayerSessionState(
             dispatchers = get(),
+            siteSessions = get(),
             applicationScope = getOrNull<CoroutineScope>(NetworkQualifiers.APPLICATION_SCOPE),
         )
         val playback = get<PlayerPlaybackPort>()

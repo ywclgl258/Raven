@@ -24,4 +24,5 @@
     <string name="player_local_video_missing">本地视频文件不存在或已被移除</string>
     <string name="player_open_local_library">前往本地导入</string>
     <string name="player_retry_restored_video">补回后重试</string>
+    <string name="player_account_watch_later_origin">来自 %1$s 原站稍后再看 · 本地操作不会同步</string>
 </resources>

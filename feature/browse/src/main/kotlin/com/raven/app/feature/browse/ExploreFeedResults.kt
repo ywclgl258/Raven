@@ -25,7 +25,7 @@ internal fun ExploreVideoResults(
             hasMore = uiState.hasMore,
             currentPage = uiState.currentPage,
         ),
-        onItemClick = navigator::openMedia,
+        onItemClick = { navigator.openFeedMedia(it, uiState.watchLaterFeed) },
         onItemLongClick = { overlays.actionTargetItem = it },
         onLoadNextPage = feed.onLoadNextPage,
         onSaveBrowsePosition = feed.onSaveBrowsePosition,
@@ -145,7 +145,9 @@ internal fun ExploreEmptyFeed(
     chrome: ExploreFeedChromeState,
 ) {
     BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
-        if (uiState.filteredOutCount > 0 && uiState.hasMore) {
+        if (uiState.watchLaterFeed?.isEmpty == true) {
+            SiteFeedEmpty(feed.onRefresh, emptySaves = true)
+        } else if (uiState.filteredOutCount > 0 && uiState.hasMore) {
             FilteredEmptyWithMoreState(
                 filteredOutCount = uiState.filteredOutCount,
                 isLoadingMore = uiState.isLoadingMore,
@@ -177,7 +179,7 @@ internal fun ExploreAuthGate(
     BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
         BrowseAuthGateCard(
             site = site,
-            channelTitle = uiState.requestedSectionSpec?.title,
+            channelTitle = uiState.requestedSectionSpec?.channelLabel,
             detailMessage = uiState.errorMessage,
             onOpenAccount = { navigator.openSiteAccount(site.id) },
             onRefreshStatus = feed.onRefresh,

@@ -134,6 +134,7 @@ data class AuthState(
     val username: String? = null,
     val epoch: Long = 0L,
     val automaticAgeConfirmation: Boolean = false,
+    val sessionExpired: Boolean = false,
 )
 
 interface AuthProvider {

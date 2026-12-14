@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.model.SiteDescriptor
 
@@ -42,10 +43,10 @@ internal fun SiteFeedError(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SiteFeedEmpty(onRefresh: () -> Unit) {
+internal fun SiteFeedEmpty(onRefresh: () -> Unit, emptySaves: Boolean = false) {
     RavenEmptyState(
-        title = "暂无列表内容",
-        message = "当前分类或标签下没有匹配作品。",
+        title = if (emptySaves) stringResource(R.string.browse_account_watch_later_empty) else "暂无列表内容",
+        message = if (emptySaves) stringResource(R.string.browse_account_watch_later_note) else "当前分类或标签下没有匹配作品。",
         actionLabel = "重新加载",
         onActionClick = onRefresh,
     )

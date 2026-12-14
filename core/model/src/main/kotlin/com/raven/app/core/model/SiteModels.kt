@@ -240,4 +240,9 @@ data class SiteSectionSpec(
     val isDirectory: Boolean = false,
     val requiresAuth: Boolean = false,
     val groupTitle: String? = null,
+    val accountList: SiteAccountList? = null,
 )
+
+/** Declared read-only channel semantics, never proof of login or item membership. */
+@Serializable
+enum class SiteAccountList { LIKES, WATCH_LATER, SUBSCRIPTIONS }

@@ -6,6 +6,7 @@ import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.PlaybackPreferences
+import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -50,6 +51,7 @@ internal data class PlayerLocalState(
 internal class PlayerSessionState(
     val dispatchers: AppDispatchers = DefaultAppDispatchers(),
     val applicationScope: CoroutineScope? = null,
+    val siteSessions: SiteSessionStore? = null,
     val clockMs: () -> Long = System::currentTimeMillis,
     val elapsedRealtimeMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) {

@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -28,6 +29,10 @@ private class RavenBrowseNavigator(
     private val navigateReaderRoute: (RavenRoute.Reader) -> Unit,
     private val onToggleSafeCoverMode: State<(() -> Unit)?>,
 ) : BrowseNavigator {
+    override fun openAccountWatchLaterVideo(item: MediaItem, authEpoch: Long) {
+        hostActions.launchPlayer(PlayerLaunchArgs.fromMediaItem(item).fromAccountWatchLater(authEpoch))
+    }
+
     override fun openVideo(
         siteId: SiteId,
         mediaId: String,

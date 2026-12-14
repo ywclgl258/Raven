@@ -1,7 +1,9 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteCapability
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
@@ -17,6 +19,37 @@ import kotlinx.coroutines.flow.flowOf
 /** Channel visibility is independent of whether the public feed loaded successfully. */
 data class ChannelAccess(val isAuthenticated: Boolean = false, val requiresAuthGate: Boolean = false) {
     fun isLocked(section: SiteSectionSpec): Boolean = !isAuthenticated && (requiresAuthGate || section.requiresAuth)
+}
+
+internal val SiteSectionSpec.channelLabel: String
+    get() = if (accountList != null && groupTitle != null) "$groupTitle · $title" else title
+
+/** Lives only alongside a successfully loaded private page. Not library membership. */
+data class AccountWatchLaterFeed(val siteId: SiteId, val authEpoch: Long, val isEmpty: Boolean)
+
+internal fun isEmptyAccountList(itemCount: Int, page: Int, hasMore: Boolean, filtered: Boolean): Boolean =
+    itemCount == 0 && page == 1 && !hasMore && !filtered
+
+internal fun SiteSessionStore?.watchLaterFeed(
+    plugin: SitePlugin?,
+    section: SiteSectionSpec?,
+    expectedEpoch: Long,
+    visibleItems: Int,
+    empty: Boolean,
+): AccountWatchLaterFeed? {
+    if (this == null || plugin == null || (visibleItems == 0 && !empty)) return null
+    if (section?.accountList != SiteAccountList.WATCH_LATER || !section.requiresAuth) return null
+    val epoch = authEpoch(plugin.id)
+    return AccountWatchLaterFeed(plugin.id, epoch, empty).takeIf { browseEpoch(plugin) == expectedEpoch }
+}
+
+internal const val EXPIRED_SESSION_MESSAGE = "登录状态已失效，请重新登录"
+
+internal fun Throwable.feedFailure(operation: String, section: SiteSectionSpec?): BrowseFailure {
+    if (section?.accountList == null) return recordBrowseFailure(operation, deviceConnected = null)
+    // An exception from a personal page can contain its account URL. Never log or display that payload.
+    val failure = toBrowseFailure()
+    return if (failure.authRequired) failure.copy(message = EXPIRED_SESSION_MESSAGE) else failure
 }
 
 internal suspend fun AuthProvider.channelAuthState(): AuthState = try {

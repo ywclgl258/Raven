@@ -89,6 +89,25 @@ class HanimePrivateFeedTest {
     }
 
     @Test
+    fun expiredFirstPageRequestsAnotherLoginInsteadOfShowingTheGuestGate() = runTest(main.dispatcher) {
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            val guest = expectMostRecentItem()
+            assertTrue(guest.authGateRequired)
+            assertNull(guest.errorMessage)
+            assertTrue(requests.isEmpty())
+            signIn("111")
+            accountHeader = "<a href='/login'>login</a>"
+            advanceUntilIdle()
+            val expired = expectMostRecentItem()
+            assertTrue(expired.authGateRequired && expired.items.isEmpty())
+            assertTrue(expired.errorMessage.orEmpty().contains("重新登录"))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun expiredAppendDropsPrivateItemsTitleAndCursorWithoutEpochChange() = runTest(main.dispatcher) {
         sessions.saveChallengeSession(plugin.id, ChallengeSession("fixture", "agent", issuingOrigin = plugin.descriptor.baseUrl))
         val vm = feed()

@@ -104,16 +104,21 @@ internal class ExploreFilterEditor(
                 val private = settings.isDiscoveryPrivate(siteId)
                 val primary = registry.get(siteId)?.descriptor?.primaryKind == target.kind
                 val stored = settings.exploreFilterFor(siteId).takeIf { primary && !private } ?: ExploreFilterState()
+                val plugin = registry.get(siteId)
+                val opened = result.value?.takeIf { it.scope == target && it.isPrivate == private }?.filter
                 val current = when {
-                    private -> result.value?.takeIf { it.scope == target && it.isPrivate }?.filter ?: stored
+                    private -> opened ?: stored
+                    opened != null && requests.section(plugin, opened)?.accountList != null -> opened
                     !primary -> sessionFilters[target] ?: stored
                     else -> stored
                 }
                 val next = transform(if (startFresh) ExploreFilterState() else current.withoutTagExclusions())
-                if (!private && !primary) {
+                // Account channels stay in the current result, never in filter or usage history.
+                val remember = !private && requests.section(plugin, next)?.accountList == null
+                if (remember && !primary) {
                     sessionFilters[target] = next
                     if (recordedSectionId != null) preferences.sites.recordSectionOpen(siteId, recordedSectionId)
-                } else if (!private && (next != stored || recordedSectionId != null)) {
+                } else if (remember && (next != stored || recordedSectionId != null)) {
                     preferences.sites.setSiteExploreFilterAndRecordSection(siteId, next.takeUnless { it.isEmpty }, recordedSectionId)
                 }
                 if (epoch == navigationEpoch && (open || result.value?.scope == target)) {

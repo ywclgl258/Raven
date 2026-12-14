@@ -177,7 +177,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun launchPlayer(args: PlayerLaunchArgs) {
         lifecycleScope.launch {
             if (privateLibrary.current().allowsMedia(args.siteId, args.mediaId)) {
-                startMediaActivity(args.toIntent(this@MainActivity, PlayerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                startMediaActivity(args.internalPlayerIntent(this@MainActivity).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
             } else {
                 requests.pendingNavigationRoute = RavenRoute.Settings(section = "privacy")
             }

@@ -88,6 +88,7 @@ internal class SiteFeedStateFlow(
         val subtitle = buildList {
             descriptor?.takeUnless { title == it.displayName || title == it.shortName }?.let { add(it.shortName) }
             if (querySlug != null && scope != SearchScope.ALL) add(scope.displayLabel())
+            matchedSection?.takeIf { it.accountList != null }?.groupTitle?.let { add(it) }
         }.joinToString(" · ").ifBlank { null }
         return SiteFeedUiState(
             site = descriptor,
@@ -114,6 +115,12 @@ internal class SiteFeedStateFlow(
             hasMore = net.hasMore,
             currentPage = net.currentPage,
             privateFeedEpoch = key.authEpoch.takeIf { requests.requiresAuth && items.isNotEmpty() },
+            watchLaterFeed = sessionStore.watchLaterFeed(
+                plugin, matchedSection, key.authEpoch,
+                visibleItems = items.size,
+                empty = !net.isLoading && !net.authGateRequired && net.errorMessage == null &&
+                    isEmptyAccountList(items.size, net.currentPage, net.hasMore, route.includeTags.isNotEmpty() || querySlug != null),
+            ),
         )
     }
 

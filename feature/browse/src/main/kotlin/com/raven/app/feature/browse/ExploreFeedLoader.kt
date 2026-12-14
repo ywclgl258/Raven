@@ -106,13 +106,16 @@ internal class ExploreFeedLoader(
             }
             try {
                 if (key.requiresAuth) {
-                    val signedIn = sessionStore != null && withContext(dispatchers.io) {
-                        plugin.authProvider.currentAuthState().isAuthenticated
+                    val auth = if (sessionStore == null) null else withContext(dispatchers.io) {
+                        plugin.authProvider.currentAuthState()
                     }
                     ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (!signedIn) {
-                        state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
+                    if (auth?.isAuthenticated != true) {
+                        state.value = ExploreLoadState(
+                            loadedKey = key, isLoading = false, authGateRequired = true,
+                            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth?.sessionExpired == true },
+                        )
                         return@launch
                     }
                 }
@@ -144,7 +147,7 @@ internal class ExploreFeedLoader(
                 throw error
             } catch (error: Throwable) {
                 if (!isCurrent(generation, key)) return@launch
-                val failure = error.recordBrowseFailure("ExploreFeed", deviceConnected = null)
+                val failure = error.feedFailure("ExploreFeed", requests.requestedSection(plugin, key.filter, key.kind))
                 state.update { current ->
                     if (isRefresh && current.loadedKey == key && !failure.authRequired) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
@@ -202,7 +205,7 @@ internal class ExploreFeedLoader(
             if (key.requiresAuth && error?.isAuthError() == true) {
                 return@update ExploreLoadState(
                     loadedKey = key, isLoading = false, authGateRequired = true,
-                    errorMessage = "登录状态已失效，请重新登录",
+                    errorMessage = EXPIRED_SESSION_MESSAGE,
                 )
             }
             it.copy(

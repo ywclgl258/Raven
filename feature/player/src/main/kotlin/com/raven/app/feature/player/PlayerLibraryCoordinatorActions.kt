@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 
 internal fun PlayerLibraryCoordinator.toggleWatchLater() {
     val item = session.currentMediaItem() ?: return
+    val label = session.localState.value.ui.watchLaterLabel
     session.scope.launch {
         val added = shelves.toggleItem(
             shelfId = Shelf.WATCH_LATER_ID,
@@ -31,7 +32,7 @@ internal fun PlayerLibraryCoordinator.toggleWatchLater() {
             ),
         )
         session.sideEffects.tryEmit(
-            PlayerSideEffect.ShowMessage(if (added) "已加入稍后看" else "已移出稍后看"),
+            PlayerSideEffect.ShowMessage(if (added) "已加入$label" else "已移出$label"),
         )
     }
 }

@@ -28,7 +28,7 @@ internal fun SiteFeedCardActions(
             onCreateShelfAndAdd = cards.onCreateShelfAndAdd,
         ),
         onDismiss = { actionTargetItem.value = null },
-        onOpen = { navigator.openSearchResultItem(plugin, it) },
+        onOpen = { navigator.openSearchResultItem(plugin, it, uiState.watchLaterFeed) },
         onToggleWatchLater = cards.onToggleWatchLater,
         onSearchSimilar = { slug ->
             navigator.openSearch(

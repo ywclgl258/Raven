@@ -54,6 +54,7 @@ data class SiteFeedUiState(
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
     val privateFeedEpoch: Long? = null,
+    val watchLaterFeed: AccountWatchLaterFeed? = null,
 )
 
 class SiteFeedViewModel(
@@ -123,7 +124,7 @@ class SiteFeedViewModel(
 
     init {
         val targetSection = route.section?.trim()?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
-        if (siteId != null && targetSection != null) {
+        if (siteId != null && targetSection != null && requests.section?.accountList == null) {
             viewModelScope.launch { preferencesRepository.sites.recordSectionOpen(siteId, targetSection) }
         }
     }

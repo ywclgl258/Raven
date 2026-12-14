@@ -29,4 +29,6 @@
     <string name="browse_channel_login_message">登录 %1$s 后，返回即可查看此频道。</string>
     <string name="browse_site_channels_missing_description">返回后可以选择其他站点。</string>
     <string name="browse_site_channels_missing">站点不可用</string>
+    <string name="browse_account_watch_later_empty">还没有保存</string>
+    <string name="browse_account_watch_later_note">这里显示原站稍后再看。本地稍后看不会同步到原站。</string>
 </resources>

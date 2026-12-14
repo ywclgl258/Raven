@@ -30,6 +30,8 @@ import kotlin.math.abs
 @Immutable
 data class PlayerLocalUiState(
     val siteDisplayName: String = "",
+    val hasAccountWatchLater: Boolean = false,
+    val watchLaterOriginEpoch: Long? = null,
     val isLoadingDetail: Boolean = false,
     val detail: VideoDetail? = null,
     val loadError: String? = null,
@@ -130,6 +132,11 @@ data class PlayerUiState(
     val externalSubtitleLabel: String? = null,
     val externalSubtitleSelected: Boolean = false,
 ) {
+    val fromAccountWatchLater: Boolean
+        get() = local.watchLaterOriginEpoch != null && launchArgs?.watchLaterEpoch == local.watchLaterOriginEpoch &&
+            launchArgs.siteId == siteId && launchArgs.mediaId == mediaId &&
+            local.detail?.item?.let { it.siteId == siteId && it.id == mediaId } != false
+
     val activeQualityLabel: String
         get() = when {
             isLocal -> "本地"

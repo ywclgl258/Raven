@@ -34,9 +34,12 @@ fun ExploreScreen(
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val recommendations by recommendationsViewModel.uiState.collectAsStateWithLifecycle()
     val siteId = uiState.activeSite?.id
+    val state = if (!uiState.isBrowsing && uiState.availableSections.any { it.accountList != null }) {
+        uiState.copy(channelAccess = viewModel.channelAccess.collectAsStateWithLifecycle(initialValue = ChannelAccess()).value)
+    } else uiState
 
     ExploreScreenContent(
-        uiState = uiState,
+        uiState = state,
         navigator = navigator,
         modifier = modifier,
         actions = exploreScreenActions(

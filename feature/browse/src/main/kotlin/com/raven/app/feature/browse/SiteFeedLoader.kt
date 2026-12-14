@@ -104,13 +104,16 @@ internal class SiteFeedLoader(
             }
             try {
                 if (requests.requiresAuth) {
-                    val signedIn = sessionStore != null && withContext(dispatchers.io) {
-                        targetPlugin.authProvider.currentAuthState().isAuthenticated
+                    val auth = if (sessionStore == null) null else withContext(dispatchers.io) {
+                        targetPlugin.authProvider.currentAuthState()
                     }
                     ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (!signedIn) {
-                        state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
+                    if (auth?.isAuthenticated != true) {
+                        state.value = SiteFeedNetworkState(
+                            loadedKey = key, isLoading = false, authGateRequired = true,
+                            errorMessage = EXPIRED_SESSION_MESSAGE.takeIf { auth?.sessionExpired == true },
+                        )
                         return@launch
                     }
                 }
@@ -139,7 +142,7 @@ internal class SiteFeedLoader(
                 throw error
             } catch (error: Throwable) {
                 if (!isCurrent(generation, key)) return@launch
-                val failure = error.recordBrowseFailure("SiteFeed", deviceConnected = null)
+                val failure = error.feedFailure("SiteFeed", requests.section)
                 state.update { current ->
                     if (isRefresh && current.rawItems.isNotEmpty() && !failure.authRequired) {
                         current.copy(isLoading = false, isRefreshing = false, errorMessage = failure.message, connectionIssue = failure.connectionIssue)
@@ -180,7 +183,7 @@ internal class SiteFeedLoader(
                 if (requests.requiresAuth && error.isAuthError()) {
                     state.value = SiteFeedNetworkState(
                         loadedKey = key, isLoading = false, authGateRequired = true,
-                        errorMessage = "登录状态已失效，请重新登录",
+                        errorMessage = EXPIRED_SESSION_MESSAGE,
                     )
                 } else {
                     publishAppend(paging, error)

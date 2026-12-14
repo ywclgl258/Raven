@@ -61,7 +61,7 @@ internal fun HomeChannelShortcuts(
                 items(uiState.featuredSections, key = { it.channelKey }, contentType = { "channel" }) { section ->
                     val locked = uiState.channelAccess.isLocked(section)
                     RavenFilterChip(
-                        label = section.title,
+                        label = section.channelLabel,
                         selected = false,
                         leadingIcon = section.channelIcon(locked),
                         onClick = { navigator.openChannel(siteId, section) },

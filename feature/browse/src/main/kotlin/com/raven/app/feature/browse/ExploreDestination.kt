@@ -59,7 +59,7 @@ internal fun ExploreDestination(
     onToggleSafeCoverMode: (() -> Unit)?,
     discovery: ExploreDiscoveryActions,
 ) {
-    val overlays = key(uiState.privateFeedEpoch) { rememberExploreOverlays(uiState.activeSite?.id) }
+    val overlays = key(uiState.privateFeedEpoch, uiState.requestedSectionSpec?.accountList) { rememberExploreOverlays(uiState.activeSite?.id) }
     var explorePane by rememberSaveable(saver = ExplorePaneSaver) { mutableStateOf(ExplorePane.DISCOVERY) }
     var showInterests by rememberSaveable { mutableStateOf(false) }
     val activeSite = uiState.activeSite

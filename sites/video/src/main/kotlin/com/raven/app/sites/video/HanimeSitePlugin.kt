@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.AuthProvider
@@ -78,6 +79,10 @@ class HanimeSitePlugin @JvmOverloads constructor(
             FeedSort.VIEWS_WEEK, FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION,
         )
 
+        private fun accountSection(id: String, title: String, list: SiteAccountList) = SiteSectionSpec(
+            id, title, subtitle = "Hanime1 账号 · 只读", requiresAuth = true, groupTitle = "原站账号", accountList = list,
+        )
+
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.HANIME1,
             displayName = "Hanime1",
@@ -111,21 +116,10 @@ class HanimeSitePlugin @JvmOverloads constructor(
                 SiteSectionSpec("popular", "觀看次數", defaultSort = FeedSort.VIEWS),
                 SiteSectionSpec("liked", "讚好比例", defaultSort = FeedSort.LIKES),
                 SiteSectionSpec("watching", "他們在看", defaultSort = FeedSort.POPULAR),
-                // Native account surfaces (require sign-in), mirroring Han1meViewer's MyList types.
-                SiteSectionSpec("my_likes", "我喜欢的影片", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
-                SiteSectionSpec("my_saves", "稍后再看", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
-                SiteSectionSpec("my_subscriptions", "我的订阅", subtitle = "需登录 Hanime1 账号", requiresAuth = true),
-                SiteSectionSpec("裏番", "裏番", category = "裏番"),
-                SiteSectionSpec("泡麵番", "泡麵番", category = "泡麵番"),
-                SiteSectionSpec("Motion Anime", "Motion Anime", category = "Motion Anime"),
-                SiteSectionSpec("3DCG", "3DCG", category = "3DCG"),
-                SiteSectionSpec("2.5D", "2.5D", category = "2.5D"),
-                SiteSectionSpec("2D動畫", "2D動畫", category = "2D動畫"),
-                SiteSectionSpec("AI生成", "AI生成", category = "AI生成"),
-                SiteSectionSpec("MMD", "MMD", category = "MMD"),
-                SiteSectionSpec("Cosplay", "Cosplay", category = "Cosplay"),
-                SiteSectionSpec("新番預告", "新番預告", category = "新番預告"),
-            ),
+                accountSection("my_likes", "我喜欢的影片", SiteAccountList.LIKES),
+                accountSection("my_saves", "稍后再看", SiteAccountList.WATCH_LATER),
+                accountSection("my_subscriptions", "我的订阅", SiteAccountList.SUBSCRIPTIONS),
+            ) + genreKeys.map { SiteSectionSpec(it, it, category = it, groupTitle = "影片分类") },
             featuredSectionIds = listOf("recent", "today", "my_likes", "my_saves", "my_subscriptions"),
             searchScopes = listOf(
                 SearchScope.ALL,

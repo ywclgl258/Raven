@@ -26,8 +26,8 @@ private fun LazyListScope.categoryAndSortChips(
 ) {
     if (uiState.availableSections.isNotEmpty()) {
         item(key = "filter_category") {
-            val sectionLabel = uiState.selectedSectionSpec?.title
-                ?: uiState.requestedSectionSpec?.title
+            val sectionLabel = uiState.selectedSectionSpec?.channelLabel
+                ?: uiState.requestedSectionSpec?.channelLabel
                 ?: "分类"
             RavenFilterChip(
                 label = sectionLabel,

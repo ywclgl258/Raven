@@ -656,8 +656,10 @@ internal class PlayerTestHarness(
     fun createViewModel(
         registry: SiteRegistry,
         initialArgs: PlayerLaunchArgs? = null,
+        sessions: com.raven.app.core.sitespi.SiteSessionStore? = null,
     ): PlayerViewModel {
         val session = PlayerSessionState(
+            siteSessions = sessions,
             dispatchers = dispatchers,
             applicationScope = null,
             clockMs = clock,

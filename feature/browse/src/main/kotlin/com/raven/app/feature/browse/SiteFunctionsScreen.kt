@@ -187,11 +187,12 @@ internal fun SiteChannelRow(
     locked: Boolean,
     tagPrefix: String,
     value: String? = null,
+    title: String = section.title,
     onOpen: (SiteSectionSpec) -> Unit,
 ) {
     if (index > 0) RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedRow(
-        title = section.title,
+        title = title,
         subtitle = section.subtitle.ifBlank { null },
         value = value,
         icon = section.channelIcon(locked),

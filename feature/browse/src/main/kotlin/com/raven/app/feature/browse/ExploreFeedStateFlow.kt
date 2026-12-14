@@ -139,9 +139,18 @@ internal class ExploreFeedStateFlow(
             currentPage = if (aligned) network.currentPage else 1,
             pageTitle = if (aligned) network.pageTitle else null,
             privateFeedEpoch = key.authEpoch.takeIf { aligned && key.requiresAuth && datedItems.isNotEmpty() },
+            watchLaterFeed = sessionStore.watchLaterFeed(
+                plugin, requestedSection, key.authEpoch,
+                visibleItems = datedItems.size,
+                empty = network.isEmptyAccountResult(aligned, advanced.isEmpty),
+            ),
             filteredOutCount = matchingSiteAndKind.size - datedItems.size,
         )
     }
+
+    private fun ExploreLoadState.isEmptyAccountResult(aligned: Boolean, unfiltered: Boolean) =
+        aligned && !isLoading && !authGateRequired && errorMessage == null &&
+            isEmptyAccountList(rawItems.size, currentPage, hasMore, filtered = !unfiltered)
 
     private fun visibleItems(items: List<MediaItem>, kind: MediaKind?, policy: PrivateLibraryVisibility?): List<MediaItem> =
         items.filter { item ->

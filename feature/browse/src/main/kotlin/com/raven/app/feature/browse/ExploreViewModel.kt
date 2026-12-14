@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Reactive UI state for [ExploreScreen]. */
 data class ExploreUiState(
@@ -48,6 +49,7 @@ data class ExploreUiState(
     val filter: ExploreFilterState = ExploreFilterState(),
     val requestedSectionSpec: SiteSectionSpec? = null,
     val availableSections: List<SiteSectionSpec> = emptyList(),
+    val channelAccess: ChannelAccess = ChannelAccess(),
     val availableSorts: List<FeedSort> = listOf(FeedSort.NEWEST),
     val supportedFilters: Set<AdvancedFilterField> = emptySet(),
     val directorySections: List<SiteSectionSpec> = emptyList(),
@@ -74,6 +76,7 @@ data class ExploreUiState(
     val currentPage: Int = 1,
     val pageTitle: String? = null,
     val privateFeedEpoch: Long? = null,
+    val watchLaterFeed: AccountWatchLaterFeed? = null,
     val filteredOutCount: Int = 0,
 ) {
     val selectedSectionSpec: SiteSectionSpec?
@@ -84,7 +87,7 @@ data class ExploreUiState(
 
     val activeFilterSummary: List<String>
         get() = buildList {
-            selectedSectionSpec?.let { add(it.title) }
+            selectedSectionSpec?.let { add(it.channelLabel) }
                 ?: filter.category?.takeIf { it.isNotBlank() }?.let { add(it) }
                 ?: filter.section?.takeIf { it.isNotBlank() }?.let { add(it) }
             if (filter.sort != FeedSort.DEFAULT) add(filter.sort.displayLabel())
@@ -149,6 +152,14 @@ class ExploreViewModel(
         )
     }.distinctUntilChanged().flatMapLatest { key ->
         sessionStore.browseEpochFlow(siteRegistry.get(key.siteId)).map { key.copy(authEpoch = it) }
+    }
+
+    // Only the landing page needs the icon state. Loading a list always performs its own gate check.
+    internal val channelAccess = loadKeyFlow.mapLatest { key ->
+        val plugin = siteRegistry.get(key.siteId)
+        if (key.isBrowsing || plugin == null || plugin.descriptor.sections.none { it.accountList != null }) return@mapLatest ChannelAccess()
+        val auth = withContext(dispatchers.io) { plugin.authProvider.channelAuthState() }
+        ChannelAccess(auth.isAuthenticated && key.authEpoch == sessionStore.browseEpoch(plugin))
     }
 
     private val feedState = ExploreFeedStateFlow(siteRegistry, sites, requests, tagDictionary, sessionStore)

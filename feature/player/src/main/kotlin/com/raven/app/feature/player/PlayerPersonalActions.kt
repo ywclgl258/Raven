@@ -9,6 +9,9 @@ import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 
+internal val PlayerLocalUiState.watchLaterLabel: String
+    get() = if (hasAccountWatchLater) "本地稍后看" else "稍后看"
+
 internal fun buildPlayerPersonalActionItems(
     uiState: PlayerUiState,
     onToggleWatchLater: () -> Unit,
@@ -16,7 +19,7 @@ internal fun buildPlayerPersonalActionItems(
 ): List<RavenDetailActionItem> = listOf(
     RavenDetailActionItem(
         id = "watch_later",
-        label = "稍后看",
+        label = uiState.local.watchLaterLabel,
         active = uiState.inWatchLater,
         testTag = PlayerTestTags.PLAYER_ACTION_WATCH_LATER,
         feedbackEffect = if (uiState.inWatchLater) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.TOGGLE_ON,
@@ -24,7 +27,7 @@ internal fun buildPlayerPersonalActionItems(
     ) { tint, iconModifier ->
         RavenMorphIcon(
             glyph = if (uiState.inWatchLater) RavenMorphIcons.Check else RavenMorphIcons.Plus,
-            contentDescription = "稍后看",
+            contentDescription = uiState.local.watchLaterLabel,
             tint = tint,
             size = 20.dp,
             springPreset = MorphSpringPreset.SNAPPY,

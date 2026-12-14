@@ -89,7 +89,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycle.addObserver(RefreshRateEnvironmentObserver(this, ::updatePlayerRefreshRate))
         WindowExperienceController.installPlayerCloseTransition(this)
 
-        val launchArgs = PlayerLaunchArgs.fromIntent(intent)
+        val launchArgs = intent.consumePlayerArgs()
         if (launchArgs == null) {
             finish()
             return
@@ -120,7 +120,7 @@ class PlayerActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.action == ACTION_SHOW_ACTIVE_PLAYBACK) return
         setIntent(intent)
-        val nextArgs = PlayerLaunchArgs.fromIntent(intent) ?: return
+        val nextArgs = intent.consumePlayerArgs() ?: return
         runCatching { audioPlaybackController.stopForVideo() }
         if (playerDelegate.isInitialized()) deferredLaunchArgs = nextArgs else initialLaunchArgs = nextArgs
     }

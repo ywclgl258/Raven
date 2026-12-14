@@ -123,11 +123,15 @@ internal class HanimeAuthProvider(
     override suspend fun currentAuthState(): AuthState {
         val userId = sessionStore.getSecret(SiteId.HANIME1, HANIME_USER_ID_KEY)?.takeIf { it.isNotBlank() }
         val accountEmail = sessionStore.getSecret(SiteId.HANIME1, HANIME_ACCOUNT_EMAIL_KEY)?.takeIf { it.isNotBlank() }
-        val isAuthenticated = (userId != null || accountEmail != null) && hasLocalSession(sessionStore)
+        val knownAccount = userId != null || accountEmail != null
+        val isAuthenticated = knownAccount && hasLocalSession(sessionStore)
         val resolvedUsername = if (isAuthenticated) {
             sessionStore.getUsername(SiteId.HANIME1)?.takeIf { it.isNotBlank() } ?: accountEmail ?: userId?.let { "UID $it" }
         } else null
-        return AuthState(isAuthenticated = isAuthenticated, username = resolvedUsername, epoch = sessionStore.authEpoch(SiteId.HANIME1))
+        return AuthState(
+            isAuthenticated = isAuthenticated, username = resolvedUsername, epoch = sessionStore.authEpoch(SiteId.HANIME1),
+            sessionExpired = knownAccount && !isAuthenticated,
+        )
     }
 
     private fun verifyAndPersistImportedHtml(cookies: Map<String, String>, html: String): AuthState {
