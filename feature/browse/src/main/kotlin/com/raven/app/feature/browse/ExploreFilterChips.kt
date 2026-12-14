@@ -63,7 +63,7 @@ private fun LazyListScope.advancedFilterChips(
     overlays: ExploreOverlays,
     filterLabels: ExploreFilterLabels,
 ) {
-    if (uiState.supportsAdvancedFilters) {
+    if (!uiState.accountFiltersLocked && uiState.supportsAdvancedFilters) {
         item(key = "filter_advanced") {
             RavenFilterChip(
                 label = filterLabels.advancedChipLabel,
@@ -75,7 +75,7 @@ private fun LazyListScope.advancedFilterChips(
         }
     }
 
-    item(key = "filter_date") {
+    if (!uiState.accountFiltersLocked) item(key = "filter_date") {
         RavenFilterChip(
             label = filterLabels.dateChipLabel,
             selected = filterLabels.hasDateFilter,

@@ -123,9 +123,7 @@ class HanimeOriginInteractionTest {
         }
     }
 
-    @Test
-    fun discoveryOpensSameSourceWithoutStoringPrivateFilter() {
-        signIn()
+    private fun renderDiscovery(): ExploreViewModel {
         val vm = ExploreViewModel(
             registry, harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
             harness.dispatchers, ExploreViewModelDependencies(sessionStore = sessions),
@@ -140,10 +138,18 @@ class HanimeOriginInteractionTest {
                     ExploreDiscoveryPane(ui, ExploreDiscoveryActions(), filters, overlays, navigator, false, false, {}, {}) {
                         ExploreDiscoveryFeed(filters, feed, ui, navigator, null, {}, overlays, ui.activeSite, ui.exploreFilterLabels())
                     }
+                    ExploreFilterSheetHost(filters, ui, navigator, overlays, ui.activeSite)
                 }
             }
         }
         compose.onNodeWithTag("explore_channel_feed:my_saves").performScrollTo().performClick()
+        return vm
+    }
+
+    @Test
+    fun discoveryOpensSameSourceWithoutStoringPrivateFilter() {
+        signIn()
+        val vm = renderDiscovery()
         compose.onNodeWithText("还没有保存").assertIsDisplayed()
         body = profile + card
         compose.onNodeWithText("重新加载").performClick()
@@ -153,6 +159,56 @@ class HanimeOriginInteractionTest {
         compose.runOnIdle { runBlocking { plugin.authProvider.logout() } }
         compose.onNodeWithTag("browse_auth_gate_card").assertIsDisplayed()
         assertNull(vm.uiState.value.watchLaterFeed)
+    }
+
+    @Test
+    @Config(qualifiers = "w520dp-h680dp-night-xhdpi")
+    fun guestAccountHidesLockedFiltersButCategoryAndUnlockedSheetsWork() {
+        body = profile + card
+        val vm = renderDiscovery()
+        val category = compose.onNodeWithTag("explore_category_chip")
+        val advanced = compose.onNodeWithTag("explore_advanced_chip")
+        val date = compose.onNodeWithTag("explore_date_chip")
+        val gate = compose.onNodeWithTag("browse_auth_gate_card")
+        val advancedSheet = compose.onNodeWithTag("advanced_search_filter_sheet")
+        val dateSheet = compose.onNodeWithTag("search_date_range_sheet")
+        fun checkUnlocked() {
+            gate.assertDoesNotExist()
+            advancedSheet.assertDoesNotExist()
+            dateSheet.assertDoesNotExist()
+            advanced.assertIsDisplayed().performClick()
+            advancedSheet.assertIsDisplayed()
+            compose.onNodeWithTag("advanced_filter_apply_button").performScrollTo().performClick()
+            date.assertIsDisplayed().performClick()
+            dateSheet.assertIsDisplayed()
+            compose.onNodeWithTag("date_range_reset_button").performClick()
+        }
+        gate.assertIsDisplayed()
+        category.assertIsDisplayed()
+        assertTrue(requests.isEmpty())
+        capture("explore-guest")
+        advanced.assertDoesNotExist()
+        date.assertDoesNotExist()
+        category.performClick()
+        compose.onNodeWithText("本日排行").performScrollTo().performClick()
+        compose.onNodeWithText("星空之旅").assertIsDisplayed()
+        assertEquals("today", vm.uiState.value.filter.section)
+        capture("explore-public")
+        checkUnlocked()
+        category.performClick()
+        compose.onNodeWithText("原站账号 · 稍后再看").performScrollTo().performClick()
+        gate.assertIsDisplayed()
+        compose.runOnIdle { signIn() }
+        checkUnlocked()
+        advanced.performClick()
+        advancedSheet.assertIsDisplayed()
+        compose.runOnIdle { runBlocking { plugin.authProvider.logout() } }
+        gate.assertIsDisplayed()
+        advancedSheet.assertDoesNotExist()
+        compose.runOnIdle { signIn() }
+        checkUnlocked()
+        compose.onNodeWithTag("explore_clear_filters_button").performClick()
+        compose.onNodeWithTag("browse_explore_screen").assertIsDisplayed()
     }
 
     private fun renderList(): SiteFeedViewModel {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -62,6 +63,14 @@ class HanimeFilterSessionTest {
         val states = mutableListOf<T>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { states += it } }
         return states
+    }
+
+    private suspend fun TestScope.applyPublicPreset(vm: ExploreViewModel) {
+        advanceUntilIdle()
+        vm.selectSection(vm.uiState.value.availableSections.single { it.id == "today" })
+        advanceUntilIdle()
+        vm.applyAdvancedFilters(AdvancedSearchFilters(brand = "public"))
+        advanceUntilIdle()
     }
 
     private suspend fun TestScope.applyAccountBrand(vm: ExploreViewModel) {
@@ -152,16 +161,41 @@ class HanimeFilterSessionTest {
     }
 
     @Test
+    fun clearingAccountResultsClosesThePageWithoutChangingThePublicPreset() = runTest(main.dispatcher) {
+        signIn("111")
+        val harness = BrowseTestHarness(main.dispatcher)
+        val vm = explore(harness)
+        val states = record(vm.uiState)
+        applyPublicPreset(vm)
+        val preset = harness.preferencesRepository.currentSettings().exploreFilterFor(plugin.id)
+        applyAccountBrand(vm)
+        val actions = vm.filterActions(states.last())
+        actions.onClearFilters()
+        advanceUntilIdle()
+        assertFalse(states.last().isBrowsing)
+        assertNull(states.last().accountFilterEpoch)
+        assertEquals("today", states.last().requestedSectionSpec?.id)
+        assertEquals(preset, states.last().filter)
+        actions.onApplyAdvancedFilters(AdvancedSearchFilters(brand = "late-A"), ComicLanguage.ALL)
+        actions.onApplyDateRange("2023-01-01", null)
+        advanceUntilIdle()
+        assertFalse(states.last().isBrowsing)
+        assertEquals(preset, states.last().filter)
+        assertEquals(preset, harness.preferencesRepository.currentSettings().exploreFilterFor(plugin.id))
+        vm.selectSection(states.last().availableSections.single { it.id == "my_saves" })
+        advanceUntilIdle()
+        assertTrue(states.last().isBrowsing)
+        assertEquals("my_saves", states.last().filter.section)
+        assertTrue(states.last().filter.advancedFilters.isEmpty)
+    }
+
+    @Test
     fun privateBrandDoesNotReplacePublicPresetWhenChangingSection() = runTest(main.dispatcher) {
         signIn("111")
         val harness = BrowseTestHarness(main.dispatcher)
         val vm = explore(harness = harness)
         val states = record(vm.uiState)
-        advanceUntilIdle()
-        vm.selectSection(states.last().availableSections.single { it.id == "today" })
-        advanceUntilIdle()
-        vm.applyAdvancedFilters(AdvancedSearchFilters(brand = "public"))
-        advanceUntilIdle()
+        applyPublicPreset(vm)
         applyAccountBrand(vm)
         val late = vm.filterActions(states.last())
         vm.selectSection(states.last().availableSections.single { it.id == "today" })

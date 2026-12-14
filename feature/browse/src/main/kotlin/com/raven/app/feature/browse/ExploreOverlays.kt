@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,9 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+
+internal val ExploreUiState.accountFiltersLocked: Boolean
+    get() = accountFilterEpoch != null && authGateRequired
 
 internal enum class ExploreSheetKind {
     NONE,
@@ -140,9 +144,12 @@ internal fun ExploreFilterSheetHost(
     overlays: ExploreOverlays,
     activeSite: SiteDescriptor?,
 ) {
-    val locked = uiState.accountFilterEpoch != null && uiState.authGateRequired
-    if (locked && (overlays.activeSheet == ExploreSheetKind.ADVANCED || overlays.activeSheet == ExploreSheetKind.DATE)) return
-    when (overlays.activeSheet) {
+    val sheet = overlays.activeSheet
+    if (uiState.accountFiltersLocked && (sheet == ExploreSheetKind.ADVANCED || sheet == ExploreSheetKind.DATE)) {
+        SideEffect { overlays.activeSheet = ExploreSheetKind.NONE }
+        return
+    }
+    when (sheet) {
         ExploreSheetKind.CATEGORY -> ExploreCategorySheet(
             uiState = uiState,
             siteDisplayName = activeSite?.displayName,
