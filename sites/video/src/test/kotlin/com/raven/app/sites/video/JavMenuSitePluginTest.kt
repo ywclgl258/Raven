@@ -175,6 +175,25 @@ class JavMenuSitePluginTest {
         assertTrue(badStream is SiteException.ParseError)
     }
 
+    @Test
+    fun mainPlayerAcceptsTypedHtmlSourceWithoutAPathExtension() = runTest {
+        val http = FakeHttpClientAdapter()
+        val stream = "https://t36.cdn2020.com/sample/stream?token=fixture"
+        http.onGet(DETAIL, body = """
+            <video><source src="$PLAYLIST"></video>
+            <div id="primary-player"><video id="seo-main-video">
+                <source src="https://cdn2020.com.example.test/stream" type="application/x-mpegurl">
+                <source src="$stream" type="application/vnd.apple.mpegurl">
+            </video></div>
+        """)
+        val selected = JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single()
+        assertEquals(stream, selected.url)
+        assertTrue(selected.isHls)
+
+        http.onGet(DETAIL, body = detail(stream))
+        assertEquals(stream, JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single().url)
+    }
+
     private companion object {
         const val ORIGIN = "https://javmenu.com"
         const val DETAIL = "$ORIGIN/DEMO-123"

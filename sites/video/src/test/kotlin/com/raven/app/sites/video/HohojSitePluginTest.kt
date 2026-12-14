@@ -214,6 +214,24 @@ class HohojSitePluginTest {
         assertTrue(suspendRunCatching { source.loadVideoDetail(DETAIL_URL) }.exceptionOrNull() is SiteException.Forbidden)
     }
 
+    @Test
+    fun acceptsDeclaredHlsFromTheMatchedPlayerOnly() = runTest {
+        val http = FakeHttpClientAdapter()
+        val stream = "https://video-7.ggjav.com/samples/stream?token=fixture"
+        http.onGet(DETAIL_URL, body = player("/embed?id=101"))
+        http.onGet(EMBED_URL, body = """
+            <video id="other"><source src="$STREAM_URL"></video>
+            <video id="my-video">
+                <source src="https://other.test/stream" type="application/x-mpegURL">
+                <source src="$stream" type="application/x-mpegURL">
+            </video>
+        """)
+        val selected = HohojSitePlugin(http).videoSource.loadVideoDetail(DETAIL_URL).streams.single()
+        assertEquals(stream, selected.url)
+        assertTrue(selected.isHls)
+        assertEquals("application/vnd.apple.mpegurl", selected.mimeTypeHint)
+    }
+
     companion object {
         private const val SITE = "https://hohoj.tv"
         private const val DETAIL_URL = "$SITE/video?id=101"

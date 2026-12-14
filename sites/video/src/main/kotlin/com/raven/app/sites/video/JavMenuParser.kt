@@ -6,7 +6,6 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
-import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.ResolvedLink
 import java.net.URI
@@ -20,7 +19,7 @@ internal object JavMenuParser {
     const val CDN_DOMAIN = "cdn2020.com"
     val coverHosts = setOf("c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com")
     private const val CARD = ".video-list-item .card"
-    private const val PLAYER = "#primary-player video#seo-main-video[data-m3u8]"
+    private const val PLAYER = "#primary-player video#seo-main-video"
     private val emptyResultText = setOf("no results", "no results found", "no videos found", "未找到影片", "未找到视频", "沒有搜尋結果")
     private val workCode = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
     private val siteId get() = SiteId.JAVMENU
@@ -44,9 +43,14 @@ internal object JavMenuParser {
         val finalLink = videoLink(document.location())
         if (finalLink?.id != link.id) throw SiteException.ParseError("JavMenu 详情地址与所选作品不匹配", siteId)
         val player = document.selectFirst(PLAYER) ?: return metadataDetail(document, finalLink)
-        val playlist = mediaUrl(player.attr("data-m3u8"), document.baseUri())
-            .takeIf { value -> httpsUri(value)?.rawPath?.endsWith(".m3u8", ignoreCase = true) == true }
-            ?: throw SiteException.ParseError("JavMenu 主播放器未提供有效的 HLS 清单", siteId)
+        val hinted = mediaUrl(player.attr("data-m3u8"), document.baseUri()).takeIf { it.isNotBlank() }
+        val stream = hinted?.let { nativeVideoStream(it, HLS_VIDEO_MIME) }?.takeIf { it.isHls }
+            ?: player.declaredVideoSources().firstNotNullOfOrNull { source ->
+                val url = mediaUrl(source.url, document.baseUri()).takeIf { it.isNotBlank() }
+                    ?: return@firstNotNullOfOrNull null
+                nativeVideoStream(url, source.declaredType)
+            }
+            ?: throw SiteException.ParseError("JavMenu 主播放器未提供可识别的视频流", siteId)
         val metadata = VideoJsonLdSupport.extractJsonLdVideoMetadata(document)
         val title = metadata?.title.orEmpty()
             .ifBlank { HtmlUrlCleaner.cleanText(document.selectFirst("h1")?.text().orEmpty()) }
@@ -59,7 +63,7 @@ internal object JavMenuParser {
                 dateLabel = metadata?.uploadDate, views = metadata?.views,
             ),
             description = metadata?.description.orEmpty(),
-            streams = listOf(VideoStream("auto", "自动", playlist, isHls = true, mimeTypeHint = "application/vnd.apple.mpegurl")),
+            streams = listOf(stream),
             related = cards(document).filter { it.id != link.id },
         )
     }

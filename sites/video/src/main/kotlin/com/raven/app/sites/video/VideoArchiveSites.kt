@@ -184,22 +184,19 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
     }
 
     private fun streams(doc: Document): List<VideoStream> {
-        val sources = doc.select("video[src], video source[src]").eachAttr("src").map { it to "" }
-        val config = doc.select("script:not([src])").flatMap { script ->
+        val sources = doc.select("video").asSequence().flatMap { it.declaredVideoSources() }
+        val config = doc.select("script:not([src])").asSequence().flatMap { script ->
             val fields = streamField.findAll(script.data()).associate {
                 it.groupValues[1] to JsExtractor.unescapeJsString(it.groupValues[2])
             }
-            fields.filterKeys { !it.endsWith("_text") }.map { (key, value) ->
-                value to fields["${key}_text"].orEmpty()
+            fields.asSequence().filter { !it.key.endsWith("_text") }.map { (key, value) ->
+                NativeVideoSource(value, quality = fields["${key}_text"].orEmpty())
             }
         }
-        return (sources + config).mapNotNull { (raw, quality) ->
-            val url = descriptor.publicMediaUrl(doc.location(), raw) ?: return@mapNotNull null
-            val path = url.substringBefore('?').trimEnd('/').lowercase()
-            val hls = path.endsWith(".m3u8")
-            if (!hls && !path.endsWith(".mp4")) return@mapNotNull null
-            VideoStream(quality.ifBlank { "auto" }, quality.ifBlank { "自动" }, url, isHls = hls)
-        }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }
+        return (sources + config).mapNotNull { source ->
+            val url = descriptor.publicMediaUrl(doc.location(), source.url) ?: return@mapNotNull null
+            nativeVideoStream(url, source.declaredType, source.quality)
+        }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }.toList()
     }
 }
 

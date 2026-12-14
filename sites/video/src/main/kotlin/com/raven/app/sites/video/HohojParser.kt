@@ -101,21 +101,14 @@ internal object HohojParser {
         return VideoSiteSupport.parseQueryParams(uri)["id"]?.singleOrNull()?.takeIf(numericId::matches)
     }
 
-    fun parseStream(doc: Document): VideoStream? {
-        val src = doc.selectFirst("video#my-video[src]")?.attr("src")
-        val url = VideoSiteSupport.resolveAbsolute(BASE_URL, src)
-        val uri = webUri(url) ?: return null
-        if (!uri.host.equals(STREAM_HOST, ignoreCase = true) || !uri.rawPath.endsWith(".m3u8", ignoreCase = true)) {
-            return null
+    fun parseStream(doc: Document): VideoStream? = doc.selectFirst("video#my-video")
+        ?.declaredVideoSources()
+        ?.firstNotNullOfOrNull { source ->
+            val url = VideoSiteSupport.resolveAbsolute(BASE_URL, source.url)
+            val uri = webUri(url) ?: return@firstNotNullOfOrNull null
+            if (!uri.host.equals(STREAM_HOST, ignoreCase = true)) return@firstNotNullOfOrNull null
+            nativeVideoStream(HtmlUrlCleaner.stripFragment(url), source.declaredType)?.takeIf { it.isHls }
         }
-        return VideoStream(
-            quality = "auto",
-            label = "自动",
-            url = HtmlUrlCleaner.stripFragment(url),
-            isHls = true,
-            mimeTypeHint = "application/vnd.apple.mpegurl",
-        )
-    }
 
     fun parseDetail(doc: Document, id: String, stream: VideoStream): VideoDetail {
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)

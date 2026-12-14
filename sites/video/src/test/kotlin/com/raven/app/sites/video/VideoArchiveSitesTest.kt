@@ -85,6 +85,22 @@ class VideoArchiveSitesTest {
     }
 
     @Test
+    fun guruUsesTypedNativeVideoWithoutTrustingOtherOrigins() = runTest {
+        val stream = "https://cdn.javguru.cc/public/stream?token=fixture"
+        http.onGet(guruUrl, body = """
+            <h1>Sample</h1><video>
+                <source src="https://cdn.javguru.cc.untrusted.test/public/stream" type="video/mp4">
+                <source src="/watch/unknown">
+                <source src="$stream" type="video/mp4">
+            </video>
+        """)
+        val detail = requireNotNull(guru.videoSource).loadVideoDetail(guruUrl)
+        assertEquals(stream, detail.streams.single().url)
+        assertEquals("video/mp4", detail.streams.single().mimeTypeHint)
+        assertTrue(detail.externalPlayers.isEmpty())
+    }
+
+    @Test
     fun xasiatHomeAndRankingsDoNotSharePagination() = runTest {
         assertFalse(xasiat.id in SiteId.AV_SITES)
         val source = requireNotNull(xasiat.feedSource)
