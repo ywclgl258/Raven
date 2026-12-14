@@ -1,0 +1,55 @@
+package com.raven.app.tools.sitecanary
+
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.sites.audio.audioSitesModule
+import com.raven.app.sites.comic.comicSitesModule
+import com.raven.app.sites.gallery.gallerySitesModule
+import com.raven.app.sites.novel.novelSitesModule
+import com.raven.app.sites.video.videoSitesModule
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import com.raven.app.sites.gallery.photoRulePlugin
+
+/** Entry points for the APK-pinned baseline only. Independent updates never use this loader. */
+object SiteBase {
+    @JvmStatic
+    fun create(http: HttpClientAdapter, sessions: SiteSessionStore): List<SitePlugin> =
+        productionRegistry(http, sessions).allPlugins()
+
+    @JvmStatic
+    fun rule(id: String, bytes: ByteArray, http: HttpClientAdapter): SitePlugin =
+        photoRulePlugin(SiteId(id), bytes, http)
+}
+
+internal fun productionRegistry(
+    http: HttpClientAdapter,
+    sessions: SiteSessionStore = InMemorySiteSessionStore(),
+): SiteRegistry {
+    val app = koinApplication {
+        modules(
+            module {
+                single<HttpClientAdapter> { http }
+                single<SiteSessionStore> { sessions }
+            },
+            videoSitesModule,
+            comicSitesModule,
+            gallerySitesModule,
+            audioSitesModule,
+            novelSitesModule,
+        )
+    }
+    try {
+        val registry = SiteRegistry(app.koin.getAll<SitePlugin>())
+        check(registry.allPlugins().map { it.id }.toSet() == SiteId.ALL_LIVE.toSet()) {
+            "Production plugin registrations must match SiteId.ALL_LIVE"
+        }
+        return SiteRegistry(SiteId.ALL_LIVE.map(registry::require))
+    } finally {
+        app.close()
+    }
+}

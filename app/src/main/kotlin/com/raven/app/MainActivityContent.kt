@@ -1,23 +1,32 @@
 package com.raven.app
 
 import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
 import com.raven.app.core.database.model.AppSettings
+import com.raven.app.core.designsystem.component.RavenBloubLoadingIndicator
+import com.raven.app.core.designsystem.component.RavenErrorState
+import com.raven.app.core.media.reader.clearIncognitoCache
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.feature.settings.AppLockSessionState
 import com.raven.app.feature.settings.RavenPrivacyGate
 import kotlinx.coroutines.launch
-import com.raven.app.core.media.reader.clearIncognitoCache
 
 @Composable
 internal fun MainActivity.MainContent() {
@@ -52,6 +61,11 @@ internal fun MainActivity.MainContent() {
                 { biometrics.triggerBiometricUnlock() }
             } else null,
         ) {
+            val startup by sites.state.collectAsStateWithLifecycle()
+            if (!lockState.isDecoySession && startup.pending) {
+                SiteSetup(startup, onRetry = { sites.retry() }, onOffline = { sites.offline() })
+                return@RavenPrivacyGate
+            }
             HandlePrivateLaunchRequests(lockState)
             key(privateSession.revision) {
                 MainNavigation(appSettings, unreadCount, safeCoverMode, lockState.isDecoySession, hostSnackbarState)
@@ -121,4 +135,27 @@ private fun MainActivity.MainNavigation(
         navController = rememberNavController(),
         hostSnackbarState = hostSnackbarState,
     )
+}
+
+@Composable
+internal fun SiteSetup(state: SiteStartup, onRetry: () -> Unit, onOffline: () -> Unit) {
+    if (state == SiteStartup.FAILED) {
+        RavenErrorState(
+            title = "站点插件暂时无法加载",
+            message = "首次使用需要联网下载并校验插件。请检查网络后重试，或先查看离线内容。",
+            onRetry = onRetry,
+            secondaryActionLabel = "打开离线片库",
+            onSecondaryActionClick = onOffline,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+    ) {
+        RavenBloubLoadingIndicator()
+        Text("正在准备站点插件…")
+    }
 }

@@ -239,6 +239,15 @@ def verify(body, sig, public_key):
                         "-signature", str(proof)], input=body, check=True)
 
 
+def publish_base(folder, pin, web_root):
+    require_hash(pin)
+    payload = dex(folder, "classes", 8 << 20)
+    if hashlib.sha256(payload).hexdigest() != pin:
+        raise ValueError("Base DEX differs from the APK pin")
+    install(web_root / f"raven/sites/packages/{pin}.dex", payload)
+    return pin
+
+
 def publish(index, signature, public_key, web_root, code_signature=None, code_public_key=None):
     body = bounded(index, 65536)
     sig = bounded(signature, 512)
@@ -279,6 +288,10 @@ if __name__ == "__main__":
     build = commands.add_parser("prepare")
     build.add_argument("source", type=Path)
     build.add_argument("index", type=Path)
+    base = commands.add_parser("base")
+    base.add_argument("folder", type=Path)
+    base.add_argument("pin")
+    base.add_argument("--web-root", type=Path, required=True)
     upload = commands.add_parser("publish")
     for name in ("index", "signature", "public-key", "web-root"):
         upload.add_argument("--" + name, type=Path, required=True)
@@ -287,6 +300,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.mode == "prepare":
         prepare(args.source, args.index)
+    elif args.mode == "base":
+        print(publish_base(args.folder, args.pin, args.web_root))
     else:
         print(publish(args.index, args.signature, args.public_key, args.web_root,
                       args.code_signature, args.code_public_key))

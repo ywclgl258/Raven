@@ -62,7 +62,16 @@ internal fun PlayerActivity.PlayerContent() {
     SecureHostWindow(loadedSettings?.privacyScreenSecure, privateSession.unlocked)
     RavenHostTheme(appSettings, safeCoverMode, darkMediaChrome = isFullscreen || isInPipMode) {
         RavenPrivacyGate(coordinator = appLockCoordinator) {
-            if (canShowPlayback) PlaybackContent(appSettings, lockState, safeCoverMode, visibility, hostSnackbarState)
+            val startup by sites.state.collectAsStateWithLifecycle()
+            if (startup.pending && target != null && !target.siteId.isLocal && !target.offlineOnly) {
+                SiteSetup(startup, onRetry = { sites.retry() }, onOffline = {
+                    sites.offline()
+                    startActivity(android.content.Intent(this, MainActivity::class.java))
+                    finish()
+                })
+            } else if (canShowPlayback) {
+                PlaybackContent(appSettings, lockState, safeCoverMode, visibility, hostSnackbarState)
+            }
         }
     }
 }

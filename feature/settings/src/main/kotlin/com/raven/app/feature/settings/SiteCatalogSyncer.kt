@@ -86,7 +86,16 @@ class SiteCatalogSyncer(
     private val codeKey: () -> ByteArray? = { null },
     private val loadCode: ((SitePlugin, SiteCodeBundle) -> SitePlugin)? = null,
     private val inspect: (suspend (SiteDescriptor, SiteCodeBundle) -> SiteDescriptor)? = null,
+    baseIndex: (() -> String)? = null,
 ) {
+    // Compare only after signature checks. A changed worker invalidates all baseline matches.
+    private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
+
+    private fun Index.inBase(row: CatalogEntry): Boolean {
+        val base = baseline ?: return false
+        return row.descriptor == null && workerSha256 == base.workerSha256 && row in base.entries
+    }
+
     private val channel = SignedChannel(client, pacer, endpoint)
     private val lock = Mutex()
     // The signed history survives a missing package. Only a complete snapshot can use HTTP 304.
@@ -191,7 +200,7 @@ class SiteCatalogSyncer(
             assets[hash] = bytes
             remaining -= bytes.size
         }
-        val activeCode = index.entries.filter { it.entry != null && it.status == "active" }
+        val activeCode = index.entries.filter { it.entry != null && it.status == "active" && !index.inBase(it) }
         if (enableCode && activeCode.isNotEmpty()) {
             fetch(requireNotNull(index.workerSha256), "dex", SiteWire.MAX_WORKER)
             activeCode.forEach { fetch(requireNotNull(it.sha256), "dex", SiteWire.MAX_SITE) }
@@ -225,7 +234,7 @@ class SiteCatalogSyncer(
                     require(id !in plugins)
                     CatalogSite(descriptor).also { plugins[id] = it }
                 } ?: plugins.getValue(id)
-                if (worker == null || entry.status != "active") continue
+                if (worker == null || entry.status != "active" || index.inBase(entry)) continue
                 val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash))
                 val old = history.takeIf { installedDigest != null }
                 val unchanged = old?.workerSha256 == index.workerSha256 && old?.entries?.contains(entry) == true
@@ -255,7 +264,7 @@ class SiteCatalogSyncer(
         return SiteCatalog(
             plugins.values,
             entries.mapValues { states.getValue(it.value.status) },
-            entries.mapValues { (_, entry) -> if (entry.entry != null && worker == null) 0L else entry.version },
+            entries.mapValues { (_, entry) -> if (entry.entry != null && !enableCode) 0L else entry.version },
         )
     }
 

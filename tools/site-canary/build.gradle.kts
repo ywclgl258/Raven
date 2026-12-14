@@ -58,3 +58,14 @@ tasks.register<JavaExec>("bundleSites") {
         providers.gradleProperty("siteEntry").orNull ?: "",
     )
 }
+
+val baseFolder = layout.buildDirectory.dir("site-base")
+tasks.register<JavaExec>("bundleSiteBase") {
+    group = "distribution"
+    description = "Build the immutable API 24+ baseline DEX and trace its host ABI for R8"
+    classpath(tasks.jar, configurations.runtimeClasspath)
+    mainClass.set("com.raven.app.tools.sitecanary.BundleSiteBaseKt")
+    inputs.files(siteCompiler)
+    outputs.dir(baseFolder)
+    args(baseFolder.get().asFile, siteCompiler.singleFile)
+}

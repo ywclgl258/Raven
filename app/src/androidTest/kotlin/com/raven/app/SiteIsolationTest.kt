@@ -64,6 +64,8 @@ class SiteIsolationTest {
         val assets = test.context.assets
         assumeTrue(Build.VERSION.SDK_INT >= 29 && "draft.json" in assets.list("").orEmpty())
         fun bytes(path: String) = assets.open(path).use { it.readBytes() }
+        val bootstrap = GlobalContext.get().get<SiteBootstrap>()
+        assertEquals(SiteStartup.READY, kotlinx.coroutines.withTimeout(60_000) { bootstrap.awaitNavigation() })
         val registry = SiteRegistry(GlobalContext.get().get<SiteRegistry>().builtIns)
         val sampleId = SiteId("samplefeed")
         val standalone = "samplefeed.dex" in assets.list("").orEmpty() &&

@@ -71,12 +71,13 @@ class AppDiGraphTest {
     }
 
     @Test
-    fun allRavenKoinModulesRegistersExact15ModulesWithoutConflicts() {
-        assertEquals(15, allRavenKoinModules.size)
+    fun hostModulesStartWithoutBundlingSites() {
+        assertEquals(10, allRavenKoinModules.size)
         val koinApp = koinApplication {
             modules(allRavenKoinModules)
         }
         try {
+            assertEquals(0, koinApp.koin.get<SiteRegistry>().size)
             val appInfo = koinApp.koin.get<RavenAppInfo>()
             assertEquals(BuildConfig.VERSION_NAME, appInfo.versionName)
             assertEquals(BuildConfig.VERSION_CODE.toLong(), appInfo.versionCode)

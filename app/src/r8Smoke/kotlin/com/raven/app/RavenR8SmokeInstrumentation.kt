@@ -50,6 +50,7 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
         // Instrumentation starts on its own thread while the main thread binds the application.
         waitForIdleSync()
         val checks = listOf(
+            "site_base" to ::checkSiteBase,
             "typed_route" to ::checkTypedRoute,
             "portable_backup" to ::checkPortableBackup,
             "coil_loopback" to ::checkCoilLoopback,
@@ -75,6 +76,26 @@ class RavenR8SmokeInstrumentation : Instrumentation() {
             putInt("smoke_failed_count", failed)
         }
         finish(if (failed == 0) Activity.RESULT_OK else Activity.RESULT_CANCELED, result)
+    }
+
+    private fun checkSiteBase() = runBlocking {
+        val koin = GlobalContext.get()
+        val sites = koin.get<SiteBootstrap>()
+        withTimeout(60_000) {
+            check(sites.awaitNavigation() == SiteStartup.READY)
+        }
+        val registry = koin.get<com.raven.app.core.sitespi.SiteRegistry>()
+        check(registry.builtIns.map { it.id } == SiteId.ALL_LIVE)
+        registry.builtIns.forEach {
+            check(it.javaClass.classLoader !== targetContext.classLoader)
+            check(it.descriptor.displayName.isNotBlank())
+            check(it.feedSource != null)
+            it.authProvider.currentAuthState()
+            it.linkResolver?.canHandle(it.descriptor.baseUrl)
+            it.hostRouter
+            it.mediaTransportHook
+            it.imageUnscrambler
+        }
     }
 
     private fun checkTypedRoute() = runBlocking(Dispatchers.Main) {

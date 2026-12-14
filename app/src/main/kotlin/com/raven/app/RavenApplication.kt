@@ -41,7 +41,7 @@ import org.koin.core.context.startKoin
  *
  * Startup responsibilities:
  * 1. Installs [RavenDiagnostics] first so a crash during startup is still recorded.
- * 2. Initializes Koin across all 15 core, site, feature, and app modules + WorkManager factory.
+ * 2. Initializes host Koin modules + WorkManager factory.
  * 3. Installs Coil 3's [SingletonImageLoader] backed by Koin's single site-partitioned [ImageLoader].
  * 4. Starts [NetworkMonitor] for IPv4/proxy/route-epoch invalidation and metered-network tracking.
  * 5. Runs [StorageRootManager.applyPendingOnColdStart] on [ApplicationScope] BEFORE starting
@@ -103,9 +103,10 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             val preferencesRepository = koin.get<PreferencesRepository>()
             val siteRegistry = koin.get<SiteRegistry>()
             val catalog = koin.get<SiteCatalogSyncer>()
-            suspendRunCatching { catalog.restore() }
-                .onFailure { RavenLog.w(TAG, "Cannot restore signed site catalog", it) }
+            val sites = koin.get<SiteBootstrap>()
             launch {
+                sites.start(catalog)
+                if (sites.state.value != SiteStartup.READY) return@launch
                 firstFrame.await()
                 foreground.filter { it }.collect {
                     suspendRunCatching { catalog.refresh() }
@@ -141,7 +142,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             }
             launch {
                 suspendRunCatching {
-                    applyStartupDefaultSiteOnColdStart(preferencesRepository, siteRegistry)
+                    if (sites.awaitNavigation() == SiteStartup.READY) applyStartupDefaultSiteOnColdStart(preferencesRepository, siteRegistry)
                 }.onFailure { RavenLog.w(TAG, "Failed to apply startup default site", it) }
             }
             launch {
@@ -159,12 +160,14 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             }
             launch {
                 firstFrame.await()
+                if (sites.awaitNavigation() != SiteStartup.READY) return@launch
                 suspendRunCatching { koin.get<RemoteMirrorConfigSyncer>().syncIfDue() }
                     .onFailure { RavenLog.w(TAG, "Failed to refresh site mirrors", it) }
             }
             launch {
                 suspendRunCatching { storageRootManager.applyPendingOnColdStart() }
                     .onFailure { RavenLog.w(TAG, "Failed to apply pending storage location on cold start", it) }
+                sites.awaitNavigation()
                 suspendRunCatching { downloadCoordinator.start() }
                     .onFailure { RavenLog.w(TAG, "Failed to start DownloadCoordinator", it) }
                 suspendRunCatching { RavenBackgroundMaintenanceWorker.schedulePeriodic(this@RavenApplication) }

@@ -91,6 +91,9 @@ android {
         versionCode = releaseVersionCode
         versionName = releaseVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val baseDigest = file("site-base.sha256").readText().trim()
+        require(baseDigest.matches(Regex("[0-9a-f]{64}")))
+        buildConfigField("String", "SITE_BASE_SHA256", "\"$baseDigest\"")
         buildConfigField("String", "RELEASE_CERT_SHA256", "\"$expectedReleaseCertSha256\"")
     }
 
@@ -171,6 +174,7 @@ android {
                 proguardFiles(
                     getDefaultProguardFile("proguard-android-optimize.txt"),
                     "proguard-rules.pro",
+                    rootProject.file("tools/site-canary/build/site-base/host.pro"),
                 )
             }
         }
@@ -202,6 +206,13 @@ kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
     }
+}
+
+// Both the lint model and shrinking consume the generated host rules.
+tasks.matching {
+    it.name == "preReleaseBuild" || (it.name == "preDebugBuild" && providers.gradleProperty("raven.r8Smoke").orNull == "true")
+}.configureEach {
+    dependsOn(":tools:site-canary:bundleSiteBase")
 }
 
 val validateReleaseSigningTask = tasks.register("validateReleaseSigning") {
@@ -282,11 +293,10 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:media"))
-    implementation(project(":sites:video"))
-    implementation(project(":sites:comic"))
-    implementation(project(":sites:gallery"))
-    implementation(project(":sites:audio"))
-    implementation(project(":sites:novel"))
+    listOf("video", "comic", "gallery", "audio", "novel").forEach { group ->
+        testImplementation(project(":sites:$group"))
+        androidTestImplementation(project(":sites:$group"))
+    }
     implementation(project(":feature:browse"))
     implementation(project(":feature:library"))
     implementation(project(":feature:player"))

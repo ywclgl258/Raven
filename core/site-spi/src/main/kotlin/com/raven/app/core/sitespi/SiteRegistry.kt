@@ -32,7 +32,20 @@ class SiteCatalog(
 
 /** App-scoped catalog. The user's active site stays in preferences. */
 class SiteRegistry(plugins: Collection<SitePlugin>) {
-    val builtIns = plugins.toList()
+    @Volatile
+    var builtIns = plugins.toList()
+        private set
+
+    /** Set once on cold start, before applying any signed overlays. */
+    @Synchronized
+    fun installBase(plugins: List<SitePlugin>) {
+        check(builtIns.isEmpty() && catalog.value.identities.isEmpty())
+        require(plugins.map { it.id } == SiteId.ALL_LIVE)
+        val base = SiteCatalog(plugins)
+        builtIns = plugins.toList()
+        install(base)
+    }
+
     private val snapshots = MutableStateFlow(SiteCatalog(builtIns))
     val catalog = snapshots.asStateFlow()
     private val orderedPlugins get() = catalog.value.active

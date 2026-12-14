@@ -12,6 +12,17 @@ import publish_sites as sites
 
 
 class SitePublisherTests(unittest.TestCase):
+    def test_baseline_is_content_addressed_and_cannot_replace_an_index(self):
+        dex = b"dex\n037\x00fixture"
+        (self.root / "classes.dex").write_bytes(dex)
+        pin = hashlib.sha256(dex).hexdigest()
+        with self.assertRaises(ValueError):
+            sites.publish_base(self.root, "0" * 64, self.root)
+        self.assertFalse((self.root / "raven").exists())
+        self.assertEqual(pin, sites.publish_base(self.root, pin, self.root))
+        self.assertEqual(dex, (self.root / f"raven/sites/packages/{pin}.dex").read_bytes())
+        self.assertFalse((self.root / "raven/sites/index.json").exists())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

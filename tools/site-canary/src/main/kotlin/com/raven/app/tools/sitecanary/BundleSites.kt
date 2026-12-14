@@ -53,21 +53,7 @@ internal fun bundleSites(
     }
     require(output.isDirectory || output.mkdirs()) { "Cannot create output directory" }
     val worker = output.resolve("worker.jar")
-    JarFile(source).use { jar ->
-        val prefix = "com/raven/app/tools/sitecanary/SiteWorker"
-        val classes = setOf(prefix, "${prefix}Kt")
-        val entries = jar.entries().asSequence().filter {
-            it.name.endsWith(".class") && it.name.removeSuffix(".class").substringBefore('$') in classes
-        }.toList()
-        require(entries.any { it.name == "$prefix.class" }) { "Missing SiteWorker.class" }
-        JarOutputStream(worker.outputStream()).use { out ->
-            entries.forEach { entry ->
-                out.putNextEntry(JarEntry(entry.name).apply { time = 0 })
-                jar.getInputStream(entry).use { it.copyTo(out) }
-                out.closeEntry()
-            }
-        }
-    }
+    extractEntry(source, worker, "SiteWorker")
     val dex = DexCompiler(compiler, android, output, runCompiler)
     dex.compile("worker", runtime + worker)
     val entries = sites.map { plugin ->
@@ -127,6 +113,24 @@ private class DexCompiler(
             result.copyTo(output.resolve("$id.dex"), overwrite = true)
         } finally {
             scratch.deleteRecursively()
+        }
+    }
+}
+
+internal fun extractEntry(source: File, worker: File, name: String) {
+    JarFile(source).use { jar ->
+        val prefix = "com/raven/app/tools/sitecanary/$name"
+        val classes = setOf(prefix, "${prefix}Kt")
+        val entries = jar.entries().asSequence().filter {
+            it.name.endsWith(".class") && it.name.removeSuffix(".class").substringBefore('$') in classes
+        }.toList()
+        require(entries.any { it.name == "$prefix.class" }) { "Missing $name.class" }
+        JarOutputStream(worker.outputStream()).use { out ->
+            entries.forEach { entry ->
+                out.putNextEntry(JarEntry(entry.name).apply { time = 0 })
+                jar.getInputStream(entry).use { it.copyTo(out) }
+                out.closeEntry()
+            }
         }
     }
 }

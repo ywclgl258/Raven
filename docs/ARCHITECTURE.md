@@ -44,7 +44,7 @@ See the [onboarding compatibility checks](ONBOARDING.md#13-四大环境与工具
 
 ## 2. 21-Module Architecture, Dependency Graph & Ownership
 
-> Raven consists of **21 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 6 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **39 built-in site plugins** (`SiteId.ALL_LIVE`).
+> Raven consists of **21 included Gradle subprojects** in `settings.gradle.kts` (`:app`, 8 `:core:*`, 5 `:sites:*`, 6 `:feature:*`, `:tools:site-canary`) plus the **`build-logic`** convention-plugin build (`includeBuild("build-logic")`), hosting **39 separately delivered site plugins** (`SiteId.ALL_LIVE`).
 
 ### 2.1 Module Dependency DAG
 
@@ -59,9 +59,10 @@ flowchart TD
     fr[":feature:reader"]
     fs[":feature:settings"]
 
-    sv[":sites:video<br/>13 Video Plugins · Pure JVM"]
+    sv[":sites:video<br/>12 Video Plugins · Pure JVM"]
     sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
-    sg[":sites:gallery<br/>11 Photo Plugins · Pure JVM"]
+    sg[":sites:gallery<br/>12 Photo Plugins · Pure JVM"]
+    sn[":sites:novel<br/>2 Novel Plugins · Pure JVM"]
     sa[":sites:audio<br/>1 Audio/ASMR Plugin (asmr100) · Pure JVM"]
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
@@ -75,10 +76,11 @@ flowchart TD
     mod[":core:model<br/>Pure JVM Domain Models & Exceptions"]
 
     app --> fb & fl & fp & fr & fs
-    app --> sv & sc & sg & sa
+    app -.->|verified DEX| base["Pinned site base on VPS"]
+    canary -->|builds| base
     app --> cm & cd & cdb & cn & csec & spi & com & mod
 
-    canary --> sv & sc & sg & sa & spi & com & mod
+    canary --> sv & sc & sg & sa & sn & spi & com & mod
 
     fb --> cd & cdb & cn & spi & com & mod
     fl --> cm & cd & cdb & cn & spi & com & mod
@@ -86,7 +88,7 @@ flowchart TD
     fr --> cm & cd & cdb & cn & spi & com & mod
     fs --> cm & cd & cdb & cn & csec & spi & com & mod
 
-    sv & sc & sg & sa --> spi & com & mod
+    sv & sc & sg & sa & sn --> spi & com & mod
     cm --> cdb & cn & spi & com & mod
     cn --> csec & spi & com & mod
     cdb --> com & mod
@@ -96,7 +98,7 @@ flowchart TD
     com --> mod
 ```
 
-All four `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `:sites:audio`) are **Pure JVM** modules. Their Gradle project dependencies are limited to `:core:model`, `:core:site-spi`, and `:core:common`; they do **not** depend on `:core:network`. Production HTTP/session implementations are injected through SPI interfaces at the app boundary.
+All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `:sites:audio`, `:sites:novel`) are **Pure JVM** modules. Their Gradle project dependencies are limited to `:core:model`, `:core:site-spi`, and `:core:common`; they do **not** depend on `:core:network`. Production HTTP/session implementations are injected through SPI interfaces at the app boundary.
 
 ### 2.2 Module Catalog & Parallel Builder Ownership Rules
 
@@ -151,10 +153,13 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
 | `:sites:gallery` | `gallerySitesModule` | 12 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:audio` | `audioSitesModule` | 1 audio/ASMR `SitePlugin` singleton (`asmr100`) bound with `bind<SitePlugin>()` |
+| `:sites:novel` | `novelSitesModule` | 2 novel site plugins |
 | `:feature:*` | `browseFeatureModule`, `libraryFeatureModule`, `playerFeatureModule`, `readerFeatureModule`, `settingsFeatureModule` | Feature ViewModels (`viewModelOf(...)`) and feature-scoped UseCases |
-| `:app` | `appModule` | `SiteRegistry(getAll<SitePlugin>())`, `AppNavigationCoordinator`, `AppUpdater` |
+| `:app` | `appModule` | `SiteRegistry(emptyList())`, `SiteBootstrap`, `AppNavigationCoordinator`, `AppUpdater` |
 
 ### 3.2 Plugin Multi-Binding Pattern (Zero Hardcoded Switch)
+
+Starting with 1.1.1, the five site modules above are linked into a separate API 24+ DEX. The host registers an empty registry. `SiteBootstrap` verifies the cached or downloaded bytes against the SHA-256 pinned in the APK, loads `SiteBase.create`, and installs the ordered baseline once. Only the pinned DEX runs with host access. Signed per-site updates continue to run in isolated processes on API 29+. Tests may still inject the site modules directly.
 ```kotlin
 // In :sites:video
 val videoSitesModule = module {
@@ -164,16 +169,10 @@ val videoSitesModule = module {
     // ... remaining video plugins
 }
 
-// In :app
-val appModule = module {
-    single {
-        val all = getAll<SitePlugin>()
-        val order = SiteId.ALL_LIVE.withIndex().associate { (i, id) -> id to i }
-        SiteRegistry(all.sortedBy { order[it.id] ?: Int.MAX_VALUE })
-    }
-}
+// In :app, after verifying and opening the baseline
+registry.installBase(plugins)
 ```
-Notice how `SiteRegistry` sorts all injected `SitePlugin`s deterministically according to `SiteId.ALL_LIVE` order while staying completely decoupled from concrete site classes.
+The base entry point orders plugins by `SiteId.ALL_LIVE`. The host checks the complete list before exposing it.
 
 ---
 

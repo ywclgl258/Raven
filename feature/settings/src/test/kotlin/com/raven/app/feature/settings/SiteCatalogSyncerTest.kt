@@ -58,9 +58,10 @@ class SiteCatalogSyncerTest {
         MockWebServer().use { server ->
             val registry = SiteRegistry(listOf(base))
             var opened = 0
-            fun sync() = SiteCatalogSyncer(
+            fun sync(baseline: Boolean = false) = SiteCatalogSyncer(
                 client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
                 { _, _ -> error("Not a rule") }, server.url("/sites/index.json").toString(),
+                baseIndex = if (baseline) ({ index }) else null,
                 codeKey = { signer.public.encoded },
                 loadCode = { original, bundle ->
                     assertEquals(base, original)
@@ -84,6 +85,12 @@ class SiteCatalogSyncerTest {
                 server.enqueue(MockResponse().setBody(Buffer().write(proof)))
             }
             publish(index)
+            sync(baseline = true).refresh()
+            sync(baseline = true).restore()
+            assertEquals(0, opened)
+            assertEquals(5L, registry.version(base.id))
+            assertEquals(6, server.requestCount)
+            publish(index)
             server.enqueue(MockResponse().setBody(worker))
             server.enqueue(MockResponse().setBody(code))
             sync().refresh()
@@ -91,7 +98,7 @@ class SiteCatalogSyncerTest {
             assertEquals(5L, registry.version(base.id))
             sync().restore()
             assertEquals(2, opened)
-            assertEquals(8, server.requestCount)
+            assertEquals(11, server.requestCount)
             val previous = code.encodeUtf8().sha256().hex()
             code = "updated"
             val update = index.replace("\"revision\":1", "\"revision\":2")
@@ -99,7 +106,7 @@ class SiteCatalogSyncerTest {
             publish(update)
             server.enqueue(MockResponse().setBody(code))
             sync().refresh()
-            val changed = List(server.requestCount) { server.takeRequest().path }.drop(8)
+            val changed = List(server.requestCount) { server.takeRequest().path }.drop(11)
             assertEquals(4, changed.size)
             assertEquals(listOf("/sites/packages/${code.encodeUtf8().sha256().hex()}.dex"),
                 changed.filter { it?.endsWith(".dex") == true })

@@ -24,12 +24,6 @@ import com.raven.app.feature.settings.RavenAppInfo
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.settingsFeatureModule
 import com.raven.app.feature.settings.siteConfigPublicKey
-import com.raven.app.sites.audio.audioSitesModule
-import com.raven.app.sites.comic.comicSitesModule
-import com.raven.app.sites.gallery.gallerySitesModule
-import com.raven.app.sites.gallery.photoRulePlugin
-import com.raven.app.sites.novel.novelSitesModule
-import com.raven.app.sites.video.videoSitesModule
 import kotlinx.serialization.json.Json
 import org.koin.android.ext.koin.androidContext
 import org.koin.androidx.workmanager.dsl.workerOf
@@ -59,8 +53,7 @@ fun createOrderedSiteRegistry(plugins: Collection<SitePlugin>): SiteRegistry {
 /**
  * Application-level Koin DI module per `ARCHITECTURE.md` §3.1–§3.2.
  *
- * - Multi-binds all [SitePlugin] singletons into the initial [SiteRegistry] sorted strictly by
- *   [SiteId.ALL_LIVE].
+ * - Creates the registry before the verified baseline is installed on the IO dispatcher.
  * - Provides [RavenAppInfo] sourced directly from `:app`'s generated [BuildConfig].
  * - Provides shared [TagDictionary.default].
  */
@@ -73,7 +66,11 @@ val appModule: Module = module {
     single<SiteErrorReporter> { RavenDiagnostics }
 
     single<SiteRegistry> {
-        createOrderedSiteRegistry(getAll<SitePlugin>())
+        val local = getAll<SitePlugin>()
+        if (local.isEmpty()) SiteRegistry(emptyList()) else createOrderedSiteRegistry(local)
+    }
+    single {
+        SiteBootstrap(androidContext(), get(), get(), get(), get<RavenOkHttpPool>().externalDownloadClient, get())
     }
     single {
         val context = androidContext()
@@ -88,8 +85,9 @@ val appModule: Module = module {
             },
             registry = get(),
             publicKey = { context.assets.siteConfigPublicKey() },
-            loadRule = { id, bytes -> photoRulePlugin(id, bytes, http) },
+            loadRule = get<SiteBootstrap>()::loadRule,
             codeKey = { context.assets.siteConfigPublicKey("site-code-signing-public.der") },
+            baseIndex = { context.assets.open("site-base-index.json").bufferedReader().use { it.readText() } },
             inspect = if (android.os.Build.VERSION.SDK_INT >= 29 && runner != null) { descriptor, bundle ->
                 Json.decodeFromString<SiteDescriptor>(runner.call(descriptor, bundle, "inspect", ""))
             } else null,
@@ -146,18 +144,13 @@ internal fun ravenBuildInfo(): RavenAppInfo = RavenAppInfo(
 )
 
 /**
- * Canonical 15-module Koin graph loaded by [RavenApplication] and verified in `AppDiGraphTest`.
+ * Host-only Koin graph loaded by [RavenApplication] and verified in `AppDiGraphTest`.
  */
 val allRavenKoinModules: List<Module> = listOf(
     coreSecurityModule,
     coreNetworkModule,
     coreDatabaseModule,
     coreMediaModule,
-    videoSitesModule,
-    comicSitesModule,
-    gallerySitesModule,
-    audioSitesModule,
-    novelSitesModule,
     browseFeatureModule,
     libraryFeatureModule,
     playerFeatureModule,

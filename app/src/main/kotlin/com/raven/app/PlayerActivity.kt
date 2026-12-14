@@ -43,6 +43,7 @@ import org.koin.core.parameter.parametersOf
  */
 class PlayerActivity : ComponentActivity() {
 
+    internal val sites: SiteBootstrap by inject()
     internal val siteRegistry: SiteRegistry by inject()
     internal val preferencesRepository: PreferencesRepository by inject()
     internal val appLockCoordinator: AppLockSessionCoordinator by inject()

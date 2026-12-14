@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.0</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.1</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.1.0 · 正式版</div>
+          <div class="version">v1.1.1 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 8.51 MiB · <code>com.raven.app</code></p>
-          <p class="download-meta">安装包已做签名校验；应用内可检查更新，GitHub 不通时自动切换备用通道。</p>
+          <p class="download-meta">Android 7.0+ · APK 8.25 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">首次打开需联网下载约 2.37 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.0/Raven-v1.1.0-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.0-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.1/Raven-v1.1.1-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.1-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">7e88c2932b5cb6795e4deb2830f9b3af3c442a43a29bc6b04528c102bd4d6027</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.0/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">197a97a5f9a429115094cc173f299e780cef14eafd5abb7562280b4c28a6fc5b</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.1/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -379,6 +379,17 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.1.1</span><span class="label">39 个站点插件改为独立下载</span><time datetime="2026-12-14">2026-12-14</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>站点插件从安装包移出。安装或升级后首次打开时，应用会下载基础包，核对文件摘要后保存在设备上。</li>
+              <li>Android 10 及以上支持独立更新单个站点的解析器。应用会校验两份签名，并在隔离进程中运行更新。</li>
+              <li>首次下载失败可以重试，也可以先打开离线片库。已有完整缓存时，断网重启无需重新下载。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.1.1">查看 v1.1.1 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.1.0</span><span class="label">新增四个站点，支持独立更新站点解析器</span><time datetime="2026-12-14">2026-12-14</time></summary>
           <div class="release-content">
             <ul>

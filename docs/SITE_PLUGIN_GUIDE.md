@@ -31,7 +31,7 @@ flowchart LR
     subgraph Runtime["生产实现层 (:core:network / :core:security / :app)"]
         SHC["SiteHttpClient"]
         SVLT["SessionVault (Keystore AES-GCM)"]
-        APP["appModule\ncreateOrderedSiteRegistry(getAll&lt;SitePlugin&gt;())"]
+        APP["SiteBase.create → SiteRegistry.installBase"]
     end
 
     SHC -.实现.-> HTTP
@@ -123,8 +123,8 @@ flowchart LR
      - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
      - `sites/novel/src/main/kotlin/com/raven/app/sites/novel/NovelSitesModule.kt`（`novelSitesModule`，2 站）
-  2. `app/src/main/kotlin/com/raven/app/AppModule.kt` 通过 `single<SiteRegistry> { createOrderedSiteRegistry(getAll<SitePlugin>()) }` 收集全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
-  3. `RavenApplication` 加载 `allRavenKoinModules`（共 15 个 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
+  2. 从 v1.1.1 开始，五个模块在 VPS 分发的基础包中经 `SiteBase.create` 组装。宿主的 `SiteBootstrap` 验证 APK 固定的摘要，再由 `SiteRegistry.installBase` 一次安装全部插件，按 `SiteId.ALL_LIVE` 严格排序并校验**零缺失、零重复、顺序完全一致**。
+  3. `RavenApplication` 加载 `allRavenKoinModules`（共 10 个宿主 Koin 模块），并由 `AppDiGraphTest` 在纯 JVM 单测中持续守卫。
 
 ---
 
@@ -352,7 +352,7 @@ $env:ANDROID_HOME = "D:\Android\Sdk"
    ```kotlin
    single { ExampleSitePlugin(http = get()) } bind SitePlugin::class
    ```
-   `AppModule.kt` 的 `createOrderedSiteRegistry(getAll<SitePlugin>())` 会自动发现、校验并按 `SiteId.ALL_LIVE` 顺序装配进全局 `SiteRegistry`，UI 站点切换器、深链路由、网络限速与 Coil 图片头注入均自动生效，**无需修改任何 `:feature:*` 页面代码**。
+   重建并[发布基础包](../deploy/update-server/README.md#11-站点基础包)及其对应的 APK 后，`SiteBase.create` 会按 `SiteId.ALL_LIVE` 顺序装配插件。独立新增匿名站点可直接使用协议 v2，UI 站点切换器、深链路由、网络限速与 Coil 图片头注入均自动生效，**无需修改任何 `:feature:*` 页面代码**。
 4. **编写纯 JVM 契约单测**  
    使用模块内的 `FakeHttpClientAdapter`（及需要登录时的 `InMemorySiteSessionStore`）覆盖：URL 构建、列表/空列表/改版错误解析、详情与媒体源解析、链接 `canHandle`/`canonicalize`/`resolve`、404/429/403 挑战异常处理。
 5. **更新既有数量断言并跑自检**  

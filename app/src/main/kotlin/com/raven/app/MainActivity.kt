@@ -43,6 +43,7 @@ import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity(), MainActivityHostActions {
 
+    internal val sites: SiteBootstrap by inject()
     internal val siteRegistry: SiteRegistry by inject()
     internal val historyRepository: HistoryRepository by inject()
     internal val preferencesRepository: PreferencesRepository by inject()
@@ -79,16 +80,9 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         WindowColorModeController.applyWindowColorMode(this, role = WindowColorRole.STANDARD_UI)
         (application as RavenApplication).observeFirstFrame(window.decorView)
         systemActions.pendingInstallApk = savedInstanceState?.getString(STATE_INSTALL_APK)?.let(::File)
-        if (requests.startPersistence(PendingHostStateStorage(cacheDir), savedInstanceState, siteRegistry, dispatchers.io)) {
-            requests.pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
-                LauncherShortcut.entries.find { it.name == name }
-            }
-            if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true &&
-                PendingHostStateStorage.copySavedState(savedInstanceState) == null
-            ) {
-                requests.pendingNavigationRoute = RavenRoute.GlobalInbox
-            }
-            requests.handleIncomingIntent(intent, siteRegistry, savedInstanceState)
+        lifecycleScope.launch {
+            val mode = sites.awaitNavigation()
+            startLaunchRequests(savedInstanceState, mode)
         }
         DisplayRefreshRateController.applyHighRefreshRate(this, allowVideoFrameRateMatching = false)
         lifecycle.addObserver(
@@ -102,6 +96,24 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
         }
 
         setContent { MainContent() }
+    }
+
+    private fun startLaunchRequests(savedInstanceState: Bundle?, mode: SiteStartup) {
+        if (requests.startPersistence(PendingHostStateStorage(cacheDir), savedInstanceState, siteRegistry, dispatchers.io)) {
+            requests.pendingLauncherShortcut = savedInstanceState?.getString(STATE_LAUNCHER_SHORTCUT)?.let { name ->
+                LauncherShortcut.entries.find { it.name == name }
+            }
+            if (savedInstanceState?.getBoolean(STATE_OPEN_UPDATE_INBOX) == true &&
+                PendingHostStateStorage.copySavedState(savedInstanceState) == null
+            ) {
+                requests.pendingNavigationRoute = RavenRoute.GlobalInbox
+            }
+            if (mode == SiteStartup.OFFLINE && savedInstanceState == null) {
+                requests.pendingNavigationRoute = RavenRoute.Library
+            } else {
+                requests.handleIncomingIntent(intent, siteRegistry, savedInstanceState)
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -156,7 +168,10 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        requests.handleIncomingIntent(intent, siteRegistry)
+        lifecycleScope.launch {
+            sites.awaitNavigation()
+            requests.handleIncomingIntent(intent, siteRegistry)
+        }
     }
 
     override fun launchPlayer(args: PlayerLaunchArgs) {
