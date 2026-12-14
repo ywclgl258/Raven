@@ -130,7 +130,7 @@ flowchart LR
 
 ## 1.5 启动同步与站点热更新
 
-39 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时先检查 [GitHub 签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，主源不可用或无法通过校验时，尝试 VPS 的 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
+39 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时先检查 VPS 的 `/raven/sites/index.json`，主源不可用或无法通过校验时，尝试 [GitHub 备用签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
 
 - `active` 正常显示。临时维护或停用用 `maintenance` 或 `disabled`，恢复时改回 `active`。永久退役用 `retired`，保留原有 ID 和离线记录。省略旧站 ID 会导致整个更新被拒绝。
 - Android 10 及以上可执行独立签名的 DEX。站点解析、允许的 API 请求和已有密码登录流程可随清单更新。新增站点仅开放受限的匿名能力。Android 7 至 9 继续使用内置实现、状态清单和兼容的 JSON 规则。

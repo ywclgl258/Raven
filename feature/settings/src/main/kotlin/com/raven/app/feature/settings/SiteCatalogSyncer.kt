@@ -83,12 +83,12 @@ class SiteCatalogSyncer(
     private val registry: SiteRegistry,
     private val publicKey: () -> ByteArray?,
     private val loadRule: (SiteId, ByteArray) -> SitePlugin,
-    endpoint: String = "$GITHUB_SITE_ROOT/index.json",
+    endpoint: String = "$VPS_SITE_ROOT/index.json",
     private val codeKey: () -> ByteArray? = { null },
     private val loadCode: ((SitePlugin, SiteCodeBundle) -> SitePlugin)? = null,
     private val inspect: (suspend (SiteDescriptor, SiteCodeBundle) -> SiteDescriptor)? = null,
     baseIndex: (() -> String)? = null,
-    fallbackEndpoint: String? = "$VPS_SITE_ROOT/index.json".takeIf { endpoint == "$GITHUB_SITE_ROOT/index.json" },
+    fallbackEndpoint: String? = "$GITHUB_SITE_ROOT/index.json".takeIf { endpoint == "$VPS_SITE_ROOT/index.json" },
 ) {
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }

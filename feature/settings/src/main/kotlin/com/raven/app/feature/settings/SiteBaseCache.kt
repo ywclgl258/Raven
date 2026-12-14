@@ -10,8 +10,8 @@ class SiteBaseCache(
     pacer: HostPacer,
     private val folder: File,
     private val pin: String,
-    siteRoot: String = GITHUB_SITE_ROOT,
-    fallbackRoot: String? = VPS_SITE_ROOT.takeIf { siteRoot == GITHUB_SITE_ROOT },
+    siteRoot: String = VPS_SITE_ROOT,
+    fallbackRoot: String? = GITHUB_SITE_ROOT.takeIf { siteRoot == VPS_SITE_ROOT },
 ) {
     private val sources = SiteSources(client, pacer, "$siteRoot/packages/$pin.dex",
         fallbackRoot?.let { "$it/packages/$pin.dex" })

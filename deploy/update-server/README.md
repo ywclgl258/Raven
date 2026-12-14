@@ -181,7 +181,7 @@ python3 deploy/update-server/publish_mirrors.py --manifest mirrors.json --signat
 
 站点通道使用 `/raven/sites/`，与 APK 的 `/raven/releases/latest` 和镜像的 `mirrors.json` 各自独立。
 
-Android 客户端优先读取 [Raven-Plugins 的 `android/v1/`](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，现有 VPS 通道保留为备用。发布时把同一份已签名的 `index.json`、其摘要命名的签名，以及所有引用的内容寻址包原样放入 GitHub 目录，在同一次提交中更新；不要改写签名原文，不要提交任何私钥，不要覆盖已发布的摘要路径。VPS 使用相同的发布快照或明确保留为旧版兼容入口。GitHub 的 `v1/` 是 Raven Next 的独立通道，不属于 Android 发布。
+Android 客户端优先读取 VPS 的 `/raven/sites/`， [Raven-Plugins 的 `android/v1/`](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1) 作为备用。发布时把同一份已签名的 `index.json`、其摘要命名的签名，以及所有引用的内容寻址包原样放入 GitHub 目录，在同一次提交中更新；不要改写签名原文，不要提交任何私钥，不要覆盖已发布的摘要路径。VPS 主源和 GitHub 备用源使用同一份签名发布快照。GitHub 的 `v1/` 是 Raven Next 的独立通道，不属于 Android 发布。
 需要先安装带目录同步功能的客户端。原版 1.0.10 不会请求该通道。沿用第 7 节的离线配置签名身份和 APK 内置公钥，禁止使用 APK 发布密钥。第一版只接受数据，不加载 DEX、脚本或原生库。
 
 ### 维护者准备文件
