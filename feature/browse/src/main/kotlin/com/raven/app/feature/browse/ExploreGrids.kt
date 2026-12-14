@@ -83,7 +83,7 @@ internal fun ExploreVideoGrid(
                 .fillMaxSize()
                 .testTag("browse_video_grid"),
         ) {
-            items(items, key = { it.compositeKey }) { item ->
+            items(items, key = { it.browseKey }) { item ->
                 RavenVideoCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -144,14 +144,14 @@ internal fun ExploreGalleryGrid(
                 .fillMaxSize()
                 .testTag("browse_gallery_grid"),
         ) {
-            items(items, key = { it.compositeKey }) { item ->
+            items(items, key = { it.browseKey }) { item ->
                 RavenGalleryCard(
                     item = item,
                     onClick = { onItemClick(item) },
                     onLongClick = { onItemLongClick(item) },
-                    aspectRatioOverride = aspectRatioCache[item.compositeKey],
+                    aspectRatioOverride = aspectRatioCache[item.browseKey],
                     onAspectRatioResolved = { ratio ->
-                        recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
+                        recordBoundedAspectRatio(aspectRatioCache, item.browseKey, ratio)
                     },
                     progressFraction = readingProgressMap[item.id],
                     badgeText = badgeProvider?.invoke(item) ?: item.language?.takeIf { it.isNotBlank() },

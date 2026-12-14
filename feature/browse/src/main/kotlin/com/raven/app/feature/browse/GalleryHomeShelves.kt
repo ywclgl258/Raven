@@ -32,7 +32,7 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
                 actionLabel = if (route != null) stringResource(R.string.browse_site_see_all) else null,
                 onActionClick = route?.let { { navigator.openSiteFeed(it) } },
             ) {
-                items(section.items, key = { it.compositeKey }, contentType = { "media" }) { item ->
+                items(section.items, key = { it.browseKey }, contentType = { "media" }) { item ->
                     RavenGalleryCard(
                         item = item,
                         modifier = Modifier.width(144.dp),

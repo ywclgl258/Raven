@@ -78,7 +78,7 @@ internal fun SingleSiteDirectoryResults(
                 .fillMaxSize()
                 .testTag("single_site_directory_results"),
         ) {
-            items(uiState.singleSiteItems, key = { it.compositeKey }) { item ->
+            items(uiState.singleSiteItems, key = { it.browseKey }) { item ->
                 DirectoryJumpCard(
                     title = item.title,
                     subtitle = "$siteDisplayName · 目录入口",

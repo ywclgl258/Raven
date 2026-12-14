@@ -49,7 +49,7 @@ internal fun HotWorksShelf(
         ) {
             itemsIndexed(
                 items = hotWorksRanking,
-                key = { _, media -> media.compositeKey },
+                key = { _, media -> media.browseKey },
                 contentType = { _, media -> media.kind },
             ) { idx, media ->
                 val rank = idx + 1

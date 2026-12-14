@@ -63,6 +63,14 @@ class ExploreRecommendationRankingTest {
         assertEquals(listOf(listOf("海"), listOf("天"), emptyList()), reduced.map { it.matchedTags })
     }
 
+    @Test
+    fun `supplements keep same-id photos distinct from matching videos`() {
+        val match = sampleMediaItem(site, "2").copy(author = AuthorRef("artist", "Artist"))
+        val photo = sampleMediaItem(site, "2", MediaKind.PHOTO)
+        val feed = listOf(match, photo, match, photo)
+        assertEquals(listOf(match, photo), rank(listOf(like), feed).map { it.item })
+    }
+
     private fun rank(
         likes: List<LikedMedia>,
         candidates: List<MediaItem>,

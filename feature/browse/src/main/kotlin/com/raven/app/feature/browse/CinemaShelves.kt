@@ -97,7 +97,7 @@ internal fun LazyListScope.cinemaSectionShelves(
                 if (section.isRanked) {
                     itemsIndexed(
                         items = section.items.take(10),
-                        key = { idx, item -> "rank_${section.id}_${idx}_${item.compositeKey}" },
+                        key = { idx, item -> "rank_${section.id}_${idx}_${item.browseKey}" },
                     ) { index, item ->
                         RavenRankedVideoCard(
                             rank = index + 1,
@@ -111,7 +111,7 @@ internal fun LazyListScope.cinemaSectionShelves(
                 } else {
                     items(
                         items = section.items,
-                        key = { "sec_${section.id}_${it.compositeKey}" },
+                        key = { "sec_${section.id}_${it.browseKey}" },
                     ) { item ->
                         RavenVideoCard(
                             item = item,
@@ -147,7 +147,7 @@ internal fun LazyListScope.cinemaPrimaryRows(
 
         itemsIndexed(
             items = primaryRows,
-            key = { rowIdx, row -> "vrow_${rowIdx}_${row.first().compositeKey}" },
+            key = { rowIdx, row -> "vrow_${rowIdx}_${row.first().browseKey}" },
         ) { _, rowItems ->
             val rowMotion = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null)
             Row(

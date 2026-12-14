@@ -81,7 +81,7 @@ internal fun ObserveGalleryFeed(
             .collect { itemKey ->
                 if (itemKey == null || restoring.value) return@collect
                 if (current.restoredPosition != null && current.currentPage <= 1) return@collect
-                val anchor = current.primaryItems.firstOrNull { it.compositeKey == itemKey } ?: return@collect
+                val anchor = current.primaryItems.firstOrNull { it.browseKey == itemKey } ?: return@collect
                 savePosition(anchor.id, current.currentPage, "")
             }
     }

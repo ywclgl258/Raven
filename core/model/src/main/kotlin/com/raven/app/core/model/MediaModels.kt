@@ -84,8 +84,36 @@ data class MediaItem(
     val previewUrl: String? = null,
     val extra: Map<String, String> = emptyMap(),
 ) {
+    /** Legacy storage identity for shelves, progress and other persisted records. */
     val compositeKey: String get() = "${siteId.value}:$id"
+
+    /** Transient feed/search identity. Never substitute this for a native ID or [compositeKey]. */
+    val browseKey: String
+        get() {
+            val key = "${siteId.value}:${kind.name}:${id.length}:$id"
+            if (!kind.isVideo || '#' !in url) return key
+            val segment = url.substringAfter('#').trim().lowercase()
+            if (!SEGMENT_ANCHOR.matches(segment)) return key
+            // Some plugins number clips within a parent work. Scope them by path, not host or query.
+            return "$key:${segmentParentPath(url)}#$segment"
+        }
 }
+
+private fun segmentParentPath(url: String): String {
+    val parent = url.substringBefore('#').substringBefore('?')
+    val path = if ("//" in parent) parent.substringAfter("//").substringAfter('/', "") else parent
+    val parts = ArrayDeque<String>()
+    for (part in path.split('/')) {
+        when (part) {
+            "", "." -> Unit
+            ".." -> parts.removeLastOrNull()
+            else -> parts.addLast(part)
+        }
+    }
+    return parts.joinToString("/")
+}
+
+private val SEGMENT_ANCHOR = Regex("(?:video|clip|part|segment)[-_][a-z0-9][a-z0-9_-]*")
 
 @Serializable
 data class StreamSubtitle(

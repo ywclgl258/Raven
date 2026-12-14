@@ -40,7 +40,7 @@ internal fun LazyStaggeredGridScope.directoryResultItems(
             val previewItems = bucket.items.take(3)
             previewItems.forEach { dirItem ->
                 item(
-                    key = "cross_dir_${dirItem.compositeKey}",
+                    key = "cross_dir_${dirItem.browseKey}",
                     span = StaggeredGridItemSpan.FullLine,
                 ) {
                     DirectoryJumpCard(

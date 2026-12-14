@@ -39,6 +39,28 @@ class RavenRouteTest {
     }
 
     @Test
+    fun `browse identity separates media and named segments without changing legacy storage or resume routes`() {
+        val video = json.decodeFromString<MediaItem>(
+            """{"siteId":"iwara","id":"a:1","kind":"VIDEO","url":"https://example.invalid/v/a","title":"Old"}""",
+        )
+        val photo = video.copy(kind = MediaKind.PHOTO)
+        val audio = video.copy(kind = MediaKind.AUDIO, siteId = SiteId.ASMR100)
+        assertEquals("iwara:a:1", video.compositeKey)
+        assertEquals(video.compositeKey, photo.compositeKey)
+        assertFalse(json.encodeToString(video).contains("browseKey"))
+        assertEquals(MediaDestination.VIDEO, video.destination(openReader = true))
+        assertEquals(MediaDestination.GALLERY, photo.destination())
+        assertEquals(MediaDestination.READER, photo.destination(openReader = true))
+        assertEquals(MediaDestination.AUDIO, audio.destination(openReader = true))
+        val clips = listOf("clip-intro", "clip-main").map { video.copy(url = "${video.url}#$it") }
+        assertEquals(4, (listOf(video, photo) + clips).distinctBy(MediaItem::browseKey).size)
+        for (suffix in listOf("?source=mirror", "#t=42", "#00:42", "#comments", "#comment-2")) {
+            assertEquals(video.browseKey, video.copy(url = video.url + suffix).browseKey)
+        }
+        assertEquals(photo.browseKey, photo.copy(url = "${photo.url}#page-2").browseKey)
+    }
+
+    @Test
     fun `saved blocked terms route retains its serialized destination id`() {
         val route = json.decodeFromString<RavenRoute>(
             """{"type":"com.raven.app.core.model.RavenRoute.BlockedTerms","siteId":"nhentai"}""",

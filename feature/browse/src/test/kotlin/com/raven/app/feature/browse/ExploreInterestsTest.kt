@@ -38,7 +38,7 @@ class ExploreInterestsTest {
         val new = (1..5).map { candidate("new-$it", "popular") }
         val wrongSection = candidate("other", "latest")
         val interest = DiscoveryInterest(video, sectionId = "popular")
-        val homeKeys = setOf(onHome.item.compositeKey)
+        val homeKeys = setOf(onHome.item.discoveryWorkKey())
 
         val insufficient = rankDiscoveryInterests(interest, listOf(onHome, new.first(), new.first(), wrongSection), homeKeys, "Site", "Popular")
         assertTrue(insufficient.isEmpty())

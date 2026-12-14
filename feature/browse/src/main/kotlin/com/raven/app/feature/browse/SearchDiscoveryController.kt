@@ -129,7 +129,7 @@ internal class SearchDiscoveryController(
                     home.primaryFeedPage?.items?.let(::addAll)
                 }
                 if (combined.isNotEmpty()) {
-                    return combined.distinctBy { it.compositeKey }.take(20)
+                    return combined.distinctBy { it.browseKey }.take(20)
                 }
             }
         } catch (ce: CancellationException) {
@@ -145,7 +145,7 @@ internal class SearchDiscoveryController(
                     page = 1,
                 ),
             )
-            page?.items.orEmpty().distinctBy { it.compositeKey }.take(20)
+            page?.items.orEmpty().distinctBy { it.browseKey }.take(20)
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {

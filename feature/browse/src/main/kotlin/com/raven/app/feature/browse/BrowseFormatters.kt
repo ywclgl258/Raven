@@ -145,9 +145,9 @@ internal fun applySuggestionToken(query: String, slug: String): String {
 }
 
 internal fun mergeUniqueMediaItems(existing: List<MediaItem>, incoming: List<MediaItem>): List<MediaItem> {
-    if (existing.isEmpty()) return incoming.distinctBy { it.compositeKey }
+    if (existing.isEmpty()) return incoming.distinctBy { it.browseKey }
     if (incoming.isEmpty()) return existing
-    val seen = existing.mapTo(HashSet(existing.size + incoming.size)) { it.compositeKey }
-    val appended = incoming.filter { seen.add(it.compositeKey) }
+    val seen = existing.mapTo(HashSet(existing.size + incoming.size)) { it.browseKey }
+    val appended = incoming.filter { seen.add(it.browseKey) }
     return if (appended.isEmpty()) existing else existing + appended
 }

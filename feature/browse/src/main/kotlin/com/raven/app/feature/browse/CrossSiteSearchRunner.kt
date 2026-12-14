@@ -139,7 +139,7 @@ internal class CrossSiteSearchRunner(
         launchSite(plugin, generation, epoch) {
             val bucket = try {
                 val page = requests.page(plugin, input, epoch, checkAuthentication = true) ?: return@launchSite
-                val items = page.items.distinctBy { it.compositeKey }
+                val items = page.items.distinctBy { it.browseKey }
                 initial.copy(
                     status = if (items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
                     isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), items),
@@ -187,8 +187,8 @@ internal class CrossSiteSearchRunner(
             // Preserve the reading position as slower sites and additional pages arrive.
             val nextOrder = when {
                 before === bucket.items || bucket.isDirectorySearch -> order
-                bucket.currentPage > 1 -> order + bucket.items.drop(before.size).map { it.compositeKey }
-                else -> (order - before.map { it.compositeKey }.toSet()) + bucket.items.map { it.compositeKey }
+                bucket.currentPage > 1 -> order + bucket.items.drop(before.size).map { it.browseKey }
+                else -> (order - before.map { it.browseKey }.toSet()) + bucket.items.map { it.browseKey }
             }
             current.copy(
                 bucketsBySite = current.bucketsBySite + (bucket.site.id to bucket),

@@ -38,7 +38,7 @@ internal fun LazyStaggeredGridScope.crossSiteMediaCards(
 ) {
     items(
         items = uiState.crossSiteMediaItems,
-        key = { "cross_${it.compositeKey}" },
+        key = { "cross_${it.browseKey}" },
         contentType = { it.kind },
     ) { item ->
         val siteBadge = siteShortNames[item.siteId] ?: item.siteId.value
@@ -55,9 +55,9 @@ internal fun LazyStaggeredGridScope.crossSiteMediaCards(
                 item = item,
                 onClick = { navigator.openMedia(item) },
                 onLongClick = { onItemLongClick(item) },
-                aspectRatioOverride = aspectRatioCache[item.compositeKey],
+                aspectRatioOverride = aspectRatioCache[item.browseKey],
                 onAspectRatioResolved = {
-                    recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, it)
+                    recordBoundedAspectRatio(aspectRatioCache, item.browseKey, it)
                 },
                 progressFraction = uiState.readingProgressMap[item.compositeKey],
                 badgeText = siteBadge,

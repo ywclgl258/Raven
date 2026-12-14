@@ -46,7 +46,7 @@ internal fun ExploreInterestShelf(state: ExploreInterestState, navigator: Browse
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.testTag("explore_interest_works"),
             ) {
-                items(state.cards, key = { it.item.compositeKey }) { card ->
+                items(state.cards, key = { it.item.browseKey }) { card ->
                     ExploreRecommendationGridCard(card, { navigator.openMedia(card.item) }, Modifier.width(148.dp))
                 }
             }

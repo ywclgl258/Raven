@@ -52,7 +52,8 @@ internal fun ObserveCinemaFeed(
             .collect { rowKey ->
                 if (rowKey == null || restoring.value) return@collect
                 if (current.restoredPosition != null && current.currentPage <= 1) return@collect
-                val anchor = current.primaryItems.firstOrNull { rowKey.endsWith("_${it.compositeKey}") }
+                val itemKey = rowKey.removePrefix("vrow_").substringAfter('_')
+                val anchor = current.primaryItems.firstOrNull { it.browseKey == itemKey }
                     ?: return@collect
                 savePosition(anchor.id, current.currentPage, "latest")
             }

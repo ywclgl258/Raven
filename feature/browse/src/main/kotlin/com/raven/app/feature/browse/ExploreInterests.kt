@@ -65,7 +65,7 @@ internal class ExploreInterests(private val registry: SiteRegistry) {
         visited = buildList {
             addAll(results.map { DiscoveryCandidate(it, chosenSection?.id) })
             addAll(visited.filter { !settings.isDiscoveryPrivate(it.item.siteId) && visibility.allowsPublic(it.item) })
-        }.distinctBy { it.item.compositeKey to it.sectionId }.take(160)
+        }.distinctBy { it.item.browseKey to it.sectionId }.take(160)
         if (settings.isIncognitoForSite(scope?.siteId) || (scope != null && scope.siteId in settings.hiddenSiteIds)) {
             return ExploreInterestState()
         }
@@ -123,11 +123,11 @@ internal fun TagRef.discoveryTagKey(): Pair<String, String>? =
     LikeRecommendationEngine.canonicalTagKey(this)?.let { namespace.trim().lowercase() to it }
 
 internal fun MediaItem.discoveryWorkKey(): String {
-    if (!kind.isSerialComic) return compositeKey
+    if (!kind.isSerialComic) return browseKey
     val workId = sequenceOf(extra["comicId"], extra["seriesId"]).filterNotNull().firstOrNull { it.isNotBlank() } ?: id
     return "${siteId.value}:$workId"
 }
 
 private fun PrivateLibraryVisibility?.allowsPublic(item: MediaItem): Boolean =
     this?.allowsMedia(item.siteId, item.id) != false &&
-        this?.allowsMedia(item.siteId, item.discoveryWorkKey().substringAfter(':')) != false
+        (!item.kind.isSerialComic || this?.allowsMedia(item.siteId, item.discoveryWorkKey().substringAfter(':')) != false)

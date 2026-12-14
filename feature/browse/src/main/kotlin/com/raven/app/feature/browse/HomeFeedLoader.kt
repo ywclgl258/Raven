@@ -135,17 +135,18 @@ internal class HomeFeedLoader(
                 }
                 val home = withContext(dispatchers.io) { feedSource.loadHome(language) }
                 val primary = home.primaryFeedPage
-                val items = (primary?.items ?: home.sections.lastOrNull { !it.isRanked }?.items.orEmpty())
-                    .distinctBy { it.compositeKey }
+                val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
+                val items = primary?.items?.distinctBy(MediaItem::browseKey)
+                    ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
                 val paginationBaseRequest = home.primaryFeedRequest
                     ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
                     ?: defaultRequest(siteId, language)
-                val heroes = home.heroItems.distinctBy { it.compositeKey }
+                val heroes = home.heroItems.distinctBy(MediaItem::browseKey)
                 ensureActive()
                 if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
                 state.value = initial.copy(
                     channelAccess = access,
-                    isLoading = false, rawHeroItems = heroes, rawSections = home.sections,
+                    isLoading = false, rawHeroItems = heroes, rawSections = sections,
                     rawPrimaryItems = items, paginationBaseRequest = paginationBaseRequest,
                     nextPage = primary?.nextPage, nextCursor = primary?.nextCursor, hasMore = primary?.hasMore ?: false,
                     fromCache = home.fromCache,

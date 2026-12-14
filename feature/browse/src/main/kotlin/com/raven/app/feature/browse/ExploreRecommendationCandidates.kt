@@ -33,7 +33,7 @@ internal class ExploreRecommendationCandidates(
         for (batch in sources.take(2 * SITES_PER_BATCH).chunked(SITES_PER_BATCH)) {
             val pages = batch.map { async { loadPage(it, policy) } }.awaitAll().filterNotNull()
             if (pages.isNotEmpty()) receivedPage = true
-            val items = pages.flatten().distinctBy { it.compositeKey }
+            val items = pages.flatten().distinctBy { it.browseKey }
             if (items.isNotEmpty()) return@coroutineScope RecommendationFeed(items)
         }
         RecommendationFeed(error = if (receivedPage) null else "公开推荐来源加载失败，请点击「换一批」重试。")

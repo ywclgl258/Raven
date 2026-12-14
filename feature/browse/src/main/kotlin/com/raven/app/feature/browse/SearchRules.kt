@@ -22,18 +22,17 @@ import com.raven.app.core.sitespi.SiteSessionStore
  * reused by the cross-site search pipeline.
  */
 
-/** Round-robin the per-site result buckets, dropping duplicates by `compositeKey`. */
+/** Round-robin the per-site result buckets, dropping duplicate cards by `browseKey`. */
 internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): List<MediaItem> {
     val lists = buckets.map { it.items }.filter { it.isNotEmpty() }
     if (lists.isEmpty()) return emptyList()
-    if (lists.size == 1) return lists.first()
     val maxLen = lists.maxOf { it.size }
     val result = ArrayList<MediaItem>(lists.sumOf { it.size })
     val seen = HashSet<String>()
     for (i in 0 until maxLen) {
         for (list in lists) {
             val item = list.getOrNull(i) ?: continue
-            if (seen.add(item.compositeKey)) {
+            if (seen.add(item.browseKey)) {
                 result.add(item)
             }
         }

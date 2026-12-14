@@ -62,7 +62,7 @@ internal fun SiteFeedDirectoryList(
                 .fillMaxSize()
                 .testTag("site_feed_directory_list"),
         ) {
-            items(uiState.items, key = { it.compositeKey }) { item ->
+            items(uiState.items, key = { it.browseKey }) { item ->
                 DirectoryJumpCard(
                     title = item.title,
                     subtitle = "${activeSite.displayName} · 目录入口",

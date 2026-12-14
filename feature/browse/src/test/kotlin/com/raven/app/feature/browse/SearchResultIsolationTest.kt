@@ -152,6 +152,85 @@ class SearchResultIsolationTest {
         }
     }
 
+    @Test
+    fun `single-site paging counts same-id videos as progress but not repeated cards`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = SiteId.XXCOSPLAY
+        val album = sampleMediaItem(site, "work", MediaKind.PHOTO)
+        val first = album.copy(kind = MediaKind.VIDEO, url = "${album.url}#video-1")
+        val second = first.copy(url = "${album.url}#video-2")
+        val repeat = first.copy(title = "New title", url = "${album.url}?ref=other#video-1")
+        val plugin = FakeSitePlugin(
+            descriptor = SiteDescriptor(site, "Mixed", primaryKind = MediaKind.PHOTO, defaultHost = "mixed.example"),
+            searchHandler = { request ->
+                when (request.page) {
+                    1 -> FeedPage(listOf(album, album), nextPage = 2, hasMore = true)
+                    2 -> FeedPage(listOf(album, first, repeat), nextPage = 3, hasMore = true)
+                    else -> FeedPage(listOf(repeat, second))
+                }
+            },
+        )
+        val vm = harness.viewModel(InMemorySiteSessionStore(), plugin, route = RavenRoute.Search(initialQuery = "work"))
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(listOf(album), expectMostRecentItem().singleSiteItems)
+            vm.loadNextSingleSitePage()
+            advanceUntilIdle()
+            val pageTwo = expectMostRecentItem()
+            assertEquals(listOf(album, first), pageTwo.singleSiteItems)
+            assertTrue(pageTwo.singleSiteHasMore)
+            vm.loadNextSingleSitePage()
+            advanceUntilIdle()
+            assertEquals(listOf(album, first, second), expectMostRecentItem().singleSiteItems)
+            assertEquals(listOf(1, 2, 3), plugin.searchRequests.map { it.page })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `embedded clip numbers belong to their parent paths not mirrors or tracking queries`() {
+        val clip = sampleMediaItem(SiteId.XXCOSPLAY, "video-1").copy(url = "https://a.example/albums/one#video-1")
+        val mirror = clip.copy(url = "https://b.example/albums/./one/?ref=channel#VIDEO-1")
+        val other = clip.copy(url = "https://a.example/albums/two#video-1")
+        assertEquals(clip.compositeKey, other.compositeKey)
+        assertEquals(listOf(clip, other), mergeUniqueMediaItems(listOf(clip), listOf(mirror, other, other)))
+    }
+
+    @Test
+    fun `cross-site arrival order and interleaving preserve both kinds and append each work once`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val photo = sampleMediaItem(SiteId.IWARA, "42", MediaKind.PHOTO)
+        val video = sampleMediaItem(SiteId.IWARA, "42")
+        val other = sampleMediaItem(SiteId.R34V, "42")
+        val more = sampleMediaItem(SiteId.IWARA, "43")
+        val mixed = FakeSitePlugin(
+            descriptor = SiteDescriptor(photo.siteId, "Mixed", primaryKind = MediaKind.VIDEO, defaultHost = "mixed.example"),
+            searchHandler = {
+                if (it.page == 1) FeedPage(listOf(photo, video, photo), nextPage = 2, hasMore = true)
+                else FeedPage(listOf(video, more, more))
+            },
+        )
+        val single = FakeSitePlugin(
+            descriptor = SiteDescriptor(other.siteId, "Other", primaryKind = MediaKind.VIDEO, defaultHost = "other.example"),
+            searchHandler = { FeedPage(listOf(other)) },
+        )
+        val vm = harness.viewModel(
+            InMemorySiteSessionStore(), mixed, single, route = RavenRoute.Search(initialQuery = "work", crossSite = true),
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            val results = initial.crossSiteMediaItems
+            assertEquals(listOf(photo, video), results.filter { it.siteId == mixed.id })
+            assertEquals(listOf(other), results.filter { it.siteId == single.id })
+            assertEquals(results.toSet(), interleaveCrossSiteBuckets(initial.crossSiteBuckets).toSet())
+            vm.loadMoreCrossSite(mixed.id)
+            advanceUntilIdle()
+            assertEquals(results + more, expectMostRecentItem().crossSiteMediaItems)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun resultPage(siteId: SiteId, account: String, page: Int) = FeedPage(
         items = listOf(sampleMediaItem(siteId, "$account-$page", MediaKind.COMIC)),
         nextPage = (page + 1).takeIf { page == 1 },

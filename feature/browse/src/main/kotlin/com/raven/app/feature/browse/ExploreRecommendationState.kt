@@ -107,11 +107,12 @@ internal fun rankRecommendationCards(
     }
     if (matches.size == CARD_LIMIT) return matches
 
-    val excluded = likes.mapTo(mutableSetOf()) { it.compositeKey }
-    matches.mapTo(excluded) { it.item.compositeKey }
+    val likedKeys = likes.mapTo(mutableSetOf()) { it.compositeKey }
+    val shown = matches.mapTo(mutableSetOf()) { it.item.browseKey }
     val likedSites = likes.mapTo(mutableSetOf()) { it.siteId }
     val likedKinds = likes.mapTo(mutableSetOf()) { it.kind }
-    val supplement = candidates.asSequence().filterNot { it.compositeKey in excluded }.distinctBy { it.compositeKey }
+    val supplement = candidates.asSequence().filterNot { it.compositeKey in likedKeys || it.browseKey in shown }
+        .distinctBy { it.browseKey }
         .map { item ->
             item to when {
                 item.siteId in likedSites -> FeedAffinity.SAME_SITE

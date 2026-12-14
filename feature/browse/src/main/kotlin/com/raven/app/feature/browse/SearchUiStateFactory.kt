@@ -100,7 +100,7 @@ internal fun buildSearchUiState(
 
     val showDiscovery = singleMode && !(singleSlice.aligned && single.hasSearched)
     val hotWorks = discovery?.takeIf { showDiscovery }?.works.orEmpty()
-        .distinctBy { it.compositeKey }
+        .distinctBy { it.browseKey }
         .take(SearchViewModel.MAX_HOT_WORKS_RANKING)
         .withLocalizedTags(tagDictionary, translateTags)
 
@@ -331,6 +331,6 @@ private fun mixedMediaItems(
         return sortMediaItemsClientSide(interleaveCrossSiteBuckets(buckets), effectiveSort)
     }
     if (buckets.size <= 1) return buckets.firstOrNull()?.items.orEmpty()
-    val visibleItems = buckets.flatMap { it.items }.associateBy { it.compositeKey }
+    val visibleItems = buckets.flatMap { it.items }.associateBy { it.browseKey }
     return resultOrder.mapNotNull(visibleItems::get)
 }

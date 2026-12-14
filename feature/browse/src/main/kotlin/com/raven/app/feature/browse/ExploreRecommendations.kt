@@ -78,8 +78,8 @@ internal fun ExploreRecommendationSection(
                         message = uiState.error ?: "这批公开来源中没有可推荐的新作品，可以点击「换一批」重试。",
                     )
                 }
-                else -> items(uiState.recommendations, key = { it.item.compositeKey }) { card ->
-                    LaunchedEffect(card.item.compositeKey) { onExposed(card.item) }
+                else -> items(uiState.recommendations, key = { it.item.browseKey }) { card ->
+                    LaunchedEffect(card.item.browseKey) { onExposed(card.item) }
                     ExploreRecommendationGridCard(
                         card = card,
                         onClick = { onOpenMedia(card.item) },

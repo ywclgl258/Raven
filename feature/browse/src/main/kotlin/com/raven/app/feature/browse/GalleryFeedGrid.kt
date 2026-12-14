@@ -33,15 +33,15 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
 ) {
     items(
         items = uiState.primaryItems,
-        key = { it.compositeKey },
+        key = { it.browseKey },
     ) { item ->
         RavenGalleryCard(
             item = item,
             onClick = { navigator.openMedia(item) },
             onLongClick = { actions.onItemLongClick(item) },
-            aspectRatioOverride = aspectRatioCache[item.compositeKey],
+            aspectRatioOverride = aspectRatioCache[item.browseKey],
             onAspectRatioResolved = { ratio ->
-                recordBoundedAspectRatio(aspectRatioCache, item.compositeKey, ratio)
+                recordBoundedAspectRatio(aspectRatioCache, item.browseKey, ratio)
             },
             progressFraction = uiState.galleryProgress(item),
             badgeText = item.language?.takeIf { it.isNotBlank() }

@@ -55,7 +55,7 @@ internal fun BrowseGridEffects(
         val savePosition by rememberUpdatedState(onSaveBrowsePosition)
         LaunchedEffect(gridState) {
             snapshotFlow(firstVisibleKey).distinctUntilChanged().collect { key ->
-                val anchor = currentItems.firstOrNull { it.compositeKey == key } ?: return@collect
+                val anchor = currentItems.firstOrNull { it.browseKey == key } ?: return@collect
                 savePosition(anchor.id, currentPageNum)
             }
         }
