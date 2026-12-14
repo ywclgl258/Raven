@@ -26,9 +26,10 @@ fun SearchScreen(
     navigator: BrowseNavigator,
     modifier: Modifier = Modifier,
     route: RavenRoute.Search = RavenRoute.Search(),
+    homeSearch: HomeSearchContext? = null,
     viewModel: SearchViewModel = koinViewModel(
         key = "search_$route",
-        parameters = { parametersOf(route) },
+        parameters = { parametersOf(route, homeSearch) },
     ),
     safeCoverMode: Boolean = LocalSafeCoverMode.current,
     onToggleSafeCoverMode: (() -> Unit)? = null,

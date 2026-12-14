@@ -38,7 +38,7 @@ fun HomeScreen(
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val siteId = uiState.activeSite?.id
     val showSiteSwitcher = rememberSaveable { mutableStateOf(false) }
-    val actionTargetItem = remember(uiState.activeSite?.id) { mutableStateOf<MediaItem?>(null) }
+    val actionTargetItem = remember(uiState.homeSession, uiState.mediaKind) { mutableStateOf<MediaItem?>(null) }
 
     CompositionLocalProvider(LocalSiteQuickPrefsProvider provides { siteQuickPrefsModel(navigator, siteId) }) {
         HomeScreenContent(
@@ -76,6 +76,7 @@ fun HomeScreen(
                 onItemLongClick = { actionTargetItem.value = it },
                 onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf, uiState) },
                 onSelectLanguage = { language -> viewModel.selectComicLanguage(language, siteId) },
+                onSelectMediaKind = viewModel::selectMediaKind,
                 onToggleWatchLater = viewModel::toggleWatchLater,
                 onCompleteHomeTutorial = viewModel::completeHomeTutorial,
                 onSkipAllTutorials = viewModel::skipAllTutorials,

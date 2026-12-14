@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -21,6 +22,15 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class IwaraSitePluginTest {
+
+    @Test
+    fun `gallery home has an explicit primary request even when the first page is empty`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet("https://apiq.iwara.tv/images?page=0&limit=20&sort=date", body = """{"count":0,"results":[]}""")
+        val home = IwaraSitePlugin(http, InMemorySiteSessionStore()).feedSource.loadHome(ComicLanguage.ALL, MediaKind.PHOTO)
+        assertEquals(FeedRequest(SiteId.IWARA, section = "images", sort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO), home.primaryFeedRequest)
+        assertTrue(requireNotNull(home.primaryFeedPage).items.isEmpty())
+    }
 
     @Test
     fun `iwara search uses plural videos and images and 0-based pagination`() {

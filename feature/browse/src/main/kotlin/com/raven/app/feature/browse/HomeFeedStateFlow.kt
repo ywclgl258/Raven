@@ -23,7 +23,6 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -47,16 +46,19 @@ internal class HomeFeedStateFlow(
         dictionaryRepository: TagDictionaryRepository?,
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
-        val local = siteKey.map { it.siteId to it.language }.distinctUntilChanged().flatMapLatest { (siteId, language) ->
+        val local = siteKey.flatMapLatest { key ->
+            val (siteId, language) = key
+            val alternate = key.kind?.takeUnless { it == registry.get(siteId)?.descriptor?.primaryKind }
+            val positionKey = HomeViewModel.homePositionKey(siteId, language, alternate)
             val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
             combine(
                 history.observeWatchProgressBySite(siteId),
                 reading,
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
-                positions.observe(HomeViewModel.homePositionKey(siteId, language)),
+                if (key.incognito) flowOf(null) else positions.observe(positionKey),
                 revision,
             ) { watches, (raw, grouped), watchLater, position, rev ->
-                LocalContext(watches, raw, grouped, watchLater, position, rev, siteId to language)
+                LocalContext(watches, raw, grouped, watchLater, position, rev, key)
             }
         }
         return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedKeys) {
@@ -79,9 +81,11 @@ internal class HomeFeedStateFlow(
         val descriptor = plugin?.descriptor
         val supportsLanguage = descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
         val language = if (supportsLanguage) settings.languageFor(siteId) else ComicLanguage.ALL
-        val key = siteId to language
-        val aligned = network.loadedKey == HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin), registry.version(siteId)) &&
-            cachedLocal.key == key
+        val kinds = plugin.homeKinds()
+        val kind = cachedLocal.key?.takeIf { it.siteId == siteId }?.kind?.takeIf { it in kinds }
+            ?: descriptor?.primaryKind?.takeIf { it in kinds }
+        val key = HomeFeedKey(siteId, language, sessionStore.browseEpoch(plugin), registry.version(siteId), settings.isIncognitoForSite(siteId), kind)
+        val aligned = network.loadedKey == key && cachedLocal.key == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()
@@ -94,17 +98,20 @@ internal class HomeFeedStateFlow(
             emptyList()
         }
         val rawHeroes = if (aligned) network.rawHeroItems.withLocalizedTags(dictionary, translateTags) else emptyList()
-        val heroes = if (descriptor?.primaryKind == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
+        val heroes = if ((kind ?: descriptor?.primaryKind) == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
         val watching = continueWatching(local.watchProgress)
         val reading = continueReading(local.readingHistory)
         val readingMarkers = buildMap {
             local.readingProgress.forEach { put(it.mediaId, it.progressFraction) }
             local.readingHistory.forEach { put(it.workId, it.progressFraction) }
         }
-        val positionKey = HomeViewModel.homePositionKey(siteId, language)
-        val restored = local.browsePosition?.takeIf { it.throughPage > 1 && positionKey !in dismissedKeys }
+        val restored = local.browsePosition?.takeIf { it.throughPage > 1 && it.positionKey !in dismissedKeys }
         return HomeUiState(
             activeSite = descriptor,
+            mediaKinds = kinds,
+            mediaKind = kind,
+            searchKind = kind?.takeIf { it in plugin.searchMediaKinds() },
+            homeSession = key.session.toString(),
             allSites = settings.sortSitesByUsage(sites.visible(policy)) { it.id },
             pinnedSiteIds = settings.pinnedSiteIds,
             dynamicSiteSorting = settings.dynamicSiteSorting,
@@ -159,6 +166,6 @@ internal class HomeFeedStateFlow(
         val watchLaterKeys: Set<String> = emptySet(),
         val browsePosition: BrowsePosition? = null,
         val dictRevision: Long = 0L,
-        val key: Pair<SiteId, ComicLanguage>? = null,
+        val key: HomeFeedKey? = null,
     )
 }

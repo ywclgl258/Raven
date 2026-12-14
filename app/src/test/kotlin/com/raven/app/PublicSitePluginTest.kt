@@ -1,5 +1,8 @@
 package com.raven.app
 
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.NovelChapterContent
@@ -42,6 +45,32 @@ class PublicSitePluginTest {
             override suspend fun loadHome(language: com.raven.app.core.model.ComicLanguage) = error("Unused")
             override suspend fun loadFeed(request: FeedRequest) = FeedPage(emptyList(), nextPage = 1)
         }
+    }
+
+    @Test fun typedHomeAndProtectedChannelsNeverUseALegacyPublicWorker() = runTest {
+        val kinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
+        val original = object : SitePlugin by host {
+            override val descriptor = host.descriptor.copy(
+                supportedKinds = kinds,
+                sections = listOf(SiteSectionSpec("personal", "Following", requiresAuth = true)),
+            )
+            override val feedSource = object : FeedSource by host.feedSource {
+                override val supportedHomeKinds = kinds
+                override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind) =
+                    HomeFeed(host.id, primaryFeedRequest = FeedRequest(host.id, mediaKind = mediaKind))
+            }
+        }
+        val calls = mutableListOf<String>()
+        val wrapped = requireNotNull(PublicSitePlugin(original, { false }) { operation, _ ->
+            calls += operation
+            Json.encodeToString(HomeFeed(host.id))
+        }.feedSource)
+        assertEquals(kinds, wrapped.supportedHomeKinds)
+        assertEquals(MediaKind.PHOTO, wrapped.loadHome(ComicLanguage.ALL, MediaKind.PHOTO).primaryFeedRequest?.mediaKind)
+        assertEquals(1, wrapped.loadFeed(FeedRequest(host.id, section = "personal")).nextPage)
+        assertTrue(calls.isEmpty())
+        wrapped.loadHome()
+        assertEquals(listOf("home"), calls)
     }
 
     @Test fun publicSearchOnlyOffersKindsExplicitlyDeclaredByTheHostSource() {

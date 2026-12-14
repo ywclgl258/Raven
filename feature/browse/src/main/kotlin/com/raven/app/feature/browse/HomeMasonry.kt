@@ -137,7 +137,7 @@ internal fun rememberGalleryChrome(
     } else {
         fallbackTopBarHeightDp
     }
-    val languageBarReservedHeightDp = if (!uiState.supportsLanguageFilter) {
+    val languageBarReservedHeightDp = if (!uiState.supportsLanguageFilter && uiState.mediaKinds.isEmpty()) {
         0.dp
     } else if (measuredLanguageBarHeightPx.intValue > 0) {
         with(density) { measuredLanguageBarHeightPx.intValue.toDp() }
@@ -183,7 +183,7 @@ internal fun BoxScope.GalleryTopBar(
                 }
             },
             actions = {
-                HomeTopBarActions(activeSite, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
+                HomeTopBarActions(activeSite, uiState.searchKind, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
             },
             modifier = Modifier.onSizeChanged { size ->
                 if (size.height > 0) {
@@ -196,19 +196,18 @@ internal fun BoxScope.GalleryTopBar(
             ),
         )
 
-        if (uiState.supportsLanguageFilter) {
-            RavenLanguageBar(
-                selected = uiState.comicLanguage,
-                onSelected = actions.onSelectLanguage,
-                visible = languageBarVisible,
-                modifier = Modifier
-                    .onSizeChanged { size ->
-                        if (languageBarVisible && size.height > chrome.measuredLanguageBarHeightPx.intValue) {
-                            chrome.measuredLanguageBarHeightPx.intValue = size.height
-                        }
-                    }
-                    .testTag("home_language_bar"),
-            )
+        Column(Modifier.onSizeChanged { size ->
+            if (size.height > chrome.measuredLanguageBarHeightPx.intValue) chrome.measuredLanguageBarHeightPx.intValue = size.height
+        }) {
+            BrowseMediaKindSelector(uiState.mediaKinds, uiState.mediaKind, actions.onSelectMediaKind)
+            if (uiState.supportsLanguageFilter) {
+                RavenLanguageBar(
+                    selected = uiState.comicLanguage,
+                    onSelected = actions.onSelectLanguage,
+                    visible = languageBarVisible,
+                    modifier = Modifier.testTag("home_language_bar"),
+                )
+            }
         }
     }
 }

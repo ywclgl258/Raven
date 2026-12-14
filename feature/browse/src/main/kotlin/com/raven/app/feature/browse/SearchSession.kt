@@ -29,11 +29,12 @@ internal class SearchSession(
     private val sites: SearchSites,
     sessionStore: SiteSessionStore?,
     networkConnected: StateFlow<Boolean>?,
+    private val homeSearch: HomeSearchContext? = null,
 ) {
     val input = MutableStateFlow(
         SearchInputState(
             mode = if (route.crossSite) SearchMode.CROSS_SITE else SearchMode.SINGLE_SITE,
-            query = route.initialQuery?.trim().orEmpty(),
+            query = route.initialQuery?.trim() ?: homeSearch?.query.orEmpty(),
             mediaKind = sites.initialSingleKind,
         ),
     )
@@ -48,6 +49,16 @@ internal class SearchSession(
         scope, dispatchers, registry, preferences, currentGeneration = { generation },
         sessionStore = sessionStore, networkConnected = networkConnected,
     )
+
+    fun rememberHomeQuery() {
+        val draft = homeSearch ?: return
+        val snapshot = input.value
+        if (snapshot.mode == SearchMode.SINGLE_SITE && snapshot.mediaKind == draft.key.kind &&
+            sites.selectedSiteId(draft.key.siteId) == draft.key.siteId
+        ) {
+            draft.query = snapshot.query
+        }
+    }
 
     fun cancelPending() {
         generation++
@@ -68,6 +79,7 @@ internal class SearchSession(
     ) {
         val snapshot = input.value
         val mode = overrideMode ?: snapshot.mode
+        if (mode == SearchMode.SINGLE_SITE) rememberHomeQuery()
         val query = snapshot.query.trim()
         val terms = parseSearchTagExclusions(query)
         val executionQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query

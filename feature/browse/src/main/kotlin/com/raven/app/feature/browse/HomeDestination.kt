@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -26,6 +28,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
@@ -69,23 +72,33 @@ internal fun HomeDestination(
             .testTag("browse_home_screen"),
     ) {
         HomeActionMessage(actionMessage, onDismissActionMessage)
-        when {
-            activeSite == null -> BrowseSiteAvailability(uiState.isLoading, navigator::openSettings)
-            uiState.usesCinemaLayout -> {
-                CinemaVideoHome(
-                    uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
-                )
-            }
-            else -> {
-                GalleryMasonryHome(
-                    uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode,
-                )
+        if (activeSite == null) {
+            BrowseSiteAvailability(uiState.isLoading, navigator::openSettings)
+        } else {
+            HomeStreamScope(uiState) {
+                if (uiState.usesCinemaLayout) {
+                    CinemaVideoHome(uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode)
+                } else {
+                    GalleryMasonryHome(uiState, activeSite, navigator, feed, snackbarHostState, safeCoverMode, onToggleSafeCoverMode)
+                }
             }
         }
         RavenSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+@Composable
+private fun HomeStreamScope(state: HomeUiState, content: @Composable () -> Unit) {
+    val kind = state.mediaKind
+    if (kind == null || state.isIncognito) {
+        key(state.homeSession, kind) { content() }
+    } else {
+        key(state.homeSession) {
+            rememberSaveableStateHolder().SaveableStateProvider(kind.name, content)
+        }
     }
 }
 
@@ -100,6 +113,7 @@ data class HomeFeedActions(
     val onSaveBrowsePosition: (workId: String, throughPage: Int, shelfId: String) -> Unit,
     val onSelectLanguage: (ComicLanguage) -> Unit,
     val onToggleWatchLater: (MediaItem) -> Unit,
+    val onSelectMediaKind: (MediaKind) -> Unit = {},
     val onCompleteHomeTutorial: () -> Unit = {},
     val onSkipAllTutorials: () -> Unit = {},
 )
@@ -146,7 +160,7 @@ internal fun HomeMediaSheet(
         onDismiss = { actionTargetItem.value = null },
         onOpen = { navigator.openMedia(it) },
         onSearchSimilar = { tagSlug ->
-            navigator.openSearch(initialQuery = tagSlug, sourceSiteId = target?.siteId)
+            navigator.openHomeSearch(target?.siteId, uiState.searchKind, tagSlug)
         },
     )
 }

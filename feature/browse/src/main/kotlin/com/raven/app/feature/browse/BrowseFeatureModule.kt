@@ -119,6 +119,7 @@ val browseFeatureModule: Module = module {
     viewModel { params ->
         SearchViewModel(
             initialRoute = params.getOrNull<RavenRoute.Search>() ?: RavenRoute.Search(),
+            homeSearch = params.getOrNull<HomeSearchContext>(),
             dependencies = SearchViewModelDependencies(
                 siteRegistry = get(),
                 preferencesRepository = get(),

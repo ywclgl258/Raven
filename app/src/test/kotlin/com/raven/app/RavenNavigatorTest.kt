@@ -288,6 +288,19 @@ class RavenNavigatorTest {
     }
 
     @Test
+    fun homeSearchKeepsSingleSiteKindAndExplicitTagWithoutChangingOrdinarySearch() {
+        val api = requireNotNull(browse)
+        runOnUi { api.openHomeSearch(SiteId.IWARA, MediaKind.PHOTO) }
+        runOnUi { api.openHomeSearch(SiteId.IWARA, MediaKind.VIDEO, "sky") }
+        runOnUi { api.openHomeSearch(SiteId.NHENTAI, null) }
+        assertEquals(listOf(
+            RavenRoute.Search(sourceSiteId = SiteId.IWARA.value, initialMediaKind = "PHOTO"),
+            RavenRoute.Search("sky", sourceSiteId = SiteId.IWARA.value, initialMediaKind = "VIDEO"),
+            RavenRoute.Search(sourceSiteId = SiteId.NHENTAI.value),
+        ), searches)
+    }
+
+    @Test
     fun browseNavigatorDelegatesSearchSafeCoverAndPlayerToTheHost() {
         val browseApi = requireNotNull(browse)
         val entryBefore = controller?.currentBackStackEntry?.id

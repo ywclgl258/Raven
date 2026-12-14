@@ -8,9 +8,11 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.featuredSections
@@ -24,7 +26,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class HomeFeedKey(val siteId: SiteId, val language: ComicLanguage, val authEpoch: Long, val pluginVersion: Long = 0)
+internal data class HomeFeedKey(
+    val siteId: SiteId,
+    val language: ComicLanguage,
+    val authEpoch: Long,
+    val pluginVersion: Long,
+    val incognito: Boolean,
+    val kind: MediaKind? = null,
+) {
+    val session get() = copy(kind = null)
+}
+
+internal fun SitePlugin?.homeKinds(): List<MediaKind> =
+    this?.selectableKinds(feedSource?.supportedHomeKinds.orEmpty())?.takeIf { descriptor.primaryKind in it }.orEmpty()
 
 internal data class HomeFeedLoadState(
     val loadedKey: HomeFeedKey? = null,
@@ -48,6 +62,20 @@ internal data class HomeFeedLoadState(
     val fromCache: Boolean = false,
 )
 
+private fun HomeFeedLoadState.canRetain(plugin: SitePlugin?): Boolean {
+    if (plugin == null || plugin.authProvider.requiresAuthGate || isLoading || authGateRequired || errorMessage != null) return false
+    val restricted = plugin.descriptor.sections.filter { it.requiresAuth }.map { it.id }
+    return paginationBaseRequest?.section !in restricted && rawSections.none { it.seeAllRequest?.section in restricted }
+}
+
+private fun HomeFeedLoadState.withRankedChannels(plugin: SitePlugin, sections: List<FeedSection>): List<SiteSectionSpec> {
+    val kind = loadedKey?.kind ?: return featuredSections
+    val ranked = sections.filter { it.isRanked }.mapNotNull { it.seeAllRequest?.section }
+    return (featuredSections + plugin.descriptor.sections.filter {
+        it.id in ranked && it.mediaKind == kind && !it.requiresAuth
+    }).distinctBy { it.id }
+}
+
 internal fun SiteRegistry.homeLanguage(siteId: SiteId, settings: AppSettings): ComicLanguage =
     if (get(siteId)?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true) settings.languageFor(siteId)
     else ComicLanguage.ALL
@@ -66,9 +94,30 @@ internal class HomeFeedLoader(
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
 
+    private val streams = mutableMapOf<MediaKind, HomeFeedLoadState>()
+
+    fun invalidateSession(key: HomeFeedKey): Boolean {
+        val previous = state.value.loadedKey ?: return false
+        if (previous.session == key.session) return false
+        stop()
+        streams.clear()
+        state.value = HomeFeedLoadState()
+        return true
+    }
+
     fun loadIfNeeded(key: HomeFeedKey) {
         val current = state.value
-        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
+        val previous = current.loadedKey
+        if (previous == key) {
+            if (current.isLoading && loadJob?.isActive != true) load(key, isRefresh = false)
+            return
+        }
+        stop()
+        if (!key.incognito && previous?.kind != null && previous.session == key.session && current.canRetain(registry.get(previous.siteId))) {
+            streams[previous.kind] = state.value
+        }
+        val restored = key.kind?.let(streams::remove)?.takeIf { it.loadedKey == key }
+        if (restored != null) state.value = restored else load(key, isRefresh = false)
     }
 
     fun stop() {
@@ -79,18 +128,22 @@ internal class HomeFeedLoader(
     }
 
     fun refresh() {
+        val before = state.value.loadedKey
         scope.launch {
             val settings = preferences.currentSettings()
+            if (before != state.value.loadedKey) return@launch
             val siteId = sites.resolve(settings.activeSiteId)
             val key = HomeFeedKey(
                 siteId, registry.homeLanguage(siteId, settings), sessionStore.browseEpoch(registry.get(siteId)), registry.version(siteId),
+                settings.isIncognitoForSite(siteId), before?.kind,
             )
+            if (before != null && key != before) return@launch
             val current = state.value
             load(key, current.loadedKey == key && (current.rawPrimaryItems.isNotEmpty() || current.rawHeroItems.isNotEmpty()))
         }
     }
 
-    fun load(key: HomeFeedKey, isRefresh: Boolean) {
+    private fun load(key: HomeFeedKey, isRefresh: Boolean) {
         val (siteId, language) = key
         val generation = ++requestGeneration
         loadJob?.cancel()
@@ -100,7 +153,9 @@ internal class HomeFeedLoader(
             val plugin = registry.get(siteId)
             val initial = HomeFeedLoadState(
                 loadedKey = key,
-                featuredSections = plugin?.featuredSections().orEmpty(),
+                featuredSections = plugin?.let { site ->
+                    site.featuredSections().filter { it.supportsDiscoveryKind(site.descriptor.primaryKind, key.kind) }
+                }.orEmpty(),
                 channelAccess = ChannelAccess(requiresAuthGate = plugin?.authProvider?.requiresAuthGate == true),
             )
             state.update { current ->
@@ -133,19 +188,22 @@ internal class HomeFeedLoader(
                     state.update { it.copy(isLoading = false, isRefreshing = false, errorMessage = "当前站点不支持首页浏览") }
                     return@launch
                 }
-                val home = withContext(dispatchers.io) { feedSource.loadHome(language) }
+                val home = withContext(dispatchers.io) {
+                    if (key.kind == null) feedSource.loadHome(language) else feedSource.loadHome(language, key.kind)
+                }
                 val primary = home.primaryFeedPage
                 val sections = home.sections.map { it.copy(items = it.items.distinctBy(MediaItem::browseKey)) }
                 val items = primary?.items?.distinctBy(MediaItem::browseKey)
                     ?: sections.lastOrNull { !it.isRanked }?.items.orEmpty()
                 val paginationBaseRequest = home.primaryFeedRequest
                     ?: home.sections.lastOrNull { !it.isRanked && it.seeAllRequest != null }?.seeAllRequest
-                    ?: defaultRequest(siteId, language)
+                    ?: defaultRequest(key)
                 val heroes = home.heroItems.distinctBy(MediaItem::browseKey)
                 ensureActive()
                 if (generation != requestGeneration || key.authEpoch != sessionStore.browseEpoch(plugin)) return@launch
                 state.value = initial.copy(
                     channelAccess = access,
+                    featuredSections = initial.withRankedChannels(plugin, sections),
                     isLoading = false, rawHeroItems = heroes, rawSections = sections,
                     rawPrimaryItems = items, paginationBaseRequest = paginationBaseRequest,
                     nextPage = primary?.nextPage, nextCursor = primary?.nextCursor, hasMore = primary?.hasMore ?: false,
@@ -191,7 +249,7 @@ internal class HomeFeedLoader(
             if (generation != requestGeneration) return@launch
             val paging = BrowseFeedPaging(snapshot.rawPrimaryItems, snapshot.currentPage, snapshot.nextPage, snapshot.nextCursor, snapshot.hasMore)
             try {
-                val base = snapshot.paginationBaseRequest ?: defaultRequest(siteId, language)
+                val base = snapshot.paginationBaseRequest ?: defaultRequest(key)
                 val filters = base.advancedFilters.withoutTagExclusions()
                 paging.append(
                     fetch = { page, cursor ->
@@ -227,6 +285,6 @@ internal class HomeFeedLoader(
         }
     }
 
-    private fun defaultRequest(siteId: SiteId, language: ComicLanguage) =
-        FeedRequest(siteId = siteId, section = "latest", sort = FeedSort.NEWEST, language = language)
+    private fun defaultRequest(key: HomeFeedKey) =
+        FeedRequest(siteId = key.siteId, section = "latest", sort = FeedSort.NEWEST, language = key.language, mediaKind = key.kind)
 }

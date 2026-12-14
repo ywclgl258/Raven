@@ -2,11 +2,15 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.database.model.BrowsePosition
 import com.raven.app.core.database.repository.BrowsePositionRepository
+import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+
+private fun HomeUiState.positionKey(siteId: SiteId) =
+    HomeViewModel.homePositionKey(siteId, comicLanguage, mediaKind?.takeUnless { it == activeSite?.primaryKind })
 
 internal class HomeBrowsePosition(
     private val scope: CoroutineScope,
@@ -19,7 +23,7 @@ internal class HomeBrowsePosition(
         val siteId = origin.activeSite?.id ?: return
         val cleanWorkId = workId.trim()
         if (cleanWorkId.isEmpty() || origin.isIncognito) return
-        val key = HomeViewModel.homePositionKey(siteId, origin.comicLanguage)
+        val key = origin.positionKey(siteId)
         val page = throughPage.coerceAtLeast(1)
         val existing = origin.restoredPosition
         if (page <= 1 && existing != null && existing.positionKey == key && existing.throughPage > 1) return
@@ -36,6 +40,6 @@ internal class HomeBrowsePosition(
 
     fun dismiss(origin: HomeUiState) {
         val siteId = origin.activeSite?.id ?: return
-        dismissedKeys.value += HomeViewModel.homePositionKey(siteId, origin.comicLanguage)
+        dismissedKeys.value += origin.positionKey(siteId)
     }
 }

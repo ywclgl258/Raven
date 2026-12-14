@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -15,6 +16,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.browse.ExploreScreen
 import com.raven.app.feature.browse.HomeScreen
+import com.raven.app.feature.browse.HomeViewModel
 import com.raven.app.feature.browse.SearchScreen
 import com.raven.app.feature.browse.SiteDirectoryScreen
 import com.raven.app.feature.browse.SiteFeedScreen
@@ -22,6 +24,7 @@ import com.raven.app.feature.browse.SiteFunctionsScreen
 import com.raven.app.feature.library.LibraryHubScreen
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.library.ProfileScreen
+import org.koin.androidx.compose.koinViewModel
 
 @Composable
 private fun TopDestinationReselectBus.ProvideReselectEvents(
@@ -62,8 +65,12 @@ internal fun NavGraphBuilder.browseDestinations(
     }
     privateDestination<RavenRoute.Search>(navController, visibilityState) { route ->
         val destination = resolveTopLevelDestination(route)
+        val home = navController.previousBackStackEntry?.takeIf {
+            !route.crossSite && route.initialMediaKind != null && it.destination.hasRoute<RavenRoute.Home>()
+        }
         reselectBus.ProvideReselectEvents(destination) {
             SearchScreen(
+                homeSearch = home?.let { koinViewModel<HomeViewModel>(viewModelStoreOwner = it).homeSearchContext(route) },
                 navigator = browseNavigator,
                 modifier = Modifier.rememberBrowseViewport(navController),
                 route = route,

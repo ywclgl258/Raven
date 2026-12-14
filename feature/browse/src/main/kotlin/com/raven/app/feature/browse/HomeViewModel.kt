@@ -16,6 +16,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -30,14 +31,23 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Scoped to one media stream on a Home back stack entry; never serialized into navigation or settings. */
+class HomeSearchContext internal constructor(internal val key: HomeFeedKey) {
+    internal var query: String = ""
+}
 
 /** Reactive state for the cinema and masonry layouts in [HomeScreen]. */
 data class HomeUiState(
     val activeSite: SiteDescriptor? = null,
+    val mediaKinds: List<MediaKind> = emptyList(),
+    val mediaKind: MediaKind? = null,
+    val searchKind: MediaKind? = null,
+    internal val homeSession: String = "",
     val allSites: List<SiteDescriptor> = emptyList(),
     val pinnedSiteIds: List<SiteId> = emptyList(),
     val dynamicSiteSorting: Boolean = true,
@@ -73,9 +83,9 @@ data class HomeUiState(
     val primaryFeedRequest: FeedRequest? = null,
     internal val connectionIssue: Boolean = false,
 ) {
-    val isVideoHome: Boolean get() = activeSite?.primaryKind == MediaKind.VIDEO
-    val isAudioHome: Boolean get() = activeSite?.primaryKind == MediaKind.AUDIO
-    val isGalleryHome: Boolean get() = activeSite?.primaryKind?.isGallery == true
+    val isVideoHome: Boolean get() = (mediaKind ?: activeSite?.primaryKind) == MediaKind.VIDEO
+    val isAudioHome: Boolean get() = (mediaKind ?: activeSite?.primaryKind) == MediaKind.AUDIO
+    val isGalleryHome: Boolean get() = (mediaKind ?: activeSite?.primaryKind)?.isGallery == true
     val usesCinemaLayout: Boolean get() = isVideoHome
     val isEmpty: Boolean get() = heroItems.isEmpty() && sections.isEmpty() && primaryItems.isEmpty()
 }
@@ -114,13 +124,39 @@ class HomeViewModel(
     val downloadStates = cards.downloadStates
     val actionMessage = cards.actionMessage
 
+    private val selectedStream = MutableStateFlow<HomeFeedKey?>(null)
+    private val searches = mutableMapOf<MediaKind, HomeSearchContext>()
+
+    /** Only a typed search directly above this Home entry can reuse its in-memory draft. */
+    fun homeSearchContext(route: RavenRoute.Search): HomeSearchContext? {
+        val key = loader.state.value.loadedKey ?: return null
+        val kind = key.kind ?: return null
+        val plugin = siteRegistry.get(key.siteId)
+        if (key.incognito || route.crossSite || route.savedSearchId != null || route.sourceSiteId != key.siteId.value ||
+            route.initialMediaKind != kind.name || kind !in plugin.searchMediaKinds() || sites.resolve(key.siteId) != key.siteId ||
+            key.pluginVersion != siteRegistry.version(key.siteId) || key.authEpoch != sessionStore.browseEpoch(plugin)
+        ) return null
+        return searches.getOrPut(kind) { HomeSearchContext(key) }
+    }
+
     private val siteKeyFlow = combine(preferencesRepository.settings, sites.visibility) { settings, policy ->
         val siteId = sites.resolve(settings.activeSiteId, policy)
-        Triple(siteId, siteRegistry.homeLanguage(siteId, settings), siteRegistry.version(siteId))
-    }.distinctUntilChanged()
-        .flatMapLatest { (siteId, language, version) ->
-            sessionStore.browseEpochFlow(siteRegistry.get(siteId)).map { HomeFeedKey(siteId, language, it, version) }
+        HomeFeedKey(siteId, siteRegistry.homeLanguage(siteId, settings), 0L, siteRegistry.version(siteId), settings.isIncognitoForSite(siteId))
+    }.distinctUntilChanged().flatMapLatest { base ->
+        val plugin = siteRegistry.get(base.siteId)
+        val kinds = plugin.homeKinds()
+        combine(sessionStore.browseEpochFlow(plugin), selectedStream) { epoch, selection ->
+            val session = base.copy(authEpoch = epoch)
+            val kind = selection?.takeIf { it.session == session }?.kind ?: plugin?.descriptor?.primaryKind
+            session.copy(kind = kind?.takeIf { it in kinds })
         }
+    }.distinctUntilChanged().onEach { key ->
+        // Keep watching session boundaries while a child destination owns the screen, never fetch in the background.
+        if (loader.invalidateSession(key)) {
+            searches.clear()
+            selectedStream.value = null
+        }
+    }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
     val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore)
         .observe(
@@ -131,7 +167,7 @@ class HomeViewModel(
             val publicVisibility = privateLibrary?.snapshot(includeUnlocked = false)
             if (privateLibrary == null || publicVisibility != null) dependencies.discoveryHome?.publish(state, publicVisibility)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), HomeUiState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0L), HomeUiState())
 
     init {
         viewModelScope.launch {
@@ -150,6 +186,11 @@ class HomeViewModel(
         if (siteRegistry.get(siteId) == null) return
         showSiteSwitchTutorial.value = false
         viewModelScope.launch { preferencesRepository.sites.selectActiveSiteAndRecordOpen(siteId) }
+    }
+
+    fun selectMediaKind(kind: MediaKind) {
+        val key = loader.state.value.loadedKey ?: return
+        if (kind in siteRegistry.get(key.siteId).homeKinds()) selectedStream.value = key.copy(kind = kind)
     }
 
     fun togglePinnedSite(siteId: SiteId) = sites.togglePinnedSite(siteId)
@@ -194,7 +235,7 @@ class HomeViewModel(
     companion object {
         const val CONTINUE_READING_LIMIT: Int = 12
 
-        fun homePositionKey(siteId: SiteId, language: ComicLanguage): String =
-            "home:${siteId.value}:${language.name}"
+        fun homePositionKey(siteId: SiteId, language: ComicLanguage, alternateKind: MediaKind? = null): String =
+            "home:${siteId.value}:${language.name}" + (alternateKind?.let { ":${it.name}" } ?: "")
     }
 }

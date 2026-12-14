@@ -3,6 +3,7 @@ package com.raven.app.feature.browse
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaDestination
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
@@ -70,6 +71,8 @@ interface BrowseNavigator {
         sourceSiteId: SiteId? = null,
     )
 
+    fun openHomeSearch(sourceSiteId: SiteId?, mediaKind: MediaKind?, initialQuery: String? = null) =
+        openSearch(initialQuery, sourceSiteId = sourceSiteId)
     fun openSiteAccount(siteId: SiteId)
 
     /** Strategy C1: opens visible human challenge verification for sites declaring `CHALLENGE_VERIFICATION`. */

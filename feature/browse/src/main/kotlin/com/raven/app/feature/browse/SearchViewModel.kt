@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 class SearchViewModel(
     initialRoute: RavenRoute.Search = RavenRoute.Search(),
     dependencies: SearchViewModelDependencies,
+    homeSearch: HomeSearchContext? = null,
 ) : ViewModel() {
     internal val siteRegistry: SiteRegistry = dependencies.siteRegistry
     internal val preferencesRepository: PreferencesRepository = dependencies.preferencesRepository
@@ -31,7 +32,7 @@ class SearchViewModel(
     internal val session = SearchSession(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository,
         dependencies.searchHistoryRepository, privateLibrary, sites, dependencies.sessionStore,
-        dependencies.networkConnected,
+        dependencies.networkConnected, homeSearch,
     )
     internal val input = SearchInputEditor(session, siteRegistry, preferencesRepository, sites, viewModelScope)
     internal val history = SearchHistoryActions(

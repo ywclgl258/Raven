@@ -10,6 +10,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelContentBlock
@@ -93,6 +94,12 @@ internal class PublicSitePlugin(
 
     override val feedSource = adapt(host.feedSource, true) { source ->
         object : FeedSource {
+            override val supportedHomeKinds = source?.supportedHomeKinds.orEmpty()
+
+            // Legacy workers only accept language for home; never substitute their default stream.
+            override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed =
+                source?.loadHome(language, mediaKind) ?: loadHome(language)
+
             override fun supportedSorts(request: FeedRequest) = source?.supportedSorts(request) ?: descriptor.feedSorts
 
             override suspend fun loadHome(language: ComicLanguage): HomeFeed =
@@ -109,8 +116,12 @@ internal class PublicSitePlugin(
                     home
                 }
 
-            override suspend fun loadFeed(request: FeedRequest): FeedPage =
-                source.attempt({ loadFeed(request) }) { page("feed", request) }
+            override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                if (source != null && descriptor.sections.any { it.id == request.section && it.requiresAuth }) {
+                    return source.loadFeed(request)
+                }
+                return source.attempt({ loadFeed(request) }) { page("feed", request) }
+            }
         }
     }
 

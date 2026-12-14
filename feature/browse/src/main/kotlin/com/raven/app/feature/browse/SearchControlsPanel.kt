@@ -44,7 +44,9 @@ internal fun ColumnScope.SearchCollapsibleControls(
         Column(modifier = Modifier.fillMaxWidth()) {
             SearchQueryField(queryActions, uiState)
             SearchScopeControls(uiState, overlays::open)
-            SearchMediaKindSelector(uiState, queryActions.onSelectMediaKind)
+            if (uiState.mode == SearchMode.SINGLE_SITE) {
+                BrowseMediaKindSelector(uiState.mediaKinds, uiState.effectiveMediaKind, queryActions.onSelectMediaKind)
+            }
             SearchTagSuggestions(queryActions, uiState, controlsVisible)
             SearchSavedNotice(saved, uiState)
             HorizontalDivider(
@@ -56,11 +58,11 @@ internal fun ColumnScope.SearchCollapsibleControls(
 }
 
 @Composable
-internal fun SearchMediaKindSelector(uiState: SearchUiState, onSelect: (MediaKind) -> Unit) {
-    if (uiState.mode != SearchMode.SINGLE_SITE || uiState.mediaKinds.size < 2) return
+internal fun BrowseMediaKindSelector(kinds: List<MediaKind>, selected: MediaKind?, onSelect: (MediaKind) -> Unit) {
+    if (kinds.size < 2) return
     RavenFilterChipRow(
-        items = uiState.mediaKinds,
-        selectedItem = uiState.effectiveMediaKind,
+        items = kinds,
+        selectedItem = selected,
         labelProvider = { if (it == MediaKind.PHOTO) "图库" else it.displayLabel() },
         onItemSelected = onSelect,
         keyProvider = { it.name },

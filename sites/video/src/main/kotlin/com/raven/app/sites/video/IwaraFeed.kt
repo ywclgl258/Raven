@@ -5,6 +5,7 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -37,6 +38,14 @@ internal object IwaraFeed {
         FeedSort.NEWEST to "date",
     )
     private val feedSortsByApi = apiSorts.entries.associate { (sort, value) -> value to sort }
+
+    fun homeSections(kind: MediaKind) = when (kind) {
+        MediaKind.VIDEO -> "latest" to "trending"
+        MediaKind.PHOTO -> "images" to "image-likes"
+        else -> throw SiteException.Unsupported("不支持该首页类型", siteId = SiteId.IWARA)
+    }.let { (latest, ranked) ->
+        DESCRIPTOR.sections.single { it.id == latest } to DESCRIPTOR.sections.single { it.id == ranked }
+    }
 
     fun isGalleryRequest(request: FeedRequest): Boolean =
         request.mediaKind?.isGallery == true || request.section in gallerySections

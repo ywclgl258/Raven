@@ -23,7 +23,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 
 interface FeedSource {
+    /** Explicit opt-in for separate public home streams. An empty set keeps the original single home. */
+    val supportedHomeKinds: Set<MediaKind> get() = emptySet()
     suspend fun loadHome(language: ComicLanguage = ComicLanguage.ALL): HomeFeed
+    suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed = loadHome(language)
     suspend fun loadFeed(request: FeedRequest): FeedPage
     fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }

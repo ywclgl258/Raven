@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -132,32 +133,35 @@ internal fun BoxScope.CinemaTopBar(
     val pillFrosted by remember(scrollFractionProvider, hasHero) {
         derivedStateOf { hasHero && scrollFractionProvider() < 0.35f }
     }
-    RavenTopBar(
-        titleContent = {
-            Box(modifier = Modifier.testTag("site_switcher_pill")) {
-                RavenSiteSwitcherPill(
-                    site = activeSite,
-                    frosted = pillFrosted,
-                    onClick = actions.onOpenSiteSwitcher,
-                )
-            }
-        },
-        actions = {
-            HomeTopBarActions(activeSite, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
-        },
-        modifier = Modifier.align(Alignment.TopCenter),
-        style = RavenTopBarStyle(
-            frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
-            showBottomHairline = showBottomHairline,
-            ambientTint = heroAmbientTint,
-            ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
-        ),
-    )
+    Column(Modifier.align(Alignment.TopCenter)) {
+        RavenTopBar(
+            titleContent = {
+                Box(modifier = Modifier.testTag("site_switcher_pill")) {
+                    RavenSiteSwitcherPill(
+                        site = activeSite,
+                        frosted = pillFrosted,
+                        onClick = actions.onOpenSiteSwitcher,
+                    )
+                }
+            },
+            actions = {
+                HomeTopBarActions(activeSite, uiState.searchKind, navigator, safeCoverMode, onToggleSafeCoverMode) { showQuickPrefsSheet.value = true }
+            },
+            style = RavenTopBarStyle(
+                frostedFractionProvider = if (hasHero) scrollFractionProvider else { { 1f } },
+                showBottomHairline = showBottomHairline,
+                ambientTint = heroAmbientTint,
+                ambientGlowAlpha = RavenMotion.clampAmbientGlowAlpha(0.14f),
+            ),
+        )
+        BrowseMediaKindSelector(uiState.mediaKinds, uiState.mediaKind, actions.onSelectMediaKind)
+    }
 }
 
 @Composable
 internal fun HomeTopBarActions(
     site: SiteDescriptor,
+    searchKind: MediaKind?,
     navigator: BrowseNavigator,
     safeCoverMode: Boolean,
     onToggleSafeCoverMode: (() -> Unit)?,
@@ -184,7 +188,7 @@ internal fun HomeTopBarActions(
     }
     if (!site.hasCapability(SiteCapability.SEARCH)) return
     RavenIconButton(
-        onClick = { navigator.openSearch(sourceSiteId = site.id) },
+        onClick = { navigator.openHomeSearch(site.id, searchKind) },
         modifier = Modifier.testTag("home_search_button"),
         contentDescription = "搜索",
     ) {

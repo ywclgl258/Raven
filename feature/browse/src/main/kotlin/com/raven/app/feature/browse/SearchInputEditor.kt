@@ -81,18 +81,20 @@ internal class SearchInputEditor(
 
     fun updateQuery(newQuery: String) {
         input.update { it.copy(query = newQuery, lastSavedNotice = null) }
+        session.rememberHomeQuery()
     }
 
     fun clearQuery(activeSite: () -> SiteId?) {
         session.cancelPending()
         input.update { it.copy(query = "", submittedQuery = "", crossSiteFilterSiteId = null) }
+        session.rememberHomeQuery()
         session.single.reset(activeSite())
         session.cross.reset()
     }
 
     fun applyTagSuggestion(suggestion: TagSuggestion, autoSubmit: Boolean) {
         val nextQuery = applySuggestionToken(input.value.query, suggestion.slug)
-        input.update { it.copy(query = nextQuery) }
+        updateQuery(nextQuery)
         if (autoSubmit) session.submit()
     }
 

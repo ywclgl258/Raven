@@ -42,9 +42,11 @@ internal fun interleaveCrossSiteBuckets(buckets: List<CrossSiteBucketState>): Li
 }
 
 /** Only explicit, independently searchable kinds can become single-site choices. */
-internal fun SitePlugin?.searchMediaKinds(): List<MediaKind> {
-    val declared = this?.searchSource?.supportedMediaKinds.orEmpty()
-    if (this == null || declared.size < 2) return emptyList()
+internal fun SitePlugin?.searchMediaKinds(): List<MediaKind> =
+    this?.selectableKinds(searchSource?.supportedMediaKinds.orEmpty()).orEmpty()
+
+internal fun SitePlugin.selectableKinds(declared: Set<MediaKind>): List<MediaKind> {
+    if (declared.size < 2) return emptyList()
     return MediaKind.entries.filter { it in declared && it in descriptor.supportedKinds }
         .takeIf { it.size > 1 }.orEmpty()
 }

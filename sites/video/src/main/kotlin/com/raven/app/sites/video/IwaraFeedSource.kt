@@ -1,5 +1,6 @@
 package com.raven.app.sites.video
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -26,27 +27,33 @@ internal class IwaraFeedSource(
     private val api: IwaraApi,
     private val session: IwaraSession,
 ) : FeedSource, SearchSource {
+    override val supportedHomeKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
     override val supportedMediaKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
     override val supportedScopes: Set<SearchScope> = DESCRIPTOR.searchScopes.toSet()
     override val supportedFilters: Set<AdvancedFilterField> = DESCRIPTOR.supportedFilters
     override val supportsExcludeTags: Boolean = false
 
-    override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
-        val latestRequest = FeedRequest(SiteId.IWARA, section = "latest", sort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO)
-        val trendingRequest = FeedRequest(SiteId.IWARA, section = "trending", sort = FeedSort.TRENDING, mediaKind = MediaKind.VIDEO)
-        val latestDeferred = async { loadFeed(latestRequest) }
-        val trendingDeferred = async { suspendRunCatching { loadFeed(trendingRequest) }.getOrNull() }
-        val latestPage = latestDeferred.await()
-        val trendingPage = trendingDeferred.await()
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = loadHome(language, DESCRIPTOR.primaryKind)
+
+    override suspend fun loadHome(language: ComicLanguage, mediaKind: MediaKind): HomeFeed = coroutineScope {
+        val (latest, ranked) = IwaraFeed.homeSections(mediaKind)
+        val primary = FeedRequest(SiteId.IWARA, section = latest.id, sort = latest.defaultSort, mediaKind = mediaKind)
+        val ranking = primary.copy(section = ranked.id, sort = ranked.defaultSort)
+        val latestPage = async { loadFeed(primary) }
+        val rankedPage = async {
+            suspendRunCatching { loadFeed(ranking) }
+                .onFailure { RavenLog.w("Iwara", "Optional ranking unavailable: ${it.javaClass.simpleName}") }
+                .getOrNull()
+        }
         VideoSiteSupport.buildHomeFeed(
             siteId = SiteId.IWARA,
-            primaryTitle = "最新上传",
-            primaryPage = latestPage,
-            primarySeeAll = latestRequest,
-            rankedTitle = "趋势榜",
-            rankedPage = trendingPage,
-            rankedSeeAll = trendingRequest,
-        )
+            primaryTitle = latest.title,
+            primaryPage = latestPage.await(),
+            primarySeeAll = primary,
+            rankedTitle = ranked.title,
+            rankedPage = rankedPage.await(),
+            rankedSeeAll = ranking,
+        ).copy(primaryFeedRequest = primary)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage = loadFeed(request)

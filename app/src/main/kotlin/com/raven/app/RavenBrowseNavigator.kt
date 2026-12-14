@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.navigation.NavHostController
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.feature.browse.BrowseNavigator
@@ -129,6 +130,10 @@ private class RavenBrowseNavigator(
         navController.navigate(RavenRoute.SiteFunctions(siteId = siteId.value)) {
             launchSingleTop = true
         }
+    }
+
+    override fun openHomeSearch(sourceSiteId: SiteId?, mediaKind: MediaKind?, initialQuery: String?) {
+        openSearchRoute(RavenRoute.Search(initialQuery, sourceSiteId = sourceSiteId?.value, initialMediaKind = mediaKind?.name))
     }
 
     override fun openSearch(initialQuery: String?, crossSite: Boolean, sourceSiteId: SiteId?) {

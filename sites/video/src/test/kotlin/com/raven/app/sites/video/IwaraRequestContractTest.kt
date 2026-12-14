@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
@@ -18,6 +19,74 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IwaraRequestContractTest {
+    @Test
+    fun `home requests only the selected latest and ranked pair and follows each continuation`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val source = IwaraSitePlugin(http, InMemorySiteSessionStore()).feedSource
+        assertEquals(setOf(MediaKind.VIDEO, MediaKind.PHOTO), source.supportedHomeKinds)
+        for (kind in source.supportedHomeKinds) {
+            val video = kind == MediaKind.VIDEO
+            val endpoint = if (video) "videos" else "images"
+            val ranking = if (video) "trending" else "likes"
+            fun url(sort: String, page: Int) = "https://apiq.iwara.tv/$endpoint?page=$page&limit=20&sort=$sort"
+            val start = http.requests.size
+            for (sort in listOf("date", ranking)) for (page in 0..1) {
+                http.onGet(url(sort, page), body = """{"page":$page,"limit":20,"count":21,"results":[{"id":"$sort$page","title":"Sky"}]}""")
+            }
+            val home = if (video) source.loadHome() else source.loadHome(ComicLanguage.ALL, kind)
+            assertEquals(listOf(url("date", 0), url(ranking, 0)).sorted(), http.requests.drop(start).map { it.url }.sorted())
+            val primary = requireNotNull(home.primaryFeedRequest)
+            val ranked = requireNotNull(home.sections.single { it.isRanked }.seeAllRequest)
+            assertEquals(if (video) "latest" else "images", primary.section)
+            assertEquals(if (video) "trending" else "image-likes", ranked.section)
+            assertEquals(2, home.primaryFeedPage?.nextPage)
+            for ((request, sort) in listOf(primary to "date", ranked to ranking)) {
+                assertEquals(kind, request.mediaKind)
+                val item = home.sections.single { it.seeAllRequest == request }.items.single()
+                assertEquals(kind, item.kind)
+                assertEquals(sort + "0", item.id)
+                val last = source.loadFeed(request.copy(page = 2))
+                assertEquals(url(sort, 1), http.requests.last().url)
+                assertEquals(sort + "1", last.items.single().id)
+                assertFalse(last.hasMore)
+            }
+        }
+    }
+
+    @Test
+    fun `both following channels distinguish guest empty expired and replaced sessions`() = runTest {
+        for ((section, endpoint) in listOf("subscriptions" to "videos", "subscriptions-images" to "images")) {
+            val http = FakeHttpClientAdapter()
+            val store = InMemorySiteSessionStore()
+            val plugin = IwaraSitePlugin(http, store)
+            val spec = plugin.descriptor.sections.single { it.id == section }
+            val request = FeedRequest(SiteId.IWARA, section = section, mediaKind = spec.mediaKind)
+            suspend fun load() = plugin.feedSource.loadFeed(request)
+            assertTrue(spec.requiresAuth)
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.AuthRequired)
+            assertTrue(http.requests.isEmpty())
+            store.saveBearerToken(SiteId.IWARA, "fixture-a", "a")
+            val url = "https://apiq.iwara.tv/subscriptions/$endpoint?page=0&limit=20"
+            val empty = """{"page":0,"limit":20,"count":0,"results":[]}"""
+            http.onGet(url, body = empty)
+            val page = load()
+            assertTrue(page.items.isEmpty())
+            assertFalse(page.hasMore)
+            assertFalse(http.requests.single().allowCache)
+            assertEquals(store.authEpoch(SiteId.IWARA), http.requests.single().authEpoch)
+            http.onGetDynamic(url) { SiteHttpResponse(code = 401, finalUrl = url, body = byteArrayOf()) }
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.AuthRequired)
+            http.onGetDynamic(url) {
+                plugin.authProvider.logout()
+                store.saveBearerToken(SiteId.IWARA, "fixture-b", "b")
+                SiteHttpResponse(code = 200, finalUrl = url, body = """{"results":[{"id":"private-a","title":"A"}]}""".toByteArray())
+            }
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.Cancelled)
+            http.onGet(url, body = empty)
+            assertTrue(load().items.isEmpty())
+        }
+    }
+
     @Test
     fun `declared media kinds dispatch the same query to separate endpoints and continue images`() = runTest {
         val http = FakeHttpClientAdapter()

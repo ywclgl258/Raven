@@ -15,6 +15,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -28,10 +29,12 @@ import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.database.repository.saveSavedSearch
 
 internal fun BrowseTestHarness.searchViewModel(
-    plugins: List<FakeSitePlugin>,
+    plugins: List<SitePlugin>,
     route: RavenRoute.Search = RavenRoute.Search(),
+    homeSearch: HomeSearchContext? = null,
 ) = SearchViewModel(
     initialRoute = route,
+    homeSearch = homeSearch,
     dependencies = SearchViewModelDependencies(
         siteRegistry = SiteRegistry(plugins),
         preferencesRepository = preferencesRepository,
