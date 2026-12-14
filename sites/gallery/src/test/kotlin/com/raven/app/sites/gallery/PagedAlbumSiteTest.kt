@@ -100,6 +100,25 @@ class PagedAlbumSiteTest {
     }
 
     @Test
+    fun videoEpisodeNumbersFollowPageOrderAndTolerateForeignEmbeds() = runTest {
+        http.stubHtml(video, """
+            <h1 class="pixibb-videos-heading">Forest</h1>
+            <div class="pixibb-video-card" data-embed="https://stream.other.test/e/noise"></div>
+            <div class="pixibb-video-card" data-embed="https://myvidplay.com/e/two"></div>
+            <div class="pixibb-video-card" data-embed="https://myvidplay.com/e/three"></div>
+        """)
+        val detail = requireNotNull(pix.videoSource).loadVideoDetail(video)
+        // 页面第 1 个嵌入是外站噪音：真实分集保留页面位置编号（第 2、3 集），不重编为 1、2。
+        assertEquals(
+            listOf(
+                "第 2 集" to "https://myvidplay.com/e/two",
+                "第 3 集" to "https://myvidplay.com/e/three",
+            ),
+            detail.externalPlayers.map { it.label to it.url },
+        )
+    }
+
+    @Test
     fun videoDetailUsesOrderedPlayerLinksAndOmitsUnrelatedFrames() = runTest {
         http.stubHtml(video, """
             <h1 class="pixibb-videos-heading">Forest</h1><meta property="og:image" content="/art.jpg">
@@ -117,7 +136,10 @@ class PagedAlbumSiteTest {
         assertTrue(detail.streams.isEmpty())
         assertTrue(runCatching { source.loadVideoDetail(photo) }.exceptionOrNull() is SiteException.Unsupported)
         http.stubHtml(video, "<h1 class=pixibb-videos-heading>Forest</h1>")
-        assertEquals(video, source.loadVideoDetail(video).externalPlayers.single().url)
+        val fallback = source.loadVideoDetail(video).externalPlayers.single()
+        assertEquals(video, fallback.url)
+        // provider 置站点名后，播放器「站外播放」表单按 sitePlayer 走 CustomTabs 原站页。
+        assertEquals("PixiBB", fallback.provider)
     }
 
     @Test

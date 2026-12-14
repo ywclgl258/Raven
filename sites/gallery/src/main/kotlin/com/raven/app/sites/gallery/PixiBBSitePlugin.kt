@@ -112,11 +112,13 @@ internal object PixiBBRoutes : AlbumRoutes(
         if (title.isBlank()) throw SiteException.ParseError("未找到 PixiBB 视频标题", descriptor.id)
         val cover = descriptor.publicMediaUrl(doc.location(), doc.selectFirst("meta[property=og:image]")?.attr("content"))
         val item = MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty())
-        val episodes = doc.select(".pixibb-video-card[data-embed]").eachAttr("data-embed")
-        val frame = doc.selectFirst("iframe#pixibb-player-iframe")?.attr("src")
-        val players = (episodes + listOfNotNull(frame)).filter(player::matches).distinct().mapIndexed { index, url ->
-            ExternalPlayerLink("第 ${index + 1} 集", url, "MyVidPlay")
-        }.ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url)) }
+        // 第 1..N 集按页面出现位置编号；外站或无关嵌入跳号但不重编，来源与集号始终一致。
+        val slots = doc.select(".pixibb-video-card[data-embed]").eachAttr("data-embed") +
+            listOfNotNull(doc.selectFirst("iframe#pixibb-player-iframe")?.attr("src"))
+        val players = slots.asSequence().distinct().withIndex()
+            .filter { (_, url) -> player.matches(url) }
+            .map { (position, url) -> ExternalPlayerLink("第 ${position + 1} 集", url, "MyVidPlay") }
+            .toList().ifEmpty { listOf(ExternalPlayerLink("打开站点播放器", item.url, descriptor.displayName)) }
         return VideoDetail(item, externalPlayers = players)
     }
 }

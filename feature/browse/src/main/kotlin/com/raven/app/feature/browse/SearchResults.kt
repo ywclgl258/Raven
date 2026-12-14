@@ -33,13 +33,19 @@ private fun SingleSiteMediaResults(
         currentPage = 1,
     )
     val onOpen: (MediaItem) -> Unit = { navigator.openSearchResultItem(activePlugin, it) }
-    if (video) {
-        ExploreVideoGrid(
+    val hasMixedKinds = uiState.singleSiteItems.map { it.kind.isVideo }.distinct().size > 1
+    when {
+        // 双媒体站（如 PixiBB）的搜索结果天然混合图集与视频：每张卡片按自己的真实类型渲染，
+        // 复用跨站网格的逐卡分流，不丢任何一类结果。
+        hasMixedKinds -> SingleSiteMixedKindGrid(
+            uiState.singleSiteItems, activeSite.id, paging, onOpen, onItemLongClick, onLoadMore,
+            onAtTopChange = onAtTopChange,
+        )
+        video -> ExploreVideoGrid(
             uiState.singleSiteItems, siteProgress, paging, onOpen, onItemLongClick, onLoadMore,
             onAtTopChange = onAtTopChange,
         )
-    } else {
-        ExploreGalleryGrid(
+        else -> ExploreGalleryGrid(
             activeSite.id, uiState.singleSiteItems, siteProgress, paging, onOpen, onItemLongClick, onLoadMore,
             onAtTopChange = onAtTopChange,
         )
