@@ -65,7 +65,9 @@ internal class SiteFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        state.update { it.copy(isRefreshing = false, isLoadingMore = false) }
+        state.update {
+            if (requests.requiresAuth) SiteFeedNetworkState() else it.copy(isRefreshing = false, isLoadingMore = false)
+        }
     }
 
     fun refresh() {
@@ -84,7 +86,7 @@ internal class SiteFeedLoader(
         loadJob?.cancel()
         paginateJob?.cancel()
         loadJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (!isCurrent(generation, key)) return@launch
             val targetPlugin = plugin
             val targetId = siteId
             if (targetPlugin == null || targetId == null || (targetPlugin.feedSource == null && targetPlugin.searchSource == null)) {
@@ -99,11 +101,13 @@ internal class SiteFeedLoader(
                 }
             }
             try {
-                if (requests.requiresAuth &&
-                    !withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }.isAuthenticated
-                ) {
-                    state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
-                    return@launch
+                if (requests.requiresAuth) {
+                    val auth = withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
+                    if (!isCurrent(generation, key)) return@launch
+                    if (!auth.isAuthenticated) {
+                        state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
+                        return@launch
+                    }
                 }
                 val start = if (!isRefresh && !initialPageConsumed) initialPage else 1
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
@@ -113,7 +117,7 @@ internal class SiteFeedLoader(
                     },
                 )
                 ensureActive()
-                if (generation != requestGeneration || !matchesSession(key)) return@launch
+                if (!isCurrent(generation, key)) return@launch
                 initialPageConsumed = true
                 state.value = SiteFeedNetworkState(
                     isLoading = false,
@@ -126,10 +130,10 @@ internal class SiteFeedLoader(
                     hasMore = paging.hasMore,
                 )
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoading = false, isRefreshing = false) }
+                if (isCurrent(generation, key)) state.update { it.copy(isLoading = false, isRefreshing = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation != requestGeneration) return@launch
+                if (!isCurrent(generation, key)) return@launch
                 val failure = error.recordBrowseFailure("SiteFeed", deviceConnected = null)
                 state.update { current ->
                     if (isRefresh && current.rawItems.isNotEmpty() && !failure.authRequired) {
@@ -155,22 +159,32 @@ internal class SiteFeedLoader(
         val generation = requestGeneration
         state.update { it.copy(isLoadingMore = true, paginationErrorMessage = null) }
         paginateJob = scope.launch {
-            if (generation != requestGeneration) return@launch
+            if (!isCurrent(generation, key)) return@launch
             val paging = BrowseFeedPaging(snap.rawItems, snap.currentPage, snap.nextPage, snap.nextCursor, snap.hasMore)
             try {
                 paging.append(
                     fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor) },
                 )
                 ensureActive()
-                if (generation == requestGeneration && matchesSession(key)) publishAppend(paging, null)
+                if (isCurrent(generation, key)) publishAppend(paging, null)
             } catch (error: CancellationException) {
-                if (generation == requestGeneration) state.update { it.copy(isLoadingMore = false) }
+                if (isCurrent(generation, key)) state.update { it.copy(isLoadingMore = false) }
                 throw error
             } catch (error: Throwable) {
-                if (generation == requestGeneration) publishAppend(paging, error)
+                if (!isCurrent(generation, key)) return@launch
+                if (requests.requiresAuth && error.isAuthError()) {
+                    state.value = SiteFeedNetworkState(
+                        loadedKey = key, isLoading = false, authGateRequired = true,
+                        errorMessage = "登录状态已失效，请重新登录",
+                    )
+                } else {
+                    publishAppend(paging, error)
+                }
             }
         }
     }
+
+    private fun isCurrent(generation: Long, key: SiteFeedKey) = generation == requestGeneration && matchesSession(key)
 
     private fun matchesSession(key: SiteFeedKey): Boolean = key.authEpoch == sessionStore.browseEpoch(plugin)
 

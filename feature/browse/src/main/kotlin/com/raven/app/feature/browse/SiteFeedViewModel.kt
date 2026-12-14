@@ -53,6 +53,7 @@ data class SiteFeedUiState(
     val paginationErrorMessage: String? = null,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
+    val privateFeedEpoch: Long? = null,
 )
 
 class SiteFeedViewModel(
@@ -113,7 +114,8 @@ class SiteFeedViewModel(
             loader::loadIfNeeded, loader::stop,
         ).stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5_000L),
+            if (requests.requiresAuth) SharingStarted.WhileSubscribed(replayExpirationMillis = 0L)
+            else SharingStarted.WhileSubscribed(5_000L),
             SiteFeedUiState(site = plugin?.descriptor, title = route.title ?: plugin?.descriptor?.displayName ?: route.siteId),
         )
 

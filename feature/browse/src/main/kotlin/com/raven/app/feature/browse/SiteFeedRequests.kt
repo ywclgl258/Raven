@@ -23,7 +23,7 @@ internal class SiteFeedRequests(
         ?.let { name -> MediaKind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
     private val filters = AdvancedSearchFilters(includeTags = route.includeTags.map(String::trim).filter(String::isNotEmpty))
     private val sections = plugin?.descriptor?.sections.orEmpty()
-    val section = sections.firstOrNull { !it.isDirectory && it.id == route.section }
+    val section = sections.firstOrNull { !it.isDirectory && it.id == route.section?.trim() }
         ?: sections.firstOrNull { !it.isDirectory && !route.category.isNullOrBlank() && it.category == route.category }
     val requiresAuth = plugin?.authProvider?.requiresAuthGate == true || section?.requiresAuth == true
 

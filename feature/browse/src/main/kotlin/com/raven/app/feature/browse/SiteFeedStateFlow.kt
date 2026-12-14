@@ -110,6 +110,7 @@ internal class SiteFeedStateFlow(
             paginationErrorMessage = net.paginationErrorMessage,
             hasMore = net.hasMore,
             currentPage = net.currentPage,
+            privateFeedEpoch = key.authEpoch.takeIf { requests.requiresAuth && items.isNotEmpty() },
         )
     }
 

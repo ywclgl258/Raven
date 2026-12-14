@@ -216,6 +216,26 @@ class SessionVaultTest {
     }
 
     @Test
+    fun copyNovelAndMangaLogoutInvalidateBothSidesOfSharedTokenBucket() {
+        val (vault, _) = newVault()
+        val sites = listOf(SiteId.COPYNOVEL, SiteId.MANGACOPY)
+        for (logoutSite in sites) {
+            val other = sites.single { it != logoutSite }
+            vault.saveBearerToken(other, "fixture", "first")
+            val epoch = vault.authEpoch(other)
+            assertEquals("fixture", vault.getBearerToken(logoutSite))
+            assertEquals(epoch, vault.authEpoch(logoutSite))
+            vault.clearSite(logoutSite)
+            vault.evictMemoryCache()
+            assertTrue(vault.authEpoch(other) > epoch)
+            assertEquals(vault.authEpoch(other), vault.authEpoch(logoutSite))
+            assertNull(vault.getBearerToken(other))
+            assertNull(vault.getUsername(logoutSite))
+            assertFalse(vault.storeSessionSnapshotIfEpoch(other, epoch, cookies = mapOf("sid" to "stale"), secrets = emptyMap()))
+        }
+    }
+
+    @Test
     fun `compare-and-write refuses a stale snapshot after logout so a cleared session cannot be restored`() {
         val (vault, _) = newVault()
         vault.saveCookies(SiteId.IWARA, mapOf("sid" to "logged-in"))

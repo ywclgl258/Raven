@@ -47,8 +47,9 @@ internal object VideoSiteSupport {
         rateLimitBackoffMs: Long = 1_000L,
         recognizesPage: ((String) -> Boolean)? = null,
         allowCookies: Boolean = true,
+        authEpoch: Long? = null,
     ): Pair<SiteHttpResponse, String> = VideoSiteHttp.fetchHtml(
-        http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage, allowCookies,
+        http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage, allowCookies, authEpoch,
     )
 
     suspend fun fetchHtmlWithMirror(

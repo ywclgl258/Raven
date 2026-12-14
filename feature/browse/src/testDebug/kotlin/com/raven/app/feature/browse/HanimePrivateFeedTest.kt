@@ -1,0 +1,166 @@
+package com.raven.app.feature.browse
+
+import app.cash.turbine.test
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.sitespi.ChallengeSession
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.sites.video.HanimeSitePlugin
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HanimePrivateFeedTest {
+    @get:Rule val main = MainDispatcherRule()
+    private val sessions = InMemorySiteSessionStore()
+    private val requests = mutableListOf<SiteHttpRequest>()
+    private var beforeUnauthorized: suspend () -> Unit = {}
+    private val plugin = HanimeSitePlugin(object : HttpClientAdapter {
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            requests += request
+            if (request.url.endsWith("?page=2")) {
+                beforeUnauthorized()
+                return SiteHttpResponse(401, request.url)
+            }
+            val id = if ("/user/222/" in request.url) "222" else "111"
+            val html = """
+                <h1>list-$id</h1>
+                <div class="video-item-container" title="card-$id">
+                    <a class="video-link" href="/watch?v=$id">watch</a>
+                    <img class="main-thumb" src="https://cdn.example.test/cover.jpg">
+                </div>
+                <ul class="pagination"><li><a href="?page=2">2</a></li></ul>
+            """.trimIndent()
+            return SiteHttpResponse(200, request.url, body = html.toByteArray())
+        }
+    }, sessions)
+
+    private fun feed(section: String = "my_saves"): SiteFeedViewModel {
+        val harness = BrowseTestHarness(main.dispatcher)
+        return SiteFeedViewModel(
+            RavenRoute.SiteFeed(plugin.id.value, section = section), SiteRegistry(listOf(plugin)),
+            harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
+            harness.subscriptionRepository, harness.dispatchers,
+            SiteFeedViewModelDependencies(sessionStore = sessions),
+        )
+    }
+
+    private suspend fun signIn(id: String) {
+        plugin.authProvider.importCookiesFromVerifiedPage(
+            mapOf("hanime1_session" to "fixture-$id"), plugin.descriptor.baseUrl, """<a href="/user/$id">me</a>""",
+        )
+    }
+
+    @Test
+    fun expiredAppendDropsPrivateItemsTitleAndCursorWithoutEpochChange() = runTest(main.dispatcher) {
+        sessions.saveChallengeSession(plugin.id, ChallengeSession("fixture", "agent", issuingOrigin = plugin.descriptor.baseUrl))
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().authGateRequired)
+            assertTrue(requests.isEmpty())
+            signIn("111")
+            advanceUntilIdle()
+            val epoch = sessions.authEpoch(plugin.id)
+            val loaded = expectMostRecentItem()
+            assertEquals("111", loaded.items.single().id)
+            assertEquals("list-111", loaded.title)
+            assertEquals(sessions.browseEpoch(plugin), loaded.privateFeedEpoch)
+            assertTrue(loaded.hasMore)
+            vm.loadNextPage()
+            advanceUntilIdle()
+            val expired = expectMostRecentItem()
+            assertEquals(epoch, sessions.authEpoch(plugin.id))
+            assertTrue(expired.authGateRequired)
+            assertTrue(expired.items.isEmpty())
+            assertFalse(expired.title.contains("111"))
+            assertTrue(expired.errorMessage.orEmpty().contains("重新登录"))
+            assertFalse(expired.hasMore || expired.isLoadingMore)
+            assertNull(expired.paginationErrorMessage)
+            assertNull(expired.privateFeedEpoch)
+            assertEquals(listOf(epoch, epoch), requests.map { it.authEpoch })
+            assertTrue(requests.none { it.allowCache })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun stoppedPrivateFeedNeverReplaysPriorAccount() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        assertTrue(vm.uiState.value.items.isEmpty())
+        plugin.authProvider.logout()
+        signIn("222")
+        advanceUntilIdle()
+        assertEquals(1, requests.size)
+        vm.uiState.test {
+            assertTrue(awaitItem().items.isEmpty())
+            advanceUntilIdle()
+            assertEquals("222", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun lateUnauthorizedPageCannotLockNewAccount() = runTest(main.dispatcher) {
+        val release = CompletableDeferred<Unit>()
+        beforeUnauthorized = { withContext(NonCancellable) { release.await() } }
+        signIn("111")
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            vm.loadNextPage()
+            runCurrent()
+            try {
+                assertTrue(requests.last().url.endsWith("/user/111/saves?page=2"))
+                plugin.authProvider.logout()
+                signIn("222")
+                advanceUntilIdle()
+                assertEquals("222", expectMostRecentItem().items.single().id)
+            } finally {
+                release.complete(Unit)
+            }
+            advanceUntilIdle()
+            assertEquals("222", vm.uiState.value.items.single().id)
+            assertFalse(vm.uiState.value.authGateRequired)
+            assertNull(vm.uiState.value.paginationErrorMessage)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun publicFeedRetainsReplayAndCachePolicy() = runTest(main.dispatcher) {
+        val vm = feed("recent")
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        advanceUntilIdle()
+        assertEquals("111", vm.uiState.value.items.single().id)
+        assertNull(vm.uiState.value.privateFeedEpoch)
+        assertTrue(requests.single().allowCache)
+        assertNull(requests.single().authEpoch)
+    }
+}

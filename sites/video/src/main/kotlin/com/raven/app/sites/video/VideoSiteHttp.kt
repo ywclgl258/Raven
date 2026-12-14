@@ -22,6 +22,7 @@ internal object VideoSiteHttp {
         rateLimitBackoffMs: Long = 1_000L,
         recognizesPage: ((String) -> Boolean)? = null,
         allowCookies: Boolean = true,
+        authEpoch: Long? = null,
     ): Pair<SiteHttpResponse, String> {
         for (attempt in 1..2) {
             val response = try {
@@ -34,6 +35,7 @@ internal object VideoSiteHttp {
                         headers = headers,
                         allowCookies = allowCookies,
                         allowCache = allowCache,
+                        authEpoch = authEpoch,
                     ),
                 )
             } catch (ce: CancellationException) {

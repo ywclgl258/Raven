@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.request.CachePolicy
+import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
@@ -76,7 +80,7 @@ fun SiteFeedScreenContent(
     actionMessage: BrowseActionMessage?,
     onDismissActionMessage: (Long) -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = SiteFeedSessionScope(uiState.privateFeedEpoch) {
     val colors = LocalRavenColors.current
     val actionTargetItem = remember(uiState.site?.id) { mutableStateOf<MediaItem?>(null) }
 
@@ -104,4 +108,22 @@ fun SiteFeedScreenContent(
 
 
     SiteFeedCardActions(uiState, plugin, navigator, cards, actionTargetItem)
+}
+
+// Drop remembered actions and painters on account changes. Coil's normal keys only partition by site and URL.
+@Composable
+internal fun SiteFeedSessionScope(privateEpoch: Long?, content: @Composable () -> Unit) {
+    if (privateEpoch == null) {
+        content()
+        return
+    }
+    val decorate = LocalRavenImageRequestDecorator.current
+    key(privateEpoch) {
+        CompositionLocalProvider(
+            LocalRavenImageRequestDecorator provides { builder, site ->
+                decorate(builder, site).memoryCachePolicy(CachePolicy.DISABLED).diskCachePolicy(CachePolicy.DISABLED)
+            },
+            content = content,
+        )
+    }
 }

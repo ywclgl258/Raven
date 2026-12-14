@@ -100,7 +100,8 @@ class ChallengeFallbackHttpClient(
     }
 
     private fun eligible(request: SiteHttpRequest, url: HttpUrl, descriptor: SiteDescriptor): Boolean {
-        if (request.sessionScope != RequestSessionScope.SITE) return false
+        // The browser profile cannot prove which account owns an epoch-bound request.
+        if (request.authEpoch != null || request.sessionScope != RequestSessionScope.SITE) return false
         if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return false
         if (!descriptor.matchesRequestHost(url.host)) return false
         return when (request.kind) {

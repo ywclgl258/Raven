@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -11,6 +12,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.RavenRoute
@@ -37,6 +41,25 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w860dp-h1350dp-mdpi")
 class HanimeChannelAccessTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun onlyPrivateFeedCoversDisableBothCoilCaches() {
+        val requests = mutableMapOf<Long?, ImageRequest>()
+        compose.setContent {
+            for (epoch in listOf(null, 1L)) {
+                SiteFeedSessionScope(epoch) {
+                    val builder = ImageRequest.Builder(LocalContext.current).data("https://cdn.example.test/cover.jpg")
+                    requests[epoch] = LocalRavenImageRequestDecorator.current(builder, null).build()
+                }
+            }
+        }
+        compose.runOnIdle {
+            assertEquals(CachePolicy.DISABLED, requests.getValue(1L).memoryCachePolicy)
+            assertEquals(CachePolicy.DISABLED, requests.getValue(1L).diskCachePolicy)
+            assertEquals(CachePolicy.ENABLED, requests.getValue(null).memoryCachePolicy)
+            assertEquals(CachePolicy.ENABLED, requests.getValue(null).diskCachePolicy)
+        }
+    }
 
     @Test
     fun shortcutsMatchAllChannelsAcrossLoginAndLogout() {

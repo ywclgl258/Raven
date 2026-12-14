@@ -120,6 +120,21 @@ class ChallengeFallbackHttpClientTest {
     }
 
     @Test
+    fun epochBoundPagesNeverUseBrowserEvenWhenPreferred() = runTest {
+        for (preferBrowser in listOf(false, true)) {
+            val store = storeWithSession()
+            val delegate = RecordingDelegate(challengeResponse())
+            val transport = RecordingTransport(ChallengeHtmlFetch(200, origin, "browser"))
+            val client = client(delegate, store, transport)
+            if (preferBrowser) assertEquals(200, client.execute(request()).code)
+            val privatePage = request(url = "${origin}user/111/saves").copy(authEpoch = store.authEpoch(site), allowCache = false)
+            assertEquals(403, client.execute(privatePage).code)
+            assertEquals(privatePage, delegate.requests.last())
+            assertEquals(if (preferBrowser) listOf(request().url) else emptyList<String>(), transport.calls)
+        }
+    }
+
+    @Test
     fun `non page requests do not use the browser fallback`() = runTest {
         val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/album/a", "browser-html"))
         val result = client(RecordingDelegate(challengeResponse()), storeWithSession(), transport)

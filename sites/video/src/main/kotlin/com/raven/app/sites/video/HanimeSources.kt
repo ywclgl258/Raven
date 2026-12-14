@@ -60,15 +60,21 @@ internal fun buildHanimeFeedSource(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.HANIME1)
-        // Account sections address /user/<uid>/..., and the uid only exists after sign-in.
+        // Pin the session before reading the UID so a switch cannot pair A's URL with B's cookies.
+        val section = request.section?.trim()
+        val authEpoch = if (descriptor.sections.any { it.id == section && it.requiresAuth }) {
+            sessionStore.authEpoch(SiteId.HANIME1)
+        } else null
         val url = HanimeSitePlugin.resolveFeedUrl(
             request,
-            accountUserId = sessionStore.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY),
+            accountUserId = authEpoch?.let { sessionStore.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY) },
         )
         val (response, html) = VideoSiteSupport.fetchHtml(
             http = http,
             siteId = SiteId.HANIME1,
             url = url,
+            allowCache = authEpoch == null,
+            authEpoch = authEpoch,
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
         val doc = Jsoup.parse(html, url)
