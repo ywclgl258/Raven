@@ -2,20 +2,25 @@ package com.raven.app.feature.browse
 
 import app.cash.turbine.test
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.sites.video.HanimeSitePlugin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,20 +60,20 @@ class HanimePrivateFeedTest {
         }
     }, sessions)
 
-    private fun feed(section: String = "my_saves"): SiteFeedViewModel {
+    private fun feed(section: String = "my_saves", source: SitePlugin = plugin): SiteFeedViewModel {
         val harness = BrowseTestHarness(main.dispatcher)
         return SiteFeedViewModel(
-            RavenRoute.SiteFeed(plugin.id.value, section = section), SiteRegistry(listOf(plugin)),
+            RavenRoute.SiteFeed(plugin.id.value, section = section), SiteRegistry(listOf(source)),
             harness.preferencesRepository, harness.historyRepository, harness.shelfRepository,
             harness.subscriptionRepository, harness.dispatchers,
             SiteFeedViewModelDependencies(sessionStore = sessions),
         )
     }
 
-    private fun explore(): ExploreViewModel {
+    private fun explore(source: SitePlugin = plugin): ExploreViewModel {
         val harness = BrowseTestHarness(main.dispatcher)
         return ExploreViewModel(
-            SiteRegistry(listOf(plugin)), harness.preferencesRepository, harness.historyRepository,
+            SiteRegistry(listOf(source)), harness.preferencesRepository, harness.historyRepository,
             harness.shelfRepository, harness.dispatchers, ExploreViewModelDependencies(sessionStore = sessions),
         )
     }
@@ -161,6 +166,135 @@ class HanimePrivateFeedTest {
             assertNull(vm.uiState.value.paginationErrorMessage)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    private suspend fun expireCookieWithoutChangingEpoch() {
+        val epoch = sessions.authEpoch(plugin.id)
+        assertTrue(sessions.storeSessionSnapshotIfEpoch(plugin.id, epoch, emptyMap(), emptyMap(), bumpEpoch = false))
+        assertEquals(epoch, sessions.authEpoch(plugin.id))
+        assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
+    }
+
+    @Test
+    fun stoppedFeedNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = feed()
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        expireCookieWithoutChangingEpoch()
+        val states = mutableListOf<SiteFeedUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        advanceUntilIdle()
+        states.forEach {
+            assertTrue(it.items.isEmpty())
+            assertFalse(it.title.contains("111") || it.hasMore || it.isLoadingMore)
+            assertNull(it.privateFeedEpoch)
+            assertNull(it.paginationErrorMessage)
+        }
+        assertTrue(states.last().authGateRequired)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun stoppedExploreNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = explore()
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "my_saves" })
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        expireCookieWithoutChangingEpoch()
+        val states = mutableListOf<ExploreUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        advanceUntilIdle()
+        states.forEach {
+            assertTrue(it.items.isEmpty())
+            assertNull(it.pageTitle)
+            assertFalse(it.hasMore || it.isLoadingMore)
+            assertNull(it.privateFeedEpoch)
+            assertNull(it.paginationErrorMessage)
+        }
+        assertTrue(states.last().authGateRequired)
+        assertEquals(1, requests.size)
+    }
+
+    private fun pauseRecheck(pause: suspend () -> Unit) = object : SitePlugin by plugin {
+        override val authProvider = object : AuthProvider by plugin.authProvider {
+            private var checks = 0
+            override suspend fun currentAuthState(): AuthState {
+                val result = plugin.authProvider.currentAuthState()
+                if (++checks == 2) pause()
+                return result
+            }
+        }
+    }
+
+    @Test
+    fun lateSuccessfulRecheckCannotRestorePreviousAccount() = runTest(main.dispatcher) {
+        signIn("111")
+        val release = CompletableDeferred<Unit>()
+        val vm = feed(source = pauseRecheck { withContext(NonCancellable) { release.await() } })
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals("111", expectMostRecentItem().items.single().id)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        val states = mutableListOf<SiteFeedUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        runCurrent()
+        try {
+            assertTrue(states.all { it.items.isEmpty() && it.privateFeedEpoch == null })
+            plugin.authProvider.logout()
+            signIn("222")
+            advanceUntilIdle()
+            assertEquals("222", states.last().items.single().id)
+        } finally {
+            release.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertTrue(states.none { state -> state.title.contains("111") || state.items.any { it.id == "111" } })
+        assertEquals("222", states.last().items.single().id)
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun exploreOnlyResumesSecondPageAfterSuccessfulRecheck() = runTest(main.dispatcher) {
+        expireAppend = false
+        signIn("111")
+        val release = CompletableDeferred<Unit>()
+        val vm = explore(pauseRecheck { release.await() })
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "my_saves" })
+            advanceUntilIdle()
+            vm.loadNextPage()
+            advanceUntilIdle()
+            assertEquals(2, expectMostRecentItem().currentPage)
+            cancelAndIgnoreRemainingEvents()
+        }
+        runCurrent()
+        val states = mutableListOf<ExploreUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        runCurrent()
+        try {
+            assertTrue(states.last().isLoading)
+            assertTrue(states.all { it.items.isEmpty() && it.pageTitle == null && it.privateFeedEpoch == null && !it.hasMore })
+        } finally {
+            release.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertEquals(2, states.last().currentPage)
+        assertEquals(listOf("111", "333"), states.last().items.map { it.id })
+        assertEquals(2, requests.size)
     }
 
     @Test

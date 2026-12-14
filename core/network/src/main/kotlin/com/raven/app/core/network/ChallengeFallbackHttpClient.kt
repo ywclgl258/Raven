@@ -44,8 +44,8 @@ class ChallengeFallbackHttpClient(
     override fun currentRouteKey(urls: List<String>): String = delegate.currentRouteKey(urls)
 
     override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
-        // A native account challenge says nothing about the shared browser's public clearance.
-        if (request.authEpoch != null) return delegate.execute(request)
+        // Neither a login candidate nor an account-bound request can validate shared browser clearance.
+        if (request.sessionScope != RequestSessionScope.SITE || request.authEpoch != null) return delegate.execute(request)
         val siteId = request.siteId
         val carried = siteId?.let { sessionStore.getChallengeSession(it) }?.takeIf { it.isValid() }
         val url = request.url.toHttpUrlOrNull()
@@ -102,7 +102,6 @@ class ChallengeFallbackHttpClient(
     }
 
     private fun eligible(request: SiteHttpRequest, url: HttpUrl, descriptor: SiteDescriptor): Boolean {
-        if (request.sessionScope != RequestSessionScope.SITE) return false
         if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return false
         if (!descriptor.matchesRequestHost(url.host)) return false
         return when (request.kind) {

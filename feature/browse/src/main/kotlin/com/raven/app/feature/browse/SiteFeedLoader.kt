@@ -53,6 +53,7 @@ internal class SiteFeedLoader(
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
+    private var pendingPrivatePage: SiteFeedNetworkState? = null
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
 
@@ -65,13 +66,15 @@ internal class SiteFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        state.update {
-            // The UI replay is reset separately. Only a verifiable, unchanged session may reuse pages.
-            if (requests.requiresAuth && (sessionStore == null || it.loadedKey?.let(::matchesSession) != true)) {
-                SiteFeedNetworkState()
-            } else {
-                it.copy(isRefreshing = false, isLoadingMore = false)
+        val idle = state.value.copy(isRefreshing = false, isLoadingMore = false)
+        if (requests.requiresAuth) {
+            // Cookie expiry can leave the epoch unchanged. Keep the page out of the flow until reauthenticated.
+            pendingPrivatePage = idle.takeIf {
+                sessionStore != null && it.rawItems.isNotEmpty() && it.loadedKey?.let(::matchesSession) == true
             }
+            state.value = SiteFeedNetworkState()
+        } else {
+            state.value = idle
         }
     }
 
@@ -81,12 +84,15 @@ internal class SiteFeedLoader(
             val language = if (supportsLanguage) preferences.currentSettings().languageFor(targetId) else ComicLanguage.ALL
             val key = SiteFeedKey(selectedSort.value, language, sessionStore.browseEpoch(plugin))
             val previous = state.value
+            if (requests.requiresAuth && previous.loadedKey == null) return@launch
             load(key, isRefresh = previous.loadedKey == key && previous.rawItems.isNotEmpty())
         }
     }
 
     private fun load(key: SiteFeedKey, isRefresh: Boolean) {
         val (sort, language) = key
+        val resume = pendingPrivatePage?.takeIf { it.loadedKey == key && !isRefresh }
+        pendingPrivatePage = null
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -107,10 +113,17 @@ internal class SiteFeedLoader(
             }
             try {
                 if (requests.requiresAuth) {
-                    val auth = withContext(dispatchers.io) { targetPlugin.authProvider.currentAuthState() }
+                    val signedIn = sessionStore != null && withContext(dispatchers.io) {
+                        targetPlugin.authProvider.currentAuthState().isAuthenticated
+                    }
+                    ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (!auth.isAuthenticated) {
+                    if (!signedIn) {
                         state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
+                        return@launch
+                    }
+                    if (resume != null) {
+                        state.value = resume
                         return@launch
                     }
                 }

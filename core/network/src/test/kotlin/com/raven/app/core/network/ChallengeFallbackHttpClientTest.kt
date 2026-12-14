@@ -11,6 +11,7 @@ import com.raven.app.core.sitespi.ChallengeHtmlTransport
 import com.raven.app.core.sitespi.ChallengeSession
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -117,6 +118,25 @@ class ChallengeFallbackHttpClientTest {
         val withoutSession = client(RecordingDelegate(challengeResponse()), InMemorySiteSessionStore(), noSession)
         assertEquals(403, withoutSession.execute(request()).code)
         assertEquals(emptyList<String>(), noSession.calls)
+    }
+
+    @Test
+    fun isolatedProbeWithoutEpochCannotRevokePublicClearance() = runTest {
+        val store = storeWithSession()
+        val clearance = store.getChallengeSession(site)
+        val challengeEpoch = store.challengeEpoch(site)
+        val delegate = RecordingDelegate(challengeResponse())
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, origin, "browser"))
+        val client = client(delegate, store, transport)
+        val probe = request(url = origin + "login").copy(sessionScope = RequestSessionScope.ISOLATED)
+        assertNull(probe.authEpoch)
+        assertEquals(403, client.execute(probe).code)
+        assertEquals(listOf(probe), delegate.requests)
+        assertEquals(emptyList<String>(), transport.calls)
+        assertEquals(clearance, store.getChallengeSession(site))
+        assertEquals(challengeEpoch, store.challengeEpoch(site))
+        assertEquals("browser", client.execute(request()).bodyText())
+        assertEquals(listOf(request().url), transport.calls)
     }
 
     @Test

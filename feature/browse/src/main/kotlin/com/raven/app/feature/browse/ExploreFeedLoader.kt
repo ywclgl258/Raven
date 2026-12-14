@@ -57,10 +57,12 @@ internal class ExploreFeedLoader(
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
+    private var pendingPrivatePage: ExploreLoadState? = null
 
     fun loadIfNeeded(key: ExploreLoadKey) {
         if (!key.isBrowsing) {
             stop()
+            pendingPrivatePage = null
             state.value = ExploreLoadState()
             return
         }
@@ -72,20 +74,28 @@ internal class ExploreFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        state.update {
-            if (it.loadedKey?.requiresAuth == true && sessionStore == null) ExploreLoadState()
-            else it.copy(isRefreshing = false, isLoadingMore = false)
+        val idle = state.value.copy(isRefreshing = false, isLoadingMore = false)
+        val key = idle.loadedKey
+        if (key?.requiresAuth == true) {
+            pendingPrivatePage = idle.takeIf {
+                sessionStore != null && it.rawItems.isNotEmpty() && matchesSession(key)
+            }
+            state.value = ExploreLoadState()
+        } else {
+            state.value = idle
         }
     }
 
     fun refresh() {
         val current = state.value
         val key = current.loadedKey ?: return
-        if (sites.visible().none { it.id == key.siteId } || key.authEpoch != sessionStore.browseEpoch(registry.get(key.siteId))) return
+        if (sites.visible().none { it.id == key.siteId } || !matchesSession(key)) return
         load(key, isRefresh = current.rawItems.isNotEmpty())
     }
 
     fun load(key: ExploreLoadKey, isRefresh: Boolean) {
+        val resume = pendingPrivatePage?.takeIf { it.loadedKey == key && !isRefresh }
+        pendingPrivatePage = null
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -106,10 +116,17 @@ internal class ExploreFeedLoader(
             }
             try {
                 if (key.requiresAuth) {
-                    val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
+                    val signedIn = sessionStore != null && withContext(dispatchers.io) {
+                        plugin.authProvider.currentAuthState().isAuthenticated
+                    }
+                    ensureActive()
                     if (!isCurrent(generation, key)) return@launch
-                    if (!auth.isAuthenticated) {
+                    if (!signedIn) {
                         state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
+                        return@launch
+                    }
+                    if (resume != null) {
+                        state.value = resume
                         return@launch
                     }
                 }
@@ -189,8 +206,9 @@ internal class ExploreFeedLoader(
         }
     }
 
-    private fun isCurrent(generation: Long, key: ExploreLoadKey) =
-        generation == requestGeneration && key.authEpoch == sessionStore.browseEpoch(registry.get(key.siteId))
+    private fun isCurrent(generation: Long, key: ExploreLoadKey) = generation == requestGeneration && matchesSession(key)
+
+    private fun matchesSession(key: ExploreLoadKey) = key.authEpoch == sessionStore.browseEpoch(registry.get(key.siteId))
 
     private fun publishAppend(key: ExploreLoadKey, paging: BrowseFeedPaging, error: Throwable?) {
         state.update {
