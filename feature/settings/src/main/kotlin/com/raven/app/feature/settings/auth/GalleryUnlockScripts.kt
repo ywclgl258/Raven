@@ -32,6 +32,8 @@ internal object GalleryUnlockScripts {
             (function(){
               try {
                 var hosts = [$hosts];
+                var button = document.querySelector('[data-reading-button]');
+                var pending = !!(button && button.offsetParent !== null);
                 var arts = [].slice.call(document.querySelectorAll('main article[data-photo-index]'));
                 var out = arts.map(function(a){
                   var idx = parseInt(a.getAttribute('data-photo-index')||'0', 10);
@@ -42,7 +44,7 @@ internal object GalleryUnlockScripts {
                   return {idx: idx, url: src, full: full || src};
                 }).filter(function(o){ return o.url && o.url.indexOf('https://')===0; })
                   .sort(function(x,y){ return x.idx - y.idx; });
-                if (out.length > 0) return JSON.stringify({items: out});
+                if (out.length > 0) return JSON.stringify({items: out, pending: pending});
                 var seen = {};
                 out = [];
                 var imgs = [].slice.call(document.querySelectorAll('img'));
@@ -58,7 +60,7 @@ internal object GalleryUnlockScripts {
                   seen[src] = 1;
                   out.push({idx: out.length, url: src, full: src});
                 });
-                return JSON.stringify({items: out});
+                return JSON.stringify({items: out, pending: pending});
               } catch(e) { return JSON.stringify({items: [], error: String(e)}); }
             })()
         """
@@ -99,14 +101,20 @@ internal object GalleryUnlockScripts {
             var lastLink = document.querySelector("a[aria-label='Last page']");
             if (lastLink) {
               var lm = (lastLink.getAttribute('href')||'').match(/\/(\d+)\s*$/);
-              if (lm) last = Math.max(last, parseInt(lm[1], 10));
+              if (!lm || !Number(lm[1])) return JSON.stringify({error: 'invalid pagination'});
+              last = Number(lm[1]);
+            } else if (document.querySelector("a[aria-label='Next page'], a[rel=next]")) {
+              return JSON.stringify({error: 'missing pagination'});
             }
-            document.querySelectorAll('a[href]').forEach(function(a){
-              var m = (a.getAttribute('href')||'').match(/\/album\/[0-9a-fA-F-]+\/(\d+)\s*$/);
-              if (m) last = Math.max(last, parseInt(m[1], 10));
-            });
             return JSON.stringify({challenge: challenge, albumId: albumId, title: name, pages: last});
           } catch(e) { return JSON.stringify({error: String(e)}); }
         })()
     """
 }
+
+internal fun canCommitUnlockPage(
+    collected: Set<String>,
+    current: Set<String>,
+    stable: Boolean,
+    pending: Boolean,
+): Boolean = stable && !pending && current.any { it !in collected }

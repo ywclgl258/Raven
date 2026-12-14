@@ -12,6 +12,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.latestReadingByWork
 import com.raven.app.core.model.workId
 import com.raven.app.core.sitespi.SiteRegistry
@@ -94,7 +95,7 @@ internal class ExploreFeedStateFlow(
         val aligned = key.isBrowsing && network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
         val localAligned = local.siteId == key.siteId
         val advanced = key.filter.advancedFilters
-        val matchingSiteAndKind = if (aligned) visibleItems(network.rawItems, key.kind, policy) else emptyList()
+        val matchingSiteAndKind = if (aligned) visibleItems(network.rawItems, key, requestedSection, policy) else emptyList()
         val datedItems = if (advanced.hasDateFilter) {
             matchingSiteAndKind.filter(advanced::matchesPublishedDate)
         } else {
@@ -153,10 +154,20 @@ internal class ExploreFeedStateFlow(
         aligned && !isLoading && !authGateRequired && errorMessage == null &&
             isEmptyAccountList(rawItems.size, currentPage, hasMore, filtered = !unfiltered)
 
-    private fun visibleItems(items: List<MediaItem>, kind: MediaKind?, policy: PrivateLibraryVisibility?): List<MediaItem> =
-        items.filter { item ->
+    private fun visibleItems(
+        items: List<MediaItem>,
+        key: ExploreLoadKey,
+        section: SiteSectionSpec?,
+        policy: PrivateLibraryVisibility?,
+    ): List<MediaItem> {
+        val kind = section?.fallbackMediaKind?.takeIf { fallback ->
+            section.mediaKind == key.kind && fallback in registry.get(key.siteId)?.descriptor?.supportedKinds.orEmpty() &&
+                items.all { it.siteId == key.siteId && it.kind == fallback }
+        } ?: key.kind
+        return items.filter { item ->
             (kind == null || item.kind == kind) && policy?.allowsMedia(item.siteId, item.id) != false
         }
+    }
 
     private data class LocalContext(
         val siteId: SiteId,

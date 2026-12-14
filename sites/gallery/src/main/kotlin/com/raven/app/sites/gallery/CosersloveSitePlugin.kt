@@ -12,6 +12,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryUnlockCache
@@ -27,12 +28,9 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.SiteRequestKind
-import java.net.URI
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import org.jsoup.Jsoup
 
 /**
@@ -48,7 +46,7 @@ class CosersloveSitePlugin(
 
     private val videoSitemap = CosersloveVideoSitemap(httpClient)
 
-    override val videoSource: VideoSource = cosersloveVideoSource(this, videoSitemap)
+    override val videoSource: VideoSource = cosersloveVideoSource(videoSitemap)
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val feedSource: FeedSource = this
@@ -72,62 +70,39 @@ class CosersloveSitePlugin(
     }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
-        if (!request.query.isNullOrBlank() || !request.category.isNullOrBlank() || request.scope != SearchScope.ALL) {
-            throw SiteException.Unsupported("CosersLove 仅支持最新图集与含视频频道", id)
+        val section = request.section?.trim().orEmpty().ifBlank { COSERSLOVE_LATEST_SECTION }
+        val matchingCategory = section == COSERSLOVE_VIDEO_SECTION && request.category == section
+        if (!request.query.isNullOrBlank() || (!request.category.isNullOrBlank() && !matchingCategory) || request.scope != SearchScope.ALL) {
+            throw SiteException.Unsupported("CosersLove 仅支持最新图集与视频频道", id)
         }
         val page = request.page.coerceAtLeast(1)
-        val section = request.section?.trim().orEmpty().ifBlank { COSERSLOVE_LATEST_SECTION }
-        if (section == COSERSLOVE_VIDEO_SECTION) return loadVideoFeed(page)
-        val path = CosersloveParsers.feedPath(section, page)
-            ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
-        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
-        val items = CosersloveParsers.parseCards(doc)
-        if (items.isEmpty() && page == 1) throw SiteException.ParseError("CosersLove 列表结构可能已更新", id)
-        val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
-        return FeedPage(
-            items = items,
-            nextPage = if (hasMore) page + 1 else null,
-            hasMore = hasMore,
-            title = "最新图集",
-            fromCache = false,
-        )
-    }
-
-    /**
-     * The videos channel is driven by the challenge-free `videos.xml` sitemap, which holds the full
-     * set (2,318 entries vs 1,018 reachable through the paged channel). Pages past the end return an
-     * empty page instead of the channel's 404. If the 5.6 MB sitemap cannot be fetched, fall back to
-     * the paged channel HTML, which the site caps at 43 pages.
-     */
-    private suspend fun loadVideoFeed(page: Int): FeedPage {
-        val videos = try {
-            videoSitemap.loadVideos()
-        } catch (error: SiteException.Network) {
-            RavenLog.w(TAG, "Videos sitemap unavailable (" + error.message + "), falling back to channel")
-            return loadVideoFeedFromChannel(page)
+        if (section == COSERSLOVE_VIDEO_SECTION && request.cursor != ALBUM_CURSOR) {
+            try {
+                val (items, more) = videoSitemap.pageSlice(videoSitemap.loadVideos(), page)
+                return FeedPage(
+                    items = items,
+                    nextPage = if (more) page + 1 else null,
+                    nextCursor = VIDEO_CURSOR.takeIf { more },
+                    hasMore = more,
+                    title = "视频",
+                )
+            } catch (error: SiteException.Network) {
+                if (request.cursor == VIDEO_CURSOR) throw error
+                RavenLog.w(TAG, "Videos sitemap unavailable; using album channel")
+            }
         }
-        val (items, hasMore) = videoSitemap.pageSlice(videos, page)
-        return FeedPage(
-            items = items,
-            nextPage = if (hasMore) page + 1 else null,
-            hasMore = hasMore,
-            title = VIDEO_TITLE,
-            fromCache = false,
-        )
-    }
-
-    private suspend fun loadVideoFeedFromChannel(page: Int): FeedPage {
-        val path = CosersloveParsers.feedPath(COSERSLOVE_VIDEO_SECTION, page)
-            ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
-        val doc = Jsoup.parse(fetchText(COSERSLOVE_BASE_URL + "/" + path), COSERSLOVE_BASE_URL)
+        val path = CosersloveParsers.feedPath(section, page) ?: throw SiteException.Unsupported("CosersLove 频道不可用", id)
+        val doc = Jsoup.parse(fetchText("$COSERSLOVE_BASE_URL/$path"), COSERSLOVE_BASE_URL)
+        val fallback = section == COSERSLOVE_VIDEO_SECTION
         val items = CosersloveParsers.parseCards(doc)
+        if (items.isEmpty() && (page == 1 || fallback)) throw SiteException.ParseError("CosersLove 列表结构可能已更新", id)
         val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
         return FeedPage(
-            items = items,
+            items = if (fallback) items.map { it.copy(extra = it.extra + ("badge" to GALLERY_VIDEO_BADGE)) } else items,
             nextPage = if (hasMore) page + 1 else null,
+            nextCursor = ALBUM_CURSOR.takeIf { fallback && hasMore },
             hasMore = hasMore,
-            title = VIDEO_TITLE,
-            fromCache = false,
+            title = if (fallback) "含视频图集" else "最新图集",
         )
     }
 
@@ -143,6 +118,7 @@ class CosersloveSitePlugin(
         val suffix = if (page > 1) "&page=$page" else ""
         val body = withRetry { fetchText("$COSERSLOVE_BASE_URL/api/search.json?q=$keyword$suffix", SiteRequestKind.API) }
         val results = CosersloveParsers.parseSearchResults(body)
+        results.items.forEach { item -> item.pageCount?.let { declaredCounts.put(item.id, it) } }
         val total = maxOf(page, results.totalPages ?: page)
         return FeedPage(
             items = results.items,
@@ -157,75 +133,52 @@ class CosersloveSitePlugin(
         val albumId = CosersloveParsers.albumId(url) ?: resolveVideoAlbum(url)
             ?: throw SiteException.ParseError("无法识别 CosersLove 图集地址", id)
         val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
-        unlockedDetail(albumId, canonical)?.let { return it }
+        val unlocked = GalleryUnlockCache.take(id, albumId)
+        if (unlocked != null) {
+            val imageIds = unlocked.imageUrls.map { url ->
+                CosersloveParsers.parseImageUrl(url)?.takeIf { it.first == albumId }?.second
+                    ?: throw SiteException.ParseError("CosersLove 验证结果含无效图片，请重新验证", id)
+            }.distinct()
+            return detail(albumId, imageIds, unlocked.title.ifBlank { albumId })
+        }
         val firstHtml = withRetry { fetchText(canonical) }
         val firstDoc = Jsoup.parse(firstHtml, COSERSLOVE_BASE_URL)
         val meta = CosersloveParsers.parseAlbum(firstDoc, albumId)
         val imageIds = collectImageIds(albumId, firstHtml, CosersloveParsers.localeOf(firstDoc), meta.lastPage)
-        if (imageIds.isEmpty()) throw SiteException.ParseError("未在 CosersLove 图集中找到图片", id)
-        albumImageCache.put(albumId, imageIds)
-        val pages = DirectImageGallery.pages(
-            canonical,
-            images = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "lg") },
-            thumbs = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "md") },
-            originals = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "xl") },
-        )
-        val images = pages.map { it.imageUrl }
-        val item = MediaItem(
-            siteId = id,
-            id = albumId,
-            url = canonical,
-            kind = MediaKind.PHOTO,
-            title = meta.title,
-            coverUrl = meta.coverUrl.ifBlank { images.first() },
-            pageCount = images.size,
-            author = meta.author,
-            tags = meta.tags,
-        )
-        return GalleryDetail(
-            item = item,
-            description = meta.description,
-            pageCount = images.size,
-            pages = pages,
-            tags = meta.tags,
-            authors = listOfNotNull(meta.author),
-        )
+        return detail(albumId, imageIds, meta.title, meta)
     }
 
-    /**
-     * Builds the detail from a completed visible unlock instead of re-fetching a challenge-gated
-     * album. Image ids are recovered from the collected URLs so every md/lg/xl tier stays consistent.
-     */
-    private fun unlockedDetail(albumId: String, canonical: String): GalleryDetail? {
-        val unlocked = GalleryUnlockCache.peek(id, albumId) ?: return null
-        val imageIds = unlocked.imageUrls
-            .mapNotNull { CosersloveParsers.parseImageUrl(it)?.second }
-            .filter { it.isNotBlank() }
-            .distinct()
-        // Keep the pending unlock when nothing parsed so a later attempt can still consume it.
-        if (imageIds.isEmpty()) return null
-        GalleryUnlockCache.take(id, albumId)
-        albumImageCache.put(albumId, imageIds)
+    private fun detail(albumId: String, imageIds: List<String>, title: String, meta: CosersloveAlbumMeta? = null): GalleryDetail {
+        val expected = declaredCounts.get(albumId)
+        if (expected != null && expected != imageIds.size) {
+            throw SiteException.ParseError("CosersLove 图集张数不符（${imageIds.size}/$expected），请重新加载", id)
+        }
+        val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
         val pages = DirectImageGallery.pages(
             canonical,
             images = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "lg") },
             thumbs = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "md") },
             originals = imageIds.map { CosersloveParsers.imageUrl(albumId, it, "xl") },
         )
-        val images = pages.map { it.imageUrl }
         val item = MediaItem(
             siteId = id,
             id = albumId,
             url = canonical,
             kind = MediaKind.PHOTO,
-            title = unlocked.title.ifBlank { albumId },
-            coverUrl = images.firstOrNull().orEmpty(),
-            pageCount = images.size,
+            title = title,
+            coverUrl = meta?.coverUrl.orEmpty().ifBlank { pages.first().imageUrl },
+            pageCount = pages.size,
+            author = meta?.author,
+            tags = meta?.tags.orEmpty(),
         )
+        albumImageCache.put(albumId, imageIds)
         return GalleryDetail(
             item = item,
-            pageCount = images.size,
+            description = meta?.description.orEmpty(),
+            pageCount = pages.size,
             pages = pages,
+            tags = item.tags,
+            authors = listOfNotNull(item.author),
         )
     }
 
@@ -272,22 +225,35 @@ class CosersloveSitePlugin(
     /** Merges, in reading order: page 1 inline + continue, then every later page inline + continue. */
     private suspend fun collectImageIds(albumId: String, firstHtml: String, locale: String, lastPage: Int): List<String> =
         coroutineScope {
-            val permits = Semaphore(PAGE_CONCURRENCY)
-            val firstExtra = async { permits.withPermit { fetchContinueIds(albumId, 1, locale) } }
-            val later = (2..lastPage.coerceAtLeast(1)).map { page ->
-                async {
-                    permits.withPermit {
-                        val html = withRetry { fetchText(CosersloveParsers.albumPageUrl(albumId, page)) }
-                        CosersloveParsers.extractImageIds(html, albumId) + fetchContinueIds(albumId, page, locale)
-                    }
+            val ordered = linkedSetOf<String>()
+            for (batch in (1..lastPage).asSequence().chunked(PAGE_CONCURRENCY)) {
+                val pending = batch.associateWith { page -> async { readPage(albumId, page, locale, firstHtml) } }
+                for ((page, images) in pending) {
+                    if (!ordered.addAll(images.await())) throw missingPage(page)
                 }
             }
-            val ordered = LinkedHashSet<String>()
-            ordered += CosersloveParsers.extractImageIds(firstHtml, albumId)
-            ordered += firstExtra.await()
-            later.forEach { ordered += it.await() }
             ordered.toList()
         }
+
+    private suspend fun readPage(albumId: String, page: Int, locale: String, firstHtml: String): List<String> {
+        val html = try {
+            if (page == 1) firstHtml else withRetry { fetchText(CosersloveParsers.albumPageUrl(albumId, page)) }
+        } catch (error: SiteException.NotFound) {
+            throw missingPage(page, error)
+        }
+        val inline = CosersloveParsers.extractImageIds(html, albumId)
+        if (inline.isEmpty()) throw missingPage(page)
+        val extra = try {
+            fetchContinueIds(albumId, page, locale)
+        } catch (error: SiteException.ParseError) {
+            throw missingPage(page, error)
+        }
+        if ("data-reading-button" in html && extra.none { it !in inline }) throw missingPage(page)
+        return inline + extra
+    }
+
+    private fun missingPage(page: Int, cause: Throwable? = null) =
+        SiteException.ParseError("CosersLove 图集第 $page 页缺失或重复，请重新加载", id, cause)
 
     private suspend fun fetchContinueIds(albumId: String, page: Int, locale: String): List<String> {
         val response = withRetry {
@@ -301,10 +267,9 @@ class CosersloveSitePlugin(
                     body = CosersloveParsers.continueRequestBody(albumId, page, locale).toByteArray(Charsets.UTF_8),
                     contentType = "application/json",
                 ),
-            ).also { if (!it.isSuccessful && it.code != 404) throw httpFailure(it) }
+            ).cosersloveText(optional = true)
         }
-        if (!response.isSuccessful) return emptyList()
-        return CosersloveParsers.extractContinueImageIds(response.bodyText(), albumId)
+        return CosersloveParsers.extractContinueImageIds(response, albumId)
     }
 
     private suspend fun <T> withRetry(block: suspend () -> T): T = try {
@@ -315,16 +280,14 @@ class CosersloveSitePlugin(
     }
 
     override fun resolve(url: String): ResolvedLink? {
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true)) return null
-        if (!descriptor.matchesHost(uri.host.orEmpty())) return null
+        val path = CosersloveParsers.pathOf(url) ?: return null
         CosersloveParsers.albumId(url)?.let { albumId ->
             return ResolvedLink.Gallery(id, albumId, CosersloveParsers.canonicalAlbumUrl(albumId))
         }
         CosersloveParsers.videoId(url)?.let { videoId ->
-            return ResolvedLink.Video(id, videoId, COSERSLOVE_BASE_URL + "/video/" + videoId)
+            return ResolvedLink.Video(id, videoId, CosersloveParsers.canonicalVideoUrl(videoId))
         }
-        val (section, page) = CosersloveParsers.feedSectionAndPage(uri.path.orEmpty()) ?: return null
+        val (section, page) = CosersloveParsers.feedSectionAndPage(path) ?: return null
         return ResolvedLink.Feed(FeedRequest(siteId = id, section = section, page = page))
     }
 
@@ -332,6 +295,7 @@ class CosersloveSitePlugin(
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
+        is ResolvedLink.Video -> link.canonicalUrl
         is ResolvedLink.Feed -> {
             val path = CosersloveParsers.feedPath(link.request.section, link.request.page).orEmpty()
             if (path.isBlank()) COSERSLOVE_BASE_URL + "/" else COSERSLOVE_BASE_URL + "/" + path
@@ -349,28 +313,35 @@ class CosersloveSitePlugin(
         val response = httpClient.execute(
             SiteHttpRequest(url = url, siteId = id, kind = kind),
         )
-        if (response.isSuccessful) return response.bodyText()
-        throw httpFailure(response)
+        return response.cosersloveText()
     }
 
-    private fun httpFailure(response: SiteHttpResponse): SiteException {
-        val challenge = response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true ||
-            response.bodyText().contains("Just a moment", ignoreCase = true)
-        return when (response.code) {
-            403 -> SiteException.Forbidden(isChallenge = challenge, message = "CosersLove 触发安全验证", siteId = id)
-            404 -> SiteException.NotFound("CosersLove 资源不存在或已删除", id)
-            else -> SiteException.Network("CosersLove 请求失败（HTTP " + response.code + "）", id)
-        }
-    }
-
+    private val declaredCounts = LruCache<String, Int>(CACHE_ENTRIES)
     private val albumImageCache = LruCache<String, List<String>>(CACHE_ENTRIES)
 
     private companion object {
         const val TAG = "CosersloveSite"
-        const val VIDEO_TITLE = "含视频"
+        const val VIDEO_CURSOR = "sitemap"
+        const val ALBUM_CURSOR = "albums"
         const val PAGE_CONCURRENCY = 3
         const val SEARCH_TITLE = "搜索"
         const val RETRY_DELAY_MS = 250L
         const val CACHE_ENTRIES = 32
+    }
+}
+
+internal fun SiteHttpResponse.cosersloveText(optional: Boolean = false): String {
+    val id = SiteId.COSERSLOVE
+    val text = bodyText()
+    val challenge = header("cf-mitigated").equals("challenge", ignoreCase = true) ||
+        text.take(4096).contains("Just a moment", ignoreCase = true)
+    if (challenge || code == 403) throw SiteException.Forbidden(challenge, "CosersLove 访问受限", id)
+    if (isSuccessful) return text
+    if (optional && code == 404) return ""
+    throw when (code) {
+        404 -> SiteException.NotFound("CosersLove 资源不存在或已删除", id)
+        429 -> SiteException.RateLimited(siteId = id)
+        in 400..499 -> SiteException.ParseError("CosersLove 请求被拒绝（HTTP $code）", id)
+        else -> SiteException.Network("CosersLove 请求失败（HTTP $code）", id)
     }
 }

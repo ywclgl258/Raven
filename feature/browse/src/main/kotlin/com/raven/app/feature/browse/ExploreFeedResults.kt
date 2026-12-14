@@ -115,7 +115,7 @@ internal fun ExploreUiState.feedStage(): ExploreStage = when {
     isLoading && items.isEmpty() -> ExploreStage.Loading
     errorMessage != null && items.isEmpty() -> ExploreStage.Error
     items.isEmpty() -> ExploreStage.Empty
-    effectiveMediaKind == MediaKind.VIDEO -> ExploreStage.Video
+    items.first().kind == MediaKind.VIDEO -> ExploreStage.Video
     else -> ExploreStage.Gallery
 }
 

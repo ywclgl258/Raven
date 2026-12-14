@@ -14,7 +14,9 @@ import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import java.net.URI
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -38,12 +40,13 @@ internal data class CosersloveAlbumMeta(
  * that the challenge transport clicks before capturing the HTML.
  */
 internal object CosersloveParsers {
-    private val ALBUM_PATH = Regex("^/album/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:/\\d+)?/?\$")
-    private val VIDEO_PATH = Regex("^/video/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?\$")
-    private val IMAGE_PATH = Regex("img\\.coserslove\\.com/pic/([0-9a-f-]{36})/([0-9a-f-]{36})/(?:md|lg|xl)\\.avif")
+    private const val UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    private val ALBUM_PATH = Regex("/album/($UUID)(?:/\\d+)?/?")
+    private val VIDEO_PATH = Regex("/video/($UUID)/?")
+    private val STREAM = Regex("https://img\\.coserslove\\.com/videos/($UUID)/[A-Za-z0-9_-]+/master\\.m3u8")
+    private val IMAGE_PATH = Regex("https://img\\.coserslove\\.com/pic/($UUID)/($UUID)/(?:md|lg|xl)\\.avif")
     private val SUPPORTED_LOCALES = setOf("zh", "en", "ja")
-    private val ALBUM_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-    private val QUOTED_UUID = Regex("\"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\"")
+    private val ALBUM_ID = Regex(UUID)
     private val FEED_PAGE_PATH = Regex("^/page/(\\d+)/?\$")
     private val VIDEO_PAGE_PATH = Regex("^/albums/with-video(?:/page/(\\d+))?/?\$")
 
@@ -54,6 +57,10 @@ internal object CosersloveParsers {
     fun videoId(url: String): String? = pathOf(url)?.let { path ->
         VIDEO_PATH.matchEntire(path)?.groupValues?.get(1)
     }
+
+    fun streamId(url: String): String? = STREAM.matchEntire(url)?.groupValues?.get(1)
+
+    fun canonicalVideoUrl(videoId: String): String = "$COSERSLOVE_BASE_URL/video/$videoId"
 
     fun feedSectionAndPage(path: String): Pair<String, Int>? = when {
         path.isEmpty() || path == "/" -> COSERSLOVE_LATEST_SECTION to 1
@@ -86,7 +93,7 @@ internal object CosersloveParsers {
         doc.select("article.masonry-item").mapNotNull { card ->
             val img = card.selectFirst("img[src*='" + COSERSLOVE_MEDIA_HOST + "/pic/']") ?: return@mapNotNull null
             val cover = img.absUrl("src").ifBlank { img.attr("src") }
-            val albumId = IMAGE_PATH.find(cover)?.groupValues?.get(1) ?: return@mapNotNull null
+            val albumId = IMAGE_PATH.matchEntire(cover)?.groupValues?.get(1) ?: return@mapNotNull null
             val title = img.attr("alt").trim().ifBlank { card.text().trim() }
             if (title.isBlank()) return@mapNotNull null
             MediaItem(
@@ -144,8 +151,16 @@ internal object CosersloveParsers {
         val cover = doc.selectFirst("img[src*='" + COSERSLOVE_MEDIA_HOST + "/pic/" + albumId + "/']")
             ?.let { it.absUrl("src").ifBlank { it.attr("src") } }
             .orEmpty()
-        val lastPage = doc.selectFirst("a[aria-label='Last page']")?.attr("href")
-            ?.substringAfterLast('/')?.toIntOrNull()?.takeIf { it > 1 } ?: 1
+        val last = doc.selectFirst("a[aria-label='Last page']")
+        if (last == null && doc.selectFirst("a[aria-label='Next page'], a[rel=next]") != null) {
+            throw SiteException.ParseError("CosersLove 图集缺少末页信息", SiteId.COSERSLOVE)
+        }
+        val lastPage = if (last == null) 1 else {
+            val link = last.absUrl("href")
+            pathOf(link)?.trimEnd('/')?.substringAfterLast('/')?.toIntOrNull()
+                ?.takeIf { it > 0 && albumId(link) == albumId }
+                ?: throw SiteException.ParseError("CosersLove 图集末页地址无效", SiteId.COSERSLOVE)
+        }
         val tags = doc.select("a[href^='/tag/']").mapNotNull { link ->
             val slug = link.attr("href").removePrefix("/tag/").trim('/')
             val label = link.text().trim()
@@ -171,7 +186,7 @@ internal object CosersloveParsers {
             .toList()
 
     fun parseImageUrl(url: String): Pair<String, String>? =
-        IMAGE_PATH.find(url)?.let { it.groupValues[1] to it.groupValues[2] }
+        IMAGE_PATH.matchEntire(url)?.let { it.groupValues[1] to it.groupValues[2] }
 
     fun localeOf(doc: Document): String {
         val lang = doc.selectFirst("html")?.attr("lang").orEmpty().substringBefore('-').lowercase()
@@ -183,15 +198,28 @@ internal object CosersloveParsers {
 
     /** Reads the extra images returned by `/api/reading/continue`, tolerating URL or bare-id payloads. */
     fun extractContinueImageIds(body: String, albumId: String): List<String> {
-        val text = body.replace("\\/", "/")
-        val picPath = Regex("/pic/" + Regex.escape(albumId) + "/([0-9a-f-]{36})/")
-        val fromUrls = picPath.findAll(text).map { it.groupValues[1] }.distinct().toList()
-        if (fromUrls.isNotEmpty() || !text.trimStart().let { it.startsWith("{") || it.startsWith("[") }) return fromUrls
-        return QUOTED_UUID.findAll(text).map { it.groupValues[1] }.filter { it != albumId }.distinct().toList()
+        if (body.isBlank()) return emptyList()
+        val root = try {
+            Json.parseToJsonElement(body)
+        } catch (error: IllegalArgumentException) {
+            throw SiteException.ParseError("CosersLove 继续阅读响应损坏", SiteId.COSERSLOVE, error)
+        }
+        if (root is JsonObject && root.safeString("albumId").let { it.isNotEmpty() && it != albumId }) {
+            throw SiteException.ParseError("CosersLove 继续阅读图集不匹配", SiteId.COSERSLOVE)
+        }
+        val paths = Regex("/pic/$albumId/($UUID)/")
+        val images = paths.findAll(body.replace("\\/", "/")).map { it.groupValues[1] }.distinct().toList()
+        if (images.isNotEmpty()) return images
+        val ids = (root as? JsonObject)?.safeArray("ids") ?: root as? JsonArray
+            ?: throw SiteException.ParseError("CosersLove 继续阅读未返回图片列表", SiteId.COSERSLOVE)
+        return ids.map { entry ->
+            (entry as? JsonPrimitive)?.content?.takeIf { ALBUM_ID.matches(it) && it != albumId }
+                ?: throw SiteException.ParseError("CosersLove 继续阅读图片编号无效", SiteId.COSERSLOVE)
+        }.distinct()
     }
 
     fun albumLink(doc: Document): String? =
-        doc.selectFirst("a[href^='/album/']")?.attr("href")?.let { albumId(it) }
+        doc.selectFirst("a[href^='/album/']")?.attr("href")?.let { albumId(COSERSLOVE_BASE_URL + it) }
 
     private fun authorOf(scope: Element): AuthorRef? {
         val link = scope.selectFirst("a[href^='/coser/']") ?: return null
@@ -200,5 +228,10 @@ internal object CosersloveParsers {
         return AuthorRef(id = id, name = name, url = COSERSLOVE_BASE_URL + "/coser/" + id)
     }
 
-    private fun pathOf(url: String): String? = runCatching { URI(url).path }.getOrNull()
+    fun pathOf(url: String): String? {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        if (uri.scheme != "https" || uri.rawAuthority != uri.host) return null
+        if (uri.host != COSERSLOVE_HOST && uri.host != "www.$COSERSLOVE_HOST") return null
+        return uri.rawPath
+    }
 }

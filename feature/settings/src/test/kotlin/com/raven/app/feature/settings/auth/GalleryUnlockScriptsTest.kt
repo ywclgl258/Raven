@@ -8,6 +8,24 @@ class GalleryUnlockScriptsTest {
 
     private val coserHosts = listOf("img.coserslove.com")
 
+    @Test fun onlyStableExpandedPagesWithNewImagesCanAdvance() {
+        val previous = setOf("first")
+        val complete = setOf("first", "second")
+        fun canAdvance(items: Set<String>, stable: Boolean = true, pending: Boolean = false) =
+            canCommitUnlockPage(previous, items, stable, pending)
+        assertFalse(canAdvance(emptySet()))
+        assertFalse(canAdvance(previous))
+        assertFalse(canAdvance(complete, stable = false))
+        assertFalse(canAdvance(complete, pending = true))
+        assertTrue(canAdvance(complete))
+    }
+
+    @Test fun collectorReportsPendingExpansionInsteadOfAcceptingOnlyThePreview() {
+        val collect = GalleryUnlockScripts.collect(coserHosts)
+        assertTrue(collect.contains("pending:"))
+        assertTrue(collect.contains("[data-reading-button]"))
+    }
+
     @Test
     fun `collector prefers article wrappers then falls back to media hosts`() {
         val script = GalleryUnlockScripts.collect(coserHosts)

@@ -3,6 +3,9 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.ResolvedLink
+import kotlinx.coroutines.flow.single
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
@@ -133,7 +136,7 @@ class CosersloveVideoSitemapTest {
         val detail = plugin.videoSource.loadVideoDetail("https://coserslove.com/video/" + videoId)
 
         assertEquals(MediaKind.VIDEO, detail.item.kind)
-        assertTrue(detail.item.url.endsWith("/master.m3u8"))
+        assertEquals("$COSERSLOVE_BASE_URL/video/$videoId", detail.item.url)
         assertEquals(1, detail.streams.size)
         val hls = detail.streams.single()
         assertTrue(hls.isHls)
@@ -142,7 +145,7 @@ class CosersloveVideoSitemapTest {
     }
 
     @Test
-    fun `video feed cards carry the playable HLS url and VIDEO kind`() = runBlocking {
+    fun `video feed cards carry the work url and VIDEO kind`() = runBlocking {
         block("55555555-5555-5555-8555-555555555555", "Card")
         val page = plugin(sitemap(entries)).loadFeed(
             FeedRequest(siteId = SiteId.COSERSLOVE, section = COSERSLOVE_VIDEO_SECTION, page = 1),
@@ -150,6 +153,115 @@ class CosersloveVideoSitemapTest {
 
         val card = page.items.single()
         assertEquals(MediaKind.VIDEO, card.kind)
-        assertTrue(card.url.endsWith("/master.m3u8"))
+        assertEquals("$COSERSLOVE_BASE_URL/video/${card.id}", card.url)
+    }
+
+    private val video = "11111111-1111-5111-8111-111111111111"
+    private val other = "22222222-2222-5222-8222-222222222222"
+    private val canonical = "$COSERSLOVE_BASE_URL/video/$video"
+    private val playlist = "https://img.coserslove.com/videos/$video/abc/master.m3u8"
+    private val request = FeedRequest(SiteId.COSERSLOVE, section = "videos")
+
+    @Test fun shortcutAndLegacyUrlsReopenOnlyThePublishedStream() = runBlocking {
+        block(video, "Playable")
+        val site = plugin(sitemap(entries))
+        val item = site.loadFeed(request.copy(category = "videos", mediaKind = MediaKind.VIDEO)).items.single()
+        assertEquals(canonical, item.url)
+        assertEquals(video, (site.resolve(canonical) as ResolvedLink.Video).id)
+        assertEquals(canonical, site.canonicalize("$canonical/"))
+        for (url in listOf(item.url, playlist.replace("/abc/", "/old/"))) {
+            val detail = site.videoSource.playbackDetails(url).single()
+            assertEquals(item, detail.item)
+            assertEquals(playlist, detail.streams.single().url)
+        }
+        assertEquals(null, site.resolve(playlist))
+    }
+
+    @Test fun invalidCategoryPairsAndUntrustedPlaybackUrlsAreRejected() = runBlocking {
+        block(video, "Playable")
+        val site = plugin(sitemap(entries))
+        for (bad in listOf(request.copy(category = "other"), request.copy(section = "latest", category = "videos"))) {
+            assertTrue(runCatching { site.loadFeed(bad) }.exceptionOrNull() is SiteException.Unsupported)
+        }
+        for (bad in listOf(
+            canonical.replace("https:", "http:"), canonical.replace("coserslove.com", "evil.test"),
+            canonical.replace("coserslove.com", "user@coserslove.com"), playlist.replace("img.", "evil."),
+            playlist.replace("/abc/", "/../"), playlist.replace("/abc/", "/a/b/"), playlist + "?url=unsafe",
+        )) {
+            assertTrue(bad, runCatching { site.videoSource.loadVideoDetail(bad) }.exceptionOrNull() is SiteException.ParseError)
+        }
+    }
+
+    @Test fun damagedEntryCannotBorrowAnotherWorkOrSupplyAForeignPlaylist() = runBlocking {
+        block(video, "Broken")
+        block(other, "Actual &amp; Safe")
+        for (bad in listOf("", playlist.replace(video, other), playlist.replace("img.", "evil."))) {
+            val xml = sitemap(listOf(entries.first().replace(playlist, bad), entries.last(), entries.last()))
+            val item = plugin(xml).loadFeed(request).items.single()
+            assertEquals(other, item.id)
+            assertEquals("Actual & Safe", item.title)
+        }
+    }
+
+    private fun responding(reply: (String) -> Pair<Int, String>) = CosersloveSitePlugin(object : HttpClientAdapter {
+        override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+            val (status, body) = reply(request.url)
+            return SiteHttpResponse(status, request.url, body = body.toByteArray())
+        }
+    })
+
+    @Test fun genuineEmptyIsTerminalAndCorruptionDoesNotPoisonRetry() = runBlocking {
+        val empty = plugin(sitemap(emptyList())).loadFeed(request)
+        assertTrue(empty.items.isEmpty())
+        assertFalse(empty.hasMore)
+        block(video, "Recovered")
+        for (bad in listOf("broken", "<urlset>", sitemap(listOf("<url/>")), sitemap(entries).dropLast(2))) {
+            var body = bad
+            val site = responding { url ->
+                assertEquals(COSERSLOVE_VIDEOS_SITEMAP_URL, url)
+                200 to body
+            }
+            assertTrue(runCatching { site.loadFeed(request) }.exceptionOrNull() is SiteException.ParseError)
+            body = sitemap(entries)
+            assertEquals(video, site.loadFeed(request).items.single().id)
+        }
+    }
+
+    @Test fun challengesAndBrokenFallbackAreNotEmptySuccesses() = runBlocking {
+        for (code in listOf(200, 403, 503)) {
+            val site = responding { url ->
+                assertEquals(COSERSLOVE_VIDEOS_SITEMAP_URL, url)
+                code to "<title>Just a moment...</title>"
+            }
+            val error = runCatching { site.loadFeed(request) }.exceptionOrNull()
+            assertTrue(error is SiteException.Forbidden && error.isChallenge)
+        }
+        val broken = responding { if (it.endsWith(".xml")) 503 to "down" else 200 to "bad" }
+        assertTrue(runCatching { broken.loadFeed(request) }.exceptionOrNull() is SiteException.ParseError)
+        val offline = responding { throw SiteException.Network("offline") }
+        assertTrue(runCatching { offline.loadFeed(request) }.exceptionOrNull() is SiteException.Network)
+    }
+
+    @Test fun fallbackPagesRemainAlbumsWhenNetworkRecovers() = runBlocking {
+        var maps = 0
+        block(video, "Recovered")
+        val site = responding { url ->
+            if (url.endsWith(".xml")) {
+                if (++maps == 1) throw SiteException.Network("offline")
+                200 to sitemap(entries)
+            } else {
+                val album = if (url.endsWith("/page/2")) other else video
+                val image = CosersloveParsers.imageUrl(album, video, "md")
+                200 to """<article class="masonry-item"><a href="/video/$other"><img src="$image" alt="Work"></a></article>
+                    <a rel="next" href="/albums/with-video/page/2">Next</a>"""
+            }
+        }
+        val first = site.loadFeed(request)
+        val second = site.loadFeed(request.copy(page = requireNotNull(first.nextPage), cursor = first.nextCursor))
+        assertEquals(1, maps)
+        assertEquals(other, second.items.single().id)
+        assertEquals(MediaKind.PHOTO, second.items.single().kind)
+        assertEquals("含视频", second.items.single().extra["badge"])
+        assertEquals(MediaKind.VIDEO, site.loadFeed(request).items.single().kind)
     }
 }

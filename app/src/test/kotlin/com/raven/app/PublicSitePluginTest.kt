@@ -28,6 +28,10 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.sites.gallery.CosersloveSitePlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -87,6 +91,43 @@ class PublicSitePluginTest {
             .supportedMediaKinds
         assertEquals(kinds, advertised(original))
         assertTrue(advertised(CatalogSite(dual)).isEmpty())
+    }
+
+    @Test fun coserslovePublicFeedAndPlaybackUseOneWorkerSitemapWithoutHostRetry() = runTest {
+        val id = "11111111-1111-5111-8111-111111111111"
+        val work = "https://coserslove.com/video/$id"
+        val hls = "https://img.coserslove.com/videos/$id/abc/master.m3u8"
+        val xml = """<urlset xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+            <url><loc>$work</loc><video:video>
+            <video:thumbnail_loc>https://img.coserslove.com/pic/$id/$id/md.avif</video:thumbnail_loc>
+            <video:title>Clip</video:title><video:content_loc>$hls</video:content_loc>
+            </video:video></url></urlset>"""
+        val requests = mutableListOf<String>()
+        fun site(name: String) = CosersloveSitePlugin(object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                requests += "$name:${request.url}"
+                return SiteHttpResponse(200, request.url, body = xml.toByteArray())
+            }
+        })
+        val worker = site("worker")
+        val calls = mutableListOf<String>()
+        val plugin = PublicSitePlugin(site("host"), { false }) { operation, payload ->
+            calls += operation
+            if (operation == "feed") Json.encodeToString(worker.loadFeed(Json.decodeFromString<FeedRequest>(payload)))
+            else Json.encodeToString(worker.videoSource.loadVideoDetail(payload))
+        }
+        val request = FeedRequest(plugin.id, section = "videos")
+        val card = requireNotNull(plugin.feedSource).loadFeed(request).items.single()
+        val source = requireNotNull(plugin.videoSource)
+        val detail = source.playbackDetails(work).toList().single()
+        assertEquals(listOf("worker:https://coserslove.com/sitemaps/videos.xml"), requests)
+        assertEquals(listOf("feed", "video"), calls)
+        assertEquals(work, card.url)
+        assertEquals(card, detail.item)
+        assertEquals(hls, detail.streams.single().url)
+        assertEquals(detail, source.playbackDetails(hls).toList().single())
+        assertEquals(listOf("feed", "video"), calls)
+        assertEquals("host:https://coserslove.com/sitemaps/videos.xml", requests.last())
     }
 
     @Test fun publicVideoAndSeriesRejectCrossSiteOutputAndHeaders() = runTest {

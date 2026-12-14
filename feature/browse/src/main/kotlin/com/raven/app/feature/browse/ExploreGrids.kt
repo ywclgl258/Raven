@@ -154,7 +154,7 @@ internal fun ExploreGalleryGrid(
                         recordBoundedAspectRatio(aspectRatioCache, item.browseKey, ratio)
                     },
                     progressFraction = readingProgressMap[item.id],
-                    badgeText = badgeProvider?.invoke(item) ?: item.language?.takeIf { it.isNotBlank() },
+                    badgeText = badgeProvider?.invoke(item) ?: item.language?.takeIf { it.isNotBlank() } ?: item.extra["badge"],
                 )
             }
 

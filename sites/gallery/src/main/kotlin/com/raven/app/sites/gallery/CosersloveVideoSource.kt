@@ -1,7 +1,5 @@
 package com.raven.app.sites.gallery
 
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -18,30 +16,17 @@ import com.raven.app.core.sitespi.VideoSource
  * and it still needs the user's browser verification.
  */
 internal fun cosersloveVideoSource(
-    plugin: CosersloveSitePlugin,
     sitemap: CosersloveVideoSitemap,
 ): VideoSource = object : VideoSource {
     override suspend fun loadVideoDetail(url: String): VideoDetail {
-        val videoId = CosersloveParsers.videoId(url)
+        // A saved HLS URL identifies an old card only. Never play the caller's URL.
+        val videoId = CosersloveParsers.videoId(url) ?: CosersloveParsers.streamId(url)
             ?: throw SiteException.ParseError("无法识别 CosersLove 视频地址", SiteId.COSERSLOVE)
-        val videos = try {
-            sitemap.loadVideos()
-        } catch (error: SiteException.Network) {
-            throw SiteException.Network("CosersLove 视频清单不可用(" + error.message + ")", SiteId.COSERSLOVE)
-        }
-        val work = videos.works.firstOrNull { it.id == videoId }
+        val work = sitemap.loadVideos().firstOrNull { it.item.id == videoId }
             ?: throw SiteException.NotFound("该视频未出现在 CosersLove 视频清单中", SiteId.COSERSLOVE)
-        val item = MediaItem(
-            siteId = SiteId.COSERSLOVE,
-            id = work.id,
-            url = work.streamUrl,
-            kind = MediaKind.VIDEO,
-            title = work.title,
-            coverUrl = work.thumbnail,
-        )
         return VideoDetail(
-            item = item,
-            description = work.title,
+            item = work.item,
+            description = work.item.title,
             streams = listOf(
                 VideoStream(
                     quality = "HLS",

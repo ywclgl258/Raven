@@ -33,6 +33,20 @@ import org.koin.dsl.module
  */
 class SitePluginContractTest {
 
+    @Test fun cosersloveHasTwoFeedTargetsButOnlyAlbumSearch() {
+        val site = requireNotNull(buildRegistry().get(SiteId.COSERSLOVE))
+        val descriptor = site.descriptor
+        assertEquals(MediaKind.PHOTO, descriptor.primaryKind)
+        assertEquals(setOf(MediaKind.PHOTO, MediaKind.VIDEO), descriptor.supportedKinds)
+        assertTrue(descriptor.hasCapability(SiteCapability.DUAL_MEDIA))
+        val channel = site.featuredSections().single { it.id == "videos" }
+        assertEquals("videos", channel.category)
+        assertEquals(MediaKind.VIDEO, channel.mediaKind)
+        assertFalse(MediaKind.VIDEO in requireNotNull(site.searchSource).supportedMediaKinds)
+        assertFalse(descriptor.matchesRequestHost("img.coserslove.com"))
+        assertTrue(descriptor.matchesMediaHost("img.coserslove.com"))
+    }
+
     private fun buildRegistry(): SiteRegistry {
         val koinApp = koinApplication {
             modules(

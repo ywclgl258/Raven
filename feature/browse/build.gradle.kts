@@ -30,4 +30,5 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     add("testDebugImplementation", project(":sites:video"))
+    add("testDebugImplementation", project(":sites:gallery"))
 }

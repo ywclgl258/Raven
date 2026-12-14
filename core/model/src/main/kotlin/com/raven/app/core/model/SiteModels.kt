@@ -2,6 +2,7 @@ package com.raven.app.core.model
 
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * Strongly typed site identifier. Serializes transparently as a plain JSON string.
@@ -241,6 +242,8 @@ data class SiteSectionSpec(
     val requiresAuth: Boolean = false,
     val groupTitle: String? = null,
     val accountList: SiteAccountList? = null,
+    /** Local, whole-feed fallback. Does not advertise another selectable channel or search scope. */
+    @Transient val fallbackMediaKind: MediaKind? = null,
 )
 
 /** Declared read-only channel semantics, never proof of login or item membership. */

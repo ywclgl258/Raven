@@ -43,7 +43,7 @@ internal fun ColumnScope.SiteFeedStream(
             uiState.errorMessage != null && uiState.items.isEmpty() -> SiteFeedStage.Error
             uiState.items.isEmpty() -> SiteFeedStage.Empty
             isDirectoryFeed -> SiteFeedStage.Directory
-            uiState.effectiveMediaKind == MediaKind.VIDEO -> SiteFeedStage.Video
+            uiState.items.first().kind == MediaKind.VIDEO -> SiteFeedStage.Video
             else -> SiteFeedStage.Gallery
         }
         RavenContentCrossfade(targetState = feedStage) { stage ->

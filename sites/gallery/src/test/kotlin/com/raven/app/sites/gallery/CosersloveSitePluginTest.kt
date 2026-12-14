@@ -5,6 +5,8 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.UnlockedGallery
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -131,7 +133,7 @@ class CosersloveSitePluginTest {
     fun `continue api challenge surfaces as forbidden`() = runBlocking {
         val plugin = CosersloveSitePlugin(
             FakeHttp(
-                mapOf("https://coserslove.com/album/$albumId" to albumPage1.replace("Last page", "x")),
+                mapOf("https://coserslove.com/album/$albumId" to albumPage1),
                 continueBodies = emptyMap(),
                 continueStatus = 403,
             ),
@@ -259,6 +261,81 @@ class CosersloveSitePluginTest {
         assertTrue(page.items.isEmpty())
         assertTrue(http.requests.isEmpty())
     }
+    private val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
+
+    @Test fun tenPageUnionHasTheDeclaredCountAndFinalContinueImage() = runBlocking {
+        val ids = List(148) { java.util.UUID.nameUUIDFromBytes("fixture-$it".toByteArray()).toString() }
+        val chunks = ids.chunked(15)
+        val bodies = mutableMapOf<Int, String>()
+        val pages = chunks.mapIndexed { index, chunk ->
+            val page = index + 1
+            val last = """<a aria-label="Last page" href="/album/$albumId/10">end</a>"""
+            val inline = chunk.take(6).joinToString("") { "<img src='${CosersloveParsers.imageUrl(albumId, it, "lg")}'>" }
+            bodies[page] = chunk.drop(5).joinToString(",", "{\"ids\":[", "]}") { "\"$it\"" }
+            CosersloveParsers.albumPageUrl(albumId, page) to (inline + last)
+        }.toMap()
+        val search = "$COSERSLOVE_BASE_URL/api/search.json?q=album" to searchJson.replace(":20,", ":148,")
+        val site = CosersloveSitePlugin(FakeHttp(pages + search, bodies))
+        val album = site.search(FeedRequest(site.id, query = "album")).items.first()
+        val detail = site.loadGalleryDetail(album.url)
+        assertEquals(album.pageCount, detail.pageCount)
+        assertEquals(ids, detail.pages.map { CosersloveParsers.parseImageUrl(it.imageUrl)?.second })
+        assertEquals(CosersloveParsers.imageUrl(albumId, ids.last(), "xl"), site.loadGalleryPage(detail, 148, false).originalImageUrl)
+    }
+
+    @Test fun incompletePaginationOrBrokenContinuationCannotBecomeAPreviewOnlyDetail() = runBlocking {
+        val incomplete = albumPage1.replace("Last page", "missing")
+        val singlePage = incomplete.replace("Next page", "missing")
+        for ((html, extra) in listOf(
+            incomplete to defaultContinue,
+            singlePage to mapOf(1 to """{"error":"failed"}"""),
+            singlePage to mapOf(1 to """{"ids":["bad"]}"""),
+        )) {
+            val site = CosersloveSitePlugin(FakeHttp(mapOf(canonical to html), extra))
+            assertTrue(runCatching { site.loadGalleryDetail(canonical) }.exceptionOrNull() is SiteException.ParseError)
+        }
+    }
+
+    @Test fun emptyOrDuplicatePageCannotSeedTheImageCache() = runBlocking {
+        for (invalid in listOf("<html/>", albumPage1)) {
+            val pages = mutableMapOf(canonical to albumPage1, "$canonical/2" to invalid)
+            val site = CosersloveSitePlugin(FakeHttp(pages, defaultContinue))
+            val failure = runCatching { site.loadGalleryDetail(canonical) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError && failure.message.contains("第 2 页"))
+            pages["$canonical/2"] = albumPage2
+            val last = site.resolvePageImage(DirectImageGallery.pageUrl(canonical, 5), false, false)
+            assertEquals(CosersloveParsers.imageUrl(albumId, imageD, "lg"), last.imageUrl)
+        }
+    }
+
+    @Test fun declaredCountAppliesToDirectAndVisibleUnlockBeforeCaching() = runBlocking {
+        val pages = mapOf(canonical to albumPage1, "$canonical/2" to albumPage2,
+            "$COSERSLOVE_BASE_URL/api/search.json?q=album" to searchJson)
+        val site = CosersloveSitePlugin(FakeHttp(pages, defaultContinue))
+        site.search(FeedRequest(site.id, query = "album"))
+        val urls = listOf(imageA, imageB).map { CosersloveParsers.imageUrl(albumId, it, "lg") }
+        try {
+            GalleryUnlockCache.put(UnlockedGallery(site.id, albumId, imageUrls = urls))
+            for (count in listOf(2, 5)) {
+                val failure = runCatching { site.loadGalleryDetail(canonical) }.exceptionOrNull()
+                assertTrue(failure is SiteException.ParseError && "$count/20" in failure.message)
+            }
+        } finally {
+            GalleryUnlockCache.clear()
+        }
+    }
+
+    @Test fun visibleUnlockDoesNotRebaseForeignImagesOntoRequestedAlbum() = runBlocking {
+        val site = plugin()
+        val urls = listOf(albumId, imageB).map { CosersloveParsers.imageUrl(it, imageA, "lg") }
+        try {
+            GalleryUnlockCache.put(UnlockedGallery(site.id, albumId, imageUrls = urls))
+            assertTrue(runCatching { site.loadGalleryDetail(canonical) }.exceptionOrNull() is SiteException.ParseError)
+        } finally {
+            GalleryUnlockCache.clear()
+        }
+    }
+
     private class FakeHttp(
         private val pages: Map<String, String>,
         private val continueBodies: Map<Int, String> = emptyMap(),

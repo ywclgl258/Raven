@@ -456,7 +456,7 @@ class GallerySitesPluginsTest {
             val registry = SiteRegistry(plugins.sortedBy { order[it.id] ?: Int.MAX_VALUE })
             assertEquals(SiteId.PHOTO_SITES, registry.byPrimaryKind(MediaKind.PHOTO).map { it.id })
             assertEquals(
-                listOf(SiteId.COSPLAYTELE, SiteId.XXCOSPLAY, SiteId.PIXIBB),
+                listOf(SiteId.COSPLAYTELE, SiteId.XXCOSPLAY, SiteId.COSERSLOVE, SiteId.PIXIBB),
                 registry.supportingKind(MediaKind.VIDEO).map { it.id },
             )
 

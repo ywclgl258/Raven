@@ -19,21 +19,24 @@ private val COSERSLOVE_SECTIONS = listOf(
     SiteSectionSpec(id = COSERSLOVE_LATEST_SECTION, title = "最新图集"),
     SiteSectionSpec(
         id = COSERSLOVE_VIDEO_SECTION,
-        title = "含视频",
-        subtitle = "带视频的图集",
-        category = "videos",
+        title = "视频",
+        subtitle = "清单连接失败时显示含视频图集",
+        category = COSERSLOVE_VIDEO_SECTION,
+        mediaKind = MediaKind.VIDEO,
+        fallbackMediaKind = MediaKind.PHOTO,
     ),
 )
 
-/** CosersLove is registered as a photo site; video works link back to their album. */
 internal fun buildCosersloveDescriptor(): SiteDescriptor = SiteDescriptor(
     id = SiteId.COSERSLOVE,
     displayName = "CosersLove",
     shortName = "Coser",
     primaryKind = MediaKind.PHOTO,
+    supportedKinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO),
     defaultHost = COSERSLOVE_HOST,
     capabilities = setOf(
         SiteCapability.FEED,
+        SiteCapability.DUAL_MEDIA,
         SiteCapability.SEARCH,
         SiteCapability.ORIGINAL_IMAGES,
         SiteCapability.CHALLENGE_VERIFICATION,

@@ -6,98 +6,96 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
-import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
+import javax.xml.parsers.SAXParserFactory
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.SAXException
+import org.xml.sax.helpers.DefaultHandler
 
-/**
- * Free-of-challenge enumeration of every video work on CosersLove via
- * `https://coserslove.com/sitemaps/videos.xml` (5.6 MB, no `cf_clearance` needed).
- *
- * The sitemap mirrors each video three times under `/video/{uuid}`, `/en/video/{uuid}` and
- * `/ja/video/{uuid}`; keeping only exact-origin entries (`/video/`) dedupes it. Entries carry
- * `<video:title>` and `<video:thumbnail_loc>`, which map directly onto a photo card.
- */
-internal class CosersloveVideoSitemap(
-    private val httpClient: HttpClientAdapter,
-) {
-    data class VideoWork(
-        val id: String,
-        val title: String,
-        val thumbnail: String,
-        /** Direct HLS playlist on the image CDN; needs no challenge to play. */
-        val streamUrl: String,
-    )
+/** Stream the large sitemap, committing only complete, same-work entries at the end of each url. */
+internal class CosersloveVideoSitemap(private val httpClient: HttpClientAdapter) {
+    data class VideoWork(val item: MediaItem, val streamUrl: String)
 
-    data class Videos(val items: List<MediaItem>, val works: List<VideoWork>, val sourceUrl: String)
+    @Volatile private var cache: List<VideoWork>? = null
 
-    private var cache: Videos? = null
-
-    suspend fun loadVideos(): Videos {
+    suspend fun loadVideos(): List<VideoWork> {
         cache?.let { return it }
         val response = httpClient.execute(
-            SiteHttpRequest(
-                url = COSERSLOVE_VIDEOS_SITEMAP_URL,
-                siteId = SiteId.COSERSLOVE,
-                kind = SiteRequestKind.API,
-            ),
+            SiteHttpRequest(COSERSLOVE_VIDEOS_SITEMAP_URL, siteId = SiteId.COSERSLOVE, kind = SiteRequestKind.API),
         )
-        if (!response.isSuccessful) {
-            throw SiteException.Network("CosersLove 视频清单下载失败（HTTP " + response.code + "）", SiteId.COSERSLOVE)
+        val body = response.cosersloveText()
+        val handler = SitemapHandler()
+        try {
+            if (body.contains("<!DOCTYPE", ignoreCase = true)) throw SAXException("Unexpected DTD")
+            SAXParserFactory.newInstance().newSAXParser().parse(InputSource(body.reader()), handler)
+        } catch (error: SAXException) {
+            throw SiteException.ParseError("CosersLove 视频清单格式异常", SiteId.COSERSLOVE, error)
         }
-        return parse(response).also { cache = it }
+        return handler.works.values.toList().also { if (it.isNotEmpty()) cache = it }
     }
 
-    internal fun parse(response: SiteHttpResponse): Videos {
-        val body = response.bodyText()
-        val works = VIDEO_BLOCK.findAll(body).mapNotNull { match ->
-            val id = match.groupValues[1]
-            if (!VIDEO_ID.matches(id)) return@mapNotNull null
-            val thumb = match.groupValues[2].trim()
-            val title = match.groupValues[3].trim().ifBlank { id }
-            val stream = match.groupValues[4].trim()
-            VideoWork(id = id, title = title, thumbnail = thumb, streamUrl = stream)
-        }.toList()
-        val items = works.map { work ->
-            MediaItem(
+    fun pageSlice(videos: List<VideoWork>, page: Int): Pair<List<MediaItem>, Boolean> {
+        val from = (page - 1L) * VIDEOS_PER_PAGE
+        if (from >= videos.size) return emptyList<MediaItem>() to false
+        val to = minOf(from + VIDEOS_PER_PAGE, videos.size.toLong()).toInt()
+        return videos.subList(from.toInt(), to).map { it.item } to (to < videos.size)
+    }
+
+    private class SitemapHandler : DefaultHandler() {
+        val works = linkedMapOf<String, VideoWork>()
+        private val path = mutableListOf<String>()
+        private val fields = mutableMapOf<String, String>()
+        private val text = StringBuilder()
+        private var hasEntries = false
+
+        override fun startElement(uri: String, localName: String, qName: String, attributes: Attributes) {
+            if (path.isEmpty() && qName != "urlset") throw SAXException("Expected urlset")
+            if (path.size == 1) {
+                if (qName != "url") throw SAXException("Expected url")
+                hasEntries = true
+                fields.clear()
+            }
+            path.add(qName)
+            text.setLength(0)
+        }
+
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+            if (path.size <= 2 && (start until start + length).any { !ch[it].isWhitespace() }) {
+                throw SAXException("Unexpected text")
+            }
+            text.append(ch, start, length)
+        }
+
+        override fun endElement(uri: String, localName: String, qName: String) {
+            when {
+                path.size == 3 && qName == "loc" -> fields[qName] = text.toString().trim()
+                path.size == 4 && path[2] == "video:video" -> fields[qName] = text.toString().trim()
+                path.size == 2 -> addWork()
+                path.size == 1 && hasEntries && works.isEmpty() -> throw SAXException("No valid works")
+            }
+            path.removeAt(path.lastIndex)
+        }
+
+        private fun addWork() {
+            val location = fields["loc"] ?: return
+            val id = CosersloveParsers.videoId(location) ?: return
+            val stream = fields["video:content_loc"] ?: return
+            if (location != CosersloveParsers.canonicalVideoUrl(id) || CosersloveParsers.streamId(stream) != id) return
+            val cover = fields["video:thumbnail_loc"].orEmpty()
+            val item = MediaItem(
                 siteId = SiteId.COSERSLOVE,
-                id = work.id,
-                // The HLS master playlist is challenge-free, so the card carries the playable URL
-                // directly; opening it resolves through [com.raven.app.core.sitespi.ResolvedLink.Video].
-                url = work.streamUrl.ifBlank { COSERSLOVE_BASE_URL + "/video/" + work.id },
+                id = id,
+                url = location,
                 kind = MediaKind.VIDEO,
-                title = work.title,
-                coverUrl = work.thumbnail.ifBlank { COSERSLOVE_BASE_URL + "/logo.png" },
+                title = fields["video:title"].orEmpty().ifBlank { id },
+                coverUrl = cover.takeIf { CosersloveParsers.parseImageUrl(it) != null }.orEmpty(),
             )
+            works.putIfAbsent(id, VideoWork(item, stream))
         }
-        return Videos(items = items, works = works, sourceUrl = COSERSLOVE_VIDEOS_SITEMAP_URL)
-    }
-
-    /** Direct HLS playlist for [videoId] from the sitemap, if it was published there. */
-    fun streamUrlOf(videos: Videos, videoId: String): String? =
-        videos.works.firstOrNull { it.id == videoId }?.streamUrl?.takeIf { it.isNotBlank() }
-
-    /** 24 items per page, matching the site channel's page size; the sitemap holds the full set. */
-    fun pageSlice(videos: Videos, page: Int): Pair<List<MediaItem>, Boolean> {
-        val safePage = page.coerceAtLeast(1)
-        val from = (safePage - 1) * VIDEOS_PER_PAGE
-        if (from >= videos.items.size) return emptyList<MediaItem>() to false
-        val to = minOf(from + VIDEOS_PER_PAGE, videos.items.size)
-        return videos.items.subList(from, to) to (to < videos.items.size)
     }
 
     private companion object {
-        /**
-         * Only exact-origin `<loc>` (zh) blocks are matched, so each video appears once.
-         * Field order on the site is thumbnail_loc -> title -> description -> content_loc.
-         */
-        val VIDEO_BLOCK = Regex(
-            "<loc>https://coserslove\\.com/video/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})</loc>.*?" +
-                "<video:thumbnail_loc>([^<]+)</video:thumbnail_loc>.*?" +
-                "<video:title>([^<]+)</video:title>.*?" +
-                "<video:content_loc>([^<]+)</video:content_loc>.*?</url>",
-            RegexOption.DOT_MATCHES_ALL,
-        )
-        val VIDEO_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
         const val VIDEOS_PER_PAGE = 24
     }
 }

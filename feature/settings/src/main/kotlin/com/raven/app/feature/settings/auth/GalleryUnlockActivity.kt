@@ -55,8 +55,7 @@ class GalleryUnlockActivity : ComponentActivity() {
     private var albumTitle: String = ""
     private var totalPages: Int = 1
     private var currentPage: Int = 1
-    private val collected = LinkedHashMap<Int, Pair<String, String?>>()
-    private var lastIndexBase = 0
+    private val collected = linkedMapOf<String, String?>()
     private var statusText by mutableStateOf("正在打开图集…")
     private var progress by mutableFloatStateOf(0f)
     private var failed by mutableStateOf(false)
@@ -104,8 +103,8 @@ class GalleryUnlockActivity : ComponentActivity() {
                 )
             }
             RavenSecondaryButton(
-                text = if (failed) "重试" else "完成并返回",
-                onClick = { if (failed) retry() else finishWithResult() },
+                text = if (failed) "重试" else getString(android.R.string.cancel),
+                onClick = { if (failed) retry() else finish() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -131,19 +130,17 @@ class GalleryUnlockActivity : ComponentActivity() {
 
     private fun onLoaded(view: WebView) {
         if (webView !== view || failed) return
-        if (currentPage == 1 && totalPages == 1) {
-            evaluate(GalleryUnlockScripts.discoverPages()) { json ->
-                val probe = runCatching { JSONObject(json ?: "{}") }.getOrDefault(JSONObject())
-                if (probe.optBoolean("challenge", false)) {
-                    statusText = "请在本页完成安全验证，通过后会自动继续…"
-                    return@evaluate
-                }
+        evaluate(GalleryUnlockScripts.discoverPages()) { json ->
+            val probe = runCatching { JSONObject(json ?: "{}") }.getOrNull()
+            if (probe?.optBoolean("challenge", false) == true) {
+                statusText = "请在本页完成安全验证，通过后会自动继续…"
+                return@evaluate
+            }
+            if (probe == null || !probe.has("pages")) return@evaluate failPage()
+            if (currentPage == 1) {
                 albumTitle = probe.optString("title").trim()
                 totalPages = probe.optInt("pages", 1).coerceAtLeast(1)
-                statusText = "第 1/$totalPages 页：展开图片中…"
-                revealCurrent()
             }
-        } else {
             statusText = "第 $currentPage/$totalPages 页：展开图片中…"
             revealCurrent()
         }
@@ -157,27 +154,33 @@ class GalleryUnlockActivity : ComponentActivity() {
     private fun revealCurrent() {
         if (!advancing.compareAndSet(false, true)) return
         evaluate(GalleryUnlockScripts.clickExpand()) {
-            pollCollected(previous = 0, stable = 0, waitedMs = 0L)
+            pollCollected(previous = emptySet(), stable = 0, waitedMs = 0L)
         }
     }
 
-    private fun pollCollected(previous: Int, stable: Int, waitedMs: Long) {
+    private fun pollCollected(previous: Set<String>, stable: Int, waitedMs: Long) {
         evaluate(GalleryUnlockScripts.collect(mediaHosts)) { json ->
-            val items = runCatching { JSONObject(json ?: "{}").optJSONArray("items") }.getOrNull()
-            val count = items?.length() ?: 0
-            val grown = count > previous
-            val nextStable = if (grown) 0 else stable + 1
-            val settled = count > 0 && !grown && nextStable >= STABLE_POLLS
-            val timedOut = waitedMs >= MAX_WAIT_MS
-            if (!settled && !timedOut) {
+            val result = runCatching { JSONObject(json ?: "{}") }.getOrNull()
+            val items = result?.optJSONArray("items") ?: return@evaluate failPage()
+            val urls = buildMap {
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val url = item.optString("url").takeIf { it.startsWith("https://") } ?: continue
+                    put(url, item.optString("full").takeIf { it.startsWith("https://") })
+                }
+            }
+            val pending = result.optBoolean("pending", true)
+            val nextStable = if (!pending && previous == urls.keys) stable + 1 else 0
+            if (!canCommitUnlockPage(collected.keys, urls.keys, nextStable >= STABLE_POLLS, pending)) {
+                if (waitedMs >= MAX_WAIT_MS) return@evaluate failPage()
                 val view = webView ?: return@evaluate
                 view.postDelayed({
-                    if (webView === view) pollCollected(count, nextStable, waitedMs + POLL_INTERVAL_MS)
+                    if (webView === view && !failed) pollCollected(urls.keys, nextStable, waitedMs + POLL_INTERVAL_MS)
                 }, POLL_INTERVAL_MS)
                 return@evaluate
             }
-            commitItems(items)
-            progress = if (totalPages <= 1) 1f else currentPage.toFloat() / totalPages
+            collected.putAll(urls)
+            progress = currentPage.toFloat() / totalPages
             if (currentPage >= totalPages) {
                 finishWithResult()
             } else {
@@ -189,18 +192,10 @@ class GalleryUnlockActivity : ComponentActivity() {
         }
     }
 
-    private fun commitItems(items: org.json.JSONArray?) {
-        var index = lastIndexBase
-        if (items != null) {
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                val standard = item.optString("url").takeIf { it.startsWith("https://") } ?: continue
-                val full = item.optString("full").takeIf { it.startsWith("https://") }
-                collected.putIfAbsent(index, standard to full)
-                index += 1
-            }
-        }
-        lastIndexBase = index
+    private fun failPage() {
+        failed = true
+        statusText = getString(R.string.gallery_unlock_missing_page, currentPage)
+        advancing.set(false)
     }
 
     private fun evaluate(script: String, callback: (String?) -> Unit) {
@@ -211,20 +206,13 @@ class GalleryUnlockActivity : ComponentActivity() {
     }
 
     private fun finishWithResult() {
-        val urls = collected.values.map { it.first }
-        if (urls.isEmpty()) {
-            failed = true
-            statusText = "未能读取图片，请重试。"
-            advancing.set(false)
-            return
-        }
         GalleryUnlockCache.put(
             UnlockedGallery(
                 siteId = siteId,
                 albumId = albumId,
                 title = albumTitle,
-                imageUrls = urls,
-                originalUrls = collected.values.map { it.second },
+                imageUrls = collected.keys.toList(),
+                originalUrls = collected.values.toList(),
             ),
         )
         setResult(RESULT_OK)
@@ -234,7 +222,6 @@ class GalleryUnlockActivity : ComponentActivity() {
     private fun retry() {
         failed = false
         collected.clear()
-        lastIndexBase = 0
         currentPage = 1
         totalPages = 1
         advancing.set(false)
