@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.security.SignedMirrorManifest
@@ -41,9 +43,9 @@ private data class CatalogEntry(
     val entry: String? = null,
     val descriptor: SiteDescriptor? = null,
 ) {
-    fun checkUpgrade(old: CatalogEntry) {
+    fun checkUpgrade(old: CatalogEntry, signedOrigins: Boolean) {
         require(old.status != "retired" || status == old.status)
-        require(descriptor?.defaultHost == old.descriptor?.defaultHost)
+        require(signedOrigins && descriptor != null || descriptor?.defaultHost == old.descriptor?.defaultHost)
         require(version >= old.version && (version != old.version || copy(status = old.status) == old))
     }
 }
@@ -56,9 +58,10 @@ private data class Index(
     val workerSha256: String? = null,
 ) {
     fun validate(previous: Index?) {
-        require(schemaVersion in 1..2 && revision > 0 && entries.size <= 128)
-        require((schemaVersion == 2) == (workerSha256 != null))
-        require((schemaVersion == 2) == entries.any { it.entry != null })
+        require(schemaVersion in 1..3 && revision > 0 && entries.size <= 128)
+        require(previous?.schemaVersion != 3 || schemaVersion == 3)
+        require((schemaVersion >= 2) == (workerSha256 != null))
+        require((schemaVersion >= 2) == entries.any { it.entry != null })
         workerSha256?.let { require(sha256.matches(it)) }
         val byId = entries.associateBy { it.id }
         require(entries.size == byId.size)
@@ -69,11 +72,32 @@ private data class Index(
             require(if (entry.sha256 == null) entry.version == 0L else entry.version > 0 && sha256.matches(entry.sha256))
         }
         // An incomplete upload must never be interpreted as removal or reactivation.
-        previous?.entries?.forEach { old -> requireNotNull(byId[old.id]).checkUpgrade(old) }
+        previous?.entries?.forEach { old -> requireNotNull(byId[old.id]).checkUpgrade(old, schemaVersion == 3) }
     }
 }
 
-class SiteCodeBundle(val entry: String, val worker: ByteArray, val site: ByteArray)
+class SiteCodeBundle(
+    val entry: String,
+    val worker: ByteArray,
+    val site: ByteArray,
+    val ownsOrigins: Boolean = false,
+)
+
+data class SiteCatalogEndpoints(
+    val legacyFallback: String? = null,
+    val signed: String? = null,
+    val signedFallback: String? = null,
+) {
+    internal companion object {
+        fun defaults(primary: String, codeEnabled: Boolean): SiteCatalogEndpoints =
+            if (primary != "$GITHUB_SITE_ROOT/index.json") SiteCatalogEndpoints()
+            else SiteCatalogEndpoints(
+                legacyFallback = "$VPS_SITE_ROOT/index.json",
+                signed = "$GITHUB_SITE_ROOT/v3/index.json".takeIf { codeEnabled },
+                signedFallback = "$VPS_SITE_ROOT/v3/index.json".takeIf { codeEnabled },
+            )
+    }
+}
 
 /** One DataStore transaction publishes the signed index and all locally enabled packages. */
 class SiteCatalogSyncer(
@@ -83,12 +107,12 @@ class SiteCatalogSyncer(
     private val registry: SiteRegistry,
     private val publicKey: () -> ByteArray?,
     private val loadRule: (SiteId, ByteArray) -> SitePlugin,
-    endpoint: String = "$VPS_SITE_ROOT/index.json",
+    endpoint: String = "$GITHUB_SITE_ROOT/index.json",
     private val codeKey: () -> ByteArray? = { null },
     private val loadCode: ((SitePlugin, SiteCodeBundle) -> SitePlugin)? = null,
     private val inspect: (suspend (SiteDescriptor, SiteCodeBundle) -> SiteDescriptor)? = null,
     baseIndex: (() -> String)? = null,
-    fallbackEndpoint: String? = "$GITHUB_SITE_ROOT/index.json".takeIf { endpoint == "$VPS_SITE_ROOT/index.json" },
+    endpoints: SiteCatalogEndpoints = SiteCatalogEndpoints.defaults(endpoint, loadCode != null && inspect != null),
 ) {
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
@@ -98,7 +122,8 @@ class SiteCatalogSyncer(
         return row.descriptor == null && workerSha256 == base.workerSha256 && row in base.entries
     }
 
-    private val sources = SiteSources(client, pacer, endpoint, fallbackEndpoint)
+    private val sources = SiteSources(client, pacer, endpoints.signed, endpoint, endpoints.signedFallback, endpoints.legacyFallback)
+    private val originEndpoints = listOfNotNull(endpoints.signed, endpoints.signedFallback).toSet()
     private val lock = Mutex()
     // The signed history survives a missing package. Only a complete snapshot can use HTTP 304.
     private var history: Index? = null
@@ -141,6 +166,7 @@ class SiteCatalogSyncer(
         state: Preferences,
     ): (suspend () -> Unit)? {
         val endpoint = channel.manifestUrl.toString()
+        if (history?.schemaVersion == 3 && endpoint !in originEndpoints) return null
         val etag = state[ETAG].takeIf {
             endpoint == state[ETAG_SOURCE] && installedDigest != null && installedDigest == state[DIGEST]
         }
@@ -156,6 +182,7 @@ class SiteCatalogSyncer(
         }
         val signature = channel.download("signatures/$digest.sig", SignedMirrorManifest.MAX_SIGNATURE_BYTES)
         val index = verify(response.bytes, signature, key, state)
+        require((index.schemaVersion == 3) == (channel.manifestUrl.toString() in originEndpoints))
         val proof = verifyCode(index, response.bytes, key) { path -> channel.download(path, SignedMirrorManifest.MAX_SIGNATURE_BYTES) }
         val packages = packages(index, state, proof != null) { path, cap -> channel.download(path, cap) }
         val snapshot = build(index, packages, proof != null)
@@ -204,8 +231,11 @@ class SiteCatalogSyncer(
         key: ByteArray,
         signature: suspend (String) -> ByteArray,
     ): ByteArray? {
+        require(index.schemaVersion != 3 || loadCode != null && inspect != null)
         if (index.workerSha256 == null || loadCode == null) return null
-        val signer = codeKey() ?: return null
+        val signer = codeKey()
+        require(index.schemaVersion != 3 || signer != null)
+        signer ?: return null
         require(!signer.contentEquals(key)) { "Site code requires an independent key" }
         val proof = signature("signatures/${channelDigest(bytes)}.code.sig")
         verifyManifestSignature(bytes, proof, signer)
@@ -256,24 +286,18 @@ class SiteCatalogSyncer(
         val plugins = registry.builtIns.associateByTo(linkedMapOf()) { it.id }
         val entries = index.entries.filter { enableCode || it.descriptor == null }.associateBy { SiteId(it.id) }
         val worker = if (enableCode) index.workerSha256?.let(packages::get) else null
+        val signedOrigins = if (index.schemaVersion == 3) {
+            entries.filterValues { it.descriptor != null }.keys
+        } else emptySet()
         for ((id, entry) in entries) {
             val hash = entry.sha256 ?: continue
             if (entry.entry != null) {
                 val original = entry.descriptor?.let { descriptor ->
-                    require(id !in plugins)
-                    CatalogSite(descriptor).also { plugins[id] = it }
+                    codeIdentity(descriptor, plugins[id], id in signedOrigins).also { plugins[id] = it }
                 } ?: plugins.getValue(id)
                 if (worker == null || entry.status != "active" || index.inBase(entry)) continue
-                val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash))
-                val old = history.takeIf { installedDigest != null }
-                val unchanged = old?.workerSha256 == index.workerSha256 && old?.entries?.contains(entry) == true
-                if (original is CatalogSite && !restoring && !unchanged) {
-                    val actual = requireNotNull(inspect)(original.descriptor, bundle)
-                    require(actual == original.descriptor) { "Package descriptor differs from signed identity" }
-                }
-                val updated = requireNotNull(loadCode)(original, bundle)
-                require(updated.descriptor == original.descriptor)
-                plugins[id] = updated
+                val bundle = SiteCodeBundle(entry.entry, worker, packages.getValue(hash), id in signedOrigins)
+                plugins[id] = loadVerifiedCode(index, entry, original, bundle, restoring)
                 continue
             }
             val plugin = loadRule(id, packages.getValue(hash))
@@ -285,7 +309,7 @@ class SiteCatalogSyncer(
             val descriptor = plugins.getValue(id).descriptor
             val host = descriptor.defaultHost
             require(sources.hosts.none(descriptor::matchesMediaHost))
-            require(registry.knownDescriptor(id)?.defaultHost?.let { it == host } != false)
+            require(id in signedOrigins || registry.knownDescriptor(id)?.defaultHost?.let { it == host } != false)
             require(plugins.values.none { other ->
                 other.id != id && conflicts(descriptor, other.descriptor)
             }) { "Origin belongs to another site" }
@@ -294,8 +318,42 @@ class SiteCatalogSyncer(
             plugins.values,
             entries.mapValues { states.getValue(it.value.status) },
             entries.mapValues { (_, entry) -> if (entry.entry != null && !enableCode) 0L else entry.version },
+            signedOrigins,
         )
     }
+
+    private fun codeIdentity(descriptor: SiteDescriptor, existing: SitePlugin?, signedOrigins: Boolean): CatalogSite {
+        if (!signedOrigins) {
+            require(existing == null)
+            return CatalogSite(descriptor)
+        }
+        require(existing == null || existing.authProvider == AuthProvider.None)
+        require(existing == null || existing.descriptor.capabilities.none { it.requiresAccountAuthority() })
+        return CatalogSite.withSignedOrigins(descriptor)
+    }
+
+    private suspend fun loadVerifiedCode(
+        index: Index,
+        entry: CatalogEntry,
+        original: SitePlugin,
+        bundle: SiteCodeBundle,
+        restoring: Boolean,
+    ): SitePlugin {
+        val old = history.takeIf { installedDigest != null }
+        val unchanged = old?.schemaVersion == index.schemaVersion &&
+            old.workerSha256 == index.workerSha256 && entry in old.entries
+        if (original is CatalogSite && !restoring && !unchanged) {
+            val actual = requireNotNull(inspect)(original.descriptor, bundle)
+            require(actual == original.descriptor) { "Package descriptor differs from signed identity" }
+        }
+        return requireNotNull(loadCode)(original, bundle).also { require(it.descriptor == original.descriptor) }
+    }
+
+    private fun SiteCapability.requiresAccountAuthority() =
+        this in setOf(
+            SiteCapability.AUTH, SiteCapability.COOKIE_IMPORT,
+            SiteCapability.AGE_CONFIRMATION,
+        )
 
     private fun conflicts(a: SiteDescriptor, b: SiteDescriptor): Boolean {
         fun SiteDescriptor.origins() = allHosts + networkProfile.apiHosts + networkProfile.mediaDomains

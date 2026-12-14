@@ -25,12 +25,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
 
 /** Bounded image transport with gallery URL recovery and optional strip reconstruction. */
 internal class GalleryImageFetcher(
-    private val imageClient: OkHttpClient,
+    private val imageClient: Call.Factory,
     private val siteRegistryProvider: () -> SiteRegistry,
     private val unscrambler: JmcomicBitmapUnscrambler,
     private val requireAndroidImageDecoder: Boolean,

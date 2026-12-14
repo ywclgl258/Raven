@@ -159,8 +159,12 @@ internal class PlayerMediaLoader(
         if (detail.streams.isEmpty()) {
             if (detail.externalPlayers.isEmpty()) {
                 session.localState.update { it.copy(ui = it.ui.copy(loadError = "未找到可播放的视频流")) }
+            } else if (detail.externalPlayers.any { it.url == detail.item.url && it.provider.isNotBlank() }) {
+                session.localState.update {
+                    it.copy(ui = it.ui.copy(loadError = "此站使用网页播放器，可通过「站外播放」在原页选源"))
+                }
             } else {
-                session.postNotice("当前视频仅支持站外播放器打开")
+                session.postNotice("当前页面未提供应用内播放源")
             }
             return
         }

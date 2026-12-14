@@ -16,7 +16,8 @@ import org.jsoup.nodes.Element
 internal object JavMenuParser {
     const val HOST = "javmenu.com"
     const val BASE_URL = "https://$HOST"
-    const val CDN_DOMAIN = "cdn2020.com"
+    private const val LEGACY_CDN_DOMAIN = "cdn2020.com"
+    const val CURRENT_MEDIA_HOST = "2608.xbv2608.com"
     val coverHosts = setOf("c0.jdbstatic.com", "pp2.xbp261111.top", "666.9989641.xyz", "pic.sex8sex844.com", "fmtu.sl2025p.com")
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video"
@@ -142,7 +143,8 @@ internal object JavMenuParser {
         val uri = httpsUri(url) ?: return ""
         val host = uri.host.orEmpty().lowercase(Locale.ROOT)
         if (isCover && uri.path.orEmpty().startsWith("/theme/javmenu/")) return ""
-        val allowed = isSiteHost(host) || host == CDN_DOMAIN || host.endsWith(".$CDN_DOMAIN")
+        val allowed = isSiteHost(host) || host == CURRENT_MEDIA_HOST ||
+            host == LEGACY_CDN_DOMAIN || host.endsWith(".$LEGACY_CDN_DOMAIN")
         if (!allowed && !(isCover && host in coverHosts)) return ""
         return HtmlUrlCleaner.stripFragment(url)
     }

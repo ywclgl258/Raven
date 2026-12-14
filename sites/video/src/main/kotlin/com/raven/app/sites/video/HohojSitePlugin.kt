@@ -25,7 +25,10 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import java.io.EOFException
 import java.io.IOException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.net.URI
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -97,24 +100,32 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
 
     private suspend fun loadPlaybackPage(path: String, videoId: String, allowCache: Boolean): Document {
         val url = "$BASE_URL$path?id=$videoId"
+        val request = SiteHttpRequest(
+            url = url,
+            siteId = id,
+            followRedirects = false,
+            allowCookies = false,
+            allowCache = allowCache,
+        )
         val response = try {
-            http.execute(
-                SiteHttpRequest(
-                    url = url,
-                    siteId = id,
-                    followRedirects = false,
-                    allowCookies = false,
-                    allowCache = allowCache,
-                ),
-            )
-        } catch (error: IOException) {
-            throw SiteException.Network("HohoJ 播放页请求失败", siteId = id, cause = error)
+            playbackRequest(request)
+        } catch (error: SiteException.Network) {
+            val interrupted = generateSequence<Throwable>(error) { it.cause }.take(6).any { it is EOFException }
+            if (!interrupted) throw error
+            currentCoroutineContext().ensureActive()
+            playbackRequest(request.copy(allowCache = false))
         }
         val html = VideoSiteSupport.ensureSuccess(response, id)
         if (HohojParser.playbackId(response.finalUrl, path) != videoId) {
             throw SiteException.ParseError("HohoJ 播放页地址与作品不匹配", siteId = id)
         }
         return Jsoup.parse(html, url)
+    }
+
+    private suspend fun playbackRequest(request: SiteHttpRequest) = try {
+        http.execute(request)
+    } catch (error: IOException) {
+        throw SiteException.Network("HohoJ 播放页请求失败", siteId = id, cause = error)
     }
 
     override val linkResolver: LinkResolver = object : LinkResolver {
@@ -183,7 +194,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
                 SiteSectionSpec(type, title, defaultSort = FeedSort.DEFAULT)
             } + CATEGORIES,
             networkProfile = SiteNetworkProfile(
-                mediaDomains = setOf(HohojParser.STREAM_HOST, HohojParser.IMAGE_HOST),
+                mediaDomains = HohojParser.streamHosts + HohojParser.IMAGE_HOST,
             ),
         )
 

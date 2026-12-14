@@ -1,6 +1,17 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.model.SiteDescriptor
 import java.net.URI
+
+/** Signed origins are literal labels, not the legacy implicit www/subdomain grants. */
+fun SiteDescriptor.ownsSignedHost(host: String, media: Boolean): Boolean =
+    host in allHosts || host in networkProfile.apiHosts || media && host in networkProfile.mediaDomains
+
+fun SiteDescriptor.requireSignedUrl(url: String, media: Boolean = false) {
+    val uri = URI.create(url)
+    val host = requireNotNull(uri.host)
+    require(uri.scheme == "https" && uri.rawAuthority == host && ownsSignedHost(host, media))
+}
 
 private val forbiddenSuffixes = setOf("localhost", "local", "internal", "lan", "onion")
 

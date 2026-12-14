@@ -5,6 +5,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import java.io.File
 import okhttp3.Cache
+import okhttp3.Call
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -28,7 +29,7 @@ class RavenOkHttpPool(
     val cookieJar: SiteCookieJar,
     val mediaRedirectCache: MediaRedirectCache,
     val peerTracker: PeerTracker,
-    siteRegistryProvider: () -> SiteRegistry,
+    private val siteRegistryProvider: () -> SiteRegistry,
     sessionStoreProvider: () -> SiteSessionStore,
 ) {
     private val httpCache: Cache? = cacheDir?.let { Cache(it, HTTP_CACHE_SIZE_BYTES) }
@@ -49,6 +50,11 @@ class RavenOkHttpPool(
         siteRegistryProvider = siteRegistryProvider,
         sessionStoreProvider = sessionStoreProvider,
     )
+
+    val signedSiteClient: OkHttpClient = signedOriginClient(sharedBase, siteRegistryProvider)
+
+    fun siteOriginCalls(delegate: Call.Factory): Call.Factory =
+        SignedOriginCalls(delegate, signedSiteClient, siteRegistryProvider)
 
     val externalApiClient: OkHttpClient get() = variants.externalApiClient
     val externalDownloadClient: OkHttpClient get() = variants.externalDownloadClient

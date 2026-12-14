@@ -13,25 +13,36 @@ private val publicCapabilities = setOf(
 )
 
 /** Signed identity for a site with no local implementation. Inactive sites retain only this identity. */
-class CatalogSite(override val descriptor: SiteDescriptor) : SitePlugin {
+class CatalogSite private constructor(
+    override val descriptor: SiteDescriptor,
+    val ownsOrigins: Boolean,
+) : SitePlugin {
+    constructor(descriptor: SiteDescriptor) : this(descriptor, false)
+
+    companion object {
+        fun withSignedOrigins(descriptor: SiteDescriptor): CatalogSite = CatalogSite(descriptor, true)
+    }
     init {
         with(descriptor) {
-            require(!id.isKnown && id.value != "worker" && id.value.matches(Regex("[a-z0-9][a-z0-9_-]{0,39}")))
+            require((if (ownsOrigins) !id.isRetired && id.value != "local" else !id.isKnown) && id.value != "worker" && id.value.matches(Regex("[a-z0-9][a-z0-9_-]{0,39}")))
             require(listOf(displayName, shortName).all { name ->
                 name.isNotBlank() && name.length <= 48 && name.none(Char::isISOControl)
             })
             require(primaryKind in supportedKinds && SiteCapability.FEED in capabilities)
             require(publicCapabilities.containsAll(capabilities))
-            require(mirrorHosts.isEmpty() && nativeTagSettingsUrl == null)
+            require((ownsOrigins || mirrorHosts.isEmpty()) && nativeTagSettingsUrl == null)
             require(sections.none { it.requiresAuth || (it.mediaKind != null && it.mediaKind !in supportedKinds) })
             require(validatedOriginHost(baseUrl) == defaultHost)
             val root = defaultHost.removePrefix("www.")
             require('.' in root)
             val profile = networkProfile
             require(profile == SiteNetworkProfile(apiHosts = profile.apiHosts, mediaDomains = profile.mediaDomains))
-            (profile.apiHosts + profile.mediaDomains).forEach { host ->
+            val origins = allHosts + profile.apiHosts + profile.mediaDomains
+            require(!ownsOrigins || origins.size in 1..24)
+            val declared = listOf(defaultHost) + mirrorHosts + profile.apiHosts + profile.mediaDomains
+            declared.forEach { host ->
                 require(validatedOriginHost("https://$host") == host)
-                require(host == root || host.endsWith(".$root"))
+                require(ownsOrigins || host == root || host.endsWith(".$root"))
             }
         }
     }

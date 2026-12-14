@@ -30,12 +30,12 @@ def parse_index(body, *, draft=False):
     if not isinstance(data, dict):
         raise ValueError("Invalid index")
     fields = {"schemaVersion", "revision", "entries"}
-    if data.get("schemaVersion") == 2 and not draft:
+    if data.get("schemaVersion") in (2, 3) and not draft:
         fields.add("workerSha256")
         require_hash(data.get("workerSha256"))
     if set(data) != fields:
         raise ValueError("Unexpected site catalog fields")
-    if not positive(data["schemaVersion"]) or data["schemaVersion"] not in (1, 2) or not positive(data["revision"]):
+    if not positive(data["schemaVersion"]) or data["schemaVersion"] not in (1, 2, 3) or not positive(data["revision"]):
         raise ValueError("Unsupported schema or revision")
     entries = data["entries"]
     if not isinstance(entries, list) or len(entries) > 128:
@@ -54,14 +54,14 @@ def parse_index(body, *, draft=False):
         if "entry" in entry:
             fields.add("entry")
             name = entry["entry"]
-            if (data["schemaVersion"] != 2 or "version" not in entry or not isinstance(name, str)
+            if (data["schemaVersion"] < 2 or "version" not in entry or not isinstance(name, str)
                     or not re.fullmatch(r"com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin", name)):
                 raise ValueError("Invalid executable entry")
         if "descriptor" in entry:
             fields.add("descriptor")
             if "entry" not in entry:
                 raise ValueError("Standalone site requires code")
-            check_descriptor(site, entry["descriptor"])
+            check_descriptor(site, entry["descriptor"], signed_origins=data["schemaVersion"] == 3)
         if "version" in entry:
             if not positive(entry["version"]):
                 raise ValueError("Invalid rule version")
@@ -71,8 +71,8 @@ def parse_index(body, *, draft=False):
                 require_hash(entry.get("sha256"))
         if set(entry) != fields:
             raise ValueError("Unexpected site fields")
-    if (data["schemaVersion"] == 2) != any("entry" in row for row in entries):
-        raise ValueError("Executable entries require schema 2")
+    if (data["schemaVersion"] >= 2) != any("entry" in row for row in entries):
+        raise ValueError("Executable entries require at least schema 2")
     return data
 
 
@@ -90,7 +90,7 @@ def dex(folder, site, limit):
 
 def assets(folder, data):
     size = 0
-    if data["schemaVersion"] == 2:
+    if data["schemaVersion"] >= 2:
         body = dex(folder, "worker", 8 << 20)
         size += len(body)
         yield data, "workerSha256", "dex", body
@@ -124,13 +124,16 @@ PUBLIC_CAPABILITIES = {
 KINDS = {"VIDEO", "AUDIO", "NOVEL", "PHOTO", "COMIC", "SERIAL_COMIC"}
 
 
-def check_descriptor(site, info):
+def check_descriptor(site, info, *, signed_origins=False):
     if not isinstance(info, dict) or info.get("id") != site or site == "worker":
         raise ValueError("Invalid standalone identity")
     host = info.get("defaultHost")
     check_host(host)
     root = host.removeprefix("www.")
-    if "." not in root or info.get("mirrorHosts") or info.get("nativeTagSettingsUrl") is not None:
+    mirrors = info.get("mirrorHosts", [])
+    if not isinstance(mirrors, list) or not signed_origins and mirrors:
+        raise ValueError("Invalid standalone mirrors")
+    if "." not in root or info.get("nativeTagSettingsUrl") is not None:
         raise ValueError("Unsupported standalone origin")
     name = info.get("displayName")
     for label in (name, info.get("shortName", name)):
@@ -152,12 +155,15 @@ def check_descriptor(site, info):
     profile = info.get("networkProfile", {})
     if not isinstance(profile, dict) or profile.keys() - {"apiHosts", "mediaDomains"}:
         raise ValueError("Unsupported network profile")
-    for domains in profile.values():
-        if not isinstance(domains, list):
-            raise ValueError("Invalid host list")
+    groups = [mirrors, *profile.values()]
+    if any(not isinstance(domains, list) for domains in groups):
+        raise ValueError("Invalid host list")
+    if signed_origins and 1 + sum(map(len, groups)) > 24:
+        raise ValueError("Too many signed origins")
+    for domains in groups:
         for domain in domains:
             check_host(domain)
-            if domain != root and not domain.endswith("." + root):
+            if not signed_origins and domain != root and not domain.endswith("." + root):
                 raise ValueError("Unrelated host")
 
 
@@ -202,7 +208,8 @@ def check_upgrade(old, new):
         row = current.get(previous["id"])
         if row is None or previous["status"] == "retired" and row["status"] != "retired":
             raise ValueError("A published identity cannot disappear or leave retirement")
-        if row.get("descriptor", {}).get("defaultHost") != previous.get("descriptor", {}).get("defaultHost"):
+        permits_move = new["schemaVersion"] == 3 and "descriptor" in row
+        if not permits_move and row.get("descriptor", {}).get("defaultHost") != previous.get("descriptor", {}).get("defaultHost"):
             raise ValueError("A standalone identity cannot move to a different origin")
         if row.get("version", 0) < previous.get("version", 0) or (
                 row.get("version") == previous.get("version") and
@@ -255,7 +262,7 @@ def publish(index, signature, public_key, web_root, code_signature=None, code_pu
     verify(body, sig, public_key)
     data = parse_index(body)
     code_sig = None
-    if data["schemaVersion"] == 2:
+    if data["schemaVersion"] >= 2:
         if not code_signature or not code_public_key or public_key.read_bytes() == code_public_key.read_bytes():
             raise ValueError("Independent code signature required")
         code_sig = bounded(code_signature, 512)
@@ -266,6 +273,8 @@ def publish(index, signature, public_key, web_root, code_signature=None, code_pu
             raise ValueError("Unverified package contents")
         packages[f"{row[key]}.{ext}"] = payload
     root = web_root / "raven/sites"
+    if data["schemaVersion"] == 3:
+        root /= "v3"
     root.mkdir(parents=True, exist_ok=True)
     current = root / "index.json"
     with PublishLock(root / ".lock"):

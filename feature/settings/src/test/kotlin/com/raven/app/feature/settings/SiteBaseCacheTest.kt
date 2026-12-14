@@ -40,6 +40,23 @@ class SiteBaseCacheTest {
         }
     }
 
+    @Test fun defaultBaseUsesGitHubBeforeVps() = runBlocking {
+        MockWebServer().use { server ->
+            val urls = mutableListOf<String>()
+            val routed = client.newBuilder().addInterceptor { chain ->
+                val request = chain.request()
+                urls += request.url.toString()
+                chain.proceed(request.newBuilder().url(server.url("/package.dex")).build())
+            }.build()
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody("base"))
+            val cache = SiteBaseCache(routed, HostPacer(delayFn = {}), temp.root, pin)
+            assertEquals("base", cache.verifiedBytes().decodeToString())
+            check(cache.file.setWritable(true))
+            assertEquals(listOf("$GITHUB_SITE_ROOT/packages/$pin.dex", "$VPS_SITE_ROOT/packages/$pin.dex"), urls)
+        }
+    }
+
     @Test fun invalidPrimaryUsesOnlyTheVerifiedFallback() = runBlocking {
         MockWebServer().use { primary ->
             MockWebServer().use { fallback ->

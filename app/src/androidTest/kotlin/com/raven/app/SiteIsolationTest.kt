@@ -23,6 +23,7 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.feature.settings.SiteCatalogEndpoints
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.SiteCodeBundle
 import com.raven.app.feature.settings.siteConfigPublicKey
@@ -121,6 +122,9 @@ class SiteIsolationTest {
         assertEquals(if (standalone) SiteId.ALL_LIVE + sampleId else SiteId.ALL_LIVE, loaded)
         verifyLogin(bundles)
         if (standalone) {
+            val v3 = Json.parseToJsonElement(bytes("index.json").decodeToString())
+                .jsonObject.getValue("schemaVersion").jsonPrimitive.content == "3"
+            assertEquals(v3, sampleId in registry.catalog.value.signedOrigins)
             val added = registry.require(sampleId)
             assertEquals(added, registry.findForHost("sample.example"))
             val home = requireNotNull(added.feedSource).loadHome()
@@ -213,13 +217,20 @@ class SiteIsolationTest {
         val index = bytes("index.json")
         val digest = index.toByteString().sha256().hex()
         val manifest = Json.parseToJsonElement(index.decodeToString()).jsonObject
+        val v3 = manifest.getValue("schemaVersion").jsonPrimitive.content == "3"
+        val legacy = "https://fixture-updates.example/sites/index.json"
+        val signed = "https://fixture-updates.example/sites/v3/index.json"
         val assets = manifest.getValue("entries").jsonArray.associate { item ->
             val row = item.jsonObject
             row.getValue("sha256").jsonPrimitive.content to row.getValue("id").jsonPrimitive.content
         } + (manifest.getValue("workerSha256").jsonPrimitive.content to "worker")
         val paths = mutableListOf<String>()
         val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val path = chain.request().url.pathSegments.last()
+            val url = chain.request().url
+            val path = url.pathSegments.last()
+            val indexUrl = if (v3) signed else legacy
+            assertEquals(indexUrl.substringBeforeLast('/'), url.toString().substringBeforeLast("/signatures/")
+                .substringBeforeLast("/packages/").removeSuffix("/index.json"))
             paths.add(path)
             val data = when (path) {
                 "index.json" -> index
@@ -238,6 +249,8 @@ class SiteIsolationTest {
                 client, HostPacer(delayFn = {}), store, if (pass == 0) SiteRegistry(registry.builtIns) else registry,
                 { if (pinned) publicKeys.siteConfigPublicKey() else config.public.encoded },
                 { _, _ -> error("Unexpected rule") },
+                endpoint = legacy,
+                endpoints = SiteCatalogEndpoints(signed = signed.takeIf { v3 }),
                 codeKey = { if (pinned) publicKeys.siteConfigPublicKey("site-code-signing-public.der") else code.public.encoded },
                 loadCode = { plugin, bundle ->
                     if (pass == 1) loaded[plugin.id] = bundle

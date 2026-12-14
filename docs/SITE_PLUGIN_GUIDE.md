@@ -130,7 +130,7 @@ flowchart LR
 
 ## 1.5 启动同步与站点热更新
 
-39 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时先检查 VPS 的 `/raven/sites/index.json`，主源不可用或无法通过校验时，尝试 [GitHub 备用签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
+39 个内置站点随 APK 提供离线起点。启动时先从本地校验并恢复最近一次完整快照，首帧后和应用重新进入前台时先检查 [GitHub 签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，主源不可用或无法通过校验时，尝试 VPS 的 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
 
 - `active` 正常显示。临时维护或停用用 `maintenance` 或 `disabled`，恢复时改回 `active`。永久退役用 `retired`，保留原有 ID 和离线记录。省略旧站 ID 会导致整个更新被拒绝。
 - Android 10 及以上可执行独立签名的 DEX。站点解析、允许的 API 请求和已有密码登录流程可随清单更新。新增站点仅开放受限的匿名能力。Android 7 至 9 继续使用内置实现、状态清单和兼容的 JSON 规则。
@@ -180,9 +180,9 @@ flowchart LR
 | `missav` | `MissavSitePlugin.kt` | `missav.ws` / 镜像 `missav.media`；媒体：`*.mrstcdn.store` | `None` | `Feed`, `Video`, `Search`, `Directory`, `HostRouter`, `Link` | `MirrorLeaseRouter` 驱动 `.ws`/`.media` 自动切镜像；链接规范化去除语言前缀（`/cn/`、`/ja/`）；详情用 `Base62Packer.unpackAll(html)` 单遍解包提取 UUID `playlist.m3u8`；目录支持 `/genres` 与 `/actresses` |
 | `rouvideo` | `RouvideoSitePlugin.kt` | `rou.video`；媒体：`rn221.xyz`, `rn252.xyz` | `None` | `Feed`, `Video`, `Search`, `Directory`, `MediaTransportHook`, `Link` | TanStack Start SSR；详情页用 `RouPngProtocol.extractEvFromHtml` + `decodeEv`（Base64 后逐字节减偏移 `k`）解出 `/api/hls/<id>` 与 `thumbVTTUrl`；**挂载 `RouPngProtocol.transportHook`**，由播放器 DataSource 透明剥离 PNG `roUd` 壳并 zlib 解压 m3u8/TS |
 | `pornhub` | `PornhubSitePlugin.kt` | `www.pornhub.com` / `pornhub.com`；媒体：`*.phncdn.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 双 DOM 解析：优先桌面端 `li.pcVideoListItem`，自动回退移动端 `li[data-video-vkey]`；详情从 `flashvars_*` 的 `mediaDefinitions` 数组（`JsExtractor.extractBalanced(..., '[', ']')` + 正则兜底）提取多档 HLS/MP4，排序 HLS 优先、高分辨率优先；目录支持 `/categories` 与 `/pornstars` |
-| `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com` 与 `video-7.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
+| `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com`、`video-7.ggjav.com` 与 `video-8.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
 | `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 读取公开列表的首批视频、关键词与标签结果，从匹配作品记录的播放器标签提取 MP4 |
-| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `*.cdn2020.com` HLS | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。列表优先读取 `img.card-img-top` 的 `data-src`，忽略按钮图标与加载占位图。详情读取播放器封面、JSON-LD 或页面分享图。相关推荐也支持 `fmtu.sl2025p.com` 的图片。图片 CDN 不参与登录和主播放器 `data-m3u8` 的地址校验。验证会话限定于 JavMenu 主站 |
+| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `2608.xbv2608.com` HLS，兼容旧 `*.cdn2020.com` | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。列表优先读取 `img.card-img-top` 的 `data-src`，忽略按钮图标与加载占位图。详情读取播放器封面、JSON-LD 或页面分享图。相关推荐也支持 `fmtu.sl2025p.com` 的图片。图片 CDN 不参与登录和主播放器 `data-m3u8` 的地址校验。验证会话限定于 JavMenu 主站 |
 | `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | 应用内年龄确认 | `Feed`, `Video`, `Search`, `Link` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
 | `javguru` | `JavGuruSitePlugin`（`VideoArchiveSites.kt`） | `jav.guru`，封面 `cdn.javguru.cc` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | AV 分组。WordPress 列表与关键词搜索，数字作品 ID。未提供公开直链时打开原站播放器 |
 | `xasiat` | `XasiatSitePlugin`（`VideoArchiveSites.kt`） | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道各自分页。识别公开 MP4 或 HLS，无直链时提供原站入口 |

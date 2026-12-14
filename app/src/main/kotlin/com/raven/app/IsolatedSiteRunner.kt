@@ -49,17 +49,18 @@ internal class IsolatedSiteRunner(
         payload: String,
         login: SiteLoginInput? = null,
     ): String {
-        require((operation == "login") == (login != null))
-        val account = sessions?.takeIf { site.id.isLive && operation != "inspect" }
+        require((operation == "login") == (login != null) && (!bundle.ownsOrigins || login == null))
+        val workerOperation = if (operation == "inspect" && bundle.ownsOrigins) "inspect-public" else operation
+        val account = sessions?.takeIf { site.id.isLive && operation != "inspect" && !bundle.ownsOrigins }
         val epoch = account?.authEpoch(site.id)
         val session = WorkerSession(
             if (login == null && !account?.getBearerToken(site.id).isNullOrBlank()) UUID.randomUUID().toString() else null,
         )
-        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle)
+        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle, bundle.ownsOrigins)
         val result = slots.withPermit {
             val slowSearch = site.id.isLive && operation in setOf("search", "feed")
             withTimeoutOrNull(if (slowSearch) 45_000L else 20_000L) {
-                withWorker { socket -> exchange(socket, site, bundle, operation, payload, policy, session) }
+                withWorker { socket -> exchange(socket, site, bundle, workerOperation, payload, policy, session) }
             } ?: throw IOException("Isolated worker timed out")
         }
         if (epoch != account?.authEpoch(site.id)) throw SiteException.Cancelled(siteId = site.id)
@@ -148,7 +149,7 @@ internal class IsolatedSiteRunner(
                 require(!login || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
             }
-            require(kind == "http" && operation != "inspect" && count < requestLimit && budget > 0)
+            require(kind == "http" && !operation.startsWith("inspect") && count < requestLimit && budget > 0)
             val request = policy.authorize(wire.request())
             val submit = login && request.method == SiteHttpMethod.POST
             if (submit) require(!authorized && submitted.add(request.url))

@@ -188,6 +188,7 @@ class RavenImageLoaderFactory(
     private val siteRegistryProvider: () -> SiteRegistry,
     private val memoryCacheBytes: Long = DEFAULT_MEMORY_CACHE_BYTES,
     private val diskCacheBytes: Long = DEFAULT_DISK_CACHE_BYTES,
+    private val originCalls: (okhttp3.Call.Factory) -> okhttp3.Call.Factory = { it },
 ) {
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
     fun create(): ImageLoader {
@@ -210,7 +211,7 @@ class RavenImageLoaderFactory(
                 add(SitePartitionedStringKeyer(siteRegistryProvider), String::class)
                 add(
                     OkHttpNetworkFetcherFactory(
-                        callFactory = { SiteTagBridgingCallFactory(imageOkHttpClient) },
+                        callFactory = { SiteTagBridgingCallFactory(originCalls(imageOkHttpClient)) },
                         concurrentRequestStrategy = ::DeDupeConcurrentRequestStrategy,
                     ),
                 )

@@ -110,7 +110,7 @@ private fun PlayerDownloadOptionsSection(
 internal fun PlayerExternalPlayersSheet(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
-    onOpenUrl: (String) -> Unit,
+    onOpenUrl: (url: String, sitePlayer: Boolean) -> Unit,
 ) {
     RavenBottomSheet(
         onDismissRequest = onDismiss,
@@ -126,7 +126,10 @@ internal fun PlayerExternalPlayersSheet(
                     subtitle = link.provider.takeIf { it.isNotBlank() && it != link.label },
                     icon = RavenIcons.AutoMirrored.OpenInNew,
                     showChevron = true,
-                    onClick = { onOpenUrl(link.url) },
+                    onClick = {
+                        val sitePlayer = link.url == uiState.local.detail?.item?.url && link.provider.isNotBlank()
+                        onOpenUrl(link.url, sitePlayer)
+                    },
                 )
                 renderedCount++
             }
@@ -137,7 +140,7 @@ internal fun PlayerExternalPlayersSheet(
                     subtitle = uiState.url,
                     icon = RavenIcons.AutoMirrored.OpenInNew,
                     showChevron = true,
-                    onClick = { onOpenUrl(uiState.url) },
+                    onClick = { onOpenUrl(uiState.url, false) },
                 )
                 renderedCount++
             }

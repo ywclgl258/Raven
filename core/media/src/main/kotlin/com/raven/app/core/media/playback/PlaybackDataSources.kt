@@ -96,8 +96,11 @@ internal class PlaybackDataSources(
         return cacheLayer(streamCache, cacheKeys, base, write = cacheStreaming)
     }
 
-    private fun network(siteId: SiteId?, headers: Map<String, String>): DataSource.Factory =
-        DefaultDataSource.Factory(context, transport.createFactory(siteId = siteId, extraHeaders = headers))
+    private fun network(siteId: SiteId?, headers: Map<String, String>): DataSource.Factory {
+        val http = transport.createFactory(siteId = siteId, extraHeaders = headers)
+        // HLS child URIs must not select file/content or another Android data source.
+        return if (transport.usesSignedOrigins(siteId)) http else DefaultDataSource.Factory(context, http)
+    }
 
     private fun cacheLayer(
         cache: SimpleCache,

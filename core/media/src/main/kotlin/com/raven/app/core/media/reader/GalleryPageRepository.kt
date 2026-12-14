@@ -22,12 +22,12 @@ import java.io.File
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
-import okhttp3.OkHttpClient
+import okhttp3.Call
 
 /** Entry point for reading, downloading, and recovering gallery pages. */
 class GalleryPageRepository(
     private val context: Context?,
-    imageClient: OkHttpClient,
+    imageClient: Call.Factory,
     private val storageRootManager: StorageRootManager,
     localLibraryImporter: LocalLibraryImporter,
     private val siteRegistryProvider: () -> SiteRegistry,

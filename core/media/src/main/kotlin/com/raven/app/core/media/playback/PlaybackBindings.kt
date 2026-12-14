@@ -5,6 +5,7 @@ package com.raven.app.core.media.playback
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.media.cast.LanCastManager
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.sitespi.SiteRegistry
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
@@ -20,6 +21,7 @@ internal fun Module.registerPlaybackBindings() {
     single {
         MediaTransportDataSourceFactory(
             mediaClient = get(NetworkQualifiers.MEDIA),
+            originCalls = get<RavenOkHttpPool>()::siteOriginCalls,
             siteRegistryProvider = { get<SiteRegistry>() },
         )
     }
@@ -48,7 +50,7 @@ internal fun Module.registerPlaybackBindings() {
 
     single {
         RavenMediaBitmapLoader(
-            imageClient = get(NetworkQualifiers.IMAGE),
+            imageClient = get<RavenOkHttpPool>().let { it.siteOriginCalls(it.imageClient) },
             siteRegistryProvider = { get<SiteRegistry>() },
             dispatchers = get(),
         )

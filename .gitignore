@@ -5,6 +5,13 @@ build/
 *.hprof
 captures/
 
+# Generated Android releases and downloaded plugin binaries
+*.apk
+*.aab
+*.apks
+*.dex
+*.idsig
+
 # Local environment & signing secrets
 local.properties
 *.keystore

@@ -6,6 +6,8 @@ import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -40,9 +42,47 @@ internal class UpdateReleaseDiscovery(
 
     private fun updateEndpoints(): List<UpdateEndpoint> = buildList {
         add(UpdateEndpoint("GitHub", primaryBaseUrl))
-        val mirror = appInfo.mirrorReleasesApiBaseUrl?.trim()?.trimEnd('/').orEmpty()
-        if (mirror.isNotEmpty() && mirror != primaryBaseUrl) {
-            add(UpdateEndpoint("VPS 备用通道", mirror))
+        mirrorEndpoint()?.let(::add)
+    }
+
+    private fun mirrorEndpoint(): UpdateEndpoint? =
+        appInfo.mirrorReleasesApiBaseUrl?.trim()?.trimEnd('/')
+            ?.takeIf { it.isNotEmpty() && it != primaryBaseUrl }
+            ?.let { UpdateEndpoint("VPS 备用通道", it) }
+
+    fun downloadUrl(release: RavenReleaseInfo): String {
+        val base = release.sourceBaseUrl ?: primaryBaseUrl
+        return release.asset.downloadUrl.toHttpUrlOrNull()
+            ?.takeIf { base == primaryBaseUrl && it == githubAssetUrl(release) }
+            ?.toString() ?: "$base/assets/${release.asset.assetId}"
+    }
+
+    private fun githubAssetUrl(release: RavenReleaseInfo): HttpUrl = HttpUrl.Builder()
+        .scheme("https").host("github.com")
+        .addPathSegment(appInfo.githubOwner).addPathSegment(appInfo.githubRepo)
+        .addPathSegments("releases/download")
+        .addPathSegment(release.tagName).addPathSegment(release.asset.fileName)
+        .build()
+
+    suspend fun matchingMirror(release: RavenReleaseInfo): RavenReleaseInfo? {
+        if (release.sourceBaseUrl != primaryBaseUrl) return null
+        val mirror = mirrorEndpoint() ?: return null
+        return try {
+            val dto = fetchLatestRelease(mirror)
+            if (dto.tagName.trim() != release.tagName || dto.draft || dto.prerelease) return null
+            val original = release.asset
+            val row = dto.assets.singleOrNull { it.name == original.fileName && it.size == original.sizeBytes }
+                ?: return null
+            val candidate = RavenReleaseAsset.fromDto(dto.id, row)
+            val hash = candidate.expectedSha256 ?: return null
+            if (original.expectedSha256 != null && hash != original.expectedSha256) return null
+            release.copy(releaseId = dto.id, asset = candidate, cachedApk = null, sourceBaseUrl = mirror.baseUrl)
+        } catch (error: IOException) {
+            RavenLog.w(UPDATE_LOG_TAG, "update mirror unavailable", error)
+            null
+        } catch (error: IllegalArgumentException) {
+            RavenLog.w(UPDATE_LOG_TAG, "invalid update mirror metadata", error)
+            null
         }
     }
 

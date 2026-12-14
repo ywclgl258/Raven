@@ -148,6 +148,7 @@ val coreNetworkModule: Module = module {
         RavenImageLoaderFactory(
             context = androidContext(),
             imageOkHttpClient = get(NetworkQualifiers.IMAGE),
+            originCalls = get<RavenOkHttpPool>()::siteOriginCalls,
             siteRegistryProvider = { get<SiteRegistry>() },
         )
     }

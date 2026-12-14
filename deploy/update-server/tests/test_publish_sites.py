@@ -72,6 +72,25 @@ class SitePublisherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sites.check_upgrade(data, newer)
 
+    def test_v3_origin_migration_requires_a_new_version_and_valid_hosts(self):
+        info = {"id": "iwara", "displayName": "Fixture", "defaultHost": "old.example",
+                "primaryKind": "VIDEO", "capabilities": ["FEED"], "mirrorHosts": ["mirror.example"],
+                "networkProfile": {"apiHosts": ["data.example"], "mediaDomains": ["cdn.example"]}}
+        row = {"id": "iwara", "status": "active", "version": 1,
+               "entry": "com.raven.app.sites.portable.FixtureSitePlugin", "descriptor": info}
+        previous = {"schemaVersion": 3, "revision": 1, "entries": [row]}
+        sites.parse_index(json.dumps(previous).encode(), draft=True)
+        changed = {**row, "descriptor": {**info, "defaultHost": "new.example"}}
+        candidate = {**previous, "revision": 2, "entries": [changed]}
+        with self.assertRaises(ValueError):
+            sites.check_upgrade(previous, candidate)
+        changed["version"] = 2
+        sites.check_upgrade(previous, candidate)
+        for origin in ("127.0.0.1", "*.example", "private.local"):
+            changed["descriptor"]["defaultHost"] = origin
+            with self.assertRaises(ValueError):
+                sites.parse_index(json.dumps(candidate).encode(), draft=True)
+
     def test_prepare_and_validate(self):
         sites.prepare(self.source, self.index)
         data = json.loads(self.index.read_bytes())
@@ -120,7 +139,23 @@ class SitePublisherTests(unittest.TestCase):
         (self.root / "worker.dex").write_bytes(b"dex\n039\0bad")
         with self.assertRaises(ValueError):
             sites.publish(*args, *code)
-        self.assertEqual(self.index.read_bytes(), (root / "index.json").read_bytes())
+        legacy = self.index.read_bytes()
+        self.assertEqual(legacy, (root / "index.json").read_bytes())
+
+        draft["schemaVersion"] = 3
+        draft["revision"] = 2
+        draft["entries"][0]["descriptor"] = {
+            "id": "cosblay", "displayName": "Fixture", "defaultHost": "new.example",
+            "primaryKind": "PHOTO", "capabilities": ["FEED"],
+        }
+        self.source.write_text(json.dumps(draft))
+        sites.prepare(self.source, self.index)
+        config_v3, code_v3 = signed("config-v3"), signed("code-v3")
+        new_digest = sites.publish(self.index, *config_v3, web, *code_v3)
+        v3 = root / "v3"
+        self.assertEqual(self.index.read_bytes(), (v3 / "index.json").read_bytes())
+        self.assertEqual(code_v3[0].read_bytes(), (v3 / f"signatures/{new_digest}.code.sig").read_bytes())
+        self.assertEqual(legacy, (root / "index.json").read_bytes())
 
     @unittest.skipUnless(shutil.which("openssl"), "OpenSSL required")
     def test_atomic_publication(self):

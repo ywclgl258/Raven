@@ -55,14 +55,16 @@ internal class SiteCallPolicy(
     private val accountEpoch: Long? = null,
     private val login: SiteLoginInput? = null,
     private val handle: String? = null,
+    private val signedOrigins: Boolean = false,
 ) {
     private val loginHosts = login?.endpoints?.map { URI.create(it).host }.orEmpty()
 
     fun authorize(request: SiteHttpRequest): SiteHttpRequest {
         require(request.siteId == null || request.siteId == site.id)
         require(login == null || site.id.isLive && login.marker !in request.url && URI.create(request.url).host in loginHosts)
-        val base = publicSiteRequest(site, request.kind.name, request.url)
+        val base = publicSiteRequest(site, request.kind.name, request.url, signedOrigins)
         val post = request.method == SiteHttpMethod.POST
+        require(!signedOrigins || (!post && login == null && accountEpoch == null && handle == null))
         require(post || request.method == SiteHttpMethod.GET && request.body == null)
         val headers = headers(request)
         val useSession = !post && login == null && site.id.isLive && accountEpoch != null &&
@@ -97,9 +99,9 @@ internal class SiteCallPolicy(
                 require(handle != null && (value == "Bearer $handle" || value == "Token $handle"))
                 return@filter false
             }
-            require(key in SAFE_HEADERS || site.id.isLive && key in API_HEADERS || login != null && key == "cookie")
-            if (key == "origin" || key == "referer" && !(site.id.isLive && value.startsWith("com.copymanga.app-"))) {
-                publicSiteRequest(site, request.kind.name, value)
+            require(key in SAFE_HEADERS || !signedOrigins && site.id.isLive && key in API_HEADERS || login != null && key == "cookie")
+            if (key == "origin" || key == "referer" && !(!signedOrigins && site.id.isLive && value.startsWith("com.copymanga.app-"))) {
+                publicSiteRequest(site, request.kind.name, value, signedOrigins)
             }
             key != "content-type"
         }

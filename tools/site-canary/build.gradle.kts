@@ -56,6 +56,7 @@ tasks.register<JavaExec>("bundleSites") {
         providers.gradleProperty("site").orNull ?: "",
         siteCompiler.singleFile,
         providers.gradleProperty("siteEntry").orNull ?: "",
+        providers.gradleProperty("signedSiteOrigins").orNull ?: "",
     )
 }
 

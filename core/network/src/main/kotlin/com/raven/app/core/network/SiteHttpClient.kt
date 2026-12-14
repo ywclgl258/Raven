@@ -101,7 +101,9 @@ class SiteHttpClient(
         verifyAuthEpoch(request.authEpoch, effectiveSiteId)
 
         val okHttpRequest = buildSiteHttpRequest(request, httpUrl.toString(), sessionStore)
-        val client = okHttpPool.clientFor(request)
+        val client = if (effectiveSiteId in registry.catalog.value.signedOrigins) {
+            okHttpPool.signedSiteClient
+        } else okHttpPool.clientFor(request)
 
         val maxBytes = request.maxResponseBytes?.coerceIn(1L, MAX_BINARY_RESPONSE_BYTES)
             ?: maxResponseBytesFor(request.kind)

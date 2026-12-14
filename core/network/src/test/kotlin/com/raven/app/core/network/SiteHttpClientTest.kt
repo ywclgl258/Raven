@@ -26,6 +26,9 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.ConnectionPool
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import com.raven.app.core.sitespi.SiteCatalog
 import okhttp3.Dispatcher
 import okhttp3.Dns
 import okhttp3.mockwebserver.MockResponse
@@ -52,6 +55,29 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
 
 class SiteHttpClientTest {
+    @Test fun signedOriginRejectsPrivateDnsAndUnlistedSubresourceBeforeConnection() {
+        val identity = object : SitePlugin {
+            override val descriptor = SiteDescriptor(
+                SiteId("signed-fixture"), "Fixture", primaryKind = MediaKind.VIDEO, defaultHost = "signed.example",
+            )
+        }
+        val registry = SiteRegistry(emptyList())
+        registry.install(SiteCatalog(listOf(identity), signedOrigins = setOf(identity.id)))
+        var resolutions = 0
+        val base = OkHttpClient.Builder().dns(Dns {
+            resolutions++
+            listOf(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)))
+        }).build()
+        val routed = SignedOriginCalls(base, signedOriginClient(base) { registry }) { registry }
+        val untagged = Request.Builder().url("https://signed.example/stream.m3u8").build()
+        assertThrows(java.net.UnknownHostException::class.java) { routed.newCall(untagged).execute() }
+        assertEquals(1, resolutions)
+        val subresource = untagged.newBuilder().url("https://undeclared.example/segment.ts")
+            .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = identity.id)).build()
+        assertThrows(IOException::class.java) { routed.newCall(subresource).execute() }
+        assertEquals(1, resolutions)
+    }
+
 
     private fun buildTestStack(
         serverHostAlias: String = "apiq.iwara.tv",

@@ -31,11 +31,7 @@ internal object VideoJsonLdSupport {
      * as a structured fallback when site HTML selectors vary or omit metadata.
      */
     fun extractJsonLdVideoMetadata(doc: Document): JsonLdVideoMetadata? {
-        for (script in doc.select("script[type=application/ld+json]")) {
-            val raw = script.data().trim()
-            if (raw.isEmpty()) continue
-            val root = runCatching { lenientJson.parseToJsonElement(raw) }.getOrNull() ?: continue
-            val videoObj = findVideoObject(root) ?: continue
+        for (videoObj in videoObjects(doc)) {
             val title = HtmlUrlCleaner.cleanText(videoObj.strVal("name"))
             val description = HtmlUrlCleaner.cleanText(videoObj.strVal("description"))
             val thumb = when (val t = videoObj["thumbnailUrl"]) {
@@ -63,6 +59,17 @@ internal object VideoJsonLdSupport {
         }
         return null
     }
+
+    fun workBoundContentUrls(doc: Document, matchesWork: (String) -> Boolean): Sequence<String> =
+        videoObjects(doc).filter { matchesWork(it.strVal("url").ifBlank { it.strVal("mainEntityOfPage") }) }
+            .map { it.strVal("contentUrl") }.filter(String::isNotBlank)
+
+    private fun videoObjects(doc: Document): Sequence<JsonObject> =
+        doc.select("script[type=application/ld+json]").asSequence().mapNotNull { script ->
+            val raw = script.data().trim().takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val root = runCatching { lenientJson.parseToJsonElement(raw) }.getOrNull() ?: return@mapNotNull null
+            findVideoObject(root)
+        }
 
     private fun findVideoObject(element: JsonElement): JsonObject? = when (element) {
         is JsonObject -> {

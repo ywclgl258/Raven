@@ -215,6 +215,58 @@ class HohojSitePluginTest {
     }
 
     @Test
+    fun loadsHlsBoundToPrimaryVideoFromTheSecondApprovedCdn() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = HohojSitePlugin(http)
+        val url = "https://video-8.ggjav.com/samples/master.m3u8?fixture=1"
+        http.onGet(DETAIL_URL, body = player("/embed?id=101"))
+        val embed = """
+            <video id="my-video"></video>
+            <script>
+                var videoSrc = "https://video-7.ggjav.com/samples/unrelated.m3u8";
+            </script>
+            <script>
+                var video = document.getElementById('my-video');
+                var videoSrc = "$url";
+                var hls = new Hls();
+                hls.loadSource(videoSrc);
+                hls.attachMedia(video);
+            </script>
+        """
+        http.onGet(EMBED_URL, body = embed)
+        val stream = plugin.videoSource.loadVideoDetail(DETAIL_URL).streams.single()
+        assertEquals(url, stream.url)
+        assertTrue(stream.isHls)
+        assertTrue(plugin.descriptor.matchesMediaHost("video-8.ggjav.com"))
+        assertFalse(plugin.descriptor.matchesMediaHost("video-9.ggjav.com"))
+
+        val invalid = listOf(embed.replace("video-8.ggjav.com", "video-9.ggjav.com"), embed.replace("attachMedia(video)", "attachMedia(other)"))
+        for (html in invalid) {
+            http.onGet(EMBED_URL, body = html)
+            assertTrue(suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL_URL) }.exceptionOrNull() is SiteException.ParseError)
+        }
+    }
+
+    @Test
+    fun retriesOneInterruptedIdempotentPlaybackPageRequest() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onGet(DETAIL_URL, body = player("/embed?id=101"))
+        var attempts = 0
+        http.onGetDynamic(EMBED_URL) {
+            if (++attempts == 1) throw SiteException.Network(
+                "interrupted response", SiteId.HOHOJ, java.io.EOFException(),
+            )
+            com.raven.app.core.sitespi.SiteHttpResponse(
+                code = 200, finalUrl = EMBED_URL,
+                body = """<video id="my-video" src="$STREAM_URL"></video>""".encodeToByteArray(),
+            )
+        }
+        assertEquals(STREAM_URL, HohojSitePlugin(http).videoSource.loadVideoDetail(DETAIL_URL).streams.single().url)
+        assertEquals(listOf(DETAIL_URL, EMBED_URL, EMBED_URL), http.requests.map { it.url })
+        assertTrue(http.requests.drop(1).all { !it.allowCache && !it.allowCookies && !it.followRedirects })
+    }
+
+    @Test
     fun acceptsDeclaredHlsFromTheMatchedPlayerOnly() = runTest {
         val http = FakeHttpClientAdapter()
         val stream = "https://video-7.ggjav.com/samples/stream?token=fixture"

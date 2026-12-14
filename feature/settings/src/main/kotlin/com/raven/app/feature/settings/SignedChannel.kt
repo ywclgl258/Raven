@@ -21,8 +21,8 @@ internal const val GITHUB_SITE_ROOT =
     "https://raw.githubusercontent.com/ywclgl258/Raven-Plugins/main/android/v1"
 internal val VPS_SITE_ROOT = RavenAppInfo.DEFAULT_MIRROR_RELEASES_API_BASE_URL.substringBeforeLast('/') + "/sites"
 
-internal class SiteSources(client: OkHttpClient, pacer: HostPacer, primary: String, fallback: String?) {
-    private val channels = listOfNotNull(primary, fallback).distinct().map { SignedChannel(client, pacer, it) }
+internal class SiteSources(client: OkHttpClient, pacer: HostPacer, vararg endpoints: String?) {
+    private val channels = endpoints.filterNotNull().distinct().map { SignedChannel(client, pacer, it) }
     val hosts = channels.mapTo(mutableSetOf()) { it.manifestUrl.host }
 
     suspend fun <T : Any> firstAvailable(read: suspend (SignedChannel) -> T?): T? {

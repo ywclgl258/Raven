@@ -3,6 +3,7 @@ package com.raven.app
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
 import com.raven.app.core.common.UrlSanitizer
 import com.raven.app.core.model.AuthorRef
@@ -39,8 +40,12 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
         )
     }
 
-    override fun openExternalUrl(url: String) {
-        if (!UrlSanitizer.isSafeHttpUrl(url, allowHttp = true)) {
+    override fun openExternalUrl(url: String) = openPlaybackPage(url, inBrowserTab = false)
+
+    override fun openSitePlayerPage(url: String) = openPlaybackPage(url, inBrowserTab = true)
+
+    private fun openPlaybackPage(url: String, inBrowserTab: Boolean) {
+        if (!UrlSanitizer.isSafeHttpUrl(url, allowHttp = !inBrowserTab)) {
             hostNotices.tryEmit(HostNotice("已拦截不安全的外部链接协议"))
             return
         }
@@ -48,7 +53,12 @@ internal fun PlayerActivity.createPlayerNavigator(): PlayerNavigator = object : 
         suppressBackgroundAudioOnce = true
         updatePipParams()
         runCatching {
-            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            val uri = url.toUri()
+            if (inBrowserTab) {
+                CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(this@createPlayerNavigator, uri)
+            } else {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }
         }.onFailure {
             suppressAutoPipOnce = false
             suppressBackgroundAudioOnce = false

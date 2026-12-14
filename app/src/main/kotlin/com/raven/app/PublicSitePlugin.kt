@@ -27,6 +27,7 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.RequestSessionScope
+import com.raven.app.core.sitespi.requireSignedUrl
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -38,7 +39,7 @@ import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
-private fun SiteDescriptor.checkUrl(url: String, media: Boolean = false) {
+private fun SiteDescriptor.checkLegacyUrl(url: String, media: Boolean = false) {
     require(url.length in 1..8192)
     val uri = URI.create(url)
     val host = requireNotNull(uri.host)
@@ -46,8 +47,13 @@ private fun SiteDescriptor.checkUrl(url: String, media: Boolean = false) {
     require(if (media) matchesMediaHost(host) else matchesRequestHost(host))
 }
 
-internal fun publicSiteRequest(descriptor: SiteDescriptor, kind: String, url: String): SiteHttpRequest {
-    descriptor.checkUrl(url)
+internal fun publicSiteRequest(
+    descriptor: SiteDescriptor,
+    kind: String,
+    url: String,
+    signedOrigins: Boolean = false,
+): SiteHttpRequest {
+    if (signedOrigins) descriptor.requireSignedUrl(url) else descriptor.checkLegacyUrl(url)
     val type = SiteRequestKind.valueOf(kind)
     require(type == SiteRequestKind.PAGE || type == SiteRequestKind.API)
     return SiteHttpRequest(
@@ -71,6 +77,12 @@ internal class PublicSitePlugin(
     private val call: suspend (String, String) -> String,
 ) : SitePlugin by host {
     private val standalone = host is CatalogSite
+    private val signedOrigins = (host as? CatalogSite)?.ownsOrigins == true
+
+    private fun SiteDescriptor.checkUrl(url: String, media: Boolean = false) {
+        require(url.length in 1..8192)
+        if (signedOrigins) requireSignedUrl(url, media) else checkLegacyUrl(url, media)
+    }
     private val kinds = host.descriptor.supportedKinds
 
     private fun <S : Any> adapt(source: S?, supported: Boolean, wrap: (S?) -> S): S? =

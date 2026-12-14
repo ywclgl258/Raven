@@ -9,6 +9,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.JsExtractor
 import com.raven.app.core.sitespi.VideoCardFields
 import java.net.URI
 import org.jsoup.nodes.Document
@@ -18,9 +19,12 @@ internal object HohojParser {
     const val HOST = "hohoj.tv"
     const val BASE_URL = "https://$HOST"
     const val IMAGE_HOST = "cdn-1.ggjav.com"
-    const val STREAM_HOST = "video-7.ggjav.com"
+    val streamHosts = setOf("video-7.ggjav.com", "video-8.ggjav.com")
 
     private val numericId = Regex("[0-9]+")
+    private val boundVideo = Regex("""\bvar\s+video\s*=\s*document\.getElementById\(\s*['"]my-video['"]\s*\)""")
+    private val hlsLoad = Regex("""\bhls\.loadSource\(\s*videoSrc\s*\)""")
+    private val hlsAttach = Regex("""\bhls\.attachMedia\(\s*video\s*\)""")
     private val pageCall = Regex("""(?:javascript:\s*)?changePage\(\s*([0-9]+)\s*\)\s*;?""")
 
     fun parseCards(doc: Document): List<MediaItem> = doc.select(".video-item > a[href]")
@@ -101,14 +105,24 @@ internal object HohojParser {
         return VideoSiteSupport.parseQueryParams(uri)["id"]?.singleOrNull()?.takeIf(numericId::matches)
     }
 
-    fun parseStream(doc: Document): VideoStream? = doc.selectFirst("video#my-video")
-        ?.declaredVideoSources()
-        ?.firstNotNullOfOrNull { source ->
-            val url = VideoSiteSupport.resolveAbsolute(BASE_URL, source.url)
-            val uri = webUri(url) ?: return@firstNotNullOfOrNull null
-            if (!uri.host.equals(STREAM_HOST, ignoreCase = true)) return@firstNotNullOfOrNull null
-            nativeVideoStream(HtmlUrlCleaner.stripFragment(url), source.declaredType)?.takeIf { it.isHls }
-        }
+    fun parseStream(doc: Document): VideoStream? {
+        val player = doc.select("video#my-video").singleOrNull() ?: return null
+        return player.declaredVideoSources().firstNotNullOfOrNull { toHls(it.url, it.declaredType) }
+            ?: doc.select("script:not([src])").firstNotNullOfOrNull { node ->
+                val code = node.data()
+                if (!boundVideo.containsMatchIn(code) || !hlsLoad.containsMatchIn(code) ||
+                    !hlsAttach.containsMatchIn(code)
+                ) return@firstNotNullOfOrNull null
+                JsExtractor.extractJsStringVar(code, "videoSrc")?.let { toHls(it, null) }
+            }
+    }
+
+    private fun toHls(raw: String?, declaredType: String?): VideoStream? {
+        val url = VideoSiteSupport.resolveAbsolute(BASE_URL, raw)
+        val uri = webUri(url) ?: return null
+        if (streamHosts.none { uri.host.equals(it, ignoreCase = true) }) return null
+        return nativeVideoStream(HtmlUrlCleaner.stripFragment(url), declaredType.orEmpty())?.takeIf { it.isHls }
+    }
 
     fun parseDetail(doc: Document, id: String, stream: VideoStream): VideoDetail {
         val jsonLd = VideoJsonLdSupport.extractJsonLdVideoMetadata(doc)

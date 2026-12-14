@@ -16,17 +16,19 @@ class SiteCatalog(
     plugins: Collection<SitePlugin>,
     statuses: Map<SiteId, SiteStatus> = emptyMap(),
     versions: Map<SiteId, Long> = emptyMap(),
+    signedOrigins: Set<SiteId> = emptySet(),
 ) {
     val identities = plugins.associate { it.id to it.descriptor }
     val statuses = statuses.toMap()
     val versions = versions.toMap()
+    val signedOrigins = signedOrigins.toSet()
     internal val active = plugins.filter { (statuses[it.id] ?: SiteStatus.ACTIVE) == SiteStatus.ACTIVE }
     internal val byId = active.associateBy { it.id }
     internal val descriptors = active.map { it.descriptor }
 
     init {
         require(identities.size == plugins.size) { "Duplicate SitePlugin registered" }
-        require(identities.keys.containsAll(statuses.keys) && identities.keys.containsAll(versions.keys))
+        require(identities.keys.containsAll(statuses.keys) && identities.keys.containsAll(versions.keys) && identities.keys.containsAll(signedOrigins))
     }
 }
 

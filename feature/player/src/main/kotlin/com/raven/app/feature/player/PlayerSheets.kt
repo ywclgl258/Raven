@@ -84,9 +84,9 @@ private fun PlayerDeviceSheetHost(
         PlayerSheet.ExternalPlayers -> PlayerExternalPlayersSheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
-            onOpenUrl = { url ->
+            onOpenUrl = { url, sitePlayer ->
                 overlay.dismiss()
-                navigator.openExternalUrl(url)
+                if (sitePlayer) navigator.openSitePlayerPage(url) else navigator.openExternalUrl(url)
             },
         )
         PlayerSheet.Cast -> PlayerCastSheet(

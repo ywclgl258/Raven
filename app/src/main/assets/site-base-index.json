@@ -1,20 +1,20 @@
 {
   "schemaVersion": 2,
-  "revision": 1,
+  "revision": 3,
   "entries": [
     {
       "id": "hanime1",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.HanimeSitePlugin",
-      "sha256": "4af83aaf1d0eec48d31cab4795e5fadf9ed9959db45289c4239f1794cf389da8"
+      "sha256": "f7b20896f1f07a268e64e61c0a76b6cbab0f4e842eb84a819c704af239a0a46c"
     },
     {
       "id": "r34v",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.R34vSitePlugin",
-      "sha256": "a6ef016ba4b1d5889b0764f358037641f19b84e27e6b4d8d6fe67da0609bcf53"
+      "sha256": "9440aea4cd419374995a99228aa725c3f1673eb8496bd8418de61ca09aa9485d"
     },
     {
       "id": "iwara",
@@ -26,30 +26,30 @@
     {
       "id": "missav",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.MissavSitePlugin",
-      "sha256": "fcea7700d44406b7f49e6a26fb48667abc88a721e0432ba1fa5c2c3a265432ed"
+      "sha256": "8f793c242c018b9af69bb7baca942f9825a71a0aafd63440d8d5c6fdeee82758"
     },
     {
       "id": "rouvideo",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.RouvideoSitePlugin",
-      "sha256": "b28071e2c9abf86bad348a2e5a737b376866d49c13f04c8430168cc9a9ba3b26"
+      "sha256": "721d693426ac835d6b978a1ea8d5c6389f3ea0a9017d583a5a21ee994c7602eb"
     },
     {
       "id": "pornhub",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.PornhubSitePlugin",
-      "sha256": "ebb4a1ba4c040c15e5dab0f43f316887ab9c70b6e30448ea46f3bcf6a806e66d"
+      "sha256": "70b883dbf0674dfa550ba4257f089b4fef44f6be984a28b5579a817a2c63c944"
     },
     {
       "id": "hohoj",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.HohojSitePlugin",
-      "sha256": "e25c0ffa5564cfdf6ca72feea42067f11dd4f2031c13c9fee391c41f91cb0a5a"
+      "sha256": "1da32b0b6d7b397d23235603da1db61c367c9f0c1a16c2baeb2363590404712f"
     },
     {
       "id": "leakgallery",
@@ -61,9 +61,9 @@
     {
       "id": "javmenu",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.JavMenuSitePlugin",
-      "sha256": "709dd3bdd9c031916e396a9a6ae06819ab2c5acfdf38e15f2fa0e1dc09eb11f1"
+      "sha256": "461064ee62993af6bc759befe2e3005802054acca60ed10cd4560d06db741b32"
     },
     {
       "id": "cospie",
@@ -75,16 +75,16 @@
     {
       "id": "javguru",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.JavGuruSitePlugin",
-      "sha256": "3b03a08dfc2c5aabb26c982ca7da7df979af5c3f9fb07ce30fc0445a76e0a21b"
+      "sha256": "bd8deeb15f898653fcfd56925cfc17e8ffdb8f51913da6329c1b3bfd7c3e79a8"
     },
     {
       "id": "xasiat",
       "status": "active",
-      "version": 1,
+      "version": 2,
       "entry": "com.raven.app.sites.video.XasiatSitePlugin",
-      "sha256": "ac50f6173246f30821bc9de0be7d4c3d0642eaf84a6d84cda64c22baee2e066b"
+      "sha256": "f108111d9a6b0474a9abab81a8a730aaa2dce68f64278c717df170db04c127b3"
     },
     {
       "id": "ehentai",
@@ -276,5 +276,5 @@
       "sha256": "35ffc350c32628afd6dee3adff62b8f8f46ed870ae34ead3301529355469350e"
     }
   ],
-  "workerSha256": "fa70b087543076026b11d8dd6da25ca75eaccf1488ed69f83e721615cfa9445f"
+  "workerSha256": "ccff28348566c2af7079c650e39048f0674e46046d35515f78aec993157c6db3"
 }

@@ -237,6 +237,56 @@ class RavenUpdaterTest {
     }
 
     @Test
+    fun `failed direct GitHub APK download uses the matching verified VPS asset`() = runTest {
+        MockWebServer().use { server ->
+            val apk = "signed apk fixture"
+            val hash = okio.ByteString.of(*apk.encodeToByteArray()).sha256().hex()
+            val releasePath = "/ywclgl258/Raven/releases/download/v1.3.0/raven-release.apk"
+            fun metadata(id: Long) = """{"id":$id,"tag_name":"v1.3.0","assets":[
+                {"id":$id,"name":"raven-release.apk","size":${apk.length},
+                "browser_download_url":"https://github.com$releasePath","digest":"sha256:$hash"}]}"""
+            val mirrorBase = server.url("/vps").toString()
+            server.enqueue(MockResponse().setBody(metadata(1)))
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody(metadata(2)))
+            server.enqueue(MockResponse().setBody(apk))
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                if (request.url.host == "github.com") {
+                    chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+                } else {
+                    chain.proceed(request)
+                }
+            }.build()
+            var verified = 0
+            val state = InMemoryUpdateStateStore()
+            val updater = RavenUpdater(
+                appInfo = RavenAppInfo("1.0.0", 1L, false, "com.raven.app", mirrorReleasesApiBaseUrl = mirrorBase),
+                metadataClient = client,
+                downloadClient = client,
+                updatesDir = tempFolder.newFolder("apk-source-fallback"),
+                signatureVerifier = object : ApkSignatureVerifier {
+                    override fun verify(apkFile: File, releaseTag: String) { verified++ }
+                },
+                stateStore = state,
+                supportedAbisProvider = { emptyList() },
+                dispatchers = mainDispatcherRule.appDispatchers,
+                releasesApiBaseUrlOverride = server.url("/github").toString(),
+                usableSpaceBytes = { it.usableSpace },
+            )
+            val release = (updater.checkForUpdate(manual = true) as UpdateCheckOutcome.UpdateAvailable).release
+            assertEquals(apk, updater.downloadAndVerify(release).readText())
+            assertEquals(1, verified)
+            assertEquals(2L, state.read().pendingAssetId)
+            assertEquals(4, server.requestCount)
+            assertEquals(
+                listOf("/github/latest", releasePath, "/vps/latest", "/vps/assets/2"),
+                List(4) { server.takeRequest().path },
+            )
+        }
+    }
+
+    @Test
     fun `GitHub rate limit falls back to VPS metadata and keeps APK download on VPS`() = runTest {
         val server = MockWebServer()
         val fakeApkBytes = ByteArray(4_096) { idx -> (idx * 31 and 0xFF).toByte() }

@@ -48,6 +48,25 @@ class SiteCatalogSyncerTest {
         enqueue(MockResponse().setBody(Buffer().write(signature)))
     }
 
+    @Test fun defaultCatalogUsesGitHubBeforeVps() = runBlocking {
+        MockWebServer().use { server ->
+            val urls = mutableListOf<String>()
+            val routed = client.newBuilder().addInterceptor { chain ->
+                val request = chain.request()
+                urls += request.url.toString()
+                chain.proceed(request.newBuilder().url(server.url("/catalog")).build())
+            }.build()
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.publish("""{"schemaVersion":1,"revision":1,"entries":[]}""")
+            SiteCatalogSyncer(
+                routed, HostPacer(delayFn = {}), store, SiteRegistry(listOf(base)),
+                { keys.public.encoded }, { _, _ -> error("No package expected") },
+            ).refresh()
+            assertEquals(listOf("$GITHUB_SITE_ROOT/index.json", "$VPS_SITE_ROOT/index.json"), urls.take(2))
+            assertTrue(urls.single { "/signatures/" in it }.startsWith("$VPS_SITE_ROOT/"))
+        }
+    }
+
     @Test fun incompletePrimaryFallsBackAsAUnitAndEtagsStayOnTheirOrigin() = runBlocking {
         MockWebServer().use { primary ->
             MockWebServer().use { fallback ->
@@ -56,7 +75,7 @@ class SiteCatalogSyncerTest {
                     client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
                     { id, bytes -> stubPlugin(id, bytes.decodeToString(), "photo.example") },
                     endpoint = primary.url("/github/index.json").toString(),
-                    fallbackEndpoint = fallback.url("/vps/index.json").toString(),
+                    endpoints = SiteCatalogEndpoints(legacyFallback = fallback.url("/vps/index.json").toString()),
                 )
                 val manifest = index(1, "First")
                 primary.publish(manifest)
@@ -209,6 +228,57 @@ class SiteCatalogSyncerTest {
             syncer(server, restarted).restore()
             assertNull(restarted.get(extra))
             assertEquals(base, restarted.require(base.id))
+        }
+    }
+
+    @Test fun dualSignedIdentityCanMoveDomainWithoutChangingItsId() = runBlocking {
+        val codeSigner = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val worker = "runtime"
+        val workerHash = worker.encodeUtf8().sha256().hex()
+        fun manifest(revision: Int, host: String, code: String): String {
+            val hash = code.encodeUtf8().sha256().hex()
+            return """{"schemaVersion":3,"revision":$revision,"workerSha256":"$workerHash","entries":[
+                {"id":"iwara","entry":"com.raven.app.sites.video.FixtureSitePlugin","version":$revision,
+                 "status":"active","sha256":"$hash","descriptor":{"id":"iwara","displayName":"Fixture",
+                 "defaultHost":"$host","mirrorHosts":["mirror.example"],"primaryKind":"VIDEO",
+                 "capabilities":["FEED"],"networkProfile":{"apiHosts":["data.example"],"mediaDomains":["cdn.example"]}}}]}"""
+        }
+        MockWebServer().use { server ->
+            val registry = SiteRegistry(listOf(base))
+            val sync = SiteCatalogSyncer(
+                client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                { _, _ -> error("Unexpected rule") }, server.url("/legacy/index.json").toString(),
+                codeKey = { codeSigner.public.encoded }, loadCode = { original, bundle ->
+                    assertTrue(bundle.ownsOrigins)
+                    original
+                }, inspect = { descriptor, _ -> descriptor },
+                endpoints = SiteCatalogEndpoints(signed = server.url("/v3/index.json").toString()),
+            )
+            fun enqueue(revision: Int, host: String, valid: Boolean) {
+                val code = "plugin-$revision"
+                val body = manifest(revision, host, code)
+                server.publish(body)
+                val proof = Signature.getInstance("SHA256withRSA").run {
+                    initSign(codeSigner.private)
+                    update((if (valid) body else "unsigned").encodeToByteArray())
+                    sign()
+                }
+                server.enqueue(MockResponse().setBody(Buffer().write(proof)))
+                if (valid && revision == 1) server.enqueue(MockResponse().setBody(worker))
+                if (valid) server.enqueue(MockResponse().setBody(code))
+            }
+            enqueue(1, "old.example", true)
+            sync.refresh()
+            assertEquals(base.id, registry.findForHost("old.example")?.id)
+            enqueue(2, "new.example", true)
+            sync.refresh()
+            assertEquals(setOf(base.id), registry.catalog.value.signedOrigins)
+            assertNull(registry.findForHost("old.example"))
+            assertEquals("new.example", registry.require(base.id).descriptor.defaultHost)
+            enqueue(3, "ignored.example", false)
+            assertTrue(runCatching { sync.refresh() }.isFailure)
+            sync.restore()
+            assertEquals("new.example", registry.require(base.id).descriptor.defaultHost)
         }
     }
 

@@ -31,7 +31,8 @@ internal fun bundleSites(
     android: File,
     runCompiler: (List<String>) -> Int,
 ) {
-    require(args.size == 4) { "Expected output directory, site ID, compiler and additional plugins" }
+        require(args.size in 4..5) { "Expected output directory, site ID, compiler, extra plugins and optional signed-origin IDs" }
+    val signed = args.getOrNull(4).orEmpty().split(',').filter(String::isNotBlank).toSet()
     val compiler = File(args[2])
     require(compiler.isFile && android.isFile) { "Missing Android SDK compiler or platform" }
     val source = requireNotNull(classpath.singleOrNull { it.name == "site-canary.jar" && it.isFile }) {
@@ -40,12 +41,16 @@ internal fun bundleSites(
     val output = File(args.first())
     val additions = args[3].split(',').filter(String::isNotBlank).map { name ->
         require(name.matches(Regex("""com\.raven\.app\.sites\.[a-z]+\.[A-Za-z0-9]+SitePlugin""")))
-        openSite(name, offline).also { CatalogSite(it.descriptor).verifyImplementation(it) }
+                openSite(name, offline).also { plugin ->
+            val identity = if (plugin.id.value in signed) CatalogSite.withSignedOrigins(plugin.descriptor)
+            else CatalogSite(plugin.descriptor)
+            identity.verifyImplementation(plugin)
+        }
     }
     val all = productionRegistry(offline).allPlugins() + additions
     require(all.distinctBy { it.id }.size == all.size) { "Duplicate site ID" }
     val sites = all.filter { args[1].isBlank() || args[1] == it.id.value }
-    require(sites.isNotEmpty()) { "Unknown site" }
+    require(sites.isNotEmpty() && signed.all { id -> sites.any { it.id.value == id } }) { "Unknown site" }
     val runtime = classpath.filter { jar ->
         jar.name in setOf("common.jar", "model.jar", "site-spi.jar") ||
             listOf("kotlin-stdlib-", "kotlinx-coroutines-core-jvm-", "kotlinx-serialization-", "jsoup-")
@@ -61,17 +66,18 @@ internal fun bundleSites(
         val jar = File(entry.protectionDomain.codeSource.location.toURI())
         val id = plugin.id.value
         check(openSite(entry.name, offline).descriptor == plugin.descriptor)
+        if (id in signed) CatalogSite.withSignedOrigins(plugin.descriptor).verifyImplementation(plugin)
         dex.compile(id, listOf(jar), entry.name, classpath - jar)
         buildJsonObject {
             put("id", id)
             put("status", "active")
             put("version", 1)
             put("entry", entry.name)
-            if (!plugin.id.isKnown) put("descriptor", Json.encodeToJsonElement(plugin.descriptor))
+            if (!plugin.id.isKnown || id in signed) put("descriptor", Json.encodeToJsonElement(plugin.descriptor))
         }
     }
     val draft = buildJsonObject {
-        put("schemaVersion", 2)
+        put("schemaVersion", if (signed.isEmpty()) 2 else 3)
         put("revision", 1)
         put("entries", kotlinx.serialization.json.JsonArray(entries))
     }

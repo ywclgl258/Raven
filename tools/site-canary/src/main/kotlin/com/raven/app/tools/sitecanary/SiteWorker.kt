@@ -86,6 +86,10 @@ object SiteWorker {
             if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
             descriptor
         },
+        "inspect-public" to operation {
+            CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
+            descriptor
+        },
         "home" to operation { requireNotNull(feedSource).loadHome(request(it).language) },
         "feed" to operation { requireNotNull(feedSource).loadFeed(request(it)) },
         "search" to operation { requireNotNull(searchSource).search(request(it)) },

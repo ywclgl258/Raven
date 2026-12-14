@@ -14,6 +14,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.ResponseBody
 
+internal class UpdateDownloadUnavailable(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+private inline fun <T> readFromUpdateSource(block: () -> T): T = try {
+    block()
+} catch (error: IOException) {
+    throw UpdateDownloadUnavailable("更新下载连接中断", error)
+}
+
 /** Streams and verifies APKs, and manages the updater's on-disk APK cache. */
 internal class UpdateApkFiles(
     private val client: OkHttpClient,
@@ -24,14 +32,12 @@ internal class UpdateApkFiles(
 ) {
     suspend fun downloadVerified(
         release: RavenReleaseInfo,
-        primaryBaseUrl: String,
+        downloadUrl: String,
         onProgress: (UpdateDownloadProgress) -> Unit,
     ): File {
         val asset = release.asset
-        val downloadBaseUrl = release.sourceBaseUrl?.trim()?.trimEnd('/')
-            ?.takeIf { it.isNotEmpty() } ?: primaryBaseUrl
         val request = Request.Builder()
-            .url("$downloadBaseUrl/assets/${asset.assetId}")
+            .url(downloadUrl)
             .header("Accept", "application/octet-stream")
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "Raven/$appVersion (Android)")
@@ -44,8 +50,8 @@ internal class UpdateApkFiles(
         if (usableSpaceBytes(targetDir) < asset.sizeBytes) {
             throw IOException("更新缓存空间不足，下载需要 ${asset.sizeBytes} 字节可用空间")
         }
-        return client.newCall(request).awaitResponse().use { response ->
-            check(response.isSuccessful) { "更新下载失败：HTTP ${response.code}" }
+        return readFromUpdateSource { client.newCall(request).awaitResponse() }.use { response ->
+            if (!response.isSuccessful) throw UpdateDownloadUnavailable("更新下载失败：HTTP ${response.code}")
             val body = response.body
             writeVerified(body, targetDir, release, onProgress)
         }
@@ -98,7 +104,7 @@ internal class UpdateApkFiles(
         }
         coroutineCtx.ensureActive()
         if (received != totalBytes) {
-            throw IOException("安装包下载不完整（期望 $totalBytes 字节，实际 $received 字节）")
+            throw UpdateDownloadUnavailable("安装包下载不完整（期望 $totalBytes 字节，实际 $received 字节）")
         }
         return updateDigestHex(digest.digest())
     }
@@ -115,7 +121,7 @@ internal class UpdateApkFiles(
         val buffer = ByteArray(64 * 1024)
         while (true) {
             checkActive()
-            val read = input.read(buffer)
+            val read = readFromUpdateSource { input.read(buffer) }
             if (read < 0) break
             if (read > totalBytes - received) {
                 throw UpdateVerificationException("安装包大小超出发布声明，已中止下载")

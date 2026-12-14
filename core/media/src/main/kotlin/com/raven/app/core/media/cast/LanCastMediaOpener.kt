@@ -146,10 +146,11 @@ internal class LanCastMediaOpener private constructor(
             }
             is LanCastSource.Remote -> {
                 if (!LanCastHlsPlaylist.isHttpUrl(source.url)) throw IOException("在线投屏地址无效")
-                val hls = source.isHls || transport.resolveMimeTypeHint(source.siteId, source.url, source.mimeType) ==
+                val siteId = source.siteId ?: transport.resolvePlugin(null, source.url)?.id
+                val hls = source.isHls || transport.resolveMimeTypeHint(siteId, source.url, source.mimeType) ==
                     androidx.media3.common.MimeTypes.APPLICATION_M3U8
                 LanCastMediaOpener(source.url, hls) { capture ->
-                    transport.createLanCastDataSource(source.siteId, source.headers, capture).createDataSource()
+                    transport.createLanCastDataSource(siteId, source.headers, capture).createDataSource()
                 }
             }
         }

@@ -7,6 +7,8 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.storage.availableStorageBytes
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -142,14 +144,21 @@ class RavenUpdater(
             return cached
         }
 
-        val verifiedFile = apkFiles.downloadVerified(release, discovery.primaryBaseUrl, onProgress)
+        val (verifiedFile, downloadedAsset) = try {
+            apkFiles.downloadVerified(release, discovery.downloadUrl(release), onProgress) to asset
+        } catch (error: UpdateDownloadUnavailable) {
+            currentCoroutineContext().ensureActive()
+            val mirror = discovery.matchingMirror(release) ?: throw error
+            RavenLog.w(UPDATE_LOG_TAG, "GitHub APK unavailable; downloading matching VPS asset", error)
+            apkFiles.downloadVerified(mirror, discovery.downloadUrl(mirror), onProgress) to mirror.asset
+        }
         val currentState = stateStore.read()
         stateStore.write(
             currentState.copy(
                 pendingTag = release.tagName,
-                pendingReleaseId = asset.releaseId,
-                pendingAssetId = asset.assetId,
-                pendingSizeBytes = asset.sizeBytes,
+                pendingReleaseId = downloadedAsset.releaseId,
+                pendingAssetId = downloadedAsset.assetId,
+                pendingSizeBytes = downloadedAsset.sizeBytes,
                 pendingSha256 = verifiedFile.nameWithoutExtension,
             ),
         )

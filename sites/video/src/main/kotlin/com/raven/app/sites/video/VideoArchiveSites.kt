@@ -55,6 +55,7 @@ private abstract class VideoRoutes(
     ),
 ) {
     val base = descriptor.baseUrl
+    open fun sitePicker(doc: Document, work: ResolvedLink.Video): ExternalPlayerLink? = null
     fun video(url: String) = resolve(url) as? ResolvedLink.Video
     fun feed(section: String, page: Int, query: String? = null) =
         ResolvedLink.Feed(FeedRequest(descriptor.id, section, page = page, query = query))
@@ -65,6 +66,21 @@ private object GuruRoutes : VideoRoutes(
     ".grid1, article, .inside-article",
     coverDomains = setOf("cdn.javguru.cc"),
 ) {
+    private val playerButton = Regex("""STREAM\s*(SB|VO|LU|VI|DD|JK)""", RegexOption.IGNORE_CASE)
+    private val pickerTargets = setOf("", "#", "javascript:;", "javascript:void(0)", "javascript:void(0);")
+
+    override fun sitePicker(doc: Document, work: ResolvedLink.Video): ExternalPlayerLink? {
+        val mirrors = doc.select("a#wp-btn-iframe[data-localize], a.wp-btn-iframe__shortcode[data-localize]")
+            .asSequence()
+            .filter { it.attr("data-localize").isNotBlank() && it.attr("href").trim().lowercase() in pickerTargets }
+            .filter { it.closest("[download], [disabled], [aria-disabled=true], [hidden], [aria-hidden=true], .ad, .ads") == null }
+            .mapNotNull { playerButton.matchEntire(it.text().trim())?.groupValues?.get(1)?.uppercase() }
+            .distinct()
+            .joinToString("、")
+        if (mirrors.isEmpty()) return null
+        return ExternalPlayerLink("原站选源 · $mirrors", work.canonicalUrl, descriptor.displayName)
+    }
+
     override fun feedUrl(request: FeedRequest): String? {
         if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
         val page = if (request.page > 1) "page/${request.page}/" else ""
@@ -178,12 +194,17 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
             durationSeconds = meta?.durationSeconds, views = meta?.views, dateLabel = meta?.uploadDate,
         )
-        val streams = streams(doc)
-        val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开站点播放器", item.url)) else emptyList()
+        val streams = streams(doc, work.id)
+        val picker = linkResolver.sitePicker(doc, work)
+        val players = when {
+            picker != null -> listOf(picker)
+            streams.isEmpty() -> listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl))
+            else -> emptyList()
+        }
         return VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
     }
 
-    private fun streams(doc: Document): List<VideoStream> {
+    private fun streams(doc: Document, workId: String): List<VideoStream> {
         val sources = doc.select("video").asSequence().flatMap { it.declaredVideoSources() }
         val config = doc.select("script:not([src])").asSequence().flatMap { script ->
             val fields = streamField.findAll(script.data()).associate {
@@ -193,7 +214,10 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
                 NativeVideoSource(value, quality = fields["${key}_text"].orEmpty())
             }
         }
-        return (sources + config).mapNotNull { source ->
+        val structured = VideoJsonLdSupport.workBoundContentUrls(doc) { raw ->
+            raw.isNotBlank() && linkResolver.video(VideoSiteSupport.resolveAbsolute(doc.location(), raw))?.id == workId
+        }.map { NativeVideoSource(it) }
+        return (sources + config + structured).mapNotNull { source ->
             val url = descriptor.publicMediaUrl(doc.location(), source.url) ?: return@mapNotNull null
             nativeVideoStream(url, source.declaredType, source.quality)
         }.distinctBy { it.url }.sortedByDescending { VideoSiteSupport.parseStreamHeight(it.label) }.toList()

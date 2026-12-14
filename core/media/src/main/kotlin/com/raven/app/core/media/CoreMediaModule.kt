@@ -34,6 +34,7 @@ import com.raven.app.core.media.storage.LocalLibraryImporter
 import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.network.HostPacer
 import com.raven.app.core.network.NetworkQualifiers
+import com.raven.app.core.network.RavenOkHttpPool
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.flow.first
 import org.koin.android.ext.koin.androidContext
@@ -114,7 +115,7 @@ val coreMediaModule: Module = module {
     single {
         GalleryPageRepository(
             context = androidContext(),
-            imageClient = get(NetworkQualifiers.IMAGE),
+            imageClient = get<RavenOkHttpPool>().let { it.siteOriginCalls(it.imageClient) },
             storageRootManager = get(),
             localLibraryImporter = get(),
             siteRegistryProvider = { get<SiteRegistry>() },

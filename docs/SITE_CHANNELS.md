@@ -18,7 +18,7 @@
 | LeakGallery `leakgallery` | 首页视频 | 首页视频 | 关键词与标签结果，首页和搜索均取公开列表首批 | 如网页能继续加载，留存下一批同站请求与结果中的独立视频 ID，确认可用的续页参数 |
 | JavMenu `javmenu` | 有码、无码、欧美、FC2 | 有码 | 关键词搜索。遇挑战时在应用内手动完成本站安全验证 | 平板已核对有码列表、翻页、详情及相关推荐封面。图床拒绝第三方请求时可能无法显示 |
 | Cospie `cospie` | 首页视频 | 首页视频 | 关键词搜索和分页。应用内年龄确认可发起本站会话，用户可授权自动恢复 | 留存本站确认会话过期后的表单和返回路径，核对列表与 `/watch/<id>` 是否使用同一流程 |
-| JAV.GURU `javguru` | 最新发布 | 最新发布 | AV 分组，关键词搜索和站内验证 | 平板已核对列表、翻页和详情封面。无直链时保留站点播放器入口，地区限制单独提示 |
+| JAV.GURU `javguru` | 最新发布 | 最新发布 | AV 分组，关键词搜索和站内验证 | 平板已核对列表、翻页和详情封面。网页选源按钮存在但无原生直链时，通过浏览器标签打开原作品页并保留原站选源；地区限制单独提示 |
 | Xasiat `xasiat` | 最新更新、热门、高分 | 最新更新 | 关键词搜索和站内验证 | 已在平板核对最新列表、封面、翻页和 MP4 分段响应。搜索仍需核验 |
 
 [Iwara 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/IwaraSitePluginTest.kt) · [Hanime1 与 Rule34Video 插件夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/R34vAndHanimeSitePluginTest.kt) · [视频站能力夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/VideoSitesUpgradesTest.kt) · [HohoJ 分类夹具](../sites/video/src/test/kotlin/com/raven/app/sites/video/HohojSitePluginTest.kt)

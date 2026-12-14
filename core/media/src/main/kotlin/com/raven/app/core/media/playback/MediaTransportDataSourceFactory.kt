@@ -39,6 +39,7 @@ import okhttp3.OkHttpClient
  */
 class MediaTransportDataSourceFactory(
     private val mediaClient: OkHttpClient,
+    private val originCalls: (Call.Factory) -> Call.Factory = { it },
     private val siteRegistryProvider: () -> SiteRegistry,
 ) {
     fun resolvePlugin(siteId: SiteId?, url: String, cacheKey: String? = null): SitePlugin? {
@@ -55,6 +56,9 @@ class MediaTransportDataSourceFactory(
         return if (host.isNotBlank()) registry.findForMediaHost(host) else null
     }
 
+    internal fun usesSignedOrigins(siteId: SiteId?): Boolean =
+        siteId != null && siteId in siteRegistryProvider().catalog.value.signedOrigins
+
     fun resolveTransportHook(siteId: SiteId?, url: String): MediaTransportHook =
         resolvePlugin(siteId, url)?.mediaTransportHook ?: MediaTransportHook.None
 
@@ -69,7 +73,7 @@ class MediaTransportDataSourceFactory(
         extraHeaders: Map<String, String> = emptyMap(),
     ): DataSource.Factory = DataSource.Factory {
         RoutedMediaDataSource(
-            mediaClient = mediaClient,
+            mediaClient = originCalls(mediaClient),
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,
@@ -83,7 +87,7 @@ class MediaTransportDataSourceFactory(
         onCall: (Call) -> Unit,
     ): DataSource.Factory = DataSource.Factory {
         RoutedMediaDataSource(
-            mediaClient = lanCastClient,
+            mediaClient = originCalls(lanCastClient),
             siteId = siteId,
             extraHeaders = extraHeaders,
             pluginResolver = ::resolvePlugin,
@@ -146,7 +150,7 @@ class MediaTransportDataSourceFactory(
     }
 
     private class RoutedMediaDataSource(
-        private val mediaClient: OkHttpClient,
+        private val mediaClient: Call.Factory,
         private val siteId: SiteId?,
         private val extraHeaders: Map<String, String>,
         private val pluginResolver: (SiteId?, String, String?) -> SitePlugin?,

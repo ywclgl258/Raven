@@ -70,6 +70,26 @@ class SiteCallPolicyTest {
         assertFalse(post.allowCookies || post.followRedirects || post.allowRetry)
     }
 
+    @Test fun signedOriginUsesExactAnonymousApiAndRejectsCredentialsOrScopeChanges() {
+        val migrated = site.copy(defaultHost = "new.example", mirrorHosts = listOf("mirror.example"))
+        val policy = SiteCallPolicy(migrated, signedOrigins = true)
+        val get = SiteHttpRequest("https://api.demo.example/", site.id, kind = SiteRequestKind.API)
+        val approved = policy.authorize(get)
+        assertEquals(RequestSessionScope.ISOLATED, approved.sessionScope)
+        assertFalse(approved.allowCookies || approved.followRedirects || approved.allowRetry)
+        assertEquals("https://mirror.example/", policy.authorize(get.copy(url = "https://mirror.example/")).url)
+        for (rejected in listOf(
+            get.copy(url = "https://www.new.example/"),
+            get.copy(url = "https://demo.example/"),
+            get.copy(url = "https://cdn.demo.example/"),
+            get.copy(url = "https://api.demo.example:444/"),
+            get.copy(headers = mapOf("Authorization" to "Bearer old-token")),
+            get.copy(headers = mapOf("Cookie" to "old-session=fixture")),
+            get.copy(headers = mapOf("Referer" to "https://demo.example/")),
+            request,
+        )) assertTrue(rejected.url, runCatching { policy.authorize(rejected) }.isFailure)
+    }
+
     @Test fun standaloneCodeCannotPromoteItselfToACredentialedRequest() {
         val added = site.copy(id = SiteId("standalone"))
         val policy = SiteCallPolicy(added)

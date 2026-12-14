@@ -194,6 +194,19 @@ class JavMenuSitePluginTest {
         assertEquals(stream, JavMenuSitePlugin(http).videoSource.loadVideoDetail(DETAIL).streams.single().url)
     }
 
+    @Test
+    fun currentPrimaryCdnIsMediaOnlyAndNotAPreview() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val host = "2608.xbv2608.com"
+        val hls = "https://$host/main/master.m3u8?fixture=1"
+        http.onGet(DETAIL, body = """<div id="pills-preview"><video src="$PLAYLIST"></video></div>""" + detail(hls))
+        assertEquals(hls, plugin.loadVideoDetail(DETAIL).streams.single().url)
+        assertTrue(plugin.descriptor.matchesMediaHost(host))
+        assertFalse(plugin.descriptor.matchesRequestHost(host))
+        assertFalse(plugin.descriptor.matchesMediaHost("$host.untrusted.test"))
+    }
+
     private companion object {
         const val ORIGIN = "https://javmenu.com"
         const val DETAIL = "$ORIGIN/DEMO-123"

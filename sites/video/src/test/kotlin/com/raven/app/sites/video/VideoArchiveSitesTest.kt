@@ -85,6 +85,50 @@ class VideoArchiveSitesTest {
     }
 
     @Test
+    fun guruKeepsRecognizedPlayerButtonsOnTheirVerifiedOriginalWorkPage() = runTest {
+        val source = requireNotNull(guru.videoSource)
+        http.onGet(guruUrl, body = """
+            <h1>Sample</h1>
+            <a class="wp-btn-iframe__shortcode" href="javascript:;" data-localize="fixture">STREAM SB</a>
+            <a class="wp-btn-iframe__shortcode" href="javascript:;" data-localize="another">STREAM VO</a>
+            <a href="https://download.example/file">Rapidgator</a>
+            <iframe src="https://ads.example/frame"></iframe>
+        """)
+        val result = source.loadVideoDetail("$guruUrl?tracking=1")
+        assertEquals(emptyList<String>(), result.streams.map { it.url })
+        assertEquals("原站选源 · SB、VO", result.externalPlayers.single().label)
+        assertEquals("JAV.GURU", result.externalPlayers.single().provider)
+        assertEquals(guruUrl, result.externalPlayers.single().url)
+        assertEquals(listOf(guruUrl), http.requests.map { it.url })
+
+        http.onGet(guruUrl, body = """<h1>Sample</h1><a href="/ad">STREAM SB</a>""")
+        val missing = source.loadVideoDetail(guruUrl)
+        assertEquals("打开原网页", missing.externalPlayers.single().label)
+        assertTrue(missing.streams.isEmpty())
+    }
+
+    @Test
+    fun guruUsesOnlyAWorkBoundNativeVideoObjectAndNeverAnImageOrAdFrame() = runTest {
+        val source = requireNotNull(guru.videoSource)
+        val stream = "https://cdn.javguru.cc/public/sample.m3u8?token=fixture"
+        fun page(work: String, content: String) = """
+            <h1>Sample</h1><iframe width="300" height="250" src="https://ad.test/frame"></iframe>
+            <script type="application/ld+json">
+                {"@graph":[{"@type":"ImageObject","contentUrl":"https://jav.guru/poster.png"},
+                    {"@type":"VideoObject","name":"Sample","url":"$work","contentUrl":"$content"}]}
+            </script>
+        """
+        http.onGet(guruUrl, body = page(guruUrl, stream))
+        assertEquals(stream, source.loadVideoDetail(guruUrl).streams.single().url)
+        for ((work, content) in listOf(guruUrl to "https://jav.guru/poster.png", "https://jav.guru/43/other/" to stream)) {
+            http.onGet(guruUrl, body = page(work, content))
+            val detail = source.loadVideoDetail(guruUrl)
+            assertTrue(detail.streams.isEmpty())
+            assertEquals(guruUrl, detail.externalPlayers.single().url)
+        }
+    }
+
+    @Test
     fun guruUsesTypedNativeVideoWithoutTrustingOtherOrigins() = runTest {
         val stream = "https://cdn.javguru.cc/public/stream?token=fixture"
         http.onGet(guruUrl, body = """

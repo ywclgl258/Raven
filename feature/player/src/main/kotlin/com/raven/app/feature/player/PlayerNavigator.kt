@@ -22,6 +22,8 @@ interface PlayerNavigator {
 
     fun openExternalUrl(url: String)
 
+    fun openSitePlayerPage(url: String) = openExternalUrl(url)
+
     fun openGallery(
         siteId: SiteId,
         mediaId: String,
