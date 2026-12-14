@@ -18,12 +18,26 @@ import com.raven.app.core.sitespi.VideoSource
 internal fun cosersloveVideoSource(
     sitemap: CosersloveVideoSitemap,
 ): VideoSource = object : VideoSource {
-    override suspend fun loadVideoDetail(url: String): VideoDetail {
-        // A saved HLS URL identifies an old card only. Never play the caller's URL.
-        val videoId = CosersloveParsers.videoId(url) ?: CosersloveParsers.streamId(url)
-            ?: throw SiteException.ParseError("无法识别 CosersLove 视频地址", SiteId.COSERSLOVE)
-        val work = sitemap.loadVideos().firstOrNull { it.item.id == videoId }
+    override val publicIndex = sitemap.index
+
+    private suspend fun resolve(url: String): CosersloveVideoSitemap.VideoWork {
+        val id = CosersloveParsers.videoId(url)
+        if (id != null) return sitemap.loadVideos().firstOrNull { it.item.id == id }
             ?: throw SiteException.NotFound("该视频未出现在 CosersLove 视频清单中", SiteId.COSERSLOVE)
+        if (!CosersloveParsers.isPlaylist(url)) throw invalidAddress()
+        val works = sitemap.loadVideos()
+        val exact = works.filter { it.streamUrl == url }
+        if (exact.isNotEmpty()) return exact.singleOrNull() ?: throw invalidAddress()
+        // Only the historical card format may use a changed token. Confirm the ID in the new mapping.
+        val legacy = CosersloveParsers.legacyStreamId(url) ?: throw invalidAddress()
+        return works.singleOrNull { CosersloveParsers.legacyStreamId(it.streamUrl) == legacy }
+            ?.takeIf { it.item.id == legacy } ?: throw invalidAddress()
+    }
+
+    private fun invalidAddress() = SiteException.ParseError("无法唯一识别 CosersLove 视频地址", SiteId.COSERSLOVE)
+
+    override suspend fun loadVideoDetail(url: String): VideoDetail {
+        val work = resolve(url)
         return VideoDetail(
             item = work.item,
             description = work.item.title,

@@ -70,7 +70,10 @@ val appModule: Module = module {
         if (local.isEmpty()) SiteRegistry(emptyList()) else createOrderedSiteRegistry(local)
     }
     single {
-        SiteBootstrap(androidContext(), get(), get(), get(), get<RavenOkHttpPool>().externalDownloadClient, get())
+        val settings = get<com.raven.app.core.database.datastore.SettingsDataStore>()
+        SiteBootstrap(androidContext(), get(), get(), get(), get<RavenOkHttpPool>().externalDownloadClient, get()) { id ->
+            settings.privacy.isIncognitoForSiteAsync(id.value)
+        }
     }
     single {
         val context = androidContext()
@@ -99,7 +102,7 @@ val appModule: Module = module {
                     }
                 } else auth
                 PublicSitePlugin(original, { sessions.getChallengeSession(original.id) != null }, provider) { operation, payload ->
-                    runner.call(original.descriptor, bundle, operation, payload)
+                    runner.call(original.descriptor, bundle, operation, payload, index = original.videoSource?.publicIndex)
                 }
             } else null,
         )

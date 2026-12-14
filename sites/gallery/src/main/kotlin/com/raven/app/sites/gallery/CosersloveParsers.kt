@@ -43,7 +43,8 @@ internal object CosersloveParsers {
     private const val UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     private val ALBUM_PATH = Regex("/album/($UUID)(?:/\\d+)?/?")
     private val VIDEO_PATH = Regex("/video/($UUID)/?")
-    private val STREAM = Regex("https://img\\.coserslove\\.com/videos/($UUID)/[A-Za-z0-9_-]+/master\\.m3u8")
+    private val LEGACY_STREAM = Regex("https://img\\.coserslove\\.com/videos/($UUID)/[A-Za-z0-9_-]+/master\\.m3u8")
+    private val STREAM_SEGMENT = Regex("[A-Za-z0-9_~-][A-Za-z0-9_.~-]*")
     private val IMAGE_PATH = Regex("https://img\\.coserslove\\.com/pic/($UUID)/($UUID)/(?:md|lg|xl)\\.avif")
     private val SUPPORTED_LOCALES = setOf("zh", "en", "ja")
     private val ALBUM_ID = Regex(UUID)
@@ -58,7 +59,14 @@ internal object CosersloveParsers {
         VIDEO_PATH.matchEntire(path)?.groupValues?.get(1)
     }
 
-    fun streamId(url: String): String? = STREAM.matchEntire(url)?.groupValues?.get(1)
+    fun legacyStreamId(url: String): String? = LEGACY_STREAM.matchEntire(url)?.groupValues?.get(1)
+
+    // Published content_loc is a media path, not the identity of a work.
+    fun isPlaylist(url: String): Boolean {
+        val prefix = "https://$COSERSLOVE_MEDIA_HOST/videos/"
+        if (url.length > 8192 || !url.startsWith(prefix) || !url.endsWith(".m3u8")) return false
+        return url.removePrefix(prefix).split('/').all(STREAM_SEGMENT::matches)
+    }
 
     fun canonicalVideoUrl(videoId: String): String = "$COSERSLOVE_BASE_URL/video/$videoId"
 

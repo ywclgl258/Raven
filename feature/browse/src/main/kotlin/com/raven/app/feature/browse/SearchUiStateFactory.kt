@@ -29,7 +29,7 @@ internal data class SearchSiteContext(
     val activePlugin: SitePlugin?,
     val allDescriptors: List<SiteDescriptor>,
     val searchableDescriptors: List<SiteDescriptor>,
-    val searchableIdSet: Set<SiteId>,
+    val selectedCrossIds: List<SiteId>,
 )
 
 /**
@@ -57,7 +57,7 @@ internal fun buildSearchUiState(
     val activePlugin = siteContext.activePlugin
     val allDescriptors = siteContext.allDescriptors
     val searchableDescriptors = siteContext.searchableDescriptors
-    val searchableIdSet = siteContext.searchableIdSet
+    val selectedCrossIds = siteContext.selectedCrossIds
     val activeDescriptor = activePlugin?.descriptor
     val searchSource = activePlugin?.searchSource
     val translateTags = settings.translateTags
@@ -90,10 +90,6 @@ internal fun buildSearchUiState(
         translateTags = translateTags,
     )
 
-    // Selected cross-site sources: empty persisted list means ALL searchable sites
-    val selectedCrossIds = settings.crossSearchSiteIds
-        .filter { it in searchableIdSet }
-        .ifEmpty { searchableDescriptors.map { it.id } }
     val singleCrossSource = selectedCrossIds.singleOrNull()?.let { id -> searchableDescriptors.firstOrNull { it.id == id } }
     val orderedCrossBuckets = if (singleMode) emptyList() else resolveCrossBuckets(
         selectedCrossIds = selectedCrossIds,

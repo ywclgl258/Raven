@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.model.SiteException
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import kotlinx.serialization.Serializable
@@ -55,7 +56,9 @@ class SiteWire(private val input: DataInputStream, private val output: DataOutpu
         if (body != null) writeBytes(body, MAX_POST)
         output.flush()
         val reply = read<SiteHttpResponse>()
-        return if (input.readBoolean()) reply.copy(body = readBytes(MAX_BODY)) else reply
+        val hasBody = input.readBoolean()
+        if (reply.code == 0) throw SiteException.Network("站点请求失败", siteId = request.siteId)
+        return if (hasBody) reply.copy(body = readBytes(bodyLimit(request))) else reply
     }
 
     fun request(): SiteHttpRequest {
@@ -64,10 +67,14 @@ class SiteWire(private val input: DataInputStream, private val output: DataOutpu
         return if (input.readBoolean()) request.copy(body = readBytes(MAX_POST)) else request
     }
 
-    fun respond(response: SiteHttpResponse) {
+    // Only the host-authorized request can raise the outgoing limit. The worker caps its own read too.
+    private fun bodyLimit(request: SiteHttpRequest?): Int =
+        if (request?.maxResponseBytes == PublicVideoIndex.MAX_BYTES.toLong()) PublicVideoIndex.MAX_BYTES else MAX_BODY
+
+    fun respond(response: SiteHttpResponse, authorized: SiteHttpRequest? = null) {
         write(response.copy(body = byteArrayOf()))
         output.writeBoolean(response.body.isNotEmpty())
-        if (response.body.isNotEmpty()) writeBytes(response.body, MAX_BODY)
+        if (response.body.isNotEmpty()) writeBytes(response.body, bodyLimit(authorized))
         output.flush()
     }
 

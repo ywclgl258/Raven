@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.core.view.drawToBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -93,6 +95,37 @@ class CosersloveChannelInteractionTest {
         override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
             assertEquals(site.id, siteId)
             opened += Triple(MediaKind.PHOTO, mediaId, url)
+        }
+    }
+
+    @Test fun albumInterestSheetUsesActualContentWhileSelectionRemainsVideo() {
+        fallback = true
+        val explore = with(harness) {
+            runBlocking { preferencesRepository.sites.selectDiscoveryScope(DiscoveryScope(site.id, MediaKind.VIDEO)) }
+            ExploreViewModel(registry, preferencesRepository, historyRepository, shelfRepository, dispatchers)
+        }
+        compose.setContent {
+            val state by explore.uiState.collectAsState()
+            RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
+                ExploreInterestSheet(state, ExploreDiscoveryActions(onSaveInterest = explore::saveInterest)) {}
+            }
+        }
+        compose.runOnIdle { explore.openResults() }
+        val label = MediaKind.PHOTO.displayLabel()
+        compose.onNodeWithText("加入兴趣 · ${site.descriptor.displayName} · $label").assertIsDisplayed()
+        val channel = compose.onNodeWithText("加入栏目 · 视频 · $label").assertIsDisplayed()
+        val output = File("build/outputs/coserslove/interest-gallery.png")
+        requireNotNull(output.parentFile).mkdirs()
+        val sheet = compose.onNodeWithTag("explore_interest_sheet").assertIsDisplayed().fetchSemanticsNode()
+        val capture = compose.runOnIdle {
+            val window = (sheet.root as ViewRootForTest).view.drawToBitmap()
+            Bitmap.createBitmap(window, 0, window.height - sheet.size.height, window.width, sheet.size.height)
+        }
+        output.outputStream().use { check(capture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        channel.performClick()
+        compose.runOnIdle {
+            assertEquals(MediaKind.VIDEO, explore.uiState.value.effectiveMediaKind)
+            assertEquals(DiscoveryScope(site.id, MediaKind.PHOTO), explore.uiState.value.interests.selection?.scope)
         }
     }
 

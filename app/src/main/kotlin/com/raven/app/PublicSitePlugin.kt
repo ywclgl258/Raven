@@ -26,6 +26,8 @@ import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.requireSignedUrl
@@ -140,7 +142,13 @@ internal class PublicSitePlugin(
             override fun supportedSearchSorts(scope: SearchScope) = source?.supportedSearchSorts(scope) ?: descriptor.feedSorts
 
             override suspend fun search(request: FeedRequest): FeedPage =
-                source.attempt({ search(request) }) { page("search", request) }
+                source.attempt({ search(request) }) {
+                    page("search", request).also { result ->
+                        host.gallerySource?.imageCounts?.remember(result.items.filter { item ->
+                            (host.linkResolver?.resolve(item.url) as? ResolvedLink.Gallery)?.id == item.id
+                        })
+                    }
+                }
         }
     }
 
@@ -164,8 +172,16 @@ internal class PublicSitePlugin(
 
     override val gallerySource = adapt(host.gallerySource, kinds.any { it.isGallery }) { source ->
         object : GallerySource by (source ?: catalogPages) {
-            override suspend fun loadGalleryDetail(url: String): GalleryDetail =
-                source.attempt({ loadGalleryDetail(url) }) { catalogPages.loadGalleryDetail(url) }
+            override suspend fun loadGalleryDetail(url: String): GalleryDetail {
+                val album = (host.linkResolver?.resolve(url) as? ResolvedLink.Gallery)?.id
+                if (source != null && album != null && GalleryUnlockCache.peek(id, album) != null) {
+                    return source.loadGalleryDetail(url)
+                }
+                val result = source.attempt({ loadGalleryDetail(url) }) { catalogPages.loadGalleryDetail(url) }
+                // Do not retry a verified mismatch through another adapter or return an older partial result.
+                imageCounts?.check(album ?: result.item.id, result)
+                return result
+            }
         }
     }
 
@@ -248,6 +264,7 @@ internal class PublicSitePlugin(
             throw cancelled
         } catch (failure: Exception) {
             if (failure is SiteException.Cancelled) throw failure
+            if (failure is IndexFailure) throw failure.error
             if (this == null) {
                 if (failure is SiteException) throw failure
                 throw SiteException.ParseError("站点插件解析失败", id, failure)

@@ -1,5 +1,9 @@
 package com.raven.app.feature.settings.auth
 
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.feature.settings.auth.GalleryUnlockProgress.Step
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,6 +11,47 @@ import org.junit.Test
 class GalleryUnlockScriptsTest {
 
     private val coserHosts = listOf("img.coserslove.com")
+
+    @Test fun challengeRecoveryAndStablePagesPublishOnlyAfterTheLastPage() {
+        val site = SiteId.COSERSLOVE
+        for (pages in 1..2) {
+            val progress = GalleryUnlockProgress()
+            for (page in 1..pages) {
+                val urls = mapOf("image-$page" to null)
+                assertEquals(Step.CHALLENGE, progress.discover(true, 0))
+                assertEquals(Step.WAIT, progress.accept(urls, true, false))
+                assertEquals(Step.EXPAND, progress.discover(false, pages))
+                assertEquals(Step.WAIT, progress.accept(urls, true, true))
+                assertFalse(progress.publish(site, "album", ""))
+                assertEquals(if (page == pages) Step.COMPLETE else Step.NEXT, progress.accept(urls, true, false))
+                if (page < pages) assertFalse(progress.publish(site, "album", ""))
+            }
+            assertTrue(progress.publish(site, "album", ""))
+            assertEquals((1..pages).map { "image-$it" }, GalleryUnlockCache.take(site, "album")?.imageUrls)
+            assertFalse(progress.publish(site, "album", ""))
+        }
+    }
+
+    @Test fun badPaginationAndCancellationIgnoreLateCallbacksAndRetryStartsClean() {
+        val site = SiteId.COSERSLOVE
+        val broken = GalleryUnlockProgress()
+        assertEquals(Step.INVALID_PAGINATION, broken.discover(false, 0))
+        val cancelled = GalleryUnlockProgress()
+        cancelled.discover(false, 2)
+        assertEquals(Step.NEXT, cancelled.accept(mapOf("first" to null), true, false))
+        cancelled.close()
+        for (attempt in listOf(broken, cancelled)) {
+            assertEquals(Step.WAIT, attempt.discover(false, 2))
+            assertEquals(Step.WAIT, attempt.accept(mapOf("late" to null), true, false))
+            assertFalse(attempt.publish(site, "album", ""))
+            assertEquals(null, GalleryUnlockCache.peek(site, "album"))
+        }
+        val retry = GalleryUnlockProgress()
+        assertEquals(Step.EXPAND, retry.discover(false, 1))
+        assertEquals(Step.COMPLETE, retry.accept(mapOf("clean" to null), true, false))
+        assertTrue(retry.publish(site, "album", ""))
+        assertEquals(listOf("clean"), GalleryUnlockCache.take(site, "album")?.imageUrls)
+    }
 
     @Test fun onlyStableExpandedPagesWithNewImagesCanAdvance() {
         val previous = setOf("first")
@@ -24,6 +69,8 @@ class GalleryUnlockScriptsTest {
         val collect = GalleryUnlockScripts.collect(coserHosts)
         assertTrue(collect.contains("pending:"))
         assertTrue(collect.contains("[data-reading-button]"))
+        assertTrue(collect.contains("继续阅读"))
+        assertTrue(collect.contains("aria-busy"))
     }
 
     @Test

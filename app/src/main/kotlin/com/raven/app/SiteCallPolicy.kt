@@ -1,6 +1,10 @@
 package com.raven.app
 
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.PublicVideoIndex
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -49,6 +53,9 @@ internal class SiteLoginInput(username: String, private val password: String, va
     }
 }
 
+/** The trusted base already attempted this index. Retrying it cannot recover an isolated parser. */
+internal class IndexFailure(val error: SiteException) : Exception(error)
+
 /** Rebuild each request from host policy. No worker-supplied session scope, epoch, redirects or retries. */
 internal class SiteCallPolicy(
     private val site: SiteDescriptor,
@@ -56,13 +63,41 @@ internal class SiteCallPolicy(
     private val login: SiteLoginInput? = null,
     private val handle: String? = null,
     private val signedOrigins: Boolean = false,
+    operation: String = "",
+    index: PublicVideoIndex? = null,
 ) {
+    private val publicIndex = index?.takeIf {
+        !signedOrigins && login == null && operation in setOf("feed", "video") && it.request.siteId == site.id
+    }
+    val timeoutMs = when {
+        publicIndex != null -> 60_000L
+        site.id.isLive && operation in setOf("search", "feed") -> 45_000L
+        else -> 20_000L
+    }
+    var networkFailure: IndexFailure? = null
+        private set
+
+    suspend fun execute(http: HttpClientAdapter, authorized: SiteHttpRequest): SiteHttpResponse {
+        if (publicIndex == null || authorized != publicIndex.request) return http.execute(authorized)
+        networkFailure?.let { throw it }
+        return try {
+            publicIndex.snapshot()
+        } catch (error: SiteException.Network) {
+            // Return transport failure to the parser; only it knows whether an HTML fallback exists.
+            networkFailure = IndexFailure(error)
+            SiteHttpResponse(0, authorized.url)
+        } catch (error: SiteException) {
+            throw IndexFailure(error)
+        }
+    }
+
     private val loginHosts = login?.endpoints?.map { URI.create(it).host }.orEmpty()
 
     fun authorize(request: SiteHttpRequest): SiteHttpRequest {
         require(request.siteId == null || request.siteId == site.id)
         require(login == null || site.id.isLive && login.marker !in request.url && URI.create(request.url).host in loginHosts)
         val base = publicSiteRequest(site, request.kind.name, request.url, signedOrigins)
+        if (request == publicIndex?.request) return publicIndex.request
         val post = request.method == SiteHttpMethod.POST
         require(!signedOrigins || (!post && login == null && accountEpoch == null && handle == null))
         require(post || request.method == SiteHttpMethod.GET && request.body == null)

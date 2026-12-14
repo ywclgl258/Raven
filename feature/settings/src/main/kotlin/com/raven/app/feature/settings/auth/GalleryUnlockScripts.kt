@@ -15,6 +15,8 @@ internal object GalleryUnlockScripts {
     private const val EXPAND_BUTTON_PATTERN =
         "/(继续阅读|展开剩余|展开全文|加载更多|显示更多|continue reading|load more|show more|続きを読む)/i"
 
+    private const val CHALLENGE_TITLE = "/just a moment|checking your browser|verify you are human|请稍候/i"
+
     /**
      * Returns `{"items":[{url,full}]}` for the whole page.
      *
@@ -22,6 +24,19 @@ internal object GalleryUnlockScripts {
      * plain `<img>` grid under a media CDN (CosersLove), it falls back to every image whose host is
      * one of [mediaHosts], deduplicated in DOM order.
      */
+    private val expandProbe = """
+        function visible(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+        var btn = document.querySelector('[data-reading-button]');
+        if (!visible(btn)) {
+          var re = $EXPAND_BUTTON_PATTERN;
+          btn = [].slice.call(document.querySelectorAll('button, a')).find(function(el){
+            return visible(el) && re.test((el.textContent||'').trim());
+          });
+        }
+        if (!btn && visible(window.ravenExpandControl)) btn = window.ravenExpandControl;
+        var pendingLoad = !!(btn && (btn.disabled || btn.getAttribute('aria-busy') === 'true'));
+    """
+
     fun collect(mediaHosts: List<String>): String {
         val hosts = mediaHosts
             .map { it.trim().lowercase() }
@@ -31,9 +46,10 @@ internal object GalleryUnlockScripts {
         return """
             (function(){
               try {
+                if ($CHALLENGE_TITLE.test(document.title || '')) return JSON.stringify({challenge: true});
                 var hosts = [$hosts];
-                var button = document.querySelector('[data-reading-button]');
-                var pending = !!(button && button.offsetParent !== null);
+                $expandProbe
+                var pending = !!btn || pendingLoad;
                 var arts = [].slice.call(document.querySelectorAll('main article[data-photo-index]'));
                 var out = arts.map(function(a){
                   var idx = parseInt(a.getAttribute('data-photo-index')||'0', 10);
@@ -70,17 +86,9 @@ internal object GalleryUnlockScripts {
     fun clickExpand(): String = """
         (function(){
           try {
-            var btn = document.querySelector('[data-reading-button]');
-            if (!btn) {
-              var re = $EXPAND_BUTTON_PATTERN;
-              var nodes = document.querySelectorAll('button, a');
-              for (var i=0;i<nodes.length;i++){
-                var el = nodes[i];
-                var t = (el.textContent||'').trim();
-                if (re.test(t) && !el.disabled && el.offsetParent !== null) { btn = el; break; }
-              }
-            }
-            if (!btn) return '0';
+            $expandProbe
+            if (!btn || pendingLoad) return '0';
+            window.ravenExpandControl = btn;
             btn.click();
             return '1';
           } catch(e) { return '0'; }
@@ -92,7 +100,8 @@ internal object GalleryUnlockScripts {
         (function(){
           try {
             var title = document.title || '';
-            var challenge = /just a moment|checking your browser|verify you are human|请稍候/i.test(title);
+            var challenge = $CHALLENGE_TITLE.test(title);
+            if (challenge) return JSON.stringify({challenge: true});
             var album = document.querySelector('[data-reading-gate]');
             var albumId = album ? album.getAttribute('data-album-id') : null;
             var name = title.split(' - ')[0].trim();
@@ -103,7 +112,7 @@ internal object GalleryUnlockScripts {
               var lm = (lastLink.getAttribute('href')||'').match(/\/(\d+)\s*$/);
               if (!lm || !Number(lm[1])) return JSON.stringify({error: 'invalid pagination'});
               last = Number(lm[1]);
-            } else if (document.querySelector("a[aria-label='Next page'], a[rel=next]")) {
+            } else if (!/\/album\/[^/]+\/\d+\/?$/.test(location.pathname) && document.querySelector("a[aria-label='Next page'], a[rel=next]")) {
               return JSON.stringify({error: 'missing pagination'});
             }
             return JSON.stringify({challenge: challenge, albumId: albumId, title: name, pages: last});

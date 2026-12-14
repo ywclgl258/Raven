@@ -33,10 +33,14 @@ internal class SiteBootstrap(
     private val sessions: SiteSessionStore,
     client: OkHttpClient,
     pacer: HostPacer,
+    private val isPrivate: suspend (SiteId) -> Boolean,
 ) {
     private val cache = SiteBaseCache(
         client, pacer, context.noBackupFilesDir.resolve("site-base"), BuildConfig.SITE_BASE_SHA256,
     )
+    private val declarations = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create {
+        context.cacheDir.resolve("album-counts.preferences_pb")
+    }
     private val startup = MutableStateFlow(SiteStartup.LOADING)
     val state = startup.asStateFlow()
     private lateinit var bridge: Class<*>
@@ -71,6 +75,11 @@ internal class SiteBootstrap(
         check(bridge.classLoader === loader)
         val method = bridge.getMethod("create", HttpClientAdapter::class.java, SiteSessionStore::class.java)
         val plugins = (method.invoke(null, http, sessions) as List<*>).map { it as SitePlugin }
+        plugins.forEach { plugin ->
+            plugin.gallerySource?.imageCounts?.let { counts ->
+                attachAlbumCounts(counts, plugin.id, declarations) { isPrivate(plugin.id) }
+            }
+        }
         registry.installBase(plugins)
     }
 

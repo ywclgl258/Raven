@@ -128,8 +128,7 @@ internal class SearchScreenStateFlow(
     }
 
     private val settingsAndPolicy = combine(preferences.settings, sites.initialCrossSiteIds, sites.browse.visibility) { settings, routeSites, policy ->
-        val effective = if (routeSites == null) settings else settings.copy(crossSearchSiteIds = routeSites)
-        effective to policy
+        Triple(settings, policy, routeSites)
     }
 
     private val crossResults = if (sessionStore == null) session.cross.state else {
@@ -147,7 +146,7 @@ internal class SearchScreenStateFlow(
         session.single.state,
         crossResults,
         db,
-    ) { (settings, policy), (input, discoverySnapshot), single, cross, local ->
+    ) { (settings, policy, routeSites), (input, discoverySnapshot), single, cross, local ->
         val descriptors = sites.browse.visible(policy)
         if (sites.browse.all.isNotEmpty() && descriptors.isEmpty()) return@combine SearchUiState(mode = input.mode)
         val searchable = sites.visibleSearchable(policy)
@@ -164,7 +163,7 @@ internal class SearchScreenStateFlow(
                 activePlugin = registry.get(activeSiteId),
                 allDescriptors = descriptors,
                 searchableDescriptors = searchable,
-                searchableIdSet = searchable.mapTo(HashSet()) { it.id },
+                selectedCrossIds = sites.selection(settings, searchable, routeIds = routeSites),
             ),
             tagDictionary = tagDictionary,
             credentialEpoch = credentialEpoch,

@@ -231,7 +231,7 @@ class ExploreViewModel(
 
     fun saveInterest(section: SiteSectionSpec?, tag: TagRef?) {
         val state = uiState.value
-        val scope = currentScope() ?: return
+        val scope = currentScope()?.copy(kind = state.interestKind) ?: return
         if (!state.interests.canChoose || section?.requiresAuth == true) return
         if (section != null && section !in state.availableSections) return
         if (tag != null && tag !in state.interests.tags) return

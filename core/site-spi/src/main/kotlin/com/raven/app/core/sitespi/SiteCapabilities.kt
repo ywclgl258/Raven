@@ -32,6 +32,8 @@ interface FeedSource {
 }
 
 interface VideoSource {
+    /** Optional anonymous, fixed-address index supplied only by the installed base. */
+    val publicIndex: PublicVideoIndex? get() = null
     suspend fun loadVideoDetail(url: String): VideoDetail
     /** Emit the first playable detail, then cumulative stream lists for the same item. Emit an empty list only as the final fallback. */
     fun playbackDetails(url: String): Flow<VideoDetail> = flow { emit(loadVideoDetail(url)) }
@@ -44,6 +46,9 @@ interface VideoSource {
 }
 
 interface GallerySource {
+    /** Opt-in: search declares an exact image count; unconfirmed details must not be cached. */
+    val imageCounts: GalleryImageCounts? get() = null
+
     /** Whether online detail loading may reuse a saved gallery from a different session. */
     val allowsSharedDetailCache: Boolean get() = true
 

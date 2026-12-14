@@ -5,8 +5,10 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.SiteHttpRequest
-import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.PublicVideoIndex
+import com.raven.app.core.sitespi.SiteHttpResponse
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
@@ -17,13 +19,19 @@ import org.xml.sax.helpers.DefaultHandler
 internal class CosersloveVideoSitemap(private val httpClient: HttpClientAdapter) {
     data class VideoWork(val item: MediaItem, val streamUrl: String)
 
-    @Volatile private var cache: List<VideoWork>? = null
+    private class Snapshot(val response: SiteHttpResponse, val videos: List<VideoWork>, val created: Long = System.nanoTime())
+    private val lock = Mutex()
+    private var cache: Snapshot? = null
+    val index: PublicVideoIndex = PublicVideoIndex(SiteId.COSERSLOVE, COSERSLOVE_VIDEOS_SITEMAP_URL) { load().response }
 
-    suspend fun loadVideos(): List<VideoWork> {
-        cache?.let { return it }
-        val response = httpClient.execute(
-            SiteHttpRequest(COSERSLOVE_VIDEOS_SITEMAP_URL, siteId = SiteId.COSERSLOVE, kind = SiteRequestKind.API),
-        )
+    suspend fun loadVideos(): List<VideoWork> = load().videos
+
+    private suspend fun load(): Snapshot = lock.withLock {
+        cache?.takeIf { System.nanoTime() - it.created < CACHE_NANOS }?.let { return it }
+        val response = httpClient.execute(index.request)
+        if (response.finalUrl != index.request.url || response.body.size > PublicVideoIndex.MAX_BYTES) {
+            throw SiteException.ParseError("CosersLove 视频清单响应无效", SiteId.COSERSLOVE)
+        }
         val body = response.cosersloveText()
         val handler = SitemapHandler()
         try {
@@ -32,7 +40,7 @@ internal class CosersloveVideoSitemap(private val httpClient: HttpClientAdapter)
         } catch (error: SAXException) {
             throw SiteException.ParseError("CosersLove 视频清单格式异常", SiteId.COSERSLOVE, error)
         }
-        return handler.works.values.toList().also { if (it.isNotEmpty()) cache = it }
+        Snapshot(response, handler.works.values.toList()).also { if (it.videos.isNotEmpty()) cache = it }
     }
 
     fun pageSlice(videos: List<VideoWork>, page: Int): Pair<List<MediaItem>, Boolean> {
@@ -81,7 +89,7 @@ internal class CosersloveVideoSitemap(private val httpClient: HttpClientAdapter)
             val location = fields["loc"] ?: return
             val id = CosersloveParsers.videoId(location) ?: return
             val stream = fields["video:content_loc"] ?: return
-            if (location != CosersloveParsers.canonicalVideoUrl(id) || CosersloveParsers.streamId(stream) != id) return
+            if (location != CosersloveParsers.canonicalVideoUrl(id) || !CosersloveParsers.isPlaylist(stream)) return
             val cover = fields["video:thumbnail_loc"].orEmpty()
             val item = MediaItem(
                 siteId = SiteId.COSERSLOVE,
@@ -97,5 +105,6 @@ internal class CosersloveVideoSitemap(private val httpClient: HttpClientAdapter)
 
     private companion object {
         const val VIDEOS_PER_PAGE = 24
+        const val CACHE_NANOS = 10L * 60 * 1_000_000_000
     }
 }

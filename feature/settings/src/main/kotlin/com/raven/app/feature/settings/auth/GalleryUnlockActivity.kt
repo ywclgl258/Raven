@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,11 +29,9 @@ import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.SiteRegistry
-import com.raven.app.core.sitespi.UnlockedGallery
+import com.raven.app.feature.settings.auth.GalleryUnlockProgress.Step
 import com.raven.app.feature.settings.R
-import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 import org.koin.android.ext.android.getKoin
 
@@ -42,7 +41,7 @@ import org.koin.android.ext.android.getKoin
  * It loads the album in the shared, user-verified challenge WebView profile, then for each reader
  * page clicks the site's own "继续阅读" button and waits for the remaining photos to appear. Any
  * Cloudflare Turnstile the site renders is completed by the user in this visible WebView (never
- * auto-solved). The collected image URLs are handed to [GalleryUnlockCache] for the plugin.
+ * auto-solved). The collected image URLs are handed to the unlock cache for the plugin.
  */
 class GalleryUnlockActivity : ComponentActivity() {
 
@@ -53,13 +52,12 @@ class GalleryUnlockActivity : ComponentActivity() {
     private var unlockHosts: Set<String> = emptySet()
     private var mediaHosts: List<String> = emptyList()
     private var albumTitle: String = ""
-    private var totalPages: Int = 1
-    private var currentPage: Int = 1
-    private val collected = linkedMapOf<String, String?>()
+    private var attempt = GalleryUnlockProgress()
+    private val currentPage get() = attempt.page
+    private val totalPages get() = attempt.pages
     private var statusText by mutableStateOf("正在打开图集…")
     private var progress by mutableFloatStateOf(0f)
     private var failed by mutableStateOf(false)
-    private val advancing = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A per-page unlock is a short, user-solved check, so it floats as a compact card instead
@@ -71,6 +69,7 @@ class GalleryUnlockActivity : ComponentActivity() {
             finish()
             return
         }
+        onBackPressedDispatcher.addCallback(this) { cancelUnlock() }
         setContent {
             RavenTheme { ChallengeWindowFrame { UnlockContent() } }
         }
@@ -104,7 +103,7 @@ class GalleryUnlockActivity : ComponentActivity() {
             }
             RavenSecondaryButton(
                 text = if (failed) "重试" else getString(android.R.string.cancel),
-                onClick = { if (failed) retry() else finish() },
+                onClick = { if (failed) retry() else cancelUnlock() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -132,14 +131,11 @@ class GalleryUnlockActivity : ComponentActivity() {
         if (webView !== view || failed) return
         evaluate(GalleryUnlockScripts.discoverPages()) { json ->
             val probe = runCatching { JSONObject(json ?: "{}") }.getOrNull()
-            if (probe?.optBoolean("challenge", false) == true) {
-                statusText = "请在本页完成安全验证，通过后会自动继续…"
-                return@evaluate
-            }
-            if (probe == null || !probe.has("pages")) return@evaluate failPage()
-            if (currentPage == 1) {
-                albumTitle = probe.optString("title").trim()
-                totalPages = probe.optInt("pages", 1).coerceAtLeast(1)
+            when (attempt.discover(probe?.optBoolean("challenge") == true, probe?.optInt("pages") ?: 0)) {
+                Step.CHALLENGE -> return@evaluate showChallenge()
+                Step.INVALID_PAGINATION -> return@evaluate failPage(R.string.gallery_unlock_pagination_error)
+                Step.EXPAND -> if (currentPage == 1) albumTitle = probe?.optString("title").orEmpty().trim()
+                else -> return@evaluate
             }
             statusText = "第 $currentPage/$totalPages 页：展开图片中…"
             revealCurrent()
@@ -152,7 +148,6 @@ class GalleryUnlockActivity : ComponentActivity() {
      * collection are driven from Kotlin instead of resolving inside the page.
      */
     private fun revealCurrent() {
-        if (!advancing.compareAndSet(false, true)) return
         evaluate(GalleryUnlockScripts.clickExpand()) {
             pollCollected(previous = emptySet(), stable = 0, waitedMs = 0L)
         }
@@ -161,6 +156,10 @@ class GalleryUnlockActivity : ComponentActivity() {
     private fun pollCollected(previous: Set<String>, stable: Int, waitedMs: Long) {
         evaluate(GalleryUnlockScripts.collect(mediaHosts)) { json ->
             val result = runCatching { JSONObject(json ?: "{}") }.getOrNull()
+            if (result?.optBoolean("challenge") == true) {
+                attempt.discover(challenge = true, lastPage = 0)
+                return@evaluate showChallenge()
+            }
             val items = result?.optJSONArray("items") ?: return@evaluate failPage()
             val urls = buildMap {
                 for (i in 0 until items.length()) {
@@ -171,7 +170,9 @@ class GalleryUnlockActivity : ComponentActivity() {
             }
             val pending = result.optBoolean("pending", true)
             val nextStable = if (!pending && previous == urls.keys) stable + 1 else 0
-            if (!canCommitUnlockPage(collected.keys, urls.keys, nextStable >= STABLE_POLLS, pending)) {
+            val page = currentPage
+            val step = attempt.accept(urls, nextStable >= STABLE_POLLS, pending)
+            if (step == Step.WAIT) {
                 if (waitedMs >= MAX_WAIT_MS) return@evaluate failPage()
                 val view = webView ?: return@evaluate
                 view.postDelayed({
@@ -179,58 +180,50 @@ class GalleryUnlockActivity : ComponentActivity() {
                 }, POLL_INTERVAL_MS)
                 return@evaluate
             }
-            collected.putAll(urls)
-            progress = currentPage.toFloat() / totalPages
-            if (currentPage >= totalPages) {
-                finishWithResult()
-            } else {
-                currentPage += 1
-                advancing.set(false)
+            progress = page.toFloat() / totalPages
+            if (step == Step.COMPLETE && attempt.publish(siteId, albumId, albumTitle)) {
+                setResult(RESULT_OK)
+                finish()
+            } else if (step == Step.NEXT) {
                 statusText = "第 $currentPage/$totalPages 页：加载中…"
                 webView?.loadUrl("$albumUrl/$currentPage")
             }
         }
     }
 
-    private fun failPage() {
+    private fun showChallenge() {
+        statusText = "请在本页完成安全验证，通过后会自动继续…"
+    }
+
+    private fun failPage(message: Int = R.string.gallery_unlock_missing_page) {
+        attempt.close()
         failed = true
-        statusText = getString(R.string.gallery_unlock_missing_page, currentPage)
-        advancing.set(false)
+        statusText = getString(message, currentPage)
     }
 
     private fun evaluate(script: String, callback: (String?) -> Unit) {
         val view = webView ?: return
         view.evaluateJavascript(script) { raw ->
-            if (webView === view && !failed) callback(decodeEvaluatedString(raw))
+            if (webView === view && !failed && !isFinishing && !isDestroyed) callback(decodeEvaluatedString(raw))
         }
     }
 
-    private fun finishWithResult() {
-        GalleryUnlockCache.put(
-            UnlockedGallery(
-                siteId = siteId,
-                albumId = albumId,
-                title = albumTitle,
-                imageUrls = collected.keys.toList(),
-                originalUrls = collected.values.toList(),
-            ),
-        )
-        setResult(RESULT_OK)
+    private fun cancelUnlock() {
+        failed = true
+        attempt.close()
         finish()
     }
 
     private fun retry() {
         failed = false
-        collected.clear()
-        currentPage = 1
-        totalPages = 1
-        advancing.set(false)
+        attempt = GalleryUnlockProgress()
         progress = 0f
         statusText = "正在重新打开图集…"
     }
 
     private fun onRendererGone(view: WebView) {
         if (webView !== view) return
+        attempt.close()
         failed = true
         statusText = "网页进程已退出，请重试。"
         releaseBrowser(view)

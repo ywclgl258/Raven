@@ -6,6 +6,8 @@ import com.raven.app.core.database.datastore.DiscoveryScope
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.SmartRecommendationCard
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.SiteRegistry
@@ -47,6 +49,18 @@ class DiscoveryHomeFeed {
     }
 }
 
+// Selection drives retries; only a declared, visible fallback changes what an interest describes.
+internal val ExploreUiState.interestKind
+    get() = requestedSectionSpec?.fallbackMediaKind?.takeIf { kind ->
+        isBrowsing && requestedSectionSpec.mediaKind == effectiveMediaKind && items.firstOrNull()?.kind == kind
+    } ?: effectiveMediaKind
+
+internal val ExploreUiState.interestSection: SiteSectionSpec?
+    get() = selectedSectionSpec ?: requestedSectionSpec?.takeIf { it.fallbackMediaKind == interestKind }
+
+internal fun SiteSectionSpec.interestLabel(kind: MediaKind): String =
+    if (fallbackMediaKind == kind) "$title · ${kind.displayLabel()}" else title
+
 internal class ExploreInterests(private val registry: SiteRegistry) {
     private var visited = emptyList<DiscoveryCandidate>()
 
@@ -57,9 +71,9 @@ internal class ExploreInterests(private val registry: SiteRegistry) {
         interest: DiscoveryInterest?,
         home: List<DiscoveryCandidate>,
     ): ExploreInterestState {
-        val scope = explore.activeSite?.let { DiscoveryScope(it.id, explore.effectiveMediaKind) }
+        val scope = explore.activeSite?.let { DiscoveryScope(it.id, explore.interestKind) }
         val canChoose = scope != null && isPublic(scope, settings, visibility)
-        val chosenSection = explore.selectedSectionSpec
+        val chosenSection = explore.interestSection
         val isPublicResult = canChoose && (chosenSection ?: explore.requestedSectionSpec)?.requiresAuth != true
         val results = if (isPublicResult) explore.items.take(80).filter { visibility.allowsPublic(it) } else emptyList()
         visited = buildList {
@@ -72,7 +86,7 @@ internal class ExploreInterests(private val registry: SiteRegistry) {
         val saved = interest?.takeIf { isPublic(it.scope, settings, visibility) }
         val site = saved?.let { registry.get(it.scope.siteId)?.descriptor }
         val section = saved?.sectionId?.let { id -> site?.sections?.firstOrNull { it.id == id && !it.requiresAuth && !it.isDirectory } }
-        val label = saved?.tag?.label?.takeIf { it.isNotBlank() } ?: section?.title ?: site?.let {
+        val label = saved?.tag?.label?.takeIf { it.isNotBlank() } ?: section?.interestLabel(saved.scope.kind) ?: site?.let {
             "${it.displayName} · ${saved.scope.kind.displayLabel()}"
         }
         val cards = if (saved?.enabled == true && site != null && label != null && (saved.sectionId == null || section != null)) {

@@ -1,10 +1,22 @@
 package com.raven.app.core.media.reader
 
+import com.raven.app.core.common.DefaultAppDispatchers
+import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.GalleryImageCounts
+import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.UnlockedGallery
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlinx.serialization.json.Json
@@ -38,6 +50,47 @@ class GalleryDetailFreshnessTest {
             )
         },
     )
+
+    @Test fun unknownAndMismatchedCountsDoNotPopulatePermanentDetailCache() = runBlocking {
+        val dir = Files.createTempDirectory("raven-detail-counts").toFile()
+        val item = detail(5).item
+        val counts = GalleryImageCounts(site)
+        val plugin = object : SitePlugin {
+            override val descriptor = SiteDescriptor(site, "Gallery", primaryKind = item.kind, defaultHost = "example.test")
+            override val gallerySource = object : GallerySource {
+                override val imageCounts = counts
+                override val cachedDetailTtlMs = Long.MAX_VALUE
+                override suspend fun loadGalleryDetail(url: String) = detail(GalleryUnlockCache.take(site, item.id)?.imageUrls?.size ?: 5)
+                override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean) = error("Unused")
+                override suspend fun resolvePageImage(pageUrl: String, preferOriginal: Boolean, forceReload: Boolean) = error("Unused")
+            }
+        }
+        try {
+            val dispatchers = DefaultAppDispatchers()
+            val storage = StorageRootManager(context = null, settingsDataStore = null, privateRootOverride = dir,
+                sharedRootOverride = null, dispatchers = dispatchers)
+            val local = LocalLibraryImporter(context = null, rootDir = dir, dispatchers = dispatchers, requireAndroidImageDecoder = false)
+            val cache = GalleryPageCache(dir, null, json, requireAndroidDecoder = false, isIncognito = { false })
+            val loader = GalleryDetailLoader({ SiteRegistry(listOf(plugin)) }, GalleryOfflineBooks(storage, local, json, false), cache)
+            suspend fun load() = loader.load(site, item.id, item.url, offlineOnly = false, sourceRoot = "")
+            assertEquals(5, load().detail.pages.size)
+            assertNull(cache.readDetail(site, item.url, false))
+            counts.remember(listOf(item.copy(pageCount = 20)))
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.ParseError)
+            assertNull(cache.readDetail(site, item.url, false))
+            counts.remember(listOf(item))
+            assertEquals(5, load().detail.pages.size)
+            assertEquals(5, cache.readDetail(site, item.url, false)?.pageCount)
+            GalleryUnlockCache.put(UnlockedGallery(site, item.id, imageUrls = listOf("partial")))
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.ParseError)
+            assertNull(GalleryUnlockCache.peek(site, item.id))
+            counts.remember(listOf(item.copy(pageCount = 20)))
+            assertTrue(runCatching { load() }.exceptionOrNull() is SiteException.ParseError)
+        } finally {
+            GalleryUnlockCache.clear()
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun `zero ttl disables cache reuse entirely`() {

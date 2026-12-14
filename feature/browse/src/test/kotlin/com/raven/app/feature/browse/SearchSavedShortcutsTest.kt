@@ -65,6 +65,30 @@ class SearchSavedShortcutsTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    @Test fun initialCrossSiteKindsUseSearchableKindsRatherThanPlayableKinds() = runTest(mainDispatcherRule.dispatcher) {
+        val h = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val dual = mediaSearchSite()
+        val albums = FakeSitePlugin(
+            descriptor = dual.descriptor.copy(id = SiteId.COSERSLOVE, primaryKind = MediaKind.PHOTO, defaultHost = "photo.invalid"),
+            searchHandler = { FeedPage(emptyList()) },
+        )
+        for (kind in listOf(MediaKind.VIDEO, MediaKind.PHOTO)) {
+            val route = RavenRoute.Search(crossSite = true, initialMediaKind = kind.name)
+            val vm = h.searchViewModel(listOf(dual, albums), route)
+            vm.uiState.test {
+                advanceUntilIdle()
+                val expected = if (kind == MediaKind.VIDEO) setOf(dual.id) else setOf(dual.id, albums.id)
+                assertEquals(expected, expectMostRecentItem().selectedCrossSiteIds.toSet())
+            }
+        }
+        val videoRoute = RavenRoute.Search(crossSite = true, initialMediaKind = MediaKind.VIDEO.name)
+        h.searchViewModel(listOf(albums), videoRoute).uiState.test {
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().selectedCrossSiteIds.isEmpty())
+        }
+        assertTrue(albums.searchMediaKinds().isEmpty())
+    }
+
     @Test
     fun `saved shortcuts follow the rendered site and mode without changing management data`() = runTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)

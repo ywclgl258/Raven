@@ -192,10 +192,38 @@ class CosersloveVideoSitemapTest {
         }
     }
 
+    @Test fun sharedPublishedPlaylistsAreValidForBothWorksButNotAnIdentity() = runBlocking {
+        block(video, "First")
+        block(other, "Second")
+        val shared = playlist.replace("/abc/", "/first/second/")
+        val xml = sitemap(entries).replace(playlist, shared).replace(playlist.replace(video, other), shared)
+        val source = plugin(xml)
+        val cards = source.loadFeed(request).items
+        assertEquals(listOf(video, other), cards.map { it.id })
+        for (card in cards) {
+            val detail = source.videoSource.playbackDetails(card.url).single()
+            assertEquals(card, detail.item)
+            assertEquals(shared, detail.streams.single().url)
+        }
+        assertTrue(runCatching { source.videoSource.loadVideoDetail(shared) }.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test fun largePublicIndexRequestsHaveAnAnonymousBoundedDownloadBudget() = runBlocking {
+        val site = CosersloveSitePlugin(object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                assertTrue((request.timeoutMs ?: 0L) > 32_000L)
+                assertTrue((request.maxResponseBytes ?: 0L) >= 5_583_409L)
+                assertFalse(request.allowCookies || request.followRedirects)
+                return SiteHttpResponse(200, request.url, body = sitemap(emptyList()).toByteArray())
+            }
+        })
+        assertTrue(site.loadFeed(request).items.isEmpty())
+    }
+
     @Test fun damagedEntryCannotBorrowAnotherWorkOrSupplyAForeignPlaylist() = runBlocking {
         block(video, "Broken")
         block(other, "Actual &amp; Safe")
-        for (bad in listOf("", playlist.replace(video, other), playlist.replace("img.", "evil."))) {
+        for (bad in listOf("", playlist.replace("abc", ".."), playlist.replace("img.", "evil."))) {
             val xml = sitemap(listOf(entries.first().replace(playlist, bad), entries.last(), entries.last()))
             val item = plugin(xml).loadFeed(request).items.single()
             assertEquals(other, item.id)

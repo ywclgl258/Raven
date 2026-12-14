@@ -29,8 +29,12 @@ internal class SearchSites(
     val initialSingleKind = routeKind.takeUnless { route.crossSite }
     val initialCrossSiteIds = MutableStateFlow(
         routeKind?.takeIf { route.crossSite }
-            ?.let { kind -> searchable.filter { kind in it.supportedKinds }.map { it.id } }
-            ?.takeIf { it.isNotEmpty() },
+            ?.let { kind ->
+                searchable.filter { site ->
+                    val declared = registry.get(site.id)?.searchSource?.supportedMediaKinds.orEmpty()
+                    kind in site.supportedKinds && if (declared.isEmpty()) kind == site.primaryKind else kind in declared
+                }.map { it.id }
+            },
     )
 
     // A search launched from a work targets its source until the user explicitly picks a site.
@@ -120,9 +124,12 @@ internal class SearchSites(
         allowed: List<SiteDescriptor>,
         allowedIds: Set<SiteId> = allowed.mapTo(HashSet()) { it.id },
         overrideIds: List<SiteId>? = null,
-    ): List<SiteId> = (overrideIds ?: initialCrossSiteIds.value ?: settings.crossSearchSiteIds)
-        .filter { it in allowedIds }
-        .ifEmpty { allowed.map { it.id } }
+        routeIds: List<SiteId>? = initialCrossSiteIds.value,
+    ): List<SiteId> {
+        // Only the persisted selection uses an empty list to mean all sites.
+        if (overrideIds == null && routeIds != null) return routeIds.filter { it in allowedIds }
+        return (overrideIds ?: settings.crossSearchSiteIds).filter { it in allowedIds }.ifEmpty { allowed.map { it.id } }
+    }
 
     private suspend fun persist(siteIds: List<SiteId>) {
         preferences.sites.setCrossSearchSiteIds(siteIds)

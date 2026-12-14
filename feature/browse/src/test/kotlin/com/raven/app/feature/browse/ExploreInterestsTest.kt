@@ -29,6 +29,44 @@ import org.junit.Rule
 class ExploreInterestsTest {
     @get:Rule val dispatcher = MainDispatcherRule()
 
+    @Test fun albumFallbackCanSaveSiteAndChannelWithoutChangingVideoSelection() = runTest(dispatcher.dispatcher) {
+        val h = BrowseTestHarness(dispatcher.dispatcher)
+        val id = SiteId.COSERSLOVE
+        val channel = SiteSectionSpec("videos", "视频", mediaKind = MediaKind.VIDEO, fallbackMediaKind = MediaKind.PHOTO)
+        val descriptor = SiteDescriptor(id, "Fixture", primaryKind = MediaKind.PHOTO, defaultHost = "fixture.invalid",
+            supportedKinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO), sections = listOf(SiteSectionSpec("photos", "图集"), channel))
+        var actual = MediaKind.PHOTO
+        val plugin = FakeSitePlugin(descriptor, feedHandler = { FeedPage((1..4).map { sampleMediaItem(id, "id-$it", actual) }) })
+        val vm = ExploreViewModel(SiteRegistry(listOf(plugin)), h.preferencesRepository, h.historyRepository, h.shelfRepository, h.dispatchers)
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectKind(MediaKind.VIDEO)
+            advanceUntilIdle()
+            vm.openResults()
+            advanceUntilIdle()
+            assertEquals(MediaKind.VIDEO, expectMostRecentItem().effectiveMediaKind)
+            for (section in listOf(null, channel)) {
+                vm.saveInterest(section, null)
+                advanceUntilIdle()
+                val current = expectMostRecentItem()
+                assertEquals(DiscoveryScope(id, MediaKind.PHOTO), current.interests.selection?.scope)
+                assertEquals(section?.id, current.interests.selection?.sectionId)
+                assertEquals(4, current.interests.cards.size)
+                assertTrue(current.interests.selectionLabel.orEmpty().contains(MediaKind.PHOTO.displayLabel()))
+            }
+            actual = MediaKind.VIDEO
+            vm.refresh()
+            advanceUntilIdle()
+            val restored = expectMostRecentItem()
+            assertEquals(MediaKind.VIDEO, restored.items.first().kind)
+            assertTrue(restored.interests.cards.all { it.item.kind == MediaKind.PHOTO })
+            assertEquals("videos", plugin.feedRequests.last().section)
+            vm.saveInterest(null, null)
+            advanceUntilIdle()
+            assertEquals(DiscoveryScope(id, MediaKind.VIDEO), expectMostRecentItem().interests.selection?.scope)
+        }
+    }
+
     private val video = DiscoveryScope(SiteId.R34V, MediaKind.VIDEO)
 
     @Test

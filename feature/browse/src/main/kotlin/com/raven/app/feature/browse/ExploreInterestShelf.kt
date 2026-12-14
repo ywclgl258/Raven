@@ -82,14 +82,14 @@ internal fun ExploreInterestSheet(state: ExploreUiState, actions: ExploreDiscove
             if (site != null && interests.canChoose) item(key = "choose") {
                 RavenGroupedSection {
                     RavenGroupedRow(
-                        "加入兴趣 · ${site.displayName} · ${state.effectiveMediaKind.displayLabel()}",
+                        "加入兴趣 · ${site.displayName} · ${state.interestKind.displayLabel()}",
                         subtitle = if (interests.selection != null) "替换当前兴趣" else null,
                         onClick = { actions.onSaveInterest(null, null); onDismiss() },
                     )
-                    val section = state.selectedSectionSpec?.takeIf { state.isBrowsing && !it.requiresAuth && !state.authGateRequired }
+                    val section = state.interestSection?.takeIf { state.isBrowsing && !it.requiresAuth && !state.authGateRequired }
                     if (section != null) {
                         RavenGroupedDivider()
-                        RavenGroupedRow("加入栏目 · ${section.title}", onClick = { actions.onSaveInterest(section, null); onDismiss() })
+                        RavenGroupedRow("加入栏目 · ${section.interestLabel(state.interestKind)}", onClick = { actions.onSaveInterest(section, null); onDismiss() })
                     }
                     interests.tags.forEach { tag ->
                         RavenGroupedDivider()

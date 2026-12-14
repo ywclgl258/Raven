@@ -15,6 +15,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.GalleryImageCounts
 import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -118,7 +119,7 @@ class CosersloveSitePlugin(
         val suffix = if (page > 1) "&page=$page" else ""
         val body = withRetry { fetchText("$COSERSLOVE_BASE_URL/api/search.json?q=$keyword$suffix", SiteRequestKind.API) }
         val results = CosersloveParsers.parseSearchResults(body)
-        results.items.forEach { item -> item.pageCount?.let { declaredCounts.put(item.id, it) } }
+        imageCounts.remember(results.items)
         val total = maxOf(page, results.totalPages ?: page)
         return FeedPage(
             items = results.items,
@@ -148,11 +149,7 @@ class CosersloveSitePlugin(
         return detail(albumId, imageIds, meta.title, meta)
     }
 
-    private fun detail(albumId: String, imageIds: List<String>, title: String, meta: CosersloveAlbumMeta? = null): GalleryDetail {
-        val expected = declaredCounts.get(albumId)
-        if (expected != null && expected != imageIds.size) {
-            throw SiteException.ParseError("CosersLove 图集张数不符（${imageIds.size}/$expected），请重新加载", id)
-        }
+    private suspend fun detail(albumId: String, imageIds: List<String>, title: String, meta: CosersloveAlbumMeta? = null): GalleryDetail {
         val canonical = CosersloveParsers.canonicalAlbumUrl(albumId)
         val pages = DirectImageGallery.pages(
             canonical,
@@ -171,8 +168,7 @@ class CosersloveSitePlugin(
             author = meta?.author,
             tags = meta?.tags.orEmpty(),
         )
-        albumImageCache.put(albumId, imageIds)
-        return GalleryDetail(
+        val detail = GalleryDetail(
             item = item,
             description = meta?.description.orEmpty(),
             pageCount = pages.size,
@@ -180,6 +176,9 @@ class CosersloveSitePlugin(
             tags = item.tags,
             authors = listOfNotNull(item.author),
         )
+        imageCounts.check(albumId, detail)
+        albumImageCache.put(albumId, imageIds)
+        return detail
     }
 
     override suspend fun loadGalleryPage(
@@ -316,7 +315,7 @@ class CosersloveSitePlugin(
         return response.cosersloveText()
     }
 
-    private val declaredCounts = LruCache<String, Int>(CACHE_ENTRIES)
+    override val imageCounts = GalleryImageCounts(id)
     private val albumImageCache = LruCache<String, List<String>>(CACHE_ENTRIES)
 
     private companion object {

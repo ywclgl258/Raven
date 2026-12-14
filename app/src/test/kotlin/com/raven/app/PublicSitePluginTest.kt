@@ -28,9 +28,15 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.GalleryUnlockCache
+import com.raven.app.core.sitespi.UnlockedGallery
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteWire
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import com.raven.app.sites.gallery.CosersloveSitePlugin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
@@ -93,6 +99,22 @@ class PublicSitePluginTest {
         assertTrue(advertised(CatalogSite(dual)).isEmpty())
     }
 
+    private fun newWorker(host: CosersloveSitePlugin, http: HttpClientAdapter, operation: String): CosersloveSitePlugin {
+        val policy = SiteCallPolicy(host.descriptor, operation = operation, index = host.videoSource.publicIndex)
+        assertEquals(60_000L, policy.timeoutMs)
+        return CosersloveSitePlugin(object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                val authorized = policy.authorize(request)
+                val response = policy.execute(http, authorized)
+                val bytes = ByteArrayOutputStream()
+                val empty = DataInputStream(byteArrayOf().inputStream())
+                SiteWire(empty, DataOutputStream(bytes)).respond(response, authorized)
+                val worker = SiteWire(DataInputStream(bytes.toByteArray().inputStream()), DataOutputStream(ByteArrayOutputStream()))
+                return worker.execute(request)
+            }
+        })
+    }
+
     @Test fun coserslovePublicFeedAndPlaybackUseOneWorkerSitemapWithoutHostRetry() = runTest {
         val id = "11111111-1111-5111-8111-111111111111"
         val work = "https://coserslove.com/video/$id"
@@ -103,16 +125,20 @@ class PublicSitePluginTest {
             <video:title>Clip</video:title><video:content_loc>$hls</video:content_loc>
             </video:video></url></urlset>"""
         val requests = mutableListOf<String>()
-        fun site(name: String) = CosersloveSitePlugin(object : HttpClientAdapter {
+        val http = object : HttpClientAdapter {
             override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
-                requests += "$name:${request.url}"
-                return SiteHttpResponse(200, request.url, body = xml.toByteArray())
+                requests += request.url
+                assertEquals(40_000L, request.timeoutMs)
+                assertFalse(request.allowCookies || request.allowCache || request.allowRetry || request.followRedirects)
+                assertEquals(RequestSessionScope.ISOLATED, request.sessionScope)
+                return SiteHttpResponse(200, request.url, body = xml.padEnd(5_583_409).toByteArray())
             }
-        })
-        val worker = site("worker")
+        }
+        val base = CosersloveSitePlugin(http)
         val calls = mutableListOf<String>()
-        val plugin = PublicSitePlugin(site("host"), { false }) { operation, payload ->
+        val plugin = PublicSitePlugin(base, { false }) { operation, payload ->
             calls += operation
+            val worker = newWorker(base, http, operation)
             if (operation == "feed") Json.encodeToString(worker.loadFeed(Json.decodeFromString<FeedRequest>(payload)))
             else Json.encodeToString(worker.videoSource.loadVideoDetail(payload))
         }
@@ -120,14 +146,100 @@ class PublicSitePluginTest {
         val card = requireNotNull(plugin.feedSource).loadFeed(request).items.single()
         val source = requireNotNull(plugin.videoSource)
         val detail = source.playbackDetails(work).toList().single()
-        assertEquals(listOf("worker:https://coserslove.com/sitemaps/videos.xml"), requests)
+        assertEquals(listOf("https://coserslove.com/sitemaps/videos.xml"), requests)
         assertEquals(listOf("feed", "video"), calls)
         assertEquals(work, card.url)
         assertEquals(card, detail.item)
         assertEquals(hls, detail.streams.single().url)
         assertEquals(detail, source.playbackDetails(hls).toList().single())
         assertEquals(listOf("feed", "video"), calls)
-        assertEquals("host:https://coserslove.com/sitemaps/videos.xml", requests.last())
+        assertEquals(listOf("https://coserslove.com/sitemaps/videos.xml"), requests)
+        assertTrue(runCatching { publicSiteRequest(base.descriptor, "PAGE", hls) }.isFailure)
+        assertTrue(runCatching { source.loadVideoDetail(hls.replace("img.", "bad.")) }.exceptionOrNull() is SiteException.ParseError)
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun onlyExactBaseIndexReceivesLargeFramesAndNetworkFailureReachesFallback() = runTest {
+        val requests = mutableListOf<String>()
+        val id = "11111111-1111-5111-8111-111111111111"
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                requests += request.url
+                if (request.url.endsWith("xml")) throw SiteException.Network("offline")
+                val html = """<article class="masonry-item"><img src="https://img.coserslove.com/pic/$id/$id/md.avif" alt="Clip"></article>"""
+                return SiteHttpResponse(200, request.url, body = html.toByteArray())
+            }
+        }
+        val original = CosersloveSitePlugin(http)
+        val index = requireNotNull(original.videoSource.publicIndex)
+        val request = index.request
+        val policy = SiteCallPolicy(original.descriptor, operation = "video", index = index)
+        assertEquals(request, policy.authorize(request))
+        val normal = SiteWire.MAX_BODY.toLong()
+        assertEquals(normal, policy.authorize(request.copy(url = request.url + "?x")).maxResponseBytes)
+        assertEquals(normal, policy.authorize(request.copy(allowCookies = true)).maxResponseBytes)
+        assertEquals(normal, policy.authorize(request.copy(rangeHeader = "bytes=0-100")).maxResponseBytes)
+        assertEquals(normal, SiteCallPolicy(original.descriptor, operation = "search", index = index).authorize(request).maxResponseBytes)
+        assertEquals(20_000L, SiteCallPolicy(original.descriptor, operation = "video", signedOrigins = true, index = index).timeoutMs)
+        val worker = newWorker(original, http, "feed")
+        val item = worker.loadFeed(FeedRequest(original.id, section = "videos")).items.single()
+        assertEquals(MediaKind.PHOTO, item.kind)
+        assertEquals(listOf(request.url, "https://coserslove.com/albums/with-video"), requests)
+    }
+
+    @Test fun signedPublicReplacementCannotDropLocalChallengeSectionMetadata() {
+        val local = CosersloveSitePlugin(object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("No network")
+        })
+        val wrapped = PublicSitePlugin(local, { false }) { _, _ -> error("Not called") }
+        val decoded = Json.decodeFromString<SiteDescriptor>(Json.encodeToString(local.descriptor))
+        fun fallback(site: SiteDescriptor) = site.sections.single { it.id == "videos" }.fallbackMediaKind
+        assertEquals(MediaKind.PHOTO, fallback(wrapped.descriptor))
+        assertEquals(null, fallback(decoded))
+        assertTrue(runCatching { CatalogSite.withSignedOrigins(decoded) }.isFailure)
+    }
+
+    @Test fun searchDeclarationSurvivesNewWorkersAndVerifiedAlbumsAlwaysReachTheHost() = runTest {
+        val id = "11111111-1111-5111-8111-111111111111"
+        val album = "https://coserslove.com/album/$id"
+        val images = (1..20).map { "https://img.coserslove.com/pic/$id/11111111-2222-5333-8444-${it.toString().padStart(12, '0')}/lg.avif" }
+        val http = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+                val text = when {
+                    request.url == album -> images.take(5).joinToString("") { "<img src='$it'>" }
+                    request.url.endsWith("/continue") -> """{"ids":[]}"""
+                    else -> """{"data":[{"id":"$id","title":"Album","image_count":20}]}"""
+                }
+                return SiteHttpResponse(200, request.url, body = text.toByteArray())
+            }
+        }
+        var session = false
+        val operations = mutableListOf<String>()
+        val original = CosersloveSitePlugin(http)
+        val site = PublicSitePlugin(original, { session }) { op, payload ->
+            operations += op
+            val worker = CosersloveSitePlugin(http)
+            if (op == "search") Json.encodeToString(worker.search(Json.decodeFromString<FeedRequest>(payload)))
+            else Json.encodeToString(worker.loadGalleryDetail(payload))
+        }
+        val hit = requireNotNull(site.searchSource).search(FeedRequest(site.id, query = "work")).items.single()
+        val source = requireNotNull(site.gallerySource)
+        val error = runCatching { source.loadGalleryDetail(hit.url) }.exceptionOrNull()
+        assertTrue(error is SiteException.ParseError && "5/20" in error.message)
+        try {
+            for (hasSession in listOf(false, true)) {
+                session = hasSession
+                GalleryUnlockCache.put(UnlockedGallery(site.id, id, imageUrls = images.take(5)))
+                val partial = runCatching { source.loadGalleryDetail(hit.url) }.exceptionOrNull()
+                assertTrue(partial is SiteException.ParseError && "5/20" in partial.message)
+                GalleryUnlockCache.put(UnlockedGallery(site.id, id, imageUrls = images))
+                assertEquals(20, source.loadGalleryDetail(hit.url).pages.size)
+                assertEquals(null, GalleryUnlockCache.peek(site.id, id))
+            }
+        } finally {
+            GalleryUnlockCache.clear()
+        }
+        assertEquals(listOf("search", "gallery"), operations)
     }
 
     @Test fun publicVideoAndSeriesRejectCrossSiteOutputAndHeaders() = runTest {

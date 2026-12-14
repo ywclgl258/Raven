@@ -15,6 +15,7 @@ import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.PublicVideoIndex
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkerSession
@@ -48,6 +49,7 @@ internal class IsolatedSiteRunner(
         operation: String,
         payload: String,
         login: SiteLoginInput? = null,
+        index: PublicVideoIndex? = null,
     ): String {
         require((operation == "login") == (login != null) && (!bundle.ownsOrigins || login == null))
         val workerOperation = if (operation == "inspect" && bundle.ownsOrigins) "inspect-public" else operation
@@ -56,10 +58,9 @@ internal class IsolatedSiteRunner(
         val session = WorkerSession(
             if (login == null && !account?.getBearerToken(site.id).isNullOrBlank()) UUID.randomUUID().toString() else null,
         )
-        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle, bundle.ownsOrigins)
+        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle, bundle.ownsOrigins, operation, index)
         val result = slots.withPermit {
-            val slowSearch = site.id.isLive && operation in setOf("search", "feed")
-            withTimeoutOrNull(if (slowSearch) 45_000L else 20_000L) {
+            withTimeoutOrNull(policy.timeoutMs) {
                 withWorker { socket -> exchange(socket, site, bundle, workerOperation, payload, policy, session) }
             } ?: throw IOException("Isolated worker timed out")
         }
@@ -145,6 +146,7 @@ internal class IsolatedSiteRunner(
         repeat(requestLimit + 1) { count ->
             val kind = input.readUTF()
             if (kind == "auth") throw SiteException.AuthRequired("请检查登录信息", site.id)
+            if (kind == "failed") policy.networkFailure?.let { throw it }
             if (kind == "result") {
                 require(!login || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
@@ -153,13 +155,13 @@ internal class IsolatedSiteRunner(
             val request = policy.authorize(wire.request())
             val submit = login && request.method == SiteHttpMethod.POST
             if (submit) require(!authorized && submitted.add(request.url))
-            val response = http.execute(request)
+            val response = policy.execute(http, request)
             require(response.finalUrl == request.url && response.body.size <= budget)
             if (submit && response.code in 200..399) authorized = true
             val headers = response.headers.filterKeys { name ->
                 name.lowercase() in RESPONSE_HEADERS || login && name.equals("Set-Cookie", true)
             }
-            wire.respond(response.copy(headers = headers))
+            wire.respond(response.copy(headers = headers), request)
             budget -= response.body.size
         }
         error("Worker exceeded request budget")
