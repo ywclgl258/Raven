@@ -8,6 +8,7 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 
 @Composable
@@ -21,11 +22,13 @@ private fun SingleSiteMediaResults(
     activeSite: SiteDescriptor,
 ) {
     val video = uiState.effectiveMediaKind == MediaKind.VIDEO
-    val progress = if (video) uiState.watchProgressMap else uiState.readingProgressMap
-    val siteProgress = remember(progress, activeSite.id) {
-        val prefix = "${activeSite.id.value}:"
-        progress.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }
+    val watchProgress = remember(uiState.watchProgressMap, activeSite.id) {
+        siteScopedProgress(uiState.watchProgressMap, activeSite.id)
     }
+    val readingProgress = remember(uiState.readingProgressMap, activeSite.id) {
+        siteScopedProgress(uiState.readingProgressMap, activeSite.id)
+    }
+    val siteProgress = if (video) watchProgress else readingProgress
     val paging = BrowseGridPaging(
         isLoadingMore = uiState.singleSiteLoadingMore,
         paginationError = uiState.singleSitePaginationError,
@@ -38,7 +41,14 @@ private fun SingleSiteMediaResults(
         // 双媒体站（如 PixiBB）的搜索结果天然混合图集与视频：每张卡片按自己的真实类型渲染，
         // 复用跨站网格的逐卡分流，不丢任何一类结果。
         hasMixedKinds -> SingleSiteMixedKindGrid(
-            uiState.singleSiteItems, activeSite.id, paging, onOpen, onItemLongClick, onLoadMore,
+            items = uiState.singleSiteItems,
+            siteId = activeSite.id,
+            watchProgress = watchProgress,
+            readingProgress = readingProgress,
+            paging = paging,
+            onItemClick = onOpen,
+            onItemLongClick = onItemLongClick,
+            onLoadNextPage = onLoadMore,
             onAtTopChange = onAtTopChange,
         )
         video -> ExploreVideoGrid(
@@ -152,4 +162,10 @@ internal fun SingleSiteResultsBody(
             }
         }
     }
+}
+
+/** 把站点范围内的进度表转成以作品 id 为键的本地表（与卡片传入的 item.id 对齐）。 */
+private fun siteScopedProgress(progress: Map<String, Float>, siteId: SiteId): Map<String, Float> {
+    val prefix = "${siteId.value}:"
+    return progress.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }
 }

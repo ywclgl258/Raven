@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ fun RavenCrimsonProgressBar(
     Box(
         modifier = modifier
             .height(trackHeight)
+            .progressSemantics(clamped)
             .background(colors.inkPrimary.copy(alpha = 0.22f)),
     ) {
         if (clamped > 0f || animatedFraction.value > 0.002f) {

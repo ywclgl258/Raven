@@ -26,9 +26,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * PixiBB（G12）：搜索结果列表跳转到播放/外部页再返回后恢复滚动位置。
- * 复用 [SearchStageContent] 的保存机制 —— 结果 stage 在 SaveableStateProvider 下，
- * LazyGridState 由 rememberSaveable 持有；stage 离开组合后以同一键重回组合，滚动位置应恢复。
+ * PixiBB（G12）：搜索结果 stage 在 SaveableStateProvider 下的滚动状态保存。
+ * 本测试只覆盖 stage 级保存/恢复（同一 holder 内离开再进入）；
+ * 真实 NavHost 往返（Search → VideoDetail → popBackStack）由 [SearchNavigationRestoreTest] 证明。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

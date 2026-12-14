@@ -21,9 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
-import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -36,34 +34,16 @@ internal fun LazyStaggeredGridScope.crossSiteMediaCards(
     aspectRatioCache: MutableMap<String, Float>,
     siteShortNames: Map<SiteId, String>,
 ) {
-    items(
+    mixedKindCards(
         items = uiState.crossSiteMediaItems,
-        key = { "cross_${it.browseKey}" },
-        contentType = { it.kind },
-    ) { item ->
-        val siteBadge = siteShortNames[item.siteId] ?: item.siteId.value
-        if (item.kind.isVideo) {
-            RavenVideoCard(
-                item = item,
-                onClick = { navigator.openMedia(item) },
-                onLongClick = { onItemLongClick(item) },
-                progressFraction = uiState.watchProgressMap[item.compositeKey],
-                badgeText = siteBadge,
-            )
-        } else {
-            RavenGalleryCard(
-                item = item,
-                onClick = { navigator.openMedia(item) },
-                onLongClick = { onItemLongClick(item) },
-                aspectRatioOverride = aspectRatioCache[item.browseKey],
-                onAspectRatioResolved = {
-                    recordBoundedAspectRatio(aspectRatioCache, item.browseKey, it)
-                },
-                progressFraction = uiState.readingProgressMap[item.compositeKey],
-                badgeText = siteBadge,
-            )
-        }
-    }
+        keyPrefix = "cross_",
+        onItemClick = { navigator.openMedia(it) },
+        onItemLongClick = onItemLongClick,
+        videoProgress = { uiState.watchProgressMap[it.compositeKey] },
+        galleryProgress = { uiState.readingProgressMap[it.compositeKey] },
+        badgeText = { siteShortNames[it.siteId] ?: it.siteId.value },
+        aspectRatioCache = aspectRatioCache,
+    )
 }
 
 @Composable
