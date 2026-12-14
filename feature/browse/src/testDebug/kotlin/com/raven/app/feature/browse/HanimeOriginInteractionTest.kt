@@ -13,20 +13,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.drawToBitmap
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaItem
@@ -173,8 +171,9 @@ class HanimeOriginInteractionTest {
         val item = vm.uiState.value.items.single()
         val reads = requests.size
         longPressCard()
-        capture("long-press", compose.onNode(isRoot() and hasAnyDescendant(hasText("加入本地稍后看"))))
-        compose.onNodeWithText("加入本地稍后看").assertIsDisplayed().performClick()
+        val add = compose.onNodeWithText("加入本地稍后看").assertIsDisplayed()
+        capture("long-press", "raven_bottom_sheet")
+        add.performClick()
         compose.runOnIdle { assertTrue(item.compositeKey in vm.uiState.value.watchLaterKeys) }
         longPressCard()
         compose.onNodeWithText("移出本地稍后看").assertIsDisplayed().performClick()
@@ -193,8 +192,9 @@ class HanimeOriginInteractionTest {
         longPressCard()
         compose.onNodeWithText("加入自定义片单").performClick()
         compose.onNodeWithText("自选稍后看").assertIsDisplayed()
-        capture("browse-picker", compose.onNodeWithTag("raven_shelf_picker_sheet"))
-        compose.onNodeWithText("本地稍后看").assertIsDisplayed().performClick()
+        val local = compose.onNodeWithText("本地稍后看").assertIsDisplayed()
+        capture("browse-picker", "raven_shelf_picker_sheet")
+        local.performClick()
         compose.runOnIdle {
             val item = vm.uiState.value.items.single()
             assertTrue(item.compositeKey in vm.uiState.value.watchLaterKeys)
@@ -229,8 +229,17 @@ class HanimeOriginInteractionTest {
         assertEquals(1, requests.size)
     }
 
-    private fun capture(name: String, node: SemanticsNodeInteraction = compose.onRoot()) {
-        val image = node.captureToImage().asAndroidBitmap()
+    private fun capture(name: String, sheetTag: String? = null) {
+        compose.waitForIdle()
+        val image = if (sheetTag == null) compose.onRoot().captureToImage().asAndroidBitmap() else {
+            // PixelCopy can resolve the activity underneath a modal sheet on Robolectric.
+            val sheet = compose.onNodeWithTag(sheetTag).assertIsDisplayed().fetchSemanticsNode()
+            compose.runOnIdle {
+                val window = (sheet.root as ViewRootForTest).view.drawToBitmap()
+                val height = sheet.size.height
+                Bitmap.createBitmap(window, 0, window.height - height, window.width, height)
+            }
+        }
         val output = File("build/outputs/hanime-origin/$name.png")
         requireNotNull(output.parentFile).mkdirs()
         output.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }

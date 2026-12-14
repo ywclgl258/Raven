@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.core.view.drawToBitmap
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.Shelf
@@ -71,11 +73,18 @@ class HanimePlayerOriginTest {
                 PlayerShelfPickerDestination(playerModalActions(vm), ui, overlay)
             }
         }
-        compose.onNodeWithText("本地稍后看").assertIsDisplayed().performClick()
-        val image = compose.onNodeWithTag("raven_shelf_picker_sheet").captureToImage().asAndroidBitmap()
+        val local = compose.onNodeWithText("本地稍后看").assertIsDisplayed()
+        compose.waitForIdle()
+        val sheet = compose.onNodeWithTag("raven_shelf_picker_sheet").assertIsDisplayed().fetchSemanticsNode()
+        val image = compose.runOnIdle {
+            val window = (sheet.root as ViewRootForTest).view.drawToBitmap()
+            val height = sheet.size.height
+            Bitmap.createBitmap(window, 0, window.height - height, window.width, height)
+        }
         val file = File("build/outputs/hanime-origin/player-picker.png")
         requireNotNull(file.parentFile).mkdirs()
         file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        local.performClick()
         compose.runOnIdle {
             assertTrue(vm.uiState.value.inWatchLater)
             assertEquals(listOf(card.url), plugin.detailRequests)

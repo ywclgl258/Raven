@@ -52,12 +52,17 @@ class HanimeFeedSessionTest {
 
     @Test
     fun accountPageWithBrokenVideoLinksIsNotAnEmptyShelf() = runTest {
-        val body = page().decodeToString().replace("title=\"card\"", "")
+        var body = page().decodeToString().replace("title=\"card\"", "")
         val plugin = signedIn(FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = body.toByteArray()) })
         val error = suspendRunCatching { plugin.feedSource.loadFeed(saves) }.exceptionOrNull()
         assertTrue(error is SiteException.ParseError)
         assertFalse(error?.message.orEmpty().contains("111"))
         assertFalse(error?.message.orEmpty().contains("private-list"))
+
+        body += """<div class="video-item-container" title="valid"><a class="video-link" href="/watch?v=456">watch</a></div>"""
+        val retained = plugin.feedSource.loadFeed(saves).items.single()
+        assertEquals("456", retained.id)
+        assertEquals("valid", retained.title)
     }
 
     @Test

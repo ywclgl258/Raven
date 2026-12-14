@@ -6,12 +6,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
 import java.io.File
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.RavenRoute
@@ -121,7 +124,7 @@ class HanimeChannelAccessTest {
         )
         compose.setContent {
             RavenTheme(uiSoundEffectsEnabled = false) {
-                Column {
+                Column(Modifier.background(LocalRavenColors.current.canvas)) {
                     val state by home.uiState.collectAsState()
                     HomeChannelShortcuts(hanime.id, state, ScreenshotBrowseNavigator)
                     SiteFunctionsScreen(channels.route, ScreenshotBrowseNavigator, viewModel = channels)
