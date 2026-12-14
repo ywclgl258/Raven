@@ -17,6 +17,30 @@ import okio.ByteString.Companion.toByteString
 
 internal fun channelDigest(bytes: ByteArray): String = bytes.toByteString().sha256().hex()
 
+internal const val GITHUB_SITE_ROOT =
+    "https://raw.githubusercontent.com/ywclgl258/Raven-Plugins/main/android/v1"
+internal val VPS_SITE_ROOT = RavenAppInfo.DEFAULT_MIRROR_RELEASES_API_BASE_URL.substringBeforeLast('/') + "/sites"
+
+internal class SiteSources(client: OkHttpClient, pacer: HostPacer, primary: String, fallback: String?) {
+    private val channels = listOfNotNull(primary, fallback).distinct().map { SignedChannel(client, pacer, it) }
+    val hosts = channels.mapTo(mutableSetOf()) { it.manifestUrl.host }
+
+    suspend fun <T : Any> firstAvailable(read: suspend (SignedChannel) -> T?): T? {
+        var failure: Exception? = null
+        for (channel in channels) {
+            try {
+                read(channel)?.let { return it }
+            } catch (error: IOException) {
+                failure = error
+            } catch (error: IllegalArgumentException) {
+                failure = error
+            }
+        }
+        failure?.let { throw it }
+        return null
+    }
+}
+
 /** Update channels never share site cookies, authorization or redirects. */
 internal class SignedChannel(client: OkHttpClient, private val pacer: HostPacer, endpoint: String) {
     val manifestUrl = endpoint.toHttpUrl()

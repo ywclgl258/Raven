@@ -1,6 +1,7 @@
 package com.raven.app.feature.settings
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.byteArrayPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -82,11 +83,12 @@ class SiteCatalogSyncer(
     private val registry: SiteRegistry,
     private val publicKey: () -> ByteArray?,
     private val loadRule: (SiteId, ByteArray) -> SitePlugin,
-    endpoint: String = RavenAppInfo.DEFAULT_MIRROR_RELEASES_API_BASE_URL.substringBeforeLast('/') + "/sites/index.json",
+    endpoint: String = "$GITHUB_SITE_ROOT/index.json",
     private val codeKey: () -> ByteArray? = { null },
     private val loadCode: ((SitePlugin, SiteCodeBundle) -> SitePlugin)? = null,
     private val inspect: (suspend (SiteDescriptor, SiteCodeBundle) -> SiteDescriptor)? = null,
     baseIndex: (() -> String)? = null,
+    fallbackEndpoint: String? = "$VPS_SITE_ROOT/index.json".takeIf { endpoint == "$GITHUB_SITE_ROOT/index.json" },
 ) {
     // Compare only after signature checks. A changed worker invalidates all baseline matches.
     private val baseline by lazy { baseIndex?.invoke()?.let { Json.decodeFromString<Index>(it) } }
@@ -96,7 +98,7 @@ class SiteCatalogSyncer(
         return row.descriptor == null && workerSha256 == base.workerSha256 && row in base.entries
     }
 
-    private val channel = SignedChannel(client, pacer, endpoint)
+    private val sources = SiteSources(client, pacer, endpoint, fallbackEndpoint)
     private val lock = Mutex()
     // The signed history survives a missing package. Only a complete snapshot can use HTTP 304.
     private var history: Index? = null
@@ -109,8 +111,8 @@ class SiteCatalogSyncer(
         val index = verify(bytes, requireNotNull(cached[SIGNATURE]), key, cached)
         history = index
         try {
-            val proof = verifyCode(index, bytes, key, cached)
-            val packages = packages(index, cached, offline = true, enableCode = proof != null)
+            val proof = verifyCode(index, bytes, key) { requireNotNull(cached[CODE_SIGNATURE]) }
+            val packages = packages(index, cached, proof != null) { _, _ -> throw IllegalArgumentException("Missing or corrupt cached package") }
             registry.install(build(index, packages, proof != null, restoring = true))
             installedDigest = cached[DIGEST]
         } catch (invalid: IllegalArgumentException) {
@@ -129,34 +131,60 @@ class SiteCatalogSyncer(
     suspend fun refresh() = lock.withLock {
         val key = publicKey() ?: return@withLock
         val state = store.data.first()
-        val etag = state[ETAG].takeIf { installedDigest != null && installedDigest == state[DIGEST] }
-        val response = channel.fetch(channel.manifestUrl.toString(), MAX_INDEX, etag)
-        if (response.code == 404) return@withLock
+        sources.firstAvailable { channel -> prepareRefresh(channel, key, state) }?.invoke()
+        Unit
+    }
+
+    private suspend fun prepareRefresh(
+        channel: SignedChannel,
+        key: ByteArray,
+        state: Preferences,
+    ): (suspend () -> Unit)? {
+        val endpoint = channel.manifestUrl.toString()
+        val etag = state[ETAG].takeIf {
+            endpoint == state[ETAG_SOURCE] && installedDigest != null && installedDigest == state[DIGEST]
+        }
+        val response = channel.fetch(endpoint, MAX_INDEX, etag)
+        if (response.code == 404) return null
         if (response.code == 304) {
             require(etag != null)
-            return@withLock
+            return {}
         }
         val digest = channelDigest(response.bytes)
-        if (digest == installedDigest) return@withLock
-        val signature = download("signatures/$digest.sig", SignedMirrorManifest.MAX_SIGNATURE_BYTES)
+        if (digest == installedDigest) return {
+            store.edit { prefs -> saveEtag(prefs, endpoint, response.etag) }
+        }
+        val signature = channel.download("signatures/$digest.sig", SignedMirrorManifest.MAX_SIGNATURE_BYTES)
         val index = verify(response.bytes, signature, key, state)
-        val proof = verifyCode(index, response.bytes, key, null)
-        val packages = packages(index, state, offline = false, enableCode = proof != null)
+        val proof = verifyCode(index, response.bytes, key) { path -> channel.download(path, SignedMirrorManifest.MAX_SIGNATURE_BYTES) }
+        val packages = packages(index, state, proof != null) { path, cap -> channel.download(path, cap) }
         val snapshot = build(index, packages, proof != null)
-        withContext(NonCancellable) {
-            store.edit { prefs ->
-                prefs.clear()
-                prefs[BODY] = response.bytes
-                prefs[SIGNATURE] = signature
-                proof?.let { prefs[CODE_SIGNATURE] = it }
-                prefs[REVISION] = index.revision
-                prefs[DIGEST] = digest
-                response.etag?.let { prefs[ETAG] = it }
-                packages.forEach { (hash, bytes) -> prefs[byteArrayPreferencesKey(hash)] = bytes }
+        return {
+            withContext(NonCancellable) {
+                store.edit { prefs ->
+                    prefs.clear()
+                    prefs[BODY] = response.bytes
+                    prefs[SIGNATURE] = signature
+                    proof?.let { prefs[CODE_SIGNATURE] = it }
+                    prefs[REVISION] = index.revision
+                    prefs[DIGEST] = digest
+                    saveEtag(prefs, endpoint, response.etag)
+                    packages.forEach { (hash, bytes) -> prefs[byteArrayPreferencesKey(hash)] = bytes }
+                }
+                registry.install(snapshot)
+                history = index
+                installedDigest = digest
             }
-            registry.install(snapshot)
-            history = index
-            installedDigest = digest
+        }
+    }
+
+    private fun saveEtag(prefs: MutablePreferences, endpoint: String, etag: String?) {
+        if (etag == null) {
+            prefs.remove(ETAG)
+            prefs.remove(ETAG_SOURCE)
+        } else {
+            prefs[ETAG] = etag
+            prefs[ETAG_SOURCE] = endpoint
         }
     }
 
@@ -170,12 +198,16 @@ class SiteCatalogSyncer(
         return index
     }
 
-    private suspend fun verifyCode(index: Index, bytes: ByteArray, key: ByteArray, cached: Preferences?): ByteArray? {
+    private suspend fun verifyCode(
+        index: Index,
+        bytes: ByteArray,
+        key: ByteArray,
+        signature: suspend (String) -> ByteArray,
+    ): ByteArray? {
         if (index.workerSha256 == null || loadCode == null) return null
         val signer = codeKey() ?: return null
         require(!signer.contentEquals(key)) { "Site code requires an independent key" }
-        val proof = if (cached != null) requireNotNull(cached[CODE_SIGNATURE])
-        else download("signatures/${channelDigest(bytes)}.code.sig", SignedMirrorManifest.MAX_SIGNATURE_BYTES)
+        val proof = signature("signatures/${channelDigest(bytes)}.code.sig")
         verifyManifestSignature(bytes, proof, signer)
         return proof
     }
@@ -183,8 +215,8 @@ class SiteCatalogSyncer(
     private suspend fun packages(
         index: Index,
         state: Preferences,
-        offline: Boolean,
         enableCode: Boolean,
+        download: suspend (String, Int) -> ByteArray,
     ): Map<String, ByteArray> {
         val assets = linkedMapOf<String, ByteArray>()
         var remaining = 16 * 1024 * 1024
@@ -193,10 +225,7 @@ class SiteCatalogSyncer(
             require(cap > 0)
             val cached = state[byteArrayPreferencesKey(hash)]
             val bytes = if (cached != null && cached.size in 1..cap && channelDigest(cached) == hash) cached
-            else {
-                require(!offline) { "Missing or corrupt cached package" }
-                download("packages/$hash.$extension", cap).also { require(channelDigest(it) == hash) }
-            }
+            else download("packages/$hash.$extension", cap).also { require(channelDigest(it) == hash) }
             assets[hash] = bytes
             remaining -= bytes.size
         }
@@ -211,9 +240,9 @@ class SiteCatalogSyncer(
         return assets
     }
 
-    private suspend fun download(path: String, limit: Int): ByteArray {
-        val url = requireNotNull(channel.manifestUrl.resolve(path))
-        val result = channel.fetch(url.toString(), limit)
+    private suspend fun SignedChannel.download(path: String, limit: Int): ByteArray {
+        val url = requireNotNull(manifestUrl.resolve(path))
+        val result = fetch(url.toString(), limit)
         require(result.code == 200 && result.bytes.isNotEmpty()) { "Missing catalog asset" }
         return result.bytes
     }
@@ -255,7 +284,7 @@ class SiteCatalogSyncer(
             if (entry.sha256 == null || (entry.entry != null && entry.descriptor == null)) continue
             val descriptor = plugins.getValue(id).descriptor
             val host = descriptor.defaultHost
-            require(!descriptor.matchesMediaHost(channel.manifestUrl.host))
+            require(sources.hosts.none(descriptor::matchesMediaHost))
             require(registry.knownDescriptor(id)?.defaultHost?.let { it == host } != false)
             require(plugins.values.none { other ->
                 other.id != id && conflicts(descriptor, other.descriptor)
@@ -280,6 +309,7 @@ class SiteCatalogSyncer(
         val SIGNATURE = byteArrayPreferencesKey("signature")
         val CODE_SIGNATURE = byteArrayPreferencesKey("code_signature")
         val ETAG = stringPreferencesKey("etag")
+        val ETAG_SOURCE = stringPreferencesKey("etag_source")
         val REVISION = longPreferencesKey("revision")
         val DIGEST = stringPreferencesKey("digest")
     }

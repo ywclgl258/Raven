@@ -40,6 +40,23 @@ class SiteBaseCacheTest {
         }
     }
 
+    @Test fun invalidPrimaryUsesOnlyTheVerifiedFallback() = runBlocking {
+        MockWebServer().use { primary ->
+            MockWebServer().use { fallback ->
+                val cache = SiteBaseCache(
+                    client, HostPacer(delayFn = {}), temp.root, pin,
+                    primary.url("/github").toString(), fallback.url("/vps").toString(),
+                )
+                primary.enqueue(MockResponse().setBody("wrong"))
+                fallback.enqueue(MockResponse().setBody("base"))
+                assertEquals("base", cache.verifiedBytes().decodeToString())
+                assertEquals("/github/packages/$pin.dex", primary.takeRequest().path)
+                assertEquals("/vps/packages/$pin.dex", fallback.takeRequest().path)
+                check(cache.file.setWritable(true))
+            }
+        }
+    }
+
     @Test fun rejectedResponsesCannotCreateExecutableFiles() = runBlocking {
         MockWebServer().use { server ->
             val cache = cache(server)

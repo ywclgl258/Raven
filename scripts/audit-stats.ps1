@@ -197,8 +197,8 @@ if ($Verify) {
     Assert-DocPattern "README.md" "$novelPluginCount 个轻小说站点插件" "README.md 小说插件数"
     $unitDocCount = $unitTestCount.ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
     foreach ($doc in @('README.md', 'docs/ONBOARDING.md')) {
-        Assert-DocPattern $doc "\b$unitDocCount 处 JVM ``@Test``" "$doc JVM 测试注解数"
-        Assert-DocPattern $doc "\b$androidTestCount 处 ``androidTest`` ``@Test``" "$doc Android 测试注解数"
+        Assert-DocPattern $doc "\b$unitDocCount 处 JVM ``@Test``(?:\*\*)?（$($unitFiles.Count) 个文件）" "JVM 测试统计应为 $unitDocCount 处注解、$($unitFiles.Count) 个文件"
+        Assert-DocPattern $doc "\b$androidTestCount 处 ``androidTest`` ``@Test``(?:\*\*)?（$($androidFiles.Count) 个文件）" "Android 测试统计应为 $androidTestCount 处注解、$($androidFiles.Count) 个文件"
     }
     Assert-DocPattern "AGENTS.md" "\b$($moduleRows.Count)\s*模块" "AGENTS.md 模块数"
     Assert-DocPattern "docs/ARCHITECTURE.md" "\b$($moduleRows.Count)-Module" "ARCHITECTURE.md 模块数"

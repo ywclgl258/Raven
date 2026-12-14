@@ -112,8 +112,10 @@ internal fun RavenFilterChipImpl(
         colors, enabled, selected, usesSharedHighlight, reduceTransparency, borderColor,
     )
     FilterChipContent(
-        modifier = modifier,
-        clickModifier = clickModifier,
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
+            .then(clickModifier),
         label = label,
         selected = selected,
         contentColor = contentColor,
@@ -126,14 +128,12 @@ internal fun RavenFilterChipImpl(
         highlightState = highlightState,
         highlightKey = highlightKey,
         usesSharedHighlight = usesSharedHighlight,
-        interactionSource = interactionSource,
     )
 }
 
 @Composable
 private fun FilterChipContent(
     modifier: Modifier,
-    clickModifier: Modifier,
     label: String,
     selected: Boolean,
     contentColor: Color,
@@ -146,13 +146,9 @@ private fun FilterChipContent(
     highlightState: RavenHighlightState?,
     highlightKey: Any?,
     usesSharedHighlight: Boolean,
-    interactionSource: MutableInteractionSource,
 ) {
     Box(
-        modifier = modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .ravenSpringPress(interactionSource = interactionSource, enabled = enabled)
-            .then(clickModifier),
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
         Row(

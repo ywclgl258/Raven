@@ -48,6 +48,44 @@ class SiteCatalogSyncerTest {
         enqueue(MockResponse().setBody(Buffer().write(signature)))
     }
 
+    @Test fun incompletePrimaryFallsBackAsAUnitAndEtagsStayOnTheirOrigin() = runBlocking {
+        MockWebServer().use { primary ->
+            MockWebServer().use { fallback ->
+                val registry = SiteRegistry(listOf(base))
+                val sync = SiteCatalogSyncer(
+                    client, HostPacer(delayFn = {}), store, registry, { keys.public.encoded },
+                    { id, bytes -> stubPlugin(id, bytes.decodeToString(), "photo.example") },
+                    endpoint = primary.url("/github/index.json").toString(),
+                    fallbackEndpoint = fallback.url("/vps/index.json").toString(),
+                )
+                val manifest = index(1, "First")
+                primary.publish(manifest)
+                primary.enqueue(MockResponse().setResponseCode(404))
+                fallback.publish(manifest)
+                fallback.enqueue(MockResponse().setBody("First"))
+                sync.refresh()
+                assertEquals("First", registry.require(extra).descriptor.displayName)
+                assertEquals(3, primary.requestCount)
+                assertEquals(3, fallback.requestCount)
+                repeat(3) { primary.takeRequest(); fallback.takeRequest() }
+
+                primary.enqueue(MockResponse().setResponseCode(503))
+                fallback.enqueue(MockResponse().setResponseCode(304))
+                sync.refresh()
+                assertNull(primary.takeRequest().getHeader("If-None-Match"))
+                assertEquals("\"r1\"", fallback.takeRequest().getHeader("If-None-Match"))
+
+                primary.enqueue(MockResponse().setBody(manifest).setHeader("ETag", "\"github\""))
+                sync.refresh()
+                assertNull(primary.takeRequest().getHeader("If-None-Match"))
+                primary.enqueue(MockResponse().setResponseCode(304))
+                sync.refresh()
+                assertEquals("\"github\"", primary.takeRequest().getHeader("If-None-Match"))
+                assertEquals(4, fallback.requestCount)
+            }
+        }
+    }
+
     @Test fun executableCatalogRequiresSecondSignatureAndVerifiesCachedCode() = runBlocking {
         val signer = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val worker = "worker"

@@ -10,10 +10,11 @@ class SiteBaseCache(
     pacer: HostPacer,
     private val folder: File,
     private val pin: String,
-    siteRoot: String = RavenAppInfo.DEFAULT_MIRROR_RELEASES_API_BASE_URL.substringBeforeLast('/') + "/sites",
+    siteRoot: String = GITHUB_SITE_ROOT,
+    fallbackRoot: String? = VPS_SITE_ROOT.takeIf { siteRoot == GITHUB_SITE_ROOT },
 ) {
-    private val endpoint = "$siteRoot/packages/$pin.dex"
-    private val channel = SignedChannel(client, pacer, endpoint)
+    private val sources = SiteSources(client, pacer, "$siteRoot/packages/$pin.dex",
+        fallbackRoot?.let { "$it/packages/$pin.dex" })
     val file = folder.resolve("$pin.dex")
 
     init {
@@ -25,14 +26,18 @@ class SiteBaseCache(
             val cached = file.readBytes()
             if (channelDigest(cached) == pin) return cached
         }
-        val download = channel.fetch(endpoint, MAX_BYTES)
-        require(download.code == 200 && channelDigest(download.bytes) == pin) { "Invalid site baseline" }
+        val bytes = requireNotNull(sources.firstAvailable { channel ->
+            val download = channel.fetch(channel.manifestUrl.toString(), MAX_BYTES)
+            if (download.code == 404) return@firstAvailable null
+            require(download.code == 200 && channelDigest(download.bytes) == pin) { "Invalid site baseline" }
+            download.bytes
+        }) { "Missing site baseline" }
         check(folder.isDirectory || folder.mkdirs())
         val stage = File.createTempFile("base-", ".tmp", folder)
         try {
             stage.outputStream().use { stream ->
                 check(stage.setReadOnly())
-                stream.write(download.bytes)
+                stream.write(bytes)
                 stream.fd.sync()
             }
             if (!stage.renameTo(file)) {
@@ -42,7 +47,7 @@ class SiteBaseCache(
         } finally {
             if (stage.exists()) check(stage.delete())
         }
-        return download.bytes
+        return bytes
     }
 
     private companion object {
