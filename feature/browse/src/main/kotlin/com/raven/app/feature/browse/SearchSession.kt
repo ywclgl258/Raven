@@ -22,7 +22,7 @@ internal class SearchSession(
     route: RavenRoute.Search,
     private val scope: CoroutineScope,
     dispatchers: AppDispatchers,
-    registry: SiteRegistry,
+    private val registry: SiteRegistry,
     private val preferences: PreferencesRepository,
     private val history: SearchHistoryRepository,
     private val privateLibrary: PrivateLibraryAccess?,
@@ -50,12 +50,13 @@ internal class SearchSession(
         sessionStore = sessionStore, networkConnected = networkConnected,
     )
 
-    fun rememberHomeQuery() {
+    fun rememberHomeQuery(overrideSingleSiteId: SiteId? = null) {
         val draft = homeSearch ?: return
         val snapshot = input.value
-        if (snapshot.mode == SearchMode.SINGLE_SITE && snapshot.mediaKind == draft.key.kind &&
-            sites.selectedSiteId(draft.key.siteId) == draft.key.siteId
-        ) {
+        if (snapshot.mode != SearchMode.SINGLE_SITE) return
+        val selected = overrideSingleSiteId ?: sites.selectedSiteId(draft.key.siteId) ?: return
+        val activeSiteId = sites.browse.resolve(selected)
+        if (activeSiteId == draft.key.siteId && snapshot.requestMediaKind(registry.get(activeSiteId)) == draft.key.kind) {
             draft.query = snapshot.query
         }
     }
@@ -79,7 +80,7 @@ internal class SearchSession(
     ) {
         val snapshot = input.value
         val mode = overrideMode ?: snapshot.mode
-        if (mode == SearchMode.SINGLE_SITE) rememberHomeQuery()
+        if (mode == SearchMode.SINGLE_SITE) rememberHomeQuery(overrideSingleSiteId)
         val query = snapshot.query.trim()
         val terms = parseSearchTagExclusions(query)
         val executionQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query

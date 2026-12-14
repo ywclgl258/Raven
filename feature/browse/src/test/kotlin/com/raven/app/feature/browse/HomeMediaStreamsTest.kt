@@ -78,6 +78,55 @@ class HomeMediaStreamsTest {
         return harness.homeViewModel(registry, store)
     }
 
+    @Test fun returningToDefaultVideoUpdatesOnlyTheMatchingHomeDraft() = runTest(main.dispatcher) {
+        val vm = home()
+        val other = FakeSitePlugin(ordinary.descriptor, searchKinds = setOf(video, gallery), searchHandler = { FeedPage(emptyList()) })
+        val route = route(video)
+        fun open() = harness.searchViewModel(listOf(search, other), route, vm.homeSearchContext(route))
+        fun reopenedQuery() = open().session.input.value.query
+        vm.uiState.test {
+            advanceUntilIdle()
+            val editor = open()
+            editor.uiState.test {
+                editor.updateQuery("A")
+                editor.submitSearch()
+                advanceUntilIdle()
+                editor.setMode(SearchMode.CROSS_SITE)
+                advanceUntilIdle()
+                assertNull(search.searchRequests.last().mediaKind)
+                editor.updateQuery("cross")
+                assertEquals("A", reopenedQuery())
+                editor.setMode(SearchMode.SINGLE_SITE)
+                advanceUntilIdle()
+                assertEquals(video, expectMostRecentItem().effectiveMediaKind)
+                assertEquals(video, search.searchRequests.last().mediaKind)
+                editor.clearQuery()
+                assertEquals("", reopenedQuery())
+                editor.updateQuery("B")
+                assertEquals("B", reopenedQuery())
+                editor.submitSearch()
+                advanceUntilIdle()
+                assertEquals("B", search.searchRequests.last().query)
+                assertEquals("B", reopenedQuery())
+                editor.selectMediaKind(gallery)
+                editor.updateQuery("gallery only")
+                assertEquals("B", reopenedQuery())
+                editor.selectActiveSite(other.id)
+                editor.updateQuery("other site")
+                editor.submitSearch()
+                advanceUntilIdle()
+                assertEquals(video, other.searchRequests.last().mediaKind)
+                assertEquals("B", reopenedQuery())
+                cancelAndIgnoreRemainingEvents()
+            }
+            harness.preferencesRepository.privacy.setIncognitoMode(true)
+            advanceUntilIdle()
+            open().updateQuery("private")
+            assertEquals("", reopenedQuery())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test fun pageCursorPositionAndTypedDraftSurviveSwitchAndSearchButNotClear() = runTest(main.dispatcher) {
         val vm = home()
         fun open(kind: MediaKind, route: RavenRoute.Search = route(kind)) =
