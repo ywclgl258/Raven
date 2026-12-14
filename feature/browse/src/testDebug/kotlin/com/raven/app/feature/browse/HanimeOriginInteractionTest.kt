@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -16,6 +17,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
@@ -27,9 +32,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.drawToBitmap
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.FeatureTutorialIds
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -38,6 +46,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.sites.video.HanimeSitePlugin
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
@@ -261,6 +270,50 @@ class HanimeOriginInteractionTest {
             assertTrue(system.name != Shelf.LOCAL_WATCH_LATER_LABEL)
             assertEquals(reads, requests.size)
         }
+    }
+
+    @Test fun searchPickerSingleSiteUsesTheResultSite() = checkSearchPicker(crossSite = false)
+    @Test fun searchPickerCrossSiteDoesNotReuseAnotherResultsLabel() = checkSearchPicker(crossSite = true)
+
+    private fun checkSearchPicker(crossSite: Boolean) {
+        runBlocking {
+            harness.preferencesRepository.tutorials.markTutorialsSeen(FeatureTutorialIds.ALL)
+            harness.shelfRepository.createShelf(name = "自选稍后看")
+        }
+        val hanime = sampleMediaItem(plugin.id, "123", title = "银河之旅").copy(coverUrl = "")
+        val other = sampleMediaItem(SiteId.IWARA, "123", title = "海岸之旅").copy(coverUrl = "")
+        val source = FakeSitePlugin(plugin.descriptor, searchHandler = { FeedPage(listOf(hanime)) })
+        val ordinary = mediaSearchSite { FeedPage(listOf(other)) }
+        val route = RavenRoute.Search(initialQuery = "之旅", sourceSiteId = plugin.id.value, crossSite = crossSite)
+        val vm = harness.searchViewModel(listOf(source, ordinary), route)
+        compose.setContent {
+            RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
+                SearchScreen(navigator, viewModel = vm)
+            }
+        }
+        if (crossSite) compose.onNodeWithTag("cross_site_results_grid").assertIsDisplayed()
+        val picker = "raven_shelf_picker_sheet"
+        fun addFromResult(item: MediaItem, label: String, expected: Set<String>) {
+            compose.onNodeWithText(item.title).assertIsDisplayed().performTouchInput { longClick() }
+            compose.onNodeWithText("加入$label").assertIsDisplayed()
+            compose.onNodeWithText("加入自定义片单").performClick()
+            compose.onNodeWithText("自选稍后看").assertIsDisplayed()
+            val system = compose.onNodeWithText(label).assertIsDisplayed()
+            if (crossSite && item == hanime) capture("search-picker", picker)
+            system.performClick()
+            compose.runOnIdle { assertTrue(Shelf.WATCH_LATER_ID in vm.inspectedShelfIds.value) }
+            val keys = runBlocking { harness.shelfRepository.observeShelfItemKeys(Shelf.WATCH_LATER_ID).first() }
+            assertEquals(expected, keys)
+        }
+        addFromResult(hanime, "本地稍后看", setOf(hanime.compositeKey))
+        if (crossSite) {
+            compose.onNode(isRoot() and hasAnyDescendant(hasTestTag(picker))).performTouchInput { click(Offset(center.x, 12f)) }
+            compose.onNodeWithTag(picker).assertDoesNotExist()
+            addFromResult(other, "稍后看", setOf(hanime.compositeKey, other.compositeKey))
+            compose.onNodeWithText("本地稍后看").assertDoesNotExist()
+        }
+        assertEquals(1, source.searchRequests.size)
+        assertEquals(if (crossSite) 1 else 0, ordinary.searchRequests.size)
     }
 
     @Test

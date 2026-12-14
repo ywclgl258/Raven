@@ -15,6 +15,9 @@ import com.raven.app.core.model.Shelf
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 
+// The action target is dismissed before the picker opens, so its site may no longer be available.
+private data class ShelfPickerTarget(val item: MediaItem, val hasAccountWatchLater: Boolean)
+
 /** Mutually exclusive bottom-sheet layers hosted for a long-pressed media card. */
 internal enum class MediaCardSheetLayer { ACTION, SHELF_PICKER }
 
@@ -56,18 +59,19 @@ internal fun MediaCardActionAndShelfHost(
     downloadStateByKey: Map<String, MediaCardDownloadState> = emptyMap(),
     onDownload: ((MediaItem) -> Unit)? = null,
 ) {
-    var shelfPickerItem by remember { mutableStateOf<MediaItem?>(null) }
+    var shelfPicker by remember { mutableStateOf<ShelfPickerTarget?>(null) }
     val actionItem = targetItem
 
-    when (resolveMediaCardSheetLayer(actionItem, shelfPickerItem)) {
+    when (resolveMediaCardSheetLayer(actionItem, shelfPicker?.item)) {
         MediaCardSheetLayer.ACTION -> if (actionItem != null) {
+            val hasAccountWatchLater = site?.takeIf { it.id == actionItem.siteId }?.hasAccountWatchLater == true
             val download = mediaDownloadAction(
                 actionItem, site, navigator, downloadStateByKey[actionItem.compositeKey], onDownload,
             )
             MediaCardActionSheet(
                 item = actionItem,
                 isInWatchLater = actionItem.compositeKey in watchLaterKeys,
-                hasAccountWatchLater = site?.hasAccountWatchLater == true,
+                hasAccountWatchLater = hasAccountWatchLater,
                 isFavorite = onToggleFavorite != null && actionItem.compositeKey in favoriteKeys,
                 onDismiss = onDismiss,
                 onOpen = { onOpen(actionItem) },
@@ -77,7 +81,7 @@ internal fun MediaCardActionAndShelfHost(
                 ) {
                     {
                         shelfActions.onInspectShelfTarget(actionItem)
-                        shelfPickerItem = actionItem
+                        shelfPicker = ShelfPickerTarget(actionItem, hasAccountWatchLater)
                     }
                 } else {
                     null
@@ -90,13 +94,13 @@ internal fun MediaCardActionAndShelfHost(
                 onSearchSimilar = onSearchSimilar,
             )
         }
-        MediaCardSheetLayer.SHELF_PICKER -> shelfPickerItem?.let { pickerItem ->
+        MediaCardSheetLayer.SHELF_PICKER -> shelfPicker?.let { (pickerItem, hasAccountWatchLater) ->
             RavenShelfPickerSheet(
                 title = pickerItem.title,
                 shelves = shelfActions.shelves.map { summary ->
                     RavenShelfOption(
                         id = summary.shelf.id,
-                        name = summary.shelf.pickerName(site?.hasAccountWatchLater == true),
+                        name = summary.shelf.pickerName(hasAccountWatchLater),
                         itemCount = summary.itemCount,
                         selected = summary.shelf.id in shelfActions.selectedShelfIds ||
                             (summary.shelf.id == Shelf.WATCH_LATER_ID && pickerItem.compositeKey in watchLaterKeys),
@@ -110,7 +114,7 @@ internal fun MediaCardActionAndShelfHost(
                     shelfActions.onCreateShelfAndAdd(name, pickerItem)
                 },
                 onDismiss = {
-                    shelfPickerItem = null
+                    shelfPicker = null
                     shelfActions.onInspectShelfTarget(null)
                     onDismiss()
                 },

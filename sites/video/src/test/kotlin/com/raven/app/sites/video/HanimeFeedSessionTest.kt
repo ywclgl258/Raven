@@ -51,9 +51,18 @@ class HanimeFeedSessionTest {
     }
 
     @Test
-    fun accountPageWithBrokenVideoLinksIsNotAnEmptyShelf() = runTest {
-        var body = page().decodeToString().replace("title=\"card\"", "")
+    fun accountPageWithBrokenVideoLinksIsNotAnEmptyShelf() = checkBrokenCard("title=\"card\"", "")
+
+    @Test
+    fun missingVideoHrefDoesNotBecomeAnEmptyAccountList() = checkBrokenCard("href=\"/watch?v=123\"", "")
+
+    @Test
+    fun emptyVideoHrefDoesNotBecomeAnEmptyAccountList() = checkBrokenCard("href=\"/watch?v=123\"", "href=\"\"")
+
+    private fun checkBrokenCard(original: String, replacement: String) = runTest {
+        var body = page().decodeToString().replace(original, replacement)
         val plugin = signedIn(FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = body.toByteArray()) })
+        assertTrue(plugin.feedSource.loadFeed(FeedRequest(site, section = "recent")).items.isEmpty())
         val error = suspendRunCatching { plugin.feedSource.loadFeed(saves) }.exceptionOrNull()
         assertTrue(error is SiteException.ParseError)
         assertFalse(error?.message.orEmpty().contains("111"))
@@ -67,7 +76,10 @@ class HanimeFeedSessionTest {
 
     @Test
     fun accountAdOnlyAndChallengeResponsesStayDistinct() = runTest {
-        var html = accountLink("111") + "<div class='video-item-container'><a href='/ads'>ad</a></div>"
+        var html = accountLink("111") + """
+            <div class="video-item-container"><a href="/ads">ad</a></div>
+            <div class="video-item-container" title="banner"><img class="main-thumb"></div>
+        """.trimIndent()
         val plugin = signedIn(FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = html.toByteArray()) })
         assertTrue(plugin.feedSource.loadFeed(saves).items.isEmpty())
         html = "<html><title>Just a moment...</title></html>"
