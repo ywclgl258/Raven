@@ -189,6 +189,49 @@ class SearchSavedShortcutsTest {
     }
 
     @Test
+    fun `single-source cross shortcuts only show recipes replayable with that source's primary kind`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val site = mediaSearchSite()
+        val comic = searchableComic(SiteId.NHENTAI)
+        val repository = harness.subscriptionRepository
+        harness.preferencesRepository.sites.setActiveSiteId(site.id)
+        val vm = harness.searchViewModel(listOf(site, comic))
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectMediaKind(MediaKind.PHOTO)
+            vm.updateQuery("render")
+            vm.saveCurrentSearch("Gallery")
+            advanceUntilIdle()
+            val gallery = expectMostRecentItem().savedSearches.single()
+            assertEquals(MediaKind.PHOTO, gallery.mediaKind)
+            repository.saveSavedSearch(gallery.copy(id = "video", name = "Video", mediaKind = MediaKind.VIDEO))
+            repository.saveSavedSearch(gallery.copy(id = "legacy", name = "Legacy", mediaKind = null))
+            repository.saveSavedSearch(gallery.copy(id = "multi", name = "Multi", siteIds = listOf(site.id, comic.id)))
+            repository.saveSavedSearch(SavedSearch("comic", "Comic", "render", siteIds = listOf(comic.id), mediaKind = MediaKind.COMIC))
+            val managed = repository.observeSavedSearches().first()
+
+            vm.clearQuery()
+            vm.selectActiveSite(comic.id)
+            vm.setMode(SearchMode.CROSS_SITE)
+            vm.applyCrossSearchSites(listOf(site.id))
+            advanceUntilIdle()
+            val cross = expectMostRecentItem()
+            assertEquals(comic.id, cross.activeSite?.id)
+            assertEquals(listOf(site.id), cross.selectedCrossSiteIds)
+            assertEquals(setOf("Video", "Legacy", "Multi"), cross.savedSearches.map { it.name }.toSet())
+            vm.applySavedSearch(cross.savedSearches.single { it.id == "video" }, fromMode = cross.mode)
+            advanceUntilIdle()
+            assertEquals(null, site.searchRequests.single().mediaKind)
+            vm.clearQuery()
+            vm.applyCrossSearchSites(listOf(comic.id))
+            advanceUntilIdle()
+            assertEquals(setOf("Comic", "Multi"), expectMostRecentItem().savedSearches.map { it.name }.toSet())
+            assertEquals(managed, repository.observeSavedSearches().first())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun `cross routing selects sources without forwarding the single site kind to requests or saves`() = runTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val site = mediaSearchSite()

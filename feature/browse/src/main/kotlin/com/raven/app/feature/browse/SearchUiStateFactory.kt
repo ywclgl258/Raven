@@ -10,6 +10,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -93,7 +94,7 @@ internal fun buildSearchUiState(
     val selectedCrossIds = settings.crossSearchSiteIds
         .filter { it in searchableIdSet }
         .ifEmpty { searchableDescriptors.map { it.id } }
-    val singleCrossSource = selectedCrossIds.singleOrNull()
+    val singleCrossSource = selectedCrossIds.singleOrNull()?.let { id -> searchableDescriptors.firstOrNull { it.id == id } }
     val orderedCrossBuckets = if (singleMode) emptyList() else resolveCrossBuckets(
         selectedCrossIds = selectedCrossIds,
         cross = cross,
@@ -166,10 +167,7 @@ internal fun buildSearchUiState(
             SearchMode.SINGLE_SITE -> db.savedSearches.filter { recipe ->
                 recipe.siteIds.isEmpty() || recipe.siteIds.singleOrNull() == activeSiteId
             }
-            SearchMode.CROSS_SITE -> db.savedSearches.filter { recipe ->
-                (recipe.siteIds.size > 1 || (singleCrossSource != null && recipe.siteIds.singleOrNull() == singleCrossSource)) &&
-                    parseSearchTagExclusions(recipe.query).query.isNotEmpty()
-            }
+            SearchMode.CROSS_SITE -> db.savedSearches.filter { it.canReplayAcrossSites(singleCrossSource) }
         },
         singleSiteItems = singleSlice.items,
         singleSiteIsDirectory = singleSlice.aligned && single.isDirectoryResults,
@@ -194,6 +192,12 @@ internal fun buildSearchUiState(
         showSearchTutorial = !settings.hasSeenTutorial(com.raven.app.core.model.FeatureTutorialIds.SEARCH_DISCOVER),
         lastSavedSearchNotice = input.lastSavedNotice,
     )
+}
+
+private fun SavedSearch.canReplayAcrossSites(singleSource: SiteDescriptor?): Boolean {
+    val matchesSingleSource = singleSource != null && siteIds.singleOrNull() == singleSource.id &&
+        (mediaKind == null || mediaKind == singleSource.primaryKind)
+    return (siteIds.size > 1 || matchesSingleSource) && parseSearchTagExclusions(query).query.isNotEmpty()
 }
 
 private class SearchScopeSupport(
