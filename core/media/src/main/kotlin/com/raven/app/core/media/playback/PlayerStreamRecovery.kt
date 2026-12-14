@@ -93,6 +93,11 @@ internal class PlayerStreamRecovery(
         val current = state.value
         if (current.siteId != attempt.siteId || current.mediaId != attempt.mediaId) return false
         pendingRefresh = null
+        // A manual selection made during the request supersedes this response.
+        if (current.currentStream != attempt.previous) {
+            state.update { it.copy(hasRefreshedExpiredStream = false) }
+            return false
+        }
         return true
     }
 

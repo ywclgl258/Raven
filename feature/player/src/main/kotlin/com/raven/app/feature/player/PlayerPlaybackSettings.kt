@@ -6,6 +6,7 @@ import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.sameSelectionAs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -148,7 +149,7 @@ internal class PlayerPlaybackSettings(
 
     fun selectStream(stream: VideoStream, saveAsSiteDefault: Boolean) {
         val current = playback.state.value.currentStream
-        if (current?.url == stream.url && current.quality == stream.quality) return
+        if (current?.sameSelectionAs(stream) == true) return
         val label = stream.label.ifBlank { stream.quality }
         playback.switchStream(stream, preservePosition = true, notice = "已切换至 $label")
         if (saveAsSiteDefault) {

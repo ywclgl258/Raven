@@ -28,6 +28,11 @@ import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.publicMediaUrl
 import java.net.URI
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.last
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -40,7 +45,7 @@ private abstract class VideoRoutes(
     host: String,
     sections: List<SiteSectionSpec>,
     val cards: String,
-    coverDomains: Set<String> = emptySet(),
+    mediaDomains: Set<String>,
 ) : SitePageRoutes(
     SiteDescriptor(
         id = site, displayName = name, primaryKind = MediaKind.VIDEO, defaultHost = host,
@@ -50,12 +55,12 @@ private abstract class VideoRoutes(
         ),
         networkProfile = SiteNetworkProfile(
             referer = "https://$host/", mediaReferer = "https://$host/",
-            mediaDomains = coverDomains + host.removePrefix("www."), useBrowserChallengeHtml = true,
+            mediaDomains = mediaDomains + host.removePrefix("www."), useBrowserChallengeHtml = true,
         ),
     ),
 ) {
     val base = descriptor.baseUrl
-    open fun sitePicker(doc: Document, work: ResolvedLink.Video): ExternalPlayerLink? = null
+    open fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail) = flowOf(detail)
     fun video(url: String) = resolve(url) as? ResolvedLink.Video
     fun feed(section: String, page: Int, query: String? = null) =
         ResolvedLink.Feed(FeedRequest(descriptor.id, section, page = page, query = query))
@@ -64,22 +69,12 @@ private abstract class VideoRoutes(
 private object GuruRoutes : VideoRoutes(
     SiteId.JAV_GURU, "JAV.GURU", "jav.guru", listOf(SiteSectionSpec("latest", "最新发布")),
     ".grid1, article, .inside-article",
-    coverDomains = setOf("cdn.javguru.cc"),
+    mediaDomains = setOf("cdn.javguru.cc") + GuruMirror.entries.flatMap { it.domains },
 ) {
-    private val playerButton = Regex("""STREAM\s*(SB|VO|LU|VI|DD|JK)""", RegexOption.IGNORE_CASE)
-    private val pickerTargets = setOf("", "#", "javascript:;", "javascript:void(0)", "javascript:void(0);")
+    private val playback = JavGuruPlayback(descriptor)
 
-    override fun sitePicker(doc: Document, work: ResolvedLink.Video): ExternalPlayerLink? {
-        val mirrors = doc.select("a#wp-btn-iframe[data-localize], a.wp-btn-iframe__shortcode[data-localize]")
-            .asSequence()
-            .filter { it.attr("data-localize").isNotBlank() && it.attr("href").trim().lowercase() in pickerTargets }
-            .filter { it.closest("[download], [disabled], [aria-disabled=true], [hidden], [aria-hidden=true], .ad, .ads") == null }
-            .mapNotNull { playerButton.matchEntire(it.text().trim())?.groupValues?.get(1)?.uppercase() }
-            .distinct()
-            .joinToString("、")
-        if (mirrors.isEmpty()) return null
-        return ExternalPlayerLink("原站选源 · $mirrors", work.canonicalUrl, descriptor.displayName)
-    }
+    override fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail) =
+        playback.resolve(http, doc, detail)
 
     override fun feedUrl(request: FeedRequest): String? {
         if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
@@ -105,7 +100,7 @@ private object XasiatRoutes : VideoRoutes(
     SiteId.XASIAT, "Xasiat", "www.xasiat.com",
     listOf(SiteSectionSpec("latest-updates", "最新更新"), SiteSectionSpec("most-popular", "热门"), SiteSectionSpec("top-rated", "高分")),
     ".list-videos .item, .list-videos .video, .thumb-holder, .video-item, a[href*=/videos/]:has(img)",
-    coverDomains = setOf("pic.xascdn.li"),
+    mediaDomains = setOf("pic.xascdn.li"),
 ) {
     override fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()
@@ -177,7 +172,9 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         )
     }
 
-    override suspend fun loadVideoDetail(url: String): VideoDetail {
+    override suspend fun loadVideoDetail(url: String): VideoDetail = playbackDetails(url).last()
+
+    override fun playbackDetails(url: String): Flow<VideoDetail> = flow {
         val work = linkResolver.video(url) ?: throw SiteException.Unsupported("无效的视频链接", id)
         val (doc, _) = http.fetchVideoDocument(
             descriptor, work.canonicalUrl, false,
@@ -195,13 +192,9 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             durationSeconds = meta?.durationSeconds, views = meta?.views, dateLabel = meta?.uploadDate,
         )
         val streams = streams(doc, work.id)
-        val picker = linkResolver.sitePicker(doc, work)
-        val players = when {
-            picker != null -> listOf(picker)
-            streams.isEmpty() -> listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl))
-            else -> emptyList()
-        }
-        return VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
+        val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl)) else emptyList()
+        val detail = VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
+        emitAll(linkResolver.resolvePlayback(http, doc, detail))
     }
 
     private fun streams(doc: Document, workId: String): List<VideoStream> {

@@ -27,9 +27,26 @@ import com.raven.app.core.designsystem.component.RavenSheetContentColumn
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.media.playback.PlayerSessionController
+import com.raven.app.core.media.playback.StreamSelector
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.qualityCaption
+import com.raven.app.core.model.sameSelectionAs
+import com.raven.app.core.model.sourceId
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> PlaybackChips(options: Collection<T>, chip: @Composable (T) -> Unit) {
+    if (options.isEmpty()) return
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEach { chip(it) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PlayerSpeedSheet(
     uiState: PlayerUiState,
@@ -52,18 +69,12 @@ internal fun PlayerSpeedSheet(
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_SPEED_SHEET),
     ) {
         RavenSheetContentColumn(spacing = 14.dp) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                PlayerViewModel.SPEED_PRESETS.forEach { preset ->
-                    RavenFilterChip(
-                        label = formatSpeedLabel(preset),
-                        selected = kotlin.math.abs(uiState.effectivePlaybackSpeed - preset) < 0.01f,
-                        onClick = { onSelectSpeed(preset) },
-                    )
-                }
+            PlaybackChips(PlayerViewModel.SPEED_PRESETS) { preset ->
+                RavenFilterChip(
+                    label = formatSpeedLabel(preset),
+                    selected = kotlin.math.abs(uiState.effectivePlaybackSpeed - preset) < 0.01f,
+                    onClick = { onSelectSpeed(preset) },
+                )
             }
 
             RavenGroupedSection(title = "精细调节") {
@@ -105,16 +116,30 @@ internal fun PlayerQualitySheet(
     onDismiss: () -> Unit,
     onSelectQuality: (VideoStream, Boolean) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     var saveAsSiteDefault by remember { mutableStateOf(false) }
+    val sources = remember(uiState.availableStreams) {
+        uiState.availableStreams.groupBy { it.sourceId.orEmpty() }.takeIf { it.size > 1 && "" !in it }.orEmpty()
+    }
+    val current = uiState.currentStream
+    val selected = current?.sourceId.orEmpty()
+    val visible = sources[selected] ?: uiState.availableStreams
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
-        title = "清晰度选择",
+        title = if (uiState.hasNativeSources) "线路与清晰度" else "清晰度选择",
         subtitle = "当前：${uiState.activeQualityLabel}",
         modifier = Modifier.testTag(PlayerTestTags.PLAYER_QUALITY_SHEET),
     ) {
         RavenSheetContentColumn(spacing = 14.dp) {
+            PlaybackChips(sources.entries) { (id, options) ->
+                RavenFilterChip(
+                    label = id,
+                    selected = id == selected,
+                    onClick = {
+                        StreamSelector.preferred(options, current?.quality.orEmpty())?.let { onSelectQuality(it, false) }
+                    },
+                )
+            }
             RavenGroupedSection {
                 RavenGroupedSwitchRow(
                     title = "设为该站点默认清晰度",
@@ -123,38 +148,40 @@ internal fun PlayerQualitySheet(
                 )
             }
 
-            RavenGroupedSection(title = "可用视频流") {
-                uiState.availableStreams.forEachIndexed { index, stream ->
+            RavenGroupedSection(title = if (selected in sources) "清晰度" else "可用视频流") {
+                visible.forEachIndexed { index, stream ->
                     if (index > 0) RavenGroupedDivider()
-                    val isCurrent = uiState.currentStream?.url == stream.url &&
-                        uiState.currentStream.quality == stream.quality
-                    val label = stream.label.ifBlank { stream.quality.ifBlank { "默认流" } }
-                    val meta = buildList {
-                        if (stream.isHls) add("HLS") else add("MP4")
-                        stream.bandwidthBps?.takeIf { it > 0L }?.let { bps ->
-                            add("${bps / 1_000L} kbps")
-                        }
-                        if (stream.isPreviewOnly) add("预览")
-                    }.joinToString(" · ")
-                    RavenGroupedRow(
-                        title = label,
-                        subtitle = meta,
-                        onClick = { onSelectQuality(stream, saveAsSiteDefault) },
-                        trailingContent = if (isCurrent) {
-                            {
-                                Icon(
-                                    imageVector = RavenIcons.Outlined.Check,
-                                    contentDescription = "当前清晰度",
-                                    tint = colors.crimson,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    )
+                    QualityRow(
+                        stream = stream,
+                        label = if (selected in sources) stream.qualityCaption else stream.label,
+                        selected = current?.sameSelectionAs(stream) == true,
+                    ) { onSelectQuality(stream, saveAsSiteDefault) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun QualityRow(stream: VideoStream, label: String, selected: Boolean, onClick: () -> Unit) {
+    val meta = buildList {
+        add(if (stream.isHls) "HLS" else "MP4")
+        stream.bandwidthBps?.takeIf { it > 0L }?.let { add("${it / 1_000L} kbps") }
+        if (stream.isPreviewOnly) add("预览")
+    }.joinToString(" · ")
+    RavenGroupedRow(
+        title = label.ifBlank { stream.quality.ifBlank { "默认流" } },
+        subtitle = meta,
+        onClick = onClick,
+        trailingContent = if (selected) {
+            {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Check,
+                    contentDescription = "当前清晰度",
+                    tint = LocalRavenColors.current.crimson,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        } else null,
+    )
 }

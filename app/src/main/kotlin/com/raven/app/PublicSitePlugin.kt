@@ -37,6 +37,9 @@ import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.VideoSource
 import java.net.URI
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
 
 private fun SiteDescriptor.checkLegacyUrl(url: String, media: Boolean = false) {
@@ -189,7 +192,14 @@ internal class PublicSitePlugin(
                 source?.refreshDownloadStreams(url) ?: super.refreshDownloadStreams(url)
 
             override suspend fun loadVideoDetail(url: String): VideoDetail =
-                source.attempt({ loadVideoDetail(url) }) { detail<VideoDetail>("video", url).also(::checkVideo) }
+                source.attempt({ loadVideoDetail(url) }) { workerVideo(url) }
+
+            override fun playbackDetails(url: String) = flow {
+                val details = source.attempt({ playbackDetails(url) }) { flowOf(workerVideo(url)) }
+                emitAll(details)
+            }
+
+            private suspend fun workerVideo(url: String) = detail<VideoDetail>("video", url).also(::checkVideo)
         }
     }
 

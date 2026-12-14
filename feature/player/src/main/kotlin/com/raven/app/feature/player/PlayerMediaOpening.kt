@@ -113,9 +113,11 @@ internal class PlayerMediaOpening(
                         autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
                     )
                 }
-                mediaLoader.load(normalizedArgs)
-                if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && !localState.value.hasLoadFailure) {
-                    activeTarget.value?.let { subtitles.loadExternalSubtitle(it, null) }
+                mediaLoader.load(normalizedArgs) {
+                    if (queueSelection != null) queue.clearInPlace(queueSelection)
+                    if (!session.latestAppSettings.value.isIncognitoForSite(normalizedArgs.siteId) && !localState.value.hasLoadFailure) {
+                        activeTarget.value?.let { subtitles.loadExternalSubtitle(it, null) }
+                    }
                 }
             } finally {
                 if (queueSelection != null) queue.clearInPlace(queueSelection)

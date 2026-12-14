@@ -177,13 +177,13 @@ internal class FakePlayerPlaybackPort(
     var nextStallDowngradeStream: VideoStream? = null
     var released: Boolean = false
 
-    /**
-     * Simulates ExoPlayer's thread assertion (`currentPosition` throws when read off the
-     * application thread) so the ViewModel's position-read fallback can be verified.
-     */
+    /** Simulate ExoPlayer rejecting position reads off its application thread. */
     var failDirectPositionReads: Boolean = false
 
     override fun currentPlayer(): ExoPlayer? = null
+
+    override fun expandStreams(snapshot: PlayerEngineState, streams: List<VideoStream>): Boolean =
+        _state.compareAndSet(snapshot, snapshot.copy(availableStreams = streams))
 
     override fun loadOnline(
         siteId: SiteId,

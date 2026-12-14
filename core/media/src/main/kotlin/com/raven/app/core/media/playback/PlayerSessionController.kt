@@ -69,6 +69,10 @@ class PlayerSessionController(
         request.copy(bandwidthKbps = request.bandwidthKbps ?: linkSpeedEstimator.estimateKbps()),
     )
 
+    /** A late discovery must not replace a refreshed catalog or restart the selected media. */
+    fun expandStreams(snapshot: PlayerEngineState, streams: List<VideoStream>): Boolean =
+        _state.compareAndSet(snapshot, snapshot.copy(availableStreams = streams))
+
     /** Attaches a site-declared subtitle once the stream is playing (best-effort, no-op if none). */
     suspend fun autoAttachSiteSubtitle() = subtitles.autoAttachSiteSubtitle()
 

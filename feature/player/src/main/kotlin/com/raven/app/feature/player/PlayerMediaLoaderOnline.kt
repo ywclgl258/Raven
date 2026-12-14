@@ -1,5 +1,6 @@
 package com.raven.app.feature.player
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.model.PlaybackPreferences
@@ -10,74 +11,60 @@ import com.raven.app.core.sitespi.VideoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEmpty
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 
-/** Loads the online detail; on failure publishes the mapped error state and returns `null`. */
-internal suspend fun PlayerMediaLoader.fetchOnlineDetail(videoSource: VideoSource, url: String): VideoDetail? =
-    try {
-        withContext(session.dispatchers.io) {
-            videoSource.loadVideoDetail(url)
+internal fun PlayerMediaLoader.onlineDetails(videoSource: VideoSource, url: String): Flow<VideoDetail> =
+    flow { emitAll(videoSource.playbackDetails(url)) }
+        .onEmpty { throw SiteException.ParseError("加载视频详情失败") }
+        // Deliver failures in order: throwing across flowOn can discard an already resolved mirror.
+        .map { Result.success(it) }
+        .catch { error ->
+            if (error is CancellationException) throw error
+            if (error !is Exception) throw error
+            emit(Result.failure(error))
         }
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (auth: SiteException.AuthRequired) {
-        session.localState.update {
-            it.copy(
-                ui = it.ui.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = true,
-                    challengeRequired = false,
-                    loadError = auth.message.ifBlank { "该视频需要登录后观看" },
-                ),
-            )
+        .flowOn(session.dispatchers.io)
+        .mapNotNull { result ->
+            result.onFailure { reportDiscoveryFailure(it) }.getOrNull()
         }
-        null
-    } catch (forbidden: SiteException.Forbidden) {
-        session.localState.update {
-            it.copy(
-                ui = it.ui.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = false,
-                    challengeRequired = forbidden.isChallenge,
-                    loadError = if (forbidden.isChallenge) "站点要求完成人机验证。" else forbidden.message.ifBlank { "站点拒绝访问" },
-                ),
-            )
-        }
-        null
-    } catch (limited: SiteException.RateLimited) {
-        val retry = limited.retryAfterSeconds
-        val msg = if (retry != null && retry > 0L) {
-            "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
-        } else {
-            limited.message.takeIf { it.contains("路线") || it.contains("节点") }
-                ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
-        }
-        session.localState.update {
-            it.copy(
-                ui = it.ui.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = false,
-                    challengeRequired = false,
-                    loadError = msg,
-                ),
-            )
-        }
-        null
-    } catch (error: Throwable) {
-        session.localState.update {
-            it.copy(
-                ui = it.ui.copy(
-                    isLoadingDetail = false,
-                    requiresAuth = false,
-                    challengeRequired = false,
-                    loadError = error.message?.takeIf { msg -> msg.isNotBlank() } ?: "加载视频详情失败",
-                ),
-            )
-        }
-        null
+
+private fun PlayerMediaLoader.reportDiscoveryFailure(error: Throwable) {
+    if (session.localState.value.ui.detail != null) {
+        RavenLog.w("Player", "Additional streams unavailable (${error.javaClass.simpleName})")
+        return
     }
+    val challenge = error is SiteException.Forbidden && error.isChallenge
+    val message = when (error) {
+        is SiteException.AuthRequired -> error.message.ifBlank { "该视频需要登录后观看" }
+        is SiteException.Forbidden -> if (challenge) "站点要求完成人机验证。" else error.message.ifBlank { "站点拒绝访问" }
+        is SiteException.RateLimited -> error.playbackMessage()
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "加载视频详情失败"
+    }
+    session.localState.update {
+        it.copy(ui = it.ui.copy(
+            isLoadingDetail = false,
+            requiresAuth = error is SiteException.AuthRequired,
+            challengeRequired = challenge,
+            loadError = message,
+        ))
+    }
+}
+
+private fun SiteException.RateLimited.playbackMessage(): String {
+    val retry = retryAfterSeconds
+    if (retry != null && retry > 0L) return "当前路线已触发站点限流，建议切换代理路线/节点，或 ${retry} 秒后重试"
+    return message.takeIf { it.contains("路线") || it.contains("节点") }
+        ?: "当前路线已触发站点限流，建议切换代理路线/节点或稍后重试"
+}
 
 internal suspend fun PlayerMediaLoader.startOnlinePlayback(
     sourceSiteId: SiteId,

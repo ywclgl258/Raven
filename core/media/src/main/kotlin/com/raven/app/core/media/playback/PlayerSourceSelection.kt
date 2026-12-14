@@ -7,6 +7,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.cast.LanCastSource
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.sourceId
 import java.io.File
 
 /** The active source parameters shared by replacement, LAN cast and local seek preview. */
@@ -23,6 +24,13 @@ internal data class PlayerSourceSelection(
 ) {
     data class Download(val key: String, val sourceRoot: String)
 
+    val onlineCacheKey: String
+        get() {
+            val quality = stream.quality.ifBlank { stream.label }
+            val key = stream.sourceId?.let { "source:$it:$quality" } ?: quality
+            return PlayerSessionController.cacheKey(siteId, mediaId, key)
+        }
+
     fun assemble(sources: PlayerMediaSourceAssembler, incognito: Boolean): MediaSource {
         localFile?.let { return sources.local(siteId, mediaId, it, title, artworkUrl) }
         download?.let { return sources.offline(siteId, mediaId, stream, it.key, it.sourceRoot, title, artworkUrl) }
@@ -30,7 +38,7 @@ internal data class PlayerSourceSelection(
             siteId = siteId,
             mediaId = mediaId,
             stream = stream,
-            cacheKey = PlayerSessionController.cacheKey(siteId, mediaId, stream.quality.ifBlank { stream.label }),
+            cacheKey = onlineCacheKey,
             streamCacheEnabled = streamCacheEnabled && !incognito,
             seekCacheEnabled = seekCacheEnabled && !incognito,
             title = title,

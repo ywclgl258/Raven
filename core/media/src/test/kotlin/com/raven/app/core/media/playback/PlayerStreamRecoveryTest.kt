@@ -166,6 +166,20 @@ class PlayerStreamRecoveryTest {
         assertFalse(harness.recovery.refresh { throw AssertionError("Failed refresh already used the quota") })
     }
 
+    @Test
+    fun `selection during a pending refresh cannot be overwritten by the stale result`() = runTest {
+        val harness = harness()
+        val selected = stream("manual")
+        val refreshed = harness.recovery.refresh {
+            harness.state.value = harness.state.value.copy(currentStream = selected)
+            listOf(stream("stale"))
+        }
+        assertFalse(refreshed)
+        assertTrue(harness.switched.isEmpty())
+        assertFalse(harness.state.value.hasRefreshedExpiredStream)
+        assertTrue(harness.recovery.refresh { listOf(stream("new")) })
+    }
+
     private fun TestScope.harness() = RecoveryHarness(StandardTestDispatcher(testScheduler))
 
     private class RecoveryHarness(private val main: CoroutineDispatcher) {

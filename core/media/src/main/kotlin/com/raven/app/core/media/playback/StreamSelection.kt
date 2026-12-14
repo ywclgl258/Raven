@@ -1,6 +1,8 @@
 package com.raven.app.core.media.playback
 
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.qualityCaption
+import com.raven.app.core.model.sourceId
 
 /**
  * Pure quality selection and bitrate estimation strategy.
@@ -57,7 +59,7 @@ object StreamSelector {
     fun extractHeight(stream: VideoStream): Int {
         val fromQuality = parseHeight(stream.quality)
         if (fromQuality > 0) return fromQuality
-        return parseHeight(stream.label)
+        return parseHeight(stream.qualityCaption)
     }
 
     fun requiredKbps(stream: VideoStream): Int {
@@ -101,13 +103,16 @@ object StreamSelector {
      * retain its quality tier rather than introducing a bandwidth-driven downgrade.
      */
     fun afterRefresh(streams: List<VideoStream>, previous: VideoStream, bandwidthKbps: Int): VideoStream {
-        streams.firstOrNull {
+        val candidates = previous.sourceId?.let { id ->
+            streams.filter { it.sourceId == id }.ifEmpty { streams }
+        } ?: streams
+        candidates.firstOrNull {
             (it.quality.equals(previous.quality, ignoreCase = true) ||
                 it.label.equals(previous.label, ignoreCase = true)) &&
                 it.url == previous.url
         }?.let { return it }
         val key = previous.quality.ifBlank { previous.label }
-        return requireNotNull(preferred(streams, key)) { "刷新后没有可用的清晰度" }
+        return requireNotNull(preferred(candidates, key)) { "刷新后没有可用的清晰度" }
     }
 
     /**

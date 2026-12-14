@@ -18,6 +18,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.update
 
 /**
@@ -78,7 +79,7 @@ internal class PlayerMediaLoader(
      * Resolves the target in place: progress resume -> local import -> offline cache -> online
      * detail + stream playback. Progress is persisted by [progress] on the caller side.
      */
-    suspend fun load(args: PlayerLaunchArgs) {
+    suspend fun load(args: PlayerLaunchArgs, onPrepared: () -> Unit) {
         val explicitPosition = args.startPositionMs?.takeIf { it >= 0 }
         val savedProgress = if (explicitPosition == null) progress.progressFor(args.siteId, args.mediaId) else null
         val resumePositionMs = explicitPosition ?: progress.resumePositionOf(savedProgress)
@@ -86,9 +87,8 @@ internal class PlayerMediaLoader(
         val launch = prepareLaunchSettings(args)
         val effectiveArgs = launch.args
         val appSettings = launch.settings
-        val effectivePrefs = launch.preferences
         session.latestAppSettings.value = appSettings
-        session.effectivePlaybackPrefs.value = effectivePrefs
+        session.effectivePlaybackPrefs.value = launch.preferences
         onEffectivePrefsResolved?.invoke()
         // P1-V1: Always synchronize normalized autoplay back to activeTarget before branching
         // so local/offline playback honors manual-play auto-fullscreen consistently with online.
@@ -99,11 +99,10 @@ internal class PlayerMediaLoader(
         playback.setVolumeBoostPercent(appSettings.volumeBoostPercent)
 
         // Branches 1 + 2: locally imported video, then offline downloaded video handle.
-        if (tryLoadLocalOrOffline(args, effectiveArgs, resumePositionMs)) return
+        if (tryLoadLocalOrOffline(args, effectiveArgs, resumePositionMs)) return onPrepared()
 
         // Branch 3: Online video detail + stream playback
-        val plugin = siteRegistry.get(args.siteId)
-        val videoSource = plugin?.videoSource
+        val videoSource = siteRegistry.get(args.siteId)?.videoSource
         if (videoSource == null) {
             session.localState.update {
                 it.copy(
@@ -116,21 +115,47 @@ internal class PlayerMediaLoader(
             return
         }
 
-        val detail = fetchOnlineDetail(videoSource, args.url) ?: return
+        onlineDetails(videoSource, args.url).collectIndexed { index, detail ->
+            currentCoroutineContext().ensureActive()
+            if (index == 0) {
+                presentDetail(launch, detail, resumePositionMs, explicitPosition == null && savedProgress == null)
+                onPrepared()
+            } else {
+                addDiscoveredStreams(detail)
+            }
+        }
+    }
 
-        currentCoroutineContext().ensureActive()
+    private fun addDiscoveredStreams(detail: VideoDetail) {
+        val previous = session.localState.value.ui.detail ?: return
+        val target = session.activeTarget.value ?: return
+        val engine = playback.state.value
+        if (!engine.isInitialized || engine.isOffline || engine.siteId != target.siteId ||
+            engine.mediaId != target.mediaId || engine.sourceUrl != target.url
+        ) return
+        if (previous.item != detail.item || engine.availableStreams != previous.streams ||
+            detail.streams.size <= previous.streams.size || !detail.streams.containsAll(previous.streams)
+        ) return
+        if (playback.expandStreams(engine, detail.streams)) {
+            session.localState.update { it.copy(ui = it.ui.copy(detail = previous.copy(streams = detail.streams))) }
+        }
+    }
+
+    private suspend fun presentDetail(
+        launch: PreparedLaunch,
+        detail: VideoDetail,
+        resumePositionMs: Long,
+        checkResolvedProgress: Boolean,
+    ) {
+        val args = launch.args
         val resolvedMediaId = detail.item.id.ifBlank { args.mediaId }
         val resolvedUrl = detail.item.url.ifBlank { args.url }
         var effectiveResumeMs = resumePositionMs
-        if (explicitPosition == null && resolvedMediaId != args.mediaId && savedProgress == null) {
+        if (checkResolvedProgress && resolvedMediaId != args.mediaId) {
             val resolvedProgress = progress.progressFor(args.siteId, resolvedMediaId)
             effectiveResumeMs = progress.resumePositionOf(resolvedProgress)
         }
-        val normalizedTarget = if (resolvedMediaId != args.mediaId || resolvedUrl != args.url) {
-            effectiveArgs.copy(mediaId = resolvedMediaId, url = resolvedUrl)
-        } else {
-            effectiveArgs
-        }
+        val normalizedTarget = args.copy(mediaId = resolvedMediaId, url = resolvedUrl)
         if (normalizedTarget != session.activeTarget.value) {
             session.activeTarget.value = normalizedTarget
         }
@@ -173,9 +198,9 @@ internal class PlayerMediaLoader(
             sourceSiteId = args.siteId,
             target = normalizedTarget,
             detail = detail,
-            preferredQuality = effectivePrefs.preferredQuality.ifBlank { appSettings.preferredQuality },
+            preferredQuality = launch.preferences.preferredQuality.ifBlank { launch.settings.preferredQuality },
             startPositionMs = effectiveResumeMs,
-            settings = appSettings,
+            settings = launch.settings,
         )
     }
 

@@ -72,7 +72,11 @@ class JavGuruNativePlaybackTest {
         assertEquals("原站选源 · SB、VO、LU、VI、DD、JK", detail.externalPlayers.single().label)
         assertEquals(listOf(work), http.requests.map { it.url })
         assertTrue(detail.streams.isEmpty())
-        assertEquals(setOf("jav.guru", "cdn.javguru.cc"), plugin.descriptor.networkProfile.mediaDomains)
+        assertEquals(
+            setOf("jav.guru", "cdn.javguru.cc", "premilkyway.com", "latencywriter-uplink.com", "tnmr.org",
+                "s1q2105.com", "97bf1.com", "cloudatacdn.com", "maxstream.org"),
+            plugin.descriptor.networkProfile.mediaDomains,
+        )
         assertTrue(plugin.descriptor.networkProfile.apiHosts.isEmpty())
     }
 

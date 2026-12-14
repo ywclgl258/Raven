@@ -25,6 +25,8 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SitePlugin
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -66,6 +68,31 @@ class PublicSitePluginTest {
         assertEquals(listOf(item), chapters())
         chapter = item.copy(siteId = SiteId("other"))
         assertTrue(chapters().isEmpty())
+    }
+
+    @Test fun videoPlaybackKeepsHostUpdatesWhenWorkerIsUnavailableOrSessionRequiresHost() = runTest {
+        val item = MediaItem(host.id, "1", "https://demo.example/item", MediaKind.VIDEO, "Title")
+        val first = VideoDetail(item, streams = listOf(VideoStream("HD", "HD", "https://demo.example/one")))
+        val full = first.copy(streams = first.streams + VideoStream("SD", "SD", "https://demo.example/two"))
+        val original = object : SitePlugin by host {
+            override val videoSource = object : VideoSource {
+                override suspend fun loadVideoDetail(url: String) = full
+                override fun playbackDetails(url: String) = flowOf(first, full)
+            }
+        }
+        var requiresHost = false
+        var calls = 0
+        val plugin = PublicSitePlugin(original, { requiresHost }) { _, _ ->
+            calls++
+            if (calls > 1) throw SiteException.Network("offline")
+            Json.encodeToString(first)
+        }
+        val source = requireNotNull(plugin.videoSource)
+        assertEquals(listOf(first), source.playbackDetails(item.url).toList())
+        assertEquals(listOf(first, full), source.playbackDetails(item.url).toList())
+        requiresHost = true
+        assertEquals(listOf(first, full), source.playbackDetails(item.url).toList())
+        assertEquals(2, calls)
     }
 
     @Test fun catalogOnlySiteAdvertisesOnlyPublicSourcesAndCannotFallbackToAnotherSite() = runTest {

@@ -90,7 +90,7 @@ internal fun PlayerMediaActions(
         )
         QuickActionTile(
             icon = RavenIcons.Outlined.Hd,
-            label = "清晰度",
+            label = if (uiState.hasNativeSources) "线路与画质" else "清晰度",
             badge = uiState.activeQualityLabel,
             enabled = uiState.canChooseQuality,
             onClick = onOpenQuality,

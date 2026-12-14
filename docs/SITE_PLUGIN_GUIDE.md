@@ -87,7 +87,7 @@ flowchart LR
 | 序号 | 接口名 | 默认值 | 核心方法 / 属性 | 典型用途 |
 |---:|---|---|---|---|
 | 1 | `FeedSource` | `null` | `loadHome(language)`, `loadFeed(request)`, `supportedSorts(request)` | 首页 Hero/榜单/主列表及分页、分区、排序加载 |
-| 2 | `VideoSource` | `null` | `loadVideoDetail(url)`, `refreshStreams(url)`, `refreshDownloadStreams(url)` | 解析视频详情、清晰度流、评论、相关推荐与过期的播放和下载地址 |
+| 2 | `VideoSource` | `null` | `playbackDetails(url)`, `loadVideoDetail(url)`, `refreshStreams(url)`, `refreshDownloadStreams(url)` | 播放时可分批返回可用线路。完整详情、播放及下载地址刷新仍一次返回 |
 | 3 | `GallerySource` | `null` | `loadGalleryDetail(url)`, `loadGalleryPage(detail, pageIndex, forceReload)`, `resolvePageImage(pageUrl, preferOriginal, forceReload)`, `reloadUrlOnError(cause, page)`, `rejectCrossHostImageRedirect` | 漫画/写真详情、按页解析、原图切换、跨站重定向拒收与错误换线自愈（EH `?nl=`） |
 | 4 | `SearchSource` | `null` | `search(request)`, `supportedScopes`, `supportedFilters`, `supportsExcludeTags`, `isDirectorySearch` | 关键字/标签/作者/角色搜索、高级筛选与目录式搜索（GalleryEpic） |
 | 5 | `DirectorySource` | `null` | `loadDirectory(section, page, query)`, `directorySections()` | 分类、标签、作者/女优/演员、Coser、作品/系列目录页 |
@@ -184,7 +184,7 @@ flowchart LR
 | `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 读取公开列表的首批视频、关键词与标签结果，从匹配作品记录的播放器标签提取 MP4 |
 | `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `2608.xbv2608.com` HLS，兼容旧 `*.cdn2020.com` | 应用内安全验证 | `Feed`, `Video`, `Search`, `Link` | 分类 `/censored/filter` 等用 `page` 分页，关键词 `/search?wd=`，支持 `/zh` 链接。列表优先读取 `img.card-img-top` 的 `data-src`，忽略按钮图标与加载占位图。详情读取播放器封面、JSON-LD 或页面分享图。相关推荐也支持 `fmtu.sl2025p.com` 的图片。图片 CDN 不参与登录和主播放器 `data-m3u8` 的地址校验。验证会话限定于 JavMenu 主站 |
 | `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | 应用内年龄确认 | `Feed`, `Video`, `Search`, `Link` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
-| `javguru` | `JavGuruSitePlugin`（`VideoArchiveSites.kt`） | `jav.guru`，封面 `cdn.javguru.cc` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | AV 分组。WordPress 列表与关键词搜索，数字作品 ID。未提供公开直链时打开原站播放器 |
+| `javguru` | `JavGuruSitePlugin`（`VideoArchiveSites.kt`） | `jav.guru`，封面 `cdn.javguru.cc`，媒体域见 `GuruMirror` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | AV 分组。数字作品 ID。优先使用作品页直接声明的媒体，否则按按钮解析 [六路原生源](JAV_GURU_MIRRORS.md)，保留原站选源 |
 | `xasiat` | `XasiatSitePlugin`（`VideoArchiveSites.kt`） | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | 手动验证 | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道各自分页。识别公开 MP4 或 HLS，无直链时提供原站入口 |
 
 ### 3.2 漫画站点（`:sites:comic`，6 站）

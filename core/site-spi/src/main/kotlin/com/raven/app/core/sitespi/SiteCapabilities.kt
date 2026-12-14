@@ -18,6 +18,8 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import java.net.URI
 import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
 interface FeedSource {
     suspend fun loadHome(language: ComicLanguage = ComicLanguage.ALL): HomeFeed
@@ -27,6 +29,9 @@ interface FeedSource {
 
 interface VideoSource {
     suspend fun loadVideoDetail(url: String): VideoDetail
+    /** Emit the first playable detail, then cumulative stream lists for the same item. Emit an empty list only as the final fallback. */
+    fun playbackDetails(url: String): Flow<VideoDetail> = flow { emit(loadVideoDetail(url)) }
+
     suspend fun refreshStreams(url: String): List<VideoStream> = loadVideoDetail(url).streams
     suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
         val detail = loadVideoDetail(url)

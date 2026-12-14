@@ -45,7 +45,7 @@ private fun PlayerTimelineModeActions(
         highlighted = uiState.isOffline || uiState.isLocal,
         enabled = uiState.canChooseQuality,
         onClick = onOpenQualitySheet,
-        actionLabel = "更改画质",
+        actionLabel = if (uiState.hasNativeSources) "更改线路与画质" else "更改画质",
         modifier = Modifier.widthIn(max = 96.dp).testTag(PlayerTestTags.PLAYER_BOTTOM_QUALITY_PILL),
     )
 

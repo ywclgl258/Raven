@@ -76,6 +76,8 @@ interface PlayerPlaybackSession {
 
     fun currentLanCastSource(siteId: SiteId?, mediaId: String?): LanCastSource? = null
 
+    fun expandStreams(snapshot: PlayerEngineState, streams: List<VideoStream>): Boolean
+
     fun loadOnline(
         siteId: SiteId,
         mediaId: String,

@@ -18,6 +18,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
+import com.raven.app.core.model.sourceId
 import kotlin.math.abs
 
 /**
@@ -150,6 +151,9 @@ data class PlayerUiState(
         get() = formatSpeedLabel(
             if (local.isTemporarySpeedActive) local.temporarySpeedValue else effectivePlaybackSpeed
         )
+
+    val hasNativeSources: Boolean
+        get() = availableStreams.any { it.sourceId != null }
 
     val canChooseQuality: Boolean
         get() = !isOffline && !isLocal && availableStreams.size > 1

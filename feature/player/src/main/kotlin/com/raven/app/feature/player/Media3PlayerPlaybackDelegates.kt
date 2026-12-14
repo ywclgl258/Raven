@@ -41,6 +41,9 @@ internal class Media3PlayerPlaybackSession(
     override fun currentLanCastSource(siteId: SiteId?, mediaId: String?): LanCastSource? =
         controller.currentLanCastSource(siteId, mediaId)
 
+    override fun expandStreams(snapshot: PlayerEngineState, streams: List<VideoStream>) =
+        controller.expandStreams(snapshot, streams)
+
     override fun loadOnline(
         siteId: SiteId,
         mediaId: String,
