@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URI
@@ -79,7 +80,7 @@ class NetworkMonitor(
     /**
      * Registers Android network & proxy callbacks idempotently. Safe to call from `Application.onCreate()`.
      */
-    fun start() {
+    fun start(scope: ApplicationScope) {
         val appContext = context?.applicationContext ?: return
         if (!started.compareAndSet(false, true)) return
 
@@ -110,7 +111,10 @@ class NetworkMonitor(
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                onProxyChanged()
+                // Closing an idle TLS socket can write a close_notify record.
+                val pending = goAsync()
+                scope.launch(scope.dispatchers.io) { onProxyChanged() }
+                    .invokeOnCompletion { pending.finish() }
             }
         }
         val filter = IntentFilter(AndroidProxy.PROXY_CHANGE_ACTION)

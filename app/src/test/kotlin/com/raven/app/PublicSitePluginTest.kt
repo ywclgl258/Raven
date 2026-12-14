@@ -1,5 +1,12 @@
 package com.raven.app
 
+import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.GalleryPage
+import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
@@ -80,6 +87,60 @@ class PublicSitePluginTest {
             descriptor.copy(capabilities = descriptor.capabilities + SiteCapability.AUTH),
             descriptor.copy(networkProfile = SiteNetworkProfile(apiHosts = setOf("different.example"))),
         )) assertTrue(runCatching { CatalogSite(bad) }.isFailure)
+    }
+
+    private fun catalog(kind: MediaKind) = CatalogSite(
+        host.descriptor.copy(primaryKind = kind, supportedKinds = setOf(kind), capabilities = setOf(SiteCapability.FEED)),
+    )
+
+    @Test fun catalogGalleryResolvesMissingImagesAndRejectsForeignMedia() = runTest {
+        val site = catalog(MediaKind.PHOTO)
+        val item = MediaItem(site.id, "album", "https://demo.example/album", MediaKind.PHOTO, "Album")
+        val page = GalleryPage(1, "https://demo.example/page")
+        val album = GalleryDetail(item, pageCount = 1, pages = listOf(page))
+        var image = page.copy(imageUrl = "https://demo.example/image")
+        val plugin = PublicSitePlugin(site, { false }) { operation, url ->
+            if (operation == "gallery") {
+                assertEquals(item.url, url)
+                Json.encodeToString(album)
+            } else {
+                assertEquals("image", operation)
+                assertEquals(page.pageUrl, url)
+                Json.encodeToString(image)
+            }
+        }
+        val source = requireNotNull(plugin.gallerySource)
+        assertEquals(album, source.loadGalleryDetail(item.url))
+        assertEquals(image, source.loadGalleryPage(album, page.index, false))
+        val cached = album.copy(pages = listOf(image))
+        image = page.copy(imageUrl = "https://foreign.example/file")
+        assertEquals(cached.pages.single(), source.loadGalleryPage(cached, page.index, false))
+        assertTrue(runCatching { source.loadGalleryPage(cached, page.index, true) }.exceptionOrNull() is SiteException.ParseError)
+        assertTrue(runCatching { source.loadGalleryPage(album, 2, false) }.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test fun catalogNovelValidatesVolumesAndNextChapterBeforeNavigation() = runTest {
+        val site = catalog(MediaKind.NOVEL)
+        val item = MediaItem(site.id, "book", "https://demo.example/book", MediaKind.NOVEL, "Book")
+        val intro = NovelChapterRef("intro", "Intro", "https://demo.example/intro")
+        val volume = NovelVolume("I", chapters = listOf(intro), detailUrl = "https://demo.example/vol")
+        val novel = NovelDetail(item, volumes = listOf(volume))
+        var chapter = NovelChapterContent(
+            site.id, item.id, intro.id, intro.title, intro.url, listOf(NovelContentBlock.Paragraph("Content")),
+        )
+        val plugin = PublicSitePlugin(site, { false }) { operation, _ ->
+            when (operation) {
+                "novel" -> Json.encodeToString(novel)
+                "volume" -> Json.encodeToString(volume.chapters)
+                else -> Json.encodeToString(chapter)
+            }
+        }
+        val source = requireNotNull(plugin.novelSource)
+        assertEquals(novel, source.loadNovelDetail(item.url))
+        assertEquals(volume.chapters, source.loadVolumeChapters(volume.detailUrl))
+        assertEquals(chapter, source.loadChapterContent(intro.url))
+        chapter = chapter.copy(nextChapterUrl = "https://foreign.example/next")
+        assertTrue(runCatching { source.loadChapterContent(intro.url) }.exceptionOrNull() is SiteException.ParseError)
     }
 
     @Test fun brokerConfinesWorkerToAnonymousPageAndApiRequests() {

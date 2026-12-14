@@ -208,9 +208,10 @@ kotlin {
     }
 }
 
-// Both the lint model and shrinking consume the generated host rules.
+// Release and minified smoke builds need the host rules. Offline device tests need the separate DEX.
 tasks.matching {
-    it.name == "preReleaseBuild" || (it.name == "preDebugBuild" && providers.gradleProperty("raven.r8Smoke").orNull == "true")
+    it.name == "preReleaseBuild" || it.name == "preDebugAndroidTestBuild" ||
+        (it.name == "preDebugBuild" && providers.gradleProperty("raven.r8Smoke").orNull == "true")
 }.configureEach {
     dependsOn(":tools:site-canary:bundleSiteBase")
 }

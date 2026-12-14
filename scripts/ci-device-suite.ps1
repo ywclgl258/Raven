@@ -221,6 +221,17 @@ if ($displayState -match 'mCurrentFocus=.*Application Not Responding: com[.]goog
 
 Invoke-Adb install -r -t 'app/build/outputs/apk/debug/app-debug.apk' | Out-Null
 Invoke-Adb install -r -t 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk' | Out-Null
+# Seed only the debug application's private cache, including when the emulator starts offline.
+$base = 'tools/site-canary/build/site-base/classes.dex'
+$pin = (Get-Content -LiteralPath app/site-base.sha256 -Raw).Trim()
+if ((Get-FileHash -LiteralPath $base).Hash -ne $pin) { throw 'Site baseline digest mismatch' }
+$stage = "/data/local/tmp/raven-$pin.dex"
+Invoke-Adb push $base $stage | Out-Null
+try {
+    Invoke-Adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
+} finally {
+    Invoke-Adb shell rm -f $stage
+}
 if ($module) {
     Invoke-Adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk" | Out-Null
 }

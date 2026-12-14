@@ -68,6 +68,19 @@ class BundleSitesTest {
     }
 
     @Test
+    fun callbacksAreLimitedToTracedPluginAndKotlinInterfaces() {
+        val rules = temp.newFile("host.pro")
+        rules.writeText("-keep interface other.Type {\n}\n")
+        assertThrows(IllegalStateException::class.java) { keepSiteCallbacks(rules) }
+        val api = "com.raven.app.core.sitespi.SitePlugin"
+        val callback = "kotlin.jvm.functions.Function1"
+        rules.appendText("-keep interface $api {\n}\n-keep interface $callback {\n}\n")
+        keepSiteCallbacks(rules)
+        val generated = rules.readLines().filter { it.startsWith("-keep,") }
+        assertEquals(listOf(api, callback).map { "-keep,includedescriptorclasses interface $it { *; }" }, generated)
+    }
+
+    @Test
     fun missingInputsAreRejectedBeforeCompilation() {
         val missing = temp.root.resolve("missing")
         val jar = source("Other.class")

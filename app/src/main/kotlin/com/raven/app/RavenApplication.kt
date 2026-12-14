@@ -90,11 +90,11 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             privateSpace.onForegroundChanged(visible)
             foreground.value = visible
         }
+        val applicationScope = koin.get<ApplicationScope>()
         val networkMonitor = koin.get<NetworkMonitor>()
-        runCatching { networkMonitor.start() }
+        runCatching { networkMonitor.start(applicationScope) }
             .onFailure { RavenLog.w(TAG, "Failed to start NetworkMonitor", it) }
 
-        val applicationScope = koin.get<ApplicationScope>()
         val dispatchers = koin.get<AppDispatchers>()
 
         applicationScope.launch(dispatchers.io) {

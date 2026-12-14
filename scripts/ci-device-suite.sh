@@ -48,6 +48,19 @@ if grep -E 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.ap
 fi
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# The offline emulator cannot fetch the APK-pinned baseline on first launch.
+base=tools/site-canary/build/site-base/classes.dex
+pin=$(tr -d '\r\n' < app/site-base.sha256)
+if [[ ! "$pin" =~ ^[a-f0-9]{64}$ || "$(sha256sum "$base" | cut -d' ' -f1)" != "$pin" ]]; then
+    echo "Site baseline digest mismatch" >&2
+    exit 1
+fi
+stage="/data/local/tmp/raven-$pin.dex"
+adb push "$base" "$stage"
+trap 'adb shell rm -f "$stage"' EXIT
+adb shell "run-as com.raven.app.debug sh -c 'mkdir -p no_backup/site-base && cd no_backup/site-base && cat > seed.tmp && chmod 400 seed.tmp && mv -f seed.tmp $pin.dex' < $stage"
+adb shell rm -f "$stage"
+trap - EXIT
 if [ -n "$module" ]; then
     adb install -r -t "core/$module/build/outputs/apk/androidTest/debug/$module-debug-androidTest.apk"
 fi

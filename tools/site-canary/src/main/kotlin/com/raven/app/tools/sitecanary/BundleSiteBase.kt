@@ -34,6 +34,22 @@ fun main(args: Array<String>) {
             (sites + bridge).flatMap { listOf(if (it.name.startsWith("jsoup-")) "--lib" else "--source", it.path) } +
             host.flatMap { listOf("--target", it.path) },
     )
+    keepSiteCallbacks(folder.resolve("host.pro"))
     val digest = MessageDigest.getInstance("SHA-256").digest(dex.readBytes()).toHexString()
     folder.resolve("sha256.txt").writeText(digest + "\n")
+}
+
+internal fun keepSiteCallbacks(rules: File) {
+    // TraceReferences sees calls into the host. Also preserve callbacks implemented only in the DEX.
+    val callbacks = rules.readLines().asSequence()
+        .filter { it.startsWith("-keep interface ") }
+        .map { it.removePrefix("-keep interface ").substringBefore(' ') }
+        .filter {
+            it.startsWith("com.raven.app.core.sitespi.") ||
+                it.startsWith("kotlin.jvm.functions.Function") || it == "kotlin.coroutines.Continuation"
+        }.toSortedSet()
+    check("com.raven.app.core.sitespi.SitePlugin" in callbacks)
+    rules.appendText(callbacks.joinToString("\n", prefix = "\n", postfix = "\n") {
+        "-keep,includedescriptorclasses interface $it { *; }"
+    })
 }
