@@ -53,7 +53,6 @@ internal class SiteFeedLoader(
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
-    private var pendingPrivatePage: SiteFeedNetworkState? = null
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
 
@@ -66,15 +65,9 @@ internal class SiteFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        val idle = state.value.copy(isRefreshing = false, isLoadingMore = false)
-        if (requests.requiresAuth) {
-            // Cookie expiry can leave the epoch unchanged. Keep the page out of the flow until reauthenticated.
-            pendingPrivatePage = idle.takeIf {
-                sessionStore != null && it.rawItems.isNotEmpty() && it.loadedKey?.let(::matchesSession) == true
-            }
-            state.value = SiteFeedNetworkState()
-        } else {
-            state.value = idle
+        state.update {
+            if (requests.requiresAuth) SiteFeedNetworkState()
+            else it.copy(isRefreshing = false, isLoadingMore = false)
         }
     }
 
@@ -91,8 +84,6 @@ internal class SiteFeedLoader(
 
     private fun load(key: SiteFeedKey, isRefresh: Boolean) {
         val (sort, language) = key
-        val resume = pendingPrivatePage?.takeIf { it.loadedKey == key && !isRefresh }
-        pendingPrivatePage = null
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -120,10 +111,6 @@ internal class SiteFeedLoader(
                     if (!isCurrent(generation, key)) return@launch
                     if (!signedIn) {
                         state.value = SiteFeedNetworkState(loadedKey = key, isLoading = false, authGateRequired = true)
-                        return@launch
-                    }
-                    if (resume != null) {
-                        state.value = resume
                         return@launch
                     }
                 }

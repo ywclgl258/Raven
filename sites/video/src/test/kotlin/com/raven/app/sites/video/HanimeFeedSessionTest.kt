@@ -1,34 +1,132 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HanimeFeedSessionTest {
+    private val site = SiteId.HANIME1
+    private val sessions = InMemorySiteSessionStore()
+    private val saves = FeedRequest(site, section = "my_saves")
+
+    private fun accountLink(id: String) = """<a id="user-modal-trigger" href="/user/$id">me</a>"""
+
+    private fun page(header: String = accountLink("111")) = """
+        <a href="/user/999">author</a>
+        <header>$header</header>
+        <h1>private-list</h1>
+        <div class="video-item-container" title="card">
+            <a class="video-link" href="/watch?v=123">watch</a>
+            <img class="main-thumb" src="https://cdn.example.test/cover.jpg">
+            <a href="/user/111">uploader</a>
+        </div>
+    """.trimIndent().toByteArray()
+
+    private suspend fun signedIn(http: FakeHttpClientAdapter, store: SiteSessionStore = sessions): HanimeSitePlugin {
+        val plugin = HanimeSitePlugin(http, store, rateLimitBackoffMs = 0)
+        plugin.authProvider.importCookiesFromVerifiedPage(
+            mapOf("hanime1_session" to "fixture"), plugin.descriptor.baseUrl, accountLink("111"),
+        )
+        return plugin
+    }
+
+    private fun deleteCookie() {
+        val epoch = sessions.authEpoch(site)
+        assertTrue(sessions.storeSessionSnapshotIfEpoch(site, epoch, emptyMap(), emptyMap(), bumpEpoch = false))
+        assertEquals(epoch, sessions.authEpoch(site))
+    }
+
+    private suspend fun assertAuthRequired(plugin: HanimeSitePlugin) {
+        val error = suspendRunCatching { plugin.feedSource.loadFeed(saves) }.exceptionOrNull()
+        assertTrue(error is SiteException.AuthRequired)
+    }
+
     @Test
-    fun privatePagesPinEpochBeforeUidLookupAndKeepItOnRetry() = runTest {
-        val site = SiteId.HANIME1
-        val sessions = InMemorySiteSessionStore()
+    fun anonymousAndWrongAccountCannotUseAuthorLinksAsIdentity() = runTest {
+        val headers = listOf("""<a href="/login">login</a>""", accountLink("222"), accountLink("111") + accountLink("222"))
+        for (header in headers) {
+            val http = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = page(header)) }
+            assertAuthRequired(signedIn(http))
+            assertEquals(1, http.requests.size)
+        }
+    }
+
+    @Test
+    fun loginRedirectOrCacheCannotPublishPrivatePageEvenWithMatchingLink() = runTest {
+        val redirect = FakeHttpClientAdapter { SiteHttpResponse(200, "${HanimeSitePlugin.BASE_URL}/login", body = page()) }
+        val cached = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = page(), fromCache = true) }
+        assertAuthRequired(signedIn(redirect))
+        assertAuthRequired(signedIn(cached))
+    }
+
+    @Test
+    fun uidAloneIsNotALogin() = runTest {
+        HanimeSitePlugin.persistAccountUserId(sessions, "111")
+        val http = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = page()) }
+        assertAuthRequired(HanimeSitePlugin(http, sessions))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun deletedCookieBlocksDispatchAndInFlightResponse() = runTest {
+        for (code in listOf(200, 503)) {
+            val http = FakeHttpClientAdapter {
+                deleteCookie()
+                SiteHttpResponse(code, it.url, body = page())
+            }
+            val plugin = signedIn(http)
+            assertAuthRequired(plugin)
+            assertAuthRequired(plugin)
+            assertEquals(1, http.requests.size)
+        }
+    }
+
+    @Test
+    fun deletedCookiePreventsRateLimitRetry() = runTest {
+        val http = FakeHttpClientAdapter {
+            deleteCookie()
+            SiteHttpResponse(429, it.url)
+        }
+        assertAuthRequired(signedIn(http))
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun switchDuringUidLookupCannotDispatchWithNewAccount() = runTest {
         val store = object : SiteSessionStore by sessions {
             override fun getSecret(siteId: SiteId, key: String): String? {
-                val uid = sessions.getSecret(siteId, key)
-                sessions.saveSecret(siteId, key, "222")
-                return uid
+                if (key == HanimeAuthProvider.HANIME_USER_ID_KEY && sessions.getSecret(siteId, key) == "111") {
+                    sessions.saveSecret(siteId, key, "222")
+                }
+                return sessions.getSecret(siteId, key)
             }
         }
+        val http = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = page()) }
+        assertAuthRequired(signedIn(http, store))
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun privatePagesPinEpochBeforeUidLookupAndKeepItOnRetry() = runTest {
         for ((section, path) in mapOf("my_likes" to "likes", "my_saves" to "saves", "my_subscriptions" to "SL")) {
-            HanimeSitePlugin.persistAccountUserId(sessions, "111")
-            val epoch = sessions.authEpoch(site)
             var attempt = 0
-            val http = FakeHttpClientAdapter { SiteHttpResponse(if (++attempt == 1) 429 else 200, it.url) }
-            val plugin = HanimeSitePlugin(http, store, rateLimitBackoffMs = 0)
-            plugin.feedSource.loadFeed(FeedRequest(site, section = section, page = 2))
+            val http = FakeHttpClientAdapter {
+                if (++attempt == 1) SiteHttpResponse(429, it.url) else SiteHttpResponse(200, it.url, body = page())
+            }
+            val plugin = signedIn(http)
+            val epoch = sessions.authEpoch(site)
+            val result = plugin.feedSource.loadFeed(FeedRequest(site, section = section, page = 2))
+            assertEquals("private-list", result.title)
+            assertEquals("123", result.items.single().id)
             assertEquals(2, http.requests.size)
             for (request in http.requests) {
                 assertEquals("${plugin.descriptor.baseUrl.trimEnd('/')}/user/111/$path?page=2", request.url)

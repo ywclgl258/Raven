@@ -16,6 +16,8 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
@@ -23,6 +25,7 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 private val pageParamRegex = Regex("[?&]page=(\\d+)")
 
@@ -60,24 +63,21 @@ internal fun buildHanimeFeedSource(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.HANIME1)
-        // Pin the session before reading the UID so a switch cannot pair A's URL with B's cookies.
         val section = request.section?.trim()
-        val authEpoch = if (descriptor.sections.any { it.id == section && it.requiresAuth }) {
-            sessionStore.authEpoch(SiteId.HANIME1)
+        val account = if (descriptor.sections.any { it.id == section && it.requiresAuth }) {
+            HanimePrivatePage(http, sessionStore)
         } else null
-        val url = HanimeSitePlugin.resolveFeedUrl(
-            request,
-            accountUserId = authEpoch?.let { sessionStore.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY) },
-        )
+        val url = HanimeSitePlugin.resolveFeedUrl(request, accountUserId = account?.userId)
         val (response, html) = VideoSiteSupport.fetchHtml(
-            http = http,
+            http = account ?: http,
             siteId = SiteId.HANIME1,
             url = url,
-            allowCache = authEpoch == null,
-            authEpoch = authEpoch,
+            allowCache = account == null,
+            authEpoch = account?.authEpoch,
             rateLimitBackoffMs = rateLimitBackoffMs,
         )
         val doc = Jsoup.parse(html, url)
+        account?.verifyResponse(url, response, doc)
         val rawCards = HanimeSitePlugin.parseCards(doc, HanimeSitePlugin.BASE_URL)
         val filtered = VideoSiteSupport.applyLocalFilters(
             items = rawCards,
@@ -92,6 +92,7 @@ internal fun buildHanimeFeedSource(
         val heading = HtmlUrlCleaner.cleanText(
             doc.selectFirst("h1, .horizontal-row-title h3")?.text().orEmpty(),
         ).ifBlank { null }
+        account?.requireCurrentSession()
         return numberedFeedPage(
             items = filtered,
             page = current,
@@ -109,6 +110,51 @@ internal fun buildHanimeFeedSource(
         request.section.isNullOrBlank() || request.section == "recent" -> descriptor.feedSorts
         else -> listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.LIKES, FeedSort.POPULAR, FeedSort.DURATION)
     }
+}
+
+private class HanimePrivatePage(
+    private val http: HttpClientAdapter,
+    private val store: SiteSessionStore,
+) : HttpClientAdapter by http {
+    // Pin before looking up the UID. A switch must never pair A's URL with B's cookies.
+    val authEpoch = store.authEpoch(SiteId.HANIME1)
+    val userId = store.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY)
+        ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: authRequired()
+
+    override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse {
+        // VideoSiteHttp can retry after a 429; check again after its backoff.
+        requireCurrentSession()
+        val response = http.execute(request)
+        // An error response can also delete the last cookie, before normal HTTP error mapping.
+        if (!response.isSuccessful) requireCurrentSession()
+        return response
+    }
+
+    fun requireCurrentSession() {
+        if (!HanimeAuthProvider.hasLocalSession(store) ||
+            store.getSecret(SiteId.HANIME1, HanimeAuthProvider.HANIME_USER_ID_KEY) != userId ||
+            store.authEpoch(SiteId.HANIME1) != authEpoch
+        ) {
+            authRequired()
+        }
+    }
+
+    fun verifyResponse(url: String, response: SiteHttpResponse, doc: Document) {
+        // The cookie summary can outlive the actual cookie. Author links are not login evidence.
+        val profile = doc.select("a#user-modal-trigger[href]").singleOrNull()?.absUrl("href")
+        if (response.fromCache || sitePath(response.finalUrl) != sitePath(url) ||
+            profile == null || sitePath(profile) != "/user/$userId"
+        ) {
+            authRequired()
+        }
+    }
+
+    private fun sitePath(url: String): String? = UrlSanitizer.parseUriOrNull(url)
+        ?.takeIf { UrlSanitizer.isHttpsUrl(url) && HanimeSitePlugin.DESCRIPTOR.matchesHost(it.host.orEmpty()) }
+        ?.rawPath?.trimEnd('/')
+
+    private fun authRequired(): Nothing =
+        throw SiteException.AuthRequired("无法确认 Hanime1 登录账号，请重新登录", siteId = SiteId.HANIME1)
 }
 
 internal fun buildHanimeSearchSource(

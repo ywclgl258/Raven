@@ -15,7 +15,9 @@ import com.raven.app.sites.video.HanimeSitePlugin
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -33,6 +35,8 @@ class HanimePrivateFeedTest {
     @get:Rule val main = MainDispatcherRule()
     private val sessions = InMemorySiteSessionStore()
     private val requests = mutableListOf<SiteHttpRequest>()
+    private var firstId = "111"
+    private var accountHeader = ""
     private var expireAppend = true
     private var beforeUnauthorized: suspend () -> Unit = {}
     private val plugin = HanimeSitePlugin(object : HttpClientAdapter {
@@ -43,12 +47,10 @@ class HanimePrivateFeedTest {
                 beforeUnauthorized()
                 return SiteHttpResponse(401, request.url)
             }
-            val id = when {
-                secondPage -> "333"
-                "/user/222/" in request.url -> "222"
-                else -> "111"
-            }
+            val id = if (secondPage) "333" else firstId
             val html = """
+                <header>$accountHeader</header>
+                <a href="/user/111">author</a>
                 <h1>list-$id</h1>
                 <div class="video-item-container" title="card-$id">
                     <a class="video-link" href="/watch?v=$id">watch</a>
@@ -79,8 +81,10 @@ class HanimePrivateFeedTest {
     }
 
     private suspend fun signIn(id: String) {
+        firstId = id
+        accountHeader = """<a id="user-modal-trigger" href="/user/$id">me</a>"""
         plugin.authProvider.importCookiesFromVerifiedPage(
-            mapOf("hanime1_session" to "fixture-$id"), plugin.descriptor.baseUrl, """<a href="/user/$id">me</a>""",
+            mapOf("hanime1_session" to "fixture-$id"), plugin.descriptor.baseUrl, accountHeader,
         )
     }
 
@@ -168,6 +172,12 @@ class HanimePrivateFeedTest {
         }
     }
 
+    private fun <T> TestScope.record(flow: StateFlow<T>): List<T> {
+        val states = mutableListOf<T>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { states += it } }
+        return states
+    }
+
     private suspend fun expireCookieWithoutChangingEpoch() {
         val epoch = sessions.authEpoch(plugin.id)
         assertTrue(sessions.storeSessionSnapshotIfEpoch(plugin.id, epoch, emptyMap(), emptyMap(), bumpEpoch = false))
@@ -175,20 +185,50 @@ class HanimePrivateFeedTest {
         assertFalse(plugin.authProvider.currentAuthState().isAuthenticated)
     }
 
-    @Test
-    fun stoppedFeedNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
-        signIn("111")
-        val vm = feed()
+    private suspend fun TestScope.stopLoadedFeed(vm: SiteFeedViewModel) {
         vm.uiState.test {
             advanceUntilIdle()
             assertEquals("111", expectMostRecentItem().items.single().id)
             cancelAndIgnoreRemainingEvents()
         }
         runCurrent()
+        assertTrue(vm.uiState.value.items.isEmpty())
+    }
+
+    @Test
+    fun stoppedFeedNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = feed()
+        stopLoadedFeed(vm)
         expireCookieWithoutChangingEpoch()
-        val states = mutableListOf<SiteFeedUiState>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        val states = record(vm.uiState)
         advanceUntilIdle()
+        assertLockedFeed(states)
+    }
+
+    @Test
+    fun cookieDeletedAfterSuccessfulRecheckPreventsReplayAndDispatch() = runTest(main.dispatcher) {
+        signIn("111")
+        val paused = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val vm = feed(source = pauseRecheck {
+            paused.complete(Unit)
+            release.await()
+        })
+        stopLoadedFeed(vm)
+        val states = record(vm.uiState)
+        runCurrent()
+        try {
+            assertTrue(paused.isCompleted)
+            expireCookieWithoutChangingEpoch()
+        } finally {
+            release.complete(Unit)
+        }
+        advanceUntilIdle()
+        assertLockedFeed(states)
+    }
+
+    private fun assertLockedFeed(states: List<SiteFeedUiState>) {
         states.forEach {
             assertTrue(it.items.isEmpty())
             assertFalse(it.title.contains("111") || it.hasMore || it.isLoadingMore)
@@ -199,10 +239,7 @@ class HanimePrivateFeedTest {
         assertEquals(1, requests.size)
     }
 
-    @Test
-    fun stoppedExploreNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
-        signIn("111")
-        val vm = explore()
+    private suspend fun TestScope.stopLoadedExplore(vm: ExploreViewModel) {
         vm.uiState.test {
             advanceUntilIdle()
             vm.selectSection(expectMostRecentItem().availableSections.single { it.id == "my_saves" })
@@ -211,10 +248,38 @@ class HanimePrivateFeedTest {
             cancelAndIgnoreRemainingEvents()
         }
         runCurrent()
+        assertTrue(vm.uiState.value.items.isEmpty())
+    }
+
+    @Test
+    fun stoppedExploreNeverEmitsCachedPageAfterCookieDeletion() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = explore()
+        stopLoadedExplore(vm)
         expireCookieWithoutChangingEpoch()
-        val states = mutableListOf<ExploreUiState>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        val states = record(vm.uiState)
         advanceUntilIdle()
+        assertLockedExplore(states)
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun staleCookieSummaryAndAnonymousSuccessNeverPublishExploreItems() = runTest(main.dispatcher) {
+        signIn("111")
+        val vm = explore()
+        stopLoadedExplore(vm)
+        // The jar no longer sends the expired cookie, but the expiry-free summary still looks signed in.
+        accountHeader = """<a href="/login">login</a>"""
+        firstId = "444"
+        assertTrue(plugin.authProvider.currentAuthState().isAuthenticated)
+        val states = record(vm.uiState)
+        advanceUntilIdle()
+        assertLockedExplore(states)
+        assertEquals(2, requests.size)
+        assertFalse(requests.last().allowCache)
+    }
+
+    private fun assertLockedExplore(states: List<ExploreUiState>) {
         states.forEach {
             assertTrue(it.items.isEmpty())
             assertNull(it.pageTitle)
@@ -223,7 +288,6 @@ class HanimePrivateFeedTest {
             assertNull(it.paginationErrorMessage)
         }
         assertTrue(states.last().authGateRequired)
-        assertEquals(1, requests.size)
     }
 
     private fun pauseRecheck(pause: suspend () -> Unit) = object : SitePlugin by plugin {
@@ -242,14 +306,8 @@ class HanimePrivateFeedTest {
         signIn("111")
         val release = CompletableDeferred<Unit>()
         val vm = feed(source = pauseRecheck { withContext(NonCancellable) { release.await() } })
-        vm.uiState.test {
-            advanceUntilIdle()
-            assertEquals("111", expectMostRecentItem().items.single().id)
-            cancelAndIgnoreRemainingEvents()
-        }
-        runCurrent()
-        val states = mutableListOf<SiteFeedUiState>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        stopLoadedFeed(vm)
+        val states = record(vm.uiState)
         runCurrent()
         try {
             assertTrue(states.all { it.items.isEmpty() && it.privateFeedEpoch == null })
@@ -267,7 +325,7 @@ class HanimePrivateFeedTest {
     }
 
     @Test
-    fun exploreOnlyResumesSecondPageAfterSuccessfulRecheck() = runTest(main.dispatcher) {
+    fun sameSessionExploreRefetchesOnlyFirstPageAfterSuccessfulRecheck() = runTest(main.dispatcher) {
         expireAppend = false
         signIn("111")
         val release = CompletableDeferred<Unit>()
@@ -282,23 +340,26 @@ class HanimePrivateFeedTest {
             cancelAndIgnoreRemainingEvents()
         }
         runCurrent()
-        val states = mutableListOf<ExploreUiState>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect { states += it } }
+        firstId = "444"
+        val states = record(vm.uiState)
         runCurrent()
         try {
+            assertEquals(2, requests.size)
             assertTrue(states.last().isLoading)
             assertTrue(states.all { it.items.isEmpty() && it.pageTitle == null && it.privateFeedEpoch == null && !it.hasMore })
         } finally {
             release.complete(Unit)
         }
         advanceUntilIdle()
-        assertEquals(2, states.last().currentPage)
-        assertEquals(listOf("111", "333"), states.last().items.map { it.id })
-        assertEquals(2, requests.size)
+        assertTrue(states.all { it.currentPage == 1 && it.items.all { card -> card.id == "444" } })
+        assertTrue(states.all { it.pageTitle == null || it.pageTitle == "list-444" })
+        assertEquals("444", states.last().items.single().id)
+        assertEquals("list-444", states.last().pageTitle)
+        assertFreshFirstPageRequest()
     }
 
     @Test
-    fun sameSessionResumesPrivatePagesWithoutRefetching() = runTest(main.dispatcher) {
+    fun sameSessionFeedRefetchesOnlyFirstPageWithoutReplay() = runTest(main.dispatcher) {
         expireAppend = false
         signIn("111")
         val vm = feed()
@@ -311,14 +372,21 @@ class HanimePrivateFeedTest {
         }
         advanceUntilIdle()
         assertTrue(vm.uiState.value.items.isEmpty())
-        vm.uiState.test {
-            advanceUntilIdle()
-            val restored = expectMostRecentItem()
-            assertEquals(2, restored.currentPage)
-            assertEquals(listOf("111", "333"), restored.items.map { it.id })
-            assertEquals(2, requests.size)
-            cancelAndIgnoreRemainingEvents()
-        }
+        firstId = "444"
+        val states = record(vm.uiState)
+        advanceUntilIdle()
+        assertTrue(states.all { it.currentPage == 1 && it.items.all { card -> card.id == "444" } })
+        assertTrue(states.none { it.title == "list-111" || it.title == "list-333" })
+        assertEquals("444", states.last().items.single().id)
+        assertEquals("list-444", states.last().title)
+        assertFreshFirstPageRequest()
+    }
+
+    private fun assertFreshFirstPageRequest() {
+        assertEquals(3, requests.size)
+        assertEquals(requests.first().url, requests.last().url)
+        assertTrue(requests.last().url.endsWith("/user/111/saves"))
+        assertTrue(requests.all { !it.allowCache && it.authEpoch == sessions.authEpoch(plugin.id) })
     }
 
     @Test

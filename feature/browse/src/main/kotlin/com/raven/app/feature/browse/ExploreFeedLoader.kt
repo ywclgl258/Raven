@@ -57,12 +57,10 @@ internal class ExploreFeedLoader(
     private var loadJob: Job? = null
     private var paginateJob: Job? = null
     private var requestGeneration = 0L
-    private var pendingPrivatePage: ExploreLoadState? = null
 
     fun loadIfNeeded(key: ExploreLoadKey) {
         if (!key.isBrowsing) {
             stop()
-            pendingPrivatePage = null
             state.value = ExploreLoadState()
             return
         }
@@ -74,15 +72,9 @@ internal class ExploreFeedLoader(
         requestGeneration++
         loadJob?.cancel()
         paginateJob?.cancel()
-        val idle = state.value.copy(isRefreshing = false, isLoadingMore = false)
-        val key = idle.loadedKey
-        if (key?.requiresAuth == true) {
-            pendingPrivatePage = idle.takeIf {
-                sessionStore != null && it.rawItems.isNotEmpty() && matchesSession(key)
-            }
-            state.value = ExploreLoadState()
-        } else {
-            state.value = idle
+        state.update {
+            if (it.loadedKey?.requiresAuth == true) ExploreLoadState()
+            else it.copy(isRefreshing = false, isLoadingMore = false)
         }
     }
 
@@ -94,8 +86,6 @@ internal class ExploreFeedLoader(
     }
 
     fun load(key: ExploreLoadKey, isRefresh: Boolean) {
-        val resume = pendingPrivatePage?.takeIf { it.loadedKey == key && !isRefresh }
-        pendingPrivatePage = null
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -123,10 +113,6 @@ internal class ExploreFeedLoader(
                     if (!isCurrent(generation, key)) return@launch
                     if (!signedIn) {
                         state.value = ExploreLoadState(loadedKey = key, isLoading = false, authGateRequired = true)
-                        return@launch
-                    }
-                    if (resume != null) {
-                        state.value = resume
                         return@launch
                     }
                 }

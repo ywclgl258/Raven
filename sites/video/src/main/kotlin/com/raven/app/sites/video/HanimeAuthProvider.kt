@@ -121,11 +121,9 @@ internal class HanimeAuthProvider(
     }
 
     override suspend fun currentAuthState(): AuthState {
-        val hasSessionCookie = hasHanimeSessionCookie(sessionStore.getCookies(SiteId.HANIME1))
         val userId = sessionStore.getSecret(SiteId.HANIME1, HANIME_USER_ID_KEY)?.takeIf { it.isNotBlank() }
         val accountEmail = sessionStore.getSecret(SiteId.HANIME1, HANIME_ACCOUNT_EMAIL_KEY)?.takeIf { it.isNotBlank() }
-        val isAuthenticated = hasSessionCookie && (userId != null || accountEmail != null) &&
-            sessionStore.getSecret(SiteId.HANIME1, SESSION_MARKER_KEY) == "1"
+        val isAuthenticated = (userId != null || accountEmail != null) && hasLocalSession(sessionStore)
         val resolvedUsername = if (isAuthenticated) {
             sessionStore.getUsername(SiteId.HANIME1)?.takeIf { it.isNotBlank() } ?: accountEmail ?: userId?.let { "UID $it" }
         } else null
@@ -216,10 +214,14 @@ internal class HanimeAuthProvider(
         }
     }
 
-    private fun hasHanimeSessionCookie(cookies: Map<String, String>): Boolean =
-        SESSION_COOKIE_NAMES.any { name -> cookies[name]?.isNotBlank() == true }
-
     companion object {
+        fun hasLocalSession(store: SiteSessionStore): Boolean =
+            hasHanimeSessionCookie(store.getCookies(SiteId.HANIME1)) &&
+                store.getSecret(SiteId.HANIME1, SESSION_MARKER_KEY) == "1"
+
+        private fun hasHanimeSessionCookie(cookies: Map<String, String>): Boolean =
+            SESSION_COOKIE_NAMES.any { name -> cookies[name]?.isNotBlank() == true }
+
         const val SESSION_MARKER_KEY = "hanime_session_ok"
         const val HANIME_USER_ID_KEY = "hanime_user_id"
         private const val HANIME_ACCOUNT_EMAIL_KEY = "hanime_account_email"
