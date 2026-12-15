@@ -37,6 +37,7 @@ data class HistoryEntryUi(
     val shelfMediaItem: MediaItem,
     val chapterTitle: String? = null,
     val seriesUrl: String? = null,
+    val seriesId: String? = null,
 ) {
     val compositeKey: String get() = "${siteId.value}:${kind.name}:$workId"
 }
@@ -127,6 +128,7 @@ internal fun observeHistory(
                     shelfMediaItem = r.toWorkMediaItem(),
                     chapterTitle = r.chapterCaption(),
                     seriesUrl = r.seriesUrl,
+                    seriesId = r.seriesId,
                 ),
             )
         }

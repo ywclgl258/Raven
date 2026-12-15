@@ -169,6 +169,7 @@ class ProfileViewModel(
                     mediaItem = reading.toMediaItem().copy(title = reading.workTitle),
                     chapterTitle = reading.chapterCaption(),
                     seriesUrl = reading.seriesUrl,
+                    seriesId = reading.seriesId,
                 )
             }
 

@@ -220,6 +220,165 @@ class NovelReaderViewModelTest {
 
             assertEquals(null, reader.uiState.value.content)
             assertEquals(NOVEL_CHAPTER_MISSING_MESSAGE, reader.uiState.value.errorMessage)
+            assertEquals(true, reader.uiState.value.chapterMissing)
+        }
+
+    @Test
+    fun `stale volume index returning another chapter enters missing state without caching it`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val dir = tempFolder.newFolder()
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(
+                            title = "第一卷",
+                            chapters = listOf(
+                                NovelChapterRef("7-e0", "第一章", "$novelUrl/volume/7-e0"),
+                                NovelChapterRef("7-e2", "第二章", "$novelUrl/volume/7-e2"),
+                            ),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = NovelChapterContent(
+                    siteId = SiteId.COPYNOVEL,
+                    novelId = "overlord",
+                    chapterId = "7-e0",
+                    title = "第一章",
+                    url = "$novelUrl/volume/7-e0",
+                    blocks = listOf(NovelContentBlock.Paragraph("错误章节")),
+                )
+            }
+            val reader = reader(harness, dir, source, chapterId = "7-e2", routeChapterUrl = "$novelUrl/volume/7-e2")
+            advanceUntilIdle()
+
+            assertEquals(null, reader.uiState.value.content)
+            assertEquals(true, reader.uiState.value.chapterMissing)
+            assertEquals(NOVEL_CHAPTER_MISSING_MESSAGE, reader.uiState.value.errorMessage)
+            assertEquals(0, harness.readingDao.getAll().size)
+            assertEquals(emptyList<File>(), dir.walk().filter { it.isFile }.toList())
+        }
+
+    @Test
+    fun `lazy volume catalog does not report missing when chapter identity matches`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val lazyUrl = "$novelUrl/volume/1-e3"
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(title = "第一卷", id = "1", lazyChapters = true, chapters = emptyList()),
+                        NovelVolume(
+                            title = "第二卷",
+                            id = "2",
+                            chapters = listOf(NovelChapterRef("2-e0", "第二章首节", "$novelUrl/volume/2-e0")),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = NovelChapterContent(
+                    siteId = SiteId.COPYNOVEL,
+                    novelId = "overlord",
+                    chapterId = "1-e3",
+                    title = "第一章第三节",
+                    url = lazyUrl,
+                    blocks = listOf(NovelContentBlock.Paragraph("正文")),
+                )
+            }
+            val reader = reader(harness, tempFolder.newFolder(), source, chapterId = "1-e3", routeChapterUrl = lazyUrl)
+            advanceUntilIdle()
+
+            assertEquals("1-e3", reader.uiState.value.content?.chapterId)
+            assertEquals(false, reader.uiState.value.chapterMissing)
+            assertEquals(null, reader.uiState.value.errorMessage)
+        }
+
+    @Test
+    fun `copynovel last chapter sentinel keeps the resolved chapter instead of reporting missing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val lastUrl = "$novelUrl/volume/1-last"
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(
+                            title = "第一卷",
+                            id = "1",
+                            chapters = listOf(NovelChapterRef("1-e5", "最后一章", "$novelUrl/volume/1-e5")),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = NovelChapterContent(
+                    siteId = SiteId.COPYNOVEL,
+                    novelId = "overlord",
+                    chapterId = "1-e5",
+                    title = "最后一章",
+                    url = "$novelUrl/volume/1-e5",
+                    blocks = listOf(NovelContentBlock.Paragraph("正文")),
+                )
+            }
+            val reader = reader(harness, tempFolder.newFolder(), source, chapterId = "1-last", routeChapterUrl = lastUrl)
+            advanceUntilIdle()
+
+            assertEquals("1-e5", reader.uiState.value.content?.chapterId)
+            assertEquals(false, reader.uiState.value.chapterMissing)
+            assertEquals(null, reader.uiState.value.errorMessage)
+        }
+
+    @Test
+    fun `catalog load failure keeps the retryable chapter error`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = error("catalog offline")
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = error("network timeout")
+            }
+            val reader = reader(
+                harness, tempFolder.newFolder(), source,
+                chapterId = "1-e3", routeChapterUrl = "$novelUrl/volume/1-e3",
+            )
+            advanceUntilIdle()
+
+            assertEquals(null, reader.uiState.value.content)
+            assertEquals(false, reader.uiState.value.chapterMissing)
+            assertEquals("network timeout", reader.uiState.value.errorMessage)
+        }
+
+    @Test
+    fun `complete catalog without the chapter reports missing and never opens the first chapter`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(
+                            title = "第一卷",
+                            chapters = listOf(
+                                NovelChapterRef("1-e0", "第一章", "$novelUrl/volume/1-e0"),
+                                NovelChapterRef("1-e1", "第二章", "$novelUrl/volume/1-e1"),
+                            ),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent =
+                    error("chapter removed")
+            }
+            val reader = reader(
+                harness, tempFolder.newFolder(), source,
+                chapterId = "1-e9", routeChapterUrl = "$novelUrl/volume/1-e9",
+            )
+            advanceUntilIdle()
+
+            assertEquals(null, reader.uiState.value.content)
+            assertEquals(true, reader.uiState.value.chapterMissing)
+            assertEquals(NOVEL_CHAPTER_MISSING_MESSAGE, reader.uiState.value.errorMessage)
         }
 
     private fun reader(

@@ -46,6 +46,7 @@ fun NovelReaderScreen(
     viewModel: NovelReaderViewModel,
     onBack: () -> Unit,
     navigator: ReaderNavigator? = null,
+    onOpenDirectory: (() -> Unit)? = null,
     registerVolumeKeyHandler: (((up: Boolean, isLongPress: Boolean) -> Boolean)?) -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,7 +99,7 @@ fun NovelReaderScreen(
 
     NovelReaderStage(
         uiState, actions, palette, ttsController, ttsState, events,
-        pagedInfo, { p, t -> pagedInfo = p to t }, { lightboxUrl = it }, onBack, toggleTts, exportTxt,
+        pagedInfo, { p, t -> pagedInfo = p to t }, { lightboxUrl = it }, onBack, onOpenDirectory, toggleTts, exportTxt,
     )
     NovelReaderDialogs(uiState, actions, lightboxUrl) { lightboxUrl = null }
     NovelAnnotationSheets(uiState, actions)
@@ -124,18 +125,17 @@ private fun NovelReaderStage(
     onPagedMetrics: (Int, Int) -> Unit,
     onOpenImage: (String) -> Unit,
     onBack: () -> Unit,
+    onOpenDirectory: (() -> Unit)?,
     onToggleTts: () -> Unit,
     onExportTxt: () -> Unit,
 ) {
     val error = uiState.errorMessage
     if (!uiState.isLoading && uiState.content == null && error != null) {
-        RavenErrorState(
-            title = "无法打开章节",
-            message = error,
+        NovelReaderErrorState(
+            uiState = uiState,
             onRetry = actions.navigationActions.reloadCurrent,
-            secondaryActionLabel = "返回",
-            onSecondaryActionClick = onBack,
-            modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+            onBack = onBack,
+            onOpenDirectory = onOpenDirectory,
         )
         return
     }
@@ -165,6 +165,24 @@ private fun NovelReaderStage(
             { events.seekPercent.tryEmit(it) }, { events.pageJump.tryEmit(it) }, actions,
         )
     }
+}
+
+@Composable
+internal fun NovelReaderErrorState(
+    uiState: NovelReaderUiState,
+    onRetry: () -> Unit,
+    onBack: () -> Unit,
+    onOpenDirectory: (() -> Unit)?,
+) {
+    val canOpenDirectory = uiState.chapterMissing && onOpenDirectory != null
+    RavenErrorState(
+        title = if (uiState.chapterMissing) "章节不存在" else "无法打开章节",
+        message = uiState.errorMessage.orEmpty(),
+        onRetry = onRetry,
+        secondaryActionLabel = if (canOpenDirectory) "回目录" else "返回",
+        onSecondaryActionClick = if (canOpenDirectory) onOpenDirectory else onBack,
+        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+    )
 }
 
 @Composable

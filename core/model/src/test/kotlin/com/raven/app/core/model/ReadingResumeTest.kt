@@ -1,6 +1,7 @@
 package com.raven.app.core.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,6 +77,84 @@ class ReadingResumeTest {
             novelRecord(mediaId = "overlord:ch2", url = chapterUrl, seriesId = null, seriesUrl = null, currentPage = 2),
         )
         assertTrue(legacyChapter is ReadingResumeTarget.NovelDirectory)
+    }
+
+    @Test
+    fun `legacy chapter id without series metadata falls back with the work id only`() {
+        val legacyChapter = resolveReadingResume(
+            novelRecord(mediaId = "overlord:ch2", url = chapterUrl, seriesId = null, seriesUrl = null, currentPage = 2),
+        )
+        assertTrue(legacyChapter is ReadingResumeTarget.NovelDirectory)
+        val directory = legacyChapter as ReadingResumeTarget.NovelDirectory
+        assertEquals("overlord", directory.route.mediaId)
+        assertEquals(chapterUrl, directory.route.url)
+        assertEquals(NOVEL_RESUME_DIRECTORY_NOTICE, directory.notice)
+    }
+
+    @Test
+    fun `browse and library normalised records resolve to the same target`() {
+        val progress = ReadingProgress(
+            siteId = site,
+            mediaId = "overlord:ch2",
+            url = chapterUrl,
+            title = "第二章 中段",
+            kind = MediaKind.NOVEL,
+            currentPage = 2,
+            totalPages = 5,
+            updatedAt = 3_000L,
+        )
+        val browseRecord = progress.toResumeRecord()
+        val libraryRecord = ReadingResumeRecord(
+            siteId = progress.siteId,
+            kind = progress.kind,
+            mediaId = progress.mediaId,
+            url = progress.url,
+            title = progress.workTitle,
+            coverUrl = progress.coverUrl,
+            currentPage = progress.currentPage.coerceAtLeast(1),
+            seriesId = progress.seriesId,
+            seriesTitle = progress.workTitle,
+            seriesUrl = progress.seriesUrl,
+        )
+        assertEquals(resolveReadingResume(browseRecord), resolveReadingResume(libraryRecord))
+        assertEquals(
+            ReadingResumeTarget.NovelDirectory(
+                RavenRoute.NovelDetail(site.value, "overlord", chapterUrl, "第二章 中段", ""),
+                NOVEL_RESUME_DIRECTORY_NOTICE,
+            ),
+            resolveReadingResume(libraryRecord),
+        )
+    }
+
+    @Test
+    fun `novel reader route maps to the directory route with its identity and notice`() {
+        val route = RavenRoute.NovelReader(
+            siteId = site.value,
+            mediaId = "overlord",
+            novelUrl = novelUrl,
+            chapterId = "ch2",
+            chapterUrl = chapterUrl,
+            novelTitle = "不死者之王",
+            coverUrl = "https://example.test/cover.jpg",
+        )
+        assertEquals(
+            RavenRoute.NovelDetail(
+                siteId = site.value,
+                mediaId = "overlord",
+                url = novelUrl,
+                title = "不死者之王",
+                coverUrl = "https://example.test/cover.jpg",
+                notice = NOVEL_RESUME_DIRECTORY_NOTICE,
+            ),
+            route.toDirectoryRoute(NOVEL_RESUME_DIRECTORY_NOTICE),
+        )
+    }
+
+    @Test
+    fun `positional copynovel chapter ids are recognised as unresolvable identities`() {
+        assertTrue(isPositionalNovelChapterId("1-last"))
+        assertFalse(isPositionalNovelChapterId("1-e5"))
+        assertFalse(isPositionalNovelChapterId("2"))
     }
 
     @Test

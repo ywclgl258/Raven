@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingResumeRecord
 import com.raven.app.core.model.ReadingResumeTarget
 import com.raven.app.core.model.SiteId
@@ -38,41 +39,40 @@ internal fun LibraryNavigator.openReadingResume(record: ReadingResumeRecord) {
 internal fun LibraryNavigator.openProfileContinue(entry: ProfileContinueItem) =
     openReadingResume(entry.toResumeRecord())
 
-internal fun HistoryEntryUi.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
-    siteId = siteId,
-    kind = kind,
-    mediaId = mediaId,
-    url = url,
-    title = title,
-    coverUrl = coverUrl,
-    currentPage = resumePage,
-    seriesId = workId,
-    seriesTitle = title,
-    seriesUrl = seriesUrl,
+internal fun HistoryEntryUi.toResumeRecord(): ReadingResumeRecord = resumeRecord(
+    siteId = siteId, kind = kind, mediaId = mediaId, url = url, title = title, coverUrl = coverUrl,
+    currentPage = resumePage, seriesId = seriesId, seriesUrl = seriesUrl,
 )
 
-internal fun ProfileContinueItem.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
-    siteId = siteId,
-    kind = kind,
-    mediaId = mediaId,
-    url = url,
-    title = title,
-    coverUrl = coverUrl,
-    currentPage = resumePage,
-    seriesId = workId,
-    seriesTitle = title,
-    seriesUrl = seriesUrl,
+internal fun ProfileContinueItem.toResumeRecord(): ReadingResumeRecord = resumeRecord(
+    siteId = siteId, kind = kind, mediaId = mediaId, url = url, title = title, coverUrl = coverUrl,
+    currentPage = resumePage, seriesId = seriesId, seriesUrl = seriesUrl,
 )
 
-internal fun ProfileHeroItem.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
+internal fun ProfileHeroItem.toResumeRecord(): ReadingResumeRecord = resumeRecord(
+    siteId = siteId, kind = kind, mediaId = mediaId, url = url, title = title, coverUrl = coverUrl,
+    currentPage = resumePage, seriesId = seriesId, seriesUrl = seriesUrl,
+)
+
+private fun resumeRecord(
+    siteId: SiteId,
+    kind: MediaKind,
+    mediaId: String,
+    url: String,
+    title: String,
+    coverUrl: String,
+    currentPage: Int,
+    seriesId: String?,
+    seriesUrl: String?,
+): ReadingResumeRecord = ReadingResumeRecord(
     siteId = siteId,
     kind = kind,
     mediaId = mediaId,
     url = url,
     title = title,
     coverUrl = coverUrl,
-    currentPage = resumePage,
-    seriesId = workId,
+    currentPage = currentPage,
+    seriesId = seriesId,
     seriesTitle = title,
     seriesUrl = seriesUrl,
 )

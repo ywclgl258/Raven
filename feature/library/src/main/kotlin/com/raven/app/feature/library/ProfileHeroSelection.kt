@@ -31,6 +31,7 @@ internal fun SiteRegistry.resolveProfileHeroItem(
             mediaItem = topContinue.mediaItem,
             workId = topContinue.workId,
             seriesUrl = topContinue.seriesUrl,
+            seriesId = topContinue.seriesId,
         )
     }
 

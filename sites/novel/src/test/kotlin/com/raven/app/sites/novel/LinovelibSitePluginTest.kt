@@ -120,6 +120,7 @@ class LinovelibSitePluginTest {
         assertEquals(2, detail.allChapters.size)
 
         val chapter = plugin.novelSource.loadChapterContent("https://www.linovelib.com/novel/1/2.html")
+        assertEquals("2", chapter.chapterId)
         assertEquals("Life.0", chapter.title)
         assertEquals(3, chapter.blocks.size)
         assertTrue(chapter.blocks[0] is NovelContentBlock.Paragraph)

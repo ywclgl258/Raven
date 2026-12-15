@@ -7,8 +7,10 @@ import androidx.lifecycle.withResumed
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import com.raven.app.core.database.PrivateLibraryVisibility
+import com.raven.app.core.model.NOVEL_RESUME_DIRECTORY_NOTICE
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.toDirectoryRoute
 import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.library.LibraryNavigator
 import com.raven.app.feature.library.openMedia
@@ -86,6 +88,7 @@ internal fun NavGraphBuilder.mediaDestinations(
             key = "novel_detail_${route.siteId}_${route.mediaId}",
             parameters = { parametersOf(route) },
         )
+        LaunchedEffect(route.notice) { viewModel.showNotice(route.notice) }
         NovelDetailScreen(
             viewModel = viewModel,
             onOpenChapter = { detail, chapter ->
@@ -115,6 +118,12 @@ internal fun NavGraphBuilder.mediaDestinations(
             viewModel = viewModel,
             onBack = { navController.popBackStack() },
             navigator = readerNavigator,
+            onOpenDirectory = {
+                navController.navigate(route.toDirectoryRoute(NOVEL_RESUME_DIRECTORY_NOTICE)) {
+                    popUpTo<RavenRoute.NovelReader> { inclusive = true }
+                    launchSingleTop = true
+                }
+            },
             registerVolumeKeyHandler = hostActions::registerVolumeKeyHandler,
         )
     }

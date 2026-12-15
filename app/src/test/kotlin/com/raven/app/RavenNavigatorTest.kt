@@ -271,6 +271,50 @@ class RavenNavigatorTest {
                 notice = "章节记录不完整，已返回目录，请重新选择章节",
             ),
         )
+
+        val browseApi = requireNotNull(browse)
+        runOnUi {
+            browseApi.openNovelReader(
+                SiteId.COPYNOVEL,
+                mediaId = "overlord",
+                novelUrl = "https://example.test/book/overlord",
+                chapterId = "ch2",
+                chapterUrl = "https://example.test/book/overlord/chapter/2",
+                novelTitle = "不死者之王",
+                coverUrl = "cover",
+            )
+        }
+        assertDestination(
+            RavenRoute.NovelReader(
+                SiteId.COPYNOVEL.value,
+                "overlord",
+                "https://example.test/book/overlord",
+                "ch2",
+                "https://example.test/book/overlord/chapter/2",
+                "不死者之王",
+                "cover",
+            ),
+        )
+        runOnUi {
+            browseApi.openNovel(
+                SiteId.COPYNOVEL,
+                "overlord",
+                "https://example.test/book/overlord",
+                title = "不死者之王",
+                coverUrl = "cover",
+                notice = "章节记录不完整，已返回目录，请重新选择章节",
+            )
+        }
+        assertDestination(
+            RavenRoute.NovelDetail(
+                SiteId.COPYNOVEL.value,
+                "overlord",
+                "https://example.test/book/overlord",
+                "不死者之王",
+                "cover",
+                notice = "章节记录不完整，已返回目录，请重新选择章节",
+            ),
+        )
     }
 
     @Test

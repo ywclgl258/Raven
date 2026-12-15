@@ -56,9 +56,7 @@ class NovelDetailViewModel(
         localNovelStore?.asSource(route.mediaId) ?: localLibraryImporter?.localNovelSource(route.mediaId)
 
     private val siteId = SiteId.of(route.siteId)
-    internal val _uiState = MutableStateFlow(
-        NovelDetailUiState(actionMessage = route.notice.takeIf(String::isNotBlank)),
-    )
+    internal val _uiState = MutableStateFlow(NovelDetailUiState())
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     internal var cacheJob: Job? = null
     private val volumeLoadJobs = mutableMapOf<String, Job>()
@@ -69,6 +67,7 @@ class NovelDetailViewModel(
         load()
         observeFavorite()
         observeProgress()
+        showNotice(route.notice)
     }
 
     fun load() {
@@ -214,6 +213,15 @@ class NovelDetailViewModel(
     }
 
     fun clearMessage() = _uiState.update { it.copy(actionMessage = null) }
+
+    /**
+     * Re-show a navigation-supplied notice. A single-top NovelDetail destination keeps its
+     * ViewModel, so a newly requested notice must be pushed in instead of only seeding [init].
+     */
+    fun showNotice(notice: String) {
+        val message = notice.takeIf(String::isNotBlank) ?: return
+        _uiState.update { it.copy(actionMessage = message) }
+    }
     fun toggleFavorite() {
         val detail = _uiState.value.detail ?: return
         viewModelScope.launch {

@@ -28,6 +28,23 @@ sealed interface ReadingResumeTarget {
 
 const val NOVEL_RESUME_DIRECTORY_NOTICE = "章节记录不完整，已返回目录，请重新选择章节"
 
+/**
+ * Some sites address a position instead of a stored chapter (Copynovel's `<volume>-last`). Such an
+ * identity cannot be compared with the returned chapter id and must never trigger a missing report.
+ */
+fun isPositionalNovelChapterId(chapterId: String): Boolean = chapterId.endsWith(POSITIONAL_CHAPTER_SUFFIX)
+
+private const val POSITIONAL_CHAPTER_SUFFIX = "-last"
+
+fun RavenRoute.NovelReader.toDirectoryRoute(notice: String = ""): RavenRoute.NovelDetail = RavenRoute.NovelDetail(
+    siteId = siteId,
+    mediaId = mediaId,
+    url = novelUrl,
+    title = novelTitle,
+    coverUrl = coverUrl,
+    notice = notice,
+)
+
 fun ReadingProgress.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
     siteId = siteId,
     kind = kind,

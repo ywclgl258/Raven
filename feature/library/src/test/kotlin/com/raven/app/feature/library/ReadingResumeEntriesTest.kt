@@ -65,6 +65,26 @@ class ReadingResumeEntriesTest {
         totalPages = 5,
         updatedAt = 1_000L,
     )
+    private val novelLegacyChapter = ReadingProgress(
+        siteId = site,
+        mediaId = "overlord:ch2",
+        url = chapterUrl,
+        title = "第二章 中段",
+        kind = MediaKind.NOVEL,
+        currentPage = 2,
+        totalPages = 5,
+        updatedAt = 800L,
+    )
+    private val newerFiller = ReadingProgress(
+        siteId = SiteId.NHENTAI,
+        mediaId = "filler",
+        url = "https://nhentai.net/g/filler/",
+        title = "Newer Filler",
+        kind = MediaKind.COMIC,
+        currentPage = 1,
+        totalPages = 5,
+        updatedAt = 9_000L,
+    )
     private val comic = ReadingProgress(
         siteId = SiteId.NHENTAI,
         mediaId = "g1",
@@ -91,7 +111,12 @@ class ReadingResumeEntriesTest {
         return requireNotNull(entry)
     }
 
-    private suspend fun TestScope.profileState(harness: LibraryTestHarness, progress: ReadingProgress): ProfileUiState {
+    private suspend fun TestScope.profileState(
+        harness: LibraryTestHarness,
+        progress: ReadingProgress,
+        withNewerFiller: Boolean = false,
+    ): ProfileUiState {
+        if (withNewerFiller) harness.historyRepository.saveReadingProgress(newerFiller)
         harness.historyRepository.saveReadingProgress(progress)
         val vm = ProfileViewModel(
             historyRepository = harness.historyRepository,
@@ -133,6 +158,16 @@ class ReadingResumeEntriesTest {
         assertTrue(nav.novelReaderOpens.isEmpty())
     }
 
+    private fun assertLegacyChapterFallback() {
+        val open = nav.novelOpens.single()
+        assertEquals(site, open.siteId)
+        assertEquals("overlord", open.mediaId)
+        assertEquals(chapterUrl, open.url)
+        assertEquals(NOVEL_RESUME_DIRECTORY_NOTICE, open.notice)
+        assertTrue(nav.readerOpens.isEmpty())
+        assertTrue(nav.novelReaderOpens.isEmpty())
+    }
+
     private fun assertComic() {
         val open = nav.readerOpens.single()
         assertEquals(SiteId.NHENTAI, open.siteId)
@@ -165,6 +200,13 @@ class ReadingResumeEntriesTest {
     }
 
     @Test
+    fun `history row legacy chapter id falls back to the work directory with notice`() = runTest {
+        val entry = historyEntry(harness("hist-legacy-chapter"), novelLegacyChapter)
+        nav.openHistoryEntry(entry)
+        assertLegacyChapterFallback()
+    }
+
+    @Test
     fun `history row keeps ordinary comic on image reader`() = runTest {
         val entry = historyEntry(harness("hist-comic"), comic)
         nav.openHistoryEntry(entry)
@@ -193,6 +235,13 @@ class ReadingResumeEntriesTest {
     }
 
     @Test
+    fun `profile hero legacy chapter id falls back to the work directory with notice`() = runTest {
+        val state = profileState(harness("hero-legacy-chapter"), novelLegacyChapter)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertLegacyChapterFallback()
+    }
+
+    @Test
     fun `profile hero keeps ordinary comic on image reader`() = runTest {
         val state = profileState(harness("hero-comic"), comic)
         nav.continueProfileHero(requireNotNull(state.heroItem))
@@ -201,29 +250,36 @@ class ReadingResumeEntriesTest {
 
     @Test
     fun `profile activity shelf routes second chapter mid progress to novel reader`() = runTest {
-        val state = profileState(harness("shelf-mid"), novelMid)
-        nav.openProfileContinue(state.continueItems.single())
+        val state = profileState(harness("shelf-mid"), novelMid, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
         assertNovelReader()
     }
 
     @Test
     fun `profile activity shelf returns missing chapter record to directory with notice`() = runTest {
-        val state = profileState(harness("shelf-missing"), novelMissingChapter)
-        nav.openProfileContinue(state.continueItems.single())
+        val state = profileState(harness("shelf-missing"), novelMissingChapter, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
         assertDirectoryFallback()
     }
 
     @Test
     fun `profile activity shelf returns legacy record to directory with notice`() = runTest {
-        val state = profileState(harness("shelf-legacy"), novelLegacy)
-        nav.openProfileContinue(state.continueItems.single())
+        val state = profileState(harness("shelf-legacy"), novelLegacy, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
         assertDirectoryFallback()
     }
 
     @Test
+    fun `profile activity shelf legacy chapter id falls back to the work directory with notice`() = runTest {
+        val state = profileState(harness("shelf-legacy-chapter"), novelLegacyChapter, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
+        assertLegacyChapterFallback()
+    }
+
+    @Test
     fun `profile activity shelf keeps ordinary comic on image reader`() = runTest {
-        val state = profileState(harness("shelf-comic"), comic)
-        nav.openProfileContinue(state.continueItems.single())
+        val state = profileState(harness("shelf-comic"), comic, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
         assertComic()
     }
 }

@@ -10,6 +10,7 @@ data class NovelReaderUiState(
     val content: NovelChapterContent? = null,
     val volumes: List<NovelVolume> = emptyList(),
     val errorMessage: String? = null,
+    val chapterMissing: Boolean = false,
     val showChrome: Boolean = false,
     val showTocSheet: Boolean = false,
     val showSettingsSheet: Boolean = false,

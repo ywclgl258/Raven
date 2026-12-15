@@ -251,6 +251,26 @@ class CopynovelParsersTest {
     }
 
     @Test
+    fun `buildChapterContent falls back to an enclosing group when the saved entry index disappeared`() = runTest {
+        val shrunk = obj(
+            """
+            {"volume":{"id":"1","name":"第一卷","contents":[
+              {"name":"第一章","content_type":1,"start_lines":0,"end_lines":1},
+              {"name":"第二章","content_type":1,"start_lines":1,"end_lines":2}
+            ]}}
+            """.trimIndent(),
+        )
+        val detail = CopynovelParsers.parseVolumeDetail("overlord", shrunk)
+
+        val content = CopynovelParsers.buildChapterContent("overlord", detail, targetEntryIndex = 2, openLast = false) {
+            "l0\nl1"
+        }
+
+        assertEquals("1-e1", content.chapterId)
+        assertEquals("第二章", content.title)
+    }
+
+    @Test
     fun `buildChapterContent drops blank lines and decodes character references in paragraphs`() = runTest {
         val detail = CopynovelParsers.parseVolumeDetail(
             "overlord",

@@ -14,6 +14,7 @@ import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.isPositionalNovelChapterId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.reader.NOVEL_SESSION_FLUSH_INTERVAL_MS
@@ -43,6 +44,8 @@ class NovelReaderViewModel(
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
     private var chapterJob: Job? = null
+    private var requestedChapterId: String? = null
+    private var requestedChapterUrl: String = ""
     private fun isPrivateReading() = preferencesRepository.privacy.isIncognitoForSite(siteId)
 
     internal val _uiState = MutableStateFlow(NovelReaderUiState(novelTitle = route.novelTitle, coverUrl = route.coverUrl))
@@ -162,6 +165,7 @@ class NovelReaderViewModel(
                         coverUrl = it.coverUrl.ifBlank { detail.item.coverUrl },
                     )
                 }
+                upgradeDefinitiveMissingChapter()
                 ensureActiveVolumeLoaded()
             }.onFailure { err -> RavenLog.d("NovelReaderVM", "Catalog prefetch failed: ${err.message}") }
         }
@@ -170,23 +174,56 @@ class NovelReaderViewModel(
     private fun ensureActiveVolumeLoaded() =
         volumeDelegate.ensureActiveLoaded(_uiState.value.content?.chapterId, route)
 
+    /** Only a catalog with every volume expanded is definitive enough to report a missing chapter. */
+    private fun upgradeDefinitiveMissingChapter() {
+        val current = _uiState.value
+        if (current.content != null || current.isLoading || current.chapterMissing || current.errorMessage == null) return
+        val volumes = current.volumes
+        if (volumes.isEmpty() || volumes.any { it.chapters.isEmpty() }) return
+        val chapters = volumes.flatMap { it.chapters }
+        val chapterId = requestedChapterId
+        val chapterUrl = requestedChapterUrl
+        if (chapterId == null && chapterUrl.isBlank()) return
+        val present = chapters.any { (chapterId != null && it.id == chapterId) || (chapterUrl.isNotBlank() && it.url == chapterUrl) }
+        if (!present) {
+            _uiState.update { it.copy(chapterMissing = true, errorMessage = NOVEL_CHAPTER_MISSING_MESSAGE) }
+        }
+    }
+
     internal fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
         chapterJob?.cancel()
         prefetch.cancel()
-        val resolvedId = chapterIdHint?.takeIf(String::isNotBlank) ?: resolveNovelChapterIdFromUrl(chapterUrl)
+        // Only a stored chapter identity is authoritative. Copynovel also addresses positions
+        // ("<volume>-last") whose resolved chapter id intentionally differs, so those never compare.
+        val identityHint = chapterIdHint?.takeIf(String::isNotBlank)
+            ?: route.chapterId.takeIf { it.isNotBlank() && chapterUrl == route.chapterUrl }
+        val expectedId = identityHint?.takeIf { !isPositionalNovelChapterId(it) }
+        val cacheId = expectedId ?: resolveNovelChapterIdFromUrl(chapterUrl)
+        requestedChapterId = expectedId
+        requestedChapterUrl = chapterUrl.takeIf { expectedId != null || identityHint == null }.orEmpty()
         chapterJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, chapterMissing = false) }
             try {
                 val privateAtStart = preferencesRepository.privacy.isIncognitoForSiteAsync(siteId.value)
-                val cached = if (!forceNetwork && resolvedId != null) {
-                    withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, resolvedId) }
+                val cached = if (!forceNetwork && cacheId != null) {
+                    withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, cacheId) }
                 } else null
                 val content = cached ?: withContext(dispatchers.io) {
                     val source = resolveNovelSource() ?: error("站点 ${siteId.value} 不支持轻小说读取")
-                    source.loadChapterContent(chapterUrl).also {
-                        ensureActive()
-                        if (!privateAtStart && !isPrivateReading()) novelChapterCache.writeChapter(it)
+                    source.loadChapterContent(chapterUrl)
+                }
+                ensureActive()
+                if (expectedId != null && content.chapterId != expectedId) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false, content = null, chapterMissing = true,
+                            errorMessage = NOVEL_CHAPTER_MISSING_MESSAGE,
+                        )
                     }
+                    return@launch
+                }
+                if (cached == null && !privateAtStart && !isPrivateReading()) {
+                    withContext(dispatchers.io) { novelChapterCache.writeChapter(content) }
                 }
                 val savedProgress = withContext(dispatchers.io) {
                     novelChapterCache.readProgressMap(siteId, route.mediaId)[content.chapterId]
@@ -198,7 +235,7 @@ class NovelReaderViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false, content = content, initialBlockIndex = startBlock,
-                        readingPercent = startPercent,
+                        readingPercent = startPercent, chapterMissing = false,
                         cachedChapterIds = if (privateAtStart || isPrivateReading()) it.cachedChapterIds
                         else it.cachedChapterIds + content.chapterId,
                         highlightBlockIndex = searchHit?.blockIndex,
@@ -211,15 +248,14 @@ class NovelReaderViewModel(
                 throw ce
             } catch (error: Exception) {
                 ensureActive()
-                val catalog = _uiState.value.volumes.flatMap { it.chapters }
-                val missingFromCatalog = catalog.isNotEmpty() &&
-                    catalog.none { it.id == resolvedId || it.url == chapterUrl }
-                val message = if (missingFromCatalog) {
-                    NOVEL_CHAPTER_MISSING_MESSAGE
-                } else {
-                    error.message?.takeIf(String::isNotBlank) ?: "章节加载失败"
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        chapterMissing = false,
+                        errorMessage = error.message?.takeIf(String::isNotBlank) ?: "章节加载失败",
+                    )
                 }
-                _uiState.update { it.copy(isLoading = false, errorMessage = message) }
+                upgradeDefinitiveMissingChapter()
             }
         }
     }
