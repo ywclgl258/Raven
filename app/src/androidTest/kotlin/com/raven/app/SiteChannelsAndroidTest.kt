@@ -206,6 +206,16 @@ class SiteChannelsAndroidTest {
             last = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, showDownloadOptions = showDownloadOptions)
         }
         override fun openGallery(siteId: SiteId, mediaId: String, url: String) = unexpected()
+        override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = unexpected()
+        override fun openNovelReader(
+            siteId: SiteId,
+            mediaId: String,
+            novelUrl: String,
+            chapterId: String,
+            chapterUrl: String,
+            novelTitle: String,
+            coverUrl: String,
+        ) = unexpected()
         override fun openReader(siteId: SiteId, mediaId: String, url: String, startPage: Int, offlineOnly: Boolean) = unexpected()
         override fun openSiteFunctions(siteId: SiteId) = unexpected()
         override fun openSiteAccount(siteId: SiteId) { last = RavenRoute.SiteAccount(siteId.value) }

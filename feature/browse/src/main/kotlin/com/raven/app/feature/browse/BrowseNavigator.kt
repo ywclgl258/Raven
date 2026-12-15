@@ -51,7 +51,18 @@ interface BrowseNavigator {
         url: String,
         title: String = "",
         coverUrl: String = "",
+        notice: String = "",
     ) {}
+
+    fun openNovelReader(
+        siteId: SiteId,
+        mediaId: String,
+        novelUrl: String,
+        chapterId: String,
+        chapterUrl: String,
+        novelTitle: String = "",
+        coverUrl: String = "",
+    )
 
     fun openReader(
         siteId: SiteId,

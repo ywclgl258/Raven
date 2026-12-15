@@ -22,6 +22,7 @@ data class ProfileContinueItem(
     val resumePage: Int = 1,
     val mediaItem: MediaItem,
     val chapterTitle: String? = null,
+    val seriesUrl: String? = null,
 ) {
     val compositeKey: String get() = "${siteId.value}:$workId"
 }
@@ -47,6 +48,8 @@ data class ProfileHeroItem(
     val ctaLabel: String,
     val resumePage: Int = 1,
     val mediaItem: MediaItem,
+    val workId: String = "",
+    val seriesUrl: String? = null,
 ) {
     val compositeKey: String get() = "${siteId.value}:$mediaId"
 }

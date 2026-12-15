@@ -41,15 +41,7 @@ internal fun LazyListScope.continueWatchingShelf(
                 } else {
                     ProfileContinueGalleryCard(
                         entry = entry,
-                        onClick = {
-                            navigator.openReader(
-                                siteId = entry.siteId,
-                                mediaId = entry.mediaId,
-                                url = entry.url,
-                                startPage = entry.resumePage,
-                                offlineOnly = entry.siteId.isLocal,
-                            )
-                        },
+                        onClick = { navigator.openProfileContinue(entry) },
                         modifier = Modifier.width(142.dp),
                     )
                 }

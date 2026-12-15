@@ -87,6 +87,7 @@ private class RavenBrowseNavigator(
         url: String,
         title: String,
         coverUrl: String,
+        notice: String,
     ) {
         navController.navigate(
             RavenRoute.NovelDetail(
@@ -94,6 +95,31 @@ private class RavenBrowseNavigator(
                 mediaId = mediaId,
                 url = url,
                 title = title,
+                coverUrl = coverUrl,
+                notice = notice,
+            ),
+        ) {
+            launchSingleTop = true
+        }
+    }
+
+    override fun openNovelReader(
+        siteId: SiteId,
+        mediaId: String,
+        novelUrl: String,
+        chapterId: String,
+        chapterUrl: String,
+        novelTitle: String,
+        coverUrl: String,
+    ) {
+        navController.navigate(
+            RavenRoute.NovelReader(
+                siteId = siteId.value,
+                mediaId = mediaId,
+                novelUrl = novelUrl,
+                chapterId = chapterId,
+                chapterUrl = chapterUrl,
+                novelTitle = novelTitle,
                 coverUrl = coverUrl,
             ),
         ) {

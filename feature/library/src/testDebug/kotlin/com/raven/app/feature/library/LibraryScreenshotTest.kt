@@ -79,6 +79,18 @@ private object ScreenshotLibraryNavigator : LibraryNavigator {
 
     override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
 
+    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = Unit
+
+    override fun openNovelReader(
+        siteId: SiteId,
+        mediaId: String,
+        novelUrl: String,
+        chapterId: String,
+        chapterUrl: String,
+        novelTitle: String,
+        coverUrl: String,
+    ) = Unit
+
     override fun openReader(
         siteId: SiteId,
         mediaId: String,

@@ -139,6 +139,7 @@ sealed interface RavenRoute {
         val url: String,
         val title: String = "",
         val coverUrl: String = "",
+        val notice: String = "",
     ) : RavenRoute
 
     /** 轻小说阅读器页。 */

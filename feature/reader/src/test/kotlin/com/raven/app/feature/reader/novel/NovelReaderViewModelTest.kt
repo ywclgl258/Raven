@@ -8,7 +8,11 @@ import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReadingResumeTarget
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.resolveReadingResume
+import com.raven.app.core.model.toResumeRecord
+import kotlinx.coroutines.flow.first
 import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
@@ -143,13 +147,94 @@ class NovelReaderViewModelTest {
         assertEquals("fast", reader.uiState.value.content?.chapterId)
     }
 
-    private fun reader(harness: ReaderTestHarness, dir: File, source: NovelSource = fakeNovelSource): NovelReaderViewModel {
+    @Test
+    fun `resume mid second chapter restores chapter and block position from persisted progress`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val dir = tempFolder.newFolder()
+            val ch2Url = "$novelUrl/chapter/2"
+            NovelChapterCache(dir).saveChapterProgress(SiteId.COPYNOVEL, "overlord", "ch2", 40, 5)
+            val threeChapters = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(
+                            title = "第一卷",
+                            chapters = listOf(
+                                NovelChapterRef("ch1", "第一章", "$novelUrl/chapter/1"),
+                                NovelChapterRef("ch2", "第二章", ch2Url),
+                                NovelChapterRef("ch3", "第三章", "$novelUrl/chapter/3"),
+                            ),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
+                    val id = chapterUrl.substringAfterLast('/').let { "ch$it" }
+                    return NovelChapterContent(
+                        siteId = SiteId.COPYNOVEL,
+                        novelId = "overlord",
+                        chapterId = id,
+                        title = if (id == "ch2") "第二章" else "章节",
+                        url = chapterUrl,
+                        blocks = listOf(NovelContentBlock.Paragraph("正文")),
+                    )
+                }
+            }
+            val reader = reader(harness, dir, threeChapters, chapterId = "ch2", routeChapterUrl = ch2Url)
+            advanceUntilIdle()
+
+            assertEquals("ch2", reader.uiState.value.content?.chapterId)
+            assertEquals(5, reader.uiState.value.initialBlockIndex)
+            assertEquals(40, reader.uiState.value.readingPercent)
+            assertEquals(listOf("ch1", "ch2", "ch3"), reader.uiState.value.volumes.flatMap { it.chapters }.map { it.id })
+
+            val progress = harness.historyRepository.observeReadingHistory().first().single()
+            assertEquals("overlord:ch2", progress.mediaId)
+            assertEquals(2, progress.currentPage)
+            assertEquals(3, progress.totalPages)
+            assertEquals("overlord", progress.seriesId)
+            assertEquals(novelUrl, progress.seriesUrl)
+            assertEquals(ch2Url, progress.url)
+            val target = resolveReadingResume(progress.toResumeRecord())
+            assertEquals(
+                ReadingResumeTarget.NovelChapter(
+                    RavenRoute.NovelReader(
+                        SiteId.COPYNOVEL.value, "overlord", novelUrl, "ch2", ch2Url, "不死者之王", "",
+                    ),
+                ),
+                target,
+            )
+        }
+
+    @Test
+    fun `missing chapter does not guess the first chapter and points back to directory`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val source = object : NovelSource by fakeNovelSource {
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent =
+                    error("chapter missing from directory")
+            }
+            val reader = reader(harness, tempFolder.newFolder(), source, chapterId = "gone", routeChapterUrl = "$novelUrl/gone")
+            advanceUntilIdle()
+
+            assertEquals(null, reader.uiState.value.content)
+            assertEquals(NOVEL_CHAPTER_MISSING_MESSAGE, reader.uiState.value.errorMessage)
+        }
+
+    private fun reader(
+        harness: ReaderTestHarness,
+        dir: File,
+        source: NovelSource = fakeNovelSource,
+        chapterId: String = "7-e0",
+        routeChapterUrl: String = chapterUrl,
+    ): NovelReaderViewModel {
         val plugin = object : SitePlugin {
             override val descriptor = sampleSiteDescriptor(SiteId.COPYNOVEL, primaryKind = MediaKind.NOVEL)
             override val novelSource = source
         }
         return NovelReaderViewModel(
-            route = RavenRoute.NovelReader(SiteId.COPYNOVEL.value, "overlord", novelUrl, "7-e0", chapterUrl, "不死者之王"),
+            route = RavenRoute.NovelReader(SiteId.COPYNOVEL.value, "overlord", novelUrl, chapterId, routeChapterUrl, "不死者之王"),
             siteRegistry = SiteRegistry(listOf(plugin)),
             historyRepository = harness.historyRepository,
             preferencesRepository = harness.preferencesRepository,

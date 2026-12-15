@@ -1,0 +1,229 @@
+package com.raven.app.feature.library
+
+import app.cash.turbine.test
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.NOVEL_RESUME_DIRECTORY_NOTICE
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReadingResumeEntriesTest {
+    @get:Rule
+    val mainRule = MainDispatcherRule()
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val site = SiteId.COPYNOVEL
+    private val novelUrl = "https://example.test/book/overlord"
+    private val chapterUrl = "$novelUrl/chapter/2"
+    private val nav = RecordingLibraryNavigator()
+
+    private val novelMid = ReadingProgress(
+        siteId = site,
+        mediaId = "overlord:ch2",
+        url = chapterUrl,
+        title = "第二章 中段",
+        kind = MediaKind.NOVEL,
+        currentPage = 2,
+        totalPages = 5,
+        updatedAt = 3_000L,
+        seriesId = "overlord",
+        seriesTitle = "不死者之王",
+        seriesUrl = novelUrl,
+    )
+    private val novelMissingChapter = ReadingProgress(
+        siteId = site,
+        mediaId = "overlord",
+        url = novelUrl,
+        title = "不死者之王",
+        kind = MediaKind.NOVEL,
+        currentPage = 2,
+        totalPages = 5,
+        updatedAt = 2_000L,
+        seriesId = "overlord",
+        seriesTitle = "不死者之王",
+        seriesUrl = novelUrl,
+    )
+    private val novelLegacy = ReadingProgress(
+        siteId = site,
+        mediaId = "overlord",
+        url = novelUrl,
+        title = "不死者之王",
+        kind = MediaKind.NOVEL,
+        currentPage = 2,
+        totalPages = 5,
+        updatedAt = 1_000L,
+    )
+    private val comic = ReadingProgress(
+        siteId = SiteId.NHENTAI,
+        mediaId = "g1",
+        url = "https://nhentai.net/g/1/",
+        title = "Ordinary Comic",
+        kind = MediaKind.COMIC,
+        currentPage = 7,
+        totalPages = 20,
+        updatedAt = 500L,
+    )
+
+    private fun harness(name: String) = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(name))
+
+    private suspend fun TestScope.historyEntry(harness: LibraryTestHarness, progress: ReadingProgress): HistoryEntryUi {
+        harness.historyRepository.saveReadingProgress(progress)
+        val vm = HistoryViewModel(harness.historyRepository, harness.shelfRepository, harness.siteRegistry, harness.dispatchers)
+        var entry: HistoryEntryUi? = null
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            entry = expectMostRecentItem().entries.single()
+            cancelAndIgnoreRemainingEvents()
+        }
+        return requireNotNull(entry)
+    }
+
+    private suspend fun TestScope.profileState(harness: LibraryTestHarness, progress: ReadingProgress): ProfileUiState {
+        harness.historyRepository.saveReadingProgress(progress)
+        val vm = ProfileViewModel(
+            historyRepository = harness.historyRepository,
+            shelfRepository = harness.shelfRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            favoriteRepository = harness.favoriteRepository,
+            bookmarkRepository = harness.bookmarkRepository,
+            localLibraryImporter = harness.localLibraryImporter,
+            preferencesRepository = harness.preferencesRepository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+        )
+        var state: ProfileUiState? = null
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            state = expectMostRecentItem()
+            cancelAndIgnoreRemainingEvents()
+        }
+        return requireNotNull(state)
+    }
+
+    private fun assertNovelReader() {
+        assertEquals(
+            RavenRoute.NovelReader(site.value, "overlord", novelUrl, "ch2", chapterUrl, "不死者之王", ""),
+            nav.novelReaderOpens.single(),
+        )
+        assertTrue(nav.readerOpens.isEmpty())
+        assertTrue(nav.novelOpens.isEmpty())
+    }
+
+    private fun assertDirectoryFallback() {
+        val open = nav.novelOpens.single()
+        assertEquals(site, open.siteId)
+        assertEquals("overlord", open.mediaId)
+        assertEquals(novelUrl, open.url)
+        assertEquals(NOVEL_RESUME_DIRECTORY_NOTICE, open.notice)
+        assertTrue(nav.readerOpens.isEmpty())
+        assertTrue(nav.novelReaderOpens.isEmpty())
+    }
+
+    private fun assertComic() {
+        val open = nav.readerOpens.single()
+        assertEquals(SiteId.NHENTAI, open.siteId)
+        assertEquals("g1", open.mediaId)
+        assertEquals("https://nhentai.net/g/1/", open.url)
+        assertEquals(7, open.startPage)
+        assertTrue(nav.novelOpens.isEmpty())
+        assertTrue(nav.novelReaderOpens.isEmpty())
+    }
+
+    @Test
+    fun `history row routes second chapter mid progress to novel reader`() = runTest {
+        val entry = historyEntry(harness("hist-mid"), novelMid)
+        nav.openHistoryEntry(entry)
+        assertNovelReader()
+    }
+
+    @Test
+    fun `history row returns missing chapter record to directory with notice`() = runTest {
+        val entry = historyEntry(harness("hist-missing"), novelMissingChapter)
+        nav.openHistoryEntry(entry)
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `history row returns legacy record to directory with notice`() = runTest {
+        val entry = historyEntry(harness("hist-legacy"), novelLegacy)
+        nav.openHistoryEntry(entry)
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `history row keeps ordinary comic on image reader`() = runTest {
+        val entry = historyEntry(harness("hist-comic"), comic)
+        nav.openHistoryEntry(entry)
+        assertComic()
+    }
+
+    @Test
+    fun `profile hero routes second chapter mid progress to novel reader`() = runTest {
+        val state = profileState(harness("hero-mid"), novelMid)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertNovelReader()
+    }
+
+    @Test
+    fun `profile hero returns missing chapter record to directory with notice`() = runTest {
+        val state = profileState(harness("hero-missing"), novelMissingChapter)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `profile hero returns legacy record to directory with notice`() = runTest {
+        val state = profileState(harness("hero-legacy"), novelLegacy)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `profile hero keeps ordinary comic on image reader`() = runTest {
+        val state = profileState(harness("hero-comic"), comic)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertComic()
+    }
+
+    @Test
+    fun `profile activity shelf routes second chapter mid progress to novel reader`() = runTest {
+        val state = profileState(harness("shelf-mid"), novelMid)
+        nav.openProfileContinue(state.continueItems.single())
+        assertNovelReader()
+    }
+
+    @Test
+    fun `profile activity shelf returns missing chapter record to directory with notice`() = runTest {
+        val state = profileState(harness("shelf-missing"), novelMissingChapter)
+        nav.openProfileContinue(state.continueItems.single())
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `profile activity shelf returns legacy record to directory with notice`() = runTest {
+        val state = profileState(harness("shelf-legacy"), novelLegacy)
+        nav.openProfileContinue(state.continueItems.single())
+        assertDirectoryFallback()
+    }
+
+    @Test
+    fun `profile activity shelf keeps ordinary comic on image reader`() = runTest {
+        val state = profileState(harness("shelf-comic"), comic)
+        nav.openProfileContinue(state.continueItems.single())
+        assertComic()
+    }
+}

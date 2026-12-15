@@ -56,7 +56,9 @@ class NovelDetailViewModel(
         localNovelStore?.asSource(route.mediaId) ?: localLibraryImporter?.localNovelSource(route.mediaId)
 
     private val siteId = SiteId.of(route.siteId)
-    internal val _uiState = MutableStateFlow(NovelDetailUiState())
+    internal val _uiState = MutableStateFlow(
+        NovelDetailUiState(actionMessage = route.notice.takeIf(String::isNotBlank)),
+    )
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     internal var cacheJob: Job? = null
     private val volumeLoadJobs = mutableMapOf<String, Job>()

@@ -43,6 +43,8 @@ data class NovelReaderUiState(
     val brightnessFraction: Float = -1f,
 )
 
+internal const val NOVEL_CHAPTER_MISSING_MESSAGE = "目录中已找不到该章节，请返回目录重新选择"
+
 internal fun resolveNovelChapterIdFromUrl(url: String): String? =
     url.substringAfterLast('/').substringBefore('.').substringBefore('_').takeIf(String::isNotBlank)
 

@@ -117,13 +117,7 @@ internal fun LibraryNavigator.openHistoryEntry(entry: HistoryEntryUi) {
             coverUrl = entry.coverUrl,
             offlineOnly = entry.siteId.isLocal,
         )
-        else -> openReader(
-            siteId = entry.siteId,
-            mediaId = entry.mediaId,
-            url = entry.url,
-            startPage = entry.resumePage,
-            offlineOnly = entry.siteId.isLocal,
-        )
+        else -> openReadingResume(entry.toResumeRecord())
     }
 }
 

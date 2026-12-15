@@ -122,13 +122,7 @@ internal fun LibraryNavigator.continueProfileHero(hero: ProfileHeroItem) {
             coverUrl = hero.coverUrl,
             offlineOnly = hero.siteId.isLocal,
         )
-        else -> openReader(
-            siteId = hero.siteId,
-            mediaId = hero.mediaId,
-            url = hero.url,
-            startPage = hero.resumePage,
-            offlineOnly = hero.siteId.isLocal,
-        )
+        else -> openReadingResume(hero.toResumeRecord())
     }
 }
 

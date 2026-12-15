@@ -26,12 +26,20 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
 
     data class GalleryOpen(val siteId: SiteId, val mediaId: String, val url: String)
 
-    data class NovelOpen(val siteId: SiteId, val mediaId: String, val url: String, val title: String, val coverUrl: String)
+    data class NovelOpen(
+        val siteId: SiteId,
+        val mediaId: String,
+        val url: String,
+        val title: String,
+        val coverUrl: String,
+        val notice: String = "",
+    )
 
     val videoOpens = mutableListOf<VideoOpen>()
     val readerOpens = mutableListOf<ReaderOpen>()
     val galleryOpens = mutableListOf<GalleryOpen>()
     val novelOpens = mutableListOf<NovelOpen>()
+    val novelReaderOpens = mutableListOf<RavenRoute.NovelReader>()
     var settingsCount: Int = 0
     val downloadsOpens = mutableListOf<SiteId?>()
     var localLibraryOpens: Int = 0
@@ -109,8 +117,22 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         videoOpens += VideoOpen(siteId, mediaId, url, title, coverUrl, offlineOnly, queueToken, startPositionMs)
     }
 
-    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) {
-        novelOpens += NovelOpen(siteId, mediaId, url, title, coverUrl)
+    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) {
+        novelOpens += NovelOpen(siteId, mediaId, url, title, coverUrl, notice)
+    }
+
+    override fun openNovelReader(
+        siteId: SiteId,
+        mediaId: String,
+        novelUrl: String,
+        chapterId: String,
+        chapterUrl: String,
+        novelTitle: String,
+        coverUrl: String,
+    ) {
+        novelReaderOpens += RavenRoute.NovelReader(
+            siteId.value, mediaId, novelUrl, chapterId, chapterUrl, novelTitle, coverUrl,
+        )
     }
 
     override fun openGallery(siteId: SiteId, mediaId: String, url: String) {

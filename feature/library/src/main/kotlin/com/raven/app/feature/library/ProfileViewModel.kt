@@ -168,6 +168,7 @@ class ProfileViewModel(
                     resumePage = reading.currentPage.coerceAtLeast(1),
                     mediaItem = reading.toMediaItem().copy(title = reading.workTitle),
                     chapterTitle = reading.chapterCaption(),
+                    seriesUrl = reading.seriesUrl,
                 )
             }
 

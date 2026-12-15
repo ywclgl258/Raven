@@ -173,11 +173,11 @@ class NovelReaderViewModel(
     internal fun loadChapter(chapterUrl: String, chapterIdHint: String? = null, forceNetwork: Boolean = false) {
         chapterJob?.cancel()
         prefetch.cancel()
+        val resolvedId = chapterIdHint?.takeIf(String::isNotBlank) ?: resolveNovelChapterIdFromUrl(chapterUrl)
         chapterJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val privateAtStart = preferencesRepository.privacy.isIncognitoForSiteAsync(siteId.value)
-                val resolvedId = chapterIdHint?.takeIf(String::isNotBlank) ?: resolveNovelChapterIdFromUrl(chapterUrl)
                 val cached = if (!forceNetwork && resolvedId != null) {
                     withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, resolvedId) }
                 } else null
@@ -211,7 +211,15 @@ class NovelReaderViewModel(
                 throw ce
             } catch (error: Exception) {
                 ensureActive()
-                _uiState.update { it.copy(isLoading = false, errorMessage = error.message?.takeIf(String::isNotBlank) ?: "章节加载失败") }
+                val catalog = _uiState.value.volumes.flatMap { it.chapters }
+                val missingFromCatalog = catalog.isNotEmpty() &&
+                    catalog.none { it.id == resolvedId || it.url == chapterUrl }
+                val message = if (missingFromCatalog) {
+                    NOVEL_CHAPTER_MISSING_MESSAGE
+                } else {
+                    error.message?.takeIf(String::isNotBlank) ?: "章节加载失败"
+                }
+                _uiState.update { it.copy(isLoading = false, errorMessage = message) }
             }
         }
     }

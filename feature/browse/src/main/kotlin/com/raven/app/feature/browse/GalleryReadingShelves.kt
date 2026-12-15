@@ -27,14 +27,7 @@ internal fun LazyStaggeredGridScope.resumeReadingCard(
         ) {
             CompactResumeReadingCard(
                 progress = resume,
-                onResumeClick = {
-                    navigator.openReader(
-                        siteId = resume.siteId,
-                        mediaId = resume.mediaId,
-                        url = resume.url,
-                        startPage = resume.currentPage.coerceAtLeast(1),
-                    )
-                },
+                onResumeClick = { navigator.openReadingResume(resume) },
             )
         }
     }
@@ -75,14 +68,7 @@ internal fun LazyStaggeredGridScope.continueReadingShelf(
                     val badge = chapterTitle ?: progress.kind.displayLabel()
                     RavenGalleryCard(
                         item = readingItem,
-                        onClick = {
-                            navigator.openReader(
-                                siteId = progress.siteId,
-                                mediaId = progress.mediaId,
-                                url = progress.url,
-                                startPage = progress.currentPage.coerceAtLeast(1),
-                            )
-                        },
+                        onClick = { navigator.openReadingResume(progress) },
                         onLongClick = { actions.onItemLongClick(readingItem) },
                         aspectRatioOverride = 0.72f,
                         progressFraction = progress.progressFraction,
