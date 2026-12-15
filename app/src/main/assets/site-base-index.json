@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": 5,
+  "revision": 6,
   "entries": [
     {
       "id": "hanime1",
@@ -131,9 +131,9 @@
     {
       "id": "mangacopy",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.comic.MangacopySitePlugin",
-      "sha256": "e16916a79c32c465670a3413ee305d798e2c2de2f045db7ea1e432384851daa3"
+      "sha256": "ccad3eedf7fe517ce4fd72c17ade8a86721cf885917702e7c6764bf42a373c9b"
     },
     {
       "id": "relamanhua",
@@ -271,10 +271,10 @@
     {
       "id": "copynovel",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.novel.CopynovelSitePlugin",
-      "sha256": "d2ce6a225946f83b3f4f46d7b119a8e502d9207f53240501c70e095066d34342"
+      "sha256": "00c2c6a02793636e79c9748b51ed7d4295d203b2be6a1f21ce3c4586c1257415"
     }
   ],
-  "workerSha256": "b0c6ea9c319858484ddbf94f2133d5c9dc020d5bed074500591c34acd188f163"
+  "workerSha256": "3cfca339953a858188028950a53cf05018e1d644fc63ca6d8707599196880792"
 }
