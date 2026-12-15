@@ -136,6 +136,7 @@ class SubscriptionsScreenActionsTest {
             downloads = harness.downloadGateway,
             network = NetworkMonitor(context = null, SystemProxySelector(), ConnectionPool()),
             dispatchers = harness.dispatchers,
+            history = harness.historyRepository,
         )
         val actions = seriesFollowActions(workbench)
 

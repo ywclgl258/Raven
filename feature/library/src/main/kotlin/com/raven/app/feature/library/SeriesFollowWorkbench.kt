@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.designsystem.component.RavenConfirmDialog
@@ -26,8 +27,11 @@ import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.UpdateInboxItem
+import com.raven.app.core.model.toResumeRecord
+import com.raven.app.core.model.workId
 import com.raven.app.core.network.NetworkMonitor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -47,12 +51,13 @@ internal data class SeriesFollowRow(
     val follow: SeriesFollow,
     val unread: List<UpdateInboxItem>,
     val catalogIncomplete: Boolean = false,
+    val unfinished: ReadingProgress? = null,
 ) {
     val key: String get() = "${follow.siteId.value}:${follow.seriesId}"
     val updatedAt: Long get() = unread.maxOfOrNull { it.discoveredAt } ?: follow.lastCheckedAt ?: follow.createdAt
 
-    /** The chapter the reader continues from; null when nothing is unread. */
-    val resumeChapter: UpdateInboxItem? get() = unread.firstOrNull()
+    /** Next unread chapter in the inbox; opening it still marks that entry read. */
+    val nextUnread: UpdateInboxItem? get() = unread.firstOrNull()
 
     val state: SeriesFollowCardState
         get() = when {
@@ -68,22 +73,27 @@ internal class SeriesFollowWorkbenchViewModel(
     private val downloads: LibraryDownloadGateway,
     private val network: NetworkMonitor,
     private val dispatchers: AppDispatchers,
+    private val history: HistoryRepository,
     private val catalogStatus: SeriesCatalogStatus = SeriesCatalogStatus(),
 ) : ViewModel() {
     fun observeRows(inbox: Flow<List<UpdateInboxItem>>) = combine(
         subscriptions.observeSeriesFollows(),
         inbox,
-        catalogStatus.incompleteSourceKeys,
-    ) { follows, items, incompleteKeys ->
+        catalogStatus.entries,
+        history.observeReadingHistory(),
+    ) { follows, items, incompleteEntries, readings ->
         val unreadBySource = items.asSequence()
             .filter { it.sourceKind == InboxSourceKind.SERIES_FOLLOW && !it.isRead }
             .groupBy { it.sourceId }
+        val latestByWork = readings.associateBy { it.siteId to it.workId }
         follows.map { follow ->
             val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
+            val unread = unreadBySource[sourceKey].orEmpty().sortedBy { it.discoveredAt }
             SeriesFollowRow(
                 follow = follow,
-                unread = unreadBySource[sourceKey].orEmpty().sortedBy { it.discoveredAt },
-                catalogIncomplete = sourceKey in incompleteKeys,
+                unread = unread,
+                catalogIncomplete = incompleteEntries.marksIncomplete(sourceKey, follow.createdAt),
+                unfinished = unfinishedChapterFor(follow, latestByWork[follow.siteId to follow.seriesId]),
             )
         }.sortedWith(compareByDescending<SeriesFollowRow> { it.unread.size }.thenByDescending { it.updatedAt })
     }.flowOn(dispatchers.default)
@@ -113,6 +123,7 @@ internal class SeriesFollowWorkbenchViewModel(
 
     fun unfollow(follow: SeriesFollow) = doAction {
         subscriptions.unfollowSeries(follow.siteId, follow.seriesId)
+        catalogStatus.clear(seriesFollowSourceKey(follow.siteId.value, follow.seriesId), follow.createdAt)
         message.value = "已取消追更「${follow.title}」"
     }
 
@@ -159,28 +170,13 @@ private fun SeriesFollowCard(
     navigator: LibraryNavigator,
     actions: SeriesFollowActions,
 ) {
-    val next = row.resumeChapter
     var confirmUnfollow by remember(row.key) { mutableStateOf(false) }
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RavenGroupedSection(title = row.follow.title) {
             SeriesFollowStateRow(row)
             RavenGroupedDivider()
-            if (next != null) {
-                RavenGroupedRow(
-                    title = "接着读",
-                    subtitle = next.item.title,
-                    value = "${row.unread.size} 话未读",
-                    showChevron = true,
-                    onClick = {
-                        actions.markRead(next.id)
-                        navigator.openInboxItem(next)
-                    },
-                )
-                RavenGroupedDivider()
-                RavenGroupedRow(title = "缓存全部未读新话", onClick = { actions.cacheUnread(row) })
-                RavenGroupedDivider()
-            }
+            SeriesFollowResumeRows(row, navigator, actions)
             SeriesFollowCatalogRow(row, navigator)
             RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedSwitchRow(
@@ -213,6 +209,43 @@ private fun SeriesFollowCard(
     }
 }
 
+/**
+ * The two independent actions on the card. 接着读 continues the unfinished chapter through the
+ * shared reading-resume dispatch and never marks anything read; 打开未读新章 keeps the old
+ * inbox-tap contract and marks only that entry read.
+ */
+@Composable
+private fun SeriesFollowResumeRows(
+    row: SeriesFollowRow,
+    navigator: LibraryNavigator,
+    actions: SeriesFollowActions,
+) {
+    val unfinished = row.unfinished
+    val next = row.nextUnread
+    if (unfinished != null) {
+        RavenGroupedRow(
+            title = "接着读",
+            subtitle = unfinished.title.ifBlank { "上次读到的章节" },
+            value = "读到 ${unfinished.currentPage} 页",
+            showChevron = true,
+            onClick = { navigator.openReadingResume(unfinished.toResumeRecord()) },
+        )
+        RavenGroupedDivider()
+    }
+    if (next != null) {
+        RavenGroupedRow(
+            title = "打开下一未读新章",
+            subtitle = next.item.title,
+            value = "${row.unread.size} 话未读",
+            showChevron = true,
+            onClick = { navigator.openSeriesNextUnread(next, actions.markRead) },
+        )
+        RavenGroupedDivider()
+        RavenGroupedRow(title = "缓存全部未读新话", onClick = { actions.cacheUnread(row) })
+        RavenGroupedDivider()
+    }
+}
+
 /** Shows this check result: an incomplete catalogue, new chapters, or nothing new. */
 @Composable
 private fun SeriesFollowStateRow(row: SeriesFollowRow) {
@@ -220,14 +253,13 @@ private fun SeriesFollowStateRow(row: SeriesFollowRow) {
     when (row.state) {
         SeriesFollowCardState.CATALOG_INCOMPLETE -> RavenGroupedRow(
             title = "本次目录不完整",
-            subtitle = "章节列表为空或被截断，已保留阅读进度，下次检查会重试。",
+            subtitle = "阅读进度已保留，下次检查会重试。",
             icon = RavenIcons.Filled.WarningAmber,
             iconTint = colors.warning,
-            value = "待重试",
         )
         SeriesFollowCardState.NEW_CHAPTERS -> RavenGroupedRow(
             title = "有新章",
-            subtitle = "已发现未读新章节，可接着上次的位置继续读。",
+            subtitle = if (row.unfinished != null) "可续读原章，也可直接看新章。" else "打开下方章节即可阅读。",
             icon = RavenIcons.Filled.NotificationsActive,
             iconTint = colors.crimson,
             value = "${row.unread.size} 话",

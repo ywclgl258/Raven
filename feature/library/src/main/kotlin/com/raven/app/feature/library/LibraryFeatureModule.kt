@@ -30,6 +30,7 @@ val libraryFeatureModule: Module = module {
             downloads = get(),
             network = get(),
             dispatchers = get(),
+            history = get(),
             catalogStatus = get(),
         )
     }

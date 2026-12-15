@@ -91,11 +91,21 @@ class SeriesFollowSyncRunner(
             ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
         return try {
             val chapters = source.loadChapters(follow.seriesId)
+            val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
             // An empty or truncated catalogue is never a "no updates" answer: keep the baseline,
             // the seen chapter IDs and the reading progress intact and retry on the next check.
-            if (classifySeriesCatalog(follow.seenChapterIds, chapters) != SeriesCatalogIntegrity.COMPLETE) {
-                catalogStatus.markIncomplete(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
-                return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
+            when (classifySeriesCatalog(follow.seenChapterIds, chapters)) {
+                SeriesCatalogIntegrity.EMPTY, SeriesCatalogIntegrity.TRUNCATED -> {
+                    catalogStatus.markIncomplete(sourceKey, follow.createdAt)
+                    return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
+                }
+                SeriesCatalogIntegrity.REORDERED -> {
+                    // Same chapters in a new order: the catalogue is trustworthy, but nothing
+                    // changed, so the sync baseline (lastCheckedAt/nextCheck) is not advanced.
+                    catalogStatus.clear(sourceKey, follow.createdAt)
+                    return SourceCheckOutcome(sourceId = sourceId)
+                }
+                SeriesCatalogIntegrity.COMPLETE -> Unit
             }
             val discovered = subscriptionRepository.syncSeries(follow, chapters)
             val now = clockMs()
@@ -114,7 +124,7 @@ class SeriesFollowSyncRunner(
             )
             // Clear only once the baseline really advanced, so a schedule write failure keeps
             // showing "本次目录不完整" instead of hiding a follow that never got re-based.
-            catalogStatus.clear(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
+            catalogStatus.clear(sourceKey, follow.createdAt)
             SourceCheckOutcome(
                 sourceId = sourceId,
                 newlyDiscovered = discovered,

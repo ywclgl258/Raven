@@ -2,7 +2,6 @@ package com.raven.app.feature.library
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
@@ -12,23 +11,32 @@ import kotlinx.coroutines.flow.update
  * [com.raven.app.core.model.SeriesFollow.lastCheckedAt] and next-check timing stay untouched, so
  * the follow remains due and the next check retries it. Progress and seen chapter IDs are never
  * rewritten for these follows.
+ *
+ * Each entry carries the follow's creation time, so unfollowing and following the same work again
+ * never inherits a stale incomplete flag from the old follow.
  */
 class SeriesCatalogStatus {
-    private val incomplete = MutableStateFlow<Set<String>>(emptySet())
+    private val incomplete = MutableStateFlow<Map<String, Long>>(emptyMap())
 
-    /** Source keys (siteId:seriesId) whose latest check returned an empty or truncated catalogue. */
-    val incompleteSourceKeys: StateFlow<Set<String>> = incomplete.asStateFlow()
+    /** Source key to the creation time of the follow whose check came back incomplete. */
+    val entries: StateFlow<Map<String, Long>> = incomplete
 
-    fun markIncomplete(sourceKey: String) {
+    fun markIncomplete(sourceKey: String, followCreatedAt: Long) {
         if (sourceKey.isBlank()) return
-        incomplete.update { it + sourceKey }
+        incomplete.update { it + (sourceKey to followCreatedAt) }
     }
 
-    fun clear(sourceKey: String) {
+    fun clear(sourceKey: String, followCreatedAt: Long? = null) {
         if (sourceKey.isBlank()) return
-        incomplete.update { it - sourceKey }
+        incomplete.update { current ->
+            if (followCreatedAt != null && current[sourceKey] != followCreatedAt) current else current - sourceKey
+        }
     }
 }
+
+/** True when [followCreatedAt] is the same follow that was recorded incomplete for [sourceKey]. */
+internal fun Map<String, Long>.marksIncomplete(sourceKey: String, followCreatedAt: Long): Boolean =
+    this[sourceKey] == followCreatedAt
 
 /** Canonical follow key shared by the runner, the workbench rows and the inbox source ID. */
 internal fun seriesFollowSourceKey(siteId: String, seriesId: String): String = "$siteId:$seriesId"
