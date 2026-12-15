@@ -123,9 +123,9 @@ data class GalleryDetailUiState(
     val resumeTarget: GalleryResumeTarget?
         get() {
             val currentDetail = detail ?: return null
-            val seriesId = workSeriesId?.takeIf(String::isNotBlank)
-            if (seriesId == null) {
-                val progress = readingProgress ?: return null
+            val latest = workResumeProgress ?: return null
+            if (offlineOnly || serialWorkId == null) {
+                val progress = latest
                 val total = (currentDetail.pageCount.takeIf { it > 0 } ?: progress.totalPages).coerceAtLeast(1)
                 if (progress.currentPage <= 0) return null
                 return GalleryResumeTarget(
@@ -135,10 +135,6 @@ data class GalleryDetailUiState(
                     isOtherChapter = false,
                 )
             }
-            val latest = workResumeProgress ?: return null
-            // A record that cannot name its chapter must not be replayed onto whichever chapter the
-            // catalogue now lists first (see [resumeNeedsChapterPick]).
-            if (latest.toResumeRecord().provenChapterId() == null) return null
             if (!latest.completed && latest.currentPage > 0) {
                 val item = chapterItemFor(latest, currentDetail)
                 val total = latest.totalPages.coerceAtLeast(latest.currentPage).coerceAtLeast(1)
@@ -166,53 +162,49 @@ data class GalleryDetailUiState(
             )
         }
 
-    /**
-     * True when the newest record of this serial work cannot name its chapter. A bare work key is
-     * equally unprovable whether it holds page 12, page 1 or a finished chapter, so the screen asks
-     * the reader to pick a chapter instead of opening one at a page that belonged to another.
-     */
+    private val serialWorkId: String?
+        get() = workSeriesId?.takeIf { it.isNotBlank() && detail?.item?.kind?.isSerialComic == true }
+
+    private val displayedMediaId: String
+        get() = detail?.item?.id?.takeIf(String::isNotBlank) ?: mediaId
+
+    private val ownProgress: ReadingProgress?
+        get() {
+            val id = displayedMediaId
+            return (readingProgressByMediaId[id] ?: readingProgress)?.takeIf { it.siteId == siteId && it.mediaId == id }
+        }
+
+    /** A bare work row cannot identify the chapter displayed by a later catalogue. */
     val resumeNeedsChapterPick: Boolean
+        get() = !offlineOnly && serialWorkId == displayedMediaId && !detail?.chaptersUrl.isNullOrBlank() &&
+            chapters.size != 1 && ownProgress != null && workResumeProgress == null
+
+    val offlineOpenPage: Int
         get() {
-            workSeriesId?.takeIf(String::isNotBlank) ?: return false
-            val latest = workResumeProgress ?: return false
-            return latest.toResumeRecord().provenChapterId() == null
+            if (serialWorkId == displayedMediaId) return RavenRoute.Reader.FIRST_PAGE
+            val own = ownProgress ?: return RavenRoute.Reader.UNSPECIFIED_START_PAGE
+            return own.currentPage.takeIf { !own.completed && it > 0 } ?: RavenRoute.Reader.FIRST_PAGE
         }
 
-    /**
-     * Page an offline copy opens at. Offline rows are keyed by the id they were saved under, so an
-     * unprovable root page is never replayed into a chapter copy, and a finished record restarts.
-     */
-    val offlineStartPage: Int
-        get() {
-            if (resumeNeedsChapterPick) return RavenRoute.Reader.FIRST_PAGE
-            val progress = readingProgress ?: return RavenRoute.Reader.UNSPECIFIED_START_PAGE
-            return progress.currentPage.takeIf { !progress.completed && it > 0 }
-                ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
-        }
-
-    /** Newest reading row across every chapter of this work (chapter rows share the work id). */
+    /** A download can only open its own media key. Online, prefer a known chapter over a newer root. */
     val workResumeProgress: ReadingProgress?
         get() {
-            val seriesId = workSeriesId?.takeIf(String::isNotBlank) ?: return readingProgress
-            return readingProgressByMediaId.values
-                .filter { it.seriesId == seriesId || it.workId == seriesId }
-                .plus(listOfNotNull(readingProgress))
+            val work = serialWorkId ?: return ownProgress
+            if (offlineOnly) return ownProgress?.takeIf { it.toResumeRecord().provenChapterId() != null }
+            return (readingProgressByMediaId.values.asSequence() + sequenceOf(readingProgress).filterNotNull())
+                .filter { it.siteId == siteId && it.workId == work && it.toResumeRecord().provenChapterId() != null }
                 .maxByOrNull { it.updatedAt }
         }
 
     val resumeStartPage: Int
-        get() = resumeTarget?.startPage ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
+        get() = resumeTarget?.startPage ?: offlineOpenPage
 
     val primaryCtaLabel: String
         get() {
-            val target = resumeTarget
-            return when {
-                target == null -> "开始阅读"
-                target.completed -> "重新阅读"
-                target.startPage > 1 -> "继续阅读 (第 ${target.startPage} 页)"
-                target.isOtherChapter -> "继续阅读"
-                else -> "开始阅读"
-            }
+            val target = resumeTarget ?: return if (resumeNeedsChapterPick) "选择章节继续" else "开始阅读"
+            if (target.completed) return "重新阅读"
+            if (target.startPage > 1) return "继续阅读 (第 ${target.startPage} 页)"
+            return if (target.isOtherChapter) "继续阅读" else "开始阅读"
         }
 
     private fun chapterItemFor(progress: ReadingProgress, currentDetail: GalleryDetail): MediaItem =

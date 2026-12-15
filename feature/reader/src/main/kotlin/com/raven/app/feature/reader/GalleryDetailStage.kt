@@ -5,12 +5,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
@@ -18,6 +24,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteCapability
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GalleryDetailStage(
     navigator: ReaderNavigator,
@@ -58,6 +65,11 @@ internal fun GalleryDetailStage(
             2 -> GalleryDetailErrorState(navigator, uiState, topBarClearance, actions.loadActions.loadDetail)
             else -> {
                 val activeDetail = detail ?: return@RavenContentCrossfade
+                var picking by rememberSaveable(uiState.siteId.value, uiState.mediaId) { mutableStateOf(false) }
+                val navigation = GalleryDetailNavigation(
+                    navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent),
+                    onAskChapterPick = { picking = true },
+                )
                 GalleryDetailContent(
                     uiState = uiState,
                     detail = activeDetail,
@@ -67,12 +79,17 @@ internal fun GalleryDetailStage(
                     onAmbientTintResolved = { tint -> resolvedAmbientTintState.value = tint },
                     showAllPreviewPages = showAllPreviewPagesState.value,
                     onExpandAllPages = { showAllPreviewPagesState.value = true },
-                    navigation = GalleryDetailNavigation(
-                        navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent),
-                        onAskChapterPick = actions.loadActions.askChapterPick,
-                    ),
+                    navigation = navigation,
                     actions = actions,
                 )
+                if (picking) {
+                    RavenBottomSheet(onDismissRequest = { picking = false }, title = "选择章节继续") {
+                        GalleryDetailChapterPicker(uiState, activeDetail, actions.loadActions.refreshChapters) { chapter ->
+                            picking = false
+                            navigation.openChapter(chapter)
+                        }
+                    }
+                }
             }
         }
     }

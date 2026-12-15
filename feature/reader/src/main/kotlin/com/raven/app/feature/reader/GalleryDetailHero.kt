@@ -24,7 +24,7 @@ import com.raven.app.core.model.GalleryDetail
 @Immutable
 internal data class GalleryHeroActions(
     val onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    val onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
+    val onRead: () -> Unit,
     val onOpenAuthor: (AuthorRef) -> Unit,
     val onLongPressAuthor: (AuthorRef) -> Unit,
     val onToggleWatchLater: () -> Unit,
@@ -54,7 +54,7 @@ internal fun GalleryHeroHeader(
     val languageVal = item.language
     val sizeLabelVal = uiState.localSizeLabel ?: detail.fileSizeLabel
     val downloadVal = uiState.activeDownload
-    val progressVal = uiState.workResumeProgress ?: uiState.readingProgress
+    val progressVal = uiState.workResumeProgress
 
     val ambientGlowTint = rememberGalleryHeroTint(onAmbientTintResolved, item)
 
@@ -76,7 +76,7 @@ internal fun GalleryHeroHeader(
                 uiState, detail, actions, item, primaryAuthor, coverAspect, ratingVal,
                 dateLabelVal, languageVal, sizeLabelVal, downloadVal, progressVal, canReadImages,
             )
-            GalleryReadActions(uiState, detail, actions.onOpenReader, actions.onOpenResumeTarget)
+            GalleryReadActions(uiState, detail, actions.onOpenReader, actions.onRead)
         }
 
         GallerySecondaryAuthorsRow(detail.authors, actions.onOpenAuthor, actions.onLongPressAuthor)

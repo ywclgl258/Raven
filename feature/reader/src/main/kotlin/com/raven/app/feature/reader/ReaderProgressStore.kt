@@ -158,14 +158,13 @@ internal class ReaderProgressStore(
         val detail = tail?.detail ?: viewport.detail ?: return
         val total = tail?.pageNumbers?.size ?: viewport.totalPages
         val offset = if (tail != null) viewport.activeStripChapterOffsetPx else viewport.stripScrollOffsetPx
-        val chapterId = viewport.chapters.getOrNull(viewport.stripTailChapterIndex)?.id
         val (jobs, write) = synchronized(this) {
             stripHandoffInProgress = true
             pendingAppended = null
             val jobs = listOfNotNull(primaryJob, appendedJob, finalJob)
             cancel()
             val write = snapshot(viewport, detail, tail?.mediaId ?: mediaId, tail?.url ?: detail.item.url,
-                detail.item.title, total, total, offset, completed = true, completedChapterId = chapterId)
+                detail.item.title, total, total, offset, completed = true)
             jobs to write
         }
         jobs.forEach { it.join() }
@@ -201,30 +200,25 @@ internal class ReaderProgressStore(
         page: Int,
         offset: Int,
         completed: Boolean = false,
-        completedChapterId: String? = null,
     ): ReaderProgressWrite? {
         if (isInvalidSiteId) return null
         val total = totalPages.coerceAtLeast(1)
-        val targetUrl = url.ifBlank { routeUrl }
         val series = seriesFor(detail)
+        val chapter = viewport.chapters.boundSerialChapter(detail.item, series?.seriesId, id)
+        val bound = chapter?.takeIf { id == series?.seriesId }
         return ReaderProgressWrite(
             version = ++nextVersion,
             progress = ReadingProgress(
-                siteId = siteId, mediaId = id, url = targetUrl, title = title,
+                siteId = siteId, mediaId = bound?.id ?: id, url = bound?.url ?: url.ifBlank { routeUrl },
+                title = bound?.title ?: title,
                 coverUrl = detail.item.coverUrl, kind = detail.item.kind,
                 currentPage = page.coerceIn(1, total), totalPages = total, completed = completed,
                 updatedAt = clock(), scrollOffsetPx = offset.coerceAtLeast(0), seriesId = series?.seriesId,
                 seriesTitle = series?.title?.takeIf(String::isNotBlank),
                 seriesUrl = series?.url?.takeIf(String::isNotBlank),
             ),
-            completedChapterId = if (completed) completedChapterId else resolveChapterId(viewport, detail, id, targetUrl),
+            completedChapterId = chapter?.id,
         )
     }
 
-    private fun resolveChapterId(viewport: ReaderUiState, detail: GalleryDetail, id: String, url: String): String? {
-        val item = detail.item
-        val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
-        return viewport.chapters.firstOrNull { chapter -> isMatchingSerialChapter(chapter, id, url, hints) }?.id
-            ?: id.takeIf { it.isNotBlank() && viewport.isSerialComic }
-    }
 }

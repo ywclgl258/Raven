@@ -349,6 +349,7 @@ class ReadingResumeTest {
         val unprovable = listOf(
             "the bare work key" to base,
             "a foreign prefix" to base.copy(mediaId = "other:chapter"),
+            "a blank legacy work id" to base.copy(seriesId = null, mediaId = "  :chapter"),
             "a blank chapter side" to base.copy(mediaId = "work:"),
             "a colon-free blank chapter id" to base.copy(mediaId = " "),
         )

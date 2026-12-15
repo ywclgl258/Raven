@@ -145,13 +145,15 @@ internal class ReaderGalleryLoader(
 
     private suspend fun applyLoadedSnapshot(forceRefresh: Boolean, spreadAnchor: Int?) {
         val effectivePrefs = preferences.currentEffective()
-        val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)
         val prepared = handoff.take(route).takeUnless { forceRefresh }
         val snapshot = prepared?.snapshot ?: withContext(dispatchers.io) {
             pageLoader.loadDetail(siteId = siteId, mediaId = mediaId, url = url, offlineOnly = offlineOnly)
         }
         val detail = snapshot.detail
         chapters.onDetailLoaded(detail)
+        val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)?.takeUnless {
+            detail.item.kind.isSerialComic && chapters.seriesFor(detail)?.seriesId == mediaId
+        }
         val totalPages = detail.pageCount.coerceAtLeast(detail.pages.size).coerceAtLeast(1)
         val pageNumbers = resolvePageNumbers(snapshot, totalPages)
         seedAspectRatios(detail)

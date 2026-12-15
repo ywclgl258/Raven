@@ -31,20 +31,12 @@ import com.raven.app.core.model.GalleryDetail
 internal fun RowScope.GalleryReadAction(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
-    onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
+    onRead: () -> Unit,
 ) {
     if (detail.pageCount > 0 || detail.pages.isNotEmpty()) {
         RavenPrimaryButton(
             text = uiState.primaryCtaLabel,
-            onClick = {
-                val target = uiState.resumeTarget
-                if (target != null) {
-                    onOpenResumeTarget(target)
-                } else {
-                    onOpenReader(uiState.resumeStartPage, uiState.isLocal)
-                }
-            },
+            onClick = onRead,
             modifier = Modifier
                 .weight(1f)
                 .heightIn(min = 56.dp)
@@ -86,7 +78,7 @@ internal fun RowScope.GalleryOfflineReadAction(
         onClick = {
             // The offline copy is keyed by the id it was saved under, and a page saved against the
             // bare work id cannot name a chapter: open it at its first page instead of seeking.
-            onOpenReader(uiState.offlineStartPage, true)
+            onOpenReader(uiState.offlineOpenPage, true)
         },
     )
 }
@@ -96,14 +88,14 @@ internal fun GalleryReadActions(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
     onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
+    onRead: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GalleryReadAction(uiState, detail, onOpenReader, onOpenResumeTarget)
+        GalleryReadAction(uiState, detail, onRead)
 
         GalleryOfflineReadAction(uiState, onOpenReader)
     }

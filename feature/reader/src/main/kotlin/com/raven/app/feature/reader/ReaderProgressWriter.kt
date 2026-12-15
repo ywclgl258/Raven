@@ -39,8 +39,12 @@ internal class ReaderProgressWriter(
             preferences.privacy.isIncognitoForSite(progress.siteId)
         ) return@withLock
 
-        val result = history.saveReadingProgress(progress)
         val seriesId = progress.seriesId
+        // An existing bare work row may describe a different chapter from an earlier catalogue.
+        if (previous == null && progress.kind.isSerialComic && progress.mediaId == seriesId &&
+            history.getReadingProgress(progress.siteId, progress.mediaId) != null
+        ) return@withLock
+        val result = history.saveReadingProgress(progress)
         val chapterId = snapshot.completedChapterId
         if (result.completed && seriesId != null && chapterId != null) {
             subscriptions?.recordSeriesChapterRead(progress.siteId, seriesId, chapterId)

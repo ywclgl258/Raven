@@ -34,14 +34,18 @@ internal suspend fun HipmhSitePlugin.loadChapters(
     val shortMid = configMid?.takeIf { it.isNotBlank() } ?: mid.substringBefore('-')
     val seen = LinkedHashMap<String, ChapterEntry>()
     var page = 1
-    var totalPages = 1
-
-    while (page <= totalPages && page <= HipmhSitePlugin.MAX_CHAPTER_PAGES) {
-        val data = fetchChapterPage(shortMid, page, throwOnError)?.safeObject("data") ?: break
-        val items = data.safeArray("items").orEmpty()
-        if (items.isEmpty()) break
-        val addedThisPage = collectChapterItems(items, seen)
-        totalPages = nextChapterTotalPages(data, page, addedThisPage, items.size) ?: break
+    var declaredPages: Int? = null
+    while (page <= HipmhSitePlugin.MAX_CHAPTER_PAGES) {
+        val data = fetchChapterPage(shortMid, page, throwOnError)?.safeObject("data")
+        data?.safeInt("total_pages")?.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
+        val items = data?.safeArray("items").orEmpty()
+        if (collectChapterItems(items, seen) == 0) {
+            if (throwOnError && ((declaredPages ?: 0) > 1 || items.isNotEmpty())) throw truncatedChapters()
+            break
+        }
+        val hasNext = declaredPages?.let { page < it } ?: (items.size >= HipmhSitePlugin.CHAPTER_PAGE_SIZE)
+        if (!hasNext) break
+        if (page == HipmhSitePlugin.MAX_CHAPTER_PAGES && throwOnError) throw truncatedChapters()
         page++
     }
     return seen.values.toList()
@@ -90,21 +94,8 @@ private fun collectChapterItems(items: List<JsonElement>, seen: MutableMap<Strin
     return addedThisPage
 }
 
-/** Next page number when the chapter list should continue, else `null` (stop). */
-private fun nextChapterTotalPages(
-    data: JsonObject,
-    page: Int,
-    addedThisPage: Int,
-    itemCount: Int,
-): Int? {
-    val declaredTotalPages = data.safeInt("total_pages")
-    if (declaredTotalPages != null) {
-        val totalPages = declaredTotalPages.coerceAtLeast(page)
-        return totalPages.takeIf { addedThisPage > 0 && page < totalPages }
-    }
-    if (addedThisPage == 0 || itemCount < HipmhSitePlugin.CHAPTER_PAGE_SIZE) return null
-    return page + 1
-}
+private fun truncatedChapters() =
+    SiteException.TruncatedCatalog("嬉皮漫畫章节目录未能完整加载，请重试", siteId = SiteId.HIPMH)
 
 internal suspend fun HipmhSitePlugin.loadChapterFeed(mid: String): FeedPage {
     val chapters = loadChapters(mid, throwOnError = true)

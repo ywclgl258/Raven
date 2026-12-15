@@ -91,14 +91,7 @@ fun ReadingProgress.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
  * record carries one, else the legacy `work:chapter` prefix, else the media id itself. Stable ids
  * are used verbatim — an explicit series id is never trimmed or rewritten into another identity.
  */
-private fun ReadingResumeRecord.workIdentity(): String {
-    seriesId?.takeIf { it.isNotBlank() }?.let { return it }
-    val separator = mediaId.indexOf(':')
-    return if (separator > 0 && kind.isSerialComic) mediaId.substring(0, separator) else mediaId
-}
-
-/** Work identity this serial record belongs to, for opening its directory. */
-fun ReadingResumeRecord.serialWorkId(): String = workIdentity()
+fun ReadingResumeRecord.serialWorkId(): String = readingWorkId(seriesId, mediaId, kind)
 
 /**
  * The chapter this serial record provably addresses, or null when it cannot name one.
@@ -125,7 +118,7 @@ fun ReadingResumeRecord.provenChapterId(): String? {
         return mediaId.takeIf { it.isNotBlank() && ':' !in it }
     }
     val separator = mediaId.indexOf(':')
-    if (separator <= 0 || separator == mediaId.lastIndex) return null
+    if (separator <= 0 || mediaId.substring(0, separator).isBlank()) return null
     return mediaId.substring(separator + 1).takeIf { it.isNotBlank() }
 }
 

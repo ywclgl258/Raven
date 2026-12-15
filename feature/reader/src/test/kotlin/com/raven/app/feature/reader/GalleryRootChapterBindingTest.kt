@@ -78,43 +78,13 @@ class GalleryRootChapterBindingTest {
         seriesId = workId,
     )
 
-    private fun navigation(navigator: RecordingNavigator, detail: GalleryDetail, state: GalleryDetailUiState) =
+    private fun navigation(navigator: RecordingGalleryNavigator, detail: GalleryDetail, state: GalleryDetailUiState) =
         GalleryDetailNavigation(navigator, state, detail, null) { navigator.chapterPickRequests += 1 }
-
-    private class RecordingNavigator : ReaderNavigator {
-        data class Open(val mediaId: String, val url: String, val startPage: Int, val offlineOnly: Boolean)
-        val opens = mutableListOf<Open>()
-        var chapterPickRequests = 0
-
-        override fun openReader(
-            siteId: SiteId,
-            mediaId: String,
-            url: String,
-            startPage: Int,
-            offlineOnly: Boolean,
-            queueToken: String?,
-            parent: RavenRoute.ReaderParent?,
-        ) {
-            opens += Open(mediaId, url, startPage, offlineOnly)
-        }
-
-        override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
-        override fun openTagFeed(siteId: SiteId, tag: TagRef) = Unit
-        override fun openAuthorFeed(siteId: SiteId, author: AuthorRef) = Unit
-        override fun openTagSearch(tag: TagRef, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
-        override fun openAuthorSearch(author: AuthorRef, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
-        override fun openSiteAccount(siteId: SiteId) = Unit
-        override fun setSystemBarsVisible(visible: Boolean) = Unit
-        override fun setReaderBrightness(value: Float) = Unit
-        override fun setKeepScreenOn(enabled: Boolean) = Unit
-        override fun shareFiles(uris: List<Uri>, mimeType: String, subject: String) = Unit
-        override fun navigateBack() = Unit
-    }
 
     @Test
     fun `opening the reader from a serial root binds the chapter its pages belong to`() {
         val detail = rootDetail(loadedUuid = "A")
-        val navigator = RecordingNavigator()
+        val navigator = RecordingGalleryNavigator()
         val chapters = listOf(chapter("B"), chapter("A"))
         val navigation = GalleryDetailNavigation(navigator, uiState(detail, chapters), detail, null)
 
@@ -131,13 +101,13 @@ class GalleryRootChapterBindingTest {
         val chapterDetail = rootDetail(loadedUuid = "A").let { sample ->
             sample.copy(item = sample.item.copy(id = "$workId:A", extra = mapOf("comicId" to workId, "chapterUuid" to "A")))
         }
-        val chapterNav = RecordingNavigator()
+        val chapterNav = RecordingGalleryNavigator()
         GalleryDetailNavigation(chapterNav, uiState(chapterDetail), chapterDetail, null)
             .openReader(page = 3, offline = false)
         assertEquals("$workId:A", chapterNav.opens.single().mediaId)
 
         val photo = sampleGalleryDetail(siteId = site, mediaId = "photo-set", pageCount = 12, kind = MediaKind.PHOTO)
-        val photoNav = RecordingNavigator()
+        val photoNav = RecordingGalleryNavigator()
         GalleryDetailNavigation(
             photoNav,
             uiState(photo, chapters = emptyList(), workSeriesId = null),
@@ -175,7 +145,7 @@ class GalleryRootChapterBindingTest {
 
         assertNull("the page cannot name its chapter", state.resumeTarget)
         assertTrue("the user must pick a chapter instead", state.resumeNeedsChapterPick)
-        assertEquals("开始阅读", state.primaryCtaLabel)
+        assertEquals("选择章节继续", state.primaryCtaLabel)
     }
 
     @Test
@@ -195,8 +165,36 @@ class GalleryRootChapterBindingTest {
     }
 
     @Test
-    fun `an unprovable root record never opens its page and asks for a chapter instead`() {
-        // A root that carries no chapter hint and has no catalogue yet can bind nothing.
+    fun chapterProgressSurvivesANewerRootAndOfflineOnlyStaysOnTheDownload() {
+        val detail = rootDetail("A").copy(item = chapter("A"))
+        val own = progress("$workId:A", 7)
+        val state = uiState(
+            detail, progress = own,
+            progressByMediaId = listOf(own, progress(workId, 12).copy(updatedAt = own.updatedAt + 1)).associateBy { it.mediaId },
+        )
+        assertEquals(7, state.resumeStartPage)
+        assertEquals(7, state.offlineOpenPage)
+        val other = progress("$workId:B", 9).copy(updatedAt = own.updatedAt + 2)
+        val offline = state.copy(offlineOnly = true, readingProgressByMediaId = state.readingProgressByMediaId + (other.mediaId to other))
+        assertEquals(own.mediaId, offline.resumeTarget?.item?.id)
+        assertEquals(7, offline.resumeStartPage)
+        assertEquals(own, offline.workResumeProgress)
+    }
+
+    @Test
+    fun ordinaryAlbumWithComicMetadataAndNoCatalogueResumesItsOwnPage() {
+        val root = rootDetail("A")
+        val album = root.copy(item = root.item.copy(kind = MediaKind.COMIC), chaptersUrl = null)
+        val state = uiState(album, chapters = emptyList(), progress = progress(workId, 7).copy(kind = MediaKind.COMIC))
+        assertFalse(state.resumeNeedsChapterPick)
+        assertEquals(7, state.resumeTarget?.startPage)
+        assertEquals(7, state.offlineOpenPage)
+    }
+
+    @Test
+    fun `a multi chapter root with an unprovable record asks for a chapter instead of replaying its page`() {
+        // A catalogue exists, so the picker is a real destination: the automatic resume must not
+        // carry the unknown page anywhere, while an explicit tap on the current preview still works.
         val root = rootDetail(loadedUuid = "B")
         val detail = root.copy(item = root.item.copy(extra = mapOf("comicId" to workId)))
         val records = listOf(
@@ -206,23 +204,29 @@ class GalleryRootChapterBindingTest {
             "no series id" to progress(workId, 12).copy(seriesId = null),
         )
         records.forEach { (label, record) ->
-            val navigator = RecordingNavigator()
-            val state = uiState(detail, chapters = emptyList(), progressByMediaId = mapOf(workId to record))
+            val navigator = RecordingGalleryNavigator()
+            val state = uiState(detail, progressByMediaId = mapOf(workId to record))
             assertNull("$label cannot name its chapter", state.resumeTarget)
             assertTrue("$label must ask for a chapter", state.resumeNeedsChapterPick)
-            assertEquals("$label starts the offline copy at page 1", 1, state.offlineStartPage)
+            assertEquals("$label starts its own page at the first page", 1, state.resumeStartPage)
+            assertEquals("$label starts its download at the first page", 1, state.offlineOpenPage)
 
-            navigation(navigator, detail, state).openReader(page = 12, offline = false)
+            val navigation = navigation(navigator, detail, state)
+            navigation.openPrimary()
+            assertEquals(1, navigator.chapterPickRequests)
+            assertTrue(navigator.opens.isEmpty())
+            navigation.openReader(page = 12, offline = false)
 
-            assertTrue("$label must not open a chapter", navigator.opens.isEmpty())
-            assertEquals("$label shows the picker notice", 1, navigator.chapterPickRequests)
+            val open = navigator.opens.single()
+            assertEquals("$label keeps the root key", workId, open.mediaId)
+            assertEquals("$label preserves the explicitly selected preview page", 12, open.startPage)
         }
     }
 
     @Test
-    fun `a bound root drops the unprovable page and opens the displayed chapter at its first page`() {
+    fun `explicit preview page on a bound root takes precedence over old history`() {
         val detail = rootDetail(loadedUuid = "A")
-        val navigator = RecordingNavigator()
+        val navigator = RecordingGalleryNavigator()
         val state = uiState(
             detail = detail,
             chapters = listOf(chapter("B"), chapter("A")),
@@ -233,8 +237,35 @@ class GalleryRootChapterBindingTest {
 
         val open = navigator.opens.single()
         assertEquals("$workId:A", open.mediaId)
-        assertEquals("the page belonged to an unknown chapter", 1, open.startPage)
+        assertEquals("an explicit preview tap stays on the page the user pointed at", 12, open.startPage)
         assertEquals(0, navigator.chapterPickRequests)
+    }
+
+    @Test
+    fun `a single chapter serial root opens its only chapter even without a chapters url`() {
+        // Copy / Hipmh / Baozimh expose a single-chapter work as a serial root without chaptersUrl.
+        val root = sampleGalleryDetail(siteId = SiteId.MANGACOPY, mediaId = workId, pageCount = 20, kind = MediaKind.SERIAL_COMIC)
+        val detail = root.copy(
+            item = root.item.copy(
+                id = workId,
+                url = "https://mangacopy.example/comic/$workId",
+                extra = mapOf("comicId" to workId, "chapterUuid" to "only"),
+            ),
+            chaptersUrl = null,
+        )
+        val navigator = RecordingGalleryNavigator()
+        val state = uiState(
+            detail = detail,
+            chapters = listOf(chapter("only")),
+            progressByMediaId = mapOf(workId to progress(workId, 12)),
+        )
+        assertFalse("the single chapter has no picker", state.resumeNeedsChapterPick)
+
+        navigation(navigator, detail, state).openReader(page = 7, offline = false)
+
+        val open = navigator.opens.single()
+        assertEquals("$workId:only", open.mediaId)
+        assertEquals(7, open.startPage)
     }
 
     @Test
@@ -257,7 +288,7 @@ class GalleryRootChapterBindingTest {
             extra = mapOf("comicId" to workId, "chapterSlot" to "0_1"),
         )
         val foreign = slotChapter.copy(id = "other:0_1", extra = mapOf("comicId" to "other", "chapterSlot" to "0_1"))
-        val navigator = RecordingNavigator()
+        val navigator = RecordingGalleryNavigator()
         val state = uiState(detail, chapters = listOf(foreign, slotChapter))
 
         navigation(navigator, detail, state).openReader(page = 1, offline = false)
@@ -268,7 +299,7 @@ class GalleryRootChapterBindingTest {
     @Test
     fun `an offline only screen keeps the root key and never rebinds to a chapter copy`() {
         val detail = rootDetail(loadedUuid = "A")
-        val navigator = RecordingNavigator()
+        val navigator = RecordingGalleryNavigator()
         val state = uiState(
             detail = detail,
             chapters = listOf(chapter("A"), chapter("B")),
@@ -279,14 +310,14 @@ class GalleryRootChapterBindingTest {
 
         val open = navigator.opens.single()
         assertEquals("the downloaded copy lives under the root key", workId, open.mediaId)
-        assertEquals("its unknown page is not replayed", 1, open.startPage)
+        assertEquals("the explicit page on this copy is kept", 12, open.startPage)
         assertTrue(open.offlineOnly)
     }
 
     @Test
     fun `the root copy and a chapter copy stay on their own keys`() {
         val detail = rootDetail(loadedUuid = "A")
-        val navigator = RecordingNavigator()
+        val navigator = RecordingGalleryNavigator()
         val state = uiState(
             detail = detail,
             chapters = listOf(chapter("A"), chapter("B")),
@@ -301,7 +332,7 @@ class GalleryRootChapterBindingTest {
         navigation.openChapter(chapter("B"))
 
         assertEquals(listOf(workId, "$workId:B"), navigator.opens.map { it.mediaId })
-        assertEquals(listOf(1, 7), navigator.opens.map { it.startPage })
+        assertEquals(listOf(12, 7), navigator.opens.map { it.startPage })
         assertTrue("the explicit offline copy is offline only", navigator.opens.first().offlineOnly)
         assertFalse("a chapter copy opens through the normal path", navigator.opens.last().offlineOnly)
     }
@@ -328,9 +359,39 @@ class GalleryRootChapterBindingTest {
         assertEquals(hid, target.item.id)
         assertEquals(12, target.startPage)
 
-        val navigator = RecordingNavigator()
-        navigation(navigator, detail, state).openResume(target)
+        val navigator = RecordingGalleryNavigator()
+        navigation(navigator, detail, state).openPrimary()
         assertEquals(hid, navigator.opens.single().mediaId)
         assertEquals(12, navigator.opens.single().startPage)
     }
+}
+
+internal class RecordingGalleryNavigator : ReaderNavigator {
+    data class Open(val mediaId: String, val url: String, val startPage: Int, val offlineOnly: Boolean)
+    val opens = mutableListOf<Open>()
+    var chapterPickRequests = 0
+
+    override fun openReader(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        startPage: Int,
+        offlineOnly: Boolean,
+        queueToken: String?,
+        parent: RavenRoute.ReaderParent?,
+    ) {
+        opens += Open(mediaId, url, startPage, offlineOnly)
+    }
+
+    override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
+    override fun openTagFeed(siteId: SiteId, tag: TagRef) = Unit
+    override fun openAuthorFeed(siteId: SiteId, author: AuthorRef) = Unit
+    override fun openTagSearch(tag: TagRef, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
+    override fun openAuthorSearch(author: AuthorRef, crossSite: Boolean, sourceSiteId: SiteId?) = Unit
+    override fun openSiteAccount(siteId: SiteId) = Unit
+    override fun setSystemBarsVisible(visible: Boolean) = Unit
+    override fun setReaderBrightness(value: Float) = Unit
+    override fun setKeepScreenOn(enabled: Boolean) = Unit
+    override fun shareFiles(uris: List<Uri>, mimeType: String, subject: String) = Unit
+    override fun navigateBack() = Unit
 }

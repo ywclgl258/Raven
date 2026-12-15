@@ -102,7 +102,7 @@ internal class GalleryChapterController(
     fun autoResume(detail: GalleryDetail) {
         if (resumeApplied) return
         resumeApplied = true
-        if (detail.chaptersUrl.isNullOrBlank()) return
+        if (state().offlineOnly || detail.chaptersUrl.isNullOrBlank()) return
         chaptersJob?.cancel()
         chaptersJob = scope.launch(dispatchers.main) {
             val chapters = loadChapters(detail) ?: return@launch
@@ -113,12 +113,11 @@ internal class GalleryChapterController(
                 history.observeReadingProgressBySite(siteId).first()
             }.getOrElse { emptyList() }
             val candidates = readingHistory.filter {
-                (it.mediaId == detail.item.id || it.mediaId in chapterIds) && it.currentPage > 0
+                it.mediaId != detail.item.id && it.mediaId in chapterIds && it.currentPage > 0
             }
             // Prefer the newest unfinished chapter; a finished chapter is only a fallback.
             val resume = candidates.firstOrNull { !it.completed } ?: candidates.firstOrNull() ?: return@launch
             val chapter = chapters.firstOrNull { it.id == resume.mediaId } ?: return@launch
-            if (chapter.id == detail.item.id) return@launch
             val snapshot = try {
                 withContext(dispatchers.io) { pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false) }
             } catch (ce: CancellationException) {
@@ -174,12 +173,11 @@ internal class GalleryChapterController(
     fun resolveWorkSeriesId(detail: GalleryDetail): String? {
         val extras = detail.item.extra
         // Only serial comics group chapters; photo sets and one-shot comics keep their own id.
-        val isSerialWork = detail.item.kind.isSerialComic || extras["comicId"]?.isNotBlank() == true
-        if (!isSerialWork) return null
+        if (!detail.item.kind.isSerialComic) return null
         val explicit = listOf("comicId", "seriesId", "albumId")
             .firstNotNullOfOrNull { key -> extras[key]?.trim()?.takeIf(String::isNotBlank) }
         if (explicit != null) return explicit
-        return detail.item.id.substringBefore(':').takeIf { detail.item.id.contains(':') && it.isNotBlank() }
+        return detail.item.id.substringBefore(':').takeIf { it.isNotBlank() && (':' in detail.item.id || !detail.chaptersUrl.isNullOrBlank()) }
     }
 
     fun toggleSeriesFollow() {

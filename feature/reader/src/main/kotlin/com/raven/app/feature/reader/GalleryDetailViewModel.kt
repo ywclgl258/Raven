@@ -137,9 +137,6 @@ class GalleryDetailViewModel(
     internal fun update(transform: (GalleryDetailUiState) -> GalleryDetailUiState) = _uiState.update(transform)
     private fun emitSnackbar(message: String) = update { it.copy(snackbarMessage = message) }
 
-    /** The displayed work cannot name its chapter, so the reader is asked to pick one. */
-    internal fun showChapterPickNotice() = emitSnackbar(SERIAL_RESUME_CHAPTER_PICK_NOTICE)
-
     private val similar = GallerySimilarController(
         scope = viewModelScope,
         dispatchers = dispatchers,

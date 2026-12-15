@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,7 @@ import com.raven.app.core.model.ReaderMode
 internal fun GalleryCover(
     uiState: GalleryDetailUiState,
     onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
-    onOpenResumeTarget: (GalleryResumeTarget) -> Unit,
+    onRead: () -> Unit,
     item: MediaItem,
     coverAspect: Float,
     progressVal: ReadingProgress?,
@@ -61,6 +63,7 @@ internal fun GalleryCover(
             .width(122.dp)
             .aspectRatio(coverAspect)
             .ravenCardSurface()
+            .semantics { contentDescription = item.title }
             .let { base ->
                 if (canReadImages) {
                     base
@@ -72,12 +75,7 @@ internal fun GalleryCover(
                             onClickLabel = savedPositionLabel,
                         ) {
                             feedback.perform(RavenFeedbackEffect.TAP)
-                            val resume = uiState.resumeTarget
-                            when {
-                                savedPage != null -> onOpenReader(savedPage, uiState.isLocal)
-                                resume != null -> onOpenResumeTarget(resume)
-                                else -> onOpenReader(uiState.resumeStartPage, uiState.isLocal)
-                            }
+                            if (savedPage != null) onOpenReader(savedPage, uiState.isLocal) else onRead()
                         }
                 } else {
                     base
@@ -87,7 +85,6 @@ internal fun GalleryCover(
         RavenImage(
             url = item.coverUrl,
             siteId = item.siteId,
-            contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
@@ -142,7 +139,7 @@ internal fun GalleryTitleAndCover(
         verticalAlignment = Alignment.Top,
     ) {
         // Cover Poster
-        GalleryCover(uiState, actions.onOpenReader, actions.onOpenResumeTarget, item, coverAspect, progressVal, canReadImages)
+        GalleryCover(uiState, actions.onOpenReader, actions.onRead, item, coverAspect, progressVal, canReadImages)
 
         // Metadata Column
         Column(

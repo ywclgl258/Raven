@@ -1,8 +1,10 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,6 +46,36 @@ class MangacopyChapterCatalogTest {
         assertEquals(forward.map { it.id }.toSet(), backward.map { it.id }.toSet())
         assertEquals("stable-work:uuid-1", backward.last().id)
         assertEquals("uuid-3", backward.first().extra["chapterUuid"])
+    }
+
+    @Test
+    fun repeatedOrInvalidPageCannotFillTheDeclaredTotal() = runTest {
+        for (second in listOf("""{"uuid":"D"}""", """{"name":"missing uuid"}""")) {
+            val http = FakeHttpClientAdapter { req ->
+                val results = when {
+                    "/comic2/" in req.url -> """{"comic":{"name":"Work","path_word":"work"}}"""
+                    "offset=0" in req.url -> """{"total":4,"list":[{"uuid":"A"},{"uuid":"B"},{"uuid":"D"}]}"""
+                    else -> """{"list":[$second]}"""
+                }
+                jsonResp(req, """{"code":200,"results":$results}""")
+            }
+            val error = suspendRunCatching { MangacopySitePlugin(http).seriesSource.loadChapters("work") }.exceptionOrNull()
+            assertTrue("Expected incomplete Copy catalogue, got $error", error is SiteException.TruncatedCatalog)
+            assertEquals(SiteId.MANGACOPY, (error as SiteException).siteId)
+        }
+    }
+
+    @Test
+    fun duplicatedChaptersAcrossGroupsAndWithinOnePageAreAllowed() = runTest {
+        val http = FakeHttpClientAdapter { req ->
+            val results = when {
+                "/comic2/" in req.url -> """{"groups":{"a":{"path_word":"a"},"b":{"path_word":"b"}}}"""
+                "/group/a/" in req.url -> """{"total":2,"list":[{"uuid":"A"},{"uuid":"A"}]}"""
+                else -> """{"total":1,"list":[{"uuid":"A"}]}"""
+            }
+            jsonResp(req, """{"code":200,"results":$results}""")
+        }
+        assertEquals(listOf("work:A"), MangacopySitePlugin(http).seriesSource.loadChapters("work").map { it.id })
     }
 
     @Test

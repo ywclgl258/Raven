@@ -11,7 +11,6 @@ internal class GalleryDetailNavigation(
     private val uiState: GalleryDetailUiState,
     private val detail: GalleryDetail,
     private val parent: RavenRoute.ReaderParent?,
-    /** Called instead of opening a chapter nobody can name; the screen shows the picker notice. */
     private val onAskChapterPick: () -> Unit = {},
 ) {
     private fun read(item: MediaItem, page: Int, offline: Boolean = false) =
@@ -24,64 +23,24 @@ internal class GalleryDetailNavigation(
             parent = parent,
         )
 
-    /**
-     * Online reading and offline reading answer different questions:
-     * - offline (including an offline-only screen) the download row is keyed by the id the copy was
-     *   saved under, so the screen's own item keeps its identity: rebinding would look up a copy that
-     *   does not exist, and an unprovable root page opens at its first page instead of seeking;
-     * - online a serial root shows one chapter, so the reader is bound to that chapter and the saved
-     *   row names it. When the root can be bound, the page comes from that chapter; when neither the
-     *   displayed root nor its history can name a chapter, the reader is not opened at all and the
-     *   screen asks for a pick, so no page is replayed onto a reordered first chapter.
-     */
+    /** A preview or bookmark explicitly identifies a page of the displayed copy. */
     fun openReader(page: Int, offline: Boolean) {
-        if (offline || uiState.offlineOnly) {
-            read(detail.item, safeRootPage(page), offline = true)
-            return
-        }
-        val bound = chapterBoundItem()
-        val unboundRoot = isRootOnScreen() && bound.id == detail.item.id
-        if (unboundRoot && uiState.resumeNeedsChapterPick) {
-            onAskChapterPick()
-            return
-        }
-        // A bound chapter is a proven identity, so the row the reader saves names it; the bare root
-        // always starts at page 1 instead of carrying a page that belonged to another chapter.
-        read(bound, if (unboundRoot) RavenRoute.Reader.FIRST_PAGE else safeRootPage(page))
-    }
-
-    /** True when this screen shows the bare serial work instead of one of its chapters. */
-    private fun isRootOnScreen(): Boolean {
-        val work = uiState.workSeriesId?.takeIf(String::isNotBlank) ?: return false
-        return detail.item.id == work
-    }
-
-    /** An unprovable page is never replayed; a proven record keeps the page it saved. */
-    private fun safeRootPage(page: Int): Int =
-        if (uiState.resumeNeedsChapterPick) RavenRoute.Reader.FIRST_PAGE else page
-
-    /** The chapter entry of the displayed root, proven by the shared stable-hint matcher. */
-    private fun chapterBoundItem(): MediaItem {
         val item = detail.item
-        if (!item.kind.isSerialComic || item.id != uiState.workSeriesId) return item
-        val hints = serialChapterHints(item)
-        if (hints.isNotEmpty()) {
-            uiState.chapters.firstOrNull { chapter ->
-                isMatchingSerialChapter(
-                    chapter = chapter,
-                    currentChapterId = item.id,
-                    currentChapterUrl = item.extra["chapterUrl"].orEmpty(),
-                    hints = hints,
-                )
-            }?.let { return it }
-        }
-        // Baozimh's displayed chapter is only addressable by a work-scoped slot.
-        val slot = item.extra["chapterSlot"]
-        return uiState.chapters.firstOrNull { chapter ->
-            isMatchingChapterSlot(chapter, uiState.workSeriesId, slot)
-        } ?: item
+        val copy = offline || uiState.offlineOnly
+        val bound = if (!copy && item.id == uiState.workSeriesId) {
+            uiState.chapters.boundSerialChapter(item, uiState.workSeriesId)
+        } else null
+        read(bound ?: item, page, copy)
     }
-    fun openResume(target: GalleryResumeTarget) = read(target.item, target.startPage)
+
+    fun openPrimary() {
+        val target = uiState.resumeTarget
+        when {
+            target != null -> read(target.item, target.startPage)
+            uiState.resumeNeedsChapterPick -> onAskChapterPick()
+            else -> openReader(uiState.offlineOpenPage, uiState.isLocal)
+        }
+    }
 
     fun openChapter(chapter: MediaItem) {
         val saved = uiState.readingProgressByMediaId[chapter.id]

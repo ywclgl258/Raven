@@ -48,11 +48,13 @@ data class ReadingProgress(
  * media id itself. Never derives an identity from URLs.
  */
 val ReadingProgress.workId: String
-    get() {
-        seriesId?.takeIf { it.isNotBlank() }?.let { return it }
-        val separator = mediaId.indexOf(':')
-        return if (separator > 0 && kind.isSerialComic) mediaId.substring(0, separator) else mediaId
-    }
+    get() = readingWorkId(seriesId, mediaId, kind)
+
+internal fun readingWorkId(seriesId: String?, mediaId: String, kind: MediaKind): String {
+    seriesId?.takeIf(String::isNotBlank)?.let { return it }
+    if (!kind.isSerialComic) return mediaId
+    return mediaId.substringBefore(':').ifBlank { mediaId }
+}
 
 /**
  * True when this item is one chapter of a serial comic rather than the work itself. Chapter entries

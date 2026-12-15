@@ -48,15 +48,16 @@ private suspend fun readChapterGroup(
 ): Boolean {
     var offset = 0
     var expectedTotal: Int? = null
+    // Groups may legitimately overlap. Only lack of progress within this group signals a repeated page.
+    val groupIds = hashSetOf<String>()
     repeat(MAX_CHAPTER_PAGES) {
         val page = fetchPage(offset)
         val rows = page.safeArray("list") ?: return false
         val total = page.safeInt("total")
         if (total != null && total >= 0) expectedTotal = maxOf(expectedTotal ?: 0, total)
-        for (row in rows) {
-            val chapter = (row as? JsonObject)?.toChapter(groupPath, groupName) ?: continue
-            chapters.putIfAbsent(chapter.uuid, chapter)
-        }
+        val entries = rows.mapNotNull { (it as? JsonObject)?.toChapter(groupPath, groupName) }
+        if (rows.isNotEmpty() && !groupIds.addAll(entries.map { it.uuid })) return false
+        entries.forEach { chapters.putIfAbsent(it.uuid, it) }
         offset += rows.size
         // Some servers cap the requested page size or drop the total on later pages.
         if (expectedTotal?.let { offset >= it } ?: (rows.size < CHAPTER_PAGE_SIZE)) return true

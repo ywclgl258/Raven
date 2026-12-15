@@ -177,7 +177,7 @@ private fun GalleryHeader(
         detail = detail,
         actions = GalleryHeroActions(
             onOpenReader = navigation::openReader,
-            onOpenResumeTarget = navigation::openResume,
+            onRead = navigation::openPrimary,
             onOpenAuthor = navigation::openAuthor,
             onLongPressAuthor = actions.metadataActions.openAuthorActions,
             onToggleWatchLater = actions.collectionActions.toggleWatchLater,

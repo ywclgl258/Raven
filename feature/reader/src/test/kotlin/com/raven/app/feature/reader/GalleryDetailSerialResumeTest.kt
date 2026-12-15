@@ -50,11 +50,11 @@ class GalleryDetailSerialResumeTest {
             },
         )
         val chaptersGate = CompletableDeferred<Unit>()
-        val feed = feedSource {
+        val feed = serialChapterFeed {
             chaptersGate.await()
             FeedPage(items = chapters)
         }
-        val viewModel = viewModel(harness, selected, loader, feed)
+        val viewModel = serialGalleryViewModel(harness, selected, loader, feed)
         advanceUntilIdle()
         assertEquals(selected.item.id, viewModel.uiState.value.detail?.item?.id)
 
@@ -90,12 +90,17 @@ class GalleryDetailSerialResumeTest {
                 OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
             },
         )
-        val viewModel = viewModel(harness, root, loader, feedSource { FeedPage(items = chapters) })
+        val viewModel = serialGalleryViewModel(harness, root, loader, serialChapterFeed { FeedPage(items = chapters) })
 
         advanceUntilIdle()
 
         assertEquals(resumeDetail.item.id, viewModel.uiState.value.detail?.item?.id)
         assertEquals(48, viewModel.uiState.value.readingProgress?.currentPage)
+
+        harness.nowMs += 2
+        saveProgress(harness, chapters[1], page = 7)
+        advanceUntilIdle()
+        assertEquals("The offline action follows the displayed chapter", 7, viewModel.uiState.value.offlineOpenPage)
 
         // Favorite toggle after serial auto-resume must sync UI isFavorite state with the resumed chapter id
         assertFalse(viewModel.uiState.value.isFavorite)
@@ -113,11 +118,11 @@ class GalleryDetailSerialResumeTest {
                 OfflineGallerySnapshot(selected, emptyList(), emptyList(), "", false)
             },
         )
-        val viewModel = viewModel(
+        val viewModel = serialGalleryViewModel(
             harness = harness,
             detail = selected,
             loader = loader,
-            feed = feedSource { error("章节源暂时不可用") },
+            feed = serialChapterFeed { error("章节源暂时不可用") },
         )
 
         advanceUntilIdle()
@@ -139,7 +144,7 @@ class GalleryDetailSerialResumeTest {
                 OfflineGallerySnapshot(current, emptyList(), emptyList(), "", false)
             },
         )
-        val viewModel = viewModel(harness, current, loader, feedSource { FeedPage(items = chapters) })
+        val viewModel = serialGalleryViewModel(harness, current, loader, serialChapterFeed { FeedPage(items = chapters) })
 
         advanceUntilIdle()
 
@@ -186,7 +191,7 @@ class GalleryDetailSerialResumeTest {
                     OfflineGallerySnapshot(current, emptyList(), emptyList(), "", false)
                 },
             )
-            val viewModel = viewModel(harness, current, loader, feedSource { FeedPage(items = chapters) })
+            val viewModel = serialGalleryViewModel(harness, current, loader, serialChapterFeed { FeedPage(items = chapters) })
 
             advanceUntilIdle()
 
@@ -218,48 +223,6 @@ class GalleryDetailSerialResumeTest {
         assertNull(readState.nextUnreadBoundaryLabel)
         assertNull(readState.progressLabel(chapter.id))
         assertFalse(readState.isCompleted(chapter.id))
-    }
-
-    private fun viewModel(
-        harness: ReaderTestHarness,
-        detail: GalleryDetail,
-        loader: ReaderPageLoader,
-        feed: FeedSource,
-    ): GalleryDetailViewModel {
-        val siteDescriptor = sampleSiteDescriptor(SiteId.MANGACOPY, primaryKind = MediaKind.SERIAL_COMIC)
-        val plugin = object : SitePlugin {
-            override val descriptor = siteDescriptor
-            override val feedSource = feed
-        }
-        return GalleryDetailViewModel(
-            route = RavenRoute.GalleryDetail(
-                siteId = detail.item.siteId.value,
-                mediaId = detail.item.id,
-                url = detail.item.url,
-            ),
-            dependencies = GalleryDetailViewModelDependencies(
-                siteRegistry = SiteRegistry(listOf(plugin)),
-                pageLoader = loader,
-                localLibraryImporter = harness.localLibraryImporter,
-                downloadGateway = FakeGalleryDownloadGateway(),
-                exportGateway = harness.exportGateway,
-                historyRepository = harness.historyRepository,
-                favoriteRepository = harness.favoriteRepository,
-                shelfRepository = harness.shelfRepository,
-                bookmarkRepository = harness.bookmarkRepository,
-                subscriptionRepository = harness.subscriptionRepository,
-                preferencesRepository = harness.preferencesRepository,
-                dispatchers = harness.dispatchers,
-            ),
-            options = GalleryDetailViewModelOptions(
-                clock = harness.clock,
-            ),
-        )
-    }
-
-    private fun feedSource(load: suspend () -> FeedPage): FeedSource = object : FeedSource {
-        override suspend fun loadHome(language: ComicLanguage): HomeFeed = HomeFeed(siteId = SiteId.MANGACOPY)
-        override suspend fun loadFeed(request: FeedRequest): FeedPage = load()
     }
 
     private fun progressOf(
@@ -313,4 +276,46 @@ class GalleryDetailSerialResumeTest {
             chaptersUrl = "https://mangacopy.example/comic/parent#chapters",
         )
     }
+}
+
+internal fun serialGalleryViewModel(
+    harness: ReaderTestHarness,
+    detail: GalleryDetail,
+    loader: ReaderPageLoader,
+    feed: FeedSource,
+): GalleryDetailViewModel {
+    val siteDescriptor = sampleSiteDescriptor(SiteId.MANGACOPY, primaryKind = MediaKind.SERIAL_COMIC)
+    val plugin = object : SitePlugin {
+        override val descriptor = siteDescriptor
+        override val feedSource = feed
+    }
+    return GalleryDetailViewModel(
+        route = RavenRoute.GalleryDetail(
+            siteId = detail.item.siteId.value,
+            mediaId = detail.item.id,
+            url = detail.item.url,
+        ),
+        dependencies = GalleryDetailViewModelDependencies(
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            pageLoader = loader,
+            localLibraryImporter = harness.localLibraryImporter,
+            downloadGateway = FakeGalleryDownloadGateway(),
+            exportGateway = harness.exportGateway,
+            historyRepository = harness.historyRepository,
+            favoriteRepository = harness.favoriteRepository,
+            shelfRepository = harness.shelfRepository,
+            bookmarkRepository = harness.bookmarkRepository,
+            subscriptionRepository = harness.subscriptionRepository,
+            preferencesRepository = harness.preferencesRepository,
+            dispatchers = harness.dispatchers,
+        ),
+        options = GalleryDetailViewModelOptions(
+            clock = harness.clock,
+        ),
+    )
+}
+
+internal fun serialChapterFeed(load: suspend () -> FeedPage): FeedSource = object : FeedSource {
+    override suspend fun loadHome(language: ComicLanguage): HomeFeed = HomeFeed(siteId = SiteId.MANGACOPY)
+    override suspend fun loadFeed(request: FeedRequest): FeedPage = load()
 }

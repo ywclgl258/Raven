@@ -80,6 +80,23 @@ internal fun isMatchingChapterSlot(chapter: MediaItem, workId: String?, slot: St
     return chapter.extra["comicId"] == work && chapter.extra["chapterSlot"] == value
 }
 
+/** A work page can describe a chapter without using its id. Never infer one from list order. */
+internal fun List<MediaItem>.boundSerialChapter(item: MediaItem, workId: String?, mediaId: String = item.id): MediaItem? {
+    if (!item.kind.isSerialComic || workId.isNullOrBlank() || isEmpty()) return null
+    val hints = serialChapterHints(item)
+    val chapterUrl = item.extra["chapterUrl"].orEmpty()
+    return singleOrNull { chapter ->
+        val owner = chapter.extra["comicId"] ?: chapter.extra["seriesId"]
+        val sameWork = (owner.isNullOrBlank() || owner == workId) &&
+            (':' !in chapter.id || chapter.id.startsWith("$workId:"))
+        chapter.siteId == item.siteId && chapter.kind.isSerialComic && sameWork &&
+            chapter.id.isNotBlank() && chapter.id != workId && chapter.url.isNotBlank() &&
+            if (mediaId != workId) chapter.id == mediaId
+            else isMatchingSerialChapter(chapter, mediaId, chapterUrl, hints) ||
+                isMatchingChapterSlot(chapter, workId, item.extra["chapterSlot"])
+    }
+}
+
 /**
  * First chapter strictly after [currentChapter] whose history is absent or unfinished.
  * Chapters before the current one are never suggested; a missing current match scans from the

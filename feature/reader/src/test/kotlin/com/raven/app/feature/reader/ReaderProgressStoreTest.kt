@@ -2,7 +2,11 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.entity.ReadingProgressEntity
+import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +14,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -22,6 +27,78 @@ import org.junit.rules.TemporaryFolder
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderProgressStoreTest {
     @get:Rule val folder = TemporaryFolder()
+
+    private val site = SiteId.BAOZIMH
+    private val chapter = MediaItem(
+        siteId = site, id = "work:0_1", url = "https://example.org/work/0_1", title = "第一章",
+        kind = MediaKind.SERIAL_COMIC, extra = mapOf("comicId" to "work", "chapterSlot" to "0_1"),
+    )
+    private val root = chapter.copy(id = "work", url = "https://example.org/work")
+
+    private suspend fun TestScope.saveChapter(
+        item: MediaItem,
+        catalogue: List<MediaItem>,
+        expectedSeen: List<String>,
+        offline: Boolean = false,
+        save: suspend ReaderProgressStore.(ReaderUiState) -> Unit = { flushNow() },
+    ) {
+        val harness = ReaderTestHarness(StandardTestDispatcher(testScheduler), folder.newFolder())
+        harness.seriesFollowDao.upsert(
+            SeriesFollowEntity(
+                siteId = site.value, seriesId = root.id, title = root.title, url = root.url,
+                createdAt = 1L, lastCheckedAt = 1L, seenChapterIds = emptyList(),
+            ),
+        )
+        val old = ReadingProgress(
+            site, root.id, root.url, root.title, kind = root.kind, currentPage = 7,
+            totalPages = 20, updatedAt = 1L, seriesId = root.id,
+        )
+        if (item == root) harness.historyRepository.saveReadingProgress(old)
+        val detail = sampleGalleryDetail(site, item.id, pageCount = 2).copy(item = item)
+        val state = ReaderUiState(
+            siteId = site, mediaId = item.id, url = item.url, offlineOnly = offline, detail = detail,
+            chapters = catalogue, currentPage = 2, totalPages = 2,
+        )
+        val store = ReaderProgressStore(
+            ReaderProgressStoreDependencies(
+                site, item.id, item.url, false, harness.historyRepository, harness.subscriptionRepository,
+                harness.preferencesRepository, harness.dispatchers, this,
+            ),
+            ReaderProgressStoreBindings(backgroundScope, harness.clock, { state }, { resolveReaderParent(it) }),
+        )
+        store.save(state)
+        runCurrent()
+        val seen = harness.seriesFollowDao.getOne(site.value, root.id)?.seenChapterIds
+        assertEquals("Only a uniquely bound completed chapter counts", expectedSeen, seen)
+        if (item == root) assertEquals(old, harness.historyRepository.getReadingProgress(site, root.id))
+        if (item != root || expectedSeen.isNotEmpty()) {
+            val saved = requireNotNull(harness.historyRepository.getReadingProgress(site, chapter.id))
+            assertTrue(saved.completed)
+            assertEquals(chapter.url, saved.url)
+        }
+    }
+
+    @Test
+    fun unboundOrAmbiguousCompletionKeepsHistoryWithoutAdvancingFollows() = runTest {
+        val foreign = chapter.copy(id = "other:0_1", extra = chapter.extra + ("comicId" to "other"))
+        for (catalogue in listOf(emptyList(), listOf(chapter, chapter), listOf(foreign), listOf(chapter.copy(siteId = SiteId.HIPMH)))) {
+            saveChapter(chapter, catalogue, emptyList())
+        }
+        saveChapter(chapter, listOf(chapter), listOf(chapter.id))
+    }
+
+    @Test
+    fun offlineAndUnknownRootsNeverOverwriteTheLegacyRow() = runTest {
+        saveChapter(root, emptyList(), emptyList(), offline = true) { flush() }
+        saveChapter(root, emptyList(), emptyList()) { schedule(2, 0); flushNow() }
+    }
+
+    @Test
+    fun boundRootRecordsItsRealChapterWhenFinishingOrExiting() = runTest {
+        saveChapter(root, listOf(chapter), listOf(chapter.id)) { completeStripChapter(it) }
+        saveChapter(root, listOf(chapter), listOf(chapter.id)) { flush() }
+        saveChapter(root, listOf(chapter, chapter), emptyList()) { completeStripChapter(it) }
+    }
 
     @Test
     fun `older cancelled and completed writes preserve the newest same chapter anchor`() = runTest {

@@ -92,7 +92,7 @@ internal class SubscriptionSeriesFollowStore(
             val existing = dao.getOne(follow.siteId.value, follow.seriesId)
                 ?: return@transactionRunner SeriesSyncOutcome.Rejected
             if (existing.createdAt != follow.createdAt) return@transactionRunner SeriesSyncOutcome.Rejected
-            when (val integrity = classifySeriesCatalog(existing.seenChapterIds, chapters)) {
+            when (classifySeriesCatalog(existing.seenChapterIds, chapters)) {
                 SeriesCatalogIntegrity.EMPTY, SeriesCatalogIntegrity.TRUNCATED ->
                     SeriesSyncOutcome.CatalogIncomplete
                 SeriesCatalogIntegrity.REORDERED -> SeriesSyncOutcome.Reordered
