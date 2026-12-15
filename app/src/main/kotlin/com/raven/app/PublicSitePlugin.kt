@@ -206,7 +206,7 @@ internal class PublicSitePlugin(
     override val seriesSource = adapt(host.seriesSource, kinds.any { it.isSerialComic }) { source ->
         object : SeriesSource {
             override suspend fun loadChapters(seriesId: String): List<MediaItem> =
-                source.attempt({ loadChapters(seriesId) }) {
+                source.attempt({ loadChapters(seriesId) }, truncationAware = true) {
                     if ("://" in seriesId) descriptor.checkUrl(seriesId)
                     Json.decodeFromString<List<MediaItem>>(call("series", seriesId)).also(::checkItems)
                 }
@@ -253,7 +253,11 @@ internal class PublicSitePlugin(
         return Json.decodeFromString(call(operation, url))
     }
 
-    private suspend fun <S : Any, T> S?.attempt(fallback: suspend S.() -> T, run: suspend () -> T): T {
+    private suspend fun <S : Any, T> S?.attempt(
+        fallback: suspend S.() -> T,
+        truncationAware: Boolean = false,
+        run: suspend () -> T,
+    ): T {
         if (this != null && (needsHost() || descriptor.networkProfile.requiresAuthGate || authProvider.requiresAuthGate)) {
             return fallback()
         }
@@ -264,9 +268,9 @@ internal class PublicSitePlugin(
             throw cancelled
         } catch (failure: Exception) {
             if (failure is SiteException.Cancelled) throw failure
-            // A site that admits its catalogue is incomplete must not be silently retried through
-            // another adapter: the follow sync needs that exact meaning to keep its baseline.
-            if (failure is SiteException.TruncatedCatalog) throw failure
+            // Only the series-catalogue check needs "truncated" to survive: the follow sync keeps
+            // its baseline from it. Every other operation keeps the old retry-with-adapter path.
+            if (truncationAware && failure is SiteException.TruncatedCatalog) throw failure
             if (failure is IndexFailure) throw failure.error
             if (this == null) {
                 if (failure is SiteException) throw failure

@@ -26,7 +26,6 @@ import com.raven.app.core.designsystem.component.RavenSecondaryButtonVariant
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.RavenRoute
 
 @Composable
 internal fun RowScope.GalleryReadAction(
@@ -85,11 +84,9 @@ internal fun RowScope.GalleryOfflineReadAction(
         variant = RavenSecondaryButtonVariant.Surface1,
         modifier = Modifier.heightIn(min = 56.dp),
         onClick = {
-            // The offline copy belongs to the current chapter.
-            val progress = uiState.readingProgress
-            val startPage = progress?.currentPage?.takeIf { !progress.completed && it > 0 }
-                ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
-            onOpenReader(startPage, true)
+            // The offline copy is keyed by the id it was saved under, and a page saved against the
+            // bare work id cannot name a chapter: open it at its first page instead of seeking.
+            onOpenReader(uiState.offlineStartPage, true)
         },
     )
 }

@@ -2,6 +2,7 @@ package com.raven.app.core.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -306,6 +307,81 @@ class ReadingResumeTest {
         assertEquals(
             ReadingResumeTarget.GalleryPages(SiteId.RELAMANHUA, "$work:ch-uuid-a", chapterUrl, 12),
             resolveReadingResume(root.copy(mediaId = "$work:ch-uuid-a", url = chapterUrl)),
+        )
+    }
+
+    @Test
+    fun `a hipmh bare hid chapter resumes its own address under a known work id`() {
+        // Real shape: the chapter list and detail both expose id = chapter.hid, and the work id is
+        // the separate mid carried as comicId. The chapter id is stable, so it is resumed as-is.
+        val mid = "bTo3MjQ0-LWM6MTM3MjE"
+        val hid = "bTo3MjQ0LWM6MTM3MjE-NzI0NDoxLjAw"
+        val chapterUrl = "https://reader.hipmh.top/chapter/$hid"
+        val record = ReadingResumeRecord(
+            siteId = SiteId.HIPMH,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = hid,
+            url = chapterUrl,
+            title = "第 3 话",
+            currentPage = 12,
+            seriesId = mid,
+            seriesUrl = "https://m.hipmh.com/works/$mid#chapters",
+        )
+        assertEquals(
+            ReadingResumeTarget.GalleryPages(SiteId.HIPMH, hid, chapterUrl, 12),
+            resolveReadingResume(record),
+        )
+        assertEquals(hid, record.provenChapterId())
+        assertEquals(mid, record.serialWorkId())
+    }
+
+    @Test
+    fun `an explicit work id plus a foreign prefix or a blank side is never proof`() {
+        val base = ReadingResumeRecord(
+            siteId = SiteId.HIPMH,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = "work",
+            url = "https://m.hipmh.com/works/work",
+            currentPage = 12,
+            seriesId = "work",
+            seriesUrl = "https://m.hipmh.com/works/work#chapters",
+        )
+        val unprovable = listOf(
+            "the bare work key" to base,
+            "a foreign prefix" to base.copy(mediaId = "other:chapter"),
+            "a blank chapter side" to base.copy(mediaId = "work:"),
+            "a colon-free blank chapter id" to base.copy(mediaId = " "),
+        )
+        unprovable.forEach { (label, record) ->
+            assertNull(label, record.provenChapterId())
+            assertTrue(label, resolveReadingResume(record) is ReadingResumeTarget.GalleryDirectory)
+        }
+        // Without any series id only a real work:chapter composite names its chapter.
+        val legacyComposite = base.copy(seriesId = null, seriesUrl = null, mediaId = "work:chapter")
+        assertEquals("chapter", legacyComposite.provenChapterId())
+        assertNull("a blank chapter side", base.copy(seriesId = null, mediaId = "work:").provenChapterId())
+        assertNull("a lead-only colon", base.copy(seriesId = null, mediaId = ":chapter").provenChapterId())
+        // An explicit stable id is used verbatim: it is never trimmed into a different identity.
+        val padded = base.copy(seriesId = " work ")
+        assertEquals("work", padded.provenChapterId())
+        assertEquals(" work ", padded.serialWorkId())
+    }
+
+    @Test
+    fun `a bare chapter id without any work id is not guessed into the directory of another work`() {
+        // Guazi chapters carry no comicId, so the record cannot prove the work or the chapter.
+        val record = ReadingResumeRecord(
+            siteId = SiteId.GUAZIMANHUA,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = "ch-1",
+            url = "https://www.guazimanhua.com/chapter/ch-1",
+            title = "第 1 话",
+            currentPage = 12,
+        )
+        assertNull(record.provenChapterId())
+        assertEquals(
+            ReadingResumeTarget.GalleryDirectory(SiteId.GUAZIMANHUA, "ch-1", record.url),
+            resolveReadingResume(record),
         )
     }
 }

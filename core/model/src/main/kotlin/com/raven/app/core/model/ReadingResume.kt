@@ -87,30 +87,46 @@ fun ReadingProgress.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
 )
 
 /**
- * The chapter this serial record provably addresses, or null when it cannot name one.
- *
- * Only the persisted `work:chapter` encoding is accepted: an explicit [ReadingResumeRecord.seriesId]
- * must prefix the media id, otherwise both sides of the colon must be non-blank. A bare work id,
- * a blank series id or any other shape is not proof, so callers fall back to the directory instead
- * of guessing a chapter from names, ordering, numbers or URLs.
+ * Work identity of this record, mirroring [ReadingProgress.workId]: the explicit series id when the
+ * record carries one, else the legacy `work:chapter` prefix, else the media id itself. Stable ids
+ * are used verbatim — an explicit series id is never trimmed or rewritten into another identity.
  */
-fun ReadingResumeRecord.provenChapterId(): String? {
-    if (!kind.isSerialComic) return null
-    val series = seriesId?.trim()?.takeIf(String::isNotBlank)
-    if (series != null) {
-        return mediaId.takeIf { it.startsWith("$series:") }?.removePrefix("$series:")?.takeIf(String::isNotBlank)
-    }
+private fun ReadingResumeRecord.workIdentity(): String {
+    seriesId?.takeIf { it.isNotBlank() }?.let { return it }
     val separator = mediaId.indexOf(':')
-    if (separator <= 0 || separator == mediaId.lastIndex) return null
-    return mediaId.substring(separator + 1).takeIf(String::isNotBlank)
+    return if (separator > 0 && kind.isSerialComic) mediaId.substring(0, separator) else mediaId
 }
 
 /** Work identity this serial record belongs to, for opening its directory. */
-fun ReadingResumeRecord.serialWorkId(): String {
-    val series = seriesId?.trim()?.takeIf(String::isNotBlank)
-    if (series != null) return series
+fun ReadingResumeRecord.serialWorkId(): String = workIdentity()
+
+/**
+ * The chapter this serial record provably addresses, or null when it cannot name one.
+ *
+ * Two persisted encodings are proof, and nothing else is:
+ * - an explicit [ReadingResumeRecord.seriesId] identical to the media id is the bare work id, so the
+ *   chapter is unknown; with a legacy `work:chapter` media id the suffix must be non-blank;
+ * - an explicit series id plus a *different* colon-free media id is that work's stable chapter id
+ *   (Hipmh stores `mediaId = chapter HID`, `seriesId = mid`), which resumes by its own address;
+ * - without a series id, only a non-blank `work:chapter` composite is proof.
+ *
+ * A foreign prefix under an explicit series id, a blank side, a bare work key or any other shape is
+ * not proof: callers open the work directory instead of guessing a chapter from names, ordering,
+ * numbers, suffixes or URLs.
+ */
+fun ReadingResumeRecord.provenChapterId(): String? {
+    if (!kind.isSerialComic) return null
+    val series = seriesId?.takeIf { it.isNotBlank() }
+    if (series != null) {
+        if (mediaId == series) return null
+        if (mediaId.startsWith("$series:")) {
+            return mediaId.removePrefix("$series:").takeIf { it.isNotBlank() }
+        }
+        return mediaId.takeIf { it.isNotBlank() && ':' !in it }
+    }
     val separator = mediaId.indexOf(':')
-    return if (separator > 0) mediaId.substring(0, separator) else mediaId
+    if (separator <= 0 || separator == mediaId.lastIndex) return null
+    return mediaId.substring(separator + 1).takeIf { it.isNotBlank() }
 }
 
 /**

@@ -15,6 +15,8 @@ internal class GalleryLoadActions(
     val pendingCommands: StateFlow<List<ReaderPendingCommand<GalleryDetailEvent.RequestSaveDocument>>>,
     val loadDetail: () -> Unit,
     val clearSnackbar: () -> Unit,
+    /** Explains that the displayed work cannot name its chapter and shows the picker. */
+    val askChapterPick: () -> Unit,
     val completeSafExport: (PreparedExport, Uri?, Context) -> Unit,
     val handleCommand: suspend (Long, suspend (GalleryDetailEvent.RequestSaveDocument) -> Unit) -> Unit,
     val refreshChapters: () -> Unit,
@@ -92,6 +94,7 @@ internal fun galleryDetailActions(viewModel: GalleryDetailViewModel): GalleryDet
         pendingCommands = viewModel.pendingCommands,
         loadDetail = { viewModel.loadDetail(forceRefresh = true) },
         clearSnackbar = viewModel::clearSnackbar,
+        askChapterPick = viewModel::showChapterPickNotice,
         completeSafExport = { prepared, uri, context ->
             viewModel.completeSafExport(prepared, uri, context.contentResolver)
         },

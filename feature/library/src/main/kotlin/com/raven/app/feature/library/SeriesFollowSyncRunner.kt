@@ -6,7 +6,6 @@ import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.classifySeriesCatalog
 import com.raven.app.core.network.SiteHttpClient
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -141,13 +140,18 @@ class SeriesFollowSyncRunner(
     private suspend fun isSameGeneration(follow: SeriesFollow): Boolean =
         subscriptionRepository.seriesFollowCreatedAt(follow.siteId, follow.seriesId) == follow.createdAt
 
-    /** Missing plugin/source is a plain failure of this generation, never a stale hint. */
+    /**
+     * A missing plugin/source fails the generation that asked for it. A late check for a follow that
+     * was cancelled or re-added reports nothing: it neither fails the new generation's summary nor
+     * clears the hint that generation earned.
+     */
     private suspend fun failureOutcome(
         follow: SeriesFollow,
         sourceKey: String,
         sourceId: String,
     ): SourceCheckOutcome {
-        if (isSameGeneration(follow)) catalogStatus.clear(sourceKey, follow.createdAt)
+        if (!isSameGeneration(follow)) return SourceCheckOutcome(sourceId = sourceId)
+        catalogStatus.clear(sourceKey, follow.createdAt)
         return SourceCheckOutcome(sourceId = sourceId, failed = true)
     }
 

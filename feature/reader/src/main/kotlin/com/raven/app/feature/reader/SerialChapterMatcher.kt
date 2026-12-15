@@ -69,6 +69,18 @@ internal fun serialChapterHints(chapter: MediaItem): List<String> = listOfNotNul
 )
 
 /**
+ * Baozimh addresses chapters by a work-scoped slot (`0_1`), so a slot hint is only proof together
+ * with its work id: a bare suffix match would pair `0_1` with any work that happens to use it.
+ */
+internal fun isMatchingChapterSlot(chapter: MediaItem, workId: String?, slot: String?): Boolean {
+    val work = workId?.takeIf { it.isNotBlank() } ?: return false
+    val value = slot?.takeIf { it.isNotBlank() } ?: return false
+    if (chapter.id == "$work:$value") return true
+    // The extra is only proof together with its own work id: another work may use the same slot.
+    return chapter.extra["comicId"] == work && chapter.extra["chapterSlot"] == value
+}
+
+/**
  * First chapter strictly after [currentChapter] whose history is absent or unfinished.
  * Chapters before the current one are never suggested; a missing current match scans from the
  * beginning so an unrecognised entry still gets a useful target. Null means the boundary was hit.

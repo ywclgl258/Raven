@@ -21,8 +21,9 @@ class SiteLoginResult(
 
 /**
  * Framing of the worker→host outcome. `"result"`/`"failed"`/`"auth"` are the original protocol;
- * `"truncated"` was added so a site that explicitly admits an incomplete catalogue keeps that
- * meaning across the process boundary instead of degrading into a generic failure.
+ * `"truncated"` exists because only a series-catalogue check can legitimately mean "the site
+ * admitted an incomplete catalogue". Every other operation keeps the old failure meaning, so no
+ * caller loses its own fallback just because a parser happened to report a short list.
  */
 object SiteWireOutcome {
     const val RESULT: String = "result"
@@ -30,19 +31,30 @@ object SiteWireOutcome {
     const val AUTH: String = "auth"
     const val TRUNCATED: String = "truncated"
 
-    /** Frame kind the worker writes for [error]. Never inspects messages. */
-    fun kindOf(error: SiteException): String = when (error) {
-        is SiteException.TruncatedCatalog -> TRUNCATED
+    /** The only operation whose failure may carry the "catalogue incomplete" meaning. */
+    const val SERIES_OPERATION: String = "series"
+
+    /** Frame kind the worker writes for [error] on [operation]. Never inspects messages. */
+    fun kindOf(error: SiteException, operation: String): String = when (error) {
+        is SiteException.TruncatedCatalog -> if (operation == SERIES_OPERATION) TRUNCATED else FAILED
         is SiteException.AuthRequired -> AUTH
         else -> FAILED
     }
 
-    /** The typed exception a host frame stands for, or null for a plain failure it cannot type. */
-    fun exceptionFor(kind: String, siteId: SiteId?): SiteException? = when (kind) {
-        AUTH -> SiteException.AuthRequired("请检查登录信息", siteId)
-        TRUNCATED -> SiteException.TruncatedCatalog("章节目录未能完整加载", siteId)
+    /**
+     * The typed error a host frame stands for, or null when it must be treated as a plain failure:
+     * a `truncated` frame outside a series check is not proof of anything about a catalogue.
+     */
+    fun errorFor(kind: String, siteId: SiteId?, operation: String): SiteException? = when {
+        kind == AUTH -> SiteException.AuthRequired("请检查登录信息", siteId)
+        kind == TRUNCATED && operation == SERIES_OPERATION ->
+            SiteException.TruncatedCatalog("章节目录未能完整加载", siteId)
         else -> null
     }
+
+    /** True when the frame means the check failed, so the host may apply its own failure policy. */
+    fun isFailure(kind: String, operation: String): Boolean =
+        kind == FAILED || (kind == TRUNCATED && operation != SERIES_OPERATION)
 }
 
 /** Protocol v2. Keep binary bodies out of the JSON envelope and cap both sides of every frame. */

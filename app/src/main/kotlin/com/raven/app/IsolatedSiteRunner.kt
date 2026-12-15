@@ -146,8 +146,8 @@ internal class IsolatedSiteRunner(
         val requestLimit = if (site.id.isLive && operation in setOf("home", "feed", "search")) 24 else 12
         repeat(requestLimit + 1) { count ->
             val kind = input.readUTF()
-            SiteWireOutcome.exceptionFor(kind, site.id)?.let { throw it }
-            if (kind == SiteWireOutcome.FAILED) policy.networkFailure?.let { throw it }
+            SiteWireOutcome.errorFor(kind, site.id, operation)?.let { throw it }
+            if (SiteWireOutcome.isFailure(kind, operation)) policy.networkFailure?.let { throw it }
             if (kind == SiteWireOutcome.RESULT) {
                 require(!login || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)

@@ -58,8 +58,9 @@ object SiteWorker {
                 else operations.getValue(operation)(plugin, payload)
             }
         } catch (error: SiteException) {
-            // Keep an explicit "catalogue truncated" meaning instead of flattening it to failure.
-            output.writeUTF(SiteWireOutcome.kindOf(error))
+            // Only a series-catalogue check can mean "truncated"; every other operation keeps the old
+            // failure meaning so its caller still owns the fallback decision.
+            output.writeUTF(SiteWireOutcome.kindOf(error, operation))
             output.flush()
             return
         }

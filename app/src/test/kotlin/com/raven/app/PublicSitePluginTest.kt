@@ -400,6 +400,16 @@ class PublicSitePluginTest {
         reply = { throw CancellationException() }
         assertTrue(runCatching { page() }.exceptionOrNull() is CancellationException)
     }
+    @Test fun aTruncatedResultOutsideTheSeriesCheckStillFallsBackToTheBuiltInAdapter() = runTest {
+        // Only a series-catalogue check owes the caller the "truncated" meaning; every other
+        // operation keeps the historical retry through the built-in adapter.
+        val plugin = PublicSitePlugin(host, { false }) { operation, _ ->
+            check(operation == "feed")
+            throw SiteException.TruncatedCatalog("目录不完整", siteId = host.id)
+        }
+        assertEquals(1, requireNotNull(plugin.feedSource).loadFeed(FeedRequest(host.id)).nextPage)
+    }
+
     @Test fun aTruncatedCatalogueIsNeverRetriedThroughTheBuiltInAdapter() = runTest {
         val chapter = MediaItem(host.id, "work:chapter-1", "https://demo.example/work/chapter-1", MediaKind.SERIAL_COMIC, "Chapter 1")
         val serial = object : SitePlugin by host {

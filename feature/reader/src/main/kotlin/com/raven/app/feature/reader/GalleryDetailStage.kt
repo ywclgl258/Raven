@@ -69,6 +69,7 @@ internal fun GalleryDetailStage(
                     onExpandAllPages = { showAllPreviewPagesState.value = true },
                     navigation = GalleryDetailNavigation(
                         navigator, uiState, activeDetail, resolveReaderParent(activeDetail, parent),
+                        onAskChapterPick = actions.loadActions.askChapterPick,
                     ),
                     actions = actions,
                 )

@@ -11,6 +11,8 @@ import com.raven.app.core.model.PageBookmark
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.provenChapterId
+import com.raven.app.core.model.toResumeRecord
 import com.raven.app.core.model.workId
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -134,10 +136,9 @@ data class GalleryDetailUiState(
                 )
             }
             val latest = workResumeProgress ?: return null
-            // A page stored against the bare work id cannot name the chapter it came from. Sending it
-            // to whichever chapter the catalogue now lists first would land the reader in the wrong
-            // chapter, so the card falls back to the directory (see [resumeNeedsChapterPick]).
-            if (latest.mediaId == seriesId) return null
+            // A record that cannot name its chapter must not be replayed onto whichever chapter the
+            // catalogue now lists first (see [resumeNeedsChapterPick]).
+            if (latest.toResumeRecord().provenChapterId() == null) return null
             if (!latest.completed && latest.currentPage > 0) {
                 val item = chapterItemFor(latest, currentDetail)
                 val total = latest.totalPages.coerceAtLeast(latest.currentPage).coerceAtLeast(1)
@@ -166,15 +167,27 @@ data class GalleryDetailUiState(
         }
 
     /**
-     * True when the only resumable record of this serial work is a page saved against the bare
-     * work id. Its chapter is unknown, so the screen asks the reader to pick one instead of
-     * silently opening the first chapter at a page that belonged to another.
+     * True when the newest record of this serial work cannot name its chapter. A bare work key is
+     * equally unprovable whether it holds page 12, page 1 or a finished chapter, so the screen asks
+     * the reader to pick a chapter instead of opening one at a page that belonged to another.
      */
     val resumeNeedsChapterPick: Boolean
         get() {
-            val seriesId = workSeriesId?.takeIf(String::isNotBlank) ?: return false
+            workSeriesId?.takeIf(String::isNotBlank) ?: return false
             val latest = workResumeProgress ?: return false
-            return latest.mediaId == seriesId && !latest.completed && latest.currentPage > 0
+            return latest.toResumeRecord().provenChapterId() == null
+        }
+
+    /**
+     * Page an offline copy opens at. Offline rows are keyed by the id they were saved under, so an
+     * unprovable root page is never replayed into a chapter copy, and a finished record restarts.
+     */
+    val offlineStartPage: Int
+        get() {
+            if (resumeNeedsChapterPick) return RavenRoute.Reader.FIRST_PAGE
+            val progress = readingProgress ?: return RavenRoute.Reader.UNSPECIFIED_START_PAGE
+            return progress.currentPage.takeIf { !progress.completed && it > 0 }
+                ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
         }
 
     /** Newest reading row across every chapter of this work (chapter rows share the work id). */
