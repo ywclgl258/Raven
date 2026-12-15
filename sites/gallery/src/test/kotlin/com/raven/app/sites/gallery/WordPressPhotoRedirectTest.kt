@@ -1,6 +1,10 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SiteHttpResponse
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -28,7 +32,7 @@ class WordPressPhotoRedirectTest {
         val plugin = EveriaSitePlugin(http)
         val source = plugin.gallerySource
         val second = "${POST}2/"
-        val firstBody = article("first", """<div class="page-links"><a class="post-page-numbers" href="$second">2</a></div>""")
+        val firstBody = firstPage()
         http.stubHtml(POST, firstBody)
         http.stubHtml(second, firstBody, finalUrl = POST)
 
@@ -43,6 +47,47 @@ class WordPressPhotoRedirectTest {
         assertEquals(recovered.pages.last().imageUrl, cached.imageUrl)
         assertEquals(2, http.recordedRequests.count { it.url == second })
     }
+
+    @Test
+    fun timedOutContinuationRetriesJustThatPageOnceAndKeepsImageOrder() = runTest {
+        val second = "${POST}2/"
+        val http = FakeHttpClientAdapter().apply {
+            stubHtml(POST, firstPage())
+            stubDynamic(second) {
+                if (recordedRequests.count { request -> request.url == second } == 1) {
+                    throw SiteException.Network("timeout", cause = InterruptedIOException("timeout"))
+                }
+                SiteHttpResponse(200, second, body = article("second").toByteArray())
+            }
+        }
+        val gallery = EveriaSitePlugin(http).gallerySource.loadGalleryDetail(POST)
+        assertEquals(listOf("first.webp", "second.webp"), gallery.pages.map { it.imageUrl.substringAfterLast('/') })
+        assertEquals(listOf(POST, second, second), http.recordedRequests.map { it.url })
+    }
+
+    @Test
+    fun aPersistentTimeoutStopsAfterOneRetryAndOtherFailuresNeverRetry() = runTest {
+        val cases = listOf(
+            SiteException.Network("timeout", cause = SocketTimeoutException()) to 2,
+            SiteException.Network("HTTP 503") to 1,
+            SiteException.Forbidden(isChallenge = true) to 1,
+            CancellationException("cancel") to 1,
+        )
+        for ((failure, attempts) in cases) {
+            val http = FakeHttpClientAdapter().apply {
+                stubHtml(POST, firstPage())
+                stubDynamic("${POST}2/") { throw failure }
+            }
+            val source = EveriaSitePlugin(http).gallerySource
+            val error = runCatching { source.loadGalleryDetail(POST) }.exceptionOrNull()
+            assertEquals(failure.javaClass, error?.javaClass)
+            assertEquals(attempts, http.recordedRequests.count { it.url == "${POST}2/" })
+        }
+    }
+
+    private fun firstPage() = article(
+        "first", """<div class="page-links"><a class="post-page-numbers" href="${POST}2/">2</a></div>""",
+    )
 
     private fun article(image: String, pagination: String = "") =
         """

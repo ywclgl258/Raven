@@ -65,10 +65,7 @@ internal class PlayerEngineListener(
 
     override fun onVideoSizeChanged(videoSize: VideoSize) {
         if (videoSize.width <= 0 || videoSize.height <= 0) return
-        presentation.resetWatchdog()
-        state.update {
-            it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height, isVideoFrameReady = true)
-        }
+        state.update { it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height) }
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) =

@@ -6,6 +6,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,6 +115,87 @@ class LeakGallerySitePluginTest {
         )
         val challenge = suspendRunCatching { plugin.videoSource.loadVideoDetail(DETAIL_URL) }.exceptionOrNull()
         assertTrue(challenge is SiteException.Forbidden && challenge.isChallenge)
+    }
+
+    @Test
+    fun coldChallengeRequiresTheSamePublicCardAndItsOwnFile() = runTest {
+        val http = challenged()
+        val detail = LeakGallerySitePlugin(http).loadVideoDetail("$DETAIL_URL?ref=share")
+        assertEquals("101", detail.item.id)
+        assertEquals(DETAIL_URL, detail.item.url)
+        assertEquals("Example & Clip", detail.item.title)
+        assertEquals(STREAM, detail.streams.single().url)
+        assertEquals("video/mp4", detail.streams.single().mimeTypeHint)
+        assertTrue(detail.tags.isEmpty() && detail.related.isEmpty())
+        assertEquals(listOf(DETAIL_URL, "$SITE/"), http.requests.map { it.url })
+        assertTrue(http.requests.none { it.allowCookies })
+    }
+
+    @Test
+    fun searchAndTagCardsWorkWithoutMixingWorksAndNormalDetailsKeepTags() = runTest {
+        val http = challenged()
+        val plugin = LeakGallerySitePlugin(http)
+        val routes = mapOf(SearchScope.TAG to "tag", SearchScope.ALL to "search")
+        for ((scope, path) in routes) {
+            val url = "$SITE/$path/sample"
+            http.onGet(url, body = publicAlbum())
+            val item = plugin.search(FeedRequest(SiteId.LEAKGALLERY, query = "sample", scope = scope)).items.single()
+            assertEquals(STREAM, plugin.loadVideoDetail(item.url).streams.single().url)
+        }
+        assertFalse(http.requests.any { it.url == "$SITE/" })
+        http.onGet(DETAIL_URL, body = videoPage(STREAM, DETAIL_URL))
+        assertEquals("$SITE/tag/sample", plugin.loadVideoDetail(DETAIL_URL).tags.single().url)
+    }
+
+    @Test
+    fun aPlainDenialOrMismatchedDetailDoesNotUseThePublicListing() = runTest {
+        val http = challenged()
+        val plugin = LeakGallerySitePlugin(http)
+        plugin.loadHome()
+        http.onGet(DETAIL_URL, code = 403, body = "Access denied")
+        val denied = suspendRunCatching { plugin.loadVideoDetail(DETAIL_URL) }.exceptionOrNull()
+        assertTrue(denied is SiteException.Forbidden && !denied.isChallenge)
+        http.onGet(DETAIL_URL, body = videoPage(STREAM, DETAIL_URL), finalUrl = "$SITE/creator/other-202")
+        val mismatch = suspendRunCatching { plugin.loadVideoDetail(DETAIL_URL) }.exceptionOrNull()
+        assertTrue(mismatch is SiteException.ParseError)
+        assertEquals(3, http.requests.size)
+    }
+
+    @Test
+    fun challengeSurvivesUntrustedFilesUnrelatedCardsAndUnavailableListings() = runTest {
+        val rejected = listOf("https://outside.invalid/f.mp4", "//outside.invalid/f.mp4", "/../f.mp4",
+            "samples/%2e%2e/f.mp4", "samples/a.mp4?key=bad", "samples/image.jpg", "")
+        val invalid = rejected.map { publicAlbum(it) } + listOf(
+            publicAlbum().replace("/creator/demo-101", "/other/demo-101"),
+            publicAlbum().replace("demo-101", "demo-201"),
+            publicAlbum().replace("true", "false"),
+            publicAlbum().replace("101,", "201,"),
+            publicAlbum().replace("]}", """,{"id":101,"is_video":true,"file_path":"other.mp4"}]}"""),
+            "No media",
+        )
+        invalid.forEach { html ->
+            val http = challenged().apply { onGet("$SITE/", body = html) }
+            val error = suspendRunCatching { LeakGallerySitePlugin(http).loadVideoDetail(DETAIL_URL) }.exceptionOrNull()
+            assertTrue(error is SiteException.Forbidden && error.isChallenge)
+            assertTrue(http.requests.all { it.url == DETAIL_URL || it.url == "$SITE/" })
+        }
+    }
+
+    @Test
+    fun cancellationDuringPublicCardLookupPropagates() = runTest {
+        val http = challenged().apply { onGetDynamic("$SITE/") { throw CancellationException("cancel") } }
+        val failure = runCatching { LeakGallerySitePlugin(http).loadVideoDetail(DETAIL_URL) }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+    }
+
+    private fun challenged() = FakeHttpClientAdapter().apply {
+        onGet(DETAIL_URL, code = 403, body = "<title>Checking your browser</title>")
+        onGet("$SITE/", body = publicAlbum())
+    }
+
+    private fun publicAlbum(path: String = "samples/demo.mp4"): String {
+        val record = RECORD.dropLast(1) + ""","file_path":"$path","has_preview":true}"""
+        return album(CARD, """{"home":[$record]}""")
     }
 
     private companion object {

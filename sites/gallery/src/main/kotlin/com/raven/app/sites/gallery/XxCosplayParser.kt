@@ -89,7 +89,7 @@ internal object XxCosplayParser {
             pages = pages,
             tags = tags,
             authors = authors,
-            embeddedVideos = videoItems(clips, album.canonicalUrl, title, cover.orEmpty()),
+            embeddedVideos = videoItems(clips, album, title, cover.orEmpty()),
             related = cards(document, "main article > section $ALBUM_CARD").filter { it.id != album.id },
         )
     }
@@ -142,15 +142,15 @@ internal object XxCosplayParser {
 
     private fun videoItems(
         clips: List<XxVideoClip>,
-        canonicalUrl: String,
+        album: ResolvedLink.Gallery,
         albumTitle: String,
         fallbackCover: String,
     ): List<MediaItem> = clips.mapIndexed { index, clip ->
         val number = index + 1
         MediaItem(
             siteId = siteId,
-            id = "video-$number",
-            url = XxCosplayRoutes.videoUrl(canonicalUrl, number),
+            id = XxCosplayRoutes.videoId(album.id, number),
+            url = XxCosplayRoutes.videoUrl(album.canonicalUrl, number),
             kind = MediaKind.VIDEO,
             title = if (clips.size == 1) albumTitle else albumTitle + " · 视频 " + number,
             coverUrl = clip.posterUrl ?: fallbackCover,
@@ -192,7 +192,7 @@ internal object XxCosplayParser {
             val videoOnly = (videoCount ?: 0) > 0 && (imageLabel == null || imageCount == 0)
             MediaItem(
                 siteId = siteId,
-                id = album.id,
+                id = if (videoOnly) XxCosplayRoutes.videoId(album.id, 1) else album.id,
                 url = if (videoOnly) XxCosplayRoutes.videoUrl(album.canonicalUrl, 1) else album.canonicalUrl,
                 kind = if (videoOnly) MediaKind.VIDEO else MediaKind.PHOTO,
                 title = title,

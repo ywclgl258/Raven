@@ -50,7 +50,7 @@ internal object XxCosplayRoutes : LinkResolver {
         ?.let { VIDEO_FRAGMENT_REGEX.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
         ?.takeIf { it > 0 }
 
-    private fun isVideoFragment(fragment: String): Boolean = VIDEO_FRAGMENT_REGEX.matches(fragment)
+    fun videoId(albumId: String, index: Int): String = "video-$albumId-$index"
 
     fun siteUri(url: String): URI? = GalleryUrlUtils.parseUri(url)?.takeIf { uri ->
         uri.scheme.equals("https", ignoreCase = true) && uri.rawUserInfo == null &&
@@ -89,11 +89,11 @@ internal object XxCosplayRoutes : LinkResolver {
         if (section == ALBUMS) {
             val canonicalUrl = "$ORIGIN/$ALBUMS/${HtmlUrlCleaner.encodePathSegment(slug)}"
             val fragment = uri.rawFragment?.trim().orEmpty()
-            if (isVideoFragment(fragment)) {
+            if (fragment.startsWith("video-", ignoreCase = true)) {
                 val index = videoIndex(url) ?: return null
                 return ResolvedLink.Video(
                     siteId = siteId,
-                    id = "video-$slug-$index",
+                    id = videoId(slug, index),
                     canonicalUrl = videoUrl(canonicalUrl, index),
                 )
             }

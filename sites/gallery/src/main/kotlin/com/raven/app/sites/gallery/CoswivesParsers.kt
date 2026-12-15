@@ -19,7 +19,7 @@ internal data class CoswivesDetailData(
 
 internal object CoswivesParsers {
     const val HOST = "coswives.com"
-    const val CDN_HOST = "coswives-cdn.b-cdn.net"
+    val MEDIA_HOSTS = setOf("media.coswives.com", "coswives-cdn.b-cdn.net")
     const val BASE_URL = "https://$HOST"
 
     private val POST_PATH = Regex("^/post/([^/]+)/?$")
@@ -44,7 +44,8 @@ internal object CoswivesParsers {
             val title = GalleryUrlUtils.cleanHtmlText(link.text())
                 .ifBlank { GalleryUrlUtils.cleanHtmlText(img?.attr("alt").orEmpty()) }
             if (title.isBlank()) return@mapNotNull null
-            val cover = img?.let { GalleryUrlUtils.extractImgElementUrl(it, descriptor.baseUrl) }.orEmpty()
+            val cover = img?.let { GalleryUrlUtils.extractImgElementUrl(it, descriptor.baseUrl) }
+                ?.takeIf(::isCdnImage).orEmpty()
             val author = card.selectFirst("a.post-card-cosplayer[href^=/cosplayer/]")?.let { anchor ->
                 val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
                 val name = GalleryUrlUtils.cleanHtmlText(anchor.attr("title").ifBlank { anchor.text() })
@@ -146,9 +147,9 @@ internal object CoswivesParsers {
     private fun isCdnImage(url: String): Boolean {
         val uri = GalleryUrlUtils.parseUri(url) ?: return false
         return uri.scheme.equals("https", ignoreCase = true) &&
-            uri.host.equals(CDN_HOST, ignoreCase = true) &&
+            uri.host?.lowercase() in MEDIA_HOSTS && (uri.port == -1 || uri.port == 443) &&
             uri.rawUserInfo.isNullOrEmpty() &&
-            uri.rawPath.orEmpty().contains("/collections/")
+            uri.rawPath.orEmpty().startsWith("/collections/")
     }
 
     private fun ogContent(doc: Document, property: String): String =

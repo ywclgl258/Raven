@@ -34,7 +34,11 @@ internal object LeakGalleryParser {
         html.contains("id=\"ng-state\"") && (html.contains("<app-medias-album") || html.contains("<video") ||
             html.contains("<app-search") && html.contains("<app-models-album"))
 
-    fun feed(document: Document): List<MediaItem> {
+    data class PublicCard(val item: MediaItem, val file: String?) {
+        fun detail(): VideoDetail? = file?.let { VideoDetail(item = item, streams = listOf(mp4(it, "公开列表"))) }
+    }
+
+    fun feed(document: Document): List<PublicCard> {
         val transfer = state(document)
         if (document.selectFirst("app-medias-album") == null) {
             val search = siteUri(document.location())?.path?.startsWith("/search/") == true
@@ -50,10 +54,15 @@ internal object LeakGalleryParser {
             items.orEmpty().asSequence().filterIsInstance<JsonObject>()
         }.filter { it["is_video"] is JsonPrimitive }.toList()
         if (records.isEmpty() && document.selectFirst(CARD) != null) throw parseError("列表缺少可识别的媒体数据")
-        return cards(document, records)
+        val cards = cards(document, records)
+        if (cards.isEmpty() && records.any { it.isVideo() } && document.selectFirst(CARD) != null) {
+            throw parseError("列表卡片与视频数据不匹配")
+        }
+        return cards
     }
 
     fun detail(document: Document, link: ResolvedLink.Video): VideoDetail {
+        if (videoLink(document.location())?.id != link.id) throw parseError("详情跳转到了其他作品")
         val canonical = document.selectFirst("link[rel=canonical][href]")?.let { node ->
             videoLink(node.absUrl("href"))?.takeIf { it.id == link.id }
                 ?: throw parseError("详情地址与所选视频不匹配")
@@ -74,9 +83,9 @@ internal object LeakGalleryParser {
         return VideoDetail(
             item = item(canonical, title, poster, record).copy(tags = tags),
             description = clean(record.text("caption_description")),
-            streams = listOf(VideoStream(quality = "source", label = "原画", url = stream, mimeTypeHint = "video/mp4")),
+            streams = listOf(mp4(stream, "原画")),
             tags = tags,
-            related = cards(document, suggestions).filter { it.id != link.id },
+            related = cards(document, suggestions).map { it.item }.filter { it.id != link.id },
         )
     }
 
@@ -92,19 +101,31 @@ internal object LeakGalleryParser {
         return ResolvedLink.Video(siteId, id, BASE_URL + uri.rawPath.trimEnd('/'))
     }
 
-    private fun cards(document: Document, records: List<JsonObject>): List<MediaItem> {
-        val byId = records.filter { it.isVideo() }.mapNotNull { record -> record.mediaId()?.let { it to record } }.toMap()
+    private fun cards(document: Document, records: List<JsonObject>): List<PublicCard> {
+        val byId = records.distinct().groupBy { it.mediaId() }
         return document.select(CARD).mapNotNull { card ->
             val link = videoLink(card.absUrl("href")) ?: return@mapNotNull null
-            val record = byId[link.id] ?: return@mapNotNull null
+            val record = byId[link.id]?.singleOrNull()?.takeIf { it.isVideo() } ?: return@mapNotNull null
             val title = clean(card.selectFirst("p.media-title")?.text().orEmpty())
                 .ifBlank { clean(record.text("caption_title")) }
                 .ifBlank { clean(record.text("title")) }
             if (title.isBlank()) return@mapNotNull null
             val cover = cdnUrl(card.selectFirst(".thumbnail-container img[src]")?.attr("src").orEmpty(), document.baseUri())
-            item(link, title, cover, record)
-        }.distinctBy(MediaItem::id)
+            PublicCard(item(link, title, cover, record), publicFile(record))
+        }.distinctBy { it.item.id }
     }
+
+    // The index supplies a relative file name, never an arbitrary URL or a preview-derived path.
+    private fun publicFile(record: JsonObject): String? {
+        val path = record.text("file_path")
+        if (!path.endsWith(".mp4", ignoreCase = true)) return null
+        if (path.any { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it !in "/_-." }) return null
+        if (path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        return cdnUrl(path, CDN_ROOT).takeIf { it.isNotEmpty() }
+    }
+
+    private fun mp4(url: String, label: String) =
+        VideoStream(quality = "source", label = label, url = url, mimeTypeHint = "video/mp4")
 
     private fun item(link: ResolvedLink.Video, title: String, cover: String, record: JsonObject) = MediaItem(
         siteId = siteId,

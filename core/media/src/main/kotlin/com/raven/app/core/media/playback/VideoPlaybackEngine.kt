@@ -33,7 +33,7 @@ internal class VideoPlaybackEngine(
     val loop = PlayerLoopController(state, { player }) { syncSnapshot() }
     val backgroundPlayback = PlayerBackgroundPlayback(
         context = appContext,
-        onVideoTrackRestored = presentation::onVideoTrackRestored,
+        onVideoTrackRestored = presentation::reset,
         onStartFailed = { notice -> state.update { it.copy(lastNotice = notice) } },
     )
     private val playerListener = PlayerEngineListener(

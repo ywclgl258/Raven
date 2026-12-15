@@ -58,13 +58,14 @@ internal fun WnacgSitePlugin.detectLanguage(categoryLabel: String): String? = wh
 
 internal fun WnacgSitePlugin.canonicalGalleryUrl(raw: String): String? {
     val parsed = ComicUrl.parse(raw)?.takeIf { isSiteUrl(it) } ?: return null
-    val aid = WnacgSitePlugin.GALLERY_PATH_REGEX.matchEntire(parsed.encodedPath)?.groupValues?.get(1) ?: return null
+    val path = parsed.encodedPath
+    val galleryPath = if (path.startsWith("/photos-slide-aid-") && path.contains("-sid-")) {
+        val sid = path.substringAfter("-sid-").removeSuffix(".html")
+        if (!path.endsWith(".html") || sid.toLongOrNull()?.takeIf { it > 0 }?.toString() != sid) return null
+        path.substringBefore("-sid-") + ".html"
+    } else path
+    val aid = WnacgSitePlugin.GALLERY_PATH_REGEX.matchEntire(galleryPath)?.groupValues?.get(1) ?: return null
     return "${descriptor.baseUrl}/photos-index-aid-$aid.html"
-}
-
-internal fun WnacgSitePlugin.buildReaderUrl(canonical: String): String {
-    val aid = extractGalleryId(canonical)
-    return "${descriptor.baseUrl}/photos-gallery-aid-$aid.html"
 }
 
 internal fun WnacgSitePlugin.parseFeedLink(raw: String): FeedRequest? {

@@ -186,13 +186,13 @@ internal suspend fun WnacgSitePlugin.fetchDesktopHtml(url: String, allowCache: B
         )
     }
     response.throwIfNotSuccessful(SiteId.WNACG, descriptor.displayName)
+    if (url.contains("/photos-") && response.finalUrl != url) {
+        val target = ComicUrl.parseStrictHttps(response.finalUrl)
+        if (target == null || !isSiteUrl(target) || target.encodedPath != ComicUrl.parse(url)?.encodedPath) {
+            throw SiteException.ParseError("WNACG 未返回所选作品", SiteId.WNACG)
+        }
+    }
     return response.bodyText()
-}
-
-internal suspend fun WnacgSitePlugin.loadGalleryImageUrls(canonical: String, forceReload: Boolean): List<String> {
-    val readerUrl = buildReaderUrl(canonical)
-    val html = fetchDesktopHtml(readerUrl, allowCache = !forceReload)
-    return parseReaderImageUrls(html, readerUrl)
 }
 
 internal fun WnacgSitePlugin.feedHeading(request: FeedRequest): String {

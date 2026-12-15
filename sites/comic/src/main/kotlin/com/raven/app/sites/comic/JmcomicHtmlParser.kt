@@ -135,6 +135,11 @@ internal class JmcomicHtmlParser(
         val readingId = doc.select("a.reading[href]")
             .firstNotNullOfOrNull { extractJmChapterId(base, it, parseIdentity) }
             ?: episodes.firstOrNull()?.id
+            ?: doc.selectFirst(".read-block .reading[data-aid=$expectedId]")?.let {
+                doc.select(".thumb-overlay > a[href]").mapNotNull { link ->
+                    extractJmChapterId(base, link, parseIdentity)
+                }.firstOrNull { it == expectedId }
+            }
             ?: throw SiteException.ParseError("禁漫天堂未提供公开阅读入口", siteId = SiteId.JMCOMIC)
 
         val coverUrl = doc.select("img[itemprop=image]")

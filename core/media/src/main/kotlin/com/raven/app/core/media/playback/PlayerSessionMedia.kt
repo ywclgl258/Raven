@@ -120,7 +120,6 @@ internal class PlayerSessionMedia(
         val wasPlaying = player?.playWhenReady ?: snapshot.isPlaying
         val speed = player?.playbackParameters?.speed ?: snapshot.playbackSpeed
         recovery.recordSelection(stream)
-        engine.presentation.resetWatchdog()
         subtitles.allowMerge()
         val selected = current.copy(stream = stream)
         selection = selected
@@ -196,7 +195,6 @@ internal class PlayerSessionMedia(
         subtitles.reset()
         state.update { it.copy(durationMs = 0L) }
         recovery.reset()
-        engine.presentation.reset()
     }
 
     private fun replace(
@@ -208,6 +206,7 @@ internal class PlayerSessionMedia(
     ) {
         val source = selected.assemble(sources, incognito)
         engine.loop.cancelLoopBoundary()
+        engine.presentation.reset()
         exo.setMediaSource(sources.withSubtitle(source, subtitles.documentForMerge), positionMs.coerceAtLeast(0L))
         exo.playWhenReady = playWhenReady
         exo.prepare()

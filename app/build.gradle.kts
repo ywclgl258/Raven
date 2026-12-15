@@ -294,9 +294,12 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:media"))
+    // Instrumentation shares the host class loader. Bundling site classes there would shadow the pinned DEX.
+    val installedBaseTest = providers.gradleProperty("raven.testInstalledBase").orNull == "true"
     listOf("video", "comic", "gallery", "audio", "novel").forEach { group ->
         testImplementation(project(":sites:$group"))
-        androidTestImplementation(project(":sites:$group"))
+        if (installedBaseTest) androidTestCompileOnly(project(":sites:$group"))
+        else androidTestImplementation(project(":sites:$group"))
     }
     implementation(project(":feature:browse"))
     implementation(project(":feature:library"))

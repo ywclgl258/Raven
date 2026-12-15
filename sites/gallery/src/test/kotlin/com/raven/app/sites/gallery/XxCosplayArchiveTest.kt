@@ -26,7 +26,7 @@ class XxCosplayArchiveTest {
         val page = plugin.loadFeed(FeedRequest(plugin.id))
 
         assertEquals(
-            listOf("mixed", "video-only", "count-unknown", "mixed-count-unknown"),
+            listOf("mixed", "video-video-only-1", "count-unknown", "mixed-count-unknown"),
             page.items.map { it.id },
         )
         assertEquals(listOf(MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.PHOTO, MediaKind.PHOTO), page.items.map { it.kind })

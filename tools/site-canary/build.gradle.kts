@@ -45,6 +45,11 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
 }
 
+// The plugin contract test checks the guide against the registry installed by SiteBase.
+tasks.test {
+    inputs.file(rootProject.file("docs/SITE_PLUGIN_GUIDE.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // The distributable worker and site DEX files are never packaged into the host APK.
 tasks.register<JavaExec>("bundleSites") {
     group = "distribution"

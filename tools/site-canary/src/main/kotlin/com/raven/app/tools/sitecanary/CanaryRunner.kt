@@ -7,6 +7,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -106,25 +107,7 @@ internal class CanaryRunner(
         val search = if (source == null) {
             Measurement<List<MediaItem>>(skipped("search", "search-unavailable"))
         } else measure("search", descriptor) {
-            val scope = SearchScope.ALL.takeIf(source.supportedScopes::contains) ?: source.supportedScopes.first()
-            val query = when (descriptor.primaryKind) {
-                MediaKind.VIDEO, MediaKind.COMIC, MediaKind.AUDIO -> "a"
-                MediaKind.SERIAL_COMIC -> "我"
-                MediaKind.PHOTO -> "cosplay"
-                MediaKind.NOVEL -> "轻小说"
-            }
-            val request = FeedRequest(plugin.id, language = descriptor.defaultLanguage, query = query, scope = scope)
-            val page = try {
-                source.search(request)
-            } catch (unsupported: SiteException.Unsupported) {
-                if (descriptor.primaryKind != MediaKind.COMIC || query.length != 1) throw unsupported
-                currentCoroutineContext()[ProbeTrace]?.usedAlternateQuery = true
-                source.search(request.copy(query = "love"))
-            }
-            if (page.items.isEmpty() && (page.totalCount ?: 0) > 0) {
-                throw SiteException.ParseError("Search reported hits without usable items", plugin.id)
-            }
-            page.items
+            source.publicSearchItems(descriptor)
         }
         val candidates = sequenceOf(home.value.orEmpty(), search.value.orEmpty()).flatten().filter {
             val supported = when {
@@ -141,6 +124,25 @@ internal class CanaryRunner(
             measure("detail", descriptor) { loadDetail(detailPlugin(plugin), sample) }.result
         }
         return SiteResult(plugin.id.value, started.elapsedNow().inWholeMilliseconds, listOf(home.result, search.result, detail))
+    }
+
+    private suspend fun SearchSource.publicSearchItems(descriptor: SiteDescriptor): List<MediaItem> {
+        val scope = SearchScope.ALL.takeIf(supportedScopes::contains) ?: supportedScopes.first()
+        val query = SAMPLE_QUERIES.getValue(descriptor.primaryKind)
+        val request = FeedRequest(descriptor.id, language = descriptor.defaultLanguage, query = query, scope = scope)
+        val page = try {
+            search(request)
+        } catch (failure: SiteException) {
+            val shortQueryRejected = (descriptor.primaryKind == MediaKind.COMIC && failure is SiteException.Unsupported) ||
+                (descriptor.primaryKind == MediaKind.VIDEO && failure is SiteException.NotFound)
+            if (query.length != 1 || !shortQueryRejected) throw failure
+            currentCoroutineContext()[ProbeTrace]?.usedAlternateQuery = true
+            search(request.copy(query = "love"))
+        }
+        if (page.items.isEmpty() && (page.totalCount ?: 0) > 0) {
+            throw SiteException.ParseError("Search reported hits without usable items", descriptor.id)
+        }
+        return page.items
     }
 
     private suspend fun loadDetail(plugin: SitePlugin, sample: MediaItem) {
@@ -212,5 +214,13 @@ internal class CanaryRunner(
 
     private companion object {
         val STAGES = listOf("home", "search", "detail")
+        val SAMPLE_QUERIES = mapOf(
+            MediaKind.VIDEO to "a",
+            MediaKind.COMIC to "a",
+            MediaKind.AUDIO to "a",
+            MediaKind.SERIAL_COMIC to "我",
+            MediaKind.PHOTO to "cosplay",
+            MediaKind.NOVEL to "轻小说",
+        )
     }
 }

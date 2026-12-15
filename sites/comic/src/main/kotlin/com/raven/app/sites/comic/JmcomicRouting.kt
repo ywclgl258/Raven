@@ -131,6 +131,9 @@ internal suspend fun JmcomicSitePlugin.fetchDocument(
             val location = response.header("Location")
                 ?: throw SiteException.Network("禁漫天堂跳转缺少目标地址", siteId = SiteId.JMCOMIC)
             val target = current.resolve(location)
+            if (target != null && isSiteUrl(target) && target.encodedPath.trimEnd('/') == "/login") {
+                throw SiteException.AuthRequired("原站要求登录后访问", SiteId.JMCOMIC)
+            }
             if (initial.encodedPath == JmcomicSitePlugin.SEARCH_PATH && target != null &&
                 isSiteUrl(target) && target.encodedPath == "/error/invalid_search"
             ) {

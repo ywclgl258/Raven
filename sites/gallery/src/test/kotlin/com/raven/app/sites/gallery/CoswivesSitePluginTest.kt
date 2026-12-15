@@ -6,6 +6,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -29,6 +30,35 @@ class CoswivesSitePluginTest {
         assertTrue(gallery.authors.any { it.name == "River" && it.url.isBlank() })
         assertFalse(gallery.tags.any { it.slug == "other" })
         assertEquals(listOf(1, 2).map { "$CDN/collections/sample-post/webp/$it.webp" }, gallery.pages.map { it.imageUrl })
+    }
+
+    @Test
+    fun currentAndLegacyCollectionHostsAreSharedByCardsReaderAndNetworkProfile() = runTest {
+        val current = "https://media.coswives.com"
+        val url = "$BASE/post/sample-post"
+        val plugin = CoswivesSitePlugin(FakeHttpClientAdapter().apply {
+            stubHtml("$BASE/", listing("sample-post").replace(CDN, current))
+            stubHtml(url, detail().replace("$CDN/collections/sample-post/webp/1", "$current/collections/sample-post/webp/1"))
+        })
+        assertEquals(setOf("media.coswives.com", "coswives-cdn.b-cdn.net"), plugin.descriptor.networkProfile.mediaDomains)
+        val pages = plugin.gallerySource.loadGalleryDetail(url).pages
+        assertEquals(listOf(current, CDN), pages.map { it.imageUrl.substringBefore("/collections/") })
+        assertEquals(pages.first().imageUrl, plugin.feedSource.loadHome().heroItems.single().coverUrl)
+        listOf("$current.example", "$current:8443", "http://media.coswives.com", "$current/unrelated").forEach { host ->
+            assertTrue(CoswivesParsers.extractImages(Jsoup.parse(detail().replace(CDN, host))).isEmpty())
+        }
+    }
+
+    @Test
+    fun tagScopeSurvivesSelectionPaginationAndDeepLinkReopen() = runTest {
+        val url = "$BASE/?tag=Bunny+Girl&page=2"
+        val plugin = CoswivesSitePlugin(FakeHttpClientAdapter().apply { stubHtml(url, listing("tag-hit")) })
+        val source = plugin.searchSource
+        assertTrue(SearchScope.TAG in source.supportedScopes)
+        val request = (plugin.resolve(url) as ResolvedLink.Feed).request
+        assertEquals(SearchScope.TAG, request.scope)
+        assertEquals(2, request.page)
+        assertEquals("tag-hit", source.search(request).items.single().id)
     }
 
     @Test

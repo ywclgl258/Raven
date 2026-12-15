@@ -333,7 +333,7 @@ flowchart TB
 | `StreamSelector` | `StreamSelection.kt` | `HEADROOM = 0.7`、`DEFAULT_CEILING_HEIGHT = 720`、参考码率阶梯 `144p = 200 kbps .. 2160p = 18000 kbps`。明确选择的清晰度不因瞬时测速而降低；`auto` 按偏好上限选择。过期地址刷新优先保持同一清晰度，不自动降档 |
 | `BufferPlanner` | `BufferPlanner.kt` | 3 档预定义缓冲方案：<br>• `HIGH_BITRATE_PLAN`（`>= 4200 kbps`）：min `8s` / max `40s` / play `500ms` / rebuffer `800ms`<br>• `STANDARD_720P_PLAN`（`>= 2000 kbps`）：min `4s` / max `15s` / play `500ms` / rebuffer `1s`<br>• `LOW_NET_PLAN`（`< 2000 kbps` 或弱网受压）：min `2.5s` / max `12s` / play `500ms` / rebuffer `1s` |
 | `StallPolicy` / `StallTracker` | `StallTracker.kt` | 保留卡顿诊断与计数。`evaluateStallTick()` 等待当前流恢复，无法恢复时显示真实播放错误。 |
-| `Media3PlayerSurface` | `feature/player/.../VideoPlayerScreen.kt`, `raven_player_surface.xml` | 使用 `TextureView`；显式 seek、换流与自动续播使旧帧失效并重新绑定表面，新首帧到达前显示“正在恢复画面…”，避免旧帧残留或透明 shutter 黑屏 |
+| `Media3PlayerSurface` | `feature/player/.../VideoPlayerScreen.kt`, `raven_player_surface.xml` | 使用 `TextureView`。更换媒体源或从后台音频恢复视频时重置画面状态。仅 `onRenderedFirstFrame` 确认首帧，音频进度、可用的视频格式和尺寸都不能代替出帧。前台播放已有视频轨且持续 3.5 秒无首帧时触发兼容流选择或表面重绑。 |
 
 ### 3.4 协议无感传输桥与本地 Seek 缩略图
 

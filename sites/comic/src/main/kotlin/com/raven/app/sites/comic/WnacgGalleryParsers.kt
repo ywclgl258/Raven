@@ -11,14 +11,13 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 internal fun WnacgSitePlugin.parseGalleryDetail(
-    body: String,
+    doc: Document,
     canonical: String,
     imageUrls: List<String>,
 ): GalleryDetail {
-    val doc = Jsoup.parse(body, canonical)
     val base = ComicUrl.requireParse(canonical, SiteId.WNACG)
     val title = HtmlUrlCleaner.cleanText(doc.selectFirst("h2")?.text().orEmpty())
     if (title.isBlank()) {

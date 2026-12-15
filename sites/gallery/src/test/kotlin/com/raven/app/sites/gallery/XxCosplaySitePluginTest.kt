@@ -16,7 +16,7 @@ import org.junit.Test
 
 class XxCosplaySitePluginTest {
     @Test
-    fun confirmedPhotoCardStaysUniqueAndLegacyClipIdsAreNotGloballyUnique() = runTest {
+    fun photoCardsStayUniqueAndClipIdsMatchRoutesAcrossAlbums() = runTest {
         val secondAlbum = "$ORIGIN/albums/another-work"
         val photo = listing().replace("""<span aria-label="1 videos">1</span>""", "")
         val plugin = XxCosplaySitePlugin(FakeHttpClientAdapter().apply {
@@ -28,10 +28,10 @@ class XxCosplaySitePluginTest {
         assertEquals("图片", card?.extra?.get("badge"))
         assertEquals(MediaKind.PHOTO, card?.kind)
         val videos = listOf(ALBUM, secondAlbum).map { plugin.gallerySource.loadGalleryDetail(it).embeddedVideos.first() }
-        assertEquals(1, videos.map { it.id }.distinct().size)
+        assertEquals(2, videos.map { it.id }.distinct().size)
         assertEquals(2, videos.map { it.url }.distinct().size)
         val resolved = videos.map { plugin.linkResolver.resolve(it.url) as ResolvedLink.Video }
-        assertEquals(2, resolved.map { it.id }.distinct().size)
+        assertEquals(videos.map { it.id }, resolved.map { it.id })
         assertEquals(videos.map { it.url }, resolved.map { it.canonicalUrl })
     }
 
@@ -46,7 +46,11 @@ class XxCosplaySitePluginTest {
             val video = plugin.videoSource.loadVideoDetail(target.url)
             assertEquals("$MEDIA/second.mp4", video.streams.single().url)
         }
-        assertNull(plugin.linkResolver.resolve("$ALBUM#video-0"))
+        listOf("0", "-1", "bad", "999999999999", "").forEach { index ->
+            val url = "$ALBUM#video-$index"
+            assertNull(plugin.linkResolver.resolve(url))
+            assertTrue(runCatching { plugin.videoSource.loadVideoDetail(url) }.exceptionOrNull() is SiteException.ParseError)
+        }
         val failure = runCatching { plugin.videoSource.loadVideoDetail("$ALBUM#video-3") }.exceptionOrNull()
         assertTrue(failure is SiteException.NotFound)
     }

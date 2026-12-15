@@ -7,6 +7,10 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.jsoup.nodes.Document
 
 /** Gallery detail loading and content-page validation for [WordPressPhotoEngine]. */
@@ -123,12 +127,23 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
     )
 }
 
-private suspend fun WordPressPhotoEngine.loadRequiredPage(canonical: String, page: Int): ExtractedImages =
-    try {
+private suspend fun WordPressPhotoEngine.loadRequiredPage(canonical: String, page: Int): ExtractedImages {
+    suspend fun readPage() = try {
         loadAndCacheContentPage(canonical, page, forceReload = false)
     } catch (error: SiteException.NotFound) {
         throw SiteException.ParseError("图集未加载完整，第 $page 页不存在，请重试", descriptor.id)
     }
+
+    return try {
+        readPage()
+    } catch (error: SiteException.Network) {
+        val cause = error.cause
+        val timeout = cause is SocketTimeoutException || (cause is InterruptedIOException && cause.message == "timeout")
+        if (!timeout) throw error
+        currentCoroutineContext().ensureActive()
+        readPage()
+    }
+}
 
 internal fun WordPressPhotoEngine.validateContentPageCount(doc: Document, canonical: String): Int {
     val claimed = detailParser.extractContentPageCount(doc)

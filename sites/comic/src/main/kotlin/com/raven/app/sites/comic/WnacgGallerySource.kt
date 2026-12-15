@@ -7,14 +7,15 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
+import org.jsoup.Jsoup
 
 internal fun wnacgGallerySource(plugin: WnacgSitePlugin): GallerySource = object : GallerySource {
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val canonical = plugin.canonicalGalleryUrl(url)
             ?: throw SiteException.ParseError("无法识别 WNACG 画廊地址：$url", siteId = SiteId.WNACG)
-        val detailHtml = plugin.fetchDesktopHtml(canonical)
-        val imageUrls = plugin.loadGalleryImageUrls(canonical, forceReload = false)
-        return plugin.parseGalleryDetail(detailHtml, canonical, imageUrls).also {
+        val doc = Jsoup.parse(plugin.fetchDesktopHtml(canonical), canonical)
+        val imageUrls = plugin.loadGalleryImageUrls(canonical, forceReload = false, doc)
+        return plugin.parseGalleryDetail(doc, canonical, imageUrls).also {
             plugin.imageListCache.put(canonical, imageUrls)
         }
     }

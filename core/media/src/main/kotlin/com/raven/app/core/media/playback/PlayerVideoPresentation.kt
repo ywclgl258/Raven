@@ -13,24 +13,12 @@ internal class PlayerVideoPresentation(
     private val clockMs: () -> Long,
     private val tryFallbackToCompatibleStream: (String) -> Boolean,
 ) {
-    private var lastPositionMs = -1L
-    private var lastGeneration = -1L
     private var noFrameSinceMs = -1L
     private var recoveryAttempted = false
 
     fun reset() {
         resetWatchdog()
         recoveryAttempted = false
-        lastPositionMs = -1L
-        lastGeneration = -1L
-        state.update { it.copy(isVideoFrameReady = false) }
-    }
-
-    /** Resets frame-ready tracking when returning from background audio and re-enabling the video track. */
-    fun onVideoTrackRestored() {
-        resetWatchdog()
-        lastPositionMs = -1L
-        lastGeneration = -1L
         state.update { it.copy(isVideoFrameReady = false) }
     }
 
@@ -44,14 +32,6 @@ internal class PlayerVideoPresentation(
         val duration = player.duration.takeIf { it > 0L } ?: snapshot.durationMs
         val playbackState = player.playbackState
         val isPlaying = player.isPlaying
-        val hasVideoFormat = player.videoFormat != null
-        val hasFreshVideoPosition = hasVideoFormat && playbackState == Player.STATE_READY &&
-            (lastGeneration != snapshot.videoRecoveryGeneration || position != lastPositionMs)
-        if (hasVideoFormat) {
-            lastPositionMs = position
-            lastGeneration = snapshot.videoRecoveryGeneration
-        }
-        val frameReady = snapshot.isVideoFrameReady || hasFreshVideoPosition
         state.update { current ->
             current.copy(
                 isInitialized = true,
@@ -63,15 +43,17 @@ internal class PlayerVideoPresentation(
                 bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                 durationMs = duration,
                 playbackSpeed = player.playbackParameters.speed,
-                isVideoFrameReady = current.isVideoFrameReady || hasFreshVideoPosition,
                 errorMessage = if (clearError) null else current.errorMessage,
                 errorCode = if (clearError) null else current.errorCode,
             )
         }
-        if (frameReady || !displayingVideo) {
-            resetWatchdog()
-        } else if (playbackState == Player.STATE_READY && isPlaying && snapshot.videoWidth == 0) {
+        // Audio can advance the playback clock even when the decoder has discarded every video frame.
+        if (displayingVideo && isPlaying && playbackState == Player.STATE_READY &&
+            player.videoFormat != null && !state.value.isVideoFrameReady
+        ) {
             checkWatchdog()
+        } else {
+            resetWatchdog()
         }
     }
 

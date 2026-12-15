@@ -21,7 +21,7 @@ import kotlinx.serialization.json.Json
 /**
  * WNACG (`SiteId.WNACG`) comic plugin.
  * Enforces [SiteNetworkProfile.DESKTOP_WINDOWS_UA] on every request (desktop vs mobile markup differ),
- * supports feeds, categories, language routing, search/tag/author queries, unpacks `document.writeln`
+ * reads slide page_url data and legacy `document.writeln`
  * wrapped `imglist` arrays, and strips the trailing `/themes/weitu/images/bg/shoucang.jpg` reminder.
  */
 class WnacgSitePlugin(
@@ -30,7 +30,11 @@ class WnacgSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
-    internal val json = Json { isLenient = true }
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    internal val json = Json {
+        isLenient = true
+        allowTrailingComma = true
+    }
     internal val imageListCache = LruCache<String, List<String>>(maxEntries = 16)
 
     internal data class PageIdentity(val canonical: String, val index: Int)

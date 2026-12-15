@@ -38,6 +38,7 @@ class CoswivesSitePlugin(
     override val feedSource: FeedSource = this
     override val gallerySource: GallerySource = CoswivesGallerySource(http, DESCRIPTOR)
     override val searchSource: SearchSource = this
+    override val supportedScopes = descriptor.searchScopes.toSet()
     override val linkResolver: LinkResolver = this
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
@@ -200,7 +201,7 @@ class CoswivesSitePlugin(
                 userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
                 referer = "$BASE_URL/",
                 mediaReferer = "$BASE_URL/",
-                mediaDomains = setOf(CoswivesParsers.CDN_HOST),
+                mediaDomains = CoswivesParsers.MEDIA_HOSTS,
             ),
         )
     }

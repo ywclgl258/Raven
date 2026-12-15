@@ -3,7 +3,11 @@
 package com.raven.app.core.media.playback
 
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
 import com.raven.app.core.sitespi.SiteRegistry
 import java.lang.reflect.Proxy
 import java.net.Proxy as NetProxy
@@ -24,18 +28,21 @@ class PlaybackControlsAndBoostTest {
         var mediaItemCount: Int = 1,
         var duration: Long = C.TIME_UNSET,
         var currentPosition: Long = 0L,
+        val videoFormat: Format? = null,
     ) {
         val calls = mutableListOf<String>()
 
-        fun asPlayer(): Player = Proxy.newProxyInstance(
-            Player::class.java.classLoader,
-            arrayOf(Player::class.java),
+        fun asPlayer(): ExoPlayer = Proxy.newProxyInstance(
+            ExoPlayer::class.java.classLoader,
+            arrayOf(ExoPlayer::class.java),
         ) { _, method, args ->
             when (method.name) {
                 "getPlaybackState" -> playbackState
                 "getPlayWhenReady" -> playWhenReady
                 "getMediaItemCount" -> mediaItemCount
                 "getDuration" -> duration
+                "getVideoFormat" -> videoFormat
+                "getPlaybackParameters" -> PlaybackParameters.DEFAULT
                 "getCurrentPosition" -> currentPosition
                 "isPlaying" -> playWhenReady && playbackState == Player.STATE_READY
                 "seekTo" -> {
@@ -65,7 +72,7 @@ class PlaybackControlsAndBoostTest {
                     else -> null
                 }
             }
-        } as Player
+        } as ExoPlayer
     }
 
     @Test
@@ -183,11 +190,36 @@ class PlaybackControlsAndBoostTest {
     }
 
     @Test
+    fun `audio progress and video dimensions cannot replace a rendered frame`() {
+        val source = FakePlayerState(playWhenReady = true, videoFormat = Format.Builder().setSampleMimeType("video/avc").build())
+        val player = source.asPlayer()
+        val state = MutableStateFlow(PlayerEngineState())
+        val clock = { source.currentPosition }
+        val presentation = PlayerVideoPresentation(state, clock) { false }
+        val listener = PlayerEngineListener(
+            state, { player }, presentation, StallTracker(clock), clock,
+            syncSnapshot = {}, fallback = { false }, repeatLoopAtEnd = { false }, fallbackFromSubtitleMerge = { false },
+        )
+        listener.onVideoSizeChanged(VideoSize(406, 720))
+        assertFalse(state.value.isVideoFrameReady)
+        repeat(3) {
+            presentation.snapshot(player, clearError = false, displayingVideo = true)
+            assertFalse(state.value.isVideoFrameReady)
+            source.currentPosition += PlayerSessionController.NO_VIDEO_FRAME_WATCHDOG_MS
+        }
+        assertEquals(1L, state.value.videoRecoveryGeneration)
+        listener.onRenderedFirstFrame()
+        presentation.snapshot(player, clearError = false, displayingVideo = true)
+        assertTrue(state.value.isVideoFrameReady)
+        assertEquals(1L, state.value.videoRecoveryGeneration)
+    }
+
+    @Test
     fun `video presentation resets frame ready flag when returning from background audio`() {
         val state = MutableStateFlow(PlayerEngineState(isInitialized = true, isVideoFrameReady = true))
         val presentation = PlayerVideoPresentation(state, clockMs = { 0L }, tryFallbackToCompatibleStream = { false })
 
-        presentation.onVideoTrackRestored()
+        presentation.reset()
 
         assertFalse(state.value.isVideoFrameReady)
     }

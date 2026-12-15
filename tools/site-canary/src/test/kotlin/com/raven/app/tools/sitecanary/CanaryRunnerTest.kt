@@ -56,6 +56,22 @@ class CanaryRunnerTest {
     }
 
     @Test
+    fun singleLetterSearch404RetriesOnceWithAWordAndReportsTheFallback() = runTest {
+        val paths = mutableListOf<String>()
+        val plugin = productionRegistry(FixtureHttp { request ->
+            val path = URI(request.url).path
+            paths += path
+            val status = if (path == "/search/a/") 404 else 200
+            SiteHttpResponse(status, request.url, body = FEED_HTML.toByteArray())
+        }).require(SiteId.R34V)
+        val search = CanaryRunner(listOf(plugin)).run().sites.single().probes.single { it.stage == "search" }
+        assertEquals(listOf("/search/a/", "/search/love/"), paths.filter { it.startsWith("/search/") })
+        assertEquals("passed", search.outcome)
+        assertEquals("alternate-query", search.reason)
+        assertEquals(listOf(404, 200), search.http.map { it.status })
+    }
+
+    @Test
     fun `failed home and search preserve stage-specific status and skip unsampled detail`() = runTest {
         val registry = productionRegistry(FixtureHttp { request ->
             val code = if (URI(request.url).path.startsWith("/search/")) 403 else 503
