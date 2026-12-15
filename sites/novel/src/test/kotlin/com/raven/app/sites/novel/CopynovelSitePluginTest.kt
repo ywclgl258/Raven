@@ -62,6 +62,35 @@ class CopynovelSitePluginTest {
     }
 
     @Test
+    fun commentsUseWorkUuidAndCountFilteredRecordsForPaging() = runTest {
+        val http = RecordingHttp { req ->
+            when (URI(req.url).rawPath) {
+                "/api/v3/book/overlord" -> jsonResp(req.url, bookJson())
+                "/api/v3/book/overlord/volumes" -> jsonResp(req.url, """{"list":[]}""")
+                "/api/v3/bookcomments" -> jsonResp(
+                    req.url,
+                    """{"total":3,"list":[{"id":"7","content":"好看","user":{"nickname":"阿青"}},{"comment":" "}]}""",
+                )
+                else -> jsonResp(req.url, """{"api":[]}""")
+            }
+        }
+        val plugin = CopynovelSitePlugin(http)
+        val url = "https://www.mangacopy.com/book/overlord"
+        plugin.novelSource.loadNovelDetail(url)
+        assertFalse(http.requests.any { it.url.contains("bookcomments") })
+        val page = plugin.commentSource.loadComments("$url/volume/7-e1", 0)
+        assertEquals(2, page.nextOffset)
+        assertEquals("阿青", page.comments.single().author)
+        assertEquals("好看", page.comments.single().body)
+        assertNull(plugin.commentSource.loadComments(url, 2).nextOffset)
+        val calls = http.requests.filter { it.url.contains("/bookcomments?") }
+        assertEquals(2, calls.size)
+        assertTrue(calls.last().url.contains("book_id=uuid-overlord"))
+        assertTrue(calls.last().url.contains("offset=2"))
+        assertEquals(1, http.requests.count { URI(it.url).path == "/api/v3/book/overlord" })
+    }
+
+    @Test
     fun `loads home feed search and theme directory using Copy app headers`() = runTest {
         val http = RecordingHttp { req ->
             val path = URI(req.url).rawPath

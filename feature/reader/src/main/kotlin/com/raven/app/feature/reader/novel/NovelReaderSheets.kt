@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.raven.app.feature.reader.novel
 
 import androidx.compose.foundation.background
@@ -17,22 +15,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.database.model.NovelTypographySettings
-import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
-import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenSegmentedTabs
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.feature.reader.LoadWorkComments
+import com.raven.app.feature.reader.ReaderSettingsMenu
+import com.raven.app.feature.reader.ReaderSettingsPage
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -40,36 +38,30 @@ import kotlin.math.roundToInt
 internal fun NovelSettingsBottomSheet(
     typography: NovelTypographySettings,
     display: NovelReaderDisplay,
-    activeTab: Int,
-    onSelectTab: (Int) -> Unit,
+    comments: LoadWorkComments?,
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
     onSelectFontFamily: (NovelFontFamily) -> Unit,
     onSelectPageAnimation: (NovelPageAnimation) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val tabs = remember { listOf(0 to "排版", 1 to "主题", 2 to "阅读", 3 to "音源") }
-    RavenBottomSheet(onDismissRequest = onDismiss, title = "阅读设置") {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RavenSegmentedTabs(
-                items = tabs.map { it.first },
-                selectedItem = activeTab.coerceIn(0, 3),
-                labelProvider = { idx -> tabs[idx].second },
-                onItemSelected = onSelectTab,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            when (activeTab.coerceIn(0, 3)) {
-                0 -> NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
-                1 -> NovelThemeTab(typography.themeId) { nextThemeId ->
-                    onUpdateTypography { it.copy(themeId = nextThemeId) }
-                }
-                2 -> NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
-                else -> NovelTtsSourceTab()
-            }
-        }
-    }
+    ReaderSettingsMenu(
+        onDismiss = onDismiss,
+        comments = comments,
+        pages = listOf(
+            ReaderSettingsPage("排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
+                NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
+            },
+            ReaderSettingsPage("主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
+                NovelThemeTab(typography.themeId) { id -> onUpdateTypography { it.copy(themeId = id) } }
+            },
+            ReaderSettingsPage("阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {
+                NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
+            },
+            ReaderSettingsPage("音源", "系统朗读与第三方音源", RavenIcons.Outlined.Headphones) {
+                NovelTtsSourceTab()
+            },
+        ),
+    )
 }
 
 @Composable

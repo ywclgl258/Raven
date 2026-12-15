@@ -14,7 +14,6 @@ data class NovelReaderUiState(
     val showChrome: Boolean = false,
     val showTocSheet: Boolean = false,
     val showSettingsSheet: Boolean = false,
-    val activeSettingsTab: Int = 0,
     val typography: NovelTypographySettings = NovelTypographySettings(),
     val display: NovelReaderDisplay = NovelReaderDisplay(),
     val novelTitle: String = "",

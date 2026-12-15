@@ -175,10 +175,12 @@ private fun GalleryMoreToolsSection(
     }
 }
 
-private fun launchExternalIntent(context: Context, intent: Intent, onFailure: () -> Unit) {
+internal fun launchExternalIntent(context: Context, intent: Intent, onFailure: () -> Unit) {
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
+        onFailure()
+    } catch (_: SecurityException) {
         onFailure()
     }
 }

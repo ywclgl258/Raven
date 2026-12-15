@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.CopyCommentFeed
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
@@ -87,7 +88,7 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
             loadChapterImages = { pathWord, uuid, forceReload ->
                 loadChapterImages(pathWord, uuid, forceReload)
             },
-            fetchComments = { comicUuid -> fetchComments(comicUuid) },
+            fetchComments = { uuid -> CopyCommentFeed.COMIC.load(id, uuid, 0) { path, query -> api(path, query) } },
             extractPathWord = { url -> extractPathWord(url) },
             parseChapterUuid = { url -> parseChapterUuid(url) },
         ),

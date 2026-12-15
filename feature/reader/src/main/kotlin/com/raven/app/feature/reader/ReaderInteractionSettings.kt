@@ -87,7 +87,7 @@ internal fun ReaderInteractionSettings(
     onTapZoneActionsChange: (TapZoneActionsMap?) -> Unit = {},
 ) {
     val tapZoneConfig = uiState.tapZoneConfig
-    RavenGroupedSection(title = "操控与内存") {
+    RavenGroupedSection {
         ReaderTapZoneChoices(onSelectTapZonePreset, onTapZonesEnabledChange, tapZoneConfig)
         if (tapZoneConfig.preset != TapZonePreset.OFF) {
             RavenGroupedDivider(insetWithIcon = true)

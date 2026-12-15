@@ -1,7 +1,5 @@
 package com.raven.app.feature.player
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,10 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,12 +27,12 @@ import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.tabular
@@ -63,7 +58,6 @@ internal fun ExpandableTagChips(
 ) {
     RavenCollapsibleTagSection(
         tags = tags,
-        title = "",
         collapsedLimit = RAVEN_DEFAULT_COLLAPSED_TAG_COUNT,
         horizontalPadding = 0.dp,
         key = { "${it.namespace}:${it.slug}:${it.label}" },
@@ -73,62 +67,13 @@ internal fun ExpandableTagChips(
 }
 
 @Composable
-internal fun AudioWorkDescription(description: String) {
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
-    var expanded by remember(description) { mutableStateOf(false) }
-    var hasOverflow by remember(description) { mutableStateOf(false) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = if (motionReduced) snap() else RavenMotion.interactiveSpringSpec(),
-            )
-            .ravenSpringPress(interactionSource = interactionSource)
-            .clickable(
-                enabled = hasOverflow || expanded,
-                onClickLabel = if (expanded) "收起简介" else "展开简介",
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                role = Role.Button,
-            ) {
-                feedback.perform(RavenFeedbackEffect.TAP)
-                expanded = !expanded
-            },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkSecondary,
-            maxLines = if (expanded) Int.MAX_VALUE else 3,
-            overflow = TextOverflow.Ellipsis,
-            onTextLayout = { layout -> if (!expanded) hasOverflow = layout.hasVisualOverflow },
-        )
-        if (hasOverflow || expanded) {
-            Text(
-                text = if (expanded) "收起简介" else "展开简介",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.crimsonText,
-            )
-        }
-    }
-}
-
-@Composable
 internal fun AudioCommentsSection(comments: List<CommentItem>) {
     val colors = LocalRavenColors.current
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = RavenSpacing.GridRow),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
     ) {
-        Text(
-            text = "评论（${comments.size}）",
-            style = MaterialTheme.typography.labelLarge.tabular(),
-            color = colors.inkSecondary,
-        )
+        RavenSectionHeader(title = "评论（${comments.size}）", horizontalPadding = 0.dp)
         comments.take(5).forEach { comment ->
             Column(
                 modifier = Modifier
@@ -177,12 +122,8 @@ internal fun AudioRelatedRow(
 ) {
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "相关推荐",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.inkSecondary,
-        )
+    Column(modifier = Modifier.fillMaxWidth().padding(top = RavenSpacing.GridRow)) {
+        RavenSectionHeader(title = "相关推荐", horizontalPadding = 0.dp)
         Spacer(modifier = Modifier.height(8.dp))
         items.take(6).forEach { item ->
             val interactionSource = remember(item.id) { MutableInteractionSource() }

@@ -42,7 +42,8 @@ internal class GalleryDetailNavigation(
         val target = uiState.resumeTarget
         when {
             target != null -> read(target.item, target.startPage)
-            uiState.resumeNeedsChapterPick -> onAskChapterPick()
+            uiState.resumeNeedsChapterPick ||
+                (detail.pageCount <= 0 && detail.pages.isEmpty() && !detail.chaptersUrl.isNullOrBlank()) -> onAskChapterPick()
             else -> openReader(uiState.offlineOpenPage, uiState.isLocal)
         }
     }

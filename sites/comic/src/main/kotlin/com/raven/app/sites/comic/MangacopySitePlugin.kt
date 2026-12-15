@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.CopyCommentFeed
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
@@ -19,6 +20,9 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -62,6 +66,13 @@ class MangacopySitePlugin @JvmOverloads constructor(
     override val seriesSource: SeriesSource = catalog
     override val searchSource: SearchSource = catalog
 
+    override val commentSource = WorkCommentSource { url, offset ->
+        val pathWord = extractPathWord(url)
+            ?: throw SiteException.ParseError("无法识别漫画地址", siteId = id)
+        val uuid = catalog.fetchComicDetailResults(pathWord).safeObject("comic")?.safeString("uuid").orEmpty()
+        CopyCommentFeed.COMIC.load(id, uuid, offset, ::apiCopyOrHot)
+    }
+
     override val gallerySource: GallerySource = CopyHotGallerySource(
         CopyHotGallerySpec(
             siteId = SiteId.MANGACOPY,
@@ -74,7 +85,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
             loadChapterImages = { pathWord, uuid, forceReload ->
                 chapterImages.load(pathWord, uuid, forceReload)
             },
-            fetchComments = { comicUuid -> catalog.fetchComments(comicUuid) },
+            fetchComments = { uuid -> CopyCommentFeed.COMIC.load(id, uuid, 0, ::apiCopyOrHot) },
             extractPathWord = ::extractPathWord,
             parseChapterUuid = ::parseChapterUuid,
         ),

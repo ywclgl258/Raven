@@ -14,8 +14,9 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.suspendRunCatching
+import com.raven.app.feature.reader.workCommentLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +64,7 @@ class NovelDetailViewModel(
         localNovelStore?.asSource(route.mediaId) ?: localLibraryImporter?.localNovelSource(route.mediaId)
 
     private val siteId = SiteId.of(route.siteId)
+    internal val loadComments = siteRegistry.get(siteId).workCommentLoader(route.url, dispatchers)
     internal val _uiState = MutableStateFlow(NovelDetailUiState())
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     internal var cacheJob: Job? = null

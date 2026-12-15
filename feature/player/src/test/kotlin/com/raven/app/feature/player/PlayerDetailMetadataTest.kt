@@ -156,7 +156,7 @@ class PlayerDetailMetadataTest {
         )
         val metadata = buildAudioWorkMetadata(ui)
 
-        assertEquals(listOf("RJ-001", "★ 4.26", "2 轨"), metadata.pills.map { it.text })
+        assertEquals(listOf("RJ-001", "评分 4.26", "2 轨"), metadata.pills.map { it.text })
         assertEquals(RavenStatusTone.NEUTRAL, metadata.pills[0].tone)
         assertEquals(RavenStatusTone.WARNING, metadata.pills[1].tone)
         assertEquals(RavenStatusTone.NEUTRAL, metadata.pills[2].tone)

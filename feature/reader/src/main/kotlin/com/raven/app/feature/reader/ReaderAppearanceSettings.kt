@@ -36,7 +36,7 @@ internal fun ReaderAppearanceSettings(
     onSelectAnimation: (ReaderPageAnimation) -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    RavenGroupedSection(title = "阅读背景与翻页") {
+    RavenGroupedSection {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

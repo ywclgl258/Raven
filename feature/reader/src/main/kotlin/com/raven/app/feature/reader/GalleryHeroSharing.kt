@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.raven.app.core.designsystem.component.RavenDetailActionBar
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
@@ -41,11 +40,7 @@ internal fun GalleryLibraryActions(
         onOpenDownloadSheet = onOpenDownloadSheet,
         onOpenMore = { showMoreSheet = true },
     )
-    RavenDetailActionBar(
-        actions = primaryActions,
-        frosted = true,
-        modifier = Modifier,
-    )
+    RavenDetailActionBar(actions = primaryActions)
 
     if (showMoreSheet) {
         val watchLaterInPrimaryBar = !uiState.seriesFollowSupported && item.kind.isVideo

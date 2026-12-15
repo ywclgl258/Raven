@@ -1,101 +1,153 @@
 package com.raven.app.feature.reader.novel
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
-import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenPrimaryButton
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
+import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
+import com.raven.app.core.designsystem.component.RavenCompactTagPill
+import com.raven.app.core.designsystem.component.RavenDetailActionBar
+import com.raven.app.core.designsystem.component.RavenDetailActionItem
+import com.raven.app.core.designsystem.component.RavenDetailAuthors
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
+import com.raven.app.core.designsystem.component.RavenMetadataPill
+import com.raven.app.core.designsystem.component.RavenMetadataRow
+import com.raven.app.core.designsystem.component.RavenTag
 import com.raven.app.core.designsystem.component.RavenTextButton
-import com.raven.app.core.designsystem.component.rememberRavenCoverTint
+import com.raven.app.core.designsystem.component.RavenWorkCover
+import com.raven.app.core.designsystem.component.RavenWorkOverview
+import com.raven.app.core.designsystem.component.RavenWorkPrimaryAction
+import com.raven.app.core.designsystem.component.ravenFavoriteAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.TagRef
+import com.raven.app.feature.reader.R
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun NovelDetailHeaderCard(
+internal fun NovelDetailOverview(
     detail: NovelDetail,
     state: NovelDetailUiState,
+    actions: NovelDetailActions,
     onLocate: () -> Unit,
-    onReadClick: (NovelChapterRef) -> Unit,
-    onToggleFavorite: () -> Unit,
-    onCoverClick: () -> Unit,
-    onOpenBrowser: () -> Unit,
-    onAuthorClick: ((AuthorRef) -> Unit)? = null,
-    onTagClick: ((TagRef) -> Unit)? = null,
 ) {
-    val colors = LocalRavenColors.current
-    val tint = rememberRavenCoverTint(detail.item.coverUrl, detail.item.siteId) ?: colors.crimson
-    val firstChapter = if (state.history == null) detail.volumes.firstOrNull()?.chapters?.firstOrNull() else state.resumeChapter
-    var descExpanded by remember(detail.item.id) { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RavenShapes.CardShape)
-            .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.16f), colors.surface1)))
-            .border(0.5.dp, colors.hairline, RavenShapes.CardShape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        NovelHeaderSummaryRow(detail, onCoverClick, onAuthorClick, onTagClick)
-        if (detail.description.isNotBlank()) {
-            Text(
-                text = detail.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkSecondary,
-                maxLines = if (descExpanded) Int.MAX_VALUE else 4,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable { descExpanded = !descExpanded },
+    val item = detail.item
+    val chapter = if (state.history == null) detail.volumes.firstOrNull()?.chapters?.firstOrNull() else state.resumeChapter
+    RavenWorkOverview(
+        title = item.title,
+        description = detail.description,
+        cover = {
+            RavenWorkCover(
+                url = item.coverUrl,
+                siteId = item.siteId,
+                title = item.title,
+                onClick = actions.onCoverClick.takeIf { item.coverUrl.isNotBlank() },
             )
-        }
-        if (state.history != null) NovelResumeLocation(state, onLocate)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            RavenPrimaryButton(
+        },
+        creators = {
+            RavenDetailAuthors(detail.authors, actions.onAuthorClick, fallback = item.author, requireId = true)
+        },
+        metadata = { NovelFacts(detail) },
+        primaryAction = {
+            if (state.history != null) NovelResumeLocation(state, onLocate)
+            RavenWorkPrimaryAction(
                 text = if (state.history != null) "继续阅读" else "开始阅读",
-                onClick = { firstChapter?.let(onReadClick) },
-                enabled = firstChapter != null,
-                leadingIcon = RavenIcons.Outlined.AutoStories,
-                modifier = Modifier.weight(1f),
+                onClick = { chapter?.let(actions.onOpenChapter) },
+                enabled = chapter != null,
+                icon = RavenIcons.Outlined.AutoStories,
             )
-            RavenSecondaryButton(
-                text = if (state.isFavorite) "已收藏" else "收藏",
-                onClick = onToggleFavorite,
-                leadingIcon = if (state.isFavorite) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
-            )
-            if (!detail.item.siteId.isLocal) {
-                RavenTextButton(text = "网页", onClick = onOpenBrowser, accent = false, size = RavenButtonSize.Small)
+        },
+        actions = { NovelDetailActionBar(detail, state, actions) },
+        tags = { NovelTags(detail.tags, actions.onTagClick) },
+    )
+}
+
+@Composable
+private fun NovelFacts(detail: NovelDetail) {
+    val volumes = detail.volumes
+    val showChapters = volumes.none { it.lazyChapters && it.chapters.isEmpty() }
+    val pills = buildList {
+        if (detail.statusLabel.isNotBlank()) add(RavenMetadataPill(detail.statusLabel, tabular = false))
+        if (volumes.isNotEmpty()) {
+            add(RavenMetadataPill(stringResource(R.string.novel_volume_count, volumes.size)))
+            if (showChapters) add(RavenMetadataPill(stringResource(R.string.novel_chapter_count, volumes.sumOf { it.chapters.size })))
+        }
+    }
+    RavenMetadataRow(pills, listOf(detail.imprint))
+}
+
+@Composable
+private fun NovelTags(tags: List<TagRef>, onClick: ((TagRef) -> Unit)?) {
+    RavenCollapsibleTagSection(tags = tags, horizontalPadding = 0.dp) { tag ->
+        if (onClick != null && tag.slug.isNotBlank()) {
+            RavenCompactTagPill(tag.label, onClick = { onClick(tag) })
+        } else {
+            RavenTag(tag.label)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NovelDetailActionBar(detail: NovelDetail, state: NovelDetailUiState, actions: NovelDetailActions) {
+    var showMore by rememberSaveable(detail.item.compositeKey) { mutableStateOf(false) }
+    val web = !detail.item.siteId.isLocal && UrlSanitizer.isSafeHttpUrl(detail.item.url, allowHttp = true)
+    val caching = state.cachingLabel != null
+    val canClear = !caching && state.cachedChapterIds.isNotEmpty()
+    val items = buildList {
+        add(ravenFavoriteAction(state.isFavorite, actions.onToggleFavorite))
+        add(
+            RavenDetailActionItem(
+                id = "cache",
+                label = if (caching) "停止" else "缓存全书",
+                icon = if (caching) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Download,
+                active = caching,
+                onClick = if (caching) actions.onCancelCaching else actions.onCacheAll,
+            ),
+        )
+        if (web || canClear) {
+            add(RavenDetailActionItem("more", stringResource(R.string.novel_more), RavenIcons.Outlined.MoreVert, onClick = { showMore = true }))
+        }
+    }
+    RavenDetailActionBar(actions = items)
+    state.cachingLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.tabular(), color = LocalRavenColors.current.crimsonText) }
+    if (!showMore || (!web && !canClear)) return
+    RavenBottomSheet(title = stringResource(R.string.novel_more_actions), onDismissRequest = { showMore = false }) {
+        RavenGroupedSection {
+            if (web) {
+                RavenGroupedRow(
+                    title = stringResource(R.string.novel_open_web),
+                    icon = RavenIcons.Outlined.OpenInBrowser,
+                    onClick = { showMore = false; actions.onOpenBrowser() },
+                )
+            }
+            if (web && canClear) RavenGroupedDivider(insetWithIcon = true)
+            if (canClear) {
+                RavenGroupedRow(
+                    title = "清缓存",
+                    icon = RavenIcons.Outlined.DeleteOutline,
+                    onClick = { showMore = false; actions.onClearCache() },
+                )
             }
         }
     }
@@ -121,72 +173,6 @@ private fun NovelResumeLocation(state: NovelDetailUiState, onLocate: () -> Unit)
             color = LocalRavenColors.current.inkSecondary,
         )
         RavenTextButton(text = "定位", onClick = onLocate, size = RavenButtonSize.Small)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NovelHeaderSummaryRow(
-    detail: NovelDetail,
-    onCoverClick: () -> Unit,
-    onAuthorClick: ((AuthorRef) -> Unit)?,
-    onTagClick: ((TagRef) -> Unit)?,
-) {
-    val colors = LocalRavenColors.current
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-        RavenImage(
-            url = detail.item.coverUrl,
-            siteId = detail.item.siteId,
-            contentDescription = detail.item.title,
-            modifier = Modifier
-                .width(104.dp)
-                .aspectRatio(0.72f)
-                .clip(RavenShapes.CardShape)
-                .clickable(enabled = detail.item.coverUrl.isNotBlank(), onClick = onCoverClick),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(detail.item.title, style = MaterialTheme.typography.titleMedium, color = colors.inkPrimary)
-            val author = detail.authors.firstOrNull()?.takeIf { it.name.isNotBlank() }
-            val metaTail = listOfNotNull(
-                detail.imprint.takeIf(String::isNotBlank),
-                detail.statusLabel.takeIf(String::isNotBlank),
-            ).joinToString(" · ")
-            if (author != null || metaTail.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (author != null) {
-                        val canTapAuthor = onAuthorClick != null && author.id.isNotBlank()
-                        Text(
-                            text = author.name,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (canTapAuthor) colors.crimson else colors.inkSecondary,
-                            modifier = if (canTapAuthor) Modifier.clickable { onAuthorClick.invoke(author) } else Modifier,
-                        )
-                    }
-                    if (metaTail.isNotEmpty()) {
-                        Text(if (author != null) "· $metaTail" else metaTail, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-                    }
-                }
-            }
-            val hasLazyVolumes = detail.volumes.any { it.lazyChapters && it.chapters.isEmpty() }
-            val countText = if (hasLazyVolumes) "共 ${detail.volumes.size} 卷" else "共 ${detail.volumes.size} 卷 · ${detail.allChapters.size} 章"
-            Text(countText, style = MaterialTheme.typography.labelMedium, color = colors.inkTertiary)
-            if (detail.tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    detail.tags.take(8).forEach { tag ->
-                        val canTapTag = onTagClick != null && tag.slug.isNotBlank()
-                        Box(
-                            modifier = Modifier
-                                .clip(RavenShapes.PillShape)
-                                .background(colors.surface2)
-                                .then(if (canTapTag) Modifier.clickable { onTagClick.invoke(tag) } else Modifier)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(tag.label, style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

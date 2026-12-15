@@ -4,10 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -19,10 +17,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
+import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -30,41 +30,17 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelVolume
+import com.raven.app.feature.reader.R
 
 @Composable
-internal fun NovelCatalogToolbar(
-    isReversed: Boolean,
-    cachingLabel: String?,
-    hasCache: Boolean,
-    onToggleOrder: () -> Unit,
-    onCacheAll: () -> Unit,
-    onCancelCache: () -> Unit,
-    onClearCache: () -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        RavenTextButton(
-            text = if (isReversed) "倒序" else "正序",
-            onClick = onToggleOrder,
-            leadingIcon = RavenIcons.Outlined.SwapVert,
-            accent = false,
-            size = RavenButtonSize.Small,
-        )
-        Spacer(Modifier.weight(1f))
-        if (cachingLabel != null) {
-            Text(cachingLabel, style = MaterialTheme.typography.labelMedium, color = colors.crimson)
-            RavenTextButton(text = "停止", onClick = onCancelCache, size = RavenButtonSize.Small)
-        } else {
-            RavenTextButton(text = "缓存全书", onClick = onCacheAll, leadingIcon = RavenIcons.Outlined.Download, size = RavenButtonSize.Small)
-            if (hasCache) {
-                RavenTextButton(text = "清缓存", onClick = onClearCache, accent = false, size = RavenButtonSize.Small)
-            }
-        }
-    }
+internal fun NovelCatalogToolbar(isReversed: Boolean, onToggleOrder: () -> Unit) {
+    RavenSectionHeader(
+        title = stringResource(R.string.novel_catalog),
+        actionLabel = if (isReversed) "倒序" else "正序",
+        onActionClick = onToggleOrder,
+        showActionChevron = false,
+        horizontalPadding = 0.dp,
+    )
 }
 
 @Composable

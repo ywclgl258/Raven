@@ -131,6 +131,7 @@ class ReaderViewModel internal constructor(
     )
 
     internal val session = ReaderSession(route, dependencies.siteRegistry, dependencies.playbackQueueStore)
+    internal val loadComments = session.plugin.workCommentLoader(route.url, dependencies.dispatchers, session.offlineOnly)
     internal val controllers = ReaderSessionControllers(
         dependencies = ReaderSessionControllersDependencies(
             session = session,

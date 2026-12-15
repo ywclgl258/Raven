@@ -3,7 +3,7 @@ package com.raven.app.feature.player
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
@@ -51,11 +51,12 @@ class AudioWorkHeroTest {
     fun `meta falls back to the route title when the detail has not loaded`() {
         compose.setContent {
             RavenTheme {
-                AudioWorkMeta(
+                AudioWorkOverview(
                     ui = audioWorkState(route = audioWorkRoute(title = "路由标题")),
-                    onSearchQuery = {},
-                    onTagClick = {},
-                    centered = false,
+                    actions = noopAudioWorkActions(),
+                    onOpenSearch = {},
+                    onOpenSheet = {},
+                    canDownloadAudio = false,
                 )
             }
         }
@@ -67,11 +68,12 @@ class AudioWorkHeroTest {
     fun `meta uses the generic label when the route title is blank`() {
         compose.setContent {
             RavenTheme {
-                AudioWorkMeta(
+                AudioWorkOverview(
                     ui = audioWorkState(route = audioWorkRoute(title = "")),
-                    onSearchQuery = {},
-                    onTagClick = {},
-                    centered = true,
+                    actions = noopAudioWorkActions(),
+                    onOpenSearch = {},
+                    onOpenSheet = {},
+                    canDownloadAudio = false,
                 )
             }
         }
@@ -83,11 +85,10 @@ class AudioWorkHeroTest {
     fun `creator chips render nothing harmful without a loaded detail`() {
         compose.setContent {
             RavenTheme {
-                AudioCreatorChips(ui = audioWorkState(), onSearchQuery = {}, centered = false)
+                AudioCreatorChips(ui = audioWorkState(), onSearchQuery = {})
             }
         }
 
         compose.onNodeWithText("路由标题").assertDoesNotExist()
     }
 }
-

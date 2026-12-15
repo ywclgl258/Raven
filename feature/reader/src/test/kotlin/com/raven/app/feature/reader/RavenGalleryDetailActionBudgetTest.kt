@@ -199,7 +199,7 @@ class RavenGalleryDetailActionBudgetTest {
         val numericTextMarkers = mapOf(
             "GalleryChapterTile.kt" to listOf("text = progressLabel"),
             "GalleryDetailPanels.kt" to listOf("text = exportText"),
-            "GalleryHeroReadActions.kt" to listOf("text = label"),
+            "RavenDetailActionBar.kt" to listOf("text = label"),
             "ReaderMorphGroupedRow.kt" to listOf("text = subtitle"),
             "ReaderQueueSheets.kt" to listOf("text = \"队列下一项"),
             "ReaderToolbarButtons.kt" to listOf(
@@ -208,7 +208,10 @@ class RavenGalleryDetailActionBudgetTest {
             ),
         )
         numericTextMarkers.forEach { (fileName, markers) ->
-            val source = readerSource(fileName)
+            val source = if (fileName == "RavenDetailActionBar.kt") {
+                val components = "core/designsystem/src/main/kotlin/com/raven/app/core/designsystem/component"
+                moduleRoot().resolve("../../$components/$fileName").readText()
+            } else readerSource(fileName)
             markers.forEach { marker ->
                 val blocks = textCallsContaining(source, marker)
                 assertTrue("$fileName no longer renders '$marker'", blocks.isNotEmpty())

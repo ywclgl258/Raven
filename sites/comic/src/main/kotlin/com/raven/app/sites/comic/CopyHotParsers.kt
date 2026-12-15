@@ -1,45 +1,22 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeBool
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
 import com.raven.app.core.sitespi.safeObject
-import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safePrimitiveContent
+import com.raven.app.core.sitespi.safeString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /** JSON parsers shared by CopyManga and HotManga protocol surfaces. */
 internal object CopyHotParsers {
-
-    fun parseComments(results: JsonObject): List<CommentItem> =
-        results.safeArray("list").orEmpty().mapIndexedNotNull { idx, el ->
-            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
-            val body = HtmlUrlCleaner.cleanText(obj.safeString("comment").ifBlank { obj.safeString("content") })
-            if (body.isBlank()) return@mapIndexedNotNull null
-            val author = HtmlUrlCleaner.cleanText(
-                obj.safeString("user_name").ifBlank { obj.safeString("nickname") },
-            ).ifBlank { "匿名" }
-            val avatar = obj.safeString("user_avatar")
-            val time = obj.safeString("create_at").ifBlank { obj.safeString("datetime_created") }
-            val id = obj.safeString("id").ifBlank { obj.safeInt("id")?.toString().orEmpty() }
-                .ifBlank { "c-${idx + 1}" }
-            CommentItem(
-                id = id,
-                author = author,
-                body = body,
-                timestampLabel = time,
-                avatarUrl = avatar,
-            )
-        }
 
     fun parseComicSummary(
         rawObj: JsonObject,

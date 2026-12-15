@@ -126,6 +126,7 @@ class GalleryDetailViewModel(
 
     private val parsedSiteId = runCatching { SiteId.of(route.siteId) }.getOrNull()
     private val plugin = parsedSiteId?.let(siteRegistry::get)
+    internal val loadComments = plugin.workCommentLoader(route.url, dispatchers, route.offlineOnly)
     private val descriptor = plugin?.descriptor
     private val _uiState = MutableStateFlow(initialGalleryDetailState(route, parsedSiteId, descriptor))
     private val siteId = _uiState.value.siteId

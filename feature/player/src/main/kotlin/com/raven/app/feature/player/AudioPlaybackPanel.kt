@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,9 +52,6 @@ import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioRepeatMode
-
-/** Bottom padding reserved for content scrolling behind the floating playback panel. */
-internal val AUDIO_PLAYBACK_PANEL_CLEARANCE = 110.dp
 
 /**
  * 极简悬浮播放条：折叠态仅展示「播放/暂停 + 进度 + 下一轨 + 展开」；
@@ -97,6 +96,7 @@ internal fun AudioPlaybackPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             if (panel.errorText != null) {

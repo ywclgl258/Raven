@@ -60,6 +60,7 @@ fun RavenSectionHeader(
     onActionClick: (() -> Unit)? = null,
     collapseFraction: Float = 0f,
     showActionChevron: Boolean = true,
+    horizontalPadding: Dp = RavenSpacing.ScreenHorizontal,
 ) {
     val colors = LocalRavenColors.current
     val clampedCollapse = if (collapseFraction.isFinite()) collapseFraction.coerceIn(0f, 1f) else 0f
@@ -82,7 +83,7 @@ fun RavenSectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

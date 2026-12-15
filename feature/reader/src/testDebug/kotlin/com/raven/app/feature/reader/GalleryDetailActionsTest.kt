@@ -5,7 +5,6 @@ import android.content.ContextWrapper
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
@@ -13,7 +12,9 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.core.app.ActivityScenario
+import com.raven.app.core.designsystem.component.RavenDetailDescription
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.SiteId
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-mdpi")
+@Config(sdk = [34], application = Application::class, qualifiers = "zh-w360dp-mdpi")
 class GalleryDetailActionsTest {
     @get:Rule val compose = createEmptyComposeRule()
 
@@ -84,8 +85,7 @@ class GalleryDetailActionsTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     RavenTheme {
-                        val colors = RavenTheme.colors
-                        LazyColumn { galleryWorkItems(detail, {}, emptyList(), false, {}, colors) }
+                        RavenDetailDescription(AnnotatedString(detail.description))
                     }
                 }
             }

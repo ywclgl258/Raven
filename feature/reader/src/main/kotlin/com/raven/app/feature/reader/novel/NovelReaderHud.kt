@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +53,7 @@ internal fun NovelReaderHudOverlay(
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().background(colors.surface1).statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RavenIconButton(onClick = onBack, icon = RavenIcons.AutoMirrored.ArrowBack, contentDescription = "返回")
@@ -91,20 +92,42 @@ internal fun NovelReaderHudOverlay(
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().background(colors.surface1.copy(alpha = 0.94f)).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().background(colors.surface1).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    RavenTextButton(text = "上一章", onClick = actions.navigationActions.openPreviousChapter, accent = false)
-                    RavenTextButton(text = "目录", onClick = { actions.tocActions.setTocSheetVisible(true) }, accent = false)
-                    RavenTextButton(text = "搜索", onClick = actions.tocActions.openSearch, accent = false)
-                    RavenTextButton(text = if (ttsActive) "停听" else "听书", onClick = onToggleTts, accent = ttsActive)
-                    RavenTextButton(text = "导出", onClick = onExportTxt, accent = false)
-                    RavenTextButton(text = "设置", onClick = { actions.tocActions.setSettingsSheetVisible(true) }, accent = false)
-                    RavenTextButton(text = "下一章", onClick = actions.navigationActions.openNextChapter, accent = true)
-                }
+                NovelChapterControls(actions, onExportTxt)
             }
         }
+    }
+}
+
+@Composable
+private fun NovelChapterControls(actions: NovelReaderActions, onExportTxt: () -> Unit) {
+    val tools = listOf(
+        "目录" to { actions.tocActions.setTocSheetVisible(true) },
+        "设置" to { actions.tocActions.setSettingsSheetVisible(true) },
+        "导出" to onExportTxt,
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RavenIconButton(
+            icon = RavenIcons.Outlined.SkipPrevious,
+            contentDescription = "上一章",
+            onClick = actions.navigationActions.openPreviousChapter,
+        )
+        tools.forEach { (title, action) ->
+            RavenTextButton(
+                text = title,
+                onClick = action,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 2.dp),
+                accent = false,
+            )
+        }
+        RavenIconButton(
+            icon = RavenIcons.Outlined.SkipNext,
+            contentDescription = "下一章",
+            onClick = actions.navigationActions.openNextChapter,
+        )
     }
 }
 

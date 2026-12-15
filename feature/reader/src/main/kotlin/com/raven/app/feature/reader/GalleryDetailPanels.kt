@@ -59,7 +59,6 @@ internal fun GalleryCommentsSection(
     showAllComments: Boolean,
     onExpandAllComments: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     val displayedComments = if (showAllComments) comments else comments.take(15)
     Column(
         modifier = Modifier
@@ -72,39 +71,7 @@ internal fun GalleryCommentsSection(
         ) {
             displayedComments.forEachIndexed { index, comment ->
                 if (index > 0) RavenGroupedDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = comment.author.ifBlank { "匿名" },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.inkPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (comment.timestampLabel.isNotBlank()) {
-                            Text(
-                                text = comment.timestampLabel,
-                                style = MaterialTheme.typography.labelSmall.tabular(),
-                                color = colors.inkTertiary,
-                            )
-                        }
-                    }
-                    Text(
-                        text = comment.body,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkSecondary,
-                    )
-                }
+                WorkCommentRow(comment)
             }
         }
         if (!showAllComments && comments.size > 15) {
@@ -115,5 +82,45 @@ internal fun GalleryCommentsSection(
                 variant = RavenSecondaryButtonVariant.Surface1,
             )
         }
+    }
+}
+
+@Composable
+internal fun WorkCommentRow(comment: CommentItem) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = comment.author.ifBlank { "匿名" },
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.inkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (comment.timestampLabel.isNotBlank()) {
+                Text(
+                    text = comment.timestampLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = colors.inkTertiary,
+                )
+            }
+        }
+        Text(
+            text = comment.body,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary,
+        )
     }
 }

@@ -2,17 +2,18 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderPalette
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
@@ -84,7 +84,6 @@ internal fun NovelContentBlockView(
                 ink = palette.inkPrimary,
                 emphasized = isTtsActive || isHighlighted,
                 colors = colors,
-                longPressEnabled = onLongPressParagraph != null,
                 onLongPress = onLongPressParagraph?.let { callback ->
                     { renderedOffset: Int ->
                         val slice = textOverride?.takeIf { it.isNotEmpty() }
@@ -120,21 +119,19 @@ private fun NovelParagraphText(
     ink: Color,
     emphasized: Boolean,
     colors: com.raven.app.core.designsystem.theme.RavenExtendedColors,
-    longPressEnabled: Boolean,
     onLongPress: ((Int) -> Unit)?,
 ) {
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val gesture = if (longPressEnabled && onLongPress != null) {
-        Modifier.pointerInput(onLongPress) {
-            detectTapGestures(
-                onLongPress = { position ->
-                    val offset = layoutResult?.getOffsetForPosition(position) ?: return@detectTapGestures
-                    onLongPress(offset)
-                },
-            )
+    val currentLongPress by rememberUpdatedState(onLongPress)
+    // 普通点击交给阅读器切换菜单或翻页，只有长按标注才消费手势。
+    val gesture = if (onLongPress == null) Modifier else Modifier.pointerInput(text) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+            val offset = layoutResult?.getOffsetForPosition(held.position) ?: return@awaitEachGesture
+            currentLongPress?.invoke(offset)
+            waitForUpOrCancellation()?.consume()
         }
-    } else {
-        Modifier
     }
     Text(
         text = text,

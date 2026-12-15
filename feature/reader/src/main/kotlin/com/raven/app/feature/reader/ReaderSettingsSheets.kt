@@ -1,70 +1,91 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenBottomSheet
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.ReaderPreferences
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScreenActions) {
-    RavenBottomSheet(
-        onDismissRequest = actions.panelActions.dismissSheet,
-        title = "阅读设置",
-        subtitle = if (uiState.isPerBookOverride) {
-            "本书独立设置 · ${uiState.siteDisplayName}"
-        } else {
-            "来源默认设置 · ${uiState.siteDisplayName}"
-        },
+    val scope = if (uiState.isPerBookOverride) "本书独立设置" else "来源默认设置"
+    val prefs = uiState.preferences
+    ReaderSettingsMenu(
+        onDismiss = actions.panelActions.dismissSheet,
+        subtitle = scope + " · " + uiState.siteDisplayName,
         modifier = Modifier.testTag(ReaderTestTags.READER_SETTINGS_SHEET),
-    ) {
-        ReaderPreferencesContent(uiState, actions, uiState.preferences)
-    }
-}
-
-@Composable
-private fun ReaderPreferencesContent(
-    uiState: ReaderUiState,
-    actions: ReaderScreenActions,
-    prefs: ReaderPreferences,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .fillMaxHeight(0.88f)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        ReaderDisplayPreferenceSections(uiState, actions, prefs)
-        ReaderFlowPreferenceSections(uiState, actions, prefs)
-        Spacer(modifier = Modifier.height(12.dp))
-    }
-}
-
-/** Scope, layout, interaction, color, and device preference groups. */
-@Composable
-private fun ReaderDisplayPreferenceSections(
-    uiState: ReaderUiState,
-    actions: ReaderScreenActions,
-    prefs: ReaderPreferences,
-) {
-    ReaderScopeSettings(
-        uiState = uiState,
-        onSetPerBookOverride = actions.pagePreferences.setPerBookOverride,
-        onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
+        comments = actions.loadComments,
+        pages = listOf(
+            ReaderSettingsPage("设置范围", "本书独立设置、恢复来源默认", RavenIcons.Outlined.Tune) {
+                ReaderScopeSettings(
+                    uiState = uiState,
+                    onSetPerBookOverride = actions.pagePreferences.setPerBookOverride,
+                    onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
+                )
+            },
+            ReaderSettingsPage("排版与画面", "阅读模式、缩放与裁切", RavenIcons.Outlined.Image) {
+                PageLayoutSettings(uiState, actions, prefs)
+            },
+            ReaderSettingsPage("背景与翻页", "背景颜色、翻页动画", RavenIcons.Outlined.Palette) {
+                ReaderAppearanceSettings(
+                    prefs = prefs,
+                    onSelectPalette = actions.automationPreferences.setBackgroundPalette,
+                    onSelectAnimation = actions.pagePreferences.setPageAnimation,
+                )
+            },
+            ReaderSettingsPage("操控与内存", "点按区域、缓存预算", RavenIcons.Outlined.TouchApp) {
+                ReaderInteractionSettings(
+                    uiState = uiState,
+                    onSelectTapZonePreset = actions.automationPreferences.setTapZonePreset,
+                    onTapZonesReversedChange = actions.automationPreferences.setTapZonesReversed,
+                    onMemoryBudgetMbChange = actions.automationPreferences.setMemoryBudgetMb,
+                    onTapZonesEnabledChange = actions.automationPreferences.setTapZonesEnabled,
+                    onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
+                )
+            },
+            ReaderSettingsPage("色彩滤镜", "滤镜类型与强度", RavenIcons.Outlined.Contrast) {
+                ReaderColorSettings(
+                    onSelectColorFilter = actions.pagePreferences.setColorFilter,
+                    onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
+                    prefs = prefs,
+                )
+            },
+            ReaderSettingsPage("屏幕与按键", "亮度、常亮与音量键翻页", RavenIcons.Outlined.Brightness6) {
+                ReaderDeviceSettings(
+                    onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
+                    onKeepScreenOnChange = actions.pagePreferences.setKeepScreenOn,
+                    onVolumeKeyPagingChange = actions.automationPreferences.setVolumeKeyPaging,
+                    onReverseVolumeKeysChange = actions.automationPreferences.setReverseVolumeKeys,
+                    prefs = prefs,
+                )
+            },
+            ReaderSettingsPage("自动翻页", "滚动速度、翻页间隔与幻灯片", RavenIcons.Outlined.AutoMode) {
+                ReaderAutoPageSettings(
+                    uiState = uiState,
+                    onAutoScrollSpeedChange = actions.automationPreferences.setAutoScrollSpeedDp,
+                    onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll,
+                    onResumeStripScrollAfterTouchChange = actions.automationPreferences.setResumeStripScrollAfterTouch,
+                    onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
+                    onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
+                    prefs = prefs,
+                )
+            },
+            ReaderSettingsPage("当前页与导出", "书签、图片保存与 CBZ 导出", RavenIcons.Outlined.SaveAlt) {
+                ReaderPageExportSettings(
+                    onDismiss = actions.panelActions.dismissSheet,
+                    uiState = uiState,
+                    onToggleBookmark = actions.panelActions.toggleCurrentPageBookmark,
+                    onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
+                    onExportCurrentPage = actions.exportActions.exportCurrentPage,
+                    onExportCbz = actions.exportActions.exportCbz,
+                )
+            },
+        ),
     )
+}
 
+@Composable
+private fun PageLayoutSettings(uiState: ReaderUiState, actions: ReaderScreenActions, prefs: ReaderPreferences) {
     ReaderPageLayoutSettings(
         uiState = uiState,
         prefs = prefs,
@@ -88,61 +109,5 @@ private fun ReaderDisplayPreferenceSections(
             onImageUpscaleModeChange = actions.pagePreferences.setImageUpscaleMode,
             onPreferOriginalChange = actions.pagePreferences.setPreferOriginalImages,
         ),
-    )
-
-    ReaderAppearanceSettings(
-        prefs = prefs,
-        onSelectPalette = actions.automationPreferences.setBackgroundPalette,
-        onSelectAnimation = actions.pagePreferences.setPageAnimation,
-    )
-
-    ReaderInteractionSettings(
-        uiState = uiState,
-        onSelectTapZonePreset = actions.automationPreferences.setTapZonePreset,
-        onTapZonesReversedChange = actions.automationPreferences.setTapZonesReversed,
-        onMemoryBudgetMbChange = actions.automationPreferences.setMemoryBudgetMb,
-        onTapZonesEnabledChange = actions.automationPreferences.setTapZonesEnabled,
-        onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
-    )
-
-    ReaderColorSettings(
-        onSelectColorFilter = actions.pagePreferences.setColorFilter,
-        onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
-        prefs = prefs,
-    )
-
-    ReaderDeviceSettings(
-        onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
-        onKeepScreenOnChange = actions.pagePreferences.setKeepScreenOn,
-        onVolumeKeyPagingChange = actions.automationPreferences.setVolumeKeyPaging,
-        onReverseVolumeKeysChange = actions.automationPreferences.setReverseVolumeKeys,
-        prefs = prefs,
-    )
-}
-
-/** Auto-page and page-export preference groups. */
-@Composable
-private fun ReaderFlowPreferenceSections(
-    uiState: ReaderUiState,
-    actions: ReaderScreenActions,
-    prefs: ReaderPreferences,
-) {
-    ReaderAutoPageSettings(
-        uiState = uiState,
-        onAutoScrollSpeedChange = actions.automationPreferences.setAutoScrollSpeedDp,
-        onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll,
-        onResumeStripScrollAfterTouchChange = actions.automationPreferences.setResumeStripScrollAfterTouch,
-        onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
-        onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
-        prefs = prefs,
-    )
-
-    ReaderPageExportSettings(
-        onDismiss = actions.panelActions.dismissSheet,
-        uiState = uiState,
-        onToggleBookmark = actions.panelActions.toggleCurrentPageBookmark,
-        onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
-        onExportCurrentPage = actions.exportActions.exportCurrentPage,
-        onExportCbz = actions.exportActions.exportCbz,
     )
 }

@@ -1,6 +1,6 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.CommentItem
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -9,10 +9,12 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.GallerySource
+import com.raven.app.core.sitespi.WorkCommentPage
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeObject
 
 /**
  * CopyManga 与 Relamanhua 同源协议的差异点：站点标识、错误文案与 URL 模板。
@@ -27,7 +29,7 @@ internal class CopyHotGallerySpec(
     val fetchComicDetailResults: suspend (pathWord: String) -> JsonObject,
     val loadChapters: suspend (pathWord: String, groups: JsonObject?) -> List<CopyHotApiSupport.ChapterEntry>,
     val loadChapterImages: suspend (pathWord: String, uuid: String, forceReload: Boolean) -> List<String>,
-    val fetchComments: suspend (comicUuid: String) -> List<CommentItem>,
+    val fetchComments: suspend (comicUuid: String) -> WorkCommentPage,
     val extractPathWord: (url: String) -> String?,
     val parseChapterUuid: (url: String) -> String?,
 )
@@ -81,7 +83,9 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
         }
         val hasMultipleChapters = chapters.size > 1 || (directChapterUuid != null && chaptersResult.isFailure)
         val comments = if (directChapterUuid == null && !metadata.comicUuid.isNullOrBlank()) {
-            spec.fetchComments(metadata.comicUuid)
+            suspendRunCatching { spec.fetchComments(metadata.comicUuid).comments }
+                .onFailure { RavenLog.w("Gallery", "加载作品评论预览失败：" + it.javaClass.simpleName) }
+                .getOrDefault(emptyList())
         } else {
             emptyList()
         }

@@ -3,4 +3,11 @@
     <string name="reader_page_slider">页码</string>
     <string name="reader_page_slider_position">第 %1$d 页，共 %2$d 页</string>
     <string name="gallery_last_read_position">上次位置 · 第 %1$d 页</string>
+    <string name="novel_catalog">目录</string>
+    <string name="novel_more">更多</string>
+    <string name="novel_more_actions">更多操作</string>
+    <string name="novel_open_web">浏览器打开</string>
+    <string name="novel_no_browser">没有可用的浏览器</string>
+    <string name="novel_volume_count">%1$d 卷</string>
+    <string name="novel_chapter_count">%1$d 章</string>
 </resources>

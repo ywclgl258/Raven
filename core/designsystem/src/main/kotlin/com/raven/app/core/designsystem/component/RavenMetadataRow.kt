@@ -1,17 +1,17 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.tabular
 
 /** Default capsule budget for [RavenMetadataRow] (DESIGN_SYSTEM v3.2 §8.2 information density). */
@@ -61,20 +61,7 @@ internal fun buildMetadataDetailText(
     return (compact + overflow).joinToString(METADATA_SEPARATOR)
 }
 
-/**
- * Shared detail-page metadata row: a single-line capsule row plus one compact text line.
- *
- * Budget (DESIGN_SYSTEM v3.2 §8.2): at most [maxPills] capsules and at most [maxDetails] compact
- * text segments, so gallery / video / audio detail pages share one restraint rule instead of
- * each growing its own "pill wall". Capsules beyond the budget are degraded into the compact
- * text line instead of being dropped.
- *
- * @param pills status capsules rendered by [RavenStatusPill]; only the first [maxPills] are
- * shown as capsules, the remaining ones are appended to the compact text line.
- * @param details compact text segments joined with " · " into a single line; only the first
- * [maxDetails] segments are shown.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Measure the real capsules first. Any that cannot fit the single row become wrapping text. */
 @Composable
 fun RavenMetadataRow(
     pills: List<RavenMetadataPill>,
@@ -83,38 +70,38 @@ fun RavenMetadataRow(
     maxPills: Int = RAVEN_METADATA_MAX_PILLS,
     maxDetails: Int = RAVEN_METADATA_MAX_DETAILS,
 ) {
-    val colors = LocalRavenColors.current
-    val visiblePills = selectMetadataPills(pills, maxPills)
-    val detailText = buildMetadataDetailText(pills, details, maxPills, maxDetails)
-    if (visiblePills.isEmpty() && detailText.isEmpty()) return
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (visiblePills.isNotEmpty()) {
-            FlowRow(
-                maxLines = 1,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                visiblePills.forEach { pill ->
-                    RavenStatusPill(
-                        text = pill.text,
-                        tone = pill.tone,
-                        icon = pill.icon,
-                        tabular = pill.tabular,
-                    )
-                }
+    val candidates = selectMetadataPills(pills, maxPills)
+    if (candidates.isEmpty() && buildMetadataDetailText(pills, details, maxPills, maxDetails).isEmpty()) return
+    SubcomposeLayout(modifier) { constraints ->
+        val gap = RavenSpacing.Inline.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val measured = subcompose("pills") {
+            candidates.forEach { pill ->
+                RavenStatusPill(text = pill.text, tone = pill.tone, icon = pill.icon, tabular = pill.tabular)
             }
-        }
-        if (detailText.isNotEmpty()) {
+        }.map { it.measure(Constraints()) }
+        val count = measured.runningFold(0) { width, pill -> width + pill.width + gap }
+            .drop(1).takeWhile { it - gap <= constraints.maxWidth }.size
+        val row = measured.take(count)
+        val rowWidth = row.sumOf { it.width } + gap * (count - 1).coerceAtLeast(0)
+        val rowHeight = row.maxOfOrNull { it.height } ?: 0
+        val detailText = buildMetadataDetailText(pills, details, count, maxDetails)
+        val text = if (detailText.isEmpty()) null else subcompose("details") {
             Text(
                 text = detailText,
                 style = MaterialTheme.typography.bodySmall.tabular(),
-                color = colors.inkSecondary,
-                maxLines = 2,
+                color = LocalRavenColors.current.inkSecondary,
             )
+        }.single().measure(loose)
+        val textY = rowHeight + if (row.isNotEmpty() && text != null) RavenSpacing.Inline.roundToPx() else 0
+        val width = constraints.constrainWidth(maxOf(rowWidth, text?.width ?: 0))
+        layout(width, constraints.constrainHeight(textY + (text?.height ?: 0))) {
+            var x = 0
+            row.forEach { pill ->
+                pill.placeRelative(x, (rowHeight - pill.height) / 2)
+                x += pill.width + gap
+            }
+            text?.placeRelative(0, textY)
         }
     }
 }

@@ -1,40 +1,24 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.TagRef
@@ -98,108 +82,27 @@ private fun GalleryDetailScaffold(
     showAllPreviewPagesState: MutableState<Boolean>,
     actions: GalleryDetailActions,
 ) {
-    val colors = LocalRavenColors.current
     val detail = uiState.detail
-    val motionReduced = LocalMotionReduced.current
-    val density = LocalDensity.current
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val measuredTopBarHeightDpState = remember { mutableStateOf(0.dp) }
-    var measuredTopBarHeightDp by measuredTopBarHeightDpState
-    val topBarClearance = if (measuredTopBarHeightDp > 0.dp) {
-        measuredTopBarHeightDp
-    } else {
-        statusBarTop + 60.dp
-    }
-    val listState = rememberLazyListState()
-    val leftPaneScrollState = rememberScrollState()
-    val scrollFrostedFraction = rememberGalleryScrollFrostedFraction(listState, leftPaneScrollState)
-    val resolvedAmbientTintState = remember(uiState.siteId.value, uiState.mediaId) {
-        mutableStateOf<Color?>(null)
-    }
-    var resolvedAmbientTint by resolvedAmbientTintState
-    val topBarAmbientTint = rememberGalleryTopBarAmbientTint(resolvedAmbientTint, motionReduced, colors.crimson)
     val stageKey = when {
         uiState.isLoading && detail == null -> 0
         uiState.authRequired -> 1
         detail == null -> 2
         else -> 3
     }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
-    ) {
-        GalleryDetailTopAmbilight(
-            tint = resolvedAmbientTint,
-            topInset = statusBarTop,
-            scrollFraction = scrollFrostedFraction,
-        )
-
-        GalleryDetailStage(
-            navigator = navigator,
-            parent = parent,
-            uiState = uiState,
-            detail = detail,
-            listState = listState,
-            leftPaneScrollState = leftPaneScrollState,
-            topBarClearance = topBarClearance,
-            stageKey = stageKey,
-            showAllPreviewPagesState = showAllPreviewPagesState,
-            resolvedAmbientTintState = resolvedAmbientTintState,
-            actions = actions,
-        )
-
-        GalleryExportStatus(uiState, snackbarHostState)
-
-        GalleryDetailTopBar(
-            navigator = navigator,
-            uiState = uiState,
-            density = density,
-            topBarAmbientTint = topBarAmbientTint,
-            scrollFrostedFraction = scrollFrostedFraction,
-            stageKey = stageKey,
-            colors = colors,
-            measuredTopBarHeightDpState = measuredTopBarHeightDpState,
-            resolvedAmbientTintState = resolvedAmbientTintState,
-            actions = actions,
-        )
-    }
-}
-
-/** Blends the header list scroll with the wide-pane left column scroll into one frosted fraction. */
-@Composable
-private fun rememberGalleryScrollFrostedFraction(
-    listState: LazyListState,
-    leftPaneScrollState: ScrollState,
-): Float {
-    val listFrostedFraction by rememberRavenTopBarScrollFraction(listState = listState)
-    val scrollThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val combined by remember(listState, leftPaneScrollState, scrollThresholdPx) {
-        derivedStateOf {
-            val leftFraction = if (scrollThresholdPx > 0f) {
-                (leftPaneScrollState.value.toFloat() / scrollThresholdPx).coerceIn(0f, 1f)
-            } else {
-                0f
+    RavenWorkDetailScaffold(
+        item = detail?.item,
+        onBack = navigator::navigateBack,
+        modifier = modifier.testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
+        actions = {
+            if (stageKey == 3) WorkCommentsAction(actions.loadComments)
+            if (!uiState.isLocal && detail != null) {
+                RavenIconButton(onClick = actions.loadActions.loadDetail, contentDescription = "刷新") {
+                    Icon(RavenIcons.Outlined.Refresh, contentDescription = null, tint = LocalRavenColors.current.inkPrimary)
+                }
             }
-            maxOf(listFrostedFraction, leftFraction)
-        }
+        },
+    ) { layout ->
+        GalleryDetailStage(navigator, parent, uiState, detail, layout, stageKey, showAllPreviewPagesState, actions)
+        GalleryExportStatus(uiState, snackbarHostState)
     }
-    return combined
-}
-
-/** Animates the top-bar ambient tint toward the resolved cover tint, falling back to the brand accent. */
-@Composable
-private fun rememberGalleryTopBarAmbientTint(
-    resolvedTint: Color?,
-    motionReduced: Boolean,
-    fallbackTint: Color,
-): Color {
-    val tint by animateColorAsState(
-        targetValue = resolvedTint ?: fallbackTint,
-        animationSpec = if (motionReduced) snap() else tween(durationMillis = RavenMotion.PUSH_TRANSITION_DURATION_MS),
-        label = "galleryDetailTopBarAmbientTint",
-    )
-    return tint
 }

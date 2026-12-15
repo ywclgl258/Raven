@@ -1,7 +1,6 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -104,8 +103,6 @@ internal object CopyHotApiSupport {
         val lower = cleaned.lowercase(Locale.ROOT)
         return if (ASCII_SLUG_REGEX.matches(lower)) lower else null
     }
-
-    fun parseComments(results: JsonObject): List<CommentItem> = CopyHotParsers.parseComments(results)
 
     fun md5Hex(input: String): String = CopyAppProtocol.md5Hex(input)
 

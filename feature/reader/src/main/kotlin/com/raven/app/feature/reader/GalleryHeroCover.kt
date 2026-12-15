@@ -1,93 +1,46 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
-import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenWorkCover
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.LocalRavenFeedback
-import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenSpringPress
-import com.raven.app.core.designsystem.theme.ravenCardSurface
-import com.raven.app.core.model.AuthorRef
-import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
-import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ReaderMode
 
 @Composable
 internal fun GalleryCover(
     uiState: GalleryDetailUiState,
+    detail: GalleryDetail,
     onOpenReader: (startPage: Int, offlineOnly: Boolean) -> Unit,
     onRead: () -> Unit,
-    item: MediaItem,
-    coverAspect: Float,
-    progressVal: ReadingProgress?,
-    canReadImages: Boolean,
 ) {
+    val item = detail.item
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val indication = LocalIndication.current
+    val progressVal = uiState.workResumeProgress
     val savedPage = uiState.completedStripPage()
     val savedPositionLabel = savedPage?.let { stringResource(R.string.gallery_last_read_position, it) }
-    Box(
-        modifier = Modifier
-            .width(122.dp)
-            .aspectRatio(coverAspect)
-            .ravenCardSurface()
-            .semantics { contentDescription = item.title }
-            .let { base ->
-                if (canReadImages) {
-                    base
-                        .ravenSpringPress(interactionSource = interactionSource)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = indication,
-                            role = Role.Button,
-                            onClickLabel = savedPositionLabel,
-                        ) {
-                            feedback.perform(RavenFeedbackEffect.TAP)
-                            if (savedPage != null) onOpenReader(savedPage, uiState.isLocal) else onRead()
-                        }
-                } else {
-                    base
-                }
-            },
+    val read = if (savedPage != null) ({ onOpenReader(savedPage, uiState.isLocal) }) else onRead
+    RavenWorkCover(
+        url = item.coverUrl,
+        siteId = item.siteId,
+        title = item.title,
+        contentScale = if ((item.coverAspectRatio ?: 0f) > 1f) ContentScale.Fit else ContentScale.Crop,
+        clickLabel = savedPositionLabel,
+        onClick = read.takeIf { uiState.hasReadableContent(detail) },
     ) {
-        RavenImage(
-            url = item.coverUrl,
-            siteId = item.siteId,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
         if (progressVal != null && progressVal.progressFraction > 0f) {
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 if (savedPositionLabel != null) {
@@ -113,50 +66,5 @@ private fun GalleryDetailUiState.completedStripPage(): Int? {
     ) return null
     return progress.currentPage.takeIf {
         progress.completed && progress.mediaId == gallery.item.id && it in 2..gallery.pageCount.coerceAtLeast(gallery.pages.size)
-    }
-}
-
-@Composable
-internal fun GalleryTitleAndCover(
-    uiState: GalleryDetailUiState,
-    detail: GalleryDetail,
-    actions: GalleryHeroActions,
-    item: MediaItem,
-    primaryAuthor: AuthorRef?,
-    coverAspect: Float,
-    ratingVal: Float?,
-    dateLabelVal: String?,
-    languageVal: String?,
-    sizeLabelVal: String?,
-    downloadVal: DownloadItem?,
-    progressVal: ReadingProgress?,
-    canReadImages: Boolean,
-) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        // Cover Poster
-        GalleryCover(uiState, actions.onOpenReader, actions.onRead, item, coverAspect, progressVal, canReadImages)
-
-        // Metadata Column
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.inkPrimary,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            GalleryAuthorLink(actions.onOpenAuthor, actions.onLongPressAuthor, primaryAuthor)
-
-            GalleryFacts(uiState, detail, ratingVal, dateLabelVal, languageVal, sizeLabelVal, downloadVal)
-        }
     }
 }

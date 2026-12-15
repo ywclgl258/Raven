@@ -20,10 +20,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
@@ -54,12 +56,27 @@ fun TimestampText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
 ) {
+    val annotated = rememberTimestampText(text, maxDurationMs, onSeekTo)
+
+    Text(
+        text = annotated,
+        style = style,
+        color = LocalRavenColors.current.inkSecondary,
+        maxLines = maxLines,
+        overflow = overflow,
+        modifier = modifier,
+    )
+}
+
+@Composable
+internal fun rememberTimestampText(text: String, maxDurationMs: Long?, onSeekTo: (Long) -> Unit): AnnotatedString {
     val colors = LocalRavenColors.current
     val spans = remember(text, maxDurationMs) {
         TimestampParser.parseSpans(text, maxDurationMs?.takeIf { it > 0L })
     }
 
-    val annotated = remember(text, spans, colors.crimson) {
+    val seek by rememberUpdatedState(onSeekTo)
+    return remember(text, spans, colors.crimsonText) {
         buildAnnotatedString {
             var cursor = 0
             for (span in spans) {
@@ -70,12 +87,12 @@ fun TimestampText(
                     tag = "timestamp_${span.positionMs}",
                     styles = TextLinkStyles(
                         style = SpanStyle(
-                            color = colors.crimson,
+                            color = colors.crimsonText,
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = RAVEN_TABULAR_FONT_FEATURE,
                         ),
                     ),
-                    linkInteractionListener = { onSeekTo(span.positionMs) },
+                    linkInteractionListener = { seek(span.positionMs) },
                 )
                 withLink(link) {
                     append(span.matchedText)
@@ -87,15 +104,6 @@ fun TimestampText(
             }
         }
     }
-
-    Text(
-        text = annotated,
-        style = style,
-        color = colors.inkSecondary,
-        maxLines = maxLines,
-        overflow = overflow,
-        modifier = modifier,
-    )
 }
 
 /**
@@ -117,7 +125,6 @@ internal fun PlayerDetailPane(
     LaunchedEffect(uiState.siteId, uiState.mediaId) {
         listState.scrollToItem(0)
     }
-    val descriptionExpandedState = remember(uiState.mediaId) { mutableStateOf(false) }
     val commentsExpandedState = remember(uiState.mediaId) { mutableStateOf(false) }
     val maxDurationForLinks = uiState.effectiveDurationMs.takeIf { it > 0L }
     val combinedTags = remember(uiState.tags, uiState.characters, uiState.categories) {
@@ -139,10 +146,7 @@ internal fun PlayerDetailPane(
             onShareClick = onShareClick,
         )
 
-        playerDetailDescription(
-            uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks,
-            descriptionExpandedState,
-        )
+        playerDetailDescription(uiState, actions.metadata.onSeekTo, maxDurationForLinks)
         playerDetailTags(actions.metadata.onTagClick, actions.metadata.onTagLongClick, colors, combinedTags)
 
         playerDetailBookmarks(

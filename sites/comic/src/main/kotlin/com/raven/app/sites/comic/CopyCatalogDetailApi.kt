@@ -1,15 +1,13 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.LruCache
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonObject
 import com.raven.app.core.sitespi.safeObject
+import kotlinx.serialization.json.JsonObject
 
 /** Cached CopyManga comic detail, chapter list and comment operations. */
 internal class CopyCatalogDetailApi(
@@ -27,20 +25,6 @@ internal class CopyCatalogDetailApi(
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-
-    suspend fun fetchComments(comicUuid: String): List<CommentItem> =
-        runCatching {
-            val results = apiCopyOrHot(
-                "comments",
-                listOf(
-                    "comic_id" to comicUuid,
-                    "limit" to "20",
-                    "offset" to "0",
-                    "platform" to "3",
-                ),
-            )
-            CopyHotApiSupport.parseComments(results)
-        }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
     suspend fun fetchComicDetailResults(pathWord: String): JsonObject =
         detailCache.getOrPutSuspend(pathWord) {

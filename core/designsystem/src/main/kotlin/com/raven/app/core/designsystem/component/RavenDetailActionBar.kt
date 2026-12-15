@@ -7,12 +7,16 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,10 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.motion.MorphSpringPreset
+import com.raven.app.core.designsystem.motion.RavenMorphIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -39,6 +47,7 @@ import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.tabular
 
 @Immutable
 data class RavenDetailActionItem(
@@ -75,14 +84,12 @@ fun RavenDetailActionBar(
 ) {
     if (actions.isEmpty()) return
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+        modifier = modifier.fillMaxWidth().detailActionSurface(frosted).padding(horizontal = RavenSpacing.Tight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         actions.take(RAVEN_DETAIL_ACTION_MAX_SLOTS).forEach { action ->
             RavenDetailActionSlot(
                 action = action,
-                frosted = frosted,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -92,7 +99,6 @@ fun RavenDetailActionBar(
 @Composable
 private fun RavenDetailActionSlot(
     action: RavenDetailActionItem,
-    frosted: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -114,14 +120,12 @@ private fun RavenDetailActionSlot(
         action.active -> colors.crimson
         else -> colors.inkPrimary
     }
-    val surfaceModifier = Modifier.detailActionSurface(frosted, action.active)
 
     Column(
         modifier = modifier
             .then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier)
             .heightIn(min = 52.dp)
             .ravenSpringPress(interactionSource = interactionSource, enabled = action.enabled)
-            .then(surfaceModifier)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -133,7 +137,7 @@ private fun RavenDetailActionSlot(
                     action.onClick()
                 },
             )
-            .padding(horizontal = RavenSpacing.Tight, vertical = 10.dp),
+            .padding(horizontal = 2.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Tight),
     ) {
@@ -143,18 +147,17 @@ private fun RavenDetailActionSlot(
         RavenDetailActionGlyph(action, tint, iconModifier)
         Text(
             text = action.label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (action.active) colors.inkPrimary else colors.inkSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (action.active) colors.crimsonText else colors.inkSecondary,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
-private fun Modifier.detailActionSurface(frosted: Boolean, active: Boolean): Modifier {
+private fun Modifier.detailActionSurface(frosted: Boolean): Modifier {
     val colors = LocalRavenColors.current
-    val borderColor = if (active) colors.crimson.copy(alpha = 0.45f) else colors.hairline
+    val borderColor = colors.hairline
     return if (frosted) {
         ravenFrostedSurface(
             reduceTransparency = LocalReduceTransparency.current,
@@ -181,5 +184,83 @@ private fun RavenDetailActionGlyph(
             tint = tint,
             modifier = modifier.size(20.dp),
         )
+    }
+}
+
+fun ravenFavoriteAction(
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
+): RavenDetailActionItem = RavenDetailActionItem(
+    id = "favorite",
+    label = if (isFavorite) "已收藏" else "收藏",
+    active = isFavorite,
+    feedbackEffect = if (isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
+    celebrateActivation = true,
+    onClick = onToggleFavorite,
+) { tint, iconModifier ->
+    RavenMorphIcon(
+        glyph = if (isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
+        contentDescription = if (isFavorite) "已收藏" else "收藏",
+        tint = tint,
+        size = 20.dp,
+        springPreset = MorphSpringPreset.BOUNCY,
+        modifier = iconModifier,
+    )
+}
+
+/** Keep the main action legible when a resume position and a secondary action are both present. */
+@Composable
+fun RavenWorkPrimaryAction(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    secondary: (@Composable () -> Unit)? = null,
+) {
+    val primary = @Composable { width: Modifier ->
+        RavenPrimaryButton(
+            text = text,
+            onClick = onClick,
+            modifier = width.then(modifier),
+            enabled = enabled,
+            size = RavenButtonSize.Large,
+            variant = if (active) RavenPrimaryButtonVariant.Crimson else RavenPrimaryButtonVariant.Cta,
+            contentPadding = PaddingValues(horizontal = RavenSpacing.GridRow, vertical = RavenSpacing.Item),
+        ) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(RavenSpacing.Inline))
+            RavenAnimatedLabel(text = text, contentAlignment = Alignment.CenterStart) { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.tabular().copy(fontWeight = FontWeight.Bold),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+    if (secondary == null) {
+        primary(Modifier.fillMaxWidth())
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.5f) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+            ) {
+                primary(Modifier.fillMaxWidth())
+                secondary()
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Inline),
+            ) {
+                primary(Modifier.weight(1f))
+                secondary()
+            }
+        }
     }
 }

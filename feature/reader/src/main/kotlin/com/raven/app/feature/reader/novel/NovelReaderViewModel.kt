@@ -20,6 +20,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.reader.NOVEL_SESSION_FLUSH_INTERVAL_MS
 import com.raven.app.feature.reader.ReadingSessionRecorder
+import com.raven.app.feature.reader.workCommentLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -44,6 +45,7 @@ class NovelReaderViewModel(
     private val localNovelStore: com.raven.app.core.media.storage.LocalNovelStore? = null,
 ) : ViewModel() {
     private val siteId = SiteId.of(route.siteId)
+    internal val loadComments = siteRegistry.get(siteId).workCommentLoader(route.novelUrl.ifBlank { route.chapterUrl }, dispatchers)
     private var chapterJob: Job? = null
     private var requestedChapterId: String? = null
     private var requestedChapterUrl: String = ""

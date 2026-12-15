@@ -1,0 +1,173 @@
+package com.raven.app.feature.reader
+
+import android.app.Application
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.viewModelScope
+import com.raven.app.core.database.model.NovelTypographySettings
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.NovelReaderTheme
+import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.media.reader.OfflineGallerySnapshot
+import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.WorkCommentPage
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.feature.reader.novel.NovelContentBlockView
+import com.raven.app.feature.reader.novel.NovelReaderDisplay
+import com.raven.app.feature.reader.novel.NovelSettingsBottomSheet
+import java.io.IOException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class, qualifiers = "w360dp-h780dp-night-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ReaderSettingsMenuTest {
+    @get:Rule val compose = createComposeRule()
+    @get:Rule val folder = TemporaryFolder()
+
+    @Test
+    fun tappingNovelTextReachesTheMenuWhileLongPressOnlySelectsText() {
+        var taps = 0
+        var selections = 0
+        val text = "午后的书店"
+        compose.setContent {
+            RavenTheme {
+                Box(Modifier.clickable { taps++ }) {
+                    NovelContentBlockView(
+                        block = NovelContentBlock.Paragraph(text),
+                        textOverride = null,
+                        typography = NovelTypographySettings(),
+                        palette = NovelReaderTheme.entries.first().resolvePalette(LocalRavenColors.current),
+                        isTtsActive = false,
+                        siteId = SiteId.COPYNOVEL,
+                        onOpenImage = {},
+                        onLongPressParagraph = { selections++ },
+                    )
+                }
+            }
+        }
+        val paragraph = compose.onNodeWithText(text, substring = true)
+        paragraph.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, taps) }
+        paragraph.performTouchInput { longClick() }
+        compose.runOnIdle {
+            assertEquals(1, selections)
+            assertEquals(1, taps)
+        }
+    }
+
+    @Test
+    fun comicMenuNavigatesWithoutOpeningAnotherSheetOrMakingOfflineRequests() {
+        val harness = ReaderTestHarness(UnconfinedTestDispatcher(), folder.newFolder())
+        val detail = sampleGalleryDetail(SiteId.MANGACOPY)
+        val item = detail.item
+        val plugin = object : SitePlugin by FakeGallerySitePlugin(sampleSiteDescriptor(item.siteId, displayName = "拷贝漫画"), detailHandler = { detail }) {
+            override val commentSource = WorkCommentSource { _, _ -> WorkCommentPage(emptyList()) }
+        }
+        val loader = FakeReaderPageLoader(detailLoader = { _, _, _, _ ->
+            OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
+        })
+        val model = ReaderViewModel(
+            RavenRoute.Reader(item.siteId.value, item.id, item.url, startPage = 1),
+            ReaderViewModelDependencies(
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                pageLoader = loader,
+                exportGateway = harness.exportGateway,
+                historyRepository = harness.historyRepository,
+                bookmarkRepository = harness.bookmarkRepository,
+                preferencesRepository = harness.preferencesRepository,
+                shelfRepository = harness.shelfRepository,
+                playbackQueueStore = harness.playbackQueueStore,
+                dispatchers = harness.dispatchers,
+            ),
+        )
+        try {
+            assertNull(plugin.workCommentLoader(item.url, harness.dispatchers, offlineOnly = true))
+            val actions = readerScreenActions(model)
+            compose.setContent { RavenTheme { ReaderPreferencesSheet(model.uiState.value, actions) } }
+            compose.onNodeWithText("白边裁切").assertDoesNotExist()
+            compose.onNodeWithText("排版与画面").performClick()
+            compose.onNodeWithText("白边裁切").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回阅读设置").performClick()
+            compose.onNodeWithText("当前页与导出").performScrollTo().performClick()
+            compose.onNodeWithText("导出 CBZ 压缩包").performScrollTo().assertIsDisplayed()
+        } finally {
+            model.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun novelSettingsReturnToCategoriesAndOnlyLoadCommentsOnDemand() {
+        val offsets = mutableListOf<Int>()
+        val load: LoadWorkComments = { offset ->
+            offsets += offset
+            WorkCommentPage(emptyList())
+        }
+        compose.setContent {
+            RavenTheme {
+                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), load, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("排版").performClick()
+        compose.onNodeWithText("正文字号").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回阅读设置").performClick()
+        compose.onNodeWithText("主题").performClick()
+        compose.onNodeWithText("阅读背景主题").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回阅读设置").performClick()
+        assertEquals(emptyList<Int>(), offsets)
+        compose.onNodeWithText("作品评论").performClick()
+        compose.onNodeWithText("暂无评论").assertIsDisplayed()
+        assertEquals(listOf(0), offsets)
+    }
+
+    @Test
+    fun detailCommentsRetryAtSameOffsetAndMergeOverlappingPages() {
+        val offsets = mutableListOf<Int>()
+        val first = CommentItem("1", "小林", "初读时没发现这处伏笔。", "2026-11-20")
+        val second = CommentItem("2", "雨声", "再看一次才注意到。", "2026-11-21")
+        val load: LoadWorkComments = { offset ->
+            offsets += offset
+            when (offsets.size) {
+                1 -> WorkCommentPage(listOf(first), 1)
+                2 -> throw IOException("timeout")
+                else -> WorkCommentPage(listOf(first, second))
+            }
+        }
+        compose.setContent { RavenTheme { WorkCommentsAction(load) } }
+        compose.onNodeWithText("评论").performClick()
+        compose.onNodeWithText("加载更多评论").performClick()
+        compose.onNodeWithText(first.body).assertIsDisplayed()
+        compose.onNodeWithText("重试").performClick()
+        compose.onNodeWithText(first.body).assertIsDisplayed()
+        compose.onNodeWithText(second.body).assertIsDisplayed()
+        compose.onNodeWithText("加载更多评论").assertDoesNotExist()
+        assertEquals(listOf(0, 1, 1), offsets)
+    }
+}

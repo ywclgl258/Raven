@@ -50,14 +50,7 @@ fun <T> RavenCollapsibleTagSection(
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
         if (title.isNotBlank()) {
-            RavenSectionHeader(
-                title = title,
-                modifier = if (horizontalPadding != RavenSpacing.ScreenHorizontal) {
-                    Modifier.padding(horizontal = horizontalPadding - RavenSpacing.ScreenHorizontal)
-                } else {
-                    Modifier
-                },
-            )
+            RavenSectionHeader(title = title, horizontalPadding = horizontalPadding)
         }
         FlowRow(
             modifier = Modifier

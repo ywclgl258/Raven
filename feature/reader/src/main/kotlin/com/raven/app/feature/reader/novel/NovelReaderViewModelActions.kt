@@ -34,8 +34,6 @@ internal fun NovelReaderViewModel.setTocSheetVisible(visible: Boolean) = _uiStat
 
 internal fun NovelReaderViewModel.setSettingsSheetVisible(visible: Boolean) = _uiState.update { it.copy(showSettingsSheet = visible) }
 
-internal fun NovelReaderViewModel.selectSettingsTab(tab: Int) = _uiState.update { it.copy(activeSettingsTab = tab.coerceIn(0, 3)) }
-
 internal fun NovelReaderViewModel.toggleTocOrder() = _uiState.update { it.copy(isTocReversed = !it.isTocReversed) }
 
 internal fun NovelReaderViewModel.updateTypography(transform: (NovelTypographySettings) -> NovelTypographySettings) =

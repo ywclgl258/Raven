@@ -30,7 +30,7 @@ internal fun ReaderScopeSettings(
     onResetToSiteDefault: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
-    RavenGroupedSection(title = "设置范围") {
+    RavenGroupedSection {
         RavenGroupedSwitchRow(
             title = "仅对本书生效",
             subtitle = if (uiState.isPerBookOverride) {
@@ -69,7 +69,7 @@ internal fun ReaderColorSettings(
     onColorFilterIntensityChange: (Int) -> Unit,
     prefs: ReaderPreferences,
 ) {
-    RavenGroupedSection(title = "色彩滤镜") {
+    RavenGroupedSection {
         FlowRow(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -104,7 +104,7 @@ internal fun ReaderDeviceSettings(
     onReverseVolumeKeysChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
 ) {
-    RavenGroupedSection(title = "屏幕与物理按键") {
+    RavenGroupedSection {
         val motionReduced = LocalMotionReduced.current
         val followSystemBrightness = prefs.brightnessPercent < 0
         RavenGroupedSwitchRow(

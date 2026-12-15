@@ -50,7 +50,7 @@ internal fun buildVideoDetailMetadata(uiState: PlayerUiState): DetailMetadata {
 internal fun buildAudioWorkMetadata(ui: AudioWorkUiState): DetailMetadata {
     val item = ui.detail?.item
     val workCode = item?.id?.takeIf { it.isNotBlank() }
-    val ratingText = item?.rating?.takeIf { it > 0f }?.let { "★ " + String.format(Locale.US, "%.2f", it) }
+    val ratingText = item?.rating?.takeIf { it > 0f }?.let { String.format(Locale.US, "评分 %.2f", it) }
     val tracksText = ui.tracks.takeIf { it.isNotEmpty() }?.let { it.size.toString() + " 轨" }
     val durationText = RavenFormatters.formatDuration(item?.durationSeconds).takeIf { it.isNotEmpty() }
     val listenText = RavenFormatters.formatCount(item?.views).takeIf { it.isNotEmpty() }?.let { "$it 收听" }

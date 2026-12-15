@@ -14,4 +14,10 @@
     <string name="raven_lock_title">输入安全 PIN 密码以解锁渡鸦</string>
     <string name="raven_lock_biometric">生物识别解锁</string>
     <string name="raven_lock_confirm">解锁</string>
+    <string name="raven_detail_description">简介</string>
+    <string name="raven_detail_expand">展开全部</string>
+    <string name="raven_detail_collapse">收起</string>
+    <string name="raven_detail_title_expand">展开完整标题</string>
+    <string name="raven_detail_title_collapse">收起标题</string>
+    <string name="raven_detail_unknown_title">未命名作品</string>
 </resources>

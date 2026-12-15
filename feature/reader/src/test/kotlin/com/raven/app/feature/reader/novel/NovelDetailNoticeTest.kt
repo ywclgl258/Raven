@@ -86,8 +86,10 @@ class NovelDetailNoticeTest {
         assertEquals("8-e0", state.resumeChapter?.id)
         assertEquals("$book/volume/8-e0", state.resumeChapter?.url)
         assertEquals(4, state.resumeCatalogIndex())
+        assertEquals(3, state.resumeCatalogIndex(twoPane = true))
         vm.toggleOrder()
         assertEquals(5, vm.uiState.value.resumeCatalogIndex())
+        assertEquals(4, vm.uiState.value.resumeCatalogIndex(twoPane = true))
         assertNull(state.copy(history = previous.copy(mediaId = "overlord:8-e9")).resumeChapter)
     }
 

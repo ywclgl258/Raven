@@ -22,6 +22,28 @@ class MangacopyChapterCatalogTest {
         )
 
     @Test
+    fun chapterDiscussionReadsParentWorkAndRejectsMissingList() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ it.url.contains("/comic2/stable-work") }) {
+            jsonResp(it, """{"code":200,"results":{"comic":{"uuid":"work-id"}}}""")
+        }
+        http.onMatch({ it.url.contains("/comments?") }) {
+            val payload = if (it.url.contains("offset=20")) {
+                """{"list":[{"id":1,"user_name":"读者","comment":"等更新"}],"total":21}"""
+            } else "{}"
+            jsonResp(it, """{"code":200,"results":$payload}""")
+        }
+        val source = MangacopySitePlugin(http).commentSource
+        val chapter = "https://www.mangacopy.com/comic/stable-work/chapter/ch-8"
+        val page = source.loadComments(chapter, 20)
+        assertTrue(http.recordedRequests.any { it.url.contains("comic_id=work-id") && it.url.contains("offset=20") })
+        assertEquals("等更新", page.comments.single().body)
+        assertEquals(null, page.nextOffset)
+        val failed = suspendRunCatching { source.loadComments(chapter, 0) }
+        assertTrue(failed.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
     fun `serial chapter ids stay site native across reordered and reversed catalogues`() = runTest {
         val http = FakeHttpClientAdapter()
         var reversed = false

@@ -4,9 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
+import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.TagRef
 
 @Composable
@@ -15,14 +17,17 @@ internal fun GalleryTagBlock(
     formatTagLabel: (TagRef) -> String,
     onOpenTag: (TagRef) -> Unit,
     onLongPressTag: (TagRef) -> Unit,
-    allTags: List<TagRef>,
-    @Suppress("UNUSED_PARAMETER") compact: Boolean,
+    detail: GalleryDetail,
 ) {
+    val allTags = remember(detail.categories, detail.characters, detail.tags) {
+        (detail.categories + detail.characters + detail.tags).distinctBy { "${it.namespace}:${it.slug}".lowercase() }
+    }
     if (allTags.isEmpty()) return
     val dictRevision = uiState.tagDictionaryRevision
-    val extras = uiState.detail?.item?.extra.orEmpty()
+    val extras = detail.item.extra
     RavenCollapsibleTagSection(
         tags = allTags,
+        horizontalPadding = 0.dp,
         title = extras["tagScope"] ?: "标签",
         collapsedLimit = RAVEN_DEFAULT_COLLAPSED_TAG_COUNT,
         key = { "${it.namespace}:${it.slug}" },

@@ -119,7 +119,6 @@ internal fun ReaderAutoPageSettings(
     prefs: ReaderPreferences,
 ) {
     RavenGroupedSection(
-        title = "自动翻页与幻灯片",
         footer = "自动翻页会等待当前页完成渲染后再开始倒计时，避免跳过未加载完成的页面。",
     ) {
         if (prefs.mode == ReaderMode.STRIP) {

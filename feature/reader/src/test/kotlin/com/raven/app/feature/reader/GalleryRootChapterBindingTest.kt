@@ -82,6 +82,15 @@ class GalleryRootChapterBindingTest {
         GalleryDetailNavigation(navigator, state, detail, null) { navigator.chapterPickRequests += 1 }
 
     @Test
+    fun serialWithoutPreviewPagesOffersChapterPickerInsteadOfOpeningAnEmptyReader() {
+        val detail = rootDetail("A").copy(pageCount = 0, pages = emptyList())
+        val navigator = RecordingGalleryNavigator()
+        navigation(navigator, detail, uiState(detail)).openPrimary()
+        assertEquals(1, navigator.chapterPickRequests)
+        assertTrue(navigator.opens.isEmpty())
+    }
+
+    @Test
     fun `opening the reader from a serial root binds the chapter its pages belong to`() {
         val detail = rootDetail(loadedUuid = "A")
         val navigator = RecordingGalleryNavigator()

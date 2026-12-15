@@ -1,19 +1,16 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
-import kotlinx.coroutines.CancellationException
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeArray
 
 internal suspend fun RelamanhuaSitePlugin.loadRankFeed(section: String, page: Int): FeedPage {
     val dateType = section.removePrefix("rank_")
@@ -82,20 +79,6 @@ internal suspend fun RelamanhuaSitePlugin.searchComics(
     val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
     return offsetFeedPage(items, page, resolvedOffset, total, query)
 }
-
-internal suspend fun RelamanhuaSitePlugin.fetchComments(comicUuid: String): List<CommentItem> =
-    runCatching {
-        val results = api(
-            path = "comments",
-            query = listOf(
-                "comic_id" to comicUuid,
-                "limit" to "20",
-                "offset" to "0",
-                "platform" to "3",
-            ),
-        )
-        CopyHotApiSupport.parseComments(results)
-    }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
 
 internal fun RelamanhuaSitePlugin.parseSummaryList(array: JsonArray?): List<MediaItem> =
     array.orEmpty().mapNotNull { el ->

@@ -77,7 +77,7 @@ internal fun ReaderPageLayoutSettings(
     layout: ReaderLayoutPreferenceActions,
     image: ReaderImagePreferenceActions,
 ) {
-    RavenGroupedSection(title = "排版与画面") {
+    RavenGroupedSection {
         ReaderModePreferences(uiState, layout.onSelectMode, layout.onSelectFit, layout.onStripPageGapChange, prefs)
         RavenGroupedDivider()
         RavenGroupedSliderRow(

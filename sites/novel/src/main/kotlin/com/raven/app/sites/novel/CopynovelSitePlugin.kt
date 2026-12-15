@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.CopyCommentFeed
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HostRouter
@@ -21,10 +22,14 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import java.net.URI
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 拷贝轻小说 (`SiteId.COPYNOVEL`) 插件。
@@ -60,11 +65,29 @@ class CopynovelSitePlugin @JvmOverloads constructor(
     override val searchSource: SearchSource = catalog
     override val directorySource: DirectorySource = catalog
 
+    private val bookIds = LruCache<String, String>(maxEntries = 64, ttlMs = VOLUME_CACHE_TTL_MS, clockMs = clockMs)
+
+    private suspend fun bookDetails(pathWord: String): JsonObject {
+        val result = api.request("book/$pathWord", api.detailQueryParams())
+        val uuid = (result.safeObject("book") ?: result).safeString("uuid")
+        if (uuid.isNotBlank()) bookIds.put(pathWord, uuid)
+        return result
+    }
+
+    override val commentSource = WorkCommentSource { url, offset ->
+        val target = parseTarget(url)
+            ?: throw SiteException.ParseError("无法识别小说地址", siteId = id)
+        if (bookIds.get(target.pathWord) == null) bookDetails(target.pathWord)
+        CopyCommentFeed.BOOK.load(id, bookIds.get(target.pathWord).orEmpty(), offset) { path, query ->
+            api.request(path, query)
+        }
+    }
+
     override val novelSource: NovelSource = object : NovelSource {
         override suspend fun loadNovelDetail(url: String): NovelDetail = coroutineScope {
             val target = parseTarget(url)
                 ?: throw SiteException.ParseError("无法解析拷贝轻小说地址：$url", siteId = SiteId.COPYNOVEL)
-            val detailDeferred = async { api.request("book/${target.pathWord}", api.detailQueryParams()) }
+            val detailDeferred = async { bookDetails(target.pathWord) }
             val volumesDeferred = async { api.request("book/${target.pathWord}/volumes") }
             CopynovelParsers.parseNovelDetail(target.pathWord, detailDeferred.await(), volumesDeferred.await())
         }

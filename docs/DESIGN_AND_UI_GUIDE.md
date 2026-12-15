@@ -419,7 +419,7 @@ return cols.coerceIn(2, maxColumns) // 默认上限 6，EXTRA_LARGE (>= 1600dp) 
 
 #### 宽屏双栏主从视图（`RavenListDetailLayout`）
 - **主栏固定宽度表**：`< 840dp` 单栏 / `840–1199dp → 360dp` / `1200–1599dp → 400dp` / `>= 1600dp → 440dp`（`SHORT` 高度档强制单栏）。
-- **已覆盖页面**：设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）、发现页（`ExploreScreen`），以及视频播放器（`>= 840dp`）、音声作品页（`>= 600dp`）与图集/漫画详情页（`>= 840dp`）。
+- **已覆盖页面**：设置页（`SettingsScreen`）、资料库主页（`LibraryHubScreen`）、发现页（`ExploreScreen`），以及视频播放器（`>= 840dp`）。漫画、图集、音声和小说使用第 7 节的共用详情布局。
 
 #### 折叠屏 Tabletop / Book 姿态适配（`androidx.compose.material3.adaptive` + `windowPosture`）
 - **播放器 Tabletop 桌面态（`PlayerTabletopControlDeck`，`feature/player/.../PlayerTabletopDeck.kt`）**：当折叠屏进入水平半折桌面姿态（`currentWindowAdaptiveInfo().windowPosture.isTabletop`）时，视频画面固定在铰链上半屏零遮挡播放，下半屏呈现专用的进度条、快进/快退、跳过片头、倍速/清晰度/队列与时间书签操作台。
@@ -658,33 +658,30 @@ powershell -NoProfile -File .\scripts\check-redlines.ps1
 3. **可见性与命名**：承载类型一律 `internal`（ViewModel 依赖包因 `ViewModel` 为 `public` 而随之为 `public`）；纯值集合用 `data class`，需要独立持有 `MutableState` 的用 `internal class` + `@Stable`。
 4. **红线只降不升**：新增参数前先确认能否归入既有承载对象；存量条目在 `config/redlines-baseline.json` 中只允许减少（`-UpdateBaseline` 后核对差异只删不增）。
 
-## 7. 媒体详情页 Hero 契约对比
+## 7. 作品详情页
 
-Raven 有 4 套媒体首屏视觉实现，分别服务不同媒体形态与页面层级。本节记录它们当前的契约边界，供新增媒体形态时对齐；**当前结论是不合并**（依据见 7.2）。
+漫画、图集、音声和小说共用 `:core:designsystem` 的页面布局。站点提供作品数据，功能模块负责阅读、播放、缓存和导航回调。首页轮播继续使用 `RavenHeroBanner`。
 
-### 7.1 四套 Hero 的契约对比
+### 7.1 布局和滚动
 
-| 维度 | 图集详情 Hero | 视频播放详情面板 | 音频作品 Hero | 站点首页影院 Banner |
-|---|---|---|---|---|
-| 入口 | `GalleryHeroHeader`（`feature/reader/GalleryDetailHero.kt`） | `PlayerDetailPane` 等 `PlayerDetail*`（`feature/player/`） | `AudioHeroHeader` / `AudioWorkCover` / `AudioWorkMeta`（`feature/player/AudioWorkHero.kt`） | `LazyListScope.cinemaHero`（`feature/browse/CinemaHero.kt`）→ `RavenHeroBanner`（`:core:designsystem`） |
-| 承载容器 | 详情页 `Column` 首块（宽屏 `GalleryWideDetail` 双栏左栏 / 窄屏 `GalleryNarrowDetail`） | 竖屏在播放器下方、宽屏（`>= 840dp`）在播放器侧栏的可滚动详情面板，全屏与 PiP 隐藏 | 作品页首块 + 紧凑变体（`audioCompactHeader`） | 首页 `LazyColumn` 首个 `item` |
-| 封面 | 固定 `122dp` 宽封面（`GalleryCover`），点击进入阅读器 | 无独立封面（画面即封面） | `AudioWorkCover`（点击播放/暂停，带 `glowTint` 投影）+ `AudioCreatorChips` 创作者胶囊 | 全出血轮播封面（`RavenHeroBanner`） |
-| 标题 / 元数据 | 标题 `titleLarge`（最多 4 行）+ 作者链接 + `GalleryFacts` | 分节承载：元数据 / 简介 / 标签 / 评论 / 书签 / 相关推荐 | `AudioWorkMeta` + `AudioWorkStatsRow` + `AudioCreatorChips` | Banner 内标题（`headlineMedium`）+ 角标 |
-| 主操作 | `GalleryReadActions`（阅读 / 离线阅读 / 续读） | 播放控制与 `PlayerDetailActionsSection` | 点击封面播放/暂停（`onPrimaryPlayPause`）；`AudioTransportRow` 属于播放面板与快捷控制 Sheet，不在 Hero 内 | 白色高对比主 CTA「播放 / 立即收听」+ 次 CTA「+ 稍后看」 |
-| 环境光 | `rememberGalleryHeroTint` + `ambientHeroGlow(alpha = 0.14f)` | 不适用 | 封面取色 `ambientTint` → `ambientHeroGlow(alpha = 0.16f)` + 封面 `glowTint` 投影 | `cinemaHeroAmbientTint` + `rememberCinemaAmbientTint`（`Animatable` 过渡） |
-| 高度 / 降级 | `topContentInset` 内嵌，随内容增长 | 高度由剩余空间决定 | 随内容增长 | `cinemaHeroHeight()`：`240–430dp`；`SHORT` 高度档按 3.6 节规则钳制到 `0.6 × 视口高` |
-| `testTag` | — | `PlayerTestTags` 36 个稳定常量 | — | `raven_hero_banner` / `hero_play_cta` / `hero_watch_later_cta` / `hero_page_indicators` / `hero_pause_toggle` |
+- `RavenWorkDetailScaffold` 负责画布、顶栏、封面取色和滚动联动。作品标题随滚动进入顶栏。减少动效或降低透明度时关闭环境光。
+- `RavenWorkDetailList` 在可用宽度至少 840dp、高度至少 480dp 时显示双栏。左栏宽度为容器的 40%，限制在 336–420dp，右侧目录独立滚动。其余尺寸使用单列，作品概览占列表第一项。小说的章节定位通过 `resumeCatalogIndex(twoPane)` 扣除双栏中移到左侧的概览。
+- `RavenWorkOverview` 顺序固定为封面与标题、创作者与元数据、主操作、工具栏、简介、标签。可用内容宽度小于 280dp 或字号缩放达到 150% 时，封面与文字改为上下排列。
+- `RavenDetailTitle` 默认显示三行，超长标题可以展开。`RavenMetadataRow` 按实测宽度将放不下的胶囊转为可换行文字。`RavenDetailDescription` 只在简介超出三行时提供展开操作。`RavenCollapsibleTagSection` 默认显示八个标签。
 
-### 7.2 契约边界与合并结论
+### 7.2 媒体交互
 
-1. **不合并**：四者的承载容器、滚动模型与交互模型互不相同（首屏静态块 / 分节面板 / 双形态 / 轮播），强行统一只会引入大量条件分支；真正的视觉共性已经由 `:core:designsystem` 的 `RavenHeroBanner`、`ambientHeroGlow`、`rememberGalleryHeroTint`、`RavenImage` 承担，剩下重复的只有「封面 + 标题 + 主操作」的排版骨架，收益不足以抵消耦合成本。
-2. **共性只允许上提到 `:core:designsystem`**：同一段 Hero 排版出现第三处时，先在 design system 抽组件再各自调用；禁止 `:feature:*` 之间复制实现或互相依赖（见 4.3）。
-3. **环境光硬上限**：所有 Hero 环境光不透明度不得超过 `AMBIENT_GLOW_MAX_ALPHA = 0.18f`，且必须在 `LocalReduceTransparency` / `LocalMotionReduced` 下归零。
-4. **回调集合用数据类承载**：图集详情 Hero 的 12 个回调统一收敛为 `GalleryHeroActions`（`feature/reader/GalleryDetailHero.kt`），使 Hero 入口函数参数回到红线内（Composable ≤ 14、普通函数 ≤ 10、构造 ≤ 12，由 `scripts/check-redlines.ps1` 强制）。
+| 页面 | 首屏操作 | 后续内容 |
+|---|---|---|
+| 漫画、图集 | 阅读、续读、选择章节或离线阅读，封面保留阅读进度 | 内嵌视频、章节、预览、评论、推荐 |
+| 音声 | 播放、暂停、从头播放，封面可切换播放状态 | 音轨、文件夹、评论、推荐，底部保留播放控制 |
+| 小说 | 阅读、续读、定位上次章节，封面可放大 | 目录排序、分卷展开、按卷缓存 |
+| 视频 | 保留播放器，详情位于画面下方或侧栏 | 共用标题、元数据、工具栏、简介和标签，时间戳仍可跳转 |
 
-### 7.3 本轮清理的重复层
+`RavenWorkPrimaryAction` 统一阅读和播放按钮。`RavenDetailActionBar` 提供最多五个等宽操作位，非视频作品的首项为收藏。音声的片单、小说的浏览器打开和清缓存收在「更多」中。新媒体接入时复用这些组件，具体能力由功能模块决定。
 
-| 已删除 | 原因 |
-|---|---|
-| `GalleryDetailHeroBlock.kt` | `GalleryHeroBlock` 是与 `GalleryHeroHeader` 参数完全同构的 1:1 转发层，全仓唯一调用点为 `GalleryDetailContent.GalleryHeader`，无任何附加职责，随 Hero 回调收敛一并删除 |
+### 7.3 阅读设置与作品评论
 
+- 漫画和小说阅读器共用 `ReaderSettingsMenu`。分类列表和二级设置在同一张底部面板里切换，返回时保留列表的滚动位置。关闭按钮直接回到正文。
+- 拷贝漫画和拷贝轻小说通过 `SitePlugin.commentSource` 提供作品评论。详情页顶栏的「评论」和阅读设置中的「作品评论」共用只读列表。章节入口也读取所属作品的讨论。离线阅读和不支持评论分页的站点不显示这两个入口。
+- 评论按需分页，加载失败时保留已显示的内容并允许重试。漫画详情原有的评论预览继续保留。

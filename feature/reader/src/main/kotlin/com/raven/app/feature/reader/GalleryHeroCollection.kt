@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenDetailActionItem
 import com.raven.app.core.designsystem.component.RavenMorphIcon
+import com.raven.app.core.designsystem.component.ravenFavoriteAction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.motion.MorphSpringPreset
 import com.raven.app.core.designsystem.motion.RavenMorphIcons
@@ -28,7 +29,7 @@ internal fun buildGalleryPrimaryActionItems(
     onOpenDownloadSheet: () -> Unit,
     onOpenMore: () -> Unit,
 ): List<RavenDetailActionItem> = buildList {
-    add(favoriteActionItem(uiState.isFavorite, onToggleFavorite))
+    add(ravenFavoriteAction(uiState.isFavorite, onToggleFavorite))
     secondaryCollectionActionItem(
         uiState = uiState,
         item = item,
@@ -45,27 +46,6 @@ internal fun buildGalleryPrimaryActionItems(
             testTag = "gallery_action_more",
             onClick = onOpenMore,
         ),
-    )
-}
-
-private fun favoriteActionItem(
-    isFavorite: Boolean,
-    onToggleFavorite: () -> Unit,
-): RavenDetailActionItem = RavenDetailActionItem(
-    id = "favorite",
-    label = if (isFavorite) "已收藏" else "收藏",
-    active = isFavorite,
-    feedbackEffect = if (isFavorite) RavenFeedbackEffect.TOGGLE_OFF else RavenFeedbackEffect.FAVORITE,
-    celebrateActivation = true,
-    onClick = onToggleFavorite,
-) { tint, iconModifier ->
-    RavenMorphIcon(
-        glyph = if (isFavorite) RavenMorphIcons.HeartFilled else RavenMorphIcons.HeartOutline,
-        contentDescription = if (isFavorite) "已收藏" else "收藏",
-        tint = tint,
-        size = 20.dp,
-        springPreset = MorphSpringPreset.BOUNCY,
-        modifier = iconModifier,
     )
 }
 

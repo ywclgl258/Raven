@@ -115,7 +115,7 @@ internal fun ReaderPageExportSettings(
         }
     }
     val activePageNum = uiState.displayCurrentPage
-    RavenGroupedSection(title = "当前页与导出") {
+    RavenGroupedSection {
         ReaderCurrentPageActions(onDismiss, uiState, onToggleBookmark, onToggleImageFavorite, onExportCurrentPage, activePageNum)
         RavenGroupedRow(
             title = "导出 CBZ 压缩包",

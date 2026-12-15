@@ -173,6 +173,7 @@ private fun AudioWorkActionSheets(
         AudioWorkSheet.MoreActions -> AudioWorkMoreSheet(
             ui = ui,
             queueCount = queue?.items?.size,
+            onOpenShelf = { onOpenSheet(AudioWorkSheet.ShelfPicker) },
             onOpenEqualizer = { onOpenSheet(AudioWorkSheet.Equalizer) },
             onOpenLyrics = actions.transport.openLyrics,
             onOpenSpeed = { onOpenSheet(AudioWorkSheet.Speed) },
@@ -190,6 +191,7 @@ private fun AudioWorkActionSheets(
 private fun AudioWorkMoreSheet(
     ui: AudioWorkUiState,
     queueCount: Int?,
+    onOpenShelf: () -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenSpeed: () -> Unit,
@@ -205,6 +207,14 @@ private fun AudioWorkMoreSheet(
         subtitle = ui.detail?.item?.title ?: ui.route.title.ifBlank { null },
     ) {
         RavenSheetContentColumn(spacing = 16.dp) {
+            RavenGroupedSection {
+                RavenGroupedRow(
+                    title = if (ui.containingShelfIds.isNotEmpty()) "已加片单" else "加入片单",
+                    icon = RavenIcons.Outlined.CollectionsBookmark,
+                    showChevron = true,
+                    onClick = { onDismiss(); onOpenShelf() },
+                )
+            }
             AudioMoreAudioSection(
                 ui = ui,
                 hasSubtitles = hasSubtitles,

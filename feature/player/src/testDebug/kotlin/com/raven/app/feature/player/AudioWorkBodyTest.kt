@@ -1,14 +1,13 @@
 package com.raven.app.feature.player
 
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.theme.RavenTheme
 import org.junit.Rule
 import org.junit.Test
@@ -29,22 +28,21 @@ class AudioWorkBodyTest {
     private fun renderBody(ui: AudioWorkUiState, isWide: Boolean = false) {
         compose.setContent {
             RavenTheme {
-                val compact = remember { LazyListState() }
-                val wide = rememberScrollState()
-                val sheet = remember { mutableStateOf<AudioWorkSheet?>(null) }
-                AudioWorkBody(
-                    actions = noopAudioWorkActions(),
-                    onOpenSearch = {},
-                    onOpenMedia = {},
-                    ui = ui,
-                    compactListState = compact,
-                    wideLeftScrollState = wide,
-                    topBarClearance = 0.dp,
-                    effectiveAmbientTint = null,
-                    isWide = isWide,
-                    activeSheetState = sheet,
-                    canDownloadAudio = true,
-                )
+                RavenWorkDetailScaffold(
+                    item = ui.detail?.item,
+                    onBack = {},
+                    modifier = if (isWide) Modifier.requiredSize(960.dp, 720.dp) else Modifier,
+                ) { layout ->
+                    AudioWorkBody(
+                        actions = noopAudioWorkActions(),
+                        onOpenSearch = {},
+                        onOpenMedia = {},
+                        ui = ui,
+                        layout = layout,
+                        onOpenSheet = {},
+                        canDownloadAudio = true,
+                    )
+                }
             }
         }
     }
@@ -88,4 +86,3 @@ class AudioWorkBodyTest {
         compose.onAllNodesWithText("测试音声作品")[0].assertExists()
     }
 }
-
