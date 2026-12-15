@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -25,6 +27,35 @@ class EhWatchedFeedTest {
 
     private suspend fun feedFailure(request: FeedRequest = watched): Throwable? =
         suspendRunCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
+
+    private fun listing(title: String) =
+        """<table class="itg"><tr><td><a href="/g/711/abc123/">$title</a></td></tr></table>"""
+
+    @Test
+    fun watchedTitlesAreNotBrowserChallenges() = runTest {
+        for (title in listOf("Checking your browser", "DDoS-Guard")) {
+            body = listing(title)
+            assertEquals(title, plugin.feedSource.loadFeed(watched).items.single().title)
+        }
+        body += "<form id='challenge-form'></form>"
+        val failure = feedFailure()
+        assertTrue(failure is SiteException.Forbidden && failure.isChallenge)
+    }
+
+    @Test
+    fun longEncodedSearchAcceptsItsOwnUrlButStillRejectsRedirectsToWatched() = runTest {
+        val search = FeedRequest(
+            plugin.id, query = "山".repeat(450), language = ComicLanguage.JAPANESE,
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("water", "cloud")),
+        )
+        body = listing("山间小路")
+        assertEquals("山间小路", plugin.searchSource.search(search).items.single().title)
+        val url = http.recordedRequests.single().url
+        assertTrue(url.length > 4096)
+        finalUrl = url.replace("/?", "/watched?")
+        val failure = suspendRunCatching { plugin.searchSource.search(search) }.exceptionOrNull()
+        assertTrue(failure is SiteException.ParseError)
+    }
 
     @Test
     fun explicitEmptyAccountListDoesNotInvalidateSession() = runTest {
@@ -66,7 +97,7 @@ class EhWatchedFeedTest {
     @Test
     fun nonEmptyWatchedRedirectCannotPopulateSearchOrHome() = runTest {
         val search = FeedRequest(plugin.id, query = "landscape")
-        body = """<table class="itg"><tr><td><a href="/g/711/abc123/">山间小路</a></td></tr></table>"""
+        body = listing("山间小路")
         assertEquals("山间小路", plugin.searchSource.search(search).items.single().title)
         assertEquals("山间小路", plugin.feedSource.loadHome().primaryFeedPage?.items?.single()?.title)
         for (path in listOf("/watched", "/watched/")) {

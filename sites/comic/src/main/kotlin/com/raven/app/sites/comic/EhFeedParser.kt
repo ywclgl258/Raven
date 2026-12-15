@@ -108,7 +108,8 @@ internal fun EhHtmlParser.ehParseFeed(
 private fun EhHtmlParser.validateWatchedAccess(doc: Document) {
     if (doc.selectFirst("#cf-challenge, #challenge-form, script[src*=/cdn-cgi/challenge-platform/]") != null ||
         doc.title().startsWith("Just a moment", ignoreCase = true) ||
-        doc.body().selectFirst(":containsOwn(Checking your browser), :containsOwn(DDoS-Guard)") != null
+        doc.body().select(":containsOwn(Checking your browser), :containsOwn(DDoS-Guard)")
+            .any { it.closest(".itg") == null }
     ) {
         throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
     }

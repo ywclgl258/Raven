@@ -94,8 +94,7 @@ class EhSearchInteractionTest {
         compose.onNodeWithTag("search_save_button").assertDoesNotExist()
         val query = if (withExclusions) "-artist:cloud -landscape" else ""
         if (withExclusions) compose.onNode(hasSetTextAction()).performTextInput(query)
-        compose.onNodeWithTag("search_filters_button").performClick()
-        compose.onNodeWithTag("search_advanced_filter_button").performClick()
+        openAdvancedFilters()
         if (withExclusions) compose.onNodeWithContentDescription("输入要排除的标签").performTextInput("landscape")
         compose.onNodeWithText("日文").performScrollTo().performClick()
         compose.onNodeWithTag("advanced_filter_apply_button").performScrollTo().performClick()
@@ -115,11 +114,12 @@ class EhSearchInteractionTest {
         if (!withExclusions) capture("language")
         compose.onNodeWithTag("search_save_button").assertIsDisplayed().performClick()
         compose.onNodeWithTag("save_search_confirm_button").performClick()
-        compose.runOnIdle {
-            assertEquals(beforeSave, urls.size)
-            vm.clearAdvancedFilters()
-            vm.clearQuery()
-        }
+        compose.runOnIdle { assertEquals(beforeSave, urls.size) }
+        openAdvancedFilters()
+        compose.onNodeWithTag("advanced_filter_reset_button").performClick()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+        if (query.isBlank()) compose.onNode(hasSetTextAction()).performTextInput("mountain")
+        compose.onNodeWithContentDescription("清除搜索内容").performClick()
         val saved = compose.runOnIdle { vm.uiState.value.savedSearches.single() }
         assertEquals(listOf(eh.id), saved.siteIds)
         assertEquals(query, saved.query)
@@ -176,6 +176,11 @@ class EhSearchInteractionTest {
         compose.onNodeWithText("暂无列表内容").assertDoesNotExist()
         assertTrue(urls.all { Uri.parse(it).path == "/watched" })
         assertTrue(searches.isEmpty())
+    }
+
+    private fun openAdvancedFilters() {
+        compose.onNodeWithTag("search_filters_button").performClick()
+        compose.onNodeWithTag("search_advanced_filter_button").performClick()
     }
 
     private fun capture(name: String) {
