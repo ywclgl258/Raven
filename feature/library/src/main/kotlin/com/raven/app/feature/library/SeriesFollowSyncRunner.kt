@@ -98,7 +98,6 @@ class SeriesFollowSyncRunner(
                 return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
             }
             val discovered = subscriptionRepository.syncSeries(follow, chapters)
-            catalogStatus.clear(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
             val now = clockMs()
             val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
                 previousLastCheckedAt = follow.lastCheckedAt,
@@ -113,6 +112,9 @@ class SeriesFollowSyncRunner(
                 avgUpdateIntervalMs = nextAvg,
                 nextCheckAfterMs = nextAfter,
             )
+            // Clear only once the baseline really advanced, so a schedule write failure keeps
+            // showing "本次目录不完整" instead of hiding a follow that never got re-based.
+            catalogStatus.clear(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
             SourceCheckOutcome(
                 sourceId = sourceId,
                 newlyDiscovered = discovered,

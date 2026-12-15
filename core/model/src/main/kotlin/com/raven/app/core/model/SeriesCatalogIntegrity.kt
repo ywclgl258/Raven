@@ -16,10 +16,17 @@ enum class SeriesCatalogIntegrity {
 /**
  * Thresholds for [classifySeriesCatalog]. A missing chapter only proves truncation once the follow
  * has enough history to tell a shortened response apart from ordinary upstream churn.
+ *
+ * With [SeriesCatalogIntegrityRules.MIN_KNOWN_CHAPTERS] at 2, a two-chapter follow already loses
+ * half its catalogue when a response drops one chapter, so the 50% rule applies from then on.
  */
 object SeriesCatalogIntegrityRules {
-    /** Below this many known chapters a shorter catalogue is treated as ordinary churn. */
-    const val MIN_KNOWN_CHAPTERS: Int = 4
+    /**
+     * Below this many known chapters a shorter catalogue is treated as ordinary churn. A single
+     * known chapter is deliberately excluded: when a site reissues its chapter IDs the one known
+     * chapter always disappears, and judging that as truncation would pin the follow forever.
+     */
+    const val MIN_KNOWN_CHAPTERS: Int = 2
 
     /** Percentage of known chapters that may disappear before the catalogue is distrusted. */
     const val MISSING_PERCENT: Int = 50

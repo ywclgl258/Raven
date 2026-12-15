@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SeriesCatalogIntegrity
+import com.raven.app.core.model.classifySeriesCatalog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SeriesSource
@@ -218,6 +219,62 @@ class SeriesCatalogSyncIntegrityTest {
     }
 
     @Test
+    fun `a short follow still rejects a catalogue that loses half its chapters`() = runTest {
+        var chapters = (1..3).map(::chapter)
+        val source = object : SeriesSource {
+            override suspend fun loadChapters(seriesId: String): List<MediaItem> = chapters
+        }
+        val plugin = FakeLibrarySitePlugin(
+            descriptor = SiteDescriptor(
+                id = site,
+                displayName = "MangaCopy",
+                shortName = "MangaCopy",
+                primaryKind = MediaKind.SERIAL_COMIC,
+                defaultHost = "mangacopy.example",
+            ),
+            seriesSource = source,
+        )
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(), plugins = listOf(plugin))
+        val repository = harness.subscriptionRepository
+        val status = SeriesCatalogStatus()
+        repository.followSeries(
+            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
+            (1..3).map(::chapter),
+        )
+        val runner = SeriesFollowSyncRunner(
+            subscriptionRepository = repository,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+            catalogStatus = status,
+        )
+        val before = repository.observeSeriesFollows().first().single()
+
+        // Three known chapters, only one returned: two thirds missing must not advance anything.
+        chapters = listOf(chapter(1))
+        val truncated = runner.syncFollow(repository.observeSeriesFollows().first().single(), forceRefresh = true)
+
+        assertTrue(truncated.incompleteCatalog)
+        val after = repository.observeSeriesFollows().first().single()
+        assertEquals(before.lastCheckedAt, after.lastCheckedAt)
+        assertEquals(before.seenChapterIds, after.seenChapterIds)
+        assertEquals(before.nextCheckAfterMs, after.nextCheckAfterMs)
+        assertTrue(repository.observeUnreadInbox().first().isEmpty())
+        assertTrue(seriesFollowSourceKey(site.value, "series") in status.incompleteSourceKeys.value)
+
+        // Recovery with the original three plus one genuinely new chapter reports exactly one.
+        chapters = (1..4).map(::chapter)
+        val recovered = runner.syncFollow(repository.observeSeriesFollows().first().single(), forceRefresh = true)
+
+        assertFalse(recovered.incompleteCatalog)
+        assertEquals(1, recovered.newlyDiscovered)
+        val unread = repository.observeUnreadInbox().first()
+            .filter { it.sourceKind == com.raven.app.core.model.InboxSourceKind.SERIES_FOLLOW }
+        assertEquals(listOf("series:chapter-4"), unread.map { it.item.id })
+        assertFalse(seriesFollowSourceKey(site.value, "series") in status.incompleteSourceKeys.value)
+    }
+
+    @Test
     fun `the classifier separates empty truncated and complete catalogues`() {
         val known = (1..6).map { "series:chapter-$it" }
         assertEquals(SeriesCatalogIntegrity.EMPTY, com.raven.app.core.model.classifySeriesCatalog(known, emptyList()))
@@ -237,6 +294,35 @@ class SeriesCatalogSyncIntegrityTest {
         assertEquals(
             SeriesCatalogIntegrity.COMPLETE,
             com.raven.app.core.model.classifySeriesCatalog(emptyList(), listOf(chapter(1))),
+        )
+    }
+
+    @Test
+    fun `the classifier thresholds match the short-follow boundaries`() {
+        // Known 2, one returned: exactly half missing is enough to distrust the catalogue.
+        assertEquals(
+            SeriesCatalogIntegrity.TRUNCATED,
+            classifySeriesCatalog(listOf("series:chapter-1", "series:chapter-2"), listOf(chapter(1))),
+        )
+        // Known 3, one returned: two thirds missing.
+        assertEquals(
+            SeriesCatalogIntegrity.TRUNCATED,
+            classifySeriesCatalog((1..3).map { "series:chapter-$it" }, listOf(chapter(1))),
+        )
+        // Known 3, two returned: one third missing stays within ordinary churn.
+        assertEquals(
+            SeriesCatalogIntegrity.COMPLETE,
+            classifySeriesCatalog((1..3).map { "series:chapter-$it" }, listOf(chapter(1), chapter(2))),
+        )
+        // Known 1, empty catalogue is empty regardless of history.
+        assertEquals(
+            SeriesCatalogIntegrity.EMPTY,
+            classifySeriesCatalog(listOf("series:chapter-1"), emptyList()),
+        )
+        // Known 1, a different chapter: a reissued ID must not pin the follow forever.
+        assertEquals(
+            SeriesCatalogIntegrity.COMPLETE,
+            classifySeriesCatalog(listOf("series:chapter-1"), listOf(chapter(2))),
         )
     }
 }
