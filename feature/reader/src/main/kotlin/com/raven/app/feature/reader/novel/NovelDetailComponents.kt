@@ -56,6 +56,7 @@ internal fun NovelDetailOverview(
     RavenWorkOverview(
         title = item.title,
         description = detail.description,
+        layout = actions.workLayout,
         cover = {
             RavenWorkCover(
                 url = item.coverUrl,

@@ -11,8 +11,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
+import com.raven.app.core.designsystem.component.ravenWorkSections
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.WorkSection
 
 @Composable
 internal fun GalleryDetailContent(
@@ -53,18 +55,26 @@ internal fun GalleryDetailContent(
                 )
             }
         }
-        galleryWorkItems(detail, navigation::openVideo)
-        galleryChaptersItems(
-            uiState, detail, actions.loadActions.refreshChapters, navigation::openChapter, navigation::openChapterDetail,
-            navigation::openReader, actions.chapterActions.deleteBookmark, isSerialComic,
-            onDownloadChapter = actions.chapterActions.downloadChapter,
-            onDownloadNextChapters = actions.chapterActions.downloadNextUnreadChapters,
+        ravenWorkSections(
+            actions.work.layout,
+            WorkSection.VIDEOS to { galleryWorkItems(detail, navigation::openVideo) },
+            WorkSection.CHAPTERS to {
+                galleryChaptersItems(
+                    uiState, detail, actions.loadActions.refreshChapters, navigation::openChapter, navigation::openChapterDetail,
+                    navigation::openReader, actions.chapterActions.deleteBookmark, isSerialComic,
+                    onDownloadChapter = actions.chapterActions.downloadChapter,
+                    onDownloadNextChapters = actions.chapterActions.downloadNextUnreadChapters,
+                )
+            },
+            WorkSection.PREVIEWS to {
+                galleryPreviewItems(
+                    uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader,
+                    pageIndex, totalPages, isSerialComic, gridColumns, previewRows,
+                )
+            },
+            WorkSection.COMMENTS to { galleryCommentItems(detail, showAllCommentsState) },
+            WorkSection.RELATED to { galleryRelatedItems(uiState, navigation::openRelated) },
         )
-        galleryPreviewItems(
-            uiState, detail, showAllPreviewPages, onExpandAllPages, navigation::openReader,
-            pageIndex, totalPages, isSerialComic, gridColumns, previewRows,
-        )
-        galleryRelatedItems(uiState, detail, navigation::openRelated, showAllCommentsState)
     }
 }
 
@@ -83,6 +93,7 @@ private fun GalleryHeader(
     GalleryHeroHeader(
         uiState = uiState,
         detail = detail,
+        workLayout = actions.work.layout,
         actions = GalleryHeroActions(
             onOpenReader = navigation::openReader,
             onRead = navigation::openPrimary,

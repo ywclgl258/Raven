@@ -4,7 +4,8 @@ import androidx.compose.runtime.Stable
 import com.raven.app.core.database.model.NovelTypographySettings
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.model.NovelChapterRef
-import com.raven.app.feature.reader.LoadWorkComments
+import com.raven.app.feature.reader.ReaderWork
+import kotlinx.coroutines.flow.StateFlow
 
 /** 章节切换与滚动位置。 */
 @Stable
@@ -34,7 +35,7 @@ internal class NovelSessionActions(
 internal class NovelTocActions(
     val setTocSheetVisible: (Boolean) -> Unit,
     val setSettingsSheetVisible: (Boolean) -> Unit,
-    val loadComments: LoadWorkComments?,
+    val work: StateFlow<ReaderWork>,
     val toggleTocOrder: () -> Unit,
     val openSearch: () -> Unit,
     val closeSearch: () -> Unit,
@@ -113,7 +114,7 @@ internal fun novelReaderActions(viewModel: NovelReaderViewModel): NovelReaderAct
     tocActions = NovelTocActions(
         setTocSheetVisible = viewModel::setTocSheetVisible,
         setSettingsSheetVisible = viewModel::setSettingsSheetVisible,
-        loadComments = viewModel.loadComments,
+        work = viewModel.work,
         toggleTocOrder = viewModel::toggleTocOrder,
         openSearch = viewModel::openSearch,
         closeSearch = viewModel::closeSearch,

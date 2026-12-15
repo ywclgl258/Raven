@@ -78,7 +78,7 @@ internal class GalleryTutorialActions(
  */
 @Stable
 internal class GalleryDetailActions(
-    val loadComments: LoadWorkComments?,
+    val work: ReaderWork,
     val loadActions: GalleryLoadActions,
     val chapterActions: GalleryChapterActions,
     val metadataActions: GalleryMetadataActions,
@@ -88,8 +88,8 @@ internal class GalleryDetailActions(
 )
 
 /** Builds the immutable gallery detail event sink from the screen's ViewModel. */
-internal fun galleryDetailActions(viewModel: GalleryDetailViewModel): GalleryDetailActions = GalleryDetailActions(
-    loadComments = viewModel.loadComments,
+internal fun galleryDetailActions(viewModel: GalleryDetailViewModel, work: ReaderWork): GalleryDetailActions = GalleryDetailActions(
+    work = work,
     loadActions = GalleryLoadActions(
         pendingCommands = viewModel.pendingCommands,
         loadDetail = { viewModel.loadDetail(forceRefresh = true) },

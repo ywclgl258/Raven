@@ -37,10 +37,12 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.TimestampParser
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.ravenWorkSections
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
 import com.raven.app.core.designsystem.theme.RavenSpacing
+import com.raven.app.core.model.WorkSection
 
 /**
  * Clickable text rendering `HH:MM:SS` / `MM:SS` timestamps parsed by [TimestampParser] as direct
@@ -146,17 +148,24 @@ internal fun PlayerDetailPane(
             onShareClick = onShareClick,
         )
 
-        playerDetailDescription(uiState, actions.metadata.onSeekTo, maxDurationForLinks)
-        playerDetailTags(actions.metadata.onTagClick, actions.metadata.onTagLongClick, colors, combinedTags)
+        ravenWorkSections(
+            uiState.local.workLayout,
+            WorkSection.DESCRIPTION to { playerDetailDescription(uiState, actions.metadata.onSeekTo, maxDurationForLinks) },
+            WorkSection.TAGS to { playerDetailTags(actions.metadata.onTagClick, actions.metadata.onTagLongClick, colors, combinedTags) },
+        )
 
         playerDetailBookmarks(
             uiState, actions.queue.onOpenAddBookmark, actions.bookmarks.onJumpBookmark,
             actions.bookmarks.onEditBookmark, actions.bookmarks.onDeleteBookmark, colors,
         )
 
-        playerDetailComments(uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks, commentsExpandedState)
-
-        playerDetailRelated(uiState, compactRelatedList, actions.bookmarks.onRelatedClick)
+        ravenWorkSections(
+            uiState.local.workLayout,
+            WorkSection.COMMENTS to {
+                playerDetailComments(uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks, commentsExpandedState)
+            },
+            WorkSection.RELATED to { playerDetailRelated(uiState, compactRelatedList, actions.bookmarks.onRelatedClick) },
+        )
     }
 }
 

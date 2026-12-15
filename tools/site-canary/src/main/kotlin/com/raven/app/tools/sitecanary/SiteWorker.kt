@@ -1,16 +1,18 @@
 package com.raven.app.tools.sitecanary
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CatalogSite
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.SiteWireOutcome
+import com.raven.app.core.sitespi.WorkCommentRequest
+import com.raven.app.core.sitespi.WorkDeclaration
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import kotlinx.coroutines.runBlocking
@@ -84,14 +86,20 @@ object SiteWorker {
         crossinline parse: suspend SitePlugin.(String) -> T,
     ): suspend (SitePlugin, String) -> String = { plugin, input -> Json.encodeToString(plugin.parse(input)) }
 
-    private val operations = mapOf(
-        "inspect" to operation {
-            if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
-            descriptor
-        },
-        "inspect-public" to operation {
-            CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
-            descriptor
+    private suspend fun SitePlugin.inspect(payload: String, signed: Boolean): String {
+        if (signed) CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
+        else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
+        if (payload != WorkDeclaration.INSPECT) return Json.encodeToString(descriptor)
+        val features = workFeatures()
+        return Json.encodeToString(WorkDeclaration(id, features.layout, features.comments != null))
+    }
+
+    private val operations: Map<String, suspend (SitePlugin, String) -> String> = mapOf(
+        "inspect" to { plugin, payload -> plugin.inspect(payload, signed = false) },
+        "inspect-public" to { plugin, payload -> plugin.inspect(payload, signed = true) },
+        WorkDeclaration.COMMENTS to operation {
+            val request = Json.decodeFromString<WorkCommentRequest>(it)
+            requireNotNull(workFeatures().comments).loadComments(request.url, request.offset)
         },
         "home" to operation { requireNotNull(feedSource).loadHome(request(it).language) },
         "feed" to operation { requireNotNull(feedSource).loadFeed(request(it)) },

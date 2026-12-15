@@ -29,6 +29,7 @@ import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.feature.reader.R
 import com.raven.app.feature.reader.WorkCommentsAction
 import com.raven.app.feature.reader.launchExternalIntent
@@ -42,6 +43,7 @@ fun NovelDetailScreen(
     onTagClick: ((TagRef) -> Unit)? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val work by viewModel.work.collectAsStateWithLifecycle()
     val detail = uiState.detail
     val context = LocalContext.current
     val noBrowser = stringResource(R.string.novel_no_browser)
@@ -51,7 +53,7 @@ fun NovelDetailScreen(
     RavenWorkDetailScaffold(
         item = detail?.item,
         onBack = onBack,
-        actions = { if (detail != null) WorkCommentsAction(viewModel.loadComments) },
+        actions = { if (detail != null) WorkCommentsAction(work.detailComments) },
         notice = {
             uiState.actionMessage?.let { msg ->
                 RavenInlineBanner(
@@ -73,6 +75,7 @@ fun NovelDetailScreen(
             detail != null -> NovelDetailBody(
                 detail, uiState, layout,
                 NovelDetailActions(
+                    workLayout = work.layout,
                     onOpenChapter = { onOpenChapter(detail, it) },
                     onCoverClick = { showCoverLightbox = true },
                     onOpenBrowser = {
@@ -115,6 +118,7 @@ internal data class NovelDetailActions(
     val onClearCache: () -> Unit,
     val onEnsureVolumeLoaded: (Int) -> Unit,
     val onCacheVolume: (Int) -> Unit,
+    val workLayout: WorkLayout = WorkLayout.Default,
 )
 
 @Composable

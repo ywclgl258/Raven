@@ -47,6 +47,8 @@ import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.model.WorkSection
 
 /** The overview occupies one list item on phones and scrolls independently in the leading pane. */
 class RavenWorkDetailLayout internal constructor(
@@ -183,4 +185,17 @@ fun RavenWorkDetailList(
             }
         }
     }
+}
+
+/** The host supplies the only renderable blocks and their fallback order. */
+fun LazyListScope.ravenWorkSections(
+    layout: WorkLayout,
+    vararg blocks: Pair<WorkSection, LazyListScope.() -> Unit>,
+) {
+    if (layout.detail == null) {
+        blocks.forEach { (_, render) -> render() }
+        return
+    }
+    val renderers = mapOf(*blocks)
+    layout.sections(*renderers.keys.toTypedArray()).forEach { renderers.getValue(it).invoke(this) }
 }

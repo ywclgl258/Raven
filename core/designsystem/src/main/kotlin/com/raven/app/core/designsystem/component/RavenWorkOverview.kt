@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,8 @@ import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.model.WorkSection
 
 private const val WorkCoverRatio = 0.75f
 
@@ -70,6 +73,7 @@ fun RavenWorkOverview(
     actions: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     creators: @Composable () -> Unit = {},
+    layout: WorkLayout = WorkLayout.Default,
     tags: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section)) {
@@ -82,10 +86,14 @@ fun RavenWorkOverview(
             primaryAction()
             actions()
         }
-        if (description.isNotBlank()) {
-            RavenDetailDescription(remember(description) { AnnotatedString(description.trim()) })
+        layout.sections(WorkSection.DESCRIPTION, WorkSection.TAGS).forEach { section ->
+            key(section) {
+                if (section == WorkSection.TAGS) tags()
+                else if (description.isNotBlank()) {
+                    RavenDetailDescription(remember(description) { AnnotatedString(description.trim()) })
+                }
+            }
         }
-        tags()
     }
 }
 

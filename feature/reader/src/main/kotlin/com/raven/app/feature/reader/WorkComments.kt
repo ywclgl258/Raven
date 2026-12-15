@@ -31,23 +31,42 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.model.WorkSection
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal typealias LoadWorkComments = suspend (Int) -> WorkCommentPage
 
-internal fun SitePlugin?.workCommentLoader(
+internal data class ReaderWork(
+    val layout: WorkLayout = WorkLayout.Default,
+    val loadComments: LoadWorkComments? = null,
+) {
+    val detailComments get() = loadComments?.takeIf { layout.shows(WorkSection.COMMENTS) }
+}
+
+internal fun SitePlugin?.readerWork(
+    scope: CoroutineScope,
     url: String,
     dispatchers: AppDispatchers,
     offlineOnly: Boolean = false,
-): LoadWorkComments? {
-    if (offlineOnly || url.isBlank()) return null
-    val source = this?.commentSource ?: return null
-    return { offset -> withContext(dispatchers.io) { source.loadComments(url, offset) } }
-}
+): StateFlow<ReaderWork> = flow {
+    if (this@readerWork == null || offlineOnly || url.isBlank()) return@flow
+    val features = workFeatures()
+    val load: LoadWorkComments? = features.comments?.let { source ->
+        { offset -> withContext(dispatchers.io) { source.loadComments(url, offset) } }
+    }
+    emit(ReaderWork(features.layout, load))
+}.flowOn(dispatchers.io).stateIn(scope, SharingStarted.Eagerly, ReaderWork())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

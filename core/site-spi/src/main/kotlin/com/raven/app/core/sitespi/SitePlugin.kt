@@ -33,6 +33,7 @@ interface SitePlugin {
     val seriesSource: SeriesSource? get() = null
     val novelSource: NovelSource? get() = null
     val commentSource: WorkCommentSource? get() = null
+    suspend fun workFeatures(): WorkFeatures = WorkFeatures(comments = commentSource)
     val authProvider: AuthProvider get() = AuthProvider.None
     val linkResolver: LinkResolver? get() = null
     val hostRouter: HostRouter get() = HostRouter.Standard(descriptor.allHosts)

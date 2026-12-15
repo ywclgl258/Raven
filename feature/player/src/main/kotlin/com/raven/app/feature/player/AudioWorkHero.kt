@@ -75,6 +75,7 @@ internal fun AudioWorkOverview(
     val transport = actions.transport
     RavenWorkOverview(
         title = title,
+        layout = ui.workLayout,
         description = ui.detail?.description.orEmpty(),
         cover = {
             AudioWorkCover(

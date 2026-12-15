@@ -164,7 +164,7 @@ internal class ReaderSessionActions(
  */
 @Stable
 internal class ReaderScreenActions(
-    val loadComments: LoadWorkComments?,
+    val work: StateFlow<ReaderWork>,
     val streams: ReaderStreams,
     val navigationActions: ReaderNavigationActions,
     val pageActions: ReaderPageActions,
@@ -179,7 +179,7 @@ internal class ReaderScreenActions(
 
 /** Builds the immutable reader event sink from the screen's ViewModel. */
 internal fun readerScreenActions(viewModel: ReaderViewModel): ReaderScreenActions = ReaderScreenActions(
-    loadComments = viewModel.loadComments,
+    work = viewModel.work,
     streams = ReaderStreams(
         pendingCommands = viewModel.pendingCommands,
         stripScrollRequests = viewModel.stripScrollRequests,

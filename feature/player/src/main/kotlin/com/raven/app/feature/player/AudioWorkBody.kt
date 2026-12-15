@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,7 +18,11 @@ import com.raven.app.core.designsystem.component.RavenErrorState
 import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
 import com.raven.app.core.designsystem.component.RavenWorkLoading
+import com.raven.app.core.designsystem.component.ravenWorkSections
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.model.WorkSection
 
 @Composable
 internal fun AudioWorkBody(
@@ -77,8 +82,9 @@ private fun AudioWorkContent(
 ) {
     val transport = actions.transport
     val isPlaying = ui.isLoadedWorkActive && ui.playback?.isPlaying == true
-    val comments = ui.detail?.comments.orEmpty()
-    val related = ui.detail?.related.orEmpty()
+    val supplementary = remember(ui.detail, ui.workLayout, onOpenMedia) {
+        audioSections(ui.detail, ui.workLayout, onOpenMedia)
+    }
     val folders = ui.trackFolders
     val selectedFolderState = remember(ui.resolvedCompositeKey, folders) {
         mutableStateOf(resolveDefaultAudioFolder(folders))
@@ -91,8 +97,7 @@ private fun AudioWorkContent(
         overview = {
             AudioWorkOverview(ui, actions, onOpenSearch, onOpenSheet, canDownloadAudio)
             if (layout.twoPane) {
-                if (comments.isNotEmpty()) AudioCommentsSection(comments)
-                if (related.isNotEmpty()) AudioRelatedRow(related, onOpenMedia)
+                supplementary.forEach { (section, content) -> key(section) { content() } }
             }
         },
         wideBody = {
@@ -107,13 +112,30 @@ private fun AudioWorkContent(
             )
         },
     ) {
-        audioCompactTrackList(ui, transport.selectTrack, visibleTracks, isPlaying, selectedFolderState)
-        if (comments.isNotEmpty()) {
-            item(key = "comments", contentType = "comments") { AudioCommentsSection(comments) }
+        val sections = supplementary.map { (section, content) ->
+            val render: LazyListScope.() -> Unit = { item(key = section.name, contentType = section) { content() } }
+            section to render
         }
-        if (related.isNotEmpty()) {
-            item(key = "related", contentType = "related") { AudioRelatedRow(related, onOpenMedia) }
-        }
+        ravenWorkSections(
+            ui.workLayout,
+            WorkSection.TRACKS to {
+                audioCompactTrackList(ui, transport.selectTrack, visibleTracks, isPlaying, selectedFolderState)
+            },
+            *sections.toTypedArray(),
+        )
+    }
+}
+
+private fun audioSections(
+    detail: VideoDetail?,
+    layout: WorkLayout,
+    onOpenMedia: (MediaItem) -> Unit,
+): Map<WorkSection, @Composable () -> Unit> = buildMap {
+    val comments = detail?.comments.orEmpty()
+    val related = detail?.related.orEmpty()
+    layout.sections(WorkSection.COMMENTS, WorkSection.RELATED).forEach { section ->
+        if (section == WorkSection.COMMENTS && comments.isNotEmpty()) put(section) { AudioCommentsSection(comments) }
+        if (section == WorkSection.RELATED && related.isNotEmpty()) put(section) { AudioRelatedRow(related, onOpenMedia) }
     }
 }
 

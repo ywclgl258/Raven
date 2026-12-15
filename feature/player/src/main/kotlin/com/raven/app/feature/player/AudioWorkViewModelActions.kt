@@ -36,6 +36,10 @@ internal fun AudioWorkViewModel.loadContent() {
                 }
                 return@launch
             }
+            launch(dispatchers.io) {
+                val layout = siteRegistry.get(siteId)?.workFeatures()?.layout
+                if (layout != null) contentState.update { it.copy(workLayout = layout) }
+            }
             val remoteDetail = withContext(dispatchers.io) {
                 loadAudioWorkDetail(siteRegistry, siteId, route)
             }

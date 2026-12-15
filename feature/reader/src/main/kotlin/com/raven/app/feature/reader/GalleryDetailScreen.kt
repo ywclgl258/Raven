@@ -48,7 +48,8 @@ fun GalleryDetailScreen(
     parent: RavenRoute.ReaderParent? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val actions = remember(viewModel) { galleryDetailActions(viewModel) }
+    val work by viewModel.work.collectAsStateWithLifecycle()
+    val actions = remember(viewModel, work) { galleryDetailActions(viewModel, work) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberGalleryClipboard(snackbarHostState)
@@ -94,7 +95,7 @@ private fun GalleryDetailScaffold(
         onBack = navigator::navigateBack,
         modifier = modifier.testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
         actions = {
-            if (stageKey == 3) WorkCommentsAction(actions.loadComments)
+            if (stageKey == 3) WorkCommentsAction(actions.work.detailComments)
             if (!uiState.isLocal && detail != null) {
                 RavenIconButton(onClick = actions.loadActions.loadDetail, contentDescription = "刷新") {
                     Icon(RavenIcons.Outlined.Refresh, contentDescription = null, tint = LocalRavenColors.current.inkPrimary)

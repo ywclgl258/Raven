@@ -217,7 +217,7 @@ private fun NovelReaderDialogs(
     }
     if (uiState.showSettingsSheet) {
         NovelSettingsBottomSheet(
-            uiState.typography, uiState.display, actions.tocActions.loadComments,
+            uiState.typography, uiState.display, actions.tocActions.work.collectAsStateWithLifecycle().value,
             actions.typographyActions.updateTypography, actions.typographyActions.updateFontFamily, actions.typographyActions.updatePageAnimation,
             { actions.tocActions.setSettingsSheetVisible(false) },
         )

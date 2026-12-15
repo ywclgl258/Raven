@@ -60,6 +60,8 @@ flowchart LR
       val searchSource: SearchSource? get() = null
       val directorySource: DirectorySource? get() = null
       val seriesSource: SeriesSource? get() = null
+      val commentSource: WorkCommentSource? get() = null
+      suspend fun workFeatures(): WorkFeatures = WorkFeatures(comments = commentSource)
       val authProvider: AuthProvider get() = AuthProvider.None
       val linkResolver: LinkResolver? get() = null
       val hostRouter: HostRouter get() = HostRouter.Standard(descriptor.allHosts)
@@ -99,6 +101,7 @@ flowchart LR
 | 10 | `ImageUnscrambler` | `ImageUnscrambler.None` | `computeStripCount(chapterId, scrambleId, filenameStem)`, `computeSlicePlan(imageHeight, stripCount)` | 纯 Kotlin 图页条带反混淆几何计算（JMComic `JmcomicStripMath`） |
 | 11 | `SeriesSource` | `null` | `loadChapters(seriesId)` | 读取连载章节目录，供详情选集与作品订阅刷新使用 |
 | 12 | `NovelSource` | `null` | `loadNovelDetail(url)`, `loadVolumeChapters(volumeUrl)`, `loadChapterContent(chapterUrl)` | 读取书籍、按需展开分卷、加载章节正文与插图 |
+| 13 | `WorkCommentSource` | `null` | `loadComments(url, offset)` | 作品评论分页。宿主从 `workFeatures()` 读取布局和评论能力 |
 
 有原站视频或音轨文件的插件声明 `NATIVE_VIDEO_DOWNLOADS` 或 `NATIVE_AUDIO_DOWNLOADS`，在作品的 `downloadStreams` 中用 `isSiteDownload` 标记站点提供的文件。`refreshDownloadStreams` 应返回刷新后的同类文件，以便保留任务原先的下载方式。图集支持原图时声明 `ORIGINAL_IMAGES`。如果直接下载原图需要独立的原站请求，可通过 `GallerySource.originalImageSource` 提供给明确选择原图的下载任务。有原站归档确认页时声明 `NATIVE_GALLERY_ARCHIVES` 并提供 `archiveDownloadUrl`。 [用户入口](SITE_CHANNELS.md#下载)
 
@@ -140,6 +143,37 @@ APK 固定 39 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseC
 - Android 10 及以上可执行独立签名的 DEX。站点解析、允许的 API 请求和已有密码登录流程可随清单更新。新增站点仅开放受限的匿名能力。Android 7 至 9 继续使用已校验的基础包实现、状态清单和兼容的 JSON 规则。
 - 域名授权、账号权限、浏览器验证、年龄确认、加密存储、下载和播放引擎由宿主管理。新增凭据接收地址、鉴权方式或媒体协议仍需更新宿主。
 - 构建、双签名、模拟器验证以及新增独立站点见[更新服务手册第 8 至 10 节](../deploy/update-server/README.md)。
+
+### 1.6 作品详情和阅读设置
+
+站点只需提供 `commentSource` 即可使用宿主默认的漫画、图集和小说评论入口。若需要调整模块，覆盖 `workFeatures()` 并返回宿主支持的标识。以下示例让小说先展示标签，再展示简介，同时在阅读设置中把排版放到评论之前。
+
+```kotlin
+override suspend fun workFeatures() = WorkFeatures(
+    layout = WorkLayout(
+        detail = listOf(WorkSection.TAGS, WorkSection.DESCRIPTION, WorkSection.COMMENTS),
+        reader = listOf(
+            ReaderSection.TYPOGRAPHY, ReaderSection.COMMENTS, ReaderSection.THEME,
+            ReaderSection.READING, ReaderSection.TTS,
+        ),
+    ),
+    comments = commentSource,
+)
+```
+
+`detail` 和 `reader` 分别控制详情和阅读菜单。省略或传 `null` 保留原顺序。显式列表只展示所选的可用模块，按各自区域内的相对顺序排列。宿主保留标题、主要操作、书签、章节和音轨。菜单没有可用设置项时恢复本地设置分类。相同标识不可重复，未知标识会使本次声明回退到基础实现。
+
+| 区域 | 宿主支持的标识 |
+|---|---|
+| 简介区 | `DESCRIPTION`、`TAGS` |
+| 正文区 | `VIDEOS`、`CHAPTERS`、`PREVIEWS`、`TRACKS`、`COMMENTS`、`RELATED`，按媒体类型取可用项。小说目录和宽屏音轨保持原有位置 |
+| 漫画和图集设置 | `SCOPE`、`LAYOUT`、`APPEARANCE`、`CONTROLS`、`FILTER`、`DISPLAY`、`AUTO_PAGE`、`EXPORT` |
+| 小说设置 | `TYPOGRAPHY`、`THEME`、`READING`、`TTS` |
+| 两类阅读设置 | `COMMENTS` 仅在具备分页来源且允许在线阅读时可用 |
+
+`workFeatures()` 只声明能力，禁止在声明期间发起网络请求。Android 10 及以上的独立插件首次打开作品时使用 `inspect` 或 `inspect-public` 的 `work-v1` 请求。相同插件实例复用结果，旧运行库返回原有站点描述时沿用基础能力。用户打开评论后才发送 `work-comments` 请求。作品或章节 URL 必须属于本站，首个偏移量为 0，每页最多 100 条，ID 和正文不能为空，头像需匹配允许的媒体域名。下一页偏移量必须递增，末页返回 `null`。
+
+首次启用需要支持此协议的宿主和共享运行库。后续可单独发布站点 DEX，按现有流程递增站点版本和清单修订号，并验证两份签名。布局声明不改变清单格式、账号权限或网络策略。新增原生组件仍需更新宿主。可参考 [独立测试站点](../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt) 和 [隔离进程测试](../app/src/androidTest/kotlin/com/raven/app/WorkPluginIsolationTest.kt)。
 
 ## 2. `SiteKit` 公共协议工具库参考
 

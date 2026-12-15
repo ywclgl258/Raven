@@ -22,7 +22,9 @@ import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.WorkCommentPage
@@ -36,6 +38,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -109,7 +112,7 @@ class ReaderSettingsMenuTest {
             ),
         )
         try {
-            assertNull(plugin.workCommentLoader(item.url, harness.dispatchers, offlineOnly = true))
+            assertNull(plugin.readerWork(model.viewModelScope, item.url, harness.dispatchers, offlineOnly = true).value.loadComments)
             val actions = readerScreenActions(model)
             compose.setContent { RavenTheme { ReaderPreferencesSheet(model.uiState.value, actions) } }
             compose.onNodeWithText("白边裁切").assertDoesNotExist()
@@ -132,7 +135,7 @@ class ReaderSettingsMenuTest {
         }
         compose.setContent {
             RavenTheme {
-                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), load, {}, {}, {}, {})
+                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), ReaderWork(loadComments = load), {}, {}, {}, {})
             }
         }
         compose.onNodeWithText("排版").performClick()
@@ -145,6 +148,25 @@ class ReaderSettingsMenuTest {
         compose.onNodeWithText("作品评论").performClick()
         compose.onNodeWithText("暂无评论").assertIsDisplayed()
         assertEquals(listOf(0), offsets)
+    }
+
+    @Test
+    fun novelMenuUsesPluginOrderAndOmitsUnavailableActions() {
+        val layout = WorkLayout(reader = listOf(
+            ReaderSection.THEME, ReaderSection.COMMENTS, ReaderSection.TYPOGRAPHY, ReaderSection.EXPORT,
+        ))
+        compose.setContent {
+            RavenTheme {
+                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), ReaderWork(layout), {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("音源").assertDoesNotExist()
+        compose.onNodeWithText("作品评论").assertDoesNotExist()
+        val theme = compose.onNodeWithText("主题").fetchSemanticsNode().boundsInRoot
+        val type = compose.onNodeWithText("排版").fetchSemanticsNode().boundsInRoot
+        assertTrue(theme.top < type.top)
+        compose.onNodeWithText("主题").performClick()
+        compose.onNodeWithText("阅读背景主题").assertIsDisplayed()
     }
 
     @Test

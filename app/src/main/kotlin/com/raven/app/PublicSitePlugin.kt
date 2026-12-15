@@ -27,10 +27,9 @@ import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryUnlockCache
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.RequestSessionScope
-import com.raven.app.core.sitespi.requireSignedUrl
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -38,12 +37,22 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.WorkCommentPage
+import com.raven.app.core.sitespi.WorkCommentRequest
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.WorkDeclaration
+import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.core.sitespi.requireSignedUrl
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 private fun SiteDescriptor.checkLegacyUrl(url: String, media: Boolean = false) {
     require(url.length in 1..8192)
@@ -77,7 +86,7 @@ internal fun publicSiteRequest(
 
 /** The installed adapter owns identity, challenge handling and credential storage. */
 internal class PublicSitePlugin(
-    host: SitePlugin,
+    private val host: SitePlugin,
     private val needsHost: () -> Boolean,
     override val authProvider: AuthProvider = host.authProvider,
     private val call: suspend (String, String) -> String,
@@ -149,6 +158,48 @@ internal class PublicSitePlugin(
                         })
                     }
                 }
+        }
+    }
+
+    private val inspection = Mutex()
+    private var inspectedWork: WorkFeatures? = null
+
+    override suspend fun workFeatures(): WorkFeatures = inspection.withLock {
+        inspectedWork?.let { return it }
+        val base = host.workFeatures()
+        val declaration = try {
+            val reply = call("inspect", WorkDeclaration.INSPECT)
+            require(reply.length <= 65536)
+            val json = Json.parseToJsonElement(reply).jsonObject
+            // Older workers ignore the payload and return their original site descriptor.
+            if ("siteId" !in json) {
+                require(Json.decodeFromJsonElement<SiteDescriptor>(json).id == id)
+                return base.also { inspectedWork = it }
+            }
+            Json.decodeFromJsonElement<WorkDeclaration>(json).also { require(it.siteId == id) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (failure is SiteException.Cancelled) throw failure
+            RavenLog.w("SiteWorker", "Cannot inspect work features for $id (${failure.javaClass.simpleName})")
+            return base
+        }
+        val source = if (declaration.pagedComments) workerComments(base.comments) else base.comments
+        WorkFeatures(declaration.layout, source).also { inspectedWork = it }
+    }
+
+    private fun workerComments(base: WorkCommentSource?) = WorkCommentSource { url, offset ->
+        descriptor.checkUrl(url)
+        val request = WorkCommentRequest(url, offset)
+        base.attempt({ loadComments(url, offset) }) {
+            val reply = call(WorkDeclaration.COMMENTS, Json.encodeToString(request))
+            val page = Json.decodeFromString<WorkCommentPage>(reply)
+            require(page.comments.size <= 100 && (page.nextOffset?.let { it > offset } != false))
+            page.comments.forEach { comment ->
+                require(comment.id.isNotBlank() && comment.body.isNotBlank())
+                media(comment.avatarUrl)
+            }
+            page
         }
     }
 

@@ -11,6 +11,7 @@ import com.raven.app.core.designsystem.component.RavenWorkOverview
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.WorkLayout
 
 /** 图集详情 Hero 的交互回调集合。 */
 @Immutable
@@ -34,6 +35,7 @@ internal fun GalleryHeroHeader(
     uiState: GalleryDetailUiState,
     detail: GalleryDetail,
     actions: GalleryHeroActions,
+    workLayout: WorkLayout,
     tags: @Composable () -> Unit,
 ) {
     val item = detail.item
@@ -41,6 +43,7 @@ internal fun GalleryHeroHeader(
     RavenWorkOverview(
         title = item.title,
         description = detail.description,
+        layout = workLayout,
         modifier = Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal),
         cover = { GalleryCover(uiState, detail, actions.onOpenReader, actions.onRead) },
         creators = {

@@ -5,6 +5,7 @@ import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -95,6 +96,7 @@ internal class PlayerMediaOpening(
                     state.copy(
                         ui = state.ui.copy(
                             isLoadingDetail = true,
+                            workLayout = WorkLayout.Default,
                             detail = null,
                             loadError = null,
                             isLocalVideoMissing = false,
@@ -121,6 +123,12 @@ internal class PlayerMediaOpening(
                         dismissedOutroForKey = if (switchingMedia) null else state.dismissedOutroForKey,
                         autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
                     )
+                }
+                launch(session.dispatchers.io) {
+                    val layout = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.workFeatures()?.layout
+                    if (layout != null && activeTarget.value?.siteId == normalizedArgs.siteId) {
+                        localState.update { it.copy(ui = it.ui.copy(workLayout = layout)) }
+                    }
                 }
                 observeOrigin(normalizedArgs.siteId, origin)
                 mediaLoader.load(normalizedArgs) {

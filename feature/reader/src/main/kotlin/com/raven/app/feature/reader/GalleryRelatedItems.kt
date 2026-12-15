@@ -14,10 +14,8 @@ import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 
-internal fun LazyListScope.galleryRelatedItems(
-    uiState: GalleryDetailUiState,
+internal fun LazyListScope.galleryCommentItems(
     detail: GalleryDetail,
-    onOpenRelated: (com.raven.app.core.model.MediaItem) -> Unit,
     showAllCommentsState: MutableState<Boolean>,
 ) {
     var showAllComments by showAllCommentsState
@@ -30,7 +28,12 @@ internal fun LazyListScope.galleryRelatedItems(
             )
         }
     }
+}
 
+internal fun LazyListScope.galleryRelatedItems(
+    uiState: GalleryDetailUiState,
+    onOpenRelated: (MediaItem) -> Unit,
+) {
     val relatedItems = uiState.relatedItems
     if (relatedItems.isNotEmpty()) {
         item(key = "related") {

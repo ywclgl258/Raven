@@ -28,9 +28,10 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.designsystem.theme.RavenShapes
-import com.raven.app.feature.reader.LoadWorkComments
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.feature.reader.ReaderSettingsMenu
 import com.raven.app.feature.reader.ReaderSettingsPage
+import com.raven.app.feature.reader.ReaderWork
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -38,7 +39,7 @@ import kotlin.math.roundToInt
 internal fun NovelSettingsBottomSheet(
     typography: NovelTypographySettings,
     display: NovelReaderDisplay,
-    comments: LoadWorkComments?,
+    work: ReaderWork,
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
     onSelectFontFamily: (NovelFontFamily) -> Unit,
     onSelectPageAnimation: (NovelPageAnimation) -> Unit,
@@ -46,18 +47,18 @@ internal fun NovelSettingsBottomSheet(
 ) {
     ReaderSettingsMenu(
         onDismiss = onDismiss,
-        comments = comments,
+        work = work,
         pages = listOf(
-            ReaderSettingsPage("排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
+            ReaderSettingsPage(ReaderSection.TYPOGRAPHY, "排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
                 NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
             },
-            ReaderSettingsPage("主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
+            ReaderSettingsPage(ReaderSection.THEME, "主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
                 NovelThemeTab(typography.themeId) { id -> onUpdateTypography { it.copy(themeId = id) } }
             },
-            ReaderSettingsPage("阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {
+            ReaderSettingsPage(ReaderSection.READING, "阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {
                 NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
             },
-            ReaderSettingsPage("音源", "系统朗读与第三方音源", RavenIcons.Outlined.Headphones) {
+            ReaderSettingsPage(ReaderSection.TTS, "音源", "系统朗读与第三方音源", RavenIcons.Outlined.Headphones) {
                 NovelTtsSourceTab()
             },
         ),
