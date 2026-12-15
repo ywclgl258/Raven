@@ -194,6 +194,30 @@ class SharedLinkNavigationTest {
     }
 
     @Test
+    fun copynovelVolumeLinksOpenTheChapterReaderWithTheVolumeAddress() {
+        confirm(
+            ResolvedLink.Novel(
+                siteId = SiteId.COPYNOVEL,
+                id = "7",
+                canonicalUrl = "https://www.mangacopy.com/book/7",
+                chapterId = "7",
+                chapterUrl = "https://www.mangacopy.com/book/7/volume/7",
+            ),
+        )
+
+        assertEquals(
+            RavenRoute.NovelReader(
+                siteId = SiteId.COPYNOVEL.value,
+                mediaId = "7",
+                novelUrl = "https://www.mangacopy.com/book/7",
+                chapterId = "7",
+                chapterUrl = "https://www.mangacopy.com/book/7/volume/7",
+            ),
+            requireNotNull(controller?.currentBackStackEntry).toRoute<RavenRoute.NovelReader>(),
+        )
+    }
+
+    @Test
     fun novelsWithoutAChapterOpenTheDetailPage() {
         confirm(ResolvedLink.Novel(SiteId.COPYNOVEL, "7", "https://www.mangacopy.com/book/7"))
 

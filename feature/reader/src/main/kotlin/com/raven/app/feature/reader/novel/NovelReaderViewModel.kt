@@ -15,6 +15,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingSessionKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.isPositionalNovelChapterId
+import com.raven.app.core.model.novelChapterAddressMatches
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.reader.NOVEL_SESSION_FLUSH_INTERVAL_MS
@@ -179,12 +180,21 @@ class NovelReaderViewModel(
         val current = _uiState.value
         if (current.content != null || current.isLoading || current.chapterMissing || current.errorMessage == null) return
         val volumes = current.volumes
-        if (volumes.isEmpty() || volumes.any { it.chapters.isEmpty() }) return
-        val chapters = volumes.flatMap { it.chapters }
+        if (volumes.isEmpty()) return
         val chapterId = requestedChapterId
         val chapterUrl = requestedChapterUrl
         if (chapterId == null && chapterUrl.isBlank()) return
-        val present = chapters.any { (chapterId != null && it.id == chapterId) || (chapterUrl.isNotBlank() && it.url == chapterUrl) }
+        // A fully expanded catalog is definitive; otherwise only the requested volume is, which keeps
+        // lazy Copynovel catalogs useful without turning unexpanded volumes into false misses.
+        val scope = if (volumes.all { it.chapters.isNotEmpty() }) {
+            volumes.flatMap { it.chapters }
+        } else {
+            val index = resolveVolumeIndexForChapter(volumes, chapterId)
+            volumes.getOrNull(index)?.chapters?.takeIf { it.isNotEmpty() } ?: return
+        }
+        val present = scope.any {
+            novelChapterAddressMatches(chapterId, it.id) || (chapterUrl.isNotBlank() && it.url == chapterUrl)
+        }
         if (!present) {
             _uiState.update { it.copy(chapterMissing = true, errorMessage = NOVEL_CHAPTER_MISSING_MESSAGE) }
         }
@@ -213,7 +223,7 @@ class NovelReaderViewModel(
                     source.loadChapterContent(chapterUrl)
                 }
                 ensureActive()
-                if (expectedId != null && content.chapterId != expectedId) {
+                if (expectedId != null && !novelChapterAddressMatches(expectedId, content.chapterId)) {
                     _uiState.update {
                         it.copy(
                             isLoading = false, content = null, chapterMissing = true,

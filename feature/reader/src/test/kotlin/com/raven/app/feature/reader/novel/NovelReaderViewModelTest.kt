@@ -297,6 +297,40 @@ class NovelReaderViewModelTest {
         }
 
     @Test
+    fun `copynovel bare volume address shows the first chapter instead of reporting missing`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
+            val volumeUrl = "$novelUrl/volume/7"
+            val source = object : NovelSource {
+                override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
+                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    volumes = listOf(
+                        NovelVolume(
+                            title = "第七卷",
+                            id = "7",
+                            chapters = listOf(NovelChapterRef("7-e0", "第一章", "$volumeUrl-e0")),
+                        ),
+                    ),
+                )
+
+                override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent = NovelChapterContent(
+                    siteId = SiteId.COPYNOVEL,
+                    novelId = "overlord",
+                    chapterId = "7-e0",
+                    title = "第一章",
+                    url = "$volumeUrl-e0",
+                    blocks = listOf(NovelContentBlock.Paragraph("正文")),
+                )
+            }
+            val reader = reader(harness, tempFolder.newFolder(), source, chapterId = "7", routeChapterUrl = volumeUrl)
+            advanceUntilIdle()
+
+            assertEquals("7-e0", reader.uiState.value.content?.chapterId)
+            assertEquals(false, reader.uiState.value.chapterMissing)
+            assertEquals(null, reader.uiState.value.errorMessage)
+        }
+
+    @Test
     fun `copynovel last chapter sentinel keeps the resolved chapter instead of reporting missing`() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())

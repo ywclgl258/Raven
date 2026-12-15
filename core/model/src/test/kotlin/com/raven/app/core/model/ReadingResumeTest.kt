@@ -158,6 +158,18 @@ class ReadingResumeTest {
     }
 
     @Test
+    fun `chapter address matching accepts a container volume and still rejects sibling chapters`() {
+        assertTrue(novelChapterAddressMatches("7-e0", "7-e0"))
+        assertTrue(novelChapterAddressMatches("7", "7-e0"))
+        assertTrue(novelChapterAddressMatches("7", "7-e12"))
+        assertFalse(novelChapterAddressMatches("7-e2", "7-e1"))
+        assertFalse(novelChapterAddressMatches("7-e2", "7-e20"))
+        assertFalse(novelChapterAddressMatches("7-last", "7-e0"))
+        assertFalse(novelChapterAddressMatches("8", "7-e0"))
+        assertFalse(novelChapterAddressMatches(null, "7-e0"))
+    }
+
+    @Test
     fun `ordinary comic keeps the image reader and page position`() {
         val target = resolveReadingResume(
             ReadingResumeRecord(

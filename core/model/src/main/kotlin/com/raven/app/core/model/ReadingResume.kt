@@ -34,6 +34,19 @@ const val NOVEL_RESUME_DIRECTORY_NOTICE = "章节记录不完整，已返回目�
  */
 fun isPositionalNovelChapterId(chapterId: String): Boolean = chapterId.endsWith(POSITIONAL_CHAPTER_SUFFIX)
 
+/**
+ * True when [loadedId] addresses the requested chapter address: the same stored chapter id, or a
+ * member of a container address. Copynovel links may address a whole volume (`/volume/7`), whose
+ * first chapter is the stored id `7-e0`; that is the requested content, not a different chapter.
+ * A stale chapter id (`7-e2` resolving to `7-e1`) is a sibling, so it never matches.
+ */
+fun novelChapterAddressMatches(requestedId: String?, loadedId: String): Boolean {
+    val requested = requestedId?.takeIf(String::isNotBlank) ?: return false
+    if (requested == loadedId) return true
+    if (isPositionalNovelChapterId(requested)) return false
+    return loadedId.startsWith("$requested-")
+}
+
 private const val POSITIONAL_CHAPTER_SUFFIX = "-last"
 
 fun RavenRoute.NovelReader.toDirectoryRoute(notice: String = ""): RavenRoute.NovelDetail = RavenRoute.NovelDetail(
