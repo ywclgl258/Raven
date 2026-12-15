@@ -11,6 +11,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
+import com.raven.app.core.model.computeSmartUpdateSchedule
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin

@@ -1,13 +1,15 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** S1: serial chapter identity comes from the site uuid, never from a list position. */
-class MangacopyChapterIdentityTest {
+/** S1: the mangacopy chapter catalogue is either a full list or an explicit truncation. */
+class MangacopyChapterCatalogTest {
 
     private fun jsonResp(req: SiteHttpRequest, body: String): SiteHttpResponse =
         FakeHttpClientAdapter.htmlResponse(
@@ -42,5 +44,35 @@ class MangacopyChapterIdentityTest {
         assertEquals(forward.map { it.id }.toSet(), backward.map { it.id }.toSet())
         assertEquals("stable-work:uuid-1", backward.last().id)
         assertEquals("uuid-3", backward.first().extra["chapterUuid"])
+    }
+
+    @Test
+    fun `a paged catalogue that stops early reports an explicit truncation`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ req -> req.url.contains("/api/v3/comic2/trunc-work") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"comic":{"name":"Trunc","path_word":"trunc-work","cover":""},"groups":{"default":{"path_word":"default"}}}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comic/trunc-work/group/default/chapters") }) { req ->
+            val offset = Regex("""offset=(\d+)""").find(req.url)?.groupValues?.get(1)?.toInt() ?: 0
+            if (offset == 0) {
+                val rows = (0 until 50).map { """{"uuid":"c$it","name":"第 ${it + 1} 话"}""" }
+                jsonResp(req, """{"code":200,"results":{"total":200,"offset":0,"list":[${rows.joinToString(",")}]}}""")
+            } else {
+                // The site says 200 chapters exist but the next page comes back empty.
+                jsonResp(req, """{"code":200,"results":{"total":0,"offset":$offset,"list":[]}}""")
+            }
+        }
+        val mangacopy = MangacopySitePlugin(http)
+
+        val error = runCatching { mangacopy.seriesSource.loadChapters("trunc-work") }.exceptionOrNull()
+
+        assertTrue(
+            "a shortened chapter list must be an explicit truncation, got $error",
+            error is SiteException.TruncatedCatalog,
+        )
+        assertEquals(com.raven.app.core.model.SiteId.MANGACOPY, (error as SiteException).siteId)
     }
 }

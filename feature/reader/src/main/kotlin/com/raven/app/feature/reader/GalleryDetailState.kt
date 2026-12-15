@@ -134,6 +134,10 @@ data class GalleryDetailUiState(
                 )
             }
             val latest = workResumeProgress ?: return null
+            // A page stored against the bare work id cannot name the chapter it came from. Sending it
+            // to whichever chapter the catalogue now lists first would land the reader in the wrong
+            // chapter, so the card falls back to the directory (see [resumeNeedsChapterPick]).
+            if (latest.mediaId == seriesId) return null
             if (!latest.completed && latest.currentPage > 0) {
                 val item = chapterItemFor(latest, currentDetail)
                 val total = latest.totalPages.coerceAtLeast(latest.currentPage).coerceAtLeast(1)
@@ -159,6 +163,18 @@ data class GalleryDetailUiState(
                 completed = true,
                 isOtherChapter = item.id != currentDetail.item.id,
             )
+        }
+
+    /**
+     * True when the only resumable record of this serial work is a page saved against the bare
+     * work id. Its chapter is unknown, so the screen asks the reader to pick one instead of
+     * silently opening the first chapter at a page that belonged to another.
+     */
+    val resumeNeedsChapterPick: Boolean
+        get() {
+            val seriesId = workSeriesId?.takeIf(String::isNotBlank) ?: return false
+            val latest = workResumeProgress ?: return false
+            return latest.mediaId == seriesId && !latest.completed && latest.currentPage > 0
         }
 
     /** Newest reading row across every chapter of this work (chapter rows share the work id). */

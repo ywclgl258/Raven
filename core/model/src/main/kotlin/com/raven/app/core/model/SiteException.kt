@@ -53,11 +53,22 @@ sealed class SiteException(
         cause: Throwable? = null,
     ) : SiteException(message, siteId, cause)
 
-    class ParseError(
+    open class ParseError(
         message: String,
         siteId: SiteId? = null,
         cause: Throwable? = null,
     ) : SiteException(message, siteId, cause)
+
+    /**
+     * The site answered, but admitted that its chapter catalogue is incomplete (a paged list that
+     * stopped early, or an explicitly truncated page). Callers must treat it as "not a full
+     * catalogue yet" rather than as a network, auth or generic parse failure.
+     */
+    class TruncatedCatalog(
+        message: String,
+        siteId: SiteId? = null,
+        cause: Throwable? = null,
+    ) : ParseError(message, siteId, cause)
 
     class TlsError(
         message: String,

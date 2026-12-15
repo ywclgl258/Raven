@@ -186,6 +186,20 @@ class SeriesCatalogSyncIntegrityTest {
     }
 
     @Test
+    fun `an incomplete catalogue is never summarised as having no new content`() {
+        val onlyIncomplete = SubscriptionSyncSummary(totalSources = 1, incompleteSourceCount = 1)
+        assertEquals("1 个追更目录不完整，稍后自动重试", onlyIncomplete.toStatusMessage())
+        assertTrue(!onlyIncomplete.toStatusMessage().contains("暂无新内容"))
+
+        // A real update keeps the new-content framing and mentions the incomplete source once.
+        val mixed = SubscriptionSyncSummary(totalSources = 2, newlyDiscoveredCount = 2, incompleteSourceCount = 1)
+        assertEquals("发现 2 条新内容（1 个追更目录不完整，已保留进度）", mixed.toStatusMessage())
+
+        // An ordinary clean pass is unchanged.
+        assertEquals("检查完成，暂无新内容", SubscriptionSyncSummary(totalSources = 1).toStatusMessage())
+    }
+
+    @Test
     fun `the classifier compares distinct ids by set and order`() {
         val known = (1..6).map { "series:chapter-$it" }
         fun media(index: Int) = MediaItem(

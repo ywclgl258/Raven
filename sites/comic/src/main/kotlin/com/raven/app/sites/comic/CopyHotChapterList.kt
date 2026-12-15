@@ -30,7 +30,13 @@ internal suspend fun loadCopyHotChapters(
         }
         if (!finished) complete = false
     }
-    if (!complete) throw SiteException.ParseError("${descriptor.displayName}章节目录未能完整加载，请重试", siteId = descriptor.id)
+    // The site answered but stopped mid-list: callers must retry instead of treating it as "no updates".
+    if (!complete) {
+        throw SiteException.TruncatedCatalog(
+            "${descriptor.displayName}章节目录未能完整加载，请重试",
+            siteId = descriptor.id,
+        )
+    }
     return chapters.values.toList()
 }
 

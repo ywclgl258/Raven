@@ -11,7 +11,10 @@ import com.raven.app.core.database.mapper.toDomain
 import com.raven.app.core.database.mapper.toEntity
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SeriesCatalogIntegrity
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.classifySeriesCatalog
+import com.raven.app.core.model.computeSmartUpdateSchedule
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.UpdateInboxItem
 import kotlinx.coroutines.flow.Flow
@@ -75,41 +78,72 @@ internal class SubscriptionSeriesFollowStore(
         }
     }
 
-    suspend fun syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): Int {
-        validateSeriesCatalog(follow, chapters)
+    /**
+     * Applies one catalogue answer to the follow that exists right now.
+     *
+     * The stored row is re-read and its creation time re-checked inside the same transaction, then
+     * the catalogue is judged against that row's own seen chapters. A chapter read or a follow
+     * cancelled while the request was in flight therefore cannot be overwritten by a stale answer,
+     * and an incomplete answer writes nothing at all (no inbox entry, no baseline, no schedule).
+     */
+    suspend fun syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): SeriesSyncOutcome {
+        // An empty answer is a legitimate (untrustworthy) observation, not a malformed catalogue.
+        validateSeriesCatalogShape(follow, chapters)
         val dao = requireNotNull(seriesFollowDao) { "seriesFollowDao is required" }
         return transactionRunner {
-            val existing = dao.getOne(follow.siteId.value, follow.seriesId) ?: return@transactionRunner 0
-            if (existing.createdAt != follow.createdAt) return@transactionRunner 0
-            val seen = existing.seenChapterIds.toSet()
-            val newChapters = chapters.filter { it.id !in seen }.distinctBy { it.id }
-            if (newChapters.isNotEmpty()) {
-                val sourceId = "${follow.siteId.value}:${follow.seriesId}"
-                val items = newChapters.map { ch ->
-                    UpdateInboxItem(
-                        id = "SERIES_FOLLOW:$sourceId:${ch.compositeKey}",
-                        sourceKind = InboxSourceKind.SERIES_FOLLOW,
-                        sourceId = sourceId,
-                        sourceLabel = follow.title.ifBlank { existing.title },
-                        item = ch,
-                        discoveredAt = clock(),
-                        isRead = false,
+            val existing = dao.getOne(follow.siteId.value, follow.seriesId)
+                ?: return@transactionRunner SeriesSyncOutcome.Rejected
+            if (existing.createdAt != follow.createdAt) return@transactionRunner SeriesSyncOutcome.Rejected
+            when (val integrity = classifySeriesCatalog(existing.seenChapterIds, chapters)) {
+                SeriesCatalogIntegrity.EMPTY, SeriesCatalogIntegrity.TRUNCATED ->
+                    SeriesSyncOutcome.CatalogIncomplete
+                SeriesCatalogIntegrity.REORDERED -> SeriesSyncOutcome.Reordered
+                SeriesCatalogIntegrity.COMPLETE -> {
+                    val seen = existing.seenChapterIds.toSet()
+                    val newChapters = chapters.filter { it.id !in seen }.distinctBy { it.id }
+                    if (newChapters.isNotEmpty()) {
+                        val sourceId = "${follow.siteId.value}:${follow.seriesId}"
+                        val items = newChapters.map { ch ->
+                            UpdateInboxItem(
+                                id = "SERIES_FOLLOW:$sourceId:${ch.compositeKey}",
+                                sourceKind = InboxSourceKind.SERIES_FOLLOW,
+                                sourceId = sourceId,
+                                sourceLabel = follow.title.ifBlank { existing.title },
+                                item = ch,
+                                discoveredAt = clock(),
+                                isRead = false,
+                            )
+                        }
+                        inboxStore.upsertInboxItems(items)
+                    }
+                    val now = clock()
+                    val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
+                        previousLastCheckedAt = existing.lastCheckedAt,
+                        previousAvgIntervalMs = existing.avgUpdateIntervalMs,
+                        discoveredCount = newChapters.size,
+                        nowMs = now,
                     )
+                    dao.upsert(
+                        existing.copy(
+                            seenChapterIds = (existing.seenChapterIds + newChapters.map { it.id }).distinct(),
+                            lastCheckedAt = now,
+                            avgUpdateIntervalMs = nextAvg,
+                            nextCheckAfterMs = nextAfter,
+                        ),
+                    )
+                    SeriesSyncOutcome.Applied(newChapters.size)
                 }
-                inboxStore.upsertInboxItems(items)
-                dao.updateSeen(
-                    follow.siteId.value,
-                    follow.seriesId,
-                    (existing.seenChapterIds + newChapters.map { it.id }).distinct(),
-                )
             }
-            dao.updateLastChecked(follow.siteId.value, follow.seriesId, clock())
-            newChapters.size
         }
     }
 
+
     private fun validateSeriesCatalog(follow: SeriesFollow, chapters: List<MediaItem>) {
         require(follow.seriesId.isNotBlank() && chapters.isNotEmpty()) { "章节目录为空，请稍后重试" }
+        validateSeriesCatalogShape(follow, chapters)
+    }
+
+    private fun validateSeriesCatalogShape(follow: SeriesFollow, chapters: List<MediaItem>) {
         require(chapters.all { it.siteId == follow.siteId && it.kind.isGallery && it.id.isNotBlank() }) { "章节目录无效，请稍后重试" }
     }
 

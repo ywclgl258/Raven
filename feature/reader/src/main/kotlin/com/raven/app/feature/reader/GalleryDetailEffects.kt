@@ -45,6 +45,14 @@ internal fun GalleryDetailEffects(
         if (GalleryUnlockCache.peek(uiState.siteId, uiState.mediaId) != null) actions.loadActions.loadDetail()
     }
 
+    // A page saved against the bare work id cannot name its chapter: say so instead of opening
+    // whichever chapter the catalogue happens to list first.
+    LaunchedEffect(uiState.resumeNeedsChapterPick, uiState.mediaId) {
+        if (uiState.resumeNeedsChapterPick) {
+            snackbarHostState.showSnackbar("旧阅读记录无法确定章节，请选择要读的章节")
+        }
+    }
+
     LaunchedEffect(uiState.snackbarMessage) {
         val msg = uiState.snackbarMessage
         if (!msg.isNullOrBlank()) {

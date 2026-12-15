@@ -4,8 +4,8 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.InboxSourceKind
-import com.raven.app.core.model.SeriesCatalogIntegrity
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.classifySeriesCatalog
 import com.raven.app.core.network.SiteHttpClient
 import com.raven.app.core.sitespi.SiteRegistry
@@ -15,8 +15,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.raven.app.core.database.repository.observeSeriesFollows
+import com.raven.app.core.database.repository.SeriesSyncOutcome
 import com.raven.app.core.database.repository.syncSeries
-import com.raven.app.core.database.repository.updateSeriesFollowSchedule
 
 /** Aggregated result of one background series-follow catalogue pass. */
 data class SeriesFollowSyncSummary(
@@ -89,49 +89,40 @@ class SeriesFollowSyncRunner(
             ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
         val source = plugin.seriesSource
             ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
+        val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
         return try {
             val chapters = source.loadChapters(follow.seriesId)
-            val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
-            // An empty or truncated catalogue is never a "no updates" answer: keep the baseline,
-            // the seen chapter IDs and the reading progress intact and retry on the next check.
-            when (classifySeriesCatalog(follow.seenChapterIds, chapters)) {
-                SeriesCatalogIntegrity.EMPTY, SeriesCatalogIntegrity.TRUNCATED -> {
-                    catalogStatus.markIncomplete(sourceKey, follow.createdAt)
-                    return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
-                }
-                SeriesCatalogIntegrity.REORDERED -> {
-                    // Same chapters in a new order: the catalogue is trustworthy, but nothing
-                    // changed, so the sync baseline (lastCheckedAt/nextCheck) is not advanced.
+            // The store re-reads the follow and judges the catalogue against that row inside one
+            // transaction, so a chapter read or a cancel/re-follow during the request wins.
+            when (val result = subscriptionRepository.syncSeries(follow, chapters)) {
+                is SeriesSyncOutcome.Applied -> {
                     catalogStatus.clear(sourceKey, follow.createdAt)
-                    return SourceCheckOutcome(sourceId = sourceId)
+                    SourceCheckOutcome(sourceId = sourceId, newlyDiscovered = result.newlyDiscovered)
                 }
-                SeriesCatalogIntegrity.COMPLETE -> Unit
+                SeriesSyncOutcome.Reordered -> {
+                    // Trustworthy list, same chapters in a new order: nothing to write.
+                    catalogStatus.clear(sourceKey, follow.createdAt)
+                    SourceCheckOutcome(sourceId = sourceId)
+                }
+                SeriesSyncOutcome.CatalogIncomplete -> {
+                    catalogStatus.markIncomplete(sourceKey, follow.createdAt)
+                    SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
+                }
+                SeriesSyncOutcome.Rejected -> {
+                    // The follow was removed or re-created while this answer was in flight.
+                    catalogStatus.clear(sourceKey, follow.createdAt)
+                    SourceCheckOutcome(sourceId = sourceId)
+                }
             }
-            val discovered = subscriptionRepository.syncSeries(follow, chapters)
-            val now = clockMs()
-            val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
-                previousLastCheckedAt = follow.lastCheckedAt,
-                previousAvgIntervalMs = follow.avgUpdateIntervalMs,
-                discoveredCount = discovered,
-                nowMs = now,
-            )
-            subscriptionRepository.updateSeriesFollowSchedule(
-                siteId = follow.siteId,
-                seriesId = follow.seriesId,
-                lastCheckedAt = now,
-                avgUpdateIntervalMs = nextAvg,
-                nextCheckAfterMs = nextAfter,
-            )
-            // Clear only once the baseline really advanced, so a schedule write failure keeps
-            // showing "本次目录不完整" instead of hiding a follow that never got re-based.
-            catalogStatus.clear(sourceKey, follow.createdAt)
-            SourceCheckOutcome(
-                sourceId = sourceId,
-                newlyDiscovered = discovered,
-            )
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
+            // A site that admits its catalogue is incomplete is not a plain failure: keep the
+            // baseline and let the next check retry it.
+            if (error is SiteException.TruncatedCatalog) {
+                catalogStatus.markIncomplete(sourceKey, follow.createdAt)
+                return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
+            }
             RavenLog.w(TAG, "Series catalogue check failed (" + error.javaClass.simpleName + ")")
             SourceCheckOutcome(sourceId = sourceId, failed = true)
         }

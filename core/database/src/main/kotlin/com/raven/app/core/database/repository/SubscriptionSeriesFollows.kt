@@ -24,7 +24,7 @@ suspend fun SubscriptionRepository.recordSeriesChapterRead(
     chapterId: String,
 ): Boolean = seriesStore.recordSeriesChapterRead(siteId, seriesId, chapterId)
 
-suspend fun SubscriptionRepository.syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): Int =
+suspend fun SubscriptionRepository.syncSeries(follow: SeriesFollow, chapters: List<MediaItem>): SeriesSyncOutcome =
     seriesStore.syncSeries(follow, chapters)
 
 suspend fun SubscriptionRepository.setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) =

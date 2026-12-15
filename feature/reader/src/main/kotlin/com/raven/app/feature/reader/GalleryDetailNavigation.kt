@@ -22,8 +22,21 @@ internal class GalleryDetailNavigation(
             parent = parent,
         )
 
-    fun openReader(page: Int, offline: Boolean) = read(detail.item, page, offline)
+    /**
+     * A serial work root shows the pages of exactly one chapter, so the reader is bound to that
+     * chapter identity instead of the bare work id: a page saved here then names its chapter and
+     * can never be replayed onto whichever chapter the catalogue lists first next time.
+     */
+    fun openReader(page: Int, offline: Boolean) = read(chapterBoundItem(), page, offline)
+
+    private fun chapterBoundItem(): MediaItem {
+        val item = detail.item
+        if (!item.kind.isSerialComic || item.id != uiState.workSeriesId) return item
+        val chapterUuid = item.extra["chapterUuid"]?.takeIf(String::isNotBlank) ?: return item
+        return uiState.chapters.firstOrNull { it.extra["chapterUuid"] == chapterUuid } ?: item
+    }
     fun openResume(target: GalleryResumeTarget) = read(target.item, target.startPage)
+
     fun openChapter(chapter: MediaItem) {
         val saved = uiState.readingProgressByMediaId[chapter.id]
         val page = saved?.currentPage?.takeIf { !saved.completed && it > 0 }
