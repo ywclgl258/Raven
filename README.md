@@ -6,7 +6,7 @@
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.11.01-blue)
 
 > 原生 Android 多源媒体客户端 · 视频、漫画、连载漫画、写真、音声与轻小说 · 跨站搜索、离线下载、加密备份  
-> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.1.6`（`versionCode = 47`），以 [release.properties](release.properties) 为唯一版本元数据来源。
+> **包名**：`com.raven.app`（Debug: `com.raven.app.debug`）· **当前版本**：`1.1.7`（`versionCode = 48`），以 [release.properties](release.properties) 为唯一版本元数据来源。
 
 Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原生 Android 多源媒体应用，面向 **Android 7.0+（minSdk 24）**，目标 SDK 36，编译 SDK API 37.1，JDK 17。它把视频、漫画、连载漫画、写真、音声、轻小说与本地媒体库整合进一个客户端：跨站搜索想看的作品，接着上次的进度播放或阅读，把喜欢的内容收进“鸦巢”并下载到设备，留到离线时慢慢看。
 
@@ -29,7 +29,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ## 支持的 39 个在线站点（+ 本地库）
 
-从 v1.1.1 起，首次打开应用需联网下载约 2.37 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
+从 v1.1.1 起，首次打开应用需联网下载约 2.50 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
 
 | 类别 | 数量 | 站点列表 |
 |---|---:|---|
