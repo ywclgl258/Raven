@@ -53,6 +53,6 @@ internal fun LazyStaggeredGridScope.mixedKindCards(
     }
 }
 
-/** 图集卡角标：语言标记优先，其次站点提供的 extra 角标。 */
+/** 卡片角标：语言标记优先，其次站点提供的 extra 角标。 */
 internal fun MediaItem.mixedKindBadge(): String? =
     language?.takeIf { it.isNotBlank() } ?: extra["badge"]?.takeIf { it.isNotBlank() }

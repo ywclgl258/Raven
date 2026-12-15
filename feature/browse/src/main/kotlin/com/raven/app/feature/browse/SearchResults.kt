@@ -21,14 +21,12 @@ private fun SingleSiteMediaResults(
     onAtTopChange: ((Boolean) -> Unit)?,
     activeSite: SiteDescriptor,
 ) {
-    val video = uiState.effectiveMediaKind == MediaKind.VIDEO
     val watchProgress = remember(uiState.watchProgressMap, activeSite.id) {
         siteScopedProgress(uiState.watchProgressMap, activeSite.id)
     }
     val readingProgress = remember(uiState.readingProgressMap, activeSite.id) {
         siteScopedProgress(uiState.readingProgressMap, activeSite.id)
     }
-    val siteProgress = if (video) watchProgress else readingProgress
     val paging = BrowseGridPaging(
         isLoadingMore = uiState.singleSiteLoadingMore,
         paginationError = uiState.singleSitePaginationError,
@@ -36,12 +34,14 @@ private fun SingleSiteMediaResults(
         currentPage = 1,
     )
     val onOpen: (MediaItem) -> Unit = { navigator.openSearchResultItem(activePlugin, it) }
-    val hasMixedKinds = uiState.singleSiteItems.map { it.kind.isVideo }.distinct().size > 1
+    val items = uiState.singleSiteItems
+    val hasVideos = items.any { it.kind.isVideo }
+    val hasGalleries = items.any { !it.kind.isVideo }
     when {
-        // 双媒体站（如 PixiBB）的搜索结果天然混合图集与视频：每张卡片按自己的真实类型渲染，
-        // 复用跨站网格的逐卡分流，不丢任何一类结果。
-        hasMixedKinds -> SingleSiteMixedKindGrid(
-            items = uiState.singleSiteItems,
+        // 渲染分支只看结果条目的真实类型，不看请求的 effectiveMediaKind：
+        // PixiBB 同一查询可能只回视频或只回图集，或两类混合。
+        hasVideos && hasGalleries -> SingleSiteMixedKindGrid(
+            items = items,
             siteId = activeSite.id,
             watchProgress = watchProgress,
             readingProgress = readingProgress,
@@ -51,12 +51,12 @@ private fun SingleSiteMediaResults(
             onLoadNextPage = onLoadMore,
             onAtTopChange = onAtTopChange,
         )
-        video -> ExploreVideoGrid(
-            uiState.singleSiteItems, siteProgress, paging, onOpen, onItemLongClick, onLoadMore,
+        hasVideos -> ExploreVideoGrid(
+            items, watchProgress, paging, onOpen, onItemLongClick, onLoadMore,
             onAtTopChange = onAtTopChange,
         )
         else -> ExploreGalleryGrid(
-            activeSite.id, uiState.singleSiteItems, siteProgress, paging, onOpen, onItemLongClick, onLoadMore,
+            activeSite.id, items, readingProgress, paging, onOpen, onItemLongClick, onLoadMore,
             onAtTopChange = onAtTopChange,
         )
     }

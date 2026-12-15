@@ -35,9 +35,11 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * PixiBB（G12）导航级返回恢复：在真实 NavHost 里渲染生产用 [SearchStageContent]，
- * 滚动搜索结果 → 走 openVideo 进入 VideoDetail 目的地 → popBackStack 返回，
- * 断言混合结果网格的滚动位置由 NavBackStackEntry 保存的 saveable 状态恢复。
+ * PixiBB（G12）NavHost 返回栈的搜索位置恢复：在真实 NavHost 里渲染生产用 [SearchStageContent]，
+ * 滚动混合结果 → 通过 openVideo 回调导航到测试注册的 VideoDetail 目的地 → 断言搜索目的地组合已离开
+ * → popBackStack 返回，断言混合网格滚动位置由 NavBackStackEntry 保存的 saveable 状态恢复。
+ * 该测试证明的是 NavHost 目的地（如 GalleryDetail 等）返回时的 saveable 恢复机制，
+ * 不覆盖生产 openVideo 启动独立 PlayerActivity 的 Activity 往返。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -86,7 +88,7 @@ class SearchNavigationRestoreTest {
     }
 
     @Test
-    fun searchResultsScrollPositionRestoresAfterVideoDetailRoundTrip() {
+    fun searchResultsScrollPositionRestoresAfterNavHostDestinationRoundTrip() {
         compose.setContent {
             RavenTheme(uiSoundEffectsEnabled = false) {
                 val navController = rememberNavController()
@@ -109,6 +111,8 @@ class SearchNavigationRestoreTest {
             navigated,
         )
         compose.onNodeWithText("video detail").assertExists()
+        // 搜索目的地组合已离开 NavHost 当前画面（状态交给 back stack entry 保存）。
+        compose.onNodeWithTag("browse_mixed_grid").assertDoesNotExist()
 
         compose.runOnIdle { requireNotNull(controller).popBackStack() }
         compose.waitForIdle()

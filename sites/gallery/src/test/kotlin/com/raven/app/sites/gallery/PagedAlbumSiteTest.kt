@@ -54,6 +54,27 @@ class PagedAlbumSiteTest {
     }
 
     @Test
+    fun threeSectionStackResolvesHomeAlbumsAndVideosRoutes() = runTest {
+        val resolver = requireNotNull(pix.linkResolver)
+        assertEquals(listOf("home", "albums", "videos"), pix.descriptor.sections.map { it.id })
+        val expected = listOf(
+            Triple("$hub/home/", "home", 1),
+            Triple("$hub/albums/", "albums", 1),
+            Triple("$hub/videos/", "videos", 1),
+            Triple("$hub/videos/page/2/", "videos", 2),
+        )
+        expected.forEach { (url, section, page) ->
+            assertEquals(url, resolver.canonicalize(url))
+            val feed = resolver.resolve(url) as? ResolvedLink.Feed
+            assertEquals(section, feed?.request?.section)
+            assertEquals(page, feed?.request?.page)
+        }
+        val root = resolver.resolve("$hub/") as ResolvedLink.Feed
+        assertEquals("home", root.request.section)
+        assertEquals("$hub/home/", resolver.canonicalize("$hub/"))
+    }
+
+    @Test
     fun videoChannelFollowsItsOwnPagesAndSearchRoundTrips() = runTest {
         val resolver = requireNotNull(pix.linkResolver)
         val source = requireNotNull(pix.feedSource)
