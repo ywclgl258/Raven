@@ -10,12 +10,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenFrostedBox
+import com.raven.app.core.model.ReaderMode
 
 @Composable
 internal fun ReaderBottomChromeSurface(
@@ -48,8 +49,15 @@ internal fun ReaderBottomChromeSurface(
                     Text(text = status, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
                 }
 
-                ReaderSerialNavigation(uiState, actions, scrubState)
-                ReaderQuickActionBar(uiState, actions)
+                ReaderControlRows(comicMenu(uiState, actions), actions.onPage) {
+                    ReaderPageSlider(
+                        actions.onScrubPreview, actions.onScrubCommit, scrubState.pages, scrubState.currentPage,
+                        scrubState.totalPages, scrubState.maxIdx, scrubState.currentIdx, scrubState.scrubInteractions,
+                        scrubState.displayPage, scrubState.isScrubbingState, scrubState.scrubIndexState,
+                        isRtl = uiState.preferences.mode == ReaderMode.RTL,
+                        onJumpToPage = actions.onJumpToPage,
+                    )
+                }
             }
         }
     }

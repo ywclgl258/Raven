@@ -36,8 +36,8 @@ internal fun ReaderScreenSheets(
                 onDismiss = actions.panelActions.dismissSheet,
             )
         }
-        ReaderSheet.SETTINGS -> {
-            ReaderPreferencesSheet(uiState, actions)
+        is ReaderSheet.Settings -> {
+            ReaderPreferencesSheet(uiState, actions, sheet.initial)
         }
         ReaderSheet.NONE -> Unit
     }
@@ -59,7 +59,7 @@ internal fun BoxScope.ReaderTutorial(uiState: ReaderUiState, actions: ReaderScre
             RavenTutorialStep(
                 badge = "阅读控制",
                 title = "轻点呼出菜单 · 双指缩放",
-                description = "轻点中央呼出工具栏，进度条两侧可切换章节。在「更多设置」中查看缩略图、调节亮度和自动翻页。双击或双指捏合可缩放画面。",
+                description = "轻点中央呼出工具栏，不同来源可以调整工具栏和「更多设置」中的入口。双击或双指捏合可缩放画面。",
                 icon = RavenIcons.Outlined.Tune,
             ),
             RavenTutorialStep(

@@ -2,13 +2,14 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.media.reader.AutoWebtoonDetector
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.sitespi.WorkCommentPage
 
 /** Active bottom sheet in [ReaderScreen]. */
 sealed interface ReaderSheet {
     data object NONE : ReaderSheet
     data object CHAPTERS : ReaderSheet
-    data object SETTINGS : ReaderSheet
+    data class Settings(val initial: ReaderSection? = null) : ReaderSheet
     data class Comments(
         val url: String? = null,
         val title: String? = null,

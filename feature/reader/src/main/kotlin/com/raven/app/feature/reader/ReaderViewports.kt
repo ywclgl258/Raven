@@ -31,8 +31,7 @@ internal fun StripReaderViewport(
     val colors = LocalRavenColors.current
     val surface = rememberReaderSurfacePalette(uiState)
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
-    val source = work.chapterComments?.takeIf { work.hasReaderComments && !uiState.offlineOnly }
-    val stripEntries = rememberStripEntries(uiState, source != null)
+    val stripEntries = rememberStripEntries(uiState, work.hasChapterPreview && !uiState.offlineOnly)
     val appendedChapterMap = remember(uiState.appendedChapters) {
         uiState.appendedChapters.associateBy { it.mediaId }
     }
@@ -81,7 +80,7 @@ internal fun StripReaderViewport(
             onSingleTap = onSingleTap,
             onRetryPage = onRetryPage,
             onRetryAppendChapter = onRetryAppendChapter,
-            chapterComments = source,
+            work = work,
             onMoreComments = onMoreComments,
         ),
         environment = ReaderStripEnvironment(

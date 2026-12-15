@@ -1,0 +1,159 @@
+package com.raven.app.feature.reader
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.RavenTextField
+import com.raven.app.core.designsystem.component.RavenTextFieldOptions
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.CommentAction
+import com.raven.app.core.sitespi.CommentCommand
+import com.raven.app.core.sitespi.CommentInteractions
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.launch
+
+internal class CommentComposer(
+    private val url: String,
+    private val chapter: Boolean,
+    private val actions: CommentInteractions,
+) {
+    val supported = actions.supported(chapter)
+    var draft by mutableStateOf("")
+        private set
+    var reply by mutableStateOf<CommentItem?>(null)
+        private set
+    var sending by mutableStateOf(false)
+        private set
+    var liked by mutableStateOf(emptySet<String>())
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    fun edit(value: String) {
+        if (!sending && value.length <= CommentCommand.MAX_TEXT) {
+            draft = value
+            message = null
+        }
+    }
+
+    fun select(target: CommentItem?) {
+        if (sending) return
+        reply = target
+        message = null
+    }
+
+    private fun failureMessage(error: Throwable) = when (error) {
+        is SiteException.AuthRequired -> "请先登录后再操作"
+        is SiteException.RateLimited -> "操作过于频繁，请稍后再试"
+        else -> "未确认操作结果，请重新打开评论核对"
+    }
+
+    suspend fun submit(like: CommentItem? = null, onPublished: suspend () -> Unit = {}) {
+        if (sending || (like != null && like.id in liked)) return
+        val action = when {
+            like != null -> CommentAction.LIKE
+            reply != null -> CommentAction.REPLY
+            else -> CommentAction.POST
+        }
+        val body = if (like == null) draft.trim() else ""
+        if (action !in supported || (like == null && body.isEmpty())) return
+        sending = true
+        message = null
+        try {
+            val error = suspendRunCatching {
+                actions.submit(CommentCommand(url, chapter, action, (like ?: reply)?.id, body))
+            }.exceptionOrNull()
+            if (error != null) {
+                message = failureMessage(error)
+            } else if (like != null) {
+                liked += like.id
+            } else {
+                draft = ""
+                reply = null
+                message = "已发送"
+                onPublished()
+            }
+        } finally {
+            sending = false
+        }
+    }
+}
+
+@Composable
+internal fun rememberCommentComposer(work: ReaderWork, url: String, chapter: Boolean): CommentComposer? {
+    val actions = work.interactions ?: return null
+    if (url.isBlank() || actions.supported(chapter).isEmpty()) return null
+    return remember(actions, url, chapter) { CommentComposer(url, chapter, actions) }
+}
+
+@Composable
+internal fun CommentRowActions(composer: CommentComposer, comment: CommentItem, loading: Boolean, onLike: () -> Unit) {
+    val enabled = !loading && !composer.sending
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        if (CommentAction.LIKE in composer.supported) {
+            val liked = comment.id in composer.liked
+            RavenTextButton(
+                text = if (liked) "已赞" else "点赞",
+                enabled = enabled && !liked,
+                onClick = onLike,
+            )
+        }
+        if (CommentAction.REPLY in composer.supported) {
+            RavenTextButton(text = "回复", enabled = enabled, onClick = { composer.select(comment) })
+        }
+    }
+}
+
+@Composable
+internal fun CommentEditor(composer: CommentComposer, loading: Boolean, onPublished: suspend () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val target = composer.reply
+    val colors = LocalRavenColors.current
+    Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 12.dp)) {
+        composer.message?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary) }
+        if (target == null && CommentAction.POST !in composer.supported) return@Column
+        if (target != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "回复 ${target.author.ifBlank { "匿名" }}", style = MaterialTheme.typography.labelLarge,
+                    color = colors.inkSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                RavenTextButton(text = "取消回复", enabled = !composer.sending, onClick = { composer.select(null) })
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RavenTextField(
+                value = composer.draft,
+                onValueChange = composer::edit,
+                modifier = Modifier.weight(1f),
+                options = RavenTextFieldOptions(
+                    enabled = !composer.sending, maxLines = 3,
+                    placeholder = { Text(if (target == null) "写下评论" else "写下回复") },
+                ),
+            )
+            RavenTextButton(
+                text = "发送",
+                enabled = !loading && !composer.sending && composer.draft.isNotBlank(),
+                onClick = { scope.launch { composer.submit(onPublished = onPublished) } },
+            )
+        }
+    }
+}

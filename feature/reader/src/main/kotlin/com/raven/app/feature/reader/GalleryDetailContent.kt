@@ -72,7 +72,7 @@ internal fun GalleryDetailContent(
                     pageIndex, totalPages, isSerialComic, gridColumns, previewRows,
                 )
             },
-            WorkSection.COMMENTS to { galleryCommentItems(detail, showAllCommentsState) },
+            WorkSection.COMMENTS to { galleryCommentItems(detail, showAllCommentsState, actions.work.layout.discussion) },
             WorkSection.RELATED to { galleryRelatedItems(uiState, navigation::openRelated) },
         )
     }

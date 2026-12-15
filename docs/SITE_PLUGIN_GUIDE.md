@@ -146,22 +146,27 @@ APK 固定 39 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseC
 
 ### 1.6 作品详情和阅读设置
 
-站点只需提供 `commentSource` 即可使用宿主默认的漫画、图集和小说评论入口。若需要调整模块，覆盖 `workFeatures()` 并返回宿主支持的标识。以下示例让小说先展示标签，再展示简介，同时在阅读设置中把排版放到评论之前。
+站点只需提供 `commentSource` 即可使用宿主默认的漫画、图集和小说评论入口。若需要调整模块，覆盖 `workFeatures()` 并返回宿主支持的标识。以下示例让小说先展示标签，再展示简介，把主题设置放到一级工具栏，按指定顺序排列「更多设置」。
 
 ```kotlin
 override suspend fun workFeatures() = WorkFeatures(
     layout = WorkLayout(
         detail = listOf(WorkSection.TAGS, WorkSection.DESCRIPTION, WorkSection.COMMENTS),
-        reader = listOf(
-            ReaderSection.TYPOGRAPHY, ReaderSection.COMMENTS, ReaderSection.THEME,
-            ReaderSection.READING, ReaderSection.TTS,
+        menu = ReaderMenuLayout(
+            top = listOf(ReaderTopAction.SEARCH, ReaderTopAction.BOOKMARK, ReaderTopAction.LISTEN),
+            toolbar = listOf(ReaderSection.CATALOG, ReaderSection.COMMENTS, ReaderSection.THEME, ReaderSection.SETTINGS),
+            more = listOf(ReaderSection.TYPOGRAPHY, ReaderSection.READING, ReaderSection.TTS, ReaderSection.EXPORT),
+            left = ReaderSection.PREVIOUS,
+            right = ReaderSection.NEXT,
+            sideRow = ReaderSideRow.PROGRESS,
         ),
+        discussion = DiscussionLayout(avatar = CommentAvatar.SMALL, dividers = false),
     ),
     comments = commentSource,
 )
 ```
 
-`detail` 和 `reader` 分别控制详情和阅读菜单。省略或传 `null` 保留原顺序。显式列表只展示所选的可用模块，按各自区域内的相对顺序排列。宿主保留标题、主要操作、书签、章节和音轨。菜单没有可用设置项时恢复本地设置分类。相同标识不可重复，未知标识会使本次声明回退到基础实现。
+`detail` 和 `reader` 分别控制详情和阅读菜单。省略或传 `null` 保留原顺序。显式列表只展示所选的可用模块，按各自区域内的相对顺序排列。宿主保留返回、阅读设置入口和必需的章节、音轨。菜单没有可用设置项时恢复本地设置分类。相同标识不可重复，未知标识会使本次声明回退到基础实现。
 
 | 区域 | 宿主支持的标识 |
 |---|---|
@@ -171,11 +176,37 @@ override suspend fun workFeatures() = WorkFeatures(
 | 小说设置 | `TYPOGRAPHY`、`THEME`、`READING`、`TTS` |
 | 漫画和小说一级工具栏 | `COMMENTS` 控制在线评论入口。漫画在支持单话评论时也显示话末预览 |
 
-`workFeatures()` 只声明能力，禁止在声明期间发起网络请求。Android 10 及以上的独立插件首次打开作品时使用 `inspect` 或 `inspect-public` 的 `work-v1` 请求。相同插件实例复用结果，旧运行库返回原有站点描述时沿用基础能力。
+#### 阅读器菜单
+
+`WorkLayout.menu` 接受 [ReaderMenuLayout](../core/model/src/main/kotlin/com/raven/app/core/model/ReaderMenuLayout.kt)。插件只选择宿主已有组件，不能提供可执行界面、任意网址或颜色。所有列表按声明排序，省略时沿用宿主默认值。不适用的功能自动略过，如图集没有连载目录、单页模式没有双页偏移、离线阅读没有在线评论。
+
+| 字段 | 控制范围 |
+|---|---|
+| `top` | 顶栏使用 `ReaderTopAction`。漫画和图集可选 `DETAIL`、`BOOKMARK`、`FAVORITE`。小说可选 `BOOKMARK`、`SEARCH`、`AUTO_SCROLL`、`LISTEN`。正在滚屏或听书时始终保留停止操作 |
+| `toolbar`、`more` | 一级和二级菜单使用 `ReaderSection`。可选上表设置项及 `CATALOG`、`COMMENTS`、`PREVIOUS`、`NEXT`、`SETTINGS`。漫画和图集另有 `MODE`、`SPREAD`、`THUMBNAILS`、`BOOKMARKS`。小说的 `EXPORT` 导出文本 |
+| `left`、`right` | 两侧按钮也可用上述标识，默认为上一章和下一章。传 `null` 隐藏对应按钮。左右不能指定同一个操作 |
+| `sideRow`、`progressBelow` | `PROGRESS` 把两侧按钮放在进度条旁，`TOOLBAR` 放在工具栏旁。`DEFAULT` 对漫画和图集采用前者，对小说采用后者。`progressBelow = true` 将进度条放在工具栏下方 |
+
+两侧按钮、一级菜单、二级菜单依次占用入口。一级最多五项，与侧边按钮同排时最多四项，超出项自动移入二级菜单。若二级菜单没有可用项，恢复可用的本地分类。一级设置快捷方式直达对应页面。旧字段 `reader` 仍决定默认设置分类和阅读器评论总开关，显式指定 `reader` 时需包含 `COMMENTS` 才能查看阅读器评论。单独隐藏工具栏入口可改 `toolbar`，保留条漫画末预览。
+
+#### 评论显示与交互
+
+`WorkLayout.discussion` 接受 `DiscussionLayout`，同一配置用于话末预览、评论面板和作品详情中的评论列表。
+
+| 字段 | 默认与范围 |
+|---|---|
+| `previewCount`、`previewLines`、`collapsed` | 每话最多预览 6 条，允许 0 至 20，0 关闭预览。可查看更多时每条最多 3 行，允许 1 至 10。默认展开，折叠时等用户展开再加载 |
+| `avatar`、`style` | 头像可选 `HIDDEN`、`SMALL`、`MEDIUM`、`LARGE`，默认 `MEDIUM`。正文字号和间距可选 `COMPACT`、`STANDARD`、`RELAXED`，默认 `STANDARD` |
+| `showTime`、`showLikes`、`dividers` | 默认显示已有时间、点赞数及列表分隔线。点赞数只控制展示 |
+| `detailCount` | 详情内嵌列表默认预览 15 条，允许 1 至 50 |
+
+`workFeatures()` 只声明能力，禁止在声明期间发起网络请求。Android 10 及以上客户端先用 `inspect` 或 `inspect-public` 请求 `work-v2`。若旧运行库返回站点描述，继续请求 `work-v1`，仍无声明时沿用基础能力。新运行库响应旧客户端的 `work-v1` 时移除新字段。相同插件实例复用检查结果。
 
 - `WorkFeatures.comments` 获取整部作品的评论。即使详情页收到章节链接，也要解析到所属作品。
-- `WorkFeatures.chapterComments` 可选。阅读器优先使用该来源，条漫在每话末尾按需展示前 6 条评论。入口和预览均使用当前章节地址，直接从作品地址开始阅读时，插件可通过 `item.extra["chapterUrl"]` 提供实际章节地址。单话无评论或失败时，不能混入作品评论。
+- `WorkFeatures.chapterComments` 可选。阅读器优先使用该来源，条漫默认在每话末尾按需展示前 6 条评论。入口和预览均使用当前章节地址，直接从作品地址开始阅读时，插件可通过 `item.extra["chapterUrl"]` 提供实际章节地址。单话无评论或失败时，不能混入作品评论。
 - `work-comments` 请求的 `chapter` 默认为 `false`，仅向声明支持单话评论的运行库发送 `true`。作品或章节 URL 必须属于本站，首个偏移量为 0，每页最多 100 条，ID 和正文不能为空，头像需匹配允许的媒体域名。下一页偏移量必须递增，末页返回 `null`。有可靠总数时可返回 `total`。
+
+仅在站点有可用写接口时提供 `WorkFeatures.interactions`。用 `CommentInteractions(work = …, chapter = …) { command -> … }` 分别声明作品和单话的 `CommentAction.POST`、`REPLY`、`LIKE` 集合。用户点击后通过 `work-interact` 传递 `CommentCommand`，回复和点赞必须带目标 ID，评论和回复的正文最多 1000 个字符。插件应在服务器确认成功后返回，失败时抛出对应站点异常。独立插件只对支持的内置站点开放写入，每次操作限一次同站 POST，要求 HTTP 2xx 和插件确认。禁止自动重试或回退重发。独立新增站点保留匿名只读限制。拷贝漫画和拷贝轻小说当前仅声明读取能力。
 
 首次启用需要支持此协议的宿主和共享运行库。后续可单独发布站点 DEX，按现有流程递增站点版本和清单修订号，并验证两份签名。布局声明不改变清单格式、账号权限或网络策略。新增原生组件仍需更新宿主。可参考 [独立测试站点](../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt) 和 [隔离进程测试](../app/src/androidTest/kotlin/com/raven/app/WorkPluginIsolationTest.kt)。
 

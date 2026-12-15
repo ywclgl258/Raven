@@ -1,6 +1,8 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import kotlinx.serialization.json.JsonObject
@@ -10,6 +12,10 @@ enum class CopyCommentFeed(private val path: String, private val parameter: Stri
     COMIC("comments", "comic_id"),
     CHAPTER("roasts", "chapter_id"),
     BOOK("bookcomments", "book_id");
+
+    companion object {
+        val discussionLayout = DiscussionLayout(avatar = CommentAvatar.SMALL, dividers = false)
+    }
 
     suspend fun load(
         siteId: SiteId,

@@ -3,6 +3,8 @@ package com.raven.app.feature.reader
 import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -25,7 +27,9 @@ import com.raven.app.core.media.reader.OfflineGallerySnapshot
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReaderMenuLayout
 import com.raven.app.core.model.ReaderSection
+import com.raven.app.core.model.ReaderTopAction
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.SitePlugin
@@ -36,7 +40,7 @@ import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.feature.reader.novel.NovelChapterControls
 import com.raven.app.feature.reader.novel.NovelContentBlockView
 import com.raven.app.feature.reader.novel.NovelReaderDisplay
-import com.raven.app.feature.reader.novel.NovelSettingsBottomSheet
+import com.raven.app.feature.reader.novel.novelSettingsPages
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -176,7 +180,11 @@ class ReaderSettingsMenuTest {
         }
         compose.setContent {
             RavenTheme {
-                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), ReaderWork(loadComments = load), {}, {}, {}, {})
+                NovelChapterControls(
+                    ReaderWork(loadComments = load), null, {}, {}, {}, {}, {},
+                    pages = novelSettingsPages(NovelTypographySettings(), NovelReaderDisplay(), {}, {}, {}),
+                    settingsVisible = true,
+                )
             }
         }
         compose.onNodeWithText("排版").performClick()
@@ -236,7 +244,11 @@ class ReaderSettingsMenuTest {
         ))
         compose.setContent {
             RavenTheme {
-                NovelSettingsBottomSheet(NovelTypographySettings(), NovelReaderDisplay(), ReaderWork(layout), {}, {}, {}, {})
+                NovelChapterControls(
+                    ReaderWork(layout), null, {}, {}, {}, {}, {},
+                    pages = novelSettingsPages(NovelTypographySettings(), NovelReaderDisplay(), {}, {}, {}),
+                    settingsVisible = true,
+                )
             }
         }
         compose.onNodeWithText("音源").assertDoesNotExist()
@@ -261,7 +273,7 @@ class ReaderSettingsMenuTest {
                 else -> WorkCommentPage(listOf(first, second))
             }
         }
-        compose.setContent { RavenTheme { WorkCommentsAction(load) } }
+        compose.setContent { RavenTheme { WorkCommentsAction(ReaderWork(loadComments = load)) } }
         compose.onNodeWithText(label(R.string.reader_comments)).performClick()
         compose.onNodeWithText("加载更多评论").performClick()
         compose.onNodeWithText(first.body).assertIsDisplayed()
@@ -270,5 +282,52 @@ class ReaderSettingsMenuTest {
         compose.onNodeWithText(second.body).assertIsDisplayed()
         compose.onNodeWithText("加载更多评论").assertDoesNotExist()
         assertEquals(listOf(0, 1, 1), offsets)
+    }
+
+    @Test fun primarySettingsAndSecondaryCommentsShareTheSameActions() {
+        val open = mutableStateOf(false)
+        val config = ReaderMenuLayout(
+            toolbar = listOf(ReaderSection.THEME, ReaderSection.SETTINGS),
+            more = listOf(ReaderSection.COMMENTS, ReaderSection.CATALOG, ReaderSection.THEME),
+        )
+        val work = ReaderWork(WorkLayout(menu = config), loadComments = { WorkCommentPage(emptyList()) })
+        compose.setContent {
+            RavenTheme {
+                NovelChapterControls(
+                    work, null, {}, {}, {}, { open.value = true }, {},
+                    pages = novelSettingsPages(NovelTypographySettings(), NovelReaderDisplay(), {}, {}, {}),
+                    settingsVisible = open.value,
+                    onDismiss = { open.value = false },
+                )
+            }
+        }
+        compose.onNodeWithText(label(R.string.reader_comments)).assertDoesNotExist()
+        compose.onNodeWithText("主题").performClick()
+        compose.onNodeWithText("阅读背景主题").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回阅读设置").performClick()
+        compose.onNodeWithText(label(R.string.reader_comments)).performClick()
+        compose.onNodeWithText("阅读设置").assertDoesNotExist()
+        compose.onNodeWithText("作品评论").assertIsDisplayed()
+        compose.onNodeWithText("发送").assertDoesNotExist()
+    }
+
+    @Test fun topMenuFiltersUnavailableActionsAndKeepsStopControls() {
+        compose.setContent {
+            Row {
+                ReaderTopActions(
+                    listOf(ReaderTopAction.FAVORITE, ReaderTopAction.SEARCH, ReaderTopAction.BOOKMARK),
+                    ReaderTopAction.BOOKMARK to { Text("书签") },
+                    ReaderTopAction.SEARCH to { Text("搜索") },
+                    ReaderTopAction.LISTEN to { Text("停止") },
+                    ReaderTopAction.DETAIL to { Text("详情") },
+                    required = setOf(ReaderTopAction.LISTEN),
+                )
+            }
+        }
+        val search = compose.onNodeWithText("搜索").fetchSemanticsNode().boundsInRoot
+        val bookmark = compose.onNodeWithText("书签").fetchSemanticsNode().boundsInRoot
+        assertTrue(search.right <= bookmark.left)
+        compose.onNodeWithText("停止").assertIsDisplayed()
+        compose.onNodeWithText("详情").assertDoesNotExist()
     }
 }

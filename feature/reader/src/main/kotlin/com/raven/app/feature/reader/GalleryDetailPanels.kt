@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenAvatar
+import com.raven.app.core.designsystem.component.RavenAvatarSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -24,7 +25,10 @@ import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenFrostedSurface
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.CommentStyle
+import com.raven.app.core.model.DiscussionLayout
 
 /** Frosted bottom pill showing CBZ / export progress on the gallery detail screen. */
 @Composable
@@ -53,14 +57,14 @@ internal fun GalleryExportProgressPill(exportText: String) {
     }
 }
 
-/** Gallery detail comments block; collapses to the first 15 comments until [onExpandAllComments]. */
 @Composable
 internal fun GalleryCommentsSection(
     comments: List<CommentItem>,
+    layout: DiscussionLayout,
     showAllComments: Boolean,
     onExpandAllComments: () -> Unit,
 ) {
-    val displayedComments = if (showAllComments) comments else comments.take(15)
+    val displayedComments = if (showAllComments) comments else comments.take(layout.detailCount)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -71,11 +75,11 @@ internal fun GalleryCommentsSection(
             title = "评论 (${comments.size})",
         ) {
             displayedComments.forEachIndexed { index, comment ->
-                if (index > 0) RavenGroupedDivider()
-                WorkCommentRow(comment)
+                if (index > 0 && layout.dividers) RavenGroupedDivider()
+                WorkCommentRow(comment, layout)
             }
         }
-        if (!showAllComments && comments.size > 15) {
+        if (!showAllComments && comments.size > layout.detailCount) {
             RavenSecondaryButton(
                 text = "展开全部 ${comments.size} 条评论",
                 onClick = onExpandAllComments,
@@ -86,15 +90,32 @@ internal fun GalleryCommentsSection(
     }
 }
 
+private val avatarSizes = mapOf(
+    CommentAvatar.SMALL to RavenAvatarSize.SM,
+    CommentAvatar.MEDIUM to RavenAvatarSize.MD,
+    CommentAvatar.LARGE to RavenAvatarSize.LG,
+)
+
 @Composable
-internal fun WorkCommentRow(comment: CommentItem, maxLines: Int = Int.MAX_VALUE) {
+internal fun WorkCommentRow(comment: CommentItem, layout: DiscussionLayout, maxLines: Int = Int.MAX_VALUE) {
     val colors = LocalRavenColors.current
     val name = comment.author.ifBlank { "匿名" }
+    val (spacing, body) = when (layout.style) {
+        CommentStyle.COMPACT -> 6.dp to MaterialTheme.typography.bodySmall
+        CommentStyle.STANDARD -> 10.dp to MaterialTheme.typography.bodyMedium
+        CommentStyle.RELAXED -> 14.dp to MaterialTheme.typography.bodyLarge
+    }
+    val metadata = listOfNotNull(
+        comment.timestampLabel.takeIf { layout.showTime && it.isNotBlank() },
+        comment.likes?.takeIf { layout.showLikes && it >= 0 }?.let { "$it 赞" },
+    ).joinToString(" · ")
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = spacing),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        RavenAvatar(name = name, imageUrl = comment.avatarUrl.takeIf { it.startsWith("https://") })
+        avatarSizes[layout.avatar]?.let { size ->
+            RavenAvatar(name = name, size = size, imageUrl = comment.avatarUrl.takeIf { it.startsWith("https://") })
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = name,
@@ -105,14 +126,14 @@ internal fun WorkCommentRow(comment: CommentItem, maxLines: Int = Int.MAX_VALUE)
             )
             Text(
                 text = comment.body,
-                style = MaterialTheme.typography.bodyMedium,
+                style = body,
                 color = colors.inkPrimary,
                 maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (comment.timestampLabel.isNotBlank()) {
+            if (metadata.isNotBlank()) {
                 Text(
-                    text = comment.timestampLabel,
+                    text = metadata,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall.tabular(),

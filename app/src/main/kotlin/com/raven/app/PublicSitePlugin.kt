@@ -23,6 +23,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CatalogSite
+import com.raven.app.core.sitespi.CommentInteractions
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -168,15 +169,8 @@ internal class PublicSitePlugin(
         inspectedWork?.let { return it }
         val base = host.workFeatures()
         val declaration = try {
-            val reply = call("inspect", WorkDeclaration.INSPECT)
-            require(reply.length <= 65536)
-            val json = Json.parseToJsonElement(reply).jsonObject
-            // Older workers ignore the payload and return their original site descriptor.
-            if ("siteId" !in json) {
-                require(Json.decodeFromJsonElement<SiteDescriptor>(json).id == id)
-                return base.also { inspectedWork = it }
-            }
-            Json.decodeFromJsonElement<WorkDeclaration>(json).also { require(it.siteId == id) }
+            inspectWork(WorkDeclaration.INSPECT) ?: inspectWork(WorkDeclaration.LEGACY_INSPECT)
+                ?: return base.also { inspectedWork = it }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -188,7 +182,31 @@ internal class PublicSitePlugin(
         val chapters = if (declaration.chapterComments) {
             workerComments(base.chapterComments, chapter = true)
         } else base.chapterComments
-        WorkFeatures(declaration.layout, source, chapters).also { inspectedWork = it }
+        val interactions = if (signedOrigins || !id.isLive || !canUseWorker()) null else workerInteractions(declaration)
+        WorkFeatures(declaration.layout, source, chapters, interactions).also { inspectedWork = it }
+    }
+
+    private suspend fun inspectWork(version: String): WorkDeclaration? {
+        val reply = call("inspect", version)
+        require(reply.length <= 65536)
+        val json = Json.parseToJsonElement(reply).jsonObject
+        if ("siteId" in json) return Json.decodeFromJsonElement<WorkDeclaration>(json).also { require(it.siteId == id) }
+        require(Json.decodeFromJsonElement<SiteDescriptor>(json).id == id)
+        return null
+    }
+
+    private fun canUseWorker() = !needsHost() && !descriptor.networkProfile.requiresAuthGate && !authProvider.requiresAuthGate
+
+    private fun workerInteractions(declaration: WorkDeclaration): CommentInteractions? {
+        val work = declaration.workActions.takeIf { declaration.pagedComments }.orEmpty()
+        val chapter = declaration.chapterActions.takeIf { declaration.chapterComments }.orEmpty()
+        if (work.isEmpty() && chapter.isEmpty()) return null
+        return CommentInteractions(work, chapter) { command ->
+            descriptor.checkUrl(command.url)
+            // A failed response may still have committed. Never use the read fallback for a write.
+            check(canUseWorker())
+            check(call(WorkDeclaration.INTERACT, Json.encodeToString(command)) == "true")
+        }
     }
 
     private fun workerComments(base: WorkCommentSource?, chapter: Boolean = false) = WorkCommentSource { url, offset ->
@@ -317,7 +335,7 @@ internal class PublicSitePlugin(
         truncationAware: Boolean = false,
         run: suspend () -> T,
     ): T {
-        if (this != null && (needsHost() || descriptor.networkProfile.requiresAuthGate || authProvider.requiresAuthGate)) {
+        if (this != null && !canUseWorker()) {
             return fallback()
         }
         try {

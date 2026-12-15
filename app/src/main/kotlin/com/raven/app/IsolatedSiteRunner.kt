@@ -18,9 +18,10 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.PublicVideoIndex
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteSessionStore
-import com.raven.app.core.sitespi.WorkerSession
 import com.raven.app.core.sitespi.SiteWire
 import com.raven.app.core.sitespi.SiteWireOutcome
+import com.raven.app.core.sitespi.WorkDeclaration
+import com.raven.app.core.sitespi.WorkerSession
 import com.raven.app.feature.settings.SiteCodeBundle
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -140,6 +141,7 @@ internal class IsolatedSiteRunner(
         output.writeUTF(site.id.value)
         wire.start(operation, payload, session)
         val login = operation == "login"
+        val interaction = operation == WorkDeclaration.INTERACT
         val submitted = mutableSetOf<String>()
         var authorized = false
         var budget = 12 * 1024 * 1024
@@ -149,16 +151,17 @@ internal class IsolatedSiteRunner(
             SiteWireOutcome.errorFor(kind, site.id, operation)?.let { throw it }
             if (SiteWireOutcome.isFailure(kind, operation)) policy.networkFailure?.let { throw it }
             if (kind == SiteWireOutcome.RESULT) {
-                require(!login || authorized)
+                require(!(login || interaction) || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
             }
             require(kind == "http" && !operation.startsWith("inspect") && count < requestLimit && budget > 0)
             val request = policy.authorize(wire.request())
-            val submit = login && request.method == SiteHttpMethod.POST
+            val submit = (login || interaction) && request.method == SiteHttpMethod.POST
+            if (interaction && submit) require(submitted.isEmpty())
             if (submit) require(!authorized && submitted.add(request.url))
             val response = policy.execute(http, request)
             require(response.finalUrl == request.url && response.body.size <= budget)
-            if (submit && response.code in 200..399) authorized = true
+            if (submit && response.code in 200..(if (interaction) 299 else 399)) authorized = true
             val headers = response.headers.filterKeys { name ->
                 name.lowercase() in RESPONSE_HEADERS || login && name.equals("Set-Cookie", true)
             }

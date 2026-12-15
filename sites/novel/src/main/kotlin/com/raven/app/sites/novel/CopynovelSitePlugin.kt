@@ -4,10 +4,13 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.ReaderMenuLayout
+import com.raven.app.core.model.ReaderSideRow
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CopyCommentFeed
 import com.raven.app.core.sitespi.DirectorySource
@@ -23,6 +26,7 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import java.net.URI
@@ -73,6 +77,14 @@ class CopynovelSitePlugin @JvmOverloads constructor(
         if (uuid.isNotBlank()) bookIds.put(pathWord, uuid)
         return result
     }
+
+    override suspend fun workFeatures() = WorkFeatures(
+        layout = WorkLayout(
+            menu = ReaderMenuLayout(sideRow = ReaderSideRow.PROGRESS),
+            discussion = CopyCommentFeed.discussionLayout,
+        ),
+        comments = commentSource,
+    )
 
     override val commentSource = WorkCommentSource { url, offset ->
         val target = parseTarget(url)

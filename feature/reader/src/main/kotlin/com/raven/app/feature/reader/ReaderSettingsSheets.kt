@@ -4,68 +4,71 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.ReaderPreferences
 import com.raven.app.core.model.ReaderSection
 
 @Composable
-internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScreenActions) {
+internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScreenActions, initial: ReaderSection?) {
     val scope = if (uiState.isPerBookOverride) "本书独立设置" else "来源默认设置"
-    val prefs = uiState.preferences
     ReaderSettingsMenu(
         onDismiss = actions.panelActions.dismissSheet,
         subtitle = scope + " · " + uiState.siteDisplayName,
         modifier = Modifier.testTag(ReaderTestTags.READER_SETTINGS_SHEET),
-        work = actions.work.collectAsStateWithLifecycle().value,
-        navigation = readerNavigationPages(uiState, actions),
-        pages = readerDevicePages(uiState, actions) + listOf(
-            ReaderSettingsPage(ReaderSection.SCOPE, "设置范围", "本书独立设置、恢复来源默认", RavenIcons.Outlined.Tune) {
-                ReaderScopeSettings(
-                    uiState = uiState,
-                    onSetPerBookOverride = actions.pagePreferences.setPerBookOverride,
-                    onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
-                )
-            },
-            ReaderSettingsPage(ReaderSection.LAYOUT, "排版与画面", "阅读模式、缩放与裁切", RavenIcons.Outlined.Image) {
-                PageLayoutSettings(uiState, actions, prefs)
-            },
-            ReaderSettingsPage(ReaderSection.APPEARANCE, "背景与翻页", "背景颜色、翻页动画", RavenIcons.Outlined.Palette) {
-                ReaderAppearanceSettings(
-                    prefs = prefs,
-                    onSelectPalette = actions.automationPreferences.setBackgroundPalette,
-                    onSelectAnimation = actions.pagePreferences.setPageAnimation,
-                )
-            },
-            ReaderSettingsPage(ReaderSection.CONTROLS, "操控与内存", "点按区域、缓存预算", RavenIcons.Outlined.TouchApp) {
-                ReaderInteractionSettings(
-                    uiState = uiState,
-                    onSelectTapZonePreset = actions.automationPreferences.setTapZonePreset,
-                    onTapZonesReversedChange = actions.automationPreferences.setTapZonesReversed,
-                    onMemoryBudgetMbChange = actions.automationPreferences.setMemoryBudgetMb,
-                    onTapZonesEnabledChange = actions.automationPreferences.setTapZonesEnabled,
-                    onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
-                )
-            },
-            ReaderSettingsPage(ReaderSection.FILTER, "色彩滤镜", "滤镜类型与强度", RavenIcons.Outlined.Contrast) {
-                ReaderColorSettings(
-                    onSelectColorFilter = actions.pagePreferences.setColorFilter,
-                    onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
-                    prefs = prefs,
-                )
-            },
-            ReaderSettingsPage(
-                ReaderSection.EXPORT, "当前页与导出", stringResource(R.string.reader_export_summary), RavenIcons.Outlined.SaveAlt,
-            ) {
-                ReaderPageExportSettings(
-                    onDismiss = actions.panelActions.dismissSheet,
-                    uiState = uiState,
-                    onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
-                    onExportCurrentPage = actions.exportActions.exportCurrentPage,
-                    onExportCbz = actions.exportActions.exportCbz,
-                )
-            },
-        ),
+        menu = comicMenu(uiState, readerChromeActions(uiState, actions)),
+        initial = initial,
+    )
+}
+
+@Composable
+internal fun readerSettingsPages(uiState: ReaderUiState, actions: ReaderScreenActions): List<ReaderSettingsPage> {
+    val prefs = uiState.preferences
+    return readerNavigationPages(uiState, actions) + readerDevicePages(uiState, actions) + listOf(
+        ReaderSettingsPage(ReaderSection.SCOPE, "设置范围", "本书独立设置、恢复来源默认", RavenIcons.Outlined.Tune) {
+            ReaderScopeSettings(
+                uiState = uiState,
+                onSetPerBookOverride = actions.pagePreferences.setPerBookOverride,
+                onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
+            )
+        },
+        ReaderSettingsPage(ReaderSection.LAYOUT, "排版与画面", "阅读模式、缩放与裁切", RavenIcons.Outlined.Image) {
+            PageLayoutSettings(uiState, actions, prefs)
+        },
+        ReaderSettingsPage(ReaderSection.APPEARANCE, "背景与翻页", "背景颜色、翻页动画", RavenIcons.Outlined.Palette) {
+            ReaderAppearanceSettings(
+                prefs = prefs,
+                onSelectPalette = actions.automationPreferences.setBackgroundPalette,
+                onSelectAnimation = actions.pagePreferences.setPageAnimation,
+            )
+        },
+        ReaderSettingsPage(ReaderSection.CONTROLS, "操控与内存", "点按区域、缓存预算", RavenIcons.Outlined.TouchApp) {
+            ReaderInteractionSettings(
+                uiState = uiState,
+                onSelectTapZonePreset = actions.automationPreferences.setTapZonePreset,
+                onTapZonesReversedChange = actions.automationPreferences.setTapZonesReversed,
+                onMemoryBudgetMbChange = actions.automationPreferences.setMemoryBudgetMb,
+                onTapZonesEnabledChange = actions.automationPreferences.setTapZonesEnabled,
+                onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
+            )
+        },
+        ReaderSettingsPage(ReaderSection.FILTER, "色彩滤镜", "滤镜类型与强度", RavenIcons.Outlined.Contrast) {
+            ReaderColorSettings(
+                onSelectColorFilter = actions.pagePreferences.setColorFilter,
+                onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
+                prefs = prefs,
+            )
+        },
+        ReaderSettingsPage(
+            ReaderSection.EXPORT, "当前页与导出", stringResource(R.string.reader_export_summary), RavenIcons.Outlined.SaveAlt,
+        ) {
+            ReaderPageExportSettings(
+                onDismiss = actions.panelActions.dismissSheet,
+                uiState = uiState,
+                onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
+                onExportCurrentPage = actions.exportActions.exportCurrentPage,
+                onExportCbz = actions.exportActions.exportCbz,
+            )
+        },
     )
 }
 

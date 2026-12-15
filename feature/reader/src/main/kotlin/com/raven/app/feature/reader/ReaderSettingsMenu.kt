@@ -42,25 +42,32 @@ internal class ReaderSettingsPage(
     val title: String,
     val summary: String,
     val icon: ImageVector,
-    val content: @Composable () -> Unit,
+    val onClick: (() -> Unit)? = null,
+    val enabled: Boolean = true,
+    val active: Boolean = false,
+    val content: @Composable () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReaderSettingsMenu(
-    pages: List<ReaderSettingsPage>,
+    menu: ReaderMenu,
     onDismiss: () -> Unit,
-    work: ReaderWork,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    navigation: List<ReaderSettingsPage> = emptyList(),
+    initial: ReaderSection? = null,
 ) {
-    val byId = pages.associateBy { it.id }
-    val visible = work.layout.settings(byId.keys.toList()).mapNotNull(byId::get)
-    var selected by rememberSaveable { mutableStateOf<ReaderSection?>(null) }
-    val page = navigation.firstOrNull { it.id == selected } ?: visible.firstOrNull { it.id == selected }
+    var selected by rememberSaveable(initial) { mutableStateOf(initial) }
+    val page = menu.items[selected]?.takeIf { it.onClick == null }
     val menuScroll = rememberScrollState()
     val back = { selected = null }
+    fun select(item: ReaderSettingsPage) {
+        val action = item.onClick
+        if (action == null) selected = item.id else {
+            onDismiss()
+            action()
+        }
+    }
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
@@ -74,8 +81,7 @@ internal fun ReaderSettingsMenu(
             ReaderSettingsHeader(page?.title, subtitle, back, onDismiss)
             if (page == null) {
                 Column(Modifier.verticalScroll(menuScroll), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
-                    if (navigation.isNotEmpty()) ReaderMenuGroup(navigation) { selected = it }
-                    ReaderMenuGroup(visible) { selected = it }
+                    menu.groups.forEach { entries -> ReaderMenuGroup(entries, ::select) }
                 }
             } else if (page.id == ReaderSection.THUMBNAILS) {
                 page.content()
@@ -114,16 +120,17 @@ private fun ReaderSettingsHeader(
 }
 
 @Composable
-private fun ReaderMenuGroup(pages: List<ReaderSettingsPage>, onSelect: (ReaderSection) -> Unit) {
+private fun ReaderMenuGroup(pages: List<ReaderSettingsPage>, onSelect: (ReaderSettingsPage) -> Unit) {
     RavenGroupedSection {
         pages.forEachIndexed { index, page ->
             if (index > 0) RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = page.title,
-                subtitle = page.summary,
+                subtitle = page.summary.takeIf { it.isNotEmpty() },
+                enabled = page.enabled,
                 icon = page.icon,
-                showChevron = true,
-                onClick = { onSelect(page.id) },
+                showChevron = page.onClick == null,
+                onClick = { onSelect(page) },
             )
         }
     }

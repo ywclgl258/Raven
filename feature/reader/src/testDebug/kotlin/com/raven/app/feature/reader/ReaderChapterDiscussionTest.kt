@@ -6,16 +6,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReaderMenuLayout
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.sitespi.CommentAction
+import com.raven.app.core.sitespi.CommentCommand
+import com.raven.app.core.sitespi.CommentInteractions
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -78,7 +93,7 @@ class ReaderChapterDiscussionTest {
         compose.setContent {
             RavenTheme {
                 Column {
-                    ChapterDiscussionPreview(entry, source) { selected.value = it }
+                    ChapterDiscussionPreview(entry, work) { selected.value = it }
                     ReaderBottomControlBar(state, null, {}, buttons)
                 }
                 selected.value?.let { sheet ->
@@ -108,5 +123,110 @@ class ReaderChapterDiscussionTest {
         compose.onNodeWithText("查看更多评论").performClick()
         compose.onNodeWithText("第一话 · 共 8 条评论").assertIsDisplayed()
         assertEquals(listOf("first-url" to 0), requests)
+    }
+
+    @Test fun collapsedPreviewIsLazyAndUsesTheDeclaredLimitAndMetadata() {
+        val requests = mutableListOf<String>()
+        val entry = StripFeedEntry.Discussion(StripFeedEntry.PrimaryPage("first", 29), "chapter", "本话")
+        val layout = DiscussionLayout(previewCount = 1, collapsed = true, avatar = CommentAvatar.HIDDEN, showTime = false)
+        val work = ReaderWork(
+            layout = WorkLayout(discussion = layout),
+            chapterComments = WorkCommentSource { url, _ ->
+                requests.add(url)
+                WorkCommentPage(listOf(CommentItem("a", "甲", "第一条", "昨天", likes = 2), CommentItem("b", "乙", "第二条")))
+            },
+        )
+        val hidden = work.copy(layout = WorkLayout(discussion = layout.copy(previewCount = 0)))
+        assertTrue(!hidden.hasChapterPreview && hidden.hasReaderComments)
+        compose.setContent { RavenTheme { ChapterDiscussionPreview(entry, work) {} } }
+        compose.onNodeWithText("展开").assertIsDisplayed()
+        assertTrue(requests.isEmpty())
+        compose.onNodeWithText("展开").performClick()
+        compose.onNodeWithText("第一条").assertIsDisplayed()
+        compose.onNodeWithText("第二条").assertDoesNotExist()
+        compose.onNodeWithText("昨天").assertDoesNotExist()
+        compose.onNodeWithText("2 赞").assertIsDisplayed()
+        compose.onNodeWithText("收起").performClick()
+        compose.onNodeWithText("展开").performClick()
+        assertEquals(listOf("chapter"), requests)
+    }
+
+    @Test fun postingLikingAndReplyingAreConfirmedAndScopedToTheSelectedChapter() {
+        val commands = mutableListOf<CommentCommand>()
+        val loads = mutableListOf<String>()
+        val work = ReaderWork(
+            workUrl = "book",
+            chapterComments = WorkCommentSource { url, _ ->
+                loads.add(url)
+                WorkCommentPage(listOf(CommentItem("42", "甲", "正文")))
+            },
+            interactions = CommentInteractions(chapter = CommentAction.entries.toSet()) { commands += it },
+        )
+        compose.setContent { RavenTheme { ReaderDiscussionSheet(work, "chapter", "本话") {} } }
+        compose.onNodeWithText("点赞").performClick()
+        compose.onNodeWithText("已赞").assertIsNotEnabled()
+        compose.onNodeWithText("回复").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("回应")
+        compose.onNodeWithText("发送").performClick()
+        compose.onNodeWithText("已发送").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("新评论")
+        compose.onNodeWithText("发送").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(
+                CommentCommand("chapter", true, CommentAction.LIKE, "42"),
+                CommentCommand("chapter", true, CommentAction.REPLY, "42", "回应"),
+                CommentCommand("chapter", true, CommentAction.POST, text = "新评论"),
+            ), commands)
+            assertEquals(List(3) { "chapter" }, loads)
+        }
+    }
+
+    @Test fun pluginCanSwapChapterSidesAndPlaceProgressBelowTheToolbar() {
+        val layout = WorkLayout(menu = ReaderMenuLayout(
+            toolbar = listOf(ReaderSection.COMMENTS, ReaderSection.CATALOG, ReaderSection.SETTINGS),
+            left = ReaderSection.NEXT, right = ReaderSection.PREVIOUS, progressBelow = true,
+        ))
+        val buttons = ReaderBottomChromeActions(
+            onScrubPreview = {}, onScrubCommit = {}, onOpenComments = null,
+            chapterComments = false, onToggleSpreadOffset = {}, onToggleModePanel = {}, onOpenSettings = {},
+            onPreviousChapter = {}, onNextChapter = {}, onOpenChapters = {}, layout = layout,
+        )
+        compose.setContent { RavenTheme { ReaderBottomControlBar(state, null, {}, buttons) } }
+        val previous = compose.onNodeWithTag("reader_previous_chapter").fetchSemanticsNode().boundsInRoot
+        val next = compose.onNodeWithTag("reader_next_chapter").fetchSemanticsNode().boundsInRoot
+        val catalog = compose.onNodeWithTag(ReaderTestTags.READER_CHAPTER_PICKER).fetchSemanticsNode().boundsInRoot
+        assertTrue(next.right < previous.left && catalog.bottom <= next.top)
+        compose.onNodeWithText("评论").assertDoesNotExist()
+    }
+
+    @Test fun failedAndCancelledWritesRetainDraftAndNeverReplay() = runTest {
+        val attempts = mutableListOf<CommentCommand>()
+        val actions = CommentInteractions(work = setOf(CommentAction.POST)) {
+            attempts += it
+            if (attempts.size == 1) throw IOException("timeout")
+            throw CancellationException("left the sheet")
+        }
+        val composer = CommentComposer("book", false, actions)
+        composer.edit("保留草稿")
+        composer.submit()
+        assertEquals("保留草稿", composer.draft)
+        assertTrue(composer.message != null && !composer.sending)
+        assertEquals(1, attempts.size)
+        assertTrue(runCatching { composer.submit() }.exceptionOrNull() is CancellationException)
+        assertEquals("保留草稿", composer.draft)
+        assertTrue(!composer.sending)
+        assertEquals(2, attempts.size)
+    }
+
+    @Test fun toolbarOverflowDoesNotDuplicateOrLoseHostActions() {
+        val ids = listOf(
+            ReaderSection.THUMBNAILS, ReaderSection.BOOKMARKS, ReaderSection.AUTO_PAGE,
+            ReaderSection.DISPLAY, ReaderSection.LAYOUT, ReaderSection.EXPORT,
+        )
+        val config = ReaderMenuLayout(toolbar = ids, more = listOf(ReaderSection.EXPORT, ReaderSection.DISPLAY))
+        fun page(id: ReaderSection) = ReaderSettingsPage(id, id.name, "", RavenIcons.Outlined.Tune)
+        val menu = ReaderMenu(WorkLayout(menu = config), ids.map(::page), listOf(page(ReaderSection.SETTINGS)))
+        assertEquals(ids.take(4) + ReaderSection.SETTINGS, menu.toolbar.map { it.id })
+        assertEquals(ids.drop(4), menu.groups.flatten().map { it.id })
     }
 }

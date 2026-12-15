@@ -29,41 +29,31 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.NovelReaderTheme
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.model.ReaderSection
-import com.raven.app.feature.reader.ReaderSettingsMenu
 import com.raven.app.feature.reader.ReaderSettingsPage
-import com.raven.app.feature.reader.ReaderWork
 import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-internal fun NovelSettingsBottomSheet(
+internal fun novelSettingsPages(
     typography: NovelTypographySettings,
     display: NovelReaderDisplay,
-    work: ReaderWork,
     onUpdateTypography: ((NovelTypographySettings) -> NovelTypographySettings) -> Unit,
     onSelectFontFamily: (NovelFontFamily) -> Unit,
     onSelectPageAnimation: (NovelPageAnimation) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    ReaderSettingsMenu(
-        onDismiss = onDismiss,
-        work = work,
-        pages = listOf(
-            ReaderSettingsPage(ReaderSection.TYPOGRAPHY, "排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
-                NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
-            },
-            ReaderSettingsPage(ReaderSection.THEME, "主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
-                NovelThemeTab(typography.themeId) { id -> onUpdateTypography { it.copy(themeId = id) } }
-            },
-            ReaderSettingsPage(ReaderSection.READING, "阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {
-                NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
-            },
-            ReaderSettingsPage(ReaderSection.TTS, "音源", "系统朗读与第三方音源", RavenIcons.Outlined.Headphones) {
-                NovelTtsSourceTab()
-            },
-        ),
-    )
-}
+) = listOf(
+    ReaderSettingsPage(ReaderSection.TYPOGRAPHY, "排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
+        NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
+    },
+    ReaderSettingsPage(ReaderSection.THEME, "主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
+        NovelThemeTab(typography.themeId) { id -> onUpdateTypography { it.copy(themeId = id) } }
+    },
+    ReaderSettingsPage(ReaderSection.READING, "阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {
+        NovelReadingTab(typography, display.pageAnimation, onSelectPageAnimation, onUpdateTypography)
+    },
+    ReaderSettingsPage(ReaderSection.TTS, "音源", "系统朗读与第三方音源", RavenIcons.Outlined.Headphones) {
+        NovelTtsSourceTab()
+    },
+)
 
 @Composable
 private fun NovelTypographyTab(

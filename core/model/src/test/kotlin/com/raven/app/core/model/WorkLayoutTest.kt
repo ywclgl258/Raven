@@ -29,6 +29,14 @@ class WorkLayoutTest {
             """{"detail":["COMMENTS","COMMENTS"]}""",
             """{"reader":["THEME","THEME"]}""",
             """{"detail":["UNSUPPORTED"]}""",
+            """{"menu":{"toolbar":["MODE","MODE"]}}""",
+            """{"menu":{"more":["DISPLAY","DISPLAY"]}}""",
+            """{"menu":{"left":"NEXT"}}""",
+            """{"menu":{"top":["DETAIL","DETAIL"]}}""",
+            """{"reader":["CATALOG"]}""",
+            """{"discussion":{"previewCount":21}}""",
+            """{"discussion":{"previewLines":0}}""",
+            """{"discussion":{"detailCount":-1}}""",
         ).forEach { data ->
             assertTrue(runCatching { Json.decodeFromString<WorkLayout>(data) }.isFailure)
         }

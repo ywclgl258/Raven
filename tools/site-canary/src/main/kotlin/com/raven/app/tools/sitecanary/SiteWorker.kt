@@ -3,6 +3,7 @@ package com.raven.app.tools.sitecanary
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CatalogSite
+import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpRequest
@@ -89,14 +90,19 @@ object SiteWorker {
     private suspend fun SitePlugin.inspect(payload: String, signed: Boolean): String {
         if (signed) CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
         else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
-        if (payload != WorkDeclaration.INSPECT) return Json.encodeToString(descriptor)
-        val features = workFeatures()
-        return Json.encodeToString(WorkDeclaration(id, features.layout, features.comments != null, features.chapterComments != null))
+        val legacy = payload == WorkDeclaration.LEGACY_INSPECT
+        if (!legacy && payload != WorkDeclaration.INSPECT) return Json.encodeToString(descriptor)
+        return Json.encodeToString(workFeatures().declaration(id, legacy))
     }
 
     private val operations: Map<String, suspend (SitePlugin, String) -> String> = mapOf(
         "inspect" to { plugin, payload -> plugin.inspect(payload, signed = false) },
         "inspect-public" to { plugin, payload -> plugin.inspect(payload, signed = true) },
+        WorkDeclaration.INTERACT to operation {
+            val command = Json.decodeFromString<CommentCommand>(it)
+            requireNotNull(workFeatures().interactions).submit(command)
+            true
+        },
         WorkDeclaration.COMMENTS to operation {
             val request = Json.decodeFromString<WorkCommentRequest>(it)
             val features = workFeatures()

@@ -3,12 +3,15 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReaderMenuLayout
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.CopyCommentFeed
 import com.raven.app.core.sitespi.FeedSource
@@ -75,6 +78,15 @@ class MangacopySitePlugin @JvmOverloads constructor(
     }
 
     override suspend fun workFeatures() = WorkFeatures(
+        layout = WorkLayout(
+            menu = ReaderMenuLayout(
+                toolbar = listOf(
+                    ReaderSection.CATALOG, ReaderSection.COMMENTS, ReaderSection.MODE,
+                    ReaderSection.SPREAD, ReaderSection.SETTINGS,
+                ),
+            ),
+            discussion = CopyCommentFeed.discussionLayout,
+        ),
         comments = commentSource,
         chapterComments = WorkCommentSource { url, offset ->
             val uuid = parseChapterUuid(url)

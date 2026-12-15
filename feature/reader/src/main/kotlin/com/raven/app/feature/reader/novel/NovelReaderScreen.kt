@@ -215,13 +215,6 @@ private fun NovelReaderDialogs(
             onDismiss = actions.tocActions.closeSearch,
         )
     }
-    if (uiState.showSettingsSheet) {
-        NovelSettingsBottomSheet(
-            uiState.typography, uiState.display, actions.tocActions.work.collectAsStateWithLifecycle().value,
-            actions.typographyActions.updateTypography, actions.typographyActions.updateFontFamily, actions.typographyActions.updatePageAnimation,
-            { actions.tocActions.setSettingsSheetVisible(false) },
-        )
-    }
     val current = uiState.content
     if (lightboxImageUrl != null && current != null) {
         val urls = remember(current.chapterId) { current.blocks.filterIsInstance<NovelContentBlock.Image>().map { it.url } }

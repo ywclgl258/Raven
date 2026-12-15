@@ -91,9 +91,7 @@ internal fun LazyListScope.stripReaderPages(
                     )
                 }
             }
-            is StripFeedEntry.Discussion -> actions.chapterComments?.let { source ->
-                ChapterDiscussionPreview(entry, source, actions.onMoreComments)
-            }
+            is StripFeedEntry.Discussion -> ChapterDiscussionPreview(entry, actions.work, actions.onMoreComments)
         }
     }
 }

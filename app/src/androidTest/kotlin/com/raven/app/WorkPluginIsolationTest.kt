@@ -2,8 +2,10 @@ package com.raven.app
 
 import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.ReaderSection
+import com.raven.app.core.model.ReaderSideRow
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.WorkSection
 import com.raven.app.core.sitespi.CatalogSite
@@ -12,6 +14,7 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkCommentPage
+import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.feature.settings.SiteCodeBundle
 import com.raven.app.sites.comic.MangacopySitePlugin
 import com.raven.app.sites.novel.CopynovelSitePlugin
@@ -78,6 +81,20 @@ class WorkPluginIsolationTest {
         assertEquals(2, fixture.requests.size)
     }
 
+    @Test fun previousMangaDexUsesItsOriginalConstructor() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 29 && "previous-mangacopy.dex" in assets.list("").orEmpty())
+        val fixture = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest): SiteHttpResponse = error("Unexpected network")
+        }
+        val site = MangacopySitePlugin(fixture)
+        val bundle = SiteCodeBundle(site.javaClass.name, bytes("worker.dex"), bytes("previous-mangacopy.dex"))
+        val runner = IsolatedSiteRunner(test.targetContext, fixture)
+        val raw = runner.call(site.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)
+        val declaration = Json.decodeFromString<WorkDeclaration>(raw)
+        assertTrue(declaration.chapterComments && declaration.pagedComments)
+        assertNull(declaration.layout.menu.toolbar)
+    }
+
     @Test fun copyCommentsResolveParentIdsThroughTheWorkerWithoutFallback() = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= 29 && assets.list("").orEmpty().toSet().containsAll(listOf("mangacopy.dex", "copynovel.dex")))
         val fixture = object : HttpClientAdapter {
@@ -112,15 +129,22 @@ class WorkPluginIsolationTest {
                 runner.call(host.descriptor, bundle, operation, payload)
             }
             val features = plugin.workFeatures()
+            val legacy = runner.call(host.descriptor, bundle, "inspect", WorkDeclaration.LEGACY_INSPECT)
+            assertFalse(legacy.contains("\"discussion\"") || legacy.contains("\"menu\""))
+            assertEquals(CommentAvatar.SMALL, features.layout.discussion.avatar)
+            assertFalse(features.layout.discussion.dividers)
+            assertNull(features.interactions)
             val source = requireNotNull(features.comments)
             val page = source.loadComments(host.descriptor.baseUrl + path, 20)
             assertEquals("Hello", page.comments.single().body)
             assertNull(page.nextOffset)
             if (site is MangacopySitePlugin) {
+                assertEquals(ReaderSection.CATALOG, features.layout.menu.toolbar?.first())
                 val discussion = requireNotNull(features.chapterComments).loadComments(host.descriptor.baseUrl + path, 0)
                 assertEquals("Chapter eight", discussion.comments.single().body)
                 assertEquals(1, discussion.total)
             } else {
+                assertEquals(ReaderSideRow.PROGRESS, features.layout.menu.sideRow)
                 assertNull(features.chapterComments)
             }
         }

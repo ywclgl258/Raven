@@ -53,7 +53,7 @@ fun NovelDetailScreen(
     RavenWorkDetailScaffold(
         item = detail?.item,
         onBack = onBack,
-        actions = { if (detail != null) WorkCommentsAction(work.detailComments) },
+        actions = { if (detail != null) WorkCommentsAction(work) },
         notice = {
             uiState.actionMessage?.let { msg ->
                 RavenInlineBanner(

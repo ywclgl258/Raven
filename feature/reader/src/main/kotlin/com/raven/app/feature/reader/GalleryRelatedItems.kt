@@ -11,18 +11,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 
 internal fun LazyListScope.galleryCommentItems(
     detail: GalleryDetail,
     showAllCommentsState: MutableState<Boolean>,
+    layout: DiscussionLayout,
 ) {
     var showAllComments by showAllCommentsState
     if (detail.comments.isNotEmpty()) {
         item(key = "comments") {
             GalleryCommentsSection(
                 comments = detail.comments,
+                layout = layout,
                 showAllComments = showAllComments,
                 onExpandAllComments = { showAllComments = true },
             )

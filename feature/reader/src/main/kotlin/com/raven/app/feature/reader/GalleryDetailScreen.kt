@@ -95,7 +95,7 @@ private fun GalleryDetailScaffold(
         onBack = navigator::navigateBack,
         modifier = modifier.testTag(ReaderTestTags.GALLERY_DETAIL_SCREEN),
         actions = {
-            if (stageKey == 3) WorkCommentsAction(actions.work.detailComments)
+            if (stageKey == 3) WorkCommentsAction(actions.work)
             if (!uiState.isLocal && detail != null) {
                 RavenIconButton(onClick = actions.loadActions.loadDetail, contentDescription = "刷新") {
                     Icon(RavenIcons.Outlined.Refresh, contentDescription = null, tint = LocalRavenColors.current.inkPrimary)

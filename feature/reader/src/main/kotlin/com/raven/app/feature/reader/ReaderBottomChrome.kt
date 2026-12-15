@@ -71,29 +71,37 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
 @Composable
 internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenActions) {
     val scrubPreview by actions.streams.scrubPreviewState.collectAsStateWithLifecycle()
-    val work by actions.work.collectAsStateWithLifecycle()
     ReaderBottomControlBar(
         uiState = uiState,
         scrubPreview = scrubPreview,
         onScrubCancel = actions.viewportActions.endScrubPreview,
-        actions = ReaderBottomChromeActions(
-            onScrubPreview = actions.viewportActions.previewScrubPage,
-            onScrubCommit = { targetPage ->
-                actions.viewportActions.endScrubPreview()
-                actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
-            },
-            onOpenComments = if (work.hasReaderComments) {
-                { actions.panelActions.openSheet(ReaderSheet.Comments()) }
-            } else null,
-            chapterComments = work.chapterComments != null,
-            onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
-            onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
-            onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.SETTINGS) },
-            onPreviousChapter = actions.navigationActions.openPreviousChapter,
-            onNextChapter = actions.navigationActions.openNextChapter,
-            onOpenChapters = { actions.panelActions.openSheet(ReaderSheet.CHAPTERS) },
-            onJumpToPage = { page -> actions.navigationActions.jumpToPage(page, 0, false, uiState.displayMediaId) },
-        ),
+        actions = readerChromeActions(uiState, actions),
+    )
+}
+
+@Composable
+internal fun readerChromeActions(uiState: ReaderUiState, actions: ReaderScreenActions): ReaderBottomChromeActions {
+    val work by actions.work.collectAsStateWithLifecycle()
+    return ReaderBottomChromeActions(
+        onScrubPreview = actions.viewportActions.previewScrubPage,
+        onScrubCommit = { targetPage ->
+            actions.viewportActions.endScrubPreview()
+            actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
+        },
+        onOpenComments = if (work.hasReaderComments) {
+            { actions.panelActions.openSheet(ReaderSheet.Comments()) }
+        } else null,
+        chapterComments = work.chapterComments != null,
+        onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
+        onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
+        onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.Settings()) },
+        onPreviousChapter = actions.navigationActions.openPreviousChapter,
+        onNextChapter = actions.navigationActions.openNextChapter,
+        onOpenChapters = { actions.panelActions.openSheet(ReaderSheet.CHAPTERS) },
+        onJumpToPage = { page -> actions.navigationActions.jumpToPage(page, 0, false, uiState.displayMediaId) },
+        layout = work.layout,
+        pages = readerSettingsPages(uiState, actions),
+        onPage = { actions.panelActions.openSheet(ReaderSheet.Settings(it)) },
     )
 }
 

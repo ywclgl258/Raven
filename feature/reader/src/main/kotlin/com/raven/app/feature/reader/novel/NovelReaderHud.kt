@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,15 +27,21 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSlider
-import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.core.model.ReaderSection
+import com.raven.app.core.model.ReaderTopAction
 import com.raven.app.feature.reader.R
+import com.raven.app.feature.reader.ReaderControlRows
 import com.raven.app.feature.reader.ReaderDiscussionSheet
+import com.raven.app.feature.reader.ReaderMenu
+import com.raven.app.feature.reader.ReaderSettingsMenu
+import com.raven.app.feature.reader.ReaderSettingsPage
+import com.raven.app.feature.reader.ReaderTopActions
 import com.raven.app.feature.reader.ReaderWork
 import kotlin.math.roundToInt
 
@@ -73,26 +78,7 @@ internal fun NovelReaderHudOverlay(
                         Text(uiState.novelTitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                RavenIconButton(
-                    icon = RavenIcons.Outlined.BookmarkBorder,
-                    contentDescription = "书签与笔记",
-                    onClick = { actions.noteActions.setAnnotationsSheetVisible(true) },
-                )
-                RavenIconButton(
-                    icon = RavenIcons.Outlined.Search,
-                    contentDescription = "书内搜索",
-                    onClick = actions.tocActions.openSearch,
-                )
-                RavenIconButton(
-                    icon = if (uiState.autoScrollEnabled) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
-                    contentDescription = if (uiState.autoScrollEnabled) "暂停自动滚屏" else "开始自动滚屏",
-                    onClick = actions.navigationActions.toggleAutoScroll,
-                )
-                RavenIconButton(
-                    icon = if (ttsActive) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Headphones,
-                    contentDescription = if (ttsActive) "停止听书" else "开始听书",
-                    onClick = onToggleTts,
-                )
+                NovelTopActions(uiState, actions, ttsActive, onToggleTts)
             }
         }
         AnimatedVisibility(
@@ -104,16 +90,80 @@ internal fun NovelReaderHudOverlay(
             Column(
                 modifier = Modifier.fillMaxWidth().background(colors.surface1).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
-                NovelChapterControls(
-                    actions.tocActions.work.collectAsStateWithLifecycle().value, uiState.content,
-                    actions.navigationActions.openPreviousChapter, actions.navigationActions.openNextChapter,
-                    { actions.tocActions.setTocSheetVisible(true) }, { actions.tocActions.setSettingsSheetVisible(true) },
-                    onExportTxt,
-                )
+                NovelBottomControls(uiState, actions, onExportTxt) {
+                    NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun NovelTopActions(
+    uiState: NovelReaderUiState,
+    actions: NovelReaderActions,
+    ttsActive: Boolean,
+    onToggleTts: () -> Unit,
+) {
+    val keep = buildSet {
+        if (uiState.autoScrollEnabled) add(ReaderTopAction.AUTO_SCROLL)
+        if (ttsActive) add(ReaderTopAction.LISTEN)
+    }
+    ReaderTopActions(
+        actions.tocActions.work.collectAsStateWithLifecycle().value.layout.menu.top,
+        ReaderTopAction.BOOKMARK to {
+            RavenIconButton(
+                icon = RavenIcons.Outlined.BookmarkBorder,
+                contentDescription = "书签与笔记",
+                onClick = { actions.noteActions.setAnnotationsSheetVisible(true) },
+            )
+        },
+        ReaderTopAction.SEARCH to {
+            RavenIconButton(
+                icon = RavenIcons.Outlined.Search,
+                contentDescription = "书内搜索",
+                onClick = actions.tocActions.openSearch,
+            )
+        },
+        ReaderTopAction.AUTO_SCROLL to {
+            RavenIconButton(
+                icon = if (uiState.autoScrollEnabled) RavenIcons.Outlined.Pause else RavenIcons.Outlined.PlayArrow,
+                contentDescription = if (uiState.autoScrollEnabled) "暂停自动滚屏" else "开始自动滚屏",
+                onClick = actions.navigationActions.toggleAutoScroll,
+            )
+        },
+        ReaderTopAction.LISTEN to {
+            RavenIconButton(
+                icon = if (ttsActive) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Headphones,
+                contentDescription = if (ttsActive) "停止听书" else "开始听书",
+                onClick = onToggleTts,
+            )
+        },
+        required = keep,
+    )
+}
+
+@Composable
+private fun NovelBottomControls(
+    uiState: NovelReaderUiState,
+    actions: NovelReaderActions,
+    onExportTxt: () -> Unit,
+    progress: @Composable () -> Unit,
+) {
+    val toc = actions.tocActions
+    val typography = actions.typographyActions
+    NovelChapterControls(
+        toc.work.collectAsStateWithLifecycle().value, uiState.content,
+        actions.navigationActions.openPreviousChapter, actions.navigationActions.openNextChapter,
+        { toc.setTocSheetVisible(true) }, { toc.setSettingsSheetVisible(true) }, onExportTxt,
+        pages = novelSettingsPages(
+            uiState.typography, uiState.display, typography.updateTypography,
+            typography.updateFontFamily, typography.updatePageAnimation,
+        ),
+        settingsVisible = uiState.showSettingsSheet,
+        onDismiss = { toc.setSettingsSheetVisible(false) },
+        progress = progress,
+    )
 }
 
 @Composable
@@ -125,36 +175,30 @@ internal fun NovelChapterControls(
     onOpenToc: () -> Unit,
     onOpenSettings: () -> Unit,
     onExportTxt: () -> Unit,
+    pages: List<ReaderSettingsPage> = emptyList(),
+    settingsVisible: Boolean = false,
+    onDismiss: () -> Unit = {},
+    progress: @Composable () -> Unit = {},
 ) {
     var showComments by rememberSaveable { mutableStateOf(false) }
-    val comments = stringResource(R.string.reader_comments)
+    var initial by rememberSaveable { mutableStateOf<ReaderSection?>(null) }
     val tools = listOfNotNull(
-        "目录" to onOpenToc,
-        if (work.hasReaderComments) comments to { showComments = true } else null,
-        "设置" to onOpenSettings,
-        "导出" to onExportTxt,
+        ReaderSettingsPage(ReaderSection.CATALOG, "目录", "", RavenIcons.AutoMirrored.List, onOpenToc),
+        if (work.hasReaderComments) ReaderSettingsPage(
+            ReaderSection.COMMENTS, stringResource(R.string.reader_comments), "", RavenIcons.Outlined.Groups,
+            onClick = { showComments = true },
+        ) else null,
+        ReaderSettingsPage(
+            ReaderSection.SETTINGS, "设置", "", RavenIcons.Outlined.Tune,
+            onClick = { initial = null; onOpenSettings() },
+        ),
+        ReaderSettingsPage(ReaderSection.EXPORT, "导出", "", RavenIcons.Outlined.SaveAlt, onExportTxt),
+        ReaderSettingsPage(ReaderSection.PREVIOUS, "上一章", "", RavenIcons.Outlined.SkipPrevious, onPrevious),
+        ReaderSettingsPage(ReaderSection.NEXT, "下一章", "", RavenIcons.Outlined.SkipNext, onNext),
     )
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        RavenIconButton(
-            icon = RavenIcons.Outlined.SkipPrevious,
-            contentDescription = "上一章",
-            onClick = onPrevious,
-        )
-        tools.forEach { (title, action) ->
-            RavenTextButton(
-                text = title,
-                onClick = action,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 2.dp),
-                accent = false,
-            )
-        }
-        RavenIconButton(
-            icon = RavenIcons.Outlined.SkipNext,
-            contentDescription = "下一章",
-            onClick = onNext,
-        )
-    }
+    val menu = ReaderMenu(work.layout, pages, tools, novel = true)
+    ReaderControlRows(menu, { initial = it; onOpenSettings() }, progress)
+    if (settingsVisible) ReaderSettingsMenu(menu, onDismiss, initial = initial)
     if (showComments) {
         ReaderDiscussionSheet(work, chapter?.url.orEmpty(), chapter?.title.orEmpty()) { showComments = false }
     }
