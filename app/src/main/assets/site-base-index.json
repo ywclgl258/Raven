@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "revision": 4,
+  "revision": 5,
   "entries": [
     {
       "id": "hanime1",
@@ -131,16 +131,16 @@
     {
       "id": "mangacopy",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.MangacopySitePlugin",
-      "sha256": "7fa0275c2b19b57461b85eb7ff85eb036a9607d9e3f8f5b8fc95372393a76e3f"
+      "sha256": "e16916a79c32c465670a3413ee305d798e2c2de2f045db7ea1e432384851daa3"
     },
     {
       "id": "relamanhua",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.RelamanhuaSitePlugin",
-      "sha256": "69963f3e228471b724d1fa563156313be4ceb5143b864dba43f70f4eac8edd59"
+      "sha256": "c9cde6e64f3eb389c3ee7f13fbc7412a700b20de0ae3f1c665af45084aa7c119"
     },
     {
       "id": "manwa2",
@@ -166,9 +166,9 @@
     {
       "id": "guazimanhua",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.GuazimanhuaSitePlugin",
-      "sha256": "8068782f6bff7857d6f6f6917dedc26d88d2aafcb81c4092b9dc67516a468f1b"
+      "sha256": "7fb8cf8e82e64213660a34337fb31ed9f345e364c626a562a20f0b749b83087b"
     },
     {
       "id": "4khd",
@@ -276,5 +276,5 @@
       "sha256": "d2ce6a225946f83b3f4f46d7b119a8e502d9207f53240501c70e095066d34342"
     }
   ],
-  "workerSha256": "fd791f50d569e308583dc2971d9b846b64935de3f6d9fce6eb18f63b9e1da531"
+  "workerSha256": "b0c6ea9c319858484ddbf94f2133d5c9dc020d5bed074500591c34acd188f163"
 }
