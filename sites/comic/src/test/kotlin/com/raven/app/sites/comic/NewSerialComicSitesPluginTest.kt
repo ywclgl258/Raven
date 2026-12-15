@@ -1022,4 +1022,36 @@ class NewSerialComicSitesPluginTest {
         val hipSlugs = hipFeed.items.single().tags.map { it.slug }.toSet()
         assertTrue("纯爱" in hipSlugs && "校园" in hipSlugs && "romance" in hipSlugs)
     }
+    /**
+     * S1: serial chapter identity must come from the site, never from a list position, so a
+     * reordered or reversed catalogue keeps every chapter ID and cannot fake "all new chapters".
+     */
+    @Test
+    fun `serial chapter ids stay site native and stable across reordered and reversed catalogues`() = runTest {
+        val http = FakeHttpClientAdapter()
+        var reversed = false
+        http.onMatch({ req -> req.url.contains("/api/v3/comic2/stable-work") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"comic":{"name":"Stable","path_word":"stable-work","cover":""},"groups":{"default":{"path_word":"default"}}}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/comic/stable-work/group/default/chapters") }) { req ->
+            val rows = (1..3).map { """{"uuid":"uuid-$it","name":"第 $it 话"}""" }
+            val ordered = if (reversed) rows.reversed() else rows
+            jsonResp(req, """{"code":200,"results":{"total":3,"offset":0,"list":[${ordered.joinToString(",")}]}}""")
+        }
+        val mangacopy = MangacopySitePlugin(http)
+
+        val forward = mangacopy.seriesSource.loadChapters("stable-work")
+        assertEquals(listOf("stable-work:uuid-1", "stable-work:uuid-2", "stable-work:uuid-3"), forward.map { it.id })
+
+        reversed = true
+        val backward = mangacopy.seriesSource.loadChapters("stable-work")
+        // Order follows upstream, identity does not.
+        assertEquals(forward.map { it.id }.toSet(), backward.map { it.id }.toSet())
+        assertEquals("stable-work:uuid-1", backward.last().id)
+        // The site-native uuid is exposed for callers that need the raw identity.
+        assertEquals("uuid-3", backward.first().extra["chapterUuid"])
+    }
 }

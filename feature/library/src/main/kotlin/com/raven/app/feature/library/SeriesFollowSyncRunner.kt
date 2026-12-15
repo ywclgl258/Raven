@@ -1,9 +1,12 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.SeriesCatalogIntegrity
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.classifySeriesCatalog
 import com.raven.app.core.network.SiteHttpClient
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
@@ -21,6 +24,8 @@ data class SeriesFollowSyncSummary(
     val newlyDiscoveredCount: Int = 0,
     val failedSourceCount: Int = 0,
     val skippedSourceCount: Int = 0,
+    /** Follows whose catalogue came back empty or truncated; their baseline was left untouched. */
+    val incompleteSourceCount: Int = 0,
 )
 
 /**
@@ -34,6 +39,7 @@ class SeriesFollowSyncRunner(
     private val siteRegistry: SiteRegistry,
     private val dispatchers: AppDispatchers,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val catalogStatus: SeriesCatalogStatus = SeriesCatalogStatus(),
 ) {
     internal val checks = SubscriptionChecks()
     private val cataloguePermits = Semaphore(2)
@@ -59,6 +65,7 @@ class SeriesFollowSyncRunner(
             newlyDiscoveredCount = outcomes.sumOf { it.newlyDiscovered },
             failedSourceCount = outcomes.count { it.failed },
             skippedSourceCount = outcomes.count { it.skipped },
+            incompleteSourceCount = outcomes.count { it.incompleteCatalog },
         )
     }
 
@@ -84,7 +91,14 @@ class SeriesFollowSyncRunner(
             ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
         return try {
             val chapters = source.loadChapters(follow.seriesId)
+            // An empty or truncated catalogue is never a "no updates" answer: keep the baseline,
+            // the seen chapter IDs and the reading progress intact and retry on the next check.
+            if (classifySeriesCatalog(follow.seenChapterIds, chapters) != SeriesCatalogIntegrity.COMPLETE) {
+                catalogStatus.markIncomplete(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
+                return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
+            }
             val discovered = subscriptionRepository.syncSeries(follow, chapters)
+            catalogStatus.clear(seriesFollowSourceKey(follow.siteId.value, follow.seriesId))
             val now = clockMs()
             val (nextAvg, nextAfter) = computeSmartUpdateSchedule(
                 previousLastCheckedAt = follow.lastCheckedAt,
@@ -105,12 +119,15 @@ class SeriesFollowSyncRunner(
             )
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            RavenLog.w(TAG, "Series catalogue check failed (" + error.javaClass.simpleName + ")")
             SourceCheckOutcome(sourceId = sourceId, failed = true)
         }
     }
 
     companion object {
+        private const val TAG = "SeriesFollowSync"
+
         internal fun sourceId(follow: SeriesFollow): String =
             "series:${follow.siteId.value}:${follow.seriesId}"
 

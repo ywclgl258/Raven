@@ -21,6 +21,8 @@ val libraryFeatureModule: Module = module {
             siteRegistry = get(),
         )
     }
+    single { SeriesCatalogStatus() }
+
     viewModel {
         SeriesFollowWorkbenchViewModel(
             subscriptions = get(),
@@ -28,6 +30,7 @@ val libraryFeatureModule: Module = module {
             downloads = get(),
             network = get(),
             dispatchers = get(),
+            catalogStatus = get(),
         )
     }
 
@@ -45,6 +48,7 @@ val libraryFeatureModule: Module = module {
             subscriptionRepository = get(),
             siteRegistry = get(),
             dispatchers = get(),
+            catalogStatus = get(),
         )
     }
 

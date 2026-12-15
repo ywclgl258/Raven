@@ -11,6 +11,8 @@ data class SourceCheckOutcome(
     val establishedBaseline: Boolean = false,
     val failed: Boolean = false,
     val skipped: Boolean = false,
+    /** The catalogue came back empty or truncated; no baseline or inbox write happened. */
+    val incompleteCatalog: Boolean = false,
 )
 
 /**
@@ -22,6 +24,8 @@ data class SubscriptionSyncSummary(
     val baselinedSourceCount: Int = 0,
     val failedSourceCount: Int = 0,
     val skippedSourceCount: Int = 0,
+    /** Follows whose catalogue was empty or truncated; the next check retries them. */
+    val incompleteSourceCount: Int = 0,
 ) {
     fun toStatusMessage(): String = buildString {
         val checkedSources = (totalSources - skippedSourceCount).coerceAtLeast(0)
@@ -43,6 +47,9 @@ data class SubscriptionSyncSummary(
         }
         if (failedSourceCount > 0) {
             append("（$failedSourceCount 个来源刷新失败）")
+        }
+        if (incompleteSourceCount > 0) {
+            append("（$incompleteSourceCount 个追更目录不完整，已保留进度）")
         }
     }
 }

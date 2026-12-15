@@ -113,6 +113,7 @@ open class SubscriptionSyncRunner(
             baselinedSourceCount = outcomes.count { it.establishedBaseline },
             failedSourceCount = outcomes.count { it.failed },
             skippedSourceCount = outcomes.count { it.skipped },
+            incompleteSourceCount = outcomes.count { it.incompleteCatalog },
         )
     }
 
@@ -161,6 +162,7 @@ open class SubscriptionSyncRunner(
             baselinedSourceCount = outcomes.count { it.establishedBaseline },
             failedSourceCount = outcomes.count { it.failed },
             skippedSourceCount = outcomes.count { it.skipped },
+            incompleteSourceCount = outcomes.count { it.incompleteCatalog },
         )
     }
 
