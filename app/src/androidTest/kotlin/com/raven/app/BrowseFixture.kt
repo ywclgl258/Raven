@@ -71,7 +71,7 @@ internal class BrowseFixture(
 
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val (prefix, page, index) = url.substringAfterLast('/').split('-')
-        return GalleryDetail(item(prefix, page.toInt(), index.toInt()), pageCount = 1)
+        return GalleryDetail(item(prefix, page.toInt(), index.toInt(), id), pageCount = 1)
     }
 
     override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage =
@@ -83,19 +83,19 @@ internal class BrowseFixture(
     private fun page(prefix: String, number: Int): FeedPage {
         val hasMore = number == 1 || (failLaterHomePage && prefix == "Home")
         return FeedPage(
-            items = (1..20).map { item(prefix, number, it) },
+            items = (1..20).map { item(prefix, number, it, id) },
             nextPage = (number + 1).takeIf { hasMore },
             hasMore = hasMore,
         )
     }
 
-    private fun item(prefix: String, page: Int, index: Int): MediaItem {
-        val key = "$prefix-$page-$index"
-        return MediaItem(id, key, "https://example.test/$key", MediaKind.COMIC, "$prefix $page:$index", dateLabel = "2026-05-08")
-    }
-
     companion object {
         val SITE_ID = SiteId.of("browse-position-test")
+
+        fun item(prefix: String, page: Int, index: Int, siteId: SiteId = SITE_ID): MediaItem {
+            val key = "$prefix-$page-$index"
+            return MediaItem(siteId, key, "https://example.test/$key", MediaKind.COMIC, "$prefix $page:$index", dateLabel = "2026-05-08")
+        }
     }
 }
 

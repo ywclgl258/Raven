@@ -92,8 +92,7 @@ class BrowseDownloadControlsAndroidTest {
         try {
             runBlocking { repository.upsertAll(downloads) }
             awaitTag("nav_library").performClick()
-            awaitTag("library_hub_tabs")
-            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            compose.selectLibrarySection("离线下载")
             awaitTag("downloads_screen")
             for (layout in listOf("downloads_list", "downloads_waterfall_grid")) {
                 val collection = compose.selectDownloadLayout(layout)
@@ -118,8 +117,7 @@ class BrowseDownloadControlsAndroidTest {
         try {
             runBlocking { repository.upsertAll(downloads) }
             awaitTag("nav_library").performClick()
-            awaitTag("library_hub_tabs")
-            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            compose.selectLibrarySection("离线下载")
             awaitTag("downloads_screen")
 
             val firstTag = "download_card_${downloads[0].id}"
@@ -199,8 +197,7 @@ class BrowseDownloadControlsAndroidTest {
         try {
             runBlocking { repository.upsertAll(downloads) }
             awaitTag("nav_library").performClick()
-            awaitTag("library_hub_tabs")
-            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            compose.selectLibrarySection("离线下载")
             val cardTag = "download_card_${target.id}"
             awaitTag(cardTag)
             compose.onNode(hasAnyAncestor(hasTestTag(cardTag)) and hasContentDescription("更多选项")).performClick()

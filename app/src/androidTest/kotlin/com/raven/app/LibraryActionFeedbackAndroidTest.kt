@@ -9,7 +9,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -187,11 +186,10 @@ class LibraryActionFeedbackAndroidTest {
     }
 
     private fun openLibraryTab(label: String) {
-        val sections = hasTestTag("library_hub_tabs") or hasTestTag("library_hub_section_list")
-        if (!compose.onNode(sections).isDisplayed()) {
+        if (!compose.onNode(librarySections).isDisplayed()) {
             awaitDisplayed(compose.onNodeWithTag("nav_library")).performClick()
         }
-        awaitDisplayed(compose.onNode(hasAnyAncestor(sections) and hasText(label))).performClick()
+        compose.selectLibrarySection(label)
     }
 
     private fun removeWaterfallFavorite(item: FavoriteItem) {

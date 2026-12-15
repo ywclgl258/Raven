@@ -147,9 +147,11 @@ class BrowsePositionAndroidTest {
     }
 
     private fun scrollToLastItemOnSecondPage(grid: SemanticsNodeInteraction, prefix: String) {
-        grid.performScrollToIndex(grid.indexOf("$prefix-1-20"))
-        compose.waitUntil(15_000) { grid.indexOf("$prefix-2-20") >= 0 }
-        grid.performScrollToIndex(grid.indexOf("$prefix-2-20"))
+        for (page in 1..2) {
+            val key = BrowseFixture.item(prefix, page, 20).browseKey
+            compose.waitUntil(15_000) { grid.indexOf(key) >= 0 }
+            grid.performScrollToIndex(grid.indexOf(key))
+        }
         compose.onNodeWithText("$prefix 2:20").assertIsDisplayed()
     }
 
@@ -187,9 +189,9 @@ class BrowsePositionAndroidTest {
         getUnclippedBoundsInRoot().top.toPx()
     }
 
-    private fun SemanticsNodeInteraction.indexOf(mediaId: String): Int =
+    private fun SemanticsNodeInteraction.indexOf(key: String): Int =
         fetchSemanticsNode().config.getOrNull(SemanticsProperties.IndexForKey)
-            ?.invoke("${BrowseFixture.SITE_ID.value}:$mediaId") ?: -1
+            ?.invoke(key) ?: -1
 
     private fun submitQuery(query: String, scenario: ActivityScenario<MainActivity>) {
         val field = await(compose.onNode(hasSetTextAction()))

@@ -11,7 +11,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -75,8 +74,7 @@ class CompletedDownloadPlaybackAndroidTest {
                 preferences.playback.setAutoplayVideo(true)
             }
             awaitTag("nav_library").performClick()
-            awaitTag("library_hub_tabs")
-            compose.onNode(hasAnyAncestor(hasTestTag("library_hub_tabs")) and hasText("离线下载")).performClick()
+            compose.selectLibrarySection("离线下载")
             awaitTag("downloads_screen")
             awaitTag("nav_search").performClick()
             awaitTag("search_mode_cross")
