@@ -33,6 +33,16 @@ class HipmhChapterCatalogTest {
     }
 
     @Test
+    fun missingChapterIdAmongValidOnesRejectsTheBaselineButStillAllowsPreview() = runTest {
+        val plugin = site { page("A", " ", "C", "C", pages = 1) }
+        val error = suspendRunCatching { plugin.seriesSource.loadChapters("work") }.exceptionOrNull()
+        assertTrue("Expected incomplete Hipmh catalogue, got $error", error is SiteException.TruncatedCatalog)
+        assertEquals(listOf("A", "C"), plugin.loadChapters("work").map { it.hid })
+        val recovered = site { page("A", "B", "C", "C", pages = 1) }
+        assertEquals(listOf("A", "B", "C"), recovered.seriesSource.loadChapters("work").map { it.id })
+    }
+
+    @Test
     fun earlierPageCountIsRememberedAndTheLimitCannotSilentlyTruncate() = runTest {
         val complete = site { page("h$it", pages = if (it == 1) 3 else null) }
         assertEquals(listOf("h1", "h2", "h3"), complete.seriesSource.loadChapters("work").map { it.id })

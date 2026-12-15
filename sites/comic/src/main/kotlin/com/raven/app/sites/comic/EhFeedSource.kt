@@ -63,7 +63,7 @@ private fun EhSharedEngine.validateFeedResponse(response: SiteHttpResponse, url:
     if (target?.queryParameter("act").equals("Login", ignoreCase = true)) {
         throw SiteException.AuthRequired("请重新登录后查看原站列表", siteId = siteId)
     }
-    if (target == null || !descriptor.matchesHost(target.host) || target.isEhWatched != (request.section == "watched")) {
+    if (target == null || !target.matchesEhFeed(descriptor, request.section)) {
         throw SiteException.ParseError("原站返回的地址与当前列表不符，请刷新列表", siteId = siteId)
     }
     return target.toString()

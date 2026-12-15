@@ -40,7 +40,7 @@ class ReaderProgressStoreTest {
         catalogue: List<MediaItem>,
         expectedSeen: List<String>,
         offline: Boolean = false,
-        save: suspend ReaderProgressStore.(ReaderUiState) -> Unit = { flushNow() },
+        save: suspend ReaderProgressStore.(ReaderUiState, (List<MediaItem>) -> Unit) -> Unit = { _, _ -> flushNow() },
     ) {
         val harness = ReaderTestHarness(StandardTestDispatcher(testScheduler), folder.newFolder())
         harness.seriesFollowDao.upsert(
@@ -55,7 +55,7 @@ class ReaderProgressStoreTest {
         )
         if (item == root) harness.historyRepository.saveReadingProgress(old)
         val detail = sampleGalleryDetail(site, item.id, pageCount = 2).copy(item = item)
-        val state = ReaderUiState(
+        var state = ReaderUiState(
             siteId = site, mediaId = item.id, url = item.url, offlineOnly = offline, detail = detail,
             chapters = catalogue, currentPage = 2, totalPages = 2,
         )
@@ -66,7 +66,7 @@ class ReaderProgressStoreTest {
             ),
             ReaderProgressStoreBindings(backgroundScope, harness.clock, { state }, { resolveReaderParent(it) }),
         )
-        store.save(state)
+        store.save(state) { state = state.copy(chapters = it) }
         runCurrent()
         val seen = harness.seriesFollowDao.getOne(site.value, root.id)?.seenChapterIds
         assertEquals("Only a uniquely bound completed chapter counts", expectedSeen, seen)
@@ -89,15 +89,35 @@ class ReaderProgressStoreTest {
 
     @Test
     fun offlineAndUnknownRootsNeverOverwriteTheLegacyRow() = runTest {
-        saveChapter(root, emptyList(), emptyList(), offline = true) { flush() }
-        saveChapter(root, emptyList(), emptyList()) { schedule(2, 0); flushNow() }
+        saveChapter(root, emptyList(), emptyList(), offline = true) { _, _ -> flush() }
+        saveChapter(root, emptyList(), emptyList()) { _, _ -> schedule(2, 0); flushNow() }
     }
 
     @Test
     fun boundRootRecordsItsRealChapterWhenFinishingOrExiting() = runTest {
-        saveChapter(root, listOf(chapter), listOf(chapter.id)) { completeStripChapter(it) }
-        saveChapter(root, listOf(chapter), listOf(chapter.id)) { flush() }
-        saveChapter(root, listOf(chapter, chapter), emptyList()) { completeStripChapter(it) }
+        saveChapter(root, listOf(chapter), listOf(chapter.id)) { state, _ -> completeStripChapter(state) }
+        saveChapter(root, listOf(chapter), listOf(chapter.id)) { _, _ -> flush() }
+        saveChapter(root, listOf(chapter, chapter), emptyList()) { state, _ -> completeStripChapter(state) }
+    }
+
+    @Test
+    fun lateCatalogueBindsTheOriginalPageOnExitAndAfterDebounce() = runTest {
+        saveChapter(root, emptyList(), listOf(chapter.id)) { _, publish ->
+            schedule(2, 0)
+            publish(listOf(chapter))
+            flushNow()
+        }
+        saveChapter(root, emptyList(), listOf(chapter.id)) { _, publish ->
+            schedule(2, 0)
+            publish(listOf(chapter))
+            advanceTimeBy(ReaderViewModel.PROGRESS_SAVE_DEBOUNCE_MS + 1)
+        }
+        saveChapter(chapter, emptyList(), listOf(chapter.id)) { _, publish ->
+            schedule(2, 0)
+            advanceTimeBy(ReaderViewModel.PROGRESS_SAVE_DEBOUNCE_MS + 1)
+            publish(listOf(chapter))
+            flushNow()
+        }
     }
 
     @Test

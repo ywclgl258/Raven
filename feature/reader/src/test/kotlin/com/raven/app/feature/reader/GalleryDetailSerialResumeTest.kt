@@ -80,13 +80,15 @@ class GalleryDetailSerialResumeTest {
             )
         }
         val resumeDetail = serialDetail(chapters[1])
+        val requests = mutableListOf<String>()
         saveProgress(harness, chapters[0], page = 7)
         harness.historyRepository.saveReadingProgress(
             progressOf(chapters[1], page = 48, completed = true, nowMs = harness.nowMs + 1),
         )
         val loader = FakeReaderPageLoader(
             detailLoader = { _, mediaId, _, _ ->
-                val detail = if (mediaId == root.item.id) root else resumeDetail
+                requests += mediaId
+                val detail = if (mediaId == root.item.id) root else serialDetail(chapters.single { it.id == mediaId })
                 OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
             },
         )
@@ -94,6 +96,7 @@ class GalleryDetailSerialResumeTest {
 
         advanceUntilIdle()
 
+        assertEquals(listOf(root.item.id, chapters[1].id), requests)
         assertEquals(resumeDetail.item.id, viewModel.uiState.value.detail?.item?.id)
         assertEquals(48, viewModel.uiState.value.readingProgress?.currentPage)
 

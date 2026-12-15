@@ -165,6 +165,32 @@ class GalleryRootChapterBindingTest {
     }
 
     @Test
+    fun checkedCatalogueRefreshesChapterUrlsAndRefusesDisappearedChapters() {
+        val original = rootDetail("A")
+        val detail = original.copy(item = original.item.copy(extra = original.item.extra + ("requireChapterMatch" to "true")))
+        val saved = progress("$workId:B", 8).copy(url = "https://old.example/removed")
+        val state = uiState(detail, progressByMediaId = mapOf(saved.mediaId to saved))
+        assertEquals(chapter("B").url, state.resumeTarget?.item?.url)
+        assertEquals(8, state.resumeTarget?.startPage)
+        val missing = state.copy(chapters = listOf(chapter("A"), chapter("C")))
+        assertNull(missing.resumeTarget)
+        assertTrue(missing.resumeNeedsChapterPick)
+    }
+
+    @Test
+    fun resumeAfterCompletedChapterKeepsTheNextChaptersOwnPage() {
+        val detail = rootDetail("A").copy(item = chapter("A"))
+        val next = progress("$workId:B", 7)
+        val latest = progress("$workId:A", 40, completed = true).copy(updatedAt = next.updatedAt + 1)
+        val state = uiState(detail, progressByMediaId = listOf(next, latest).associateBy { it.mediaId })
+        val navigator = RecordingGalleryNavigator()
+        navigation(navigator, detail, state).openPrimary()
+        val opened = navigator.opens.single()
+        assertEquals(next.mediaId, opened.mediaId)
+        assertEquals(next.currentPage, opened.startPage)
+    }
+
+    @Test
     fun chapterProgressSurvivesANewerRootAndOfflineOnlyStaysOnTheDownload() {
         val detail = rootDetail("A").copy(item = chapter("A"))
         val own = progress("$workId:A", 7)

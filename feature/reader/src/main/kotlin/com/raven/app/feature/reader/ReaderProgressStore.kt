@@ -5,6 +5,7 @@ import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.GalleryDetail
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteId
@@ -68,12 +69,16 @@ internal class ReaderProgressStore(
     @Synchronized
     fun schedule(page: Int, scrollOffsetPx: Int) {
         if (stripHandoffInProgress) return
-        val write = primarySnapshot(state(), page, scrollOffsetPx) ?: return
+        val viewport = state()
+        val detail = viewport.detail ?: return
+        val write = primarySnapshot(viewport, page, scrollOffsetPx) ?: return
         pendingPrimary = write
         primaryJob?.cancel()
         primaryJob = viewModelScope.launch(dispatchers.io) {
             delay(ReaderViewModel.PROGRESS_SAVE_DEBOUNCE_MS)
-            if (writer.save(write)) synchronized(this@ReaderProgressStore) {
+            val current = state()
+            if (current.detail !== detail) return@launch
+            if (writer.save(write.bindChapter(current, detail.item))) synchronized(this@ReaderProgressStore) {
                 if (pendingPrimary === write) pendingPrimary = null
             }
         }
@@ -82,8 +87,8 @@ internal class ReaderProgressStore(
     @Synchronized
     fun scheduleAppended(chapter: SerialStripChapter, page: Int, scrollOffsetPx: Int) {
         if (stripHandoffInProgress) return
-        val write = snapshot(state(), chapter.detail, chapter.mediaId, chapter.url, chapter.title,
-            chapter.pageNumbers.size, page, scrollOffsetPx) ?: return
+        val write = snapshot(chapter.detail, chapter.mediaId, chapter.url, chapter.title,
+            chapter.pageNumbers.size, page, scrollOffsetPx)?.bindChapter(state(), chapter.detail.item) ?: return
         pendingAppended = write
         appendedJob?.cancel()
         appendedJob = viewModelScope.launch(dispatchers.io) {
@@ -128,14 +133,18 @@ internal class ReaderProgressStore(
     }
 
     private fun primaryForFlush(viewport: ReaderUiState): ReaderProgressWrite? {
+        val item = viewport.detail?.item ?: return null
         val page = viewport.currentPage
         val offset = viewport.stripScrollOffsetPx
         val matches = { write: ReaderProgressWrite ->
             write.progress.currentPage == page && write.progress.scrollOffsetPx == offset
         }
-        pendingPrimary?.takeIf(matches)?.let { return it }
-        if (writer.lastSaved(mediaId)?.let(matches) == true) return null
-        return primarySnapshot(viewport, page, offset).also { pendingPrimary = it }
+        val anchor = pendingPrimary?.takeIf(matches) ?: primarySnapshot(viewport, page, offset) ?: return null
+        val write = anchor.bindChapter(viewport, item)
+        val saved = writer.lastSaved(write.progress.mediaId)
+        if (saved != null && matches(saved) && saved.completedChapterId == write.completedChapterId) return null
+        pendingPrimary = anchor
+        return write
     }
 
     @Synchronized
@@ -163,8 +172,8 @@ internal class ReaderProgressStore(
             pendingAppended = null
             val jobs = listOfNotNull(primaryJob, appendedJob, finalJob)
             cancel()
-            val write = snapshot(viewport, detail, tail?.mediaId ?: mediaId, tail?.url ?: detail.item.url,
-                detail.item.title, total, total, offset, completed = true)
+            val write = snapshot(detail, tail?.mediaId ?: mediaId, tail?.url ?: detail.item.url,
+                detail.item.title, total, total, offset, completed = true)?.bindChapter(viewport, detail.item)
             jobs to write
         }
         jobs.forEach { it.join() }
@@ -187,11 +196,19 @@ internal class ReaderProgressStore(
 
     private fun primarySnapshot(viewport: ReaderUiState, page: Int, offset: Int): ReaderProgressWrite? {
         val detail = viewport.detail ?: return null
-        return snapshot(viewport, detail, mediaId, detail.item.url, detail.item.title, viewport.totalPages, page, offset)
+        return snapshot(detail, mediaId, detail.item.url, detail.item.title, viewport.totalPages, page, offset)
+    }
+
+    /** The catalogue may arrive after the viewport moves. Bind at persistence time without changing the anchor's timestamp. */
+    private fun ReaderProgressWrite.bindChapter(viewport: ReaderUiState, item: MediaItem): ReaderProgressWrite {
+        val chapter = viewport.chapters.boundSerialChapter(item, progress.seriesId, progress.mediaId) ?: return this
+        val bound = if (progress.mediaId == progress.seriesId) {
+            progress.copy(mediaId = chapter.id, url = chapter.url, title = chapter.title)
+        } else progress
+        return ReaderProgressWrite(version, bound, chapter.id)
     }
 
     private fun snapshot(
-        viewport: ReaderUiState,
         detail: GalleryDetail,
         id: String,
         url: String,
@@ -204,20 +221,17 @@ internal class ReaderProgressStore(
         if (isInvalidSiteId) return null
         val total = totalPages.coerceAtLeast(1)
         val series = seriesFor(detail)
-        val chapter = viewport.chapters.boundSerialChapter(detail.item, series?.seriesId, id)
-        val bound = chapter?.takeIf { id == series?.seriesId }
         return ReaderProgressWrite(
             version = ++nextVersion,
             progress = ReadingProgress(
-                siteId = siteId, mediaId = bound?.id ?: id, url = bound?.url ?: url.ifBlank { routeUrl },
-                title = bound?.title ?: title,
+                siteId = siteId, mediaId = id, url = url.ifBlank { routeUrl }, title = title,
                 coverUrl = detail.item.coverUrl, kind = detail.item.kind,
                 currentPage = page.coerceIn(1, total), totalPages = total, completed = completed,
                 updatedAt = clock(), scrollOffsetPx = offset.coerceAtLeast(0), seriesId = series?.seriesId,
                 seriesTitle = series?.title?.takeIf(String::isNotBlank),
                 seriesUrl = series?.url?.takeIf(String::isNotBlank),
             ),
-            completedChapterId = chapter?.id,
+            completedChapterId = null,
         )
     }
 

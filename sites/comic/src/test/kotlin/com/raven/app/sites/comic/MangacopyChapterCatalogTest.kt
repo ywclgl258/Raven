@@ -50,19 +50,39 @@ class MangacopyChapterCatalogTest {
 
     @Test
     fun repeatedOrInvalidPageCannotFillTheDeclaredTotal() = runTest {
-        for (second in listOf("""{"uuid":"D"}""", """{"name":"missing uuid"}""")) {
+        val invalidPages = listOf(
+            """{"list":[{"uuid":"D"}]}""",
+            """{"list":[{"name":"missing uuid"}]}""",
+            """{"total":5,"list":[{"name":"missing uuid"},{"uuid":"E"}]}""",
+            """{"offset":4,"list":[{"uuid":"E"}]}""",
+        )
+        for (second in invalidPages) {
             val http = FakeHttpClientAdapter { req ->
                 val results = when {
                     "/comic2/" in req.url -> """{"comic":{"name":"Work","path_word":"work"}}"""
                     "offset=0" in req.url -> """{"total":4,"list":[{"uuid":"A"},{"uuid":"B"},{"uuid":"D"}]}"""
-                    else -> """{"list":[$second]}"""
+                    else -> second
                 }
                 jsonResp(req, """{"code":200,"results":$results}""")
             }
             val error = suspendRunCatching { MangacopySitePlugin(http).seriesSource.loadChapters("work") }.exceptionOrNull()
-            assertTrue("Expected incomplete Copy catalogue, got $error", error is SiteException.TruncatedCatalog)
+            assertTrue("Expected incomplete Copy catalogue for $second, got $error", error is SiteException.TruncatedCatalog)
             assertEquals(SiteId.MANGACOPY, (error as SiteException).siteId)
         }
+    }
+
+    @Test
+    fun aGroupWithoutAPathCannotSilentlyDisappearFromTheCatalogue() = runTest {
+        val http = FakeHttpClientAdapter { req ->
+            val results = if ("/comic2/" in req.url) {
+                """{"groups":{"a":{"path_word":"a"},"b":{"name":"Missing group"}}}"""
+            } else {
+                """{"total":1,"list":[{"uuid":"A"}]}"""
+            }
+            jsonResp(req, """{"code":200,"results":$results}""")
+        }
+        val error = suspendRunCatching { MangacopySitePlugin(http).seriesSource.loadChapters("work") }.exceptionOrNull()
+        assertTrue("Expected incomplete Copy catalogue, got $error", error is SiteException.TruncatedCatalog)
     }
 
     @Test

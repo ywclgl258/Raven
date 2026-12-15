@@ -43,9 +43,7 @@ internal class GalleryDetailNavigation(
     }
 
     fun openChapter(chapter: MediaItem) {
-        val saved = uiState.readingProgressByMediaId[chapter.id]
-        val page = saved?.currentPage?.takeIf { !saved.completed && it > 0 }
-            ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
+        val page = uiState.chapterResumePage(chapter) ?: RavenRoute.Reader.UNSPECIFIED_START_PAGE
         read(chapter, page)
     }
     fun openChapterDetail(chapter: MediaItem) = navigator.openGallery(

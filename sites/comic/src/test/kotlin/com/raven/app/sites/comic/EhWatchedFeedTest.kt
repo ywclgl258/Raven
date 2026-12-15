@@ -43,6 +43,28 @@ class EhWatchedFeedTest {
     }
 
     @Test
+    fun accessWarningsInTitlesDoNotMaskValidCardsOrOverrideRealErrors() = runTest {
+        val messages = listOf("temporarily banned", "Image View Limit Exceeded", "This gallery has been removed")
+        for (title in messages) {
+            body = listing(title)
+            assertEquals(title, plugin.feedSource.loadFeed(watched).items.single().title)
+            assertEquals(title, plugin.feedSource.loadHome().primaryFeedPage?.items?.single()?.title)
+        }
+        body += "<p>Your IP address has been temporarily banned</p>"
+        assertTrue(feedFailure() is SiteException.RateLimited)
+    }
+
+    @Test
+    fun publicListsRejectNonFeedRedirectsEvenWhenThePageContainsCards() = runTest {
+        body = listing("private")
+        for (path in listOf("/mytags", "/favorites.php", "/%77atched", "/g/711/abc123/")) {
+            finalUrl = "https://e-hentai.org$path"
+            val error = feedFailure(FeedRequest(plugin.id))
+            assertTrue("Unexpected public list at $path", error is SiteException.ParseError)
+        }
+    }
+
+    @Test
     fun longEncodedSearchAcceptsItsOwnUrlButStillRejectsRedirectsToWatched() = runTest {
         val search = FeedRequest(
             plugin.id, query = "山".repeat(450), language = ComicLanguage.JAPANESE,

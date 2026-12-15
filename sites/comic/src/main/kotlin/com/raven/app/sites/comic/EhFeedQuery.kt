@@ -11,6 +11,11 @@ import com.raven.app.core.model.SiteId
 
 internal val ComicUrl.isEhWatched: Boolean get() = encodedPath == "/watched" || encodedPath == "/watched/"
 
+private val publicFeedPaths = setOf("/", "/popular", "/popular/", "/toplist.php")
+
+internal fun ComicUrl.matchesEhFeed(descriptor: SiteDescriptor, section: String?): Boolean =
+    descriptor.matchesHost(host) && if (section == "watched") isEhWatched else encodedPath in publicFeedPaths
+
 /**
  * Builds E-Hentai/ExHentai gallery-list URLs from feed requests: native discovery surfaces,
  * `f_cats` bitmask categories, language/`advsearch` toggles, and advanced filter parameters.
@@ -27,11 +32,8 @@ internal class EhFeedQuery(
         val cursorRaw = request.cursor?.trim().orEmpty()
         if (cursorRaw.isNotEmpty()) {
             val cursor = ComicUrl.parseStrictHttps(cursorRaw)
-                ?.takeIf { descriptor.matchesHost(it.host) && it.encodedPath in VALID_CURSOR_PATHS }
+                ?.takeIf { it.matchesEhFeed(descriptor, request.section) }
                 ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
-            if ((request.section == "watched") != cursor.isEhWatched) {
-                throw SiteException.ParseError("原站翻页地址与当前列表不符，请刷新列表", siteId = siteId)
-            }
             return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
         }
 
@@ -225,11 +227,6 @@ internal class EhFeedQuery(
     }
 
     private companion object {
-        private val VALID_CURSOR_PATHS: Set<String> = setOf(
-            "/", "/popular", "/popular/",
-            // Native discovery surfaces whose pagination links (e.g. `/toplist.php?...&p=2`) are valid.
-            "/toplist.php", "/watched", "/watched/",
-        )
         private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
         private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
     }

@@ -13,7 +13,6 @@ import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.ReaderMode
 import com.raven.app.core.model.provenChapterId
 import com.raven.app.core.model.toResumeRecord
-import com.raven.app.core.model.workId
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -148,7 +147,7 @@ data class GalleryDetailUiState(
             nextUnreadChapter?.let { chapter ->
                 return GalleryResumeTarget(
                     item = chapter,
-                    startPage = 1,
+                    startPage = chapterResumePage(chapter) ?: RavenRoute.Reader.FIRST_PAGE,
                     completed = false,
                     isOtherChapter = chapter.id != currentDetail.item.id,
                 )
@@ -168,6 +167,9 @@ data class GalleryDetailUiState(
     private val displayedMediaId: String
         get() = detail?.item?.id?.takeIf(String::isNotBlank) ?: mediaId
 
+    private val requiresChapterMatch: Boolean
+        get() = detail?.item?.extra?.get("requireChapterMatch") == "true"
+
     private val ownProgress: ReadingProgress?
         get() {
             val id = displayedMediaId
@@ -177,7 +179,7 @@ data class GalleryDetailUiState(
     /** A bare work row cannot identify the chapter displayed by a later catalogue. */
     val resumeNeedsChapterPick: Boolean
         get() = !offlineOnly && serialWorkId == displayedMediaId && !detail?.chaptersUrl.isNullOrBlank() &&
-            chapters.size != 1 && ownProgress != null && workResumeProgress == null
+            chapters.size != 1 && (ownProgress != null || requiresChapterMatch && latestChapter != null) && workResumeProgress == null
 
     val offlineOpenPage: Int
         get() {
@@ -191,10 +193,18 @@ data class GalleryDetailUiState(
         get() {
             val work = serialWorkId ?: return ownProgress
             if (offlineOnly) return ownProgress?.takeIf { it.toResumeRecord().provenChapterId() != null }
-            return (readingProgressByMediaId.values.asSequence() + sequenceOf(readingProgress).filterNotNull())
-                .filter { it.siteId == siteId && it.workId == work && it.toResumeRecord().provenChapterId() != null }
-                .maxByOrNull { it.updatedAt }
+            val latest = latestChapter ?: return null
+            if (!requiresChapterMatch) return latest
+            val chapter = chapters.singleOrNull { it.siteId == siteId && it.id == latest.mediaId } ?: return null
+            return latest.copy(url = chapter.url)
         }
+
+    private val latestChapter: ReadingProgress?
+        get() = (readingProgressByMediaId.values.asSequence() + sequenceOf(readingProgress).filterNotNull())
+            .latestSerialChapter(siteId, serialWorkId ?: return null)
+
+    internal fun chapterResumePage(chapter: MediaItem): Int? = readingProgressByMediaId[chapter.id]
+        ?.takeIf { it.siteId == chapter.siteId && !it.completed && it.currentPage > 0 }?.currentPage
 
     val resumeStartPage: Int
         get() = resumeTarget?.startPage ?: offlineOpenPage

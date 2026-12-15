@@ -48,7 +48,7 @@ internal data class GalleryChapterControllerBindings(
 
 /**
  * Chapter list loading for serial comics on the gallery detail page: manual refresh, initial
- * auto-resume to the newest unfinished chapter, work-series identity, and series follow toggling.
+ * auto-resume to the most recently read chapter, work-series identity, and series follow toggling.
  *
  * Extracted from [GalleryDetailViewModel]; the ViewModel keeps thin delegates so its public API
  * and call sites stay unchanged.
@@ -112,12 +112,10 @@ internal class GalleryChapterController(
             val readingHistory = readerResult {
                 history.observeReadingProgressBySite(siteId).first()
             }.getOrElse { emptyList() }
-            val candidates = readingHistory.filter {
-                it.mediaId != detail.item.id && it.mediaId in chapterIds && it.currentPage > 0
-            }
-            // Prefer the newest unfinished chapter; a finished chapter is only a fallback.
-            val resume = candidates.firstOrNull { !it.completed } ?: candidates.firstOrNull() ?: return@launch
-            val chapter = chapters.firstOrNull { it.id == resume.mediaId } ?: return@launch
+            val work = resolveWorkSeriesId(detail) ?: return@launch
+            val resume = readingHistory.asSequence().filter { it.mediaId in chapterIds }
+                .latestSerialChapter(siteId, work) ?: return@launch
+            val chapter = chapters.singleOrNull { it.id == resume.mediaId } ?: return@launch
             val snapshot = try {
                 withContext(dispatchers.io) { pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false) }
             } catch (ce: CancellationException) {

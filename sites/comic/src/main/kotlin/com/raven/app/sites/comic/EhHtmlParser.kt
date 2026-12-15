@@ -23,24 +23,23 @@ internal class EhHtmlParser(
     internal val linkResolver: LinkResolver,
 ) {
 
-    fun checkAccess(body: String) {
-        if (body.contains("Image View Limit Exceeded", ignoreCase = true)) {
+    fun checkAccess(body: String, feed: Document? = null) {
+        // Titles and tags inside a gallery grid can quote the site's own warning messages.
+        fun hasWarning(message: String) = body.contains(message, ignoreCase = true) &&
+            (feed == null || feed.getElementsContainingOwnText(message).any { it.closest(".itg") == null })
+        if (hasWarning("Image View Limit Exceeded")) {
             throw SiteException.QuotaExceeded(
                 message = "原站图片配额已用尽，请稍后重试",
                 siteId = siteId,
             )
         }
-        if (body.contains("temporarily banned", ignoreCase = true) ||
-            body.contains("excessive pageloads", ignoreCase = true)
-        ) {
+        if (hasWarning("temporarily banned") || hasWarning("excessive pageloads")) {
             throw SiteException.RateLimited(
                 message = "原站访问频率已受限，请稍后重试",
                 siteId = siteId,
             )
         }
-        if (body.contains("This gallery has been removed", ignoreCase = true) ||
-            body.contains("pining for the fjords", ignoreCase = true)
-        ) {
+        if (hasWarning("This gallery has been removed") || hasWarning("pining for the fjords")) {
             throw SiteException.NotFound(
                 message = "该画廊已被原站移除",
                 siteId = siteId,

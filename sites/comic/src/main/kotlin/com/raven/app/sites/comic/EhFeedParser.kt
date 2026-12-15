@@ -23,8 +23,8 @@ internal fun EhHtmlParser.ehParseFeed(
     clientLanguage: ComicLanguage,
     heading: String,
 ): FeedPage {
-    checkAccess(body)
     val doc = Jsoup.parse(body, baseUrl)
+    checkAccess(body, doc)
     val watched = ComicUrl.parseStrictHttps(baseUrl)?.isEhWatched == true
     if (watched) validateWatchedAccess(doc)
     val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()

@@ -39,7 +39,7 @@ internal suspend fun HipmhSitePlugin.loadChapters(
         val data = fetchChapterPage(shortMid, page, throwOnError)?.safeObject("data")
         data?.safeInt("total_pages")?.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
         val items = data?.safeArray("items").orEmpty()
-        if (collectChapterItems(items, seen) == 0) {
+        if (collectChapterItems(items, seen, throwOnError) == 0) {
             if (throwOnError && ((declaredPages ?: 0) > 1 || items.isNotEmpty())) throw truncatedChapters()
             break
         }
@@ -81,17 +81,23 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
     }
 }
 
-private fun collectChapterItems(items: List<JsonElement>, seen: MutableMap<String, ChapterEntry>): Int {
-    var addedThisPage = 0
+private fun collectChapterItems(
+    items: List<JsonElement>,
+    seen: MutableMap<String, ChapterEntry>,
+    strict: Boolean,
+): Int {
+    val before = seen.size
     items.forEach { element ->
-        val obj = element as? JsonObject ?: return@forEach
-        val hid = obj.safeString("hid").takeIf { it.isNotBlank() } ?: return@forEach
-        val title = HtmlUrlCleaner.cleanText(obj.safeString("title").ifBlank { "章节" })
-        if (seen.putIfAbsent(hid, ChapterEntry(hid, title)) == null) {
-            addedThisPage++
+        val obj = element as? JsonObject
+        val hid = obj?.safeString("hid")
+        if (hid.isNullOrBlank()) {
+            if (strict) throw truncatedChapters()
+            return@forEach
         }
+        val title = HtmlUrlCleaner.cleanText(obj.safeString("title").ifBlank { "章节" })
+        seen.putIfAbsent(hid, ChapterEntry(hid, title))
     }
-    return addedThisPage
+    return seen.size - before
 }
 
 private fun truncatedChapters() =
