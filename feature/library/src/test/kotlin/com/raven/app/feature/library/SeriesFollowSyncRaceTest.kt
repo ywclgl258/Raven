@@ -1,18 +1,8 @@
 package com.raven.app.feature.library
 
-import com.raven.app.core.model.InboxSourceKind
-import com.raven.app.core.model.ReadingProgress
-import com.raven.app.core.model.SeriesFollow
-import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.UpdateInboxItem
-import com.raven.app.core.sitespi.SeriesSource
-import com.raven.app.core.model.MediaItem
-import com.raven.app.core.model.MediaKind
-import com.raven.app.core.database.repository.followSeries
-import com.raven.app.core.database.repository.observeSeriesFollows
 import com.raven.app.core.database.repository.recordSeriesChapterRead
 import com.raven.app.core.database.repository.unfollowSeries
+import com.raven.app.core.model.SiteException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -28,211 +18,144 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * S1 follow checks must decide on the row they find inside the write transaction, never on the
- * snapshot captured before the network call, so a chapter read mid-flight cannot be lost.
+ * snapshot captured before the network call, so a chapter read or a cancel/re-follow mid-flight
+ * cannot be lost. Every case runs through the shared [SeriesFollowTestHarness].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SeriesFollowSyncRaceTest {
-
     @get:Rule
     val mainRule = MainDispatcherRule()
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private val site = SiteId.MANGACOPY
+    private fun newHarness(name: String) = SeriesFollowTestHarness(mainRule.dispatcher, tempFolder.newFolder(name))
 
-    private fun chapter(index: Int) = MediaItem(
-        siteId = site,
-        id = "series:chapter-$index",
-        url = "https://mangacopy.example/comic/series/chapter-$index",
-        kind = MediaKind.SERIAL_COMIC,
-        title = "第 $index 话",
-    )
+    private fun SeriesFollowTestHarness.sourceKey() = seriesFollowSourceKey(site.value, seriesId)
 
     @Test
     fun `a chapter read while the request is in flight is never overwritten by the old response`() = runTest {
         val gate = CompletableDeferred<Unit>()
+        val harness = newHarness("race-inflight")
         // The site answers with the same two chapters the follow already knew.
-        val plugin = FakeLibrarySitePlugin(
-            descriptor = com.raven.app.core.model.SiteDescriptor(
-                id = site,
-                displayName = "MangaCopy",
-                shortName = "MangaCopy",
-                primaryKind = MediaKind.SERIAL_COMIC,
-                defaultHost = "mangacopy.example",
-            ),
-            seriesSource = object : SeriesSource {
-                override suspend fun loadChapters(seriesId: String): List<MediaItem> {
-                    gate.await()
-                    return listOf(chapter(1), chapter(2))
-                }
-            },
-        )
-        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("race-inflight"), plugins = listOf(plugin))
-        val repository = harness.subscriptionRepository
-        val status = SeriesCatalogStatus()
-        repository.followSeries(
-            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
-            listOf(chapter(1), chapter(2)),
-        )
-        val runner = SeriesFollowSyncRunner(
-            subscriptionRepository = repository,
-            siteRegistry = harness.siteRegistry,
-            dispatchers = harness.dispatchers,
-            clockMs = harness.clock,
-            catalogStatus = status,
-        )
-        val before = repository.observeSeriesFollows().first().single()
+        harness.chapters = listOf(harness.chapter(1), harness.chapter(2))
+        harness.script = listOf({ gate.await(); harness.chapters })
+        harness.follow(1, 2)
+        val stale = harness.current()
 
         // Start the check, then read chapter 3 while the response is still in flight.
-        val pending = async { runner.syncFollow(repository.observeSeriesFollows().first().single(), forceRefresh = true) }
+        val pending = async { harness.runner.syncFollow(stale, forceRefresh = true) }
         runCurrent()
-        assertTrue(repository.recordSeriesChapterRead(site, "series", "series:chapter-3"))
-        harness.nowMs += 60_000L
+        assertTrue(harness.repository.recordSeriesChapterRead(harness.site, harness.seriesId, "${harness.seriesId}:chapter-3"))
+        harness.harness.nowMs += 60_000L
         gate.complete(Unit)
         val outcome = pending.await()
 
-        val after = repository.observeSeriesFollows().first().single()
+        val after = harness.current()
         // The stale A,B answer must not re-base the follow that now knows A,B,C.
-        assertEquals(before.lastCheckedAt, after.lastCheckedAt)
-        assertEquals(listOf("series:chapter-1", "series:chapter-2", "series:chapter-3"), after.seenChapterIds)
-        assertEquals(before.nextCheckAfterMs, after.nextCheckAfterMs)
+        assertEquals(stale.lastCheckedAt, after.lastCheckedAt)
+        assertEquals(listOf("${harness.seriesId}:chapter-1", "${harness.seriesId}:chapter-2", "${harness.seriesId}:chapter-3"), after.seenChapterIds)
+        assertEquals(stale.nextCheckAfterMs, after.nextCheckAfterMs)
         assertTrue("a shrunk answer is an incomplete catalogue", outcome.incompleteCatalog)
         assertFalse(outcome.failed)
-        assertTrue(repository.observeUnreadInbox().first().isEmpty())
-        assertTrue(status.entries.value.containsKey(seriesFollowSourceKey(site.value, "series")))
+        assertTrue(harness.repository.observeUnreadInbox().first().isEmpty())
+        assertTrue(harness.status.entries.value.containsKey(harness.sourceKey()))
     }
 
     @Test
     fun `an answer for a cancelled follow never re-bases the follow a user just re-added`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val plugin = FakeLibrarySitePlugin(
-            descriptor = com.raven.app.core.model.SiteDescriptor(
-                id = site,
-                displayName = "MangaCopy",
-                shortName = "MangaCopy",
-                primaryKind = MediaKind.SERIAL_COMIC,
-                defaultHost = "mangacopy.example",
-            ),
-            seriesSource = object : SeriesSource {
-                override suspend fun loadChapters(seriesId: String): List<MediaItem> {
-                    gate.await()
-                    return listOf(chapter(1), chapter(2), chapter(3))
-                }
-            },
-        )
-        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("race-refollow"), plugins = listOf(plugin))
-        val repository = harness.subscriptionRepository
-        val status = SeriesCatalogStatus()
-        repository.followSeries(
-            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
-            listOf(chapter(1), chapter(2)),
-        )
-        val runner = SeriesFollowSyncRunner(
-            subscriptionRepository = repository,
-            siteRegistry = harness.siteRegistry,
-            dispatchers = harness.dispatchers,
-            clockMs = harness.clock,
-            catalogStatus = status,
-        )
-        val stale = repository.observeSeriesFollows().first().single()
-        val pending = async { runner.syncFollow(stale, forceRefresh = true) }
+        val harness = newHarness("race-refollow")
+        harness.follow(1, 2)
+        harness.script = listOf({ gate.await(); listOf(harness.chapter(1), harness.chapter(2), harness.chapter(3)) })
+        val stale = harness.current()
+        val pending = async { harness.runner.syncFollow(stale, forceRefresh = true) }
         runCurrent()
 
         // Unfollow and follow again while the old request is still running.
-        repository.unfollowSeries(site, "series")
-        harness.nowMs += 1_000L
-        repository.followSeries(
-            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
-            listOf(chapter(1), chapter(2)),
-        )
-        val fresh = repository.observeSeriesFollows().first().single()
+        harness.repository.unfollowSeries(harness.site, harness.seriesId)
+        harness.harness.nowMs += 1_000L
+        harness.follow(1, 2)
+        val fresh = harness.current()
         gate.complete(Unit)
         pending.await()
 
-        val after = repository.observeSeriesFollows().first().single()
+        val after = harness.current()
         // The stale answer must not touch the new follow generation.
         assertEquals(fresh.createdAt, after.createdAt)
         assertEquals(fresh.lastCheckedAt, after.lastCheckedAt)
         assertEquals(fresh.seenChapterIds, after.seenChapterIds)
         assertEquals(fresh.nextCheckAfterMs, after.nextCheckAfterMs)
-        assertTrue(repository.observeUnreadInbox().first().isEmpty())
-        assertFalse(status.entries.value.containsKey(seriesFollowSourceKey(site.value, "series")))
+        assertTrue(harness.repository.observeUnreadInbox().first().isEmpty())
+        assertFalse(harness.status.entries.value.containsKey(harness.sourceKey()))
     }
 
     @Test
     fun `a site that reports an incomplete catalogue is not counted as a plain failure`() = runTest {
-        val plugin = FakeLibrarySitePlugin(
-            descriptor = com.raven.app.core.model.SiteDescriptor(
-                id = site,
-                displayName = "MangaCopy",
-                shortName = "MangaCopy",
-                primaryKind = MediaKind.SERIAL_COMIC,
-                defaultHost = "mangacopy.example",
-            ),
-            seriesSource = object : SeriesSource {
-                override suspend fun loadChapters(seriesId: String): List<MediaItem> =
-                    throw SiteException.TruncatedCatalog("章节目录未能完整加载", siteId = site)
-            },
-        )
-        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("typed-truncation"), plugins = listOf(plugin))
-        val repository = harness.subscriptionRepository
-        val status = SeriesCatalogStatus()
-        repository.followSeries(
-            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
-            listOf(chapter(1), chapter(2)),
-        )
-        val runner = SeriesFollowSyncRunner(
-            subscriptionRepository = repository,
-            siteRegistry = harness.siteRegistry,
-            dispatchers = harness.dispatchers,
-            clockMs = harness.clock,
-            catalogStatus = status,
-        )
-        val before = repository.observeSeriesFollows().first().single()
+        val harness = newHarness("typed-truncation")
+        harness.script = listOf({ throw SiteException.TruncatedCatalog("章节目录未能完整加载", siteId = harness.site) })
+        harness.follow(1, 2)
+        val before = harness.current()
 
-        val outcome = runner.syncFollow(repository.observeSeriesFollows().first().single(), forceRefresh = true)
+        val outcome = harness.sync()
 
         assertTrue("typed truncation must surface as an incomplete catalogue", outcome.incompleteCatalog)
         assertFalse(outcome.failed)
-        assertEquals(before.lastCheckedAt, repository.observeSeriesFollows().first().single().lastCheckedAt)
-        assertTrue(status.entries.value.containsKey(seriesFollowSourceKey(site.value, "series")))
+        assertEquals(before.lastCheckedAt, harness.current().lastCheckedAt)
+        assertTrue(harness.status.entries.value.containsKey(harness.sourceKey()))
     }
 
     @Test
-    fun `an ordinary network failure stays a failure and claims nothing about the catalogue`() = runTest {
-        val plugin = FakeLibrarySitePlugin(
-            descriptor = com.raven.app.core.model.SiteDescriptor(
-                id = site,
-                displayName = "MangaCopy",
-                shortName = "MangaCopy",
-                primaryKind = MediaKind.SERIAL_COMIC,
-                defaultHost = "mangacopy.example",
-            ),
-            seriesSource = object : SeriesSource {
-                override suspend fun loadChapters(seriesId: String): List<MediaItem> =
-                    throw SiteException.Network("timeout", siteId = site)
-            },
+    fun `an ordinary network failure stays a failure and drops the stale incomplete hint`() = runTest {
+        val harness = newHarness("network-failure")
+        harness.script = listOf(
+            { throw SiteException.TruncatedCatalog("章节目录未能完整加载", siteId = harness.site) },
+            { throw SiteException.Network("timeout", siteId = harness.site) },
         )
-        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("network-failure"), plugins = listOf(plugin))
-        val repository = harness.subscriptionRepository
-        val status = SeriesCatalogStatus()
-        repository.followSeries(
-            SeriesFollow(siteId = site, seriesId = "series", title = "Series", url = "https://mangacopy.example/comic/series"),
-            listOf(chapter(1), chapter(2)),
-        )
-        val runner = SeriesFollowSyncRunner(
-            subscriptionRepository = repository,
-            siteRegistry = harness.siteRegistry,
-            dispatchers = harness.dispatchers,
-            clockMs = harness.clock,
-            catalogStatus = status,
-        )
+        harness.follow(1, 2)
+        assertTrue(harness.sync().incompleteCatalog)
+        assertTrue(harness.status.entries.value.containsKey(harness.sourceKey()))
 
-        val outcome = runner.syncFollow(repository.observeSeriesFollows().first().single(), forceRefresh = true)
+        val outcome = harness.sync()
 
         assertTrue(outcome.failed)
         assertFalse(outcome.incompleteCatalog)
-        assertFalse(status.entries.value.containsKey(seriesFollowSourceKey(site.value, "series")))
+        assertFalse("a network failure describes no catalogue state", harness.status.entries.value.containsKey(harness.sourceKey()))
+    }
+
+    @Test
+    fun `an exception from the previous generation never touches the follow a user just re-added`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val harness = newHarness("race-old-generation-error")
+        harness.follow(1, 2)
+        // The old generation raises a typed truncation after the new generation already answered.
+        harness.script = listOf(
+            { gate.await(); throw SiteException.TruncatedCatalog("章节目录未能完整加载", siteId = harness.site) },
+            { listOf(harness.chapter(1), harness.chapter(2), harness.chapter(3)) },
+        )
+        val stale = harness.current()
+        val pending = async { harness.runner.syncFollow(stale, forceRefresh = true) }
+        runCurrent()
+
+        harness.repository.unfollowSeries(harness.site, harness.seriesId)
+        harness.harness.nowMs += 1_000L
+        harness.follow(1, 2)
+        val newest = harness.sync()
+        val afterNew = harness.current()
+        assertEquals(1, newest.newlyDiscovered)
+        assertEquals(1, harness.unread().size)
+        assertFalse(harness.status.entries.value.containsKey(harness.sourceKey()))
+
+        gate.complete(Unit)
+        val staleOutcome = pending.await()
+
+        // A late exception for a cancelled generation is neither a failure nor a catalogue hint.
+        assertFalse("a stale generation must not be reported as a failure", staleOutcome.failed)
+        assertFalse(staleOutcome.incompleteCatalog)
+        assertFalse(harness.status.entries.value.containsKey(harness.sourceKey()))
+        val afterOld = harness.current()
+        assertEquals(afterNew.lastCheckedAt, afterOld.lastCheckedAt)
+        assertEquals(afterNew.seenChapterIds, afterOld.seenChapterIds)
+        assertEquals(1, harness.unread().size)
     }
 }

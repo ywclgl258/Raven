@@ -75,6 +75,24 @@ class GalleryReadingShelvesResumeTest {
         totalPages = 5,
         updatedAt = 1_000L,
     )
+    private val serialRoot = ReadingProgress(
+        siteId = SiteId.MANGACOPY,
+        mediaId = "parent-comic",
+        url = "https://mangacopy.example/comic/parent",
+        title = "Parent Comic",
+        kind = MediaKind.SERIAL_COMIC,
+        currentPage = 12,
+        totalPages = 40,
+        updatedAt = 4_000L,
+        seriesId = "parent-comic",
+        seriesTitle = "Parent Comic",
+        seriesUrl = "https://mangacopy.example/comic/parent",
+    )
+    private val serialChapter = serialRoot.copy(
+        mediaId = "parent-comic:uuid-a",
+        url = "https://mangacopy.example/comic/parent/chapter/uuid-a",
+        updatedAt = 5_000L,
+    )
     private val comic = ReadingProgress(
         siteId = SiteId.NHENTAI,
         mediaId = "g1",
@@ -197,6 +215,49 @@ class GalleryReadingShelvesResumeTest {
         render(novelLegacy, multi = true)
         clickShelfCard(novelLegacy)
         assertDirectoryFallback()
+    }
+
+    private fun assertSerialDirectory() {
+        val open = navigator.galleryOpens.single()
+        assertEquals(SiteId.MANGACOPY, open.siteId)
+        assertEquals("parent-comic", open.mediaId)
+        assertTrue(navigator.readerOpens.isEmpty())
+    }
+
+    private fun assertSerialChapter() {
+        val open = navigator.readerOpens.single()
+        assertEquals(SiteId.MANGACOPY, open.siteId)
+        assertEquals("parent-comic:uuid-a", open.mediaId)
+        assertEquals(12, open.startPage)
+        assertTrue(navigator.galleryOpens.isEmpty())
+    }
+
+    @Test
+    fun `single resume card sends a serial root page to the work directory`() {
+        render(serialRoot, multi = false)
+        clickResumeCard()
+        assertSerialDirectory()
+    }
+
+    @Test
+    fun `continue reading shelf sends a serial root page to the work directory`() {
+        render(serialRoot, multi = true)
+        clickShelfCard(serialRoot)
+        assertSerialDirectory()
+    }
+
+    @Test
+    fun `single resume card keeps a proven serial chapter on the reader`() {
+        render(serialChapter, multi = false)
+        clickResumeCard()
+        assertSerialChapter()
+    }
+
+    @Test
+    fun `continue reading shelf keeps a proven serial chapter on the reader`() {
+        render(serialChapter, multi = true)
+        clickShelfCard(serialChapter)
+        assertSerialChapter()
     }
 
     @Test

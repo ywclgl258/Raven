@@ -32,5 +32,10 @@ internal fun BrowseNavigator.openReadingResume(progress: ReadingProgress) {
             url = target.url,
             startPage = target.startPage,
         )
+        is ReadingResumeTarget.GalleryDirectory -> openGallery(
+            siteId = target.siteId,
+            mediaId = target.mediaId,
+            url = target.url,
+        )
     }
 }

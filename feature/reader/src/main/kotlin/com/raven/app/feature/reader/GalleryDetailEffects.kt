@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.raven.app.core.model.SERIAL_RESUME_CHAPTER_PICK_NOTICE
 import com.raven.app.core.sitespi.GalleryUnlockCache
 import kotlinx.coroutines.launch
 
@@ -49,7 +50,7 @@ internal fun GalleryDetailEffects(
     // whichever chapter the catalogue happens to list first.
     LaunchedEffect(uiState.resumeNeedsChapterPick, uiState.mediaId) {
         if (uiState.resumeNeedsChapterPick) {
-            snackbarHostState.showSnackbar("旧阅读记录无法确定章节，请选择要读的章节")
+            snackbarHostState.showSnackbar(SERIAL_RESUME_CHAPTER_PICK_NOTICE)
         }
     }
 

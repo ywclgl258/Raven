@@ -20,6 +20,7 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkerSession
 import com.raven.app.core.sitespi.SiteWire
+import com.raven.app.core.sitespi.SiteWireOutcome
 import com.raven.app.feature.settings.SiteCodeBundle
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -145,9 +146,9 @@ internal class IsolatedSiteRunner(
         val requestLimit = if (site.id.isLive && operation in setOf("home", "feed", "search")) 24 else 12
         repeat(requestLimit + 1) { count ->
             val kind = input.readUTF()
-            if (kind == "auth") throw SiteException.AuthRequired("请检查登录信息", site.id)
-            if (kind == "failed") policy.networkFailure?.let { throw it }
-            if (kind == "result") {
+            SiteWireOutcome.exceptionFor(kind, site.id)?.let { throw it }
+            if (kind == SiteWireOutcome.FAILED) policy.networkFailure?.let { throw it }
+            if (kind == SiteWireOutcome.RESULT) {
                 require(!login || authorized)
                 return wire.readBytes(SiteWire.MAX_RESULT).decodeToString(throwOnInvalidSequence = true)
             }

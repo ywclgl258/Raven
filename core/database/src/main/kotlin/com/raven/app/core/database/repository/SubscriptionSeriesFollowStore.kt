@@ -3,7 +3,6 @@ package com.raven.app.core.database.repository
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.dao.InboxDismissedDao
-import com.raven.app.core.database.dao.LibraryQueryDao
 import com.raven.app.core.database.dao.SeriesFollowDao
 import com.raven.app.core.database.dao.UpdateInboxDao
 import com.raven.app.core.database.filterLibraryMedia
@@ -27,7 +26,6 @@ internal class SubscriptionSeriesFollowStore(
     private val inboxDismissedDao: InboxDismissedDao?,
     private val transactionRunner: DatabaseTransactionRunner,
     private val clock: () -> Long,
-    private val libraryQueryDao: LibraryQueryDao?,
     private val privateLibrary: PrivateLibraryAccess?,
     private val inboxStore: SubscriptionInboxStore,
 ) {
@@ -152,36 +150,9 @@ internal class SubscriptionSeriesFollowStore(
         dao.setAutoDownload(siteId.value, seriesId, autoDownload)
     }
 
-    suspend fun updateSeriesFollowSchedule(
-        siteId: SiteId,
-        seriesId: String,
-        lastCheckedAt: Long?,
-        avgUpdateIntervalMs: Long?,
-        nextCheckAfterMs: Long?,
-    ) {
-        if (seriesId.isBlank()) return
-        if (libraryQueryDao != null) {
-            libraryQueryDao.updateSeriesFollowSchedule(
-                siteId = siteId.value,
-                seriesId = seriesId,
-                lastCheckedAt = lastCheckedAt,
-                avgUpdateIntervalMs = avgUpdateIntervalMs,
-                nextCheckAfterMs = nextCheckAfterMs,
-            )
-        } else {
-            val dao = seriesFollowDao ?: return
-            transactionRunner {
-                val existing = dao.getOne(siteId.value, seriesId) ?: return@transactionRunner
-                dao.upsert(
-                    existing.copy(
-                        lastCheckedAt = lastCheckedAt ?: existing.lastCheckedAt,
-                        avgUpdateIntervalMs = avgUpdateIntervalMs,
-                        nextCheckAfterMs = nextCheckAfterMs,
-                    ),
-                )
-            }
-        }
-    }
+    /** Creation time of the follow that exists right now, or null when it is gone. */
+    suspend fun seriesFollowCreatedAt(siteId: SiteId, seriesId: String): Long? =
+        seriesFollowDao?.getOne(siteId.value, seriesId)?.createdAt
 
     suspend fun unfollowSeries(siteId: SiteId, seriesId: String) {
         val dao = seriesFollowDao ?: return

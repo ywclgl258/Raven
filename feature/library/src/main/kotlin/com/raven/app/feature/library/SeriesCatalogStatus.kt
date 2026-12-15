@@ -23,7 +23,11 @@ class SeriesCatalogStatus {
 
     fun markIncomplete(sourceKey: String, followCreatedAt: Long) {
         if (sourceKey.isBlank()) return
-        incomplete.update { it + (sourceKey to followCreatedAt) }
+        incomplete.update { current ->
+            // A late answer from an older follow generation must never overwrite a newer mark.
+            val existing = current[sourceKey]
+            if (existing != null && existing > followCreatedAt) current else current + (sourceKey to followCreatedAt)
+        }
     }
 
     fun clear(sourceKey: String, followCreatedAt: Long? = null) {

@@ -28,6 +28,19 @@ internal class SeriesFollowTestHarness(
     val seriesId: String = "series",
 ) {
     var chapters: List<MediaItem> = emptyList()
+
+    /**
+     * Per-check script: check N runs step N and the last step repeats afterwards, so one test can
+     * hold the first request open while a later generation answers. Empty means [chapters].
+     */
+    var script: List<suspend () -> List<MediaItem>> = emptyList()
+    private var checks = 0
+
+    private suspend fun catalogue(): List<MediaItem> {
+        val step = script.getOrNull(checks) ?: script.lastOrNull()
+        checks += 1
+        return step?.invoke() ?: chapters
+    }
     val harness = LibraryTestHarness(
         dispatcher,
         folder,
@@ -41,7 +54,7 @@ internal class SeriesFollowTestHarness(
                     defaultHost = "mangacopy.example",
                 ),
                 seriesSource = object : SeriesSource {
-                    override suspend fun loadChapters(seriesId: String): List<MediaItem> = chapters
+                    override suspend fun loadChapters(seriesId: String): List<MediaItem> = catalogue()
                 },
             ),
         ),

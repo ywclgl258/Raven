@@ -24,9 +24,24 @@ sealed interface ReadingResumeTarget {
         val url: String,
         val startPage: Int,
     ) : ReadingResumeTarget
+
+    /**
+     * The record cannot name the chapter its page belongs to (a serial work saved against the bare
+     * work id, or an identity that is not a `work:chapter` address). Replaying that page onto
+     * whichever chapter the catalogue lists first would land the reader in the wrong chapter, so
+     * the work directory is opened instead and the screen asks for an explicit chapter.
+     */
+    data class GalleryDirectory(
+        val siteId: SiteId,
+        val mediaId: String,
+        val url: String,
+    ) : ReadingResumeTarget
 }
 
 const val NOVEL_RESUME_DIRECTORY_NOTICE = "章节记录不完整，已返回目录，请重新选择章节"
+
+/** Shown whenever a serial record cannot name its chapter, so the reader picks one explicitly. */
+const val SERIAL_RESUME_CHAPTER_PICK_NOTICE = "旧阅读记录无法确定章节，请选择要读的章节"
 
 /**
  * Some sites address a position instead of a stored chapter (Copynovel's `<volume>-last`). Such an
@@ -72,18 +87,53 @@ fun ReadingProgress.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(
 )
 
 /**
+ * The chapter this serial record provably addresses, or null when it cannot name one.
+ *
+ * Only the persisted `work:chapter` encoding is accepted: an explicit [ReadingResumeRecord.seriesId]
+ * must prefix the media id, otherwise both sides of the colon must be non-blank. A bare work id,
+ * a blank series id or any other shape is not proof, so callers fall back to the directory instead
+ * of guessing a chapter from names, ordering, numbers or URLs.
+ */
+fun ReadingResumeRecord.provenChapterId(): String? {
+    if (!kind.isSerialComic) return null
+    val series = seriesId?.trim()?.takeIf(String::isNotBlank)
+    if (series != null) {
+        return mediaId.takeIf { it.startsWith("$series:") }?.removePrefix("$series:")?.takeIf(String::isNotBlank)
+    }
+    val separator = mediaId.indexOf(':')
+    if (separator <= 0 || separator == mediaId.lastIndex) return null
+    return mediaId.substring(separator + 1).takeIf(String::isNotBlank)
+}
+
+/** Work identity this serial record belongs to, for opening its directory. */
+fun ReadingResumeRecord.serialWorkId(): String {
+    val series = seriesId?.trim()?.takeIf(String::isNotBlank)
+    if (series != null) return series
+    val separator = mediaId.indexOf(':')
+    return if (separator > 0) mediaId.substring(0, separator) else mediaId
+}
+
+/**
  * Novels resume by the stable chapter id stored in `mediaId = "<workId>:<chapterId>"`; the
  * persisted chapter ordinal is never reused as an image page or guessed into a chapter.
  * Legacy/incomplete novel records fall back to the directory with a notice.
  */
 fun resolveReadingResume(record: ReadingResumeRecord): ReadingResumeTarget {
     if (!record.kind.isNovel) {
-        return ReadingResumeTarget.GalleryPages(
-            siteId = record.siteId,
-            mediaId = record.mediaId,
-            url = record.url,
-            startPage = record.currentPage.coerceAtLeast(1),
-        )
+        return if (record.kind.isSerialComic && record.provenChapterId() == null) {
+            ReadingResumeTarget.GalleryDirectory(
+                siteId = record.siteId,
+                mediaId = record.serialWorkId(),
+                url = record.seriesUrl?.trim()?.takeIf(String::isNotBlank) ?: record.url,
+            )
+        } else {
+            ReadingResumeTarget.GalleryPages(
+                siteId = record.siteId,
+                mediaId = record.mediaId,
+                url = record.url,
+                startPage = record.currentPage.coerceAtLeast(1),
+            )
+        }
     }
     val seriesId = record.seriesId?.trim()?.takeIf(String::isNotBlank)
     val workId = seriesId ?: record.mediaId.substringBefore(':', missingDelimiterValue = "").takeIf(String::isNotBlank)

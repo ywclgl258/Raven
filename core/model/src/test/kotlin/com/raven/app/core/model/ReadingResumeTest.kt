@@ -186,4 +186,126 @@ class ReadingResumeTest {
             target,
         )
     }
+
+    @Test
+    fun `serial root records without a provable chapter open the work directory`() {
+        // The old build saved the page against the bare work id, so the chapter is unknown.
+        val root = ReadingResumeRecord(
+            siteId = SiteId.MANGACOPY,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = "parent-comic",
+            url = "https://mangacopy.example/comic/parent",
+            title = "Parent",
+            currentPage = 12,
+            seriesId = "parent-comic",
+            seriesUrl = "https://mangacopy.example/comic/parent",
+        )
+        assertEquals(
+            ReadingResumeTarget.GalleryDirectory(
+                siteId = SiteId.MANGACOPY,
+                mediaId = "parent-comic",
+                url = "https://mangacopy.example/comic/parent",
+            ),
+            resolveReadingResume(root),
+        )
+
+        // A page-1 or completed root history is equally unable to name its chapter.
+        assertEquals(
+            ReadingResumeTarget.GalleryDirectory(SiteId.MANGACOPY, "parent-comic", "https://mangacopy.example/comic/parent"),
+            resolveReadingResume(root.copy(currentPage = 1)),
+        )
+
+        // A serial record with no series id and no work:chapter shape cannot name a chapter either.
+        assertEquals(
+            ReadingResumeTarget.GalleryDirectory(SiteId.MANGACOPY, "parent-comic", "https://mangacopy.example/comic/parent"),
+            resolveReadingResume(root.copy(seriesId = null, seriesUrl = null)),
+        )
+        assertEquals(
+            ReadingResumeTarget.GalleryDirectory(SiteId.MANGACOPY, "parent-comic", "https://mangacopy.example/comic/parent"),
+            resolveReadingResume(root.copy(seriesId = "  ")),
+        )
+    }
+
+    @Test
+    fun `serial chapter records keep resuming their exact chapter`() {
+        val chapter = ReadingResumeRecord(
+            siteId = SiteId.MANGACOPY,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = "parent-comic:uuid-a",
+            url = "https://mangacopy.example/comic/parent/chapter/uuid-a",
+            title = "Chapter A",
+            currentPage = 12,
+            seriesId = "parent-comic",
+            seriesUrl = "https://mangacopy.example/comic/parent",
+        )
+        assertEquals(
+            ReadingResumeTarget.GalleryPages(SiteId.MANGACOPY, "parent-comic:uuid-a", chapter.url, 12),
+            resolveReadingResume(chapter),
+        )
+
+        // The compatible legacy work:chapter shape without a series id still names its chapter.
+        assertEquals(
+            ReadingResumeTarget.GalleryPages(SiteId.MANGACOPY, "parent-comic:uuid-a", chapter.url, 12),
+            resolveReadingResume(chapter.copy(seriesId = null, seriesUrl = null)),
+        )
+
+        // Ordinary photo sets keep their own identity and page.
+        assertEquals(
+            ReadingResumeTarget.GalleryPages(SiteId.EVERIA, "set-1", "https://everia.club/set-1", 4),
+            resolveReadingResume(
+                chapter.copy(
+                    siteId = SiteId.EVERIA,
+                    kind = MediaKind.PHOTO,
+                    mediaId = "set-1",
+                    url = "https://everia.club/set-1",
+                    currentPage = 4,
+                    seriesId = null,
+                    seriesUrl = null,
+                ),
+            ),
+        )
+    }
+    @Test
+    fun `a stale mangacopy root record never replays its page onto the first chapter`() {
+        // Real shape: /comic/<work> for the work and /comic/<work>/chapter/<uuid> per chapter.
+        val work = "zhanhuoxiaoyanxiadehailaer"
+        val workUrl = "https://www.mangacopy.com/comic/$work"
+        val root = ReadingResumeRecord(
+            siteId = SiteId.MANGACOPY,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = work,
+            url = workUrl,
+            title = "战火硝烟下的海拉尔",
+            currentPage = 12,
+            seriesId = work,
+            seriesUrl = workUrl,
+        )
+        val target = resolveReadingResume(root)
+        assertEquals(ReadingResumeTarget.GalleryDirectory(SiteId.MANGACOPY, work, workUrl), target)
+        assertFalse("page 12 must not be replayed onto whichever chapter comes first", target is ReadingResumeTarget.GalleryPages)
+    }
+
+    @Test
+    fun `a stale relamanhua root record opens the work directory while a saved chapter keeps its page`() {
+        // Real shape: the work lives under /comic/<pathWord>, chapters under /v2h5/comicContent/.
+        val work = "jiatingjiaoshi"
+        val workUrl = "https://m.relamanhua.org/comic/$work"
+        val root = ReadingResumeRecord(
+            siteId = SiteId.RELAMANHUA,
+            kind = MediaKind.SERIAL_COMIC,
+            mediaId = work,
+            url = workUrl,
+            title = "家庭教师",
+            currentPage = 12,
+            seriesId = work,
+            seriesUrl = workUrl,
+        )
+        assertEquals(ReadingResumeTarget.GalleryDirectory(SiteId.RELAMANHUA, work, workUrl), resolveReadingResume(root))
+
+        val chapterUrl = "https://m.relamanhua.org/v2h5/comicContent/$work/ch-uuid-a"
+        assertEquals(
+            ReadingResumeTarget.GalleryPages(SiteId.RELAMANHUA, "$work:ch-uuid-a", chapterUrl, 12),
+            resolveReadingResume(root.copy(mediaId = "$work:ch-uuid-a", url = chapterUrl)),
+        )
+    }
 }

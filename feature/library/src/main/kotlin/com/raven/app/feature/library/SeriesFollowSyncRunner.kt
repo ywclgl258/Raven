@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.raven.app.core.database.repository.observeSeriesFollows
 import com.raven.app.core.database.repository.SeriesSyncOutcome
+import com.raven.app.core.database.repository.seriesFollowCreatedAt
 import com.raven.app.core.database.repository.syncSeries
 
 /** Aggregated result of one background series-follow catalogue pass. */
@@ -79,17 +80,19 @@ class SeriesFollowSyncRunner(
         if (shouldSkipSeriesFollow(follow = follow, hasUnread = hasUnread, nowMs = now, forceRefresh = forceRefresh)) {
             return SourceCheckOutcome(sourceId = sid, skipped = true)
         }
-        return checks.run(InboxSourceKind.SERIES_FOLLOW, sid) {
+        // The generation is part of the key: a check for a cancelled follow must not be shared
+        // with (or reported as) the follow a user just re-added.
+        return checks.run(InboxSourceKind.SERIES_FOLLOW, "$sid#${follow.createdAt}") {
             cataloguePermits.withPermit { checkFollow(follow, sid) }
         }
     }
 
     private suspend fun checkFollow(follow: SeriesFollow, sourceId: String): SourceCheckOutcome {
-        val plugin = siteRegistry.get(follow.siteId)
-            ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
-        val source = plugin.seriesSource
-            ?: return SourceCheckOutcome(sourceId = sourceId, failed = true)
         val sourceKey = seriesFollowSourceKey(follow.siteId.value, follow.seriesId)
+        val plugin = siteRegistry.get(follow.siteId)
+            ?: return failureOutcome(follow, sourceKey, sourceId)
+        val source = plugin.seriesSource
+            ?: return failureOutcome(follow, sourceKey, sourceId)
         return try {
             val chapters = source.loadChapters(follow.seriesId)
             // The store re-reads the follow and judges the catalogue against that row inside one
@@ -117,6 +120,9 @@ class SeriesFollowSyncRunner(
         } catch (ce: CancellationException) {
             throw ce
         } catch (error: Exception) {
+            // A late answer for a follow that was cancelled or re-added must not touch the new
+            // follow's mark, summary or inbox.
+            if (!isSameGeneration(follow)) return SourceCheckOutcome(sourceId = sourceId)
             // A site that admits its catalogue is incomplete is not a plain failure: keep the
             // baseline and let the next check retry it.
             if (error is SiteException.TruncatedCatalog) {
@@ -124,8 +130,25 @@ class SeriesFollowSyncRunner(
                 return SourceCheckOutcome(sourceId = sourceId, incompleteCatalog = true)
             }
             RavenLog.w(TAG, "Series catalogue check failed (" + error.javaClass.simpleName + ")")
+            // Any other failure clears this generation's stale "incomplete" hint: it describes a
+            // catalogue problem, not an unknown network state.
+            catalogStatus.clear(sourceKey, follow.createdAt)
             SourceCheckOutcome(sourceId = sourceId, failed = true)
         }
+    }
+
+    /** A follow that no longer exists with this creation time belongs to another generation. */
+    private suspend fun isSameGeneration(follow: SeriesFollow): Boolean =
+        subscriptionRepository.seriesFollowCreatedAt(follow.siteId, follow.seriesId) == follow.createdAt
+
+    /** Missing plugin/source is a plain failure of this generation, never a stale hint. */
+    private suspend fun failureOutcome(
+        follow: SeriesFollow,
+        sourceKey: String,
+        sourceId: String,
+    ): SourceCheckOutcome {
+        if (isSameGeneration(follow)) catalogStatus.clear(sourceKey, follow.createdAt)
+        return SourceCheckOutcome(sourceId = sourceId, failed = true)
     }
 
     companion object {

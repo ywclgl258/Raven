@@ -28,7 +28,9 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SERIAL_RESUME_CHAPTER_PICK_NOTICE
 import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.provenChapterId
 import com.raven.app.core.model.UpdateInboxItem
 import com.raven.app.core.model.toResumeRecord
 import com.raven.app.core.model.workId
@@ -223,10 +225,17 @@ private fun SeriesFollowResumeRows(
     val unfinished = row.unfinished
     val next = row.nextUnread
     if (unfinished != null) {
+        // A record saved against the bare work id cannot name its chapter, so it opens the
+        // directory: showing its page count would promise a page the reader never lands on.
+        val chapterId = unfinished.toResumeRecord().provenChapterId()
         RavenGroupedRow(
             title = "接着读",
-            subtitle = unfinished.title.ifBlank { "上次读到的章节" },
-            value = "读到 ${unfinished.currentPage} 页",
+            subtitle = if (chapterId != null) {
+                unfinished.title.ifBlank { "上次读到的章节" }
+            } else {
+                SERIAL_RESUME_CHAPTER_PICK_NOTICE
+            },
+            value = if (chapterId != null) "读到 ${unfinished.currentPage} 页" else null,
             showChevron = true,
             onClick = { navigator.openReadingResume(unfinished.toResumeRecord()) },
         )

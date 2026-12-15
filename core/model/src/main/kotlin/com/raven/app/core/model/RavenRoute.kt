@@ -99,6 +99,9 @@ sealed interface RavenRoute {
         companion object {
             /** Let the reader choose using its start-position preference and reading progress. */
             const val UNSPECIFIED_START_PAGE = 0
+
+            /** An explicit first page: never triggers the reader's implicit resume. */
+            const val FIRST_PAGE = 1
         }
     }
 

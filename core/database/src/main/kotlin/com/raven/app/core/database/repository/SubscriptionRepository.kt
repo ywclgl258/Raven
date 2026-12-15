@@ -41,7 +41,7 @@ class SubscriptionRepository(
     )
     internal val seriesStore = SubscriptionSeriesFollowStore(
         seriesFollowDao, updateInboxDao, inboxDismissedDao, transactionRunner, clock,
-        libraryQueryDao, privateLibrary, inboxStore,
+        privateLibrary, inboxStore,
     )
 
     // ---- Tag subscriptions ----

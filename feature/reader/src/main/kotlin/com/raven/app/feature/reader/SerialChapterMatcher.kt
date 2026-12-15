@@ -61,7 +61,8 @@ internal fun chapterProgressLabel(progress: ReadingProgress?): String? = when {
     else -> null
 }
 
-private fun serialChapterHints(chapter: MediaItem): List<String> = listOfNotNull(
+/** Stable per-site chapter hints a catalogue entry may carry (id / uuid / hid). */
+internal fun serialChapterHints(chapter: MediaItem): List<String> = listOfNotNull(
     chapter.extra["chapterId"],
     chapter.extra["chapterUuid"],
     chapter.extra["chapterHid"],

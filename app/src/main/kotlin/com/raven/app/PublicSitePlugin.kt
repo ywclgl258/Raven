@@ -264,6 +264,9 @@ internal class PublicSitePlugin(
             throw cancelled
         } catch (failure: Exception) {
             if (failure is SiteException.Cancelled) throw failure
+            // A site that admits its catalogue is incomplete must not be silently retried through
+            // another adapter: the follow sync needs that exact meaning to keep its baseline.
+            if (failure is SiteException.TruncatedCatalog) throw failure
             if (failure is IndexFailure) throw failure.error
             if (this == null) {
                 if (failure is SiteException) throw failure

@@ -1,6 +1,7 @@
 package com.raven.app.core.sitespi
 
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import kotlinx.serialization.Serializable
@@ -17,6 +18,32 @@ class SiteLoginResult(
     val cookies: Map<String, String> = emptyMap(),
     val secrets: Map<String, String> = emptyMap(),
 )
+
+/**
+ * Framing of the worker→host outcome. `"result"`/`"failed"`/`"auth"` are the original protocol;
+ * `"truncated"` was added so a site that explicitly admits an incomplete catalogue keeps that
+ * meaning across the process boundary instead of degrading into a generic failure.
+ */
+object SiteWireOutcome {
+    const val RESULT: String = "result"
+    const val FAILED: String = "failed"
+    const val AUTH: String = "auth"
+    const val TRUNCATED: String = "truncated"
+
+    /** Frame kind the worker writes for [error]. Never inspects messages. */
+    fun kindOf(error: SiteException): String = when (error) {
+        is SiteException.TruncatedCatalog -> TRUNCATED
+        is SiteException.AuthRequired -> AUTH
+        else -> FAILED
+    }
+
+    /** The typed exception a host frame stands for, or null for a plain failure it cannot type. */
+    fun exceptionFor(kind: String, siteId: SiteId?): SiteException? = when (kind) {
+        AUTH -> SiteException.AuthRequired("请检查登录信息", siteId)
+        TRUNCATED -> SiteException.TruncatedCatalog("章节目录未能完整加载", siteId)
+        else -> null
+    }
+}
 
 /** Protocol v2. Keep binary bodies out of the JSON envelope and cap both sides of every frame. */
 class SiteWire(private val input: DataInputStream, private val output: DataOutputStream) {

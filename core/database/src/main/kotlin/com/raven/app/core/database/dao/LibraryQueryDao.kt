@@ -221,21 +221,4 @@ interface LibraryQueryDao : DownloadRetentionDao {
         avgUpdateIntervalMs: Long?,
         nextCheckAfterMs: Long?,
     )
-
-    @Query(
-        """
-        UPDATE series_follows
-        SET last_checked_at = COALESCE(:lastCheckedAt, last_checked_at),
-            avg_update_interval_ms = :avgUpdateIntervalMs,
-            next_check_after_ms = :nextCheckAfterMs
-        WHERE site_id = :siteId AND series_id = :seriesId
-        """,
-    )
-    suspend fun updateSeriesFollowSchedule(
-        siteId: String,
-        seriesId: String,
-        lastCheckedAt: Long?,
-        avgUpdateIntervalMs: Long?,
-        nextCheckAfterMs: Long?,
-    )
 }

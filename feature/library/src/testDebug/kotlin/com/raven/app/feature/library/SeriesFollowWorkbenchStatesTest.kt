@@ -24,10 +24,12 @@ import com.raven.app.core.model.InboxSourceKind
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
+import com.raven.app.core.model.SERIAL_RESUME_CHAPTER_PICK_NOTICE
 import com.raven.app.core.model.SeriesFollow
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.UpdateInboxItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,6 +83,21 @@ class SeriesFollowWorkbenchStatesTest {
         totalPages = 40,
         updatedAt = 1_700_000_000_000L,
         completed = false,
+    )
+
+
+    /** The old build saved the page against the bare work id, so no chapter can be proven. */
+    private fun unfinishedRoot(page: Int) = ReadingProgress(
+        siteId = site,
+        mediaId = "series",
+        url = "https://mangacopy.example/comic/series",
+        title = "追更作品",
+        kind = MediaKind.SERIAL_COMIC,
+        currentPage = page,
+        totalPages = 40,
+        updatedAt = 1_700_000_000_000L,
+        completed = false,
+        seriesId = "series",
     )
 
     private class RecordingActions {
@@ -211,5 +228,23 @@ class SeriesFollowWorkbenchStatesTest {
         compose.onNodeWithText("打开下一未读新章").assertDoesNotExist()
         compose.waitForIdle()
         capture("up-to-date")
+    }
+    @Test
+    fun `an unfinished record that cannot name its chapter offers the directory without a page count`() {
+        val navigator = RecordingLibraryNavigator()
+        val actions = RecordingActions()
+        show(SeriesFollowRow(follow(), emptyList(), unfinished = unfinishedRoot(12)), navigator, actions.actions)
+
+        compose.onNodeWithText("接着读").assertIsDisplayed()
+        // 12 is the page of a chapter nobody can identify, so the card must not promise it.
+        compose.onNodeWithText("读到 12 页").assertDoesNotExist()
+        compose.onNodeWithText(SERIAL_RESUME_CHAPTER_PICK_NOTICE).assertIsDisplayed()
+        compose.onNodeWithText("接着读").performClick()
+
+        compose.runOnIdle {
+            assertEquals(listOf("series"), navigator.galleryOpens.map { it.mediaId })
+            assertTrue(navigator.readerOpens.isEmpty())
+            assertEquals(emptyList<String>(), actions.marked)
+        }
     }
 }

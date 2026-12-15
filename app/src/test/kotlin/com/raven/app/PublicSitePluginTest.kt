@@ -400,4 +400,26 @@ class PublicSitePluginTest {
         reply = { throw CancellationException() }
         assertTrue(runCatching { page() }.exceptionOrNull() is CancellationException)
     }
+    @Test fun aTruncatedCatalogueIsNeverRetriedThroughTheBuiltInAdapter() = runTest {
+        val chapter = MediaItem(host.id, "work:chapter-1", "https://demo.example/work/chapter-1", MediaKind.SERIAL_COMIC, "Chapter 1")
+        val serial = object : SitePlugin by host {
+            override val descriptor = host.descriptor.copy(
+                primaryKind = MediaKind.SERIAL_COMIC,
+                supportedKinds = setOf(MediaKind.SERIAL_COMIC),
+            )
+            override val seriesSource = object : SeriesSource {
+                override suspend fun loadChapters(seriesId: String) = listOf(chapter)
+            }
+        }
+        val plugin = PublicSitePlugin(serial, { false }) { operation, _ ->
+            check(operation == "series")
+            throw SiteException.TruncatedCatalog("章节目录未能完整加载", siteId = host.id)
+        }
+        val failure = runCatching { requireNotNull(plugin.seriesSource).loadChapters("work") }.exceptionOrNull()
+        assertEquals(
+            "an incomplete catalogue must not be answered by another adapter",
+            SiteException.TruncatedCatalog::class,
+            failure?.let { it::class },
+        )
+    }
 }

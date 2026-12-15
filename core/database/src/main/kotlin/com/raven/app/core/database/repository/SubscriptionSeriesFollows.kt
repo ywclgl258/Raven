@@ -30,15 +30,9 @@ suspend fun SubscriptionRepository.syncSeries(follow: SeriesFollow, chapters: Li
 suspend fun SubscriptionRepository.setSeriesAutoDownload(siteId: SiteId, seriesId: String, autoDownload: Boolean) =
     seriesStore.setSeriesAutoDownload(siteId, seriesId, autoDownload)
 
-suspend fun SubscriptionRepository.updateSeriesFollowSchedule(
-    siteId: SiteId,
-    seriesId: String,
-    lastCheckedAt: Long? = null,
-    avgUpdateIntervalMs: Long?,
-    nextCheckAfterMs: Long?,
-) = seriesStore.updateSeriesFollowSchedule(
-    siteId, seriesId, lastCheckedAt, avgUpdateIntervalMs, nextCheckAfterMs,
-)
+/** Creation time of the follow that exists right now, or null when it was removed. */
+suspend fun SubscriptionRepository.seriesFollowCreatedAt(siteId: SiteId, seriesId: String): Long? =
+    seriesStore.seriesFollowCreatedAt(siteId, seriesId)
 
 suspend fun SubscriptionRepository.unfollowSeries(siteId: SiteId, seriesId: String) =
     seriesStore.unfollowSeries(siteId, seriesId)

@@ -14,8 +14,11 @@ internal class RecordingBrowseNavigator : BrowseNavigator {
         val notice: String,
     )
 
+    data class GalleryOpen(val siteId: SiteId, val mediaId: String, val url: String)
+
     val readerOpens = mutableListOf<ReaderOpen>()
     val novelOpens = mutableListOf<NovelOpen>()
+    val galleryOpens = mutableListOf<GalleryOpen>()
     val novelReaderOpens = mutableListOf<RavenRoute.NovelReader>()
 
     override fun openVideo(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String) = Unit
@@ -28,7 +31,9 @@ internal class RecordingBrowseNavigator : BrowseNavigator {
         showDownloadOptions: Boolean,
     ) = Unit
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+        galleryOpens += GalleryOpen(siteId, mediaId, url)
+    }
     override fun openNovel(
         siteId: SiteId,
         mediaId: String,

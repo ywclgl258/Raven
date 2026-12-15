@@ -33,6 +33,13 @@ internal fun LibraryNavigator.openReadingResume(record: ReadingResumeRecord) {
             startPage = target.startPage,
             offlineOnly = target.siteId.isLocal,
         )
+        // The page cannot name its chapter: open the work directory, where the chapter picker and
+        // its "旧阅读记录无法确定章节" notice take over instead of replaying the page elsewhere.
+        is ReadingResumeTarget.GalleryDirectory -> openGallery(
+            siteId = target.siteId,
+            mediaId = target.mediaId,
+            url = target.url,
+        )
     }
 }
 

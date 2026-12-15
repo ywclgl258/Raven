@@ -10,6 +10,7 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.SiteWire
+import com.raven.app.core.sitespi.SiteWireOutcome
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import kotlinx.coroutines.runBlocking
@@ -57,11 +58,12 @@ object SiteWorker {
                 else operations.getValue(operation)(plugin, payload)
             }
         } catch (error: SiteException) {
-            output.writeUTF(if (error is SiteException.AuthRequired) "auth" else "failed")
+            // Keep an explicit "catalogue truncated" meaning instead of flattening it to failure.
+            output.writeUTF(SiteWireOutcome.kindOf(error))
             output.flush()
             return
         }
-        output.writeUTF("result")
+        output.writeUTF(SiteWireOutcome.RESULT)
         wire.writeBytes(result.encodeToByteArray(), SiteWire.MAX_RESULT)
         output.flush()
     }

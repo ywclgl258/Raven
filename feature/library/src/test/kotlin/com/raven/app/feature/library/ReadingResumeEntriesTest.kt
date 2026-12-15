@@ -98,6 +98,48 @@ class ReadingResumeEntriesTest {
 
     private fun harness(name: String) = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder(name))
 
+    private val serialWorkId = "zhanhuoxiaoyanxiadehailaer"
+    private val serialWorkUrl = "https://www.mangacopy.com/comic/$serialWorkId"
+    private val serialChapterUrl = "$serialWorkUrl/chapter/9db4712d-e89f-11f1-b027-fa163e02432f"
+    private val serialRoot = ReadingProgress(
+        siteId = SiteId.MANGACOPY,
+        mediaId = serialWorkId,
+        url = serialWorkUrl,
+        title = "战火硝烟下的海拉尔",
+        kind = MediaKind.SERIAL_COMIC,
+        currentPage = 12,
+        totalPages = 40,
+        updatedAt = 4_000L,
+        seriesId = serialWorkId,
+        seriesTitle = "战火硝烟下的海拉尔",
+        seriesUrl = serialWorkUrl,
+    )
+    private val serialChapter = serialRoot.copy(
+        mediaId = "$serialWorkId:9db4712d-e89f-11f1-b027-fa163e02432f",
+        url = serialChapterUrl,
+        title = "第 12 话",
+        updatedAt = 4_100L,
+    )
+
+    private fun assertSerialDirectory() {
+        val open = nav.galleryOpens.single()
+        assertEquals(SiteId.MANGACOPY, open.siteId)
+        assertEquals(serialWorkId, open.mediaId)
+        assertEquals(serialWorkUrl, open.url)
+        assertTrue(nav.readerOpens.isEmpty())
+        assertTrue(nav.novelOpens.isEmpty())
+        assertTrue(nav.novelReaderOpens.isEmpty())
+    }
+
+    private fun assertSerialChapter() {
+        val open = nav.readerOpens.single()
+        assertEquals(SiteId.MANGACOPY, open.siteId)
+        assertEquals("$serialWorkId:9db4712d-e89f-11f1-b027-fa163e02432f", open.mediaId)
+        assertEquals(serialChapterUrl, open.url)
+        assertEquals(12, open.startPage)
+        assertTrue(nav.galleryOpens.isEmpty())
+    }
+
     private suspend fun TestScope.historyEntry(harness: LibraryTestHarness, progress: ReadingProgress): HistoryEntryUi {
         harness.historyRepository.saveReadingProgress(progress)
         val vm = HistoryViewModel(harness.historyRepository, harness.shelfRepository, harness.siteRegistry, harness.dispatchers)
@@ -281,5 +323,46 @@ class ReadingResumeEntriesTest {
         val state = profileState(harness("shelf-comic"), comic, withNewerFiller = true)
         nav.openProfileContinue(state.shelfContinueItems.single())
         assertComic()
+    }
+    @Test
+    fun `history row serial root record opens the work directory instead of a chapter page`() = runTest {
+        val entry = historyEntry(harness("hist-serial-root"), serialRoot)
+        nav.openHistoryEntry(entry)
+        assertSerialDirectory()
+    }
+
+    @Test
+    fun `history row serial chapter record keeps resuming its own chapter page`() = runTest {
+        val entry = historyEntry(harness("hist-serial-chapter"), serialChapter)
+        nav.openHistoryEntry(entry)
+        assertSerialChapter()
+    }
+
+    @Test
+    fun `profile hero serial root record opens the work directory instead of a chapter page`() = runTest {
+        val state = profileState(harness("hero-serial-root"), serialRoot)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertSerialDirectory()
+    }
+
+    @Test
+    fun `profile hero serial chapter record keeps resuming its own chapter page`() = runTest {
+        val state = profileState(harness("hero-serial-chapter"), serialChapter)
+        nav.continueProfileHero(requireNotNull(state.heroItem))
+        assertSerialChapter()
+    }
+
+    @Test
+    fun `profile activity shelf serial root record opens the work directory instead of a chapter page`() = runTest {
+        val state = profileState(harness("shelf-serial-root"), serialRoot, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
+        assertSerialDirectory()
+    }
+
+    @Test
+    fun `profile activity shelf serial chapter record keeps resuming its own chapter page`() = runTest {
+        val state = profileState(harness("shelf-serial-chapter"), serialChapter, withNewerFiller = true)
+        nav.openProfileContinue(state.shelfContinueItems.single())
+        assertSerialChapter()
     }
 }
