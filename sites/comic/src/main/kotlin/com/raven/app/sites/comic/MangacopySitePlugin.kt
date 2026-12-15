@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -70,11 +71,13 @@ class MangacopySitePlugin @JvmOverloads constructor(
     override val seriesSource: SeriesSource = catalog
     override val searchSource: SearchSource = catalog
 
-    override val commentSource = WorkCommentSource { url, offset ->
+    override val commentSource = WorkCommentSource { url, offset -> comments(url, offset) }
+
+    private suspend fun comments(url: String, offset: Int, parent: String? = null): WorkCommentPage {
         val pathWord = extractPathWord(url)
             ?: throw SiteException.ParseError("无法识别漫画地址", siteId = id)
         val uuid = catalog.fetchComicDetailResults(pathWord).safeObject("comic")?.safeString("uuid").orEmpty()
-        CopyCommentFeed.COMIC.load(id, uuid, offset, ::apiCopyOrHot)
+        return CopyCommentFeed.COMIC.load(id, uuid, offset, parent, ::apiCopyOrHot)
     }
 
     override suspend fun workFeatures() = WorkFeatures(
@@ -88,6 +91,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
             discussion = CopyCommentFeed.discussionLayout,
         ),
         comments = commentSource,
+        interactions = copyApp.interactions { url, parent, offset -> comments(url, offset, parent) },
         chapterComments = WorkCommentSource { url, offset ->
             val uuid = parseChapterUuid(url)
                 ?: throw SiteException.ParseError("无法识别本话地址", siteId = id)

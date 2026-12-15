@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.sitespi.WorkReplySource
+import com.raven.app.core.sitespi.copyCommentInteractions
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -32,6 +34,12 @@ internal class CopyAppApiStrategy(
     val hostRouter = cooldown.router
 
     private val config = CopyAppConfigRefresher(httpClient, json, clockMs)
+
+    fun interactions(replies: WorkReplySource) = copyCommentInteractions(
+        SiteId.MANGACOPY, httpClient, sessionStore, MangacopySitePlugin.BASE_URL,
+        hosts = { cooldown.attempts(emptyList(), includeRemoteCandidates = false).hosts },
+        headers = ::buildCopyHeaders, replies = replies,
+    )
 
     override val credentialEndpoints get() = CopyHotApiSupport.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer

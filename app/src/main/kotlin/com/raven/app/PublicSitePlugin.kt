@@ -43,8 +43,8 @@ import com.raven.app.core.sitespi.WorkCommentRequest
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.requireSignedUrl
-import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -54,6 +54,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
+import java.net.URI
 
 private fun SiteDescriptor.checkLegacyUrl(url: String, media: Boolean = false) {
     require(url.length in 1..8192)
@@ -168,8 +169,11 @@ internal class PublicSitePlugin(
     override suspend fun workFeatures(): WorkFeatures = inspection.withLock {
         inspectedWork?.let { return it }
         val base = host.workFeatures()
+        val extended: WorkDeclaration?
         val declaration = try {
-            inspectWork(WorkDeclaration.INSPECT) ?: inspectWork(WorkDeclaration.LEGACY_INSPECT)
+            extended = inspectWork(WorkDeclaration.INSPECT)
+            extended ?: inspectWork(WorkDeclaration.INSPECT_V2)
+                ?: inspectWork(WorkDeclaration.LEGACY_INSPECT)
                 ?: return base.also { inspectedWork = it }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -178,11 +182,15 @@ internal class PublicSitePlugin(
             RavenLog.w("SiteWorker", "Cannot inspect work features for $id (${failure.javaClass.simpleName})")
             return base
         }
-        val source = if (declaration.pagedComments) workerComments(base.comments) else base.comments
+        val targets = extended != null && (declaration.options.localLikes || declaration.replies ||
+            declaration.workActions.isNotEmpty() || declaration.chapterActions.isNotEmpty())
+        val source = if (declaration.pagedComments) workerComments(base.comments, targets) else base.comments
         val chapters = if (declaration.chapterComments) {
-            workerComments(base.chapterComments, chapter = true)
+            workerComments(base.chapterComments, targets, chapter = true)
         } else base.chapterComments
-        val interactions = if (signedOrigins || !id.isLive || !canUseWorker()) null else workerInteractions(declaration)
+        val interactions = if (signedOrigins || !id.isLive || !canUseWorker()) null else {
+            workerInteractions(declaration, base.interactions?.replies)
+        }
         WorkFeatures(declaration.layout, source, chapters, interactions).also { inspectedWork = it }
     }
 
@@ -197,11 +205,16 @@ internal class PublicSitePlugin(
 
     private fun canUseWorker() = !needsHost() && !descriptor.networkProfile.requiresAuthGate && !authProvider.requiresAuthGate
 
-    private fun workerInteractions(declaration: WorkDeclaration): CommentInteractions? {
+    private fun workerInteractions(declaration: WorkDeclaration, fallback: WorkReplySource?): CommentInteractions? {
         val work = declaration.workActions.takeIf { declaration.pagedComments }.orEmpty()
         val chapter = declaration.chapterActions.takeIf { declaration.chapterComments }.orEmpty()
-        if (work.isEmpty() && chapter.isEmpty()) return null
-        return CommentInteractions(work, chapter) { command ->
+        if (work.isEmpty() && chapter.isEmpty() && !declaration.options.localLikes) return null
+        val replies = if (declaration.pagedComments && declaration.replies) WorkReplySource { url, parent, offset ->
+            descriptor.checkUrl(url)
+            val request = WorkCommentRequest(url, offset, replyId = parent, includeTargets = true)
+            fallback.attempt({ loadReplies(url, parent, offset) }) { commentPage(request) }
+        } else null
+        return CommentInteractions(work, chapter, declaration.options, replies) { command ->
             descriptor.checkUrl(command.url)
             // A failed response may still have committed. Never use the read fallback for a write.
             check(canUseWorker())
@@ -209,20 +222,24 @@ internal class PublicSitePlugin(
         }
     }
 
-    private fun workerComments(base: WorkCommentSource?, chapter: Boolean = false) = WorkCommentSource { url, offset ->
-        descriptor.checkUrl(url)
-        val request = WorkCommentRequest(url, offset, chapter)
-        base.attempt({ loadComments(url, offset) }) {
-            val reply = call(WorkDeclaration.COMMENTS, Json.encodeToString(request))
-            val page = Json.decodeFromString<WorkCommentPage>(reply)
-            require(page.comments.size <= 100 && (page.nextOffset?.let { it > offset } != false))
-            require((page.total ?: 0) >= 0)
-            page.comments.forEach { comment ->
-                require(comment.id.isNotBlank() && comment.body.isNotBlank())
-                media(comment.avatarUrl)
-            }
-            page
+    private fun workerComments(base: WorkCommentSource?, targets: Boolean, chapter: Boolean = false) =
+        WorkCommentSource { url, offset ->
+            descriptor.checkUrl(url)
+            val request = WorkCommentRequest(url, offset, chapter, includeTargets = targets)
+            base.attempt({ loadComments(url, offset) }) { commentPage(request) }
         }
+
+    private suspend fun commentPage(request: WorkCommentRequest): WorkCommentPage {
+        val reply = call(WorkDeclaration.COMMENTS, Json.encodeToString(request))
+        val page = Json.decodeFromString<WorkCommentPage>(reply)
+        require(page.comments.size <= 100 && (page.nextOffset?.let { it > request.offset } != false))
+        require((page.total ?: 0) >= 0)
+        page.targets?.let { require(page.comments.map { it.id }.containsAll(it.replyCounts.keys)) }
+        page.comments.forEach { comment ->
+            require(comment.id.isNotBlank() && comment.body.isNotBlank())
+            media(comment.avatarUrl)
+        }
+        return page
     }
 
     private val catalogPages = object : GallerySource {

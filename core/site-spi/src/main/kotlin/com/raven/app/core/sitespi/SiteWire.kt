@@ -30,6 +30,7 @@ object SiteWireOutcome {
     const val FAILED: String = "failed"
     const val AUTH: String = "auth"
     const val TRUNCATED: String = "truncated"
+    private const val RATE_LIMITED = "rate-limited"
 
     /** The only operation whose failure may carry the "catalogue incomplete" meaning. */
     const val SERIES_OPERATION: String = "series"
@@ -38,6 +39,7 @@ object SiteWireOutcome {
     fun kindOf(error: SiteException, operation: String): String = when (error) {
         is SiteException.TruncatedCatalog -> if (operation == SERIES_OPERATION) TRUNCATED else FAILED
         is SiteException.AuthRequired -> AUTH
+        is SiteException.RateLimited -> if (operation == WorkDeclaration.INTERACT) RATE_LIMITED else FAILED
         else -> FAILED
     }
 
@@ -46,6 +48,7 @@ object SiteWireOutcome {
      * a `truncated` frame outside a series check is not proof of anything about a catalogue.
      */
     fun errorFor(kind: String, siteId: SiteId?, operation: String): SiteException? = when {
+        kind == RATE_LIMITED && operation == WorkDeclaration.INTERACT -> SiteException.RateLimited(siteId = siteId)
         kind == AUTH -> SiteException.AuthRequired("请检查登录信息", siteId)
         kind == TRUNCATED && operation == SERIES_OPERATION ->
             SiteException.TruncatedCatalog("章节目录未能完整加载", siteId)

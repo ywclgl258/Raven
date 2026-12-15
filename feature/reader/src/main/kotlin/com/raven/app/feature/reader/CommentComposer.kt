@@ -2,6 +2,7 @@ package com.raven.app.feature.reader
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -18,9 +19,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.RavenTextFieldOptions
+import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
@@ -36,6 +39,10 @@ internal class CommentComposer(
     private val actions: CommentInteractions,
 ) {
     val supported = actions.supported(chapter)
+    val options = actions.options
+    val replies = actions.replies.takeUnless { chapter }
+    var thread by mutableStateOf<CommentItem?>(null)
+        private set
     var draft by mutableStateOf("")
         private set
     var reply by mutableStateOf<CommentItem?>(null)
@@ -54,9 +61,19 @@ internal class CommentComposer(
         }
     }
 
+    fun localError() {
+        message = "本机喜欢读写失败，请稍后重试"
+    }
+
+    fun openThread(root: CommentItem?) {
+        if (sending || replies == null) return
+        thread = root
+        select(root)
+    }
+
     fun select(target: CommentItem?) {
         if (sending) return
-        reply = target
+        reply = target ?: thread
         message = null
     }
 
@@ -66,7 +83,11 @@ internal class CommentComposer(
         else -> "未确认操作结果，请重新打开评论核对"
     }
 
-    suspend fun submit(like: CommentItem? = null, onPublished: suspend () -> Unit = {}) {
+    suspend fun submit(
+        like: CommentItem? = null,
+        subjectId: String? = null,
+        onPublished: suspend () -> Unit = {},
+    ) {
         if (sending || (like != null && like.id in liked)) return
         val action = when {
             like != null -> CommentAction.LIKE
@@ -75,11 +96,15 @@ internal class CommentComposer(
         }
         val body = if (like == null) draft.trim() else ""
         if (action !in supported || (like == null && body.isEmpty())) return
+        if (like == null && !options.accepts(body)) {
+            message = "请输入 ${options.minLength}–${options.maxLength} 个字"
+            return
+        }
         sending = true
         message = null
         try {
             val error = suspendRunCatching {
-                actions.submit(CommentCommand(url, chapter, action, (like ?: reply)?.id, body))
+                actions.submit(CommentCommand(url, chapter, action, (like ?: reply)?.id, body, subjectId))
             }.exceptionOrNull()
             if (error != null) {
                 message = failureMessage(error)
@@ -87,7 +112,8 @@ internal class CommentComposer(
                 liked += like.id
             } else {
                 draft = ""
-                reply = null
+                if (replies != null && thread == null) thread = reply
+                reply = thread
                 message = "已发送"
                 onPublished()
             }
@@ -100,15 +126,38 @@ internal class CommentComposer(
 @Composable
 internal fun rememberCommentComposer(work: ReaderWork, url: String, chapter: Boolean): CommentComposer? {
     val actions = work.interactions ?: return null
-    if (url.isBlank() || actions.supported(chapter).isEmpty()) return null
+    if (url.isBlank() || actions.supported(chapter).isEmpty() && !actions.options.localLikes) return null
     return remember(actions, url, chapter) { CommentComposer(url, chapter, actions) }
 }
 
 @Composable
-internal fun CommentRowActions(composer: CommentComposer, comment: CommentItem, loading: Boolean, onLike: () -> Unit) {
+internal fun CommentRowActions(
+    composer: CommentComposer,
+    comment: CommentItem,
+    loading: Boolean,
+    replyCount: Int,
+    local: LikeSelection?,
+    onLike: () -> Unit,
+) {
     val enabled = !loading && !composer.sending
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        if (CommentAction.LIKE in composer.supported) {
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        if (composer.replies != null && composer.thread == null && replyCount > 0) {
+            RavenTextButton(
+                text = "$replyCount 条回复", enabled = enabled, onClick = { composer.openThread(comment) },
+                size = RavenButtonSize.Small, accent = false,
+            )
+        }
+        if (local != null) {
+            val marked = local.ids?.contains(comment.id) == true
+            RavenTextButton(
+                text = if (marked) "本机已喜欢" else "本机喜欢",
+                enabled = local.ids != null,
+                accent = marked, size = RavenButtonSize.Small,
+                leadingIcon = if (marked) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
+                onClick = { local.toggle(comment.id) },
+            )
+        }
+        if (!composer.options.localLikes && CommentAction.LIKE in composer.supported) {
             val liked = comment.id in composer.liked
             RavenTextButton(
                 text = if (liked) "已赞" else "点赞",
@@ -117,13 +166,20 @@ internal fun CommentRowActions(composer: CommentComposer, comment: CommentItem, 
             )
         }
         if (CommentAction.REPLY in composer.supported) {
-            RavenTextButton(text = "回复", enabled = enabled, onClick = { composer.select(comment) })
+            RavenTextButton(
+                text = "回复", enabled = enabled, size = RavenButtonSize.Small, onClick = { composer.select(comment) },
+            )
         }
     }
 }
 
 @Composable
-internal fun CommentEditor(composer: CommentComposer, loading: Boolean, onPublished: suspend () -> Unit) {
+internal fun CommentEditor(
+    composer: CommentComposer,
+    loading: Boolean,
+    subjectId: String?,
+    onPublished: suspend () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val target = composer.reply
     val colors = LocalRavenColors.current
@@ -136,7 +192,9 @@ internal fun CommentEditor(composer: CommentComposer, loading: Boolean, onPublis
                     "回复 ${target.author.ifBlank { "匿名" }}", style = MaterialTheme.typography.labelLarge,
                     color = colors.inkSecondary, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                RavenTextButton(text = "取消回复", enabled = !composer.sending, onClick = { composer.select(null) })
+                if (target != composer.thread) {
+                    RavenTextButton(text = "取消回复", enabled = !composer.sending, onClick = { composer.select(null) })
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -149,10 +207,18 @@ internal fun CommentEditor(composer: CommentComposer, loading: Boolean, onPublis
                     placeholder = { Text(if (target == null) "写下评论" else "写下回复") },
                 ),
             )
+            val body = composer.draft.trim()
+            val options = composer.options
+            if (body.isNotEmpty() && options.maxLength < CommentCommand.MAX_TEXT) {
+                Text(
+                    "${body.codePointCount(0, body.length)}/${options.maxLength}",
+                    style = MaterialTheme.typography.labelSmall, color = colors.inkSecondary,
+                )
+            }
             RavenTextButton(
                 text = "发送",
-                enabled = !loading && !composer.sending && composer.draft.isNotBlank(),
-                onClick = { scope.launch { composer.submit(onPublished = onPublished) } },
+                enabled = !loading && !composer.sending && body.isNotEmpty(),
+                onClick = { scope.launch { composer.submit(subjectId = subjectId, onPublished = onPublished) } },
             )
         }
     }

@@ -91,8 +91,9 @@ object SiteWorker {
         if (signed) CatalogSite.withSignedOrigins(descriptor).verifyImplementation(this)
         else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
         val legacy = payload == WorkDeclaration.LEGACY_INSPECT
-        if (!legacy && payload != WorkDeclaration.INSPECT) return Json.encodeToString(descriptor)
-        return Json.encodeToString(workFeatures().declaration(id, legacy))
+        val extended = payload == WorkDeclaration.INSPECT
+        if (!legacy && !extended && payload != WorkDeclaration.INSPECT_V2) return Json.encodeToString(descriptor)
+        return Json.encodeToString(workFeatures().declaration(id, legacy, extended))
     }
 
     private val operations: Map<String, suspend (SitePlugin, String) -> String> = mapOf(
@@ -107,7 +108,10 @@ object SiteWorker {
             val request = Json.decodeFromString<WorkCommentRequest>(it)
             val features = workFeatures()
             val source = if (request.chapter) features.chapterComments else features.comments
-            requireNotNull(source).loadComments(request.url, request.offset)
+            val page = request.replyId?.let { parent ->
+                requireNotNull(features.interactions?.replies).loadReplies(request.url, parent, request.offset)
+            } ?: requireNotNull(source).loadComments(request.url, request.offset)
+            if (request.includeTargets) page else page.copy(targets = null)
         },
         "home" to operation { requireNotNull(feedSource).loadHome(request(it).language) },
         "feed" to operation { requireNotNull(feedSource).loadFeed(request(it)) },

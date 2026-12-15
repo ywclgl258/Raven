@@ -21,12 +21,15 @@ data class WorkFeatures(
         chapterComments: WorkCommentSource? = null,
     ) : this(layout, comments, chapterComments, null)
 
-    fun declaration(siteId: SiteId, legacy: Boolean): WorkDeclaration {
+    fun declaration(siteId: SiteId, legacy: Boolean, extended: Boolean = !legacy): WorkDeclaration {
         val view = if (legacy) WorkLayout(layout.detail, layout.reader) else layout
-        val actions = interactions.takeUnless { legacy }
+        val actions = interactions?.takeUnless {
+            legacy || !extended && (it.options != CommentOptions() || it.replies != null)
+        }
         return WorkDeclaration(
             siteId, view, comments != null, chapterComments != null,
             actions?.work.orEmpty(), actions?.chapter.orEmpty(),
+            actions?.options ?: CommentOptions(), actions?.replies != null,
         )
     }
 }
@@ -40,10 +43,13 @@ data class WorkDeclaration(
     val chapterComments: Boolean = false,
     val workActions: Set<CommentAction> = emptySet(),
     val chapterActions: Set<CommentAction> = emptySet(),
+    val options: CommentOptions = CommentOptions(),
+    val replies: Boolean = false,
 ) {
     companion object {
         const val LEGACY_INSPECT = "work-v1"
-        const val INSPECT = "work-v2"
+        const val INSPECT_V2 = "work-v2"
+        const val INSPECT = "work-v3"
         const val INTERACT = "work-interact"
         const val COMMENTS = "work-comments"
     }

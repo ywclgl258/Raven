@@ -102,12 +102,31 @@ class PublicWorkFeaturesTest {
             if (version == "work-v1") old else Json.encodeToString(site)
         }
         assertEquals(layout, plugin.workFeatures().layout)
-        assertEquals(listOf("work-v2", "work-v1"), versions)
+        assertEquals(listOf("work-v3", "work-v2", "work-v1"), versions)
         val current = PublicSitePlugin(host(), { false }) { _, _ ->
             Json.encodeToString(features.declaration(site.id, legacy = false))
         }.workFeatures()
         assertEquals(config, current.layout)
         assertNull(current.interactions)
+    }
+
+    @Test fun oldV2WorkersReceiveOnlyLegacyCommentRequestFields() = runTest {
+        val live = site.copy(id = SiteId.MANGACOPY)
+        val source = object : SitePlugin { override val descriptor = live }
+        val plugin = PublicSitePlugin(source, { false }) { operation, payload ->
+            when (payload) {
+                "work-v3" -> Json.encodeToString(live)
+                "work-v2" -> Json.encodeToString(WorkDeclaration(live.id, layout, true, workActions = setOf(CommentAction.POST)))
+                else -> {
+                    assertEquals(WorkDeclaration.COMMENTS, operation)
+                    assertEquals(Json.encodeToString(WorkCommentRequest(url, 0)), payload)
+                    Json.encodeToString(WorkCommentPage(listOf(comment)))
+                }
+            }
+        }
+        val current = plugin.workFeatures()
+        assertEquals(setOf(CommentAction.POST), current.interactions?.work)
+        assertEquals(comment, requireNotNull(current.comments).loadComments(url, 0).comments.single())
     }
 
     @Test fun writesAreScopedValidatedAndNeverRetriedOnFailure() = runTest {

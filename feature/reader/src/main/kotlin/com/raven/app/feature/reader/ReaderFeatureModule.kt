@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.RavenRoute
@@ -22,6 +23,10 @@ import org.koin.dsl.module
  */
 val readerFeatureModule: Module = module {
     single { ReaderChapterHandoff() }
+    single {
+        val directory = androidContext().noBackupFilesDir
+        LocalCommentLikes(PreferenceDataStoreFactory.create { directory.resolve("comment_likes.preferences_pb") })
+    }
     single {
         val storage = get<com.raven.app.core.media.storage.StorageRootManager>()
         NovelChapterCache(androidContext(), extraRoots = { storage.readableLayouts().map { it.novelDir } })

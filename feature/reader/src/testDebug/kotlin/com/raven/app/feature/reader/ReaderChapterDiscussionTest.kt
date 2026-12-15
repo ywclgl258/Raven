@@ -26,9 +26,11 @@ import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.CommentAction
 import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.CommentInteractions
+import com.raven.app.core.sitespi.CommentOptions
+import com.raven.app.core.sitespi.CommentTargets
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
-import java.io.IOException
+import com.raven.app.core.sitespi.WorkReplySource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -39,6 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "zh-rCN-w360dp-h800dp-mdpi")
@@ -179,6 +182,59 @@ class ReaderChapterDiscussionTest {
             ), commands)
             assertEquals(List(3) { "chapter" }, loads)
         }
+    }
+
+    @Test fun repliesOpenInTheSameSheetAndTargetTheSelectedChild() {
+        val sent = mutableListOf<CommentCommand>()
+        val targets = CommentTargets("book-id", mapOf("12" to 1))
+        val comments = WorkCommentPage(listOf(CommentItem("12", "甲", "原评论")), targets = targets)
+        val replies = WorkReplySource { url, parent, offset ->
+            check(url == "book" && parent == "12" && offset == 0)
+            WorkCommentPage(
+                listOf(CommentItem("13", "乙", "第一条回复")),
+                targets = CommentTargets("book-id", mapOf("13" to 0)),
+            )
+        }
+        val work = ReaderWork(
+            workUrl = "book", loadComments = { comments },
+            interactions = CommentInteractions(
+                work = setOf(CommentAction.POST, CommentAction.REPLY),
+                options = CommentOptions(3, 200), replies = replies,
+            ) { sent += it },
+        )
+        compose.setContent { RavenTheme { ReaderDiscussionSheet(work, "volume", "本卷") {} } }
+        compose.onNodeWithText("1 条回复").performClick()
+        compose.onNodeWithText("第一条回复").assertIsDisplayed()
+        compose.onNodeWithText("回复").performClick()
+        compose.onNodeWithText("回复 乙").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("收到")
+        compose.onNodeWithText("发送").performClick()
+        compose.onNodeWithText("请输入 3–200 个字").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextInput("了")
+        compose.onNodeWithText("发送").performClick()
+        compose.onNodeWithText("已发送").assertIsDisplayed()
+        compose.onNodeWithText("返回评论").performClick()
+        compose.onNodeWithText("2 条回复").assertIsDisplayed()
+        assertEquals(listOf(CommentCommand("book", false, CommentAction.REPLY, "13", "收到了", "book-id")), sent)
+    }
+
+    @Test fun deviceLikesNeverTriggerRemoteLikeOrSend() {
+        val comment = CommentItem("9", "读者", "好看")
+        val composer = CommentComposer("book", false, CommentInteractions(
+            work = setOf(CommentAction.LIKE), options = CommentOptions(localLikes = true),
+        ) { error("must not submit") })
+        val ids = mutableStateOf(emptySet<String>())
+        compose.setContent {
+            RavenTheme {
+                val local = LikeSelection(ids.value) { ids.value = if (it in ids.value) ids.value - it else ids.value + it }
+                CommentRowActions(composer, comment, false, 0, local) { error("no remote like") }
+            }
+        }
+        compose.onNodeWithText("点赞").assertDoesNotExist()
+        compose.onNodeWithText("本机喜欢").performClick()
+        compose.onNodeWithText("本机已喜欢").performClick()
+        compose.onNodeWithText("本机喜欢").assertIsDisplayed()
+        assertTrue(ids.value.isEmpty())
     }
 
     @Test fun pluginCanSwapChapterSidesAndPlaceProgressBelowTheToolbar() {

@@ -23,12 +23,6 @@ import com.raven.app.core.sitespi.SiteWireOutcome
 import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.core.sitespi.WorkerSession
 import com.raven.app.feature.settings.SiteCodeBundle
-import java.io.DataInputStream
-import java.io.DataOutputStream
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -36,6 +30,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.UUID
 
 @RequiresApi(29)
 internal class IsolatedSiteRunner(
@@ -60,7 +60,7 @@ internal class IsolatedSiteRunner(
         val session = WorkerSession(
             if (login == null && !account?.getBearerToken(site.id).isNullOrBlank()) UUID.randomUUID().toString() else null,
         )
-        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle, bundle.ownsOrigins, operation, index)
+        val policy = SiteCallPolicy(site, epoch, login, session.tokenHandle, bundle.ownsOrigins, operation, index, payload)
         val result = slots.withPermit {
             withTimeoutOrNull(policy.timeoutMs) {
                 withWorker { socket -> exchange(socket, site, bundle, workerOperation, payload, policy, session) }

@@ -1,5 +1,7 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.sitespi.WorkReplySource
+import com.raven.app.core.sitespi.copyCommentInteractions
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -38,6 +40,12 @@ internal class CopynovelApiClient(
     private val random = SecureRandom()
 
     val hostRouter: HostRouter = hostSelector.router
+    fun interactions(replies: WorkReplySource) = copyCommentInteractions(
+        SiteId.COPYNOVEL, httpClient, sessionStore, CopynovelDescriptor.BASE_URL,
+        hosts = { hostSelector.attempts(emptyList(), includeRemoteCandidates = false).hosts },
+        headers = ::buildCopyHeaders, replies = replies,
+    )
+
     override val credentialEndpoints get() = CopyAppProtocol.COPY_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
     override val mode: AuthMode = AuthMode.JwtBearer
     override val requiresAuthGate: Boolean = false

@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,12 +39,15 @@ import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
 import com.raven.app.core.sitespi.CommentInteractions
+import com.raven.app.core.sitespi.CommentTargets
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +67,7 @@ internal data class ReaderWork(
     val chapterComments: WorkCommentSource? = null,
     val workUrl: String = "",
     val interactions: CommentInteractions? = null,
+    val siteId: SiteId? = null,
 ) {
     val hasChapterPreview get() = hasReaderComments && chapterComments != null && layout.discussion.previewCount > 0
     val detailComments get() = loadComments?.takeIf { layout.shows(WorkSection.COMMENTS) }
@@ -84,18 +90,27 @@ internal fun SitePlugin?.readerWork(
         { offset -> source.loadComments(url, offset) }
     }
     val interactions = features.interactions?.let { actions ->
-        CommentInteractions(actions.work, actions.chapter) { command ->
+        val replies = actions.replies?.let { source ->
+            WorkReplySource { target, parent, offset ->
+                withContext(dispatchers.io) { source.loadReplies(target, parent, offset) }
+            }
+        }
+        CommentInteractions(actions.work, actions.chapter, actions.options, replies) { command ->
             withContext(dispatchers.io) { actions.submit(command) }
         }
     }
-    emit(ReaderWork(features.layout, load, features.chapterComments?.onIo(), url, interactions))
+    emit(ReaderWork(features.layout, load, features.chapterComments?.onIo(), url, interactions, id))
 }.flowOn(dispatchers.io).stateIn(scope, SharingStarted.Eagerly, ReaderWork())
 
 @Composable
-internal fun WorkCommentsAction(work: ReaderWork) {
+internal fun WorkCommentsAction(
+    work: ReaderWork,
+    label: String = stringResource(R.string.reader_comments),
+    modifier: Modifier = Modifier,
+) {
     val load = work.detailComments ?: return
     var visible by rememberSaveable { mutableStateOf(false) }
-    RavenTextButton(text = stringResource(R.string.reader_comments), onClick = { visible = true })
+    RavenTextButton(text = label, modifier = modifier, onClick = { visible = true })
     if (visible) key(load) { WorkCommentsSheet(work, load, null, work.workUrl) { visible = false } }
 }
 
@@ -122,11 +137,19 @@ private data class DiscussionState(
     val total: Int? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    val targets: CommentTargets? = null,
 ) {
     fun append(page: WorkCommentPage, offset: Int): DiscussionState {
         val merged = (comments + page.comments).distinctBy { it.id }
         val duplicate = page.comments.isNotEmpty() && merged.size == comments.size
-        return DiscussionState(merged, page.nextOffset?.takeIf { it > offset && !duplicate }, page.total ?: total)
+        val metadata = if (targets == null) page.targets else {
+            val more = requireNotNull(page.targets)
+            require(targets.subjectId == more.subjectId)
+            CommentTargets(targets.subjectId, targets.replyCounts + more.replyCounts)
+        }
+        return DiscussionState(
+            merged, page.nextOffset?.takeIf { it > offset && !duplicate }, page.total ?: total, targets = metadata,
+        )
     }
 }
 
@@ -134,18 +157,26 @@ private class DiscussionPager(private val load: LoadWorkComments, preview: WorkC
     var state by mutableStateOf(preview?.let { DiscussionState().append(it, 0) } ?: DiscussionState())
         private set
 
+    fun publishedReply(parent: String) {
+        val targets = state.targets ?: return
+        val counts = targets.replyCounts
+        val count = counts[parent] ?: return
+        if (count == Int.MAX_VALUE) return
+        state = state.copy(targets = targets.copy(replyCounts = counts + (parent to count + 1)))
+    }
+
     suspend fun loadNext(refresh: Boolean = false) {
         val offset = if (refresh) 0 else state.nextOffset ?: return
         if (state.loading) return
         state = state.copy(loading = true, error = null)
         val result = try {
-            suspendRunCatching { load(offset) }
+            suspendRunCatching { (if (refresh) DiscussionState() else state).append(load(offset), offset) }
         } catch (cancelled: CancellationException) {
             state = state.copy(loading = false)
             throw cancelled
         }
         state = result.fold(
-            onSuccess = { (if (refresh) DiscussionState() else state).append(it, offset) },
+            onSuccess = { it },
             onFailure = { failure ->
                 val message = when (failure) {
                     is SiteException.AuthRequired -> "登录后可查看评论"
@@ -181,23 +212,53 @@ private fun WorkCommentsSheet(
     preview: WorkCommentPage? = null,
     onDismiss: () -> Unit,
 ) {
-    val pager = rememberDiscussion(load, preview)
+    val root = rememberDiscussion(load, preview)
+    val rootScroll = rememberLazyListState()
     val layout = work.layout.discussion
-    val composer = rememberCommentComposer(work, url, chapterTitle != null)
+    val chapter = chapterTitle != null
+    val composer = rememberCommentComposer(work, url, chapter)
+    val subjectId = root.state.targets?.subjectId
+    val local = rememberLocalLikes(work.siteId, subjectId, chapter, composer)
+    val thread = composer?.thread
+    val replies = composer?.replies
+    val pager = if (thread != null && replies != null) {
+        val fetch = remember<LoadWorkComments>(replies, url, thread.id, subjectId) {
+            { offset ->
+                replies.loadReplies(url, thread.id, offset).also {
+                    require(subjectId == null || it.targets?.subjectId == subjectId)
+                }
+            }
+        }
+        rememberDiscussion(fetch)
+    } else root
+    val scroll = if (thread == null) rootScroll else rememberLazyListState()
     val state = pager.state
-    val title = if (chapterTitle == null) "作品评论" else stringResource(R.string.reader_chapter_comments)
+    val editorBlocked = state.loading || (state.error != null && state.comments.isEmpty())
+    val title = when {
+        thread != null -> "评论回复"
+        chapter -> stringResource(R.string.reader_chapter_comments)
+        else -> "作品评论"
+    }
+    val dismiss = { if (thread == null) onDismiss() else composer.openThread(null) }
     val total = state.total?.let { stringResource(R.string.reader_comment_count, it) }
     val subtitle = listOfNotNull(chapterTitle?.takeIf(String::isNotBlank), total).joinToString(" · ")
     RavenBottomSheet(
         title = title,
         subtitle = subtitle.takeIf(String::isNotBlank),
         style = RavenBottomSheetStyle(opaque = true),
-        onDismissRequest = onDismiss,
-        trailingAction = { RavenTextButton(text = "关闭", onClick = onDismiss) },
+        onDismissRequest = dismiss,
+        trailingAction = { RavenTextButton(text = if (thread == null) "关闭" else "返回评论", onClick = dismiss) },
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.78f)) {
-            DiscussionList(pager, composer, chapterTitle != null, layout, Modifier.fillMaxWidth().weight(1f))
-            if (composer != null) CommentEditor(composer, state.loading) { pager.loadNext(refresh = true) }
+            DiscussionList(pager, composer, chapter, layout, local, scroll, Modifier.fillMaxWidth().weight(1f))
+            if (composer != null) CommentEditor(composer, editorBlocked, subjectId) {
+                val parent = composer.thread
+                if (parent != null) root.publishedReply(parent.id)
+                if (thread != null || parent == null) {
+                    pager.loadNext(refresh = true)
+                    scroll.scrollToItem(0)
+                }
+            }
         }
     }
 }
@@ -208,18 +269,29 @@ private fun DiscussionList(
     composer: CommentComposer?,
     chapter: Boolean,
     layout: DiscussionLayout,
+    local: LikeSelection?,
+    scroll: LazyListState,
     modifier: Modifier,
 ) {
     val state = pager.state
     val scope = rememberCoroutineScope()
-    LazyColumn(modifier) {
+    LazyColumn(modifier, state = scroll) {
+        composer?.thread?.let { parent ->
+            item(contentType = "parent") {
+                WorkCommentRow(parent, layout)
+                RavenGroupedDivider()
+            }
+        }
         itemsIndexed(
             state.comments, key = { _, comment -> comment.id }, contentType = { _, _ -> "comment" },
         ) { index, comment ->
             if (index > 0 && layout.dividers) RavenGroupedDivider()
             WorkCommentRow(comment, layout)
-            if (composer != null) CommentRowActions(composer, comment, state.loading) {
-                scope.launch { composer.submit(like = comment) }
+            val count = state.targets?.replyCounts?.get(comment.id)
+            if (composer != null && (count != null || state.targets == null)) {
+                CommentRowActions(composer, comment, state.loading, count ?: 0, local) {
+                    scope.launch { composer.submit(like = comment, subjectId = state.targets?.subjectId) }
+                }
             }
         }
         item(contentType = "footer") {
@@ -291,7 +363,7 @@ internal fun ChapterDiscussionPreview(
             if (state.nextOffset != null) return@Column
         }
         val hasMore = state.comments.size > layout.previewCount || state.nextOffset != null ||
-            !work.interactions?.chapter.isNullOrEmpty()
+            !work.interactions?.chapter.isNullOrEmpty() || work.interactions?.options?.localLikes == true
         state.comments.take(layout.previewCount).forEach { comment ->
             WorkCommentRow(comment, layout, maxLines = if (hasMore) layout.previewLines else Int.MAX_VALUE)
         }
@@ -299,7 +371,7 @@ internal fun ChapterDiscussionPreview(
         RavenTextButton(
             text = stringResource(R.string.reader_more_comments),
             onClick = {
-                val page = WorkCommentPage(state.comments, state.nextOffset, state.total)
+                val page = WorkCommentPage(state.comments, state.nextOffset, state.total, state.targets)
                 onMore(ReaderSheet.Comments(entry.url, entry.title, page))
             },
             modifier = Modifier.fillMaxWidth(),

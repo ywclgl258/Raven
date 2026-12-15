@@ -1,5 +1,6 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -11,24 +12,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
-import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaItem
 
 internal fun LazyListScope.galleryCommentItems(
     detail: GalleryDetail,
     showAllCommentsState: MutableState<Boolean>,
-    layout: DiscussionLayout,
+    work: ReaderWork,
 ) {
     var showAllComments by showAllCommentsState
     if (detail.comments.isNotEmpty()) {
         item(key = "comments") {
             GalleryCommentsSection(
                 comments = detail.comments,
-                layout = layout,
+                layout = work.layout.discussion,
                 showAllComments = showAllComments,
                 onExpandAllComments = { showAllComments = true },
             )
+            if (work.interactions != null) WorkCommentsAction(work, "参与讨论", Modifier.fillMaxWidth())
         }
     }
 }

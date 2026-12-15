@@ -4,12 +4,15 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.CommentAction
+import com.raven.app.core.sitespi.CommentCommand
 import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.WorkDeclaration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -88,6 +91,44 @@ class SiteCallPolicyTest {
             get.copy(headers = mapOf("Referer" to "https://demo.example/")),
             request,
         )) assertTrue(rejected.url, runCatching { policy.authorize(rejected) }.isFailure)
+    }
+
+    @Test fun onlyTheExactInteractionMayUseTheHostToken() {
+        val host = CopyAppProtocol.COPY_API_HOSTS.first()
+        val manga = site.copy(
+            id = SiteId.MANGACOPY,
+            networkProfile = SiteNetworkProfile(apiHosts = setOf(host, "api.demo.example")),
+        )
+        val command = CommentCommand("https://demo.example/comic/book", false, CommentAction.REPLY, "12", "a & b", "parent")
+        val post = SiteHttpRequest(
+            "https://$host/api/v3/member/comment?platform=3", manga.id, SiteHttpMethod.POST, SiteRequestKind.API,
+            headers = mapOf("Authorization" to "Token ref"), contentType = "application/x-www-form-urlencoded",
+            body = "comic_id=parent&comment=a+%26+b&reply_id=12".encodeToByteArray(),
+        )
+        fun policy(handle: String? = "ref") = SiteCallPolicy(
+            manga, accountEpoch = 6, handle = handle, operation = WorkDeclaration.INTERACT, payload = Json.encodeToString(command),
+        )
+        val allowed = policy().authorize(post)
+        assertEquals(RequestSessionScope.SITE, allowed.sessionScope)
+        assertEquals(6L, allowed.authEpoch)
+        assertFalse(allowed.allowCookies || allowed.followRedirects || allowed.allowRetry || allowed.allowCache)
+        assertTrue(allowed.headers.isEmpty())
+        assertTrue(runCatching { policy(null).authorize(post) }.isFailure)
+        assertEquals(RequestSessionScope.ISOLATED, SiteCallPolicy(manga, 6, handle = "ref").authorize(post).sessionScope)
+        val form = requireNotNull(post.body).decodeToString()
+        for (bad in listOf(
+            post.copy(url = post.url.replace(host, "api.demo.example")),
+            post.copy(url = post.url.replace("comment?", "logout?")),
+            post.copy(url = post.url.replace("comment?", "bookcomment?")),
+            post.copy(headers = emptyMap()),
+            post.copy(headers = mapOf("Authorization" to "Token other")),
+            post.copy(kind = SiteRequestKind.PAGE),
+            post.copy(contentType = "application/json"),
+            post.copy(body = form.replace("parent", "other").encodeToByteArray()),
+            post.copy(body = form.replace("a+", "b+").encodeToByteArray()),
+            post.copy(body = form.replace("12", "13").encodeToByteArray()),
+            post.copy(body = "$form&extra=value".encodeToByteArray()),
+        )) assertTrue(runCatching { policy().authorize(bad) }.isFailure)
     }
 
     @Test fun standaloneCodeCannotPromoteItselfToACredentialedRequest() {

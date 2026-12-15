@@ -2,21 +2,25 @@ package com.raven.app
 
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.CommentCommand
+import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.CopyCommentFeed
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.PublicVideoIndex
-import com.raven.app.core.sitespi.SiteHttpResponse
-import com.raven.app.core.sitespi.CopyAppProtocol
-import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteWire
-import java.net.URI
-import java.util.UUID
+import com.raven.app.core.sitespi.WorkDeclaration
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import java.net.URI
+import java.util.UUID
 
 private const val JSON = "application/json"
 private const val FORM = "application/x-www-form-urlencoded"
@@ -65,7 +69,12 @@ internal class SiteCallPolicy(
     private val signedOrigins: Boolean = false,
     operation: String = "",
     index: PublicVideoIndex? = null,
+    payload: String = "",
 ) {
+    private val interaction = if (operation == WorkDeclaration.INTERACT) {
+        require(login == null && !signedOrigins && site.id.isLive)
+        Json.decodeFromString<CommentCommand>(payload)
+    } else null
     private val publicIndex = index?.takeIf {
         !signedOrigins && login == null && operation in setOf("feed", "video") && it.request.siteId == site.id
     }
@@ -122,7 +131,14 @@ internal class SiteCallPolicy(
         val body = requireNotNull(request.body).decodeToString(throwOnInvalidSequence = true)
         val data = (login?.fill(type, body) ?: body).encodeToByteArray()
         require(data.size in 1..SiteWire.MAX_POST)
-        return authorized.copy(method = SiteHttpMethod.POST, contentType = type, body = data)
+        val submit = authorized.copy(method = SiteHttpMethod.POST, contentType = type, body = data)
+        val command = interaction ?: return submit
+        val feed = CopyCommentFeed.forCommand(site.id, command) ?: return submit
+        require(!handle.isNullOrBlank() && accountEpoch != null)
+        require(request.headers.entries.single { it.key.equals("Authorization", true) }.value == "Token $handle")
+        require(type == FORM && request.kind == SiteRequestKind.API)
+        require(request.url == feed.postUrl(URI.create(request.url).host) && body == feed.postBody(command))
+        return submit.copy(sessionScope = RequestSessionScope.SITE)
     }
 
     private fun headers(request: SiteHttpRequest): Map<String, String> {

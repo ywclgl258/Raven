@@ -15,6 +15,11 @@ inline fun <T> suspendRunCatching(block: () -> T): Result<T> = try {
     Result.failure(t)
 }
 
+internal fun encodeForm(fields: Map<String, String>): String =
+    fields.entries.joinToString("&") { (key, value) ->
+        "${HtmlUrlCleaner.encodeQueryParam(key)}=${HtmlUrlCleaner.encodeQueryParam(value)}"
+    }
+
 enum class SiteHttpMethod {
     GET,
     POST,
@@ -118,9 +123,7 @@ interface HttpClientAdapter {
         followRedirects: Boolean = true,
         sessionScope: RequestSessionScope = RequestSessionScope.SITE,
     ): SiteHttpResponse {
-        val encoded = fields.entries.joinToString("&") { (k, v) ->
-            "${HtmlUrlCleaner.encodeQueryParam(k)}=${HtmlUrlCleaner.encodeQueryParam(v)}"
-        }
+        val encoded = encodeForm(fields)
         return execute(
             SiteHttpRequest(
                 url = url,

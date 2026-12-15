@@ -200,15 +200,20 @@ override suspend fun workFeatures() = WorkFeatures(
 | `showTime`、`showLikes`、`dividers` | 默认显示已有时间、点赞数及列表分隔线。点赞数只控制展示 |
 | `detailCount` | 详情内嵌列表默认预览 15 条，允许 1 至 50 |
 
-`workFeatures()` 只声明能力，禁止在声明期间发起网络请求。Android 10 及以上客户端先用 `inspect` 或 `inspect-public` 请求 `work-v2`。若旧运行库返回站点描述，继续请求 `work-v1`，仍无声明时沿用基础能力。新运行库响应旧客户端的 `work-v1` 时移除新字段。相同插件实例复用检查结果。
+`workFeatures()` 只声明能力，禁止在声明期间发起网络请求。Android 10 及以上客户端先用 `inspect` 或 `inspect-public` 请求 `work-v3`。若旧运行库返回站点描述，按顺序尝试 `work-v2` 和 `work-v1`，仍无声明时沿用基础能力。向旧宿主返回声明时，运行库会隐藏依赖扩展选项的交互。相同插件实例复用检查结果。
 
 - `WorkFeatures.comments` 获取整部作品的评论。即使详情页收到章节链接，也要解析到所属作品。
 - `WorkFeatures.chapterComments` 可选。阅读器优先使用该来源，条漫默认在每话末尾按需展示前 6 条评论。入口和预览均使用当前章节地址，直接从作品地址开始阅读时，插件可通过 `item.extra["chapterUrl"]` 提供实际章节地址。单话无评论或失败时，不能混入作品评论。
 - `work-comments` 请求的 `chapter` 默认为 `false`，仅向声明支持单话评论的运行库发送 `true`。作品或章节 URL 必须属于本站，首个偏移量为 0，每页最多 100 条，ID 和正文不能为空，头像需匹配允许的媒体域名。下一页偏移量必须递增，末页返回 `null`。有可靠总数时可返回 `total`。
 
-仅在站点有可用写接口时提供 `WorkFeatures.interactions`。用 `CommentInteractions(work = …, chapter = …) { command -> … }` 分别声明作品和单话的 `CommentAction.POST`、`REPLY`、`LIKE` 集合。用户点击后通过 `work-interact` 传递 `CommentCommand`，回复和点赞必须带目标 ID，评论和回复的正文最多 1000 个字符。插件应在服务器确认成功后返回，失败时抛出对应站点异常。独立插件只对支持的内置站点开放写入，每次操作限一次同站 POST，要求 HTTP 2xx 和插件确认。禁止自动重试或回退重发。独立新增站点保留匿名只读限制。拷贝漫画和拷贝轻小说当前仅声明读取能力。
+使用 `WorkFeatures.interactions` 分别声明作品和单话的站点操作。仅在站点提供对应接口时启用 `CommentAction.POST`、`REPLY` 或 `LIKE`。发送时通过 `work-interact` 传递 `CommentCommand`，回复和站点点赞必须携带目标 ID。正文有 1000 个 UTF-16 代码单元的传输上限。插件通过 `CommentOptions` 进一步限制去除首尾空白后的 Unicode 码位数。
 
-首次启用需要支持此协议的宿主和共享运行库。后续可单独发布站点 DEX，按现有流程递增站点版本和清单修订号，并验证两份签名。布局声明不改变清单格式、账号权限或网络策略。新增原生组件仍需更新宿主。可参考 [独立测试站点](../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt) 和 [隔离进程测试](../app/src/androidTest/kotlin/com/raven/app/WorkPluginIsolationTest.kt)。
+- 在 `WorkCommentPage.targets` 中返回稳定的作品或章节编号 `subjectId`，以及可操作评论的 ID 和回复数。没有稳定 ID 的行仅展示。楼中楼通过 `WorkReplySource` 分页读取，`work-comments` 传递根评论的 `replyId`。发送回复时使用用户选中的那条评论 ID。
+- `CommentOptions.localLikes` 启用独立的「本机喜欢」。宿主在 `noBackupFilesDir` 下按站点、作品或单话、评论 ID 保存选择。可取消，无需登录，操作不经过站点插件或网络，记录不参与站点点赞统计。插件无法读取本机喜欢。
+- 拷贝漫画和轻小说的作品区可发评论和回复，漫画单话可发吐槽，三者都启用本机喜欢。正文为 3–200 个码位。表单参考 Kira 的[漫画与单话实现](https://github.com/caolib/kira/blob/f4f71fab7b4a7175d4ee34433ee4b906c40978f2/lib/api/manga/manga_api.dart#L650-L757)和[小说实现](https://github.com/caolib/kira/blob/f4f71fab7b4a7175d4ee34433ee4b906c40978f2/lib/api/novel/novel_api.dart#L507-L545)。
+- 隔离插件使用临时会话标记。宿主只为同站、固定 API 域名、与当前操作精确匹配的评论表单附加登录凭据。每次操作限一次 POST，禁用 Cookie、重定向、重试和回退重发。拷贝要求 HTTP 2xx 且响应明确返回业务码 200。独立新增站点仍为匿名只读。
+
+首次启用需要支持此协议的宿主和共享运行库。后续可单独发布站点 DEX，按现有流程递增站点版本和清单修订号，并验证两份签名。布局声明不改变清单格式、账号权限或网络策略。调整已支持的操作开关、字数限制、楼中楼解析或阅读布局可以更新插件。涉及新增登录写入路径或表单权限、原生组件、本机存储方式时，仍需更新宿主。可参考 [独立测试站点](../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt) 和 [隔离进程测试](../app/src/androidTest/kotlin/com/raven/app/WorkPluginIsolationTest.kt)。
 
 ## 2. `SiteKit` 公共协议工具库参考
 

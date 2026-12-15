@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
@@ -84,13 +85,16 @@ class CopynovelSitePlugin @JvmOverloads constructor(
             discussion = CopyCommentFeed.discussionLayout,
         ),
         comments = commentSource,
+        interactions = api.interactions { url, parent, offset -> comments(url, offset, parent) },
     )
 
-    override val commentSource = WorkCommentSource { url, offset ->
+    override val commentSource = WorkCommentSource { url, offset -> comments(url, offset) }
+
+    private suspend fun comments(url: String, offset: Int, parent: String? = null): WorkCommentPage {
         val target = parseTarget(url)
             ?: throw SiteException.ParseError("无法识别小说地址", siteId = id)
         if (bookIds.get(target.pathWord) == null) bookDetails(target.pathWord)
-        CopyCommentFeed.BOOK.load(id, bookIds.get(target.pathWord).orEmpty(), offset) { path, query ->
+        return CopyCommentFeed.BOOK.load(id, bookIds.get(target.pathWord).orEmpty(), offset, parent) { path, query ->
             api.request(path, query)
         }
     }
