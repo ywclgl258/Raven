@@ -31,6 +31,34 @@ class SiteModelsTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     @Test
+    fun legacySiteSectionSpecConstructorHonorsPluginMasks() {
+        val legacy = SiteSectionSpec::class.java.getConstructor(
+            String::class.java, String::class.java, String::class.java, String::class.java,
+            FeedSort::class.java, MediaKind::class.java, Boolean::class.java, Boolean::class.java,
+            String::class.java, Int::class.java, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        )
+        assertTrue(legacy.isSynthetic)
+        val defaults = SiteSectionSpec(
+            "id", "title", "", "", FeedSort.NEWEST, null, isDirectory = false, requiresAuth = false,
+            groupTitle = null, accountList = null, fallbackMediaKind = null,
+        )
+        assertEquals(defaults, legacy.newInstance("id", "title", null, null, null, MediaKind.VIDEO, true, true, "g", 0x1FC, null))
+        val explicit = defaults.copy(
+            subtitle = "sub", category = "cat", defaultSort = FeedSort.POPULAR, mediaKind = MediaKind.PHOTO,
+            requiresAuth = true, groupTitle = "g",
+        )
+        assertEquals(
+            explicit,
+            legacy.newInstance("id", "title", "sub", "cat", FeedSort.POPULAR, MediaKind.PHOTO, false, true, "g", 0, null),
+        )
+        // Default category, sort and requiresAuth only; keep the other arguments at their original positions.
+        val mixed = legacy.newInstance("id", "title", "sub", null, null, MediaKind.PHOTO, true, true, "g", 0x98, null)
+        assertEquals(defaults.copy(subtitle = "sub", mediaKind = MediaKind.PHOTO, isDirectory = true, groupTitle = "g"), mixed)
+        val current = mixed.copy(accountList = SiteAccountList.LIKES, fallbackMediaKind = MediaKind.COMIC)
+        assertEquals(current.copy(fallbackMediaKind = null), json.decodeFromString<SiteSectionSpec>(json.encodeToString(current)))
+    }
+
+    @Test
     fun `site catalog has 39 live media sources plus local and retired IDs`() {
         assertEquals(12, SiteId.VIDEO_SITES.size)
         assertTrue(SiteId.COSPIE in SiteId.VIDEO_SITES)

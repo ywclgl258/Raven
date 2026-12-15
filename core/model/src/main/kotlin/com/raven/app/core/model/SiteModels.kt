@@ -244,7 +244,23 @@ data class SiteSectionSpec(
     val accountList: SiteAccountList? = null,
     /** Local, whole-feed fallback. Does not advertise another selectable channel or search scope. */
     @Transient val fallbackMediaKind: MediaKind? = null,
-)
+) {
+    @Deprecated("Binary compatibility with the pinned site DEX", level = DeprecationLevel.HIDDEN)
+    constructor(
+        id: String,
+        title: String,
+        subtitle: String = "",
+        category: String = "",
+        defaultSort: FeedSort = FeedSort.NEWEST,
+        mediaKind: MediaKind? = null,
+        isDirectory: Boolean = false,
+        requiresAuth: Boolean = false,
+        groupTitle: String? = null,
+    ) : this(
+        id, title, subtitle, category, defaultSort, mediaKind, isDirectory, requiresAuth, groupTitle,
+        accountList = null, fallbackMediaKind = null,
+    )
+}
 
 /** Declared read-only channel semantics, never proof of login or item membership. */
 @Serializable

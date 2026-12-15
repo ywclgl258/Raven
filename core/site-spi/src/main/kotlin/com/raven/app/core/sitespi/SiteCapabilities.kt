@@ -140,7 +140,15 @@ data class AuthState(
     val epoch: Long = 0L,
     val automaticAgeConfirmation: Boolean = false,
     val sessionExpired: Boolean = false,
-)
+) {
+    @Deprecated("Binary compatibility with the pinned site DEX", level = DeprecationLevel.HIDDEN)
+    constructor(
+        isAuthenticated: Boolean,
+        username: String? = null,
+        epoch: Long = 0L,
+        automaticAgeConfirmation: Boolean = false,
+    ) : this(isAuthenticated, username, epoch, automaticAgeConfirmation, sessionExpired = false)
+}
 
 interface AuthProvider {
     /** Only these exact built-in HTTPS endpoints may receive a password from the host. */

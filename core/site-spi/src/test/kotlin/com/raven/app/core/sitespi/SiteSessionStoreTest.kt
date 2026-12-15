@@ -9,6 +9,20 @@ import org.junit.Test
 
 class SiteSessionStoreTest {
     @Test
+    fun legacyAuthStateConstructorHonorsPluginMasks() {
+        val legacy = AuthState::class.java.getConstructor(
+            Boolean::class.java, String::class.java, Long::class.java, Boolean::class.java, Int::class.java,
+            Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        )
+        assertTrue(legacy.isSynthetic)
+        val defaults = AuthState(false, username = null, epoch = 0L, automaticAgeConfirmation = false, sessionExpired = false)
+        assertEquals(defaults, legacy.newInstance(false, "ignored", 17L, true, 0xE, null))
+        val explicit = AuthState(true, username = "user", epoch = 4_294_967_297L, automaticAgeConfirmation = true)
+        assertEquals(explicit, legacy.newInstance(true, "user", explicit.epoch, true, 0, null))
+        assertEquals(explicit.copy(epoch = 0L), legacy.newInstance(true, "user", 17L, true, 0x4, null))
+    }
+
+    @Test
     fun `challenge clearance needs an issuer and expires at the passage cap`() {
         val issued = 100L
         val session = ChallengeSession("clearance", "FixtureUA", issued, "https://site.example/")
