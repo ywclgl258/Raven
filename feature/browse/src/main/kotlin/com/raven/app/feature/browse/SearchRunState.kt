@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -42,6 +43,19 @@ internal fun requestLanguage(plugin: SitePlugin, input: SearchInputState, siteLa
     if (!supported) return ComicLanguage.ALL
     return input.advancedFilters.siteLanguages[plugin.id] ?: input.languageOverride ?: siteLanguage
 }
+
+internal fun SearchInputState.searchLanguage(plugin: SitePlugin?, siteLanguage: ComicLanguage): ComicLanguage =
+    if (mode == SearchMode.SINGLE_SITE && plugin != null) requestLanguage(plugin, this, siteLanguage)
+    else languageOverride ?: siteLanguage
+
+internal fun SearchInputState.hasExplicitSearchLanguage(plugin: SitePlugin?, language: ComicLanguage): Boolean =
+    mode == SearchMode.SINGLE_SITE && plugin?.searchSource != null && language != ComicLanguage.ALL && hasLanguageFilter(plugin.id)
+
+internal fun SearchQueryTerms.canSaveSearch(
+    filters: AdvancedSearchFilters,
+    supportsExcludeTags: Boolean,
+    hasExplicitLanguage: Boolean,
+): Boolean = hasExplicitLanguage || !filters.isEmpty || query.isNotBlank() || (supportsExcludeTags && excludeTags.isNotEmpty())
 
 internal data class SearchInputState(
     val mode: SearchMode = SearchMode.SINGLE_SITE,

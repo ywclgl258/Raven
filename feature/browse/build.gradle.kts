@@ -31,6 +31,7 @@ dependencies {
     testImplementation(libs.turbine)
     add("testDebugImplementation", project(":sites:video"))
     add("testDebugImplementation", project(":sites:gallery"))
+    add("testDebugImplementation", project(":sites:comic"))
     // Navigation-level restore test: real NavHost + type-safe routes for the search round trip.
     add("testDebugImplementation", libs.androidx.navigation.compose)
 }

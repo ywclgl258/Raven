@@ -97,6 +97,7 @@ data class SearchUiState(
     val lastSavedSearchNotice: String? = null,
     internal val singleSiteConnectionIssue: Boolean = false,
     internal val resolvingSites: Boolean = false,
+    internal val hasExplicitSearchLanguage: Boolean = false,
 ) {
     val effectiveMediaKind: MediaKind? get() = mediaKind ?: activeSite?.primaryKind
 
@@ -118,11 +119,7 @@ data class SearchUiState(
         get() = crossSiteBuckets.count { it.status == CrossSiteStatus.ERROR || it.status == CrossSiteStatus.AUTH_REQUIRED }
 
     val canSaveCurrentSearch: Boolean
-        get() {
-            if (!advancedFilters.isEmpty) return true
-            val terms = parseSearchTagExclusions(query)
-            return terms.query.isNotBlank() || (supportsExcludeTags && terms.excludeTags.isNotEmpty())
-        }
+        get() = parseSearchTagExclusions(query).canSaveSearch(advancedFilters, supportsExcludeTags, hasExplicitSearchLanguage)
 }
 
 /** Internal DB slices combined into `SearchUiState`. */

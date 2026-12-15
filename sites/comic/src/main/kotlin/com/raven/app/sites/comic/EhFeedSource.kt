@@ -6,6 +6,8 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SiteHttpResponse
 
 /**
  * Feed/search request handling for [EhSharedEngine].
@@ -31,16 +33,34 @@ internal suspend fun EhSharedEngine.ehSearch(request: FeedRequest): FeedPage =
 private suspend fun EhSharedEngine.ehExecuteFeed(request: FeedRequest, allowTagExclusions: Boolean = false): FeedPage {
     requireAccess()
     val url = feedQuery.resolveFeedUrl(request, allowTagExclusions)
-    val html = fetchHtml(url)
+    val watched = request.section == "watched"
+    if (watched && !EhSharedEngine.hasValidIdentity(sessionStore.getCookies(accountSiteId))) {
+        throw SiteException.AuthRequired("请登录后查看我的关注", siteId = siteId)
+    }
+    val response = fetchHtmlResponse(url, allowCache = !watched)
+    validateFeedResponse(response, watched)
     val isPopular = feedQuery.isPopularRequest(request)
     val clientLanguage = if (isPopular) request.language else ComicLanguage.ALL
     return parseFeed(
-        body = html,
-        baseUrl = url,
+        body = response.bodyText(),
+        baseUrl = response.finalUrl,
         page = request.page.coerceAtLeast(1),
         clientLanguage = clientLanguage,
         heading = feedQuery.feedHeading(request),
     )
+}
+
+private fun EhSharedEngine.validateFeedResponse(response: SiteHttpResponse, watched: Boolean) {
+    if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
+        throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
+    }
+    val target = ComicUrl.parseStrictHttps(response.finalUrl)
+    if (target?.queryParameter("act").equals("Login", ignoreCase = true)) {
+        throw SiteException.AuthRequired("请重新登录后查看原站列表", siteId = siteId)
+    }
+    if (target == null || !descriptor.matchesHost(target.host) || target.isEhWatched != watched) {
+        throw SiteException.ParseError("原站返回的地址与当前列表不符，请刷新列表", siteId = siteId)
+    }
 }
 
 internal fun EhSharedEngine.ehSupportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)

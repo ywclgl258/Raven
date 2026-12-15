@@ -68,9 +68,9 @@ internal fun buildSearchUiState(
 
     val scope = scopeSupport(input = input, searchSource = searchSource, activeDescriptor = activeDescriptor)
     val advancedFilters = input.advancedFilters.withExcludeTagSupport(scope.supportsExcludeTags)
-    val effectiveLanguage = effectiveLanguage(
-        input = input, settings = settings, activeSiteId = activeSiteId, supportsLanguage = scope.supportsLanguage,
-    )
+    val effectiveLanguage = if (scope.supportsLanguage && activePlugin != null) {
+        input.searchLanguage(activePlugin, settings.languageFor(activeSiteId))
+    } else ComicLanguage.ALL
     val plan = sortPlan(
         input = input, activePlugin = activePlugin, resultKind = resultKind, effectiveScope = scope.effectiveScope,
     )
@@ -152,6 +152,7 @@ internal fun buildSearchUiState(
         localSorts = plan.localSorts,
         isLocalSortActive = plan.isLocalSortActive,
         comicLanguage = effectiveLanguage,
+        hasExplicitSearchLanguage = input.hasExplicitSearchLanguage(activePlugin, effectiveLanguage),
         advancedFilters = advancedFilters,
         tagSuggestions = suggestions,
         trendingTags = rankedTags.take(SearchViewModel.MAX_TRENDING_TAGS),
@@ -223,17 +224,6 @@ private fun scopeSupport(
     val supportsLanguage = activeDescriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true ||
         AdvancedFilterField.LANGUAGE in supportedFilters
     return SearchScopeSupport(supportedScopes, effectiveScope, supportsExcludeTags, supportedFilters, supportsLanguage)
-}
-
-private fun effectiveLanguage(
-    input: SearchInputState,
-    settings: AppSettings,
-    activeSiteId: SiteId,
-    supportsLanguage: Boolean,
-): ComicLanguage = if (supportsLanguage) {
-    input.languageOverride ?: settings.languageFor(activeSiteId)
-} else {
-    ComicLanguage.ALL
 }
 
 private class SearchSortPlan(

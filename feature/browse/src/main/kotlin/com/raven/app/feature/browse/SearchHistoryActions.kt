@@ -77,10 +77,12 @@ internal class SearchHistoryActions(
             }
             val supportsExcludeTags = snapshot.mode == SearchMode.SINGLE_SITE &&
                 searchSource?.supportsExcludeTags(searchScope) == true
-            val rawQuery = snapshot.query.trim()
-            val query = if (supportsExcludeTags) rawQuery else parseSearchTagExclusions(rawQuery).query
             val filters = snapshot.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
-            if (query.isBlank() && filters.isEmpty) return@launch
+            val language = snapshot.searchLanguage(plugin, settings.languageFor(activeSiteId))
+            val rawQuery = snapshot.query.trim()
+            val terms = parseSearchTagExclusions(rawQuery)
+            if (!terms.canSaveSearch(filters, supportsExcludeTags, snapshot.hasExplicitSearchLanguage(plugin, language))) return@launch
+            val query = if (supportsExcludeTags) rawQuery else terms.query
             val fallbackName = query.ifBlank {
                 activeSite?.shortName?.let { "$it 筛选搜索" } ?: "已保存搜索"
             }
@@ -90,7 +92,6 @@ internal class SearchHistoryActions(
                 snapshot.mode == SearchMode.CROSS_SITE -> FeedSort.RELEVANCE
                 else -> nativeSearchSorts(plugin, searchScope).first()
             }
-            val language = snapshot.languageOverride ?: settings.languageFor(activeSiteId)
             val saved = subscriptions.saveSavedSearch(
                 SavedSearch(
                     id = "", name = name, query = query, scope = searchScope, siteIds = targetSites,

@@ -9,6 +9,8 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 
+internal val ComicUrl.isEhWatched: Boolean get() = encodedPath == "/watched" || encodedPath == "/watched/"
+
 /**
  * Builds E-Hentai/ExHentai gallery-list URLs from feed requests: native discovery surfaces,
  * `f_cats` bitmask categories, language/`advsearch` toggles, and advanced filter parameters.
@@ -27,6 +29,9 @@ internal class EhFeedQuery(
             val cursor = ComicUrl.parseStrictHttps(cursorRaw)
                 ?.takeIf { descriptor.matchesHost(it.host) && it.encodedPath in VALID_CURSOR_PATHS }
                 ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
+            if ((request.section == "watched") != cursor.isEhWatched) {
+                throw SiteException.ParseError("原站翻页地址与当前列表不符，请刷新列表", siteId = siteId)
+            }
             return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
         }
 

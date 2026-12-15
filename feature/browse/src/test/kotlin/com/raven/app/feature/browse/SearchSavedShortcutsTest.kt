@@ -412,6 +412,67 @@ class SearchSavedShortcutsTest {
     }
 
     @Test
+    fun onlyExplicitSupportedSingleSiteLanguageCanBeSavedWithoutOtherTerms() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val target = searchableComic(SiteId.EHENTAI)
+        val other = searchableSite(SiteId.R34V)
+        harness.preferencesRepository.sites.setSiteLanguage(target.id, ComicLanguage.CHINESE)
+        val vm = harness.searchViewModel(listOf(target, other), RavenRoute.Search(sourceSiteId = target.id.value))
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(ComicLanguage.CHINESE, vm.uiState.value.comicLanguage)
+            assertTrue(!vm.uiState.value.canSaveCurrentSearch)
+            vm.saveCurrentSearch("implicit")
+            vm.applyAdvancedFilters(AdvancedSearchFilters(), ComicLanguage.JAPANESE)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.canSaveCurrentSearch)
+            val original = target.searchRequests.single()
+            vm.saveCurrentSearch("Japanese")
+            advanceUntilIdle()
+            val saved = vm.uiState.value.savedSearches.single()
+            assertEquals(ComicLanguage.JAPANESE, saved.language)
+            vm.clearAdvancedFilters()
+            vm.saveCurrentSearch("empty")
+            vm.applySavedSearch(saved)
+            advanceUntilIdle()
+            assertEquals(listOf(original, original), target.searchRequests)
+            vm.setMode(SearchMode.CROSS_SITE)
+            advanceUntilIdle()
+            assertTrue(!vm.uiState.value.canSaveCurrentSearch)
+            vm.saveCurrentSearch("cross")
+            vm.setMode(SearchMode.SINGLE_SITE)
+            vm.selectActiveSite(other.id)
+            vm.applyAdvancedFilters(AdvancedSearchFilters(), ComicLanguage.CHINESE, autoSubmit = false)
+            advanceUntilIdle()
+            assertTrue(!vm.uiState.value.canSaveCurrentSearch)
+            vm.saveCurrentSearch("unsupported")
+            advanceUntilIdle()
+            assertEquals(listOf(saved), harness.subscriptionRepository.observeSavedSearches().first())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun explicitSiteLanguageIsSavedAndReplayedEvenWithoutText() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val target = searchableComic(SiteId.EHENTAI)
+        val vm = harness.searchViewModel(listOf(target))
+        val unrelated = AdvancedSearchFilters(siteLanguages = mapOf(SiteId.NHENTAI to ComicLanguage.JAPANESE))
+        vm.applyAdvancedFilters(unrelated, ComicLanguage.ALL, autoSubmit = false)
+        vm.saveCurrentSearch("unrelated")
+        val filters = AdvancedSearchFilters(siteLanguages = mapOf(target.id to ComicLanguage.JAPANESE))
+        vm.applyAdvancedFilters(filters, ComicLanguage.ALL)
+        vm.saveCurrentSearch("Japanese")
+        advanceUntilIdle()
+        val saved = harness.subscriptionRepository.observeSavedSearches().first().single()
+        assertEquals(ComicLanguage.JAPANESE, saved.language)
+        vm.applySavedSearch(saved)
+        advanceUntilIdle()
+        assertEquals(2, target.searchRequests.size)
+        assertEquals(target.searchRequests.first(), target.searchRequests.last())
+    }
+
+    @Test
     fun `management submits a saved language-only search`() = runTest {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val target = searchableComic(SiteId.NHENTAI)

@@ -5,10 +5,12 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import java.util.Locale
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -23,6 +25,8 @@ internal fun EhHtmlParser.ehParseFeed(
 ): FeedPage {
     checkAccess(body)
     val doc = Jsoup.parse(body, baseUrl)
+    val watched = ComicUrl.parseStrictHttps(baseUrl)?.isEhWatched == true
+    if (watched) validateWatchedAccess(doc)
     val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()
     val parsed = rows.mapNotNull { row ->
         val anchor = row.selectFirst(".glname a[href*=/g/], a[href*=/g/]") ?: return@mapNotNull null
@@ -84,20 +88,7 @@ internal fun EhHtmlParser.ehParseFeed(
         ) to languageTags
     }.distinctBy { it.first.id }
 
-    val isExplicitEmpty = body.contains("No hits found", ignoreCase = true) ||
-        body.contains("No unfiltered results", ignoreCase = true)
-    if (parsed.isEmpty() && !isExplicitEmpty) {
-        if (requiresAuthGate) {
-            throw com.raven.app.core.model.SiteException.AuthRequired(
-                message = "ExHentai 未返回画廊，请检查本站会话和账号权限",
-                siteId = siteId,
-            )
-        }
-        throw com.raven.app.core.model.SiteException.ParseError(
-            message = "原站未返回可识别的画廊列表，请稍后重试",
-            siteId = siteId,
-        )
-    }
+    if (parsed.isEmpty()) validateEmptyFeed(if (watched) doc.body().text() else body)
 
     val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
     val requiredLanguages = clientLanguage.languageKeys()
@@ -112,6 +103,26 @@ internal fun EhHtmlParser.ehParseFeed(
         hasMore = nextCursor != null,
         title = heading,
     )
+}
+
+private fun EhHtmlParser.validateWatchedAccess(doc: Document) {
+    if (doc.selectFirst("#cf-challenge, #challenge-form, script[src*=/cdn-cgi/challenge-platform/]") != null ||
+        doc.title().startsWith("Just a moment", ignoreCase = true) ||
+        doc.body().selectFirst(":containsOwn(Checking your browser), :containsOwn(DDoS-Guard)") != null
+    ) {
+        throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
+    }
+    if (doc.selectFirst("form[action*=act=Login], input[type=password], a[href*=act=Login]") != null) {
+        throw SiteException.AuthRequired("请重新登录后查看我的关注", siteId = siteId)
+    }
+}
+
+private fun EhHtmlParser.validateEmptyFeed(text: String) {
+    if (text.contains("No hits found", ignoreCase = true) || text.contains("No unfiltered results", ignoreCase = true)) return
+    if (requiresAuthGate) {
+        throw SiteException.AuthRequired("ExHentai 未返回画廊，请检查本站会话和账号权限", siteId = siteId)
+    }
+    throw SiteException.ParseError("原站未返回可识别的画廊列表，请稍后重试", siteId = siteId)
 }
 
 private fun parseListingTags(row: Element, categoryText: String): List<TagRef> {
