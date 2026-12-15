@@ -199,14 +199,14 @@ internal object XxCosplayParser {
                 coverUrl = coverUrl(img).orEmpty(),
                 coverAspectRatio = GalleryUrlUtils.extractAspectRatio(img),
                 pageCount = imageCount,
-                extra = videoBadge(videoOnly, videoCount),
+                extra = mediaBadge(videoOnly, videoCount, imageCount),
             )
         }.distinctBy { it.id }
 
-    private fun videoBadge(videoOnly: Boolean, videoCount: Int?): Map<String, String> = when {
-        videoOnly -> mapOf("badge" to GALLERY_VIDEO_ONLY_BADGE)
-        (videoCount ?: 0) > 0 -> mapOf("badge" to GALLERY_VIDEO_BADGE)
-        else -> emptyMap()
+    private fun mediaBadge(videoOnly: Boolean, videoCount: Int?, imageCount: Int?): Map<String, String> {
+        if (videoOnly) return mapOf("badge" to GALLERY_VIDEO_ONLY_BADGE)
+        if ((videoCount ?: 0) > 0) return mapOf("badge" to GALLERY_VIDEO_BADGE)
+        return if ((imageCount ?: 0) > 0) mapOf("badge" to "图片") else emptyMap()
     }
 
     private fun references(header: Element?, section: String): List<DirectoryEntry> =

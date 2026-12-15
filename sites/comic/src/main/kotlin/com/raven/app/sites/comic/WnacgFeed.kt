@@ -8,6 +8,7 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
+import com.raven.app.core.sitespi.DualCursor
 import com.raven.app.core.sitespi.DualLanguageMerger
 import com.raven.app.core.sitespi.DualMergeStrategy
 import com.raven.app.core.sitespi.FeedTitles
@@ -29,7 +30,21 @@ internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage
     }
     val url = resolveFeedUrl(request)
     val html = fetchDesktopHtml(url)
-    return parseFeed(html, url, request, feedHeading(request))
+    val result = parseFeed(html, url, request, feedHeading(request))
+    val category = resolveBaseCategory(request)
+    val language = if (query.isEmpty()) categoryLanguage(resolveEffectiveCategory(request)) else null
+    return if (language == null) result else result.copy(
+        items = result.items.map { it.copy(language = language) },
+        title = if (category == null || category in WnacgSitePlugin.DUAL_LANGUAGE_CATEGORY_PAIRS) {
+            "${result.title} · $language"
+        } else result.title,
+    )
+}
+
+private fun categoryLanguage(category: String?): String? = when (category) {
+    "1", "9", "10", "20" -> "中文"
+    "12", "13", "14" -> "日语"
+    else -> null
 }
 
 internal suspend fun WnacgSitePlugin.mergeDualLanguageCategories(
@@ -37,33 +52,58 @@ internal suspend fun WnacgSitePlugin.mergeDualLanguageCategories(
     chineseCategory: String,
     japaneseCategory: String,
 ): FeedPage {
+    val retry = request.cursor?.substringBefore(':')?.takeIf { it == chineseCategory || it == japaneseCategory }
+    val cursor = DualCursor.parse(if (retry == null) request.cursor else request.cursor?.substringAfter(':'))
+    val active = when (retry) {
+        chineseCategory -> cursor.copy(pageB = 0)
+        japaneseCategory -> cursor.copy(pageA = 0)
+        else -> cursor
+    }
+    val missing = mutableMapOf<String, Int>()
+    var failure: SiteException? = null
     suspend fun fetchCategorySlice(cateId: String, page: Int): StreamSlice<MediaItem> {
-        val req = request.copy(
-            section = null,
-            category = cateId,
-            language = ComicLanguage.ALL,
-            page = page,
-            cursor = null,
-        )
-        val url = resolveFeedUrl(req)
-        val parsed = parseFeed(fetchDesktopHtml(url), url, req, feedHeading(req))
+        val req = request.copy(section = null, category = cateId, language = ComicLanguage.ALL, page = page, cursor = null)
+        val parsed = try {
+            executeFeed(req)
+        } catch (error: SiteException) {
+            if (error !is SiteException.Network && error !is SiteException.ParseError) throw error
+            failure = error
+            missing[cateId] = page
+            return StreamSlice(emptyList(), false)
+        }
         return StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
     }
-
     val merged = DualLanguageMerger.merge(
-        cursorRaw = request.cursor,
+        cursorRaw = active.encode(),
         pageSize = WnacgSitePlugin.DUAL_MERGE_PAGE_SIZE,
         strategy = DualMergeStrategy.DESCENDING_NUMERIC_ID,
         idOf = { it.id },
         fetchStreamA = { p -> fetchCategorySlice(chineseCategory, p) },
         fetchStreamB = { p -> fetchCategorySlice(japaneseCategory, p) },
     )
+    if (merged.items.isEmpty()) failure?.let { throw it }
+    val next = merged.nextCursor?.let(DualCursor::parse) ?: DualCursor(pageA = 0, pageB = 0)
+    // Pause the successful stream while repairing a missing one, then resume both positions.
+    val positions = when (retry) {
+        chineseCategory -> next.copy(pageB = cursor.pageB, indexB = cursor.indexB)
+        japaneseCategory -> next.copy(pageA = cursor.pageA, indexA = cursor.indexA)
+        else -> next
+    }
+    val pending = missing.keys.singleOrNull()
+    val resume = positions.copy(
+        pageA = missing[chineseCategory] ?: positions.pageA,
+        pageB = missing[japaneseCategory] ?: positions.pageB,
+        emittedIds = if (pending != null || retry != null) cursor.emittedIds + merged.items.map { it.id } else emptySet(),
+    )
+    val hasMore = resume.pageA > 0 || resume.pageB > 0
+    val prefix = pending?.let { "$it:" }.orEmpty()
+    val title = feedHeading(request)
     return FeedPage(
         items = merged.items,
-        nextPage = if (merged.hasMore) request.page + 1 else null,
-        nextCursor = merged.nextCursor,
-        hasMore = merged.hasMore,
-        title = feedHeading(request),
+        nextPage = if (hasMore) request.page + 1 else null,
+        nextCursor = if (hasMore) prefix + resume.encode() else null,
+        hasMore = hasMore,
+        title = if (pending == null) "$title · 中文 / 日语" else "$title · ${categoryLanguage(pending)}暂不可用，加载更多重试",
     )
 }
 

@@ -153,10 +153,11 @@ class NovelReaderViewModelTest {
             val harness = ReaderTestHarness(mainDispatcherRule.dispatcher, tempFolder.newFolder())
             val dir = tempFolder.newFolder()
             val ch2Url = "$novelUrl/chapter/2"
-            NovelChapterCache(dir).saveChapterProgress(SiteId.COPYNOVEL, "overlord", "ch2", 40, 5)
+            NovelChapterCache(dir).saveChapterProgress(SiteId.LINOVELIB, "overlord", "ch2", 40, 5)
             val threeChapters = object : NovelSource {
                 override suspend fun loadNovelDetail(url: String): NovelDetail = NovelDetail(
-                    item = MediaItem(SiteId.COPYNOVEL, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    item = MediaItem(SiteId.LINOVELIB, "overlord", novelUrl, MediaKind.NOVEL, "不死者之王"),
+                    statusLabel = "完结",
                     volumes = listOf(
                         NovelVolume(
                             title = "第一卷",
@@ -172,7 +173,7 @@ class NovelReaderViewModelTest {
                 override suspend fun loadChapterContent(chapterUrl: String): NovelChapterContent {
                     val id = chapterUrl.substringAfterLast('/').let { "ch$it" }
                     return NovelChapterContent(
-                        siteId = SiteId.COPYNOVEL,
+                        siteId = SiteId.LINOVELIB,
                         novelId = "overlord",
                         chapterId = id,
                         title = if (id == "ch2") "第二章" else "章节",
@@ -181,7 +182,7 @@ class NovelReaderViewModelTest {
                     )
                 }
             }
-            val reader = reader(harness, dir, threeChapters, chapterId = "ch2", routeChapterUrl = ch2Url)
+            val reader = reader(harness, dir, threeChapters, chapterId = "ch2", routeChapterUrl = ch2Url, siteId = SiteId.LINOVELIB)
             advanceUntilIdle()
 
             assertEquals("ch2", reader.uiState.value.content?.chapterId)
@@ -200,11 +201,17 @@ class NovelReaderViewModelTest {
             assertEquals(
                 ReadingResumeTarget.NovelChapter(
                     RavenRoute.NovelReader(
-                        SiteId.COPYNOVEL.value, "overlord", novelUrl, "ch2", ch2Url, "不死者之王", "",
+                        SiteId.LINOVELIB.value, "overlord", novelUrl, "ch2", ch2Url, "不死者之王", "",
                     ),
                 ),
                 target,
             )
+            val resume = (target as ReadingResumeTarget.NovelChapter).route
+            val restored = reader(harness, dir, threeChapters, resume.chapterId, resume.chapterUrl, SiteId.LINOVELIB)
+            advanceUntilIdle()
+            assertEquals("ch2", restored.uiState.value.content?.chapterId)
+            assertEquals(5, restored.uiState.value.initialBlockIndex)
+            assertEquals(40, restored.uiState.value.readingPercent)
         }
 
     @Test
@@ -421,13 +428,14 @@ class NovelReaderViewModelTest {
         source: NovelSource = fakeNovelSource,
         chapterId: String = "7-e0",
         routeChapterUrl: String = chapterUrl,
+        siteId: SiteId = SiteId.COPYNOVEL,
     ): NovelReaderViewModel {
         val plugin = object : SitePlugin {
-            override val descriptor = sampleSiteDescriptor(SiteId.COPYNOVEL, primaryKind = MediaKind.NOVEL)
+            override val descriptor = sampleSiteDescriptor(siteId, primaryKind = MediaKind.NOVEL)
             override val novelSource = source
         }
         return NovelReaderViewModel(
-            route = RavenRoute.NovelReader(SiteId.COPYNOVEL.value, "overlord", novelUrl, chapterId, routeChapterUrl, "不死者之王"),
+            route = RavenRoute.NovelReader(siteId.value, "overlord", novelUrl, chapterId, routeChapterUrl, "不死者之王"),
             siteRegistry = SiteRegistry(listOf(plugin)),
             historyRepository = harness.historyRepository,
             preferencesRepository = harness.preferencesRepository,

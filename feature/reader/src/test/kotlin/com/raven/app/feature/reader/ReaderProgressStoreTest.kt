@@ -4,6 +4,7 @@ import com.raven.app.core.database.dao.ReadingProgressDao
 import com.raven.app.core.database.entity.ReadingProgressEntity
 import com.raven.app.core.database.entity.SeriesFollowEntity
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.media.reader.ReaderBufferState
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReadingProgress
@@ -76,6 +77,41 @@ class ReaderProgressStoreTest {
             assertTrue(saved.completed)
             assertEquals(chapter.url, saved.url)
         }
+    }
+
+    @Test
+    fun sparseAlbumOnlyAdvancesToDecodedPagesAndExposesTheNextBlockState() = runTest {
+        val harness = ReaderTestHarness(StandardTestDispatcher(testScheduler), folder.newFolder())
+        val album = sampleGalleryDetail(SiteId.BUONDUA, "55", 41, MediaKind.PHOTO)
+        val item = album.item.copy(extra = mapOf("albumBlockSize" to "20"))
+        fun loaded(number: Int) = LoadedReaderPage(album.pages[number - 1], null, 10, 10, 400, false)
+        var state = ReaderUiState(
+            item.siteId, item.id, item.url, offlineOnly = false, detail = album.copy(item = item),
+            currentPage = 20, totalPages = 41, bufferState = ReaderBufferState(
+                pages = mapOf(20 to loaded(20)), loadingPages = setOf(21),
+            ),
+        )
+        val store = ReaderProgressStore(
+            ReaderProgressStoreDependencies(
+                item.siteId, item.id, item.url, false, harness.historyRepository, null,
+                harness.preferencesRepository, harness.dispatchers, this,
+            ),
+            ReaderProgressStoreBindings(backgroundScope, harness.clock, { state }, { null }),
+        )
+        suspend fun saved() = harness.historyRepository.getReadingProgress(item.siteId, item.id)
+        assertEquals("下一批加载中", state.albumBlockStatus)
+        store.schedule(20, 0)
+        state = state.copy(bufferState = state.bufferState.copy(loadingPages = emptySet(), errors = mapOf(21 to "需安全验证")))
+        assertEquals("下一批加载失败", state.albumBlockStatus)
+        state = state.copy(currentPage = 41, bufferState = ReaderBufferState(errors = mapOf(41 to "需安全验证")))
+        store.schedule(41, 0)
+        store.flushNow()
+        assertEquals(20, saved()?.currentPage)
+        assertEquals(false, saved()?.completed)
+        state = state.copy(bufferState = ReaderBufferState(pages = mapOf(41 to loaded(41))))
+        assertEquals("最后一批", state.albumBlockStatus)
+        store.flushNow()
+        assertTrue(saved()?.completed == true)
     }
 
     @Test

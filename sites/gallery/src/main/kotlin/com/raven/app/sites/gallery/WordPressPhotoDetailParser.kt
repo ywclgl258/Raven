@@ -7,6 +7,7 @@ import org.jsoup.nodes.Document
 internal data class ExtractedImages(
     val images: List<String>,
     val thumbs: List<String?>,
+    val originals: Set<String> = emptySet(),
 )
 
 /**
@@ -70,6 +71,7 @@ internal class WordPressPhotoDetailParser(
         val seen = LinkedHashSet<String>()
         val images = ArrayList<String>()
         val thumbs = ArrayList<String?>()
+        val originals = mutableSetOf<String>()
 
         for (el in scoped.select(spec.imageSelector)) {
             val candidates = GalleryUrlUtils.extractGalleryImageCandidates(
@@ -84,13 +86,15 @@ internal class WordPressPhotoDetailParser(
 
             if (seen.add(chosen)) {
                 images += chosen
+                val anchor = spec.originalAnchorSelector?.let { el.closest(it) }
+                if (anchor?.absUrl("href") == chosen) originals += chosen
                 val imgEl = if (el.tagName().equals("img", ignoreCase = true)) el else el.selectFirst("img")
                 val thumb = imgEl?.let { GalleryUrlUtils.extractImgElementUrl(it, baseUrl) }
                     ?.takeIf { it != chosen && isAcceptedGalleryImage(it, spec.allowedUrlSubstrings) }
                 thumbs += thumb
             }
         }
-        return ExtractedImages(images, thumbs)
+        return ExtractedImages(images, thumbs, originals)
     }
 
     private fun isAcceptedGalleryImage(url: String, allowedSubstrings: Set<String>): Boolean {

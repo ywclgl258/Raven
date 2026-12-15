@@ -54,7 +54,8 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
                     add(
                         FeedSection(
                             id = "recs",
-                            title = "免费推荐",
+                            title = "站点推荐",
+                            subtitle = "阅读权限以当前章节为准",
                             items = recs,
                             seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "recs"),
                         ),
@@ -65,6 +66,7 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
                         FeedSection(
                             id = "rank_day",
                             title = "日榜热门",
+                            subtitle = "查看全部为男频榜",
                             items = rankDay,
                             seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "rank_day"),
                             isRanked = true,
@@ -124,7 +126,7 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
             val total = results.safeInt("total") ?: items.size
             return offsetFeedPage(items, page, offset, total, "推荐", stopOnEmpty = true)
         }
-        if (section == "rank_day" || section == "rank_week" || section == "rank_month" || section == "rank_total") {
+        if (section in copyHotRankTitles) {
             return plugin.loadRankFeed(section, page)
         }
 

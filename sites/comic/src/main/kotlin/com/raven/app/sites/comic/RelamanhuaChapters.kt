@@ -9,9 +9,22 @@ import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.raven.app.core.sitespi.safeBool
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
+
+internal class RelaRestrictedChapter : SiteException.Forbidden(
+    message = "本章受限，请在原站确认阅读权限",
+    siteId = SiteId.RELAMANHUA,
+)
+
+internal const val RELA_ACCESS_UNKNOWN = "阅读权限未知"
+
+internal fun MutableMap<String, String>.markRestrictedChapter() {
+    put("accessLabel", "本章受限")
+    put("chapterRestricted", "true")
+}
 
 internal suspend fun RelamanhuaSitePlugin.loadChapterFeed(pathWord: String, forceRefresh: Boolean = false): FeedPage {
     val results = fetchComicDetailResults(pathWord)
@@ -24,7 +37,11 @@ internal suspend fun RelamanhuaSitePlugin.loadChapterFeed(pathWord: String, forc
             kind = MediaKind.SERIAL_COMIC,
             title = chapter.displayTitle,
             dateLabel = chapter.datetimeCreated,
-            extra = mapOf("comicId" to pathWord, "chapterUuid" to chapter.uuid),
+            extra = buildMap {
+                put("comicId", pathWord)
+                put("chapterUuid", chapter.uuid)
+                if (chapter.locked) markRestrictedChapter() else put("accessLabel", RELA_ACCESS_UNKNOWN)
+            },
         )
     }
     return FeedPage(items = items, title = "全部章节")
@@ -36,17 +53,14 @@ internal suspend fun RelamanhuaSitePlugin.loadChapterImages(
     forceReload: Boolean,
 ): List<String> {
     if (uuid.isBlank()) return emptyList()
-    val cacheKey = "$pathWord:$uuid"
+    val cacheKey = "${accessCacheKey(pathWord)}:$uuid"
     if (!forceReload) {
         chapterImageCache.get(cacheKey)?.let { return it }
     }
     val results = api("comic/$pathWord/chapter/$uuid", listOf("platform" to "3"))
-    val isLock = results.safePrimitiveBoolean("is_lock") == true
     val chapterObj = results.safeObject("chapter") ?: results
+    if (results.safeBool("is_lock") || chapterObj.safeBool("is_lock")) throw RelaRestrictedChapter()
     val images = CopyHotApiSupport.orderChapterImages(chapterObj)
-    if (isLock && images.isEmpty()) {
-        throw SiteException.AuthRequired("该章节需要登录热辣漫画账号后才能完整阅读", siteId = SiteId.RELAMANHUA)
-    }
     if (images.isNotEmpty()) {
         chapterImageCache.put(cacheKey, images)
     }

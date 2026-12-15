@@ -1,5 +1,7 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.ReaderMode
@@ -53,3 +55,35 @@ fun SearchScope.displayLabel(): String = searchScopeLabels.getValue(this)
 fun MediaKind.displayLabel(): String = mediaKindLabels.getValue(this)
 
 fun ReaderMode.displayLabel(): String = readerModeLabels.getValue(this)
+
+private val directoryHints = mapOf(
+    SearchScope.ALL to "查 Coser 名录",
+    SearchScope.AUTHOR to "查作者作品",
+    SearchScope.CHARACTER to "查角色作品",
+)
+
+internal fun SearchUiState.scopeLabel(value: SearchScope = scope): String =
+    if (activeSite?.primaryKind == MediaKind.AUDIO && value == SearchScope.AUTHOR) "声优 / 社团"
+    else value.displayLabel()
+
+internal val SearchUiState.queryHint: String?
+    get() = when {
+        searchesPeople -> directoryHints[scope]
+        activeSite?.primaryKind == MediaKind.AUDIO && scope == SearchScope.AUTHOR -> "声优 va:姓名 或社团 circle:名称"
+        else -> null
+    }
+
+private val readingLanguages = mapOf(
+    ComicLanguage.CHINESE to "中文",
+    ComicLanguage.JAPANESE to "日语",
+    ComicLanguage.CHINESE_AND_JAPANESE to "中日双语",
+)
+
+internal fun AdvancedSearchFilters.pageSummary(language: ComicLanguage): String? {
+    val range = when {
+        minPages != null && maxPages != null -> "$minPages–$maxPages 页"
+        minPages != null -> "至少 $minPages 页"
+        else -> maxPages?.let { "至多 $it 页" } ?: return null
+    }
+    return listOfNotNull(readingLanguages[language], range).joinToString(" · ")
+}

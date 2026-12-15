@@ -43,6 +43,13 @@ internal class AudioProgressRecorder(
         if (iterator.hasNext()) iterator.next().also { iterator.remove() } else null
     }
 
+    // The second display line keeps the folder with the track, without changing the indexed track marker.
+    private fun AudioPlaybackState.historyTitle(): String {
+        val label = trackLabels.getOrNull(currentTrackIndex)?.trim()
+            ?.takeIf { it.isNotEmpty() && "://" !in it && it != title } ?: return title
+        return title.lineSequence().joinToString(" ") + "\n" + label.lineSequence().joinToString(" ").take(240)
+    }
+
     fun record(state: AudioPlaybackState, force: Boolean = false) {
         if (state.currentTrackIndex == 0 && state.positionMs <= 0) return
         val previous = last
@@ -59,7 +66,7 @@ internal class AudioProgressRecorder(
             siteId = state.siteId,
             mediaId = state.mediaId,
             url = state.workUrl,
-            title = state.title,
+            title = state.historyTitle(),
             coverUrl = state.coverUrl,
             positionMs = state.positionMs,
             durationMs = state.durationMs,

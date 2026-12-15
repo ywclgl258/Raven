@@ -65,7 +65,10 @@ internal fun SiteAgeConfirmationContent(
             RavenGroupedSection {
                 RavenGroupedSwitchRow(
                     title = stringResource(R.string.site_age_confirmation_automatic),
-                    subtitle = stringResource(R.string.site_age_confirmation_automatic_description),
+                    subtitle = stringResource(
+                        if (automaticConfirmation) R.string.site_age_confirmation_revoke
+                        else R.string.site_age_confirmation_automatic_description,
+                    ),
                     checked = automaticConfirmation,
                     onCheckedChange = onAutomaticConfirmationChange,
                     enabled = !isLoading,

@@ -100,7 +100,7 @@ internal object CopynovelDescriptor {
             SiteCapability.MIRRORS,
             SiteCapability.LISTING_TAGS,
         ),
-        accessNote = "已启用官方 3.1.1 签名通道与多节点防限流路由；与拷贝漫画共享账号登录态",
+        accessNote = "与拷贝漫画共享登录状态。小说收藏仅保存在本地，分卷阅读权限以原站为准",
         feedSorts = listOf(FeedSort.POPULAR, FeedSort.NEWEST),
         sections = SECTIONS,
         featuredSectionIds = listOf("popular", "latest"),

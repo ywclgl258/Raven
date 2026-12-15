@@ -191,11 +191,12 @@ class CopynovelSitePluginTest {
 
     @Test
     fun `locked volume fails before CDN request and shares session with mangacopy`() = runTest {
+        var loggedIn = false
         val http = RecordingHttp { req ->
             val path = URI(req.url).rawPath
             when (path) {
                 "/api/v3/book/overlord/volume/7" ->
-                    jsonResp(req.url, """{"is_lock":true,"is_login":false,"is_vip":true,"book":${bookJson()},"volume":${volumeJson()}}""")
+                    jsonResp(req.url, """{"is_lock":true,"is_login":$loggedIn,"is_vip":true,"book":${bookJson()},"volume":${volumeJson()}}""")
                 "/api/v3/login" -> jsonResp(req.url, """{"token":"NEW_COPY_TOKEN","nickname":"Tester"}""")
                 else -> jsonResp(req.url, "{}")
             }
@@ -207,12 +208,20 @@ class CopynovelSitePluginTest {
             plugin.novelSource.loadChapterContent("https://www.mangacopy.com/book/overlord/volume/7-e0")
         }.exceptionOrNull()
         assertTrue(authError is SiteException.AuthRequired)
+        assertTrue(authError?.message.orEmpty().contains("需验证"))
         assertTrue(http.requests.none { it.url.contains("cdn.example.invalid") })
 
         val state = plugin.authProvider.loginWithCredentials("tester", "pwd")
         assertTrue(state.isAuthenticated)
         assertEquals("NEW_COPY_TOKEN", store.getBearerToken(SiteId.MANGACOPY))
         assertTrue(plugin.authProvider.currentAuthState().isAuthenticated)
+        loggedIn = true
+        val locked = runCatching {
+            plugin.novelSource.loadVolumeChapters("https://www.mangacopy.com/book/overlord/volume/7")
+        }.exceptionOrNull()
+        assertTrue(locked is SiteException.Forbidden)
+        assertTrue(locked?.message.orEmpty().contains("仍不可访问"))
+        assertTrue(http.requests.none { it.url.contains("cdn.example.invalid") })
     }
 
     @Test

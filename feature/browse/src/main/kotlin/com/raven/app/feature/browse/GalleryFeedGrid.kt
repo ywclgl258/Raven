@@ -44,8 +44,7 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
                 recordBoundedAspectRatio(aspectRatioCache, item.browseKey, ratio)
             },
             progressFraction = uiState.galleryProgress(item),
-            badgeText = item.language?.takeIf { it.isNotBlank() }
-                ?: item.extra["badge"]?.takeIf { it.isNotBlank() },
+            badgeText = item.galleryBadge,
         )
     }
 
@@ -99,9 +98,12 @@ internal fun GalleryFeedGrid(
                     HomeChannelShortcuts(siteId, uiState, navigator)
                 }
             }
-            resumeReadingCard(uiState, navigator)
-
-            continueReadingShelf(actions, uiState, navigator)
+            if (uiState.isAudioHome) {
+                continueListeningShelf(actions, uiState, navigator)
+            } else {
+                resumeReadingCard(uiState, navigator)
+                continueReadingShelf(actions, uiState, navigator)
+            }
 
             gallerySectionShelves(sections, uiState, actions, navigator)
 

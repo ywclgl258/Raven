@@ -60,7 +60,8 @@ private abstract class VideoRoutes(
     ),
 ) {
     val base = descriptor.baseUrl
-    open fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail) = flowOf(detail)
+    open fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String?) = flowOf(detail)
+    open fun acceptsEmptySearch(doc: Document): Boolean = true
     fun video(url: String) = resolve(url) as? ResolvedLink.Video
     fun feed(section: String, page: Int, query: String? = null) =
         ResolvedLink.Feed(FeedRequest(descriptor.id, section, page = page, query = query))
@@ -73,8 +74,8 @@ private object GuruRoutes : VideoRoutes(
 ) {
     private val playback = JavGuruPlayback(descriptor)
 
-    override fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail) =
-        playback.resolve(http, doc, detail)
+    override fun resolvePlayback(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String?) =
+        playback.resolve(http, doc, detail, sourceId)
 
     override fun feedUrl(request: FeedRequest): String? {
         if (request.section !in listOf(null, "latest") && request.query.isNullOrBlank()) return null
@@ -98,10 +99,15 @@ private object GuruRoutes : VideoRoutes(
 
 private object XasiatRoutes : VideoRoutes(
     SiteId.XASIAT, "Xasiat", "www.xasiat.com",
-    listOf(SiteSectionSpec("latest-updates", "最新更新"), SiteSectionSpec("most-popular", "热门"), SiteSectionSpec("top-rated", "高分")),
+    listOf("latest-updates" to "最新更新", "most-popular" to "热门", "top-rated" to "高分")
+        .map { (key, title) -> SiteSectionSpec(key, title, groupTitle = "分区") },
     ".list-videos .item, .list-videos .video, .thumb-holder, .video-item, a[href*=/videos/]:has(img)",
     mediaDomains = setOf("pic.xascdn.li"),
 ) {
+    override fun acceptsEmptySearch(doc: Document): Boolean =
+        doc.select(".list-videos .empty, .no-results, .empty-content")
+            .any { notice -> listOf("no results", "no videos", "nothing found").any { notice.text().contains(it, true) } }
+
     override fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()
         val section = request.section ?: descriptor.sections.first().id
@@ -148,9 +154,13 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             acceptsUrl = { linkResolver.resolve(it) is ResolvedLink.Feed },
         )
         val items = doc.select(linkResolver.cards).mapNotNull(::card).distinctBy { it.id }
-        if (items.isEmpty() && request.query.isNullOrBlank()) throw SiteException.ParseError("未找到视频列表", id)
+        if (items.isEmpty() && (request.query.isNullOrBlank() || !linkResolver.acceptsEmptySearch(doc))) {
+            throw SiteException.ParseError("未找到可识别的视频列表", id)
+        }
         val links = doc.select("a[href]").eachAttr("abs:href")
-        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), request.query, cached)
+        val section = request.section ?: descriptor.sections.first().id
+        val title = request.query ?: descriptor.sections.firstOrNull { it.id == section }?.title
+        return numberedFeedPage(items, request.page, linkResolver.lastPage(links, request), title, cached)
     }
 
     override suspend fun search(request: FeedRequest): FeedPage =
@@ -174,7 +184,14 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
 
     override suspend fun loadVideoDetail(url: String): VideoDetail = playbackDetails(url).last()
 
-    override fun playbackDetails(url: String): Flow<VideoDetail> = flow {
+    override fun playbackDetails(url: String): Flow<VideoDetail> = discover(url, null)
+
+    override suspend fun retryPlaybackSource(url: String, sourceId: String): VideoDetail? {
+        if (linkResolver !== GuruRoutes || GuruMirror.entries.none { it.name == sourceId }) return null
+        return discover(url, sourceId).last()
+    }
+
+    private fun discover(url: String, sourceId: String?): Flow<VideoDetail> = flow {
         val work = linkResolver.video(url) ?: throw SiteException.Unsupported("无效的视频链接", id)
         val (doc, _) = http.fetchVideoDocument(
             descriptor, work.canonicalUrl, false,
@@ -194,7 +211,7 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val streams = streams(doc, work.id)
         val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl)) else emptyList()
         val detail = VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
-        emitAll(linkResolver.resolvePlayback(http, doc, detail))
+        emitAll(linkResolver.resolvePlayback(http, doc, detail, sourceId))
     }
 
     private fun streams(doc: Document, workId: String): List<VideoStream> {

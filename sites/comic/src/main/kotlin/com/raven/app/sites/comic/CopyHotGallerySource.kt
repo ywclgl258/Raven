@@ -63,12 +63,15 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
             chapters.firstOrNull()
         }
         val chapterWebUrl = target?.let { spec.chapterWebUrl(pathWord, it.uuid) }
-        val pages = if (target != null) {
-            spec.loadChapterImages(pathWord, target.uuid, false).mapIndexed { index, imageUrl ->
-                GalleryPage(index = index + 1, pageUrl = "$chapterWebUrl#${index + 1}", imageUrl = imageUrl)
-            }
-        } else {
-            emptyList()
+        // A denied chapter can still contain preview images. Keep its directory but discard the preview.
+        val images = try {
+            if (spec.siteId == SiteId.RELAMANHUA && target?.locked == true) throw RelaRestrictedChapter()
+            target?.let { spec.loadChapterImages(pathWord, it.uuid, false) }.orEmpty()
+        } catch (_: RelaRestrictedChapter) {
+            null
+        }
+        val pages = images.orEmpty().mapIndexed { index, imageUrl ->
+            GalleryPage(index = index + 1, pageUrl = "$chapterWebUrl#${index + 1}", imageUrl = imageUrl)
         }
         val itemId = if (directChapterUuid != null) "$pathWord:$directChapterUuid" else pathWord
         val itemUrl = if (directChapterUuid != null) {
@@ -96,6 +99,10 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
                 author = metadata.authors.firstOrNull(),
                 tags = metadata.tags,
                 extra = buildMap {
+                    if (spec.siteId == SiteId.RELAMANHUA) {
+                        if (images == null) markRestrictedChapter()
+                        else put("accessLabel", if (pages.isNotEmpty()) "本章可读" else RELA_ACCESS_UNKNOWN)
+                    }
                     put("comicId", pathWord)
                     put("chapterUuid", target?.uuid.orEmpty())
                     put("chapterName", target?.displayTitle.orEmpty())
@@ -105,7 +112,7 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
                 },
             ),
             description = metadata.description,
-            pageCount = pages.size.coerceAtLeast(1),
+            pageCount = if (spec.siteId == SiteId.RELAMANHUA) pages.size else pages.size.coerceAtLeast(1),
             pages = pages,
             tags = metadata.tags,
             authors = metadata.authors,

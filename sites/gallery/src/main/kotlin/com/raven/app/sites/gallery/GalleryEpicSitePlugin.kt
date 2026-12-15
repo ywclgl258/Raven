@@ -39,7 +39,10 @@ class GalleryEpicSitePlugin(
     override val feedSource: FeedSource = engine
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
-    override val directorySource: DirectorySource = requireNotNull(engine.optionalDirectorySource)
+    override val directorySource: DirectorySource = object : DirectorySource by requireNotNull(engine.optionalDirectorySource) {
+        override fun loadedOnly(section: String): Boolean =
+            buildDirectoryUrl(descriptor.baseUrl, section, page = 2, query = null) == null
+    }
     override val linkResolver: LinkResolver = engine
 
     companion object {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.reader.OfflineGallerySnapshot
@@ -48,6 +49,32 @@ class GalleryChapterResumeInteractionTest {
     @Test
     @Config(qualifiers = "w1200dp-h800dp-land-night-mdpi")
     fun wideCoverOpensTheSamePicker() = selectChapter(cover = true)
+
+    @Test
+    fun longCatalogueUsesOriginalPositionsAcrossSortAndDuplicateTitles() {
+        val item = sampleGalleryDetail(SiteId.HIPMH, "work", 20, MediaKind.SERIAL_COMIC).item
+        val chapters = (1..102).map { item.copy(id = "h$it", title = if (it < 100) "第 $it 章" else "附录") }
+        val history = ReadingProgress(item.siteId, "h101", item.url, "附录", kind = item.kind,
+            currentPage = 2, totalPages = 20, updatedAt = 5L, seriesId = "work")
+        val opened = mutableListOf<String>()
+        compose.setContent {
+            RavenTheme {
+                GalleryChapterPickerSection(
+                    chapters, false, null, ChapterPickerCurrentTarget("h1", "", emptyList()),
+                    onSelect = { opened += it.id }, onRefresh = {},
+                    readState = ChapterPickerReadState(mapOf(history.mediaId to history)),
+                )
+            }
+        }
+        compose.onNodeWithTag("chapter_sort_chip").performClick()
+        val field = compose.onNodeWithTag("chapter_position")
+        for (value in listOf("100", "101")) {
+            field.performTextReplacement(value)
+            compose.onNodeWithTag("chapter_jump").performClick()
+        }
+        compose.onNodeWithTag("chapter_last_read").performClick()
+        compose.runOnIdle { assertEquals(listOf("h100", "h101", "h101"), opened) }
+    }
 
     private fun selectChapter(cover: Boolean) {
         val harness = ReaderTestHarness(UnconfinedTestDispatcher(), folder.newFolder())

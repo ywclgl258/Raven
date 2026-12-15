@@ -41,6 +41,7 @@ val browseFeatureModule: Module = module {
             browsePositionRepository = get(),
             dispatchers = get(),
             dependencies = HomeViewModelDependencies(
+                subscriptions = get(),
                 tagDictionary = getOrNull<TagDictionary>() ?: TagDictionary.default,
                 tagDictionaryRepository = get(),
                 downloadStateRepository = get(),

@@ -14,9 +14,10 @@ internal suspend fun EhSharedEngine.ehLoadGalleryDetail(url: String): GalleryDet
     requireAccess()
     val canonical = canonicalGalleryUrl(url) ?: ehGalleryFromSharedPage(url)
         ?: throw SiteException.ParseError("无法识别画廊地址：$url", siteId = siteId)
+    val cacheKey = previewCacheKey(canonical, 0)
     val html = fetchHtml(canonical)
     val detail = parseGalleryDetail(html, canonical)
-    previewPageCache.put(previewCacheKey(canonical, 0), detail.pages)
+    previewPageCache.put(cacheKey, detail.pages)
     return detail
 }
 

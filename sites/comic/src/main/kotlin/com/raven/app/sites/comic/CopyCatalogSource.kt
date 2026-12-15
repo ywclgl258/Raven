@@ -60,7 +60,10 @@ internal class CopyCatalogSource(
                     val request = latestRequest.takeIf { it.section == id }
                         ?: FeedRequest(siteId = SiteId.MANGACOPY, section = id)
                     add(
-                        FeedSection(id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked),
+                        FeedSection(
+                            id = id, title = title, items = items, seeAllRequest = request, isRanked = isRanked,
+                            subtitle = if (isRanked) "查看全部为男频榜" else "",
+                        ),
                     )
                 }
 
@@ -101,7 +104,7 @@ internal class CopyCatalogSource(
 
         return when (section) {
             "recs" -> feeds.loadRecsFeed(page)
-            "rank_day", "rank_week", "rank_month", "rank_total" -> feeds.loadRankFeed(section, page)
+            in copyHotRankTitles -> feeds.loadRankFeed(section, page)
             "finish" -> feeds.loadComicsFeed(
                 page = page,
                 ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated",
@@ -179,16 +182,21 @@ internal class CopyCatalogSource(
 internal fun homeList(homeData: JsonObject, key: String): JsonArray? =
     homeData[key] as? JsonArray ?: homeData.safeObject(key)?.safeArray("list")
 
+internal val copyHotRankTitles = mapOf(
+    "rank_day" to "日榜 · 男频",
+    "rank_week" to "周榜 · 男频",
+    "rank_month" to "月榜 · 男频",
+    "rank_total" to "总榜 · 男频",
+)
+
 internal fun buildCopyHotCatalogSections(themes: List<Pair<String, String>>): List<SiteSectionSpec> = buildList {
     add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
     add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
     add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
     add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
-    val rankingGroup = "排行榜"
-    add(SiteSectionSpec("rank_day", "日榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
-    add(SiteSectionSpec("rank_week", "周榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
-    add(SiteSectionSpec("rank_month", "月榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
-    add(SiteSectionSpec("rank_total", "总榜", defaultSort = FeedSort.POPULAR, groupTitle = rankingGroup))
+    copyHotRankTitles.forEach { (id, title) ->
+        add(SiteSectionSpec(id, title, defaultSort = FeedSort.POPULAR, groupTitle = "排行榜"))
+    }
     themes.forEach { (slug, title) ->
         val id = "theme_$slug"
         add(SiteSectionSpec(id, title, category = id, groupTitle = "题材"))

@@ -67,7 +67,10 @@ internal fun SiteDirectoryList(
             ) { item ->
                 DirectoryEntryCard(
                     item = item,
-                    onClick = { navigator.openDirectoryEntry(plugin, item.entry) },
+                    onClick = {
+                        val path = uiState.parentTitle?.let { "$it / ${item.entry.title}" }
+                        navigator.openDirectoryEntry(plugin, path?.let { item.entry.copy(title = it) } ?: item.entry)
+                    },
                     modifier = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null),
                 )
             }
@@ -143,10 +146,10 @@ internal fun SiteDirectoryStageContent(
             DirectoryStage.Empty -> {
                 RavenEmptyState(
                     title = if (uiState.filterQuery.isNotBlank()) "未筛选到匹配项" else "目录为空",
-                    message = if (uiState.filterQuery.isNotBlank()) {
-                        "可清除筛选关键词或点击键盘搜索尝试远程查询。"
-                    } else {
-                        "该分类目录下暂无条目。"
+                    message = when {
+                        uiState.filterQuery.isBlank() -> "该分类目录下暂无条目。"
+                        uiState.loadedOnly -> "已加载的 ${uiState.totalLoadedCount} 个条目中没有匹配项，可清除筛选。"
+                        else -> "可清除筛选关键词或点击键盘搜索尝试远程查询。"
                     },
                     icon = RavenIcons.Outlined.FolderOpen,
                     actionLabel = if (uiState.filterQuery.isNotBlank()) "清除筛选" else "重新加载",

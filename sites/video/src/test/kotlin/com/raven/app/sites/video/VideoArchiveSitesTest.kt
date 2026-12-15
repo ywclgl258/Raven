@@ -145,6 +145,25 @@ class VideoArchiveSitesTest {
     }
 
     @Test
+    fun xasiatPreservesRankingNamesAndRejectsUnrecognizedSearchPages() = runTest {
+        val feed = requireNotNull(xasiat.feedSource)
+        for ((section, title) in mapOf("most-popular" to "热门", "top-rated" to "高分")) {
+            http.onGet("https://www.xasiat.com/$section/", body = xasiatHtml)
+            assertEquals(title, feed.loadFeed(FeedRequest(xasiat.id, section)).title)
+        }
+        val search = requireNotNull(xasiat.searchSource)
+        val request = FeedRequest(xasiat.id, query = "cloud")
+        val url = "https://www.xasiat.com/search/cloud/"
+        http.onGet(url, body = "<div class='no-results'>No results found</div>")
+        assertTrue(search.search(request).items.isEmpty())
+        http.onGet(url, body = "<div>Unexpected markup</div>")
+        assertTrue(runCatching { search.search(request) }.exceptionOrNull() is SiteException.ParseError)
+        http.onGet(url, body = "<h1>Just a moment...</h1>")
+        val error = runCatching { search.search(request) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+    }
+
+    @Test
     fun xasiatHomeAndRankingsDoNotSharePagination() = runTest {
         assertFalse(xasiat.id in SiteId.AV_SITES)
         val source = requireNotNull(xasiat.feedSource)

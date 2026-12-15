@@ -72,6 +72,7 @@ class R34vSitePlugin @JvmOverloads constructor(
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.R34V)
+            if (request.isR34vRecommendation && request.page > 1) return FeedPage(emptyList(), totalPages = 1)
             val url = resolveFeedUrl(request)
             val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,

@@ -5,6 +5,7 @@ import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteSectionSpec
@@ -175,6 +176,7 @@ sealed interface ImageExtractionSpec {
         val excludedContainerSelectors: List<String> = DEFAULT_EXCLUDED_CONTAINERS,
         val allowedUrlSubstrings: Set<String> = emptySet(),
         val preferAnchorHref: Boolean = true,
+        val originalAnchorSelector: String? = null,
         val contentPageLinkSelector: String = "",
     ) : ImageExtractionSpec
 
@@ -252,6 +254,8 @@ data class PhotoSiteConfig(
     val directoryConfig: DirectoryConfig? = null,
     val sortsForRequest: ((FeedRequest) -> List<FeedSort>)? = null,
     val restrictMediaHosts: Boolean = false,
+    val allowCookies: Boolean = true,
+    val detailLabels: ((Document, List<GalleryPage>, Int) -> Map<String, String>)? = null,
     val embeddedVideoExtractor: ((doc: Document, canonicalUrl: String, articleTitle: String, coverUrl: String) -> List<MediaItem>)? = null,
 ) {
     internal fun allowsMedia(url: String): Boolean {

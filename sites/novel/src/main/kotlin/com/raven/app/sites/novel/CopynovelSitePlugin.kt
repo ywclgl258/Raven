@@ -170,9 +170,9 @@ class CopynovelSitePlugin @JvmOverloads constructor(
     private fun ensureVolumeAccessible(detail: CopynovelModels.CopyVolumeDetail) {
         if (!detail.isLocked) return
         if (!detail.isLoggedIn) {
-            throw SiteException.AuthRequired("该分卷需要登录拷贝账号后阅读", siteId = SiteId.COPYNOVEL)
+            throw SiteException.AuthRequired("该分卷需验证拷贝账号，验证后仍可能受限", siteId = SiteId.COPYNOVEL)
         }
-        throw SiteException.Forbidden(message = "该分卷暂不可访问（is_lock）", siteId = SiteId.COPYNOVEL)
+        throw SiteException.Forbidden(message = "已登录拷贝账号，该分卷仍不可访问", siteId = SiteId.COPYNOVEL)
     }
 
     private fun parseTarget(rawUrl: String): CopynovelModels.ParsedBookTarget? =

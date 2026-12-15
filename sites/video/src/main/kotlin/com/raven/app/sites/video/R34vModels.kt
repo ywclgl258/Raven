@@ -57,7 +57,7 @@ internal object R34vModels {
             SiteSectionSpec("foryou", "为你推荐", defaultSort = FeedSort.DEFAULT),
             SiteSectionSpec("categories", "分类", "按内容类型浏览", isDirectory = true),
             SiteSectionSpec("works", "角色与作品", isDirectory = true),
-            SiteSectionSpec("artists", "作者排行", isDirectory = true),
+            SiteSectionSpec("artists", "作者字母索引", "按原站 A–Z 顺序浏览", isDirectory = true),
             SiteSectionSpec("models", "作者索引", isDirectory = true),
             SiteSectionSpec("tags", "标签索引", isDirectory = true),
             SiteSectionSpec("channels", "频道索引", isDirectory = true),

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.TagRef
 
 @Composable
@@ -123,10 +125,11 @@ private fun NovelDetailBody(
         val indexed = detail.volumes.mapIndexed { idx, vol -> idx to vol }
         if (uiState.isOrderReversed) indexed.reversed() else indexed
     }
-    val initialExpanded = remember(detail.item.id) { initialExpandedVolumeIndex(detail, uiState) }
-    var expandedVolumes by remember(detail.item.id) { mutableStateOf(initialExpanded) }
-
+    val listState = rememberLazyListState()
+    val activeVolume = uiState.resumeVolumeIndex
+    var expandedVolumes by remember(detail.item.id, activeVolume) { mutableStateOf(setOf(activeVolume)) }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -134,8 +137,11 @@ private fun NovelDetailBody(
         item(key = "header") {
             NovelDetailHeaderCard(
                 detail = detail,
-                isFavorite = uiState.isFavorite,
-                resumeChapter = uiState.resumeChapter,
+                state = uiState,
+                onLocate = {
+                    expandedVolumes = setOf(activeVolume)
+                    listState.requestScrollToItem(uiState.resumeCatalogIndex())
+                },
                 onReadClick = onOpenChapter,
                 onToggleFavorite = onToggleFavorite,
                 onCoverClick = onCoverClick,
@@ -156,16 +162,7 @@ private fun NovelDetailBody(
             )
         }
         novelVolumeCatalogItems(
-            catalog = NovelCatalogData(
-                orderedVolumes = orderedVolumes,
-                expandedVolumes = expandedVolumes,
-                loadingVolumeIds = uiState.loadingVolumeIds,
-                volumeErrors = uiState.volumeErrors,
-                cachedChapterIds = uiState.cachedChapterIds,
-                chapterProgress = uiState.chapterProgress,
-                activeChapterId = uiState.resumeChapter?.id,
-                isReversed = uiState.isOrderReversed,
-            ),
+            catalog = uiState.catalogData(orderedVolumes, expandedVolumes),
             actions = NovelCatalogActions(
                 onToggleExpand = { volIdx ->
                     val expanding = volIdx !in expandedVolumes
@@ -182,8 +179,26 @@ private fun NovelDetailBody(
 }
 
 /** 默认展开续读章节所在分卷，没有续读记录时展开首卷。 */
-private fun initialExpandedVolumeIndex(detail: NovelDetail, uiState: NovelDetailUiState): Set<Int> {
-    val resumeId = uiState.resumeChapter?.id
-    val foundIdx = detail.volumes.indexOfFirst { vol -> vol.chapters.any { it.id == resumeId } }
-    return setOf(if (foundIdx >= 0) foundIdx else 0)
+private fun NovelDetailUiState.catalogData(
+    orderedVolumes: List<Pair<Int, NovelVolume>>,
+    expanded: Set<Int>,
+) = NovelCatalogData(
+    orderedVolumes = orderedVolumes,
+    expandedVolumes = expanded,
+    loadingVolumeIds = loadingVolumeIds,
+    volumeErrors = volumeErrors,
+    cachedChapterIds = cachedChapterIds,
+    chapterProgress = chapterProgress,
+    activeChapterId = resumeChapter?.id,
+    isReversed = isOrderReversed,
+)
+
+// 定位时只展开目标卷，前两行是作品信息和目录工具栏。
+internal fun NovelDetailUiState.resumeCatalogIndex(): Int {
+    val volumes = detail?.volumes ?: return 0
+    val chapters = volumes.getOrNull(resumeVolumeIndex)?.chapters ?: return 0
+    val volumeRow = 2 + if (isOrderReversed) volumes.lastIndex - resumeVolumeIndex else resumeVolumeIndex
+    val chapter = chapters.indexOfFirst { it.id == resumeChapter?.id }
+    if (chapter < 0) return volumeRow
+    return volumeRow + 1 + if (isOrderReversed) chapters.lastIndex - chapter else chapter
 }

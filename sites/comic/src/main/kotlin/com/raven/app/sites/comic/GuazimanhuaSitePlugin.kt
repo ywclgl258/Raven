@@ -70,22 +70,27 @@ class GuazimanhuaSitePlugin(
         internal val SECTIONS: List<SiteSectionSpec> = buildList {
             add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
             add(SiteSectionSpec("popular", "人气榜", defaultSort = FeedSort.POPULAR))
-            listOf(
+            fun dimension(group: String, vararg values: Pair<String, String>) {
+                values.forEach { (id, title) ->
+                    add(SiteSectionSpec(id, title, category = id, groupTitle = group))
+                }
+            }
+            dimension(
+                "题材",
                 "cid_41" to "耽美", "cid_9" to "恋爱", "cid_29" to "校园", "cid_5" to "霸总",
                 "cid_42" to "都市", "cid_8" to "穿越", "cid_23" to "古风", "cid_25" to "玄幻",
                 "cid_31" to "奇幻", "cid_22" to "科幻", "cid_21" to "灵异", "cid_54" to "动作",
                 "cid_11" to "悬疑", "cid_30" to "冒险", "cid_15" to "搞笑", "cid_13" to "热血",
                 "cid_14" to "恐怖", "cid_148" to "系统", "cid_97" to "逆袭", "cid_55" to "脑洞",
                 "cid_61" to "复仇", "cid_17" to "真人", "cid_27" to "其它",
-            ).forEach { (id, title) -> add(SiteSectionSpec(id, title, category = id)) }
-            listOf(
+            )
+            dimension(
+                "地区",
                 "city_42" to "大陆", "city_43" to "欧美", "city_77" to "港台",
                 "city_78" to "日韩", "city_338" to "国漫",
-            ).forEach { (id, title) -> add(SiteSectionSpec(id, title, category = id)) }
-            listOf("aud_1" to "男频", "aud_2" to "女频")
-                .forEach { (id, title) -> add(SiteSectionSpec(id, title, category = id)) }
-            listOf("end_2" to "连载中", "end_1" to "已完结")
-                .forEach { (id, title) -> add(SiteSectionSpec(id, title, category = id)) }
+            )
+            dimension("受众", "aud_1" to "男频", "aud_2" to "女频")
+            dimension("连载状态", "end_2" to "连载中", "end_1" to "已完结")
         }
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(

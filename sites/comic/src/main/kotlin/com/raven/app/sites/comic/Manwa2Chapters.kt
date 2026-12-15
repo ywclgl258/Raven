@@ -111,7 +111,7 @@ internal suspend fun Manwa2SitePlugin.loadChapterImages(chapterId: String, force
     // a complete chapter — refuse to cache it so the next attempt can fetch the full set.
     if (page <= totalPages && page > Manwa2SitePlugin.MAX_IMAGE_PAGES) {
         throw SiteException.ParseError(
-            "漫蛙2章节页数超过上限 ${Manwa2SitePlugin.MAX_IMAGE_PAGES}（声明 $totalPages 页），未缓存部分结果",
+            "漫蛙2章节页数超过上限 ${Manwa2SitePlugin.MAX_IMAGE_PAGES}（声明 $totalPages 页），章节不完整，请重试",
             siteId = SiteId.MANWA2,
         )
     }

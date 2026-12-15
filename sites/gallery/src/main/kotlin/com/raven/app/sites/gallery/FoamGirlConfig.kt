@@ -43,6 +43,10 @@ internal fun foamGirlArchiveUrl(page: Int): String = if (page > 1) "$BASE_URL/pa
 
 internal fun buildFoamGirlConfig() = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
+    detailLabels = { _, pages, blocks ->
+        val label = if (blocks == 1) "仅预览 · 已加载 ${pages.size} 张" else "已加载 ${pages.size} 张 · $blocks 页正文"
+        mapOf("galleryStatus" to label)
+    },
     routeScheme = PhotoRouteScheme.WordPressPath(categoryQueryParam = null),
     postUrlRule = PostUrlRule(
         pathRegex = FOAMGIRL_POST_PATH,

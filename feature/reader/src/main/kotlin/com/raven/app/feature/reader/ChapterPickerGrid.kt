@@ -56,7 +56,7 @@ internal fun ColumnScope.ChapterPickerGrid(
                 hints = currentChapterHints,
             )
             GalleryChapterTile(
-                title = chapter.title,
+                title = chapter.chapterRestriction?.let { "$it · ${chapter.title}" } ?: chapter.title,
                 selected = selected,
                 progress = readState.progressByMediaId[chapter.id],
                 downloaded = readState.isDownloaded(chapter.id),

@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -27,16 +28,41 @@ internal class SiteFeedRequests(
         ?: sections.firstOrNull { !it.isDirectory && !route.category.isNullOrBlank() && it.category == route.category }
     val requiresAuth = plugin?.authProvider?.requiresAuthGate == true || section?.requiresAuth == true
 
+    // Rank endpoints have a fixed audience. A theme stays available as its own tab, never a rank parameter.
+    private val ranks = sections.filter { it.groupTitle == "排行榜" && !it.isDirectory && !it.requiresAuth }
+    private val rankTabs = ranks.isNotEmpty() && section?.groupTitle in setOf("题材", "排行榜")
+
+    // Only public, non-directory sections can replace an unscoped listing.
+    val refinements: List<SiteSectionSpec> = when {
+        requiresAuth || querySlug != null || route.includeTags.isNotEmpty() -> emptyList()
+        rankTabs -> listOfNotNull(section?.takeIf { it.groupTitle == "题材" }) + ranks
+        section?.groupTitle in setOf("类型", "分区") -> sections.filter { it.groupTitle == section?.groupTitle }
+        section != null && section.groupTitle in categoryDimensions && section.id == section.category ->
+            sections.filter { it.groupTitle in categoryDimensions && it.id == it.category }
+        else -> emptyList()
+    }.filterNot { it.isDirectory || it.requiresAuth }
+    val tabs = refinements.isNotEmpty() && (rankTabs || section?.groupTitle == "分区")
+    val sortIndependent = refinements.isNotEmpty() && section?.groupTitle == "类型"
+
+    fun resolveSection(override: String?, sort: FeedSort): SiteSectionSpec? {
+        if (override == null || refinements.isEmpty() || (tabs && override.isEmpty())) return section
+        if (override.isNotEmpty()) return refinements.firstOrNull { it.id == override } ?: section
+        val base = if (sortIndependent && sort == FeedSort.DEFAULT) "home" else "latest"
+        return sections.firstOrNull { it.id == base && !it.isDirectory && !it.requiresAuth } ?: section
+    }
+
     fun build(
         sort: FeedSort,
         language: ComicLanguage,
         page: Int,
         cursor: String?,
+        override: String? = null,
     ): FeedRequest {
+        val current = resolveSection(override, sort)
         return FeedRequest(
             siteId = siteId ?: SiteId.of("unknown"),
-            section = route.section,
-            category = route.category,
+            section = if (override == null) route.section else current?.id,
+            category = if (override == null) route.category else current?.category?.takeIf(String::isNotBlank),
             sort = sort,
             language = language,
             page = page,
@@ -64,3 +90,5 @@ internal class SiteFeedRequests(
         return route.category?.takeIf(String::isNotBlank) ?: siteName
     }
 }
+
+private val categoryDimensions = setOf("题材", "地区", "受众", "连载状态")

@@ -249,13 +249,15 @@ internal class GalleryDetailLoader(
             )
             return
         }
+        val message = error.message?.takeIf(String::isNotBlank) ?: "图集详情加载失败"
         state.update {
             it.copy(
                 isLoading = false,
                 challengeRequired = error is SiteException.Forbidden && error.isChallenge,
-                errorMessage = error.message?.takeIf(String::isNotBlank) ?: "图集详情加载失败",
+                errorMessage = message,
             )
         }
+        if (state.value.detail != null) snackbar(message)
     }
 
     private fun showAuthRequired(message: String) {

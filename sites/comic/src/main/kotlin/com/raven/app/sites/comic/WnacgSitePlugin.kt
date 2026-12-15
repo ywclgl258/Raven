@@ -120,7 +120,8 @@ class WnacgSitePlugin(
             sections = buildList {
                 add(SiteSectionSpec(id = "latest", title = "最新画廊", defaultSort = FeedSort.NEWEST))
                 CATEGORIES.forEach { (key, title) ->
-                    add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
+                    val group = "双语分类".takeIf { key in DUAL_LANGUAGE_CATEGORY_PAIRS }
+                    add(SiteSectionSpec(id = key, title = title, category = key, groupTitle = group))
                 }
             },
             searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),

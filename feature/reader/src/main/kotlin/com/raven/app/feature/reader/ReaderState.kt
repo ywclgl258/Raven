@@ -138,6 +138,24 @@ data class ReaderUiState(
             )
         }
 
+    internal val albumBlockSize: Int?
+        get() = detail?.item?.extra?.get("albumBlockSize")?.toIntOrNull()?.takeIf { !offlineOnly && it in 1 until totalPages }
+
+    internal val albumBlockStatus: String?
+        get() {
+            val size = albumBlockSize ?: return null
+            if (currentPage in bufferState.errors) return "当前图片加载失败"
+            val next = ((currentPage - 1) / size + 1) * size + 1
+            if (next > totalPages) return "最后一批"
+            val batch = next..minOf(next + size - 1, totalPages)
+            if (bufferState.errors.keys.any { it in batch }) return "下一批加载失败"
+            return when {
+                bufferState.pages.keys.any { it in batch } -> "下一批可读"
+                bufferState.loadingPages.any { it in batch } -> "下一批加载中"
+                else -> "下一批按需加载"
+            }
+        }
+
     internal val activeChapterIndex: Int
         get() {
             if (chapters.isEmpty()) return -1

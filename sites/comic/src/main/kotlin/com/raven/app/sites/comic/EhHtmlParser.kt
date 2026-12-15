@@ -53,7 +53,7 @@ internal class EhHtmlParser(
             val isLoginPrompt = body.contains("act=Login", ignoreCase = true) && !hasGalleryGrid
             if ((!hasHtml && !hasGalleryGrid) || isLoginPrompt) {
                 throw SiteException.AuthRequired(
-                    message = "ExHentai 会话已失效或账号暂无访问权限，请重新登录",
+                    message = if (isLoginPrompt) EX_SESSION_EXPIRED else EX_ACCESS_DENIED,
                     siteId = siteId,
                 )
             }

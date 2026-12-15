@@ -215,12 +215,13 @@ internal class JmcomicHtmlParser(
 
     fun buildChapterFeed(album: JmcomicSitePlugin.ParsedAlbum): FeedPage {
         val items = album.episodes.map { episode ->
-            buildJmMediaItem(
+            val item = buildJmMediaItem(
                 identity = JmcomicSitePlugin.ResourceIdentity("photo", episode.id),
                 title = "${album.item.title} · ${episode.title}",
                 coverUrl = album.item.coverUrl,
                 canonicalResourceUrl = canonicalResourceUrl,
             )
+            item.inJmAlbum(album.item.id, episode.id, item.url)
         }
         return FeedPage(
             items = items,

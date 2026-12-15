@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
@@ -47,7 +49,8 @@ internal fun GalleryHeroHeader(
     onAmbientTintResolved: ((Color) -> Unit)? = null,
 ) {
     val item = detail.item
-    val primaryAuthor = detail.authors.firstOrNull() ?: item.author
+    val creditsOnly = item.extra["tagLinksOnly"] == "true"
+    val primaryAuthor = if (creditsOnly) null else detail.authors.firstOrNull() ?: item.author
     val coverAspect = RavenFormatters.clampAspectRatio(item.coverAspectRatio, defaultRatio = 0.72f)
     val ratingVal = item.rating
     val dateLabelVal = item.dateLabel
@@ -76,10 +79,16 @@ internal fun GalleryHeroHeader(
                 uiState, detail, actions, item, primaryAuthor, coverAspect, ratingVal,
                 dateLabelVal, languageVal, sizeLabelVal, downloadVal, progressVal, canReadImages,
             )
+            val status = item.extra["accessLabel"] ?: item.extra["galleryStatus"]
+            if (!status.isNullOrBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
             GalleryReadActions(uiState, detail, actions.onOpenReader, actions.onRead)
         }
 
-        GallerySecondaryAuthorsRow(detail.authors, actions.onOpenAuthor, actions.onLongPressAuthor)
+        if (creditsOnly && detail.authors.isNotEmpty()) {
+            Text(detail.authors.joinToString(" · ") { it.name }, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            GallerySecondaryAuthorsRow(detail.authors, actions.onOpenAuthor, actions.onLongPressAuthor)
+        }
 
         GalleryLibraryActions(
             uiState, detail, actions.onToggleWatchLater, actions.onToggleFavorite, actions.onToggleLike,

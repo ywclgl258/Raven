@@ -129,6 +129,7 @@ internal fun buildSearchUiState(
     return SearchUiState(
         mode = input.mode,
         activeSite = activeDescriptor,
+        searchesPeople = singleMode && searchSource.hasPeopleDirectory(scope.supportedScopes),
         mediaKinds = mediaKinds,
         mediaKind = mediaKind,
         allSites = settings.sortSitesByUsage(allDescriptors) { it.id },
@@ -160,12 +161,7 @@ internal fun buildSearchUiState(
         hotWorksRanking = hotWorks,
         isLoadingDiscovery = showDiscovery && discovery?.isLoading == true,
         searchHistory = db.history?.takeIf { it.siteId == input.mode.historySiteId(activeSiteId) }?.entries.orEmpty(),
-        savedSearches = when (input.mode) {
-            SearchMode.SINGLE_SITE -> db.savedSearches.filter { recipe ->
-                recipe.siteIds.isEmpty() || recipe.siteIds.singleOrNull() == activeSiteId
-            }
-            SearchMode.CROSS_SITE -> db.savedSearches.filter { it.canReplayAcrossSites(singleCrossSource) }
-        },
+        savedSearches = db.savedSearches.filter { it.matchesSource(input.mode, activeSiteId, singleCrossSource) },
         singleSiteItems = singleSlice.items,
         singleSiteIsDirectory = singleSlice.aligned && single.isDirectoryResults,
         singleSiteLoading = singleSlice.aligned && single.isLoading,
@@ -191,7 +187,8 @@ internal fun buildSearchUiState(
     )
 }
 
-private fun SavedSearch.canReplayAcrossSites(singleSource: SiteDescriptor?): Boolean {
+private fun SavedSearch.matchesSource(mode: SearchMode, activeSiteId: SiteId, singleSource: SiteDescriptor?): Boolean {
+    if (mode == SearchMode.SINGLE_SITE) return siteIds.isEmpty() || siteIds.singleOrNull() == activeSiteId
     val matchesSingleSource = singleSource != null && siteIds.singleOrNull() == singleSource.id &&
         (mediaKind == null || mediaKind == singleSource.primaryKind)
     return (siteIds.size > 1 || matchesSingleSource) && parseSearchTagExclusions(query).query.isNotEmpty()
@@ -333,3 +330,7 @@ private fun mixedMediaItems(
     val visibleItems = buckets.flatMap { it.items }.associateBy { it.browseKey }
     return resultOrder.mapNotNull(visibleItems::get)
 }
+
+private fun SearchSource?.hasPeopleDirectory(scopes: Collection<SearchScope>): Boolean =
+    this != null && isDirectorySearch(SearchScope.ALL) &&
+        !isDirectorySearch(SearchScope.AUTHOR) && SearchScope.CHARACTER in scopes

@@ -65,7 +65,9 @@ internal fun SiteDirectoryHeader(
             onSearchQueryChange = onFilterQueryChange,
             searchExpanded = effectiveSearchExpanded,
             onSearchExpandedChange = { userExpanded.value = it },
-            searchPlaceholder = "在已加载的目录中筛选（支持中文标签）…",
+            searchPlaceholder = if (uiState.loadedOnly) {
+                "在已加载的 ${uiState.totalLoadedCount} 个条目中查找"
+            } else "在已加载的目录中筛选（支持中文标签）…",
             onSearch = { onSubmitRemoteFilter() },
         ),
         style = RavenSearchTopBarStyle(
@@ -166,6 +168,7 @@ fun SiteDirectoryScreenContent(
     val activeSectionTitle = uiState.sections
         .firstOrNull { it.id == uiState.activeSection }
         ?.title
+        ?: uiState.parentTitle?.let { "系列 / $it / 角色" }
         ?: "目录索引"
 
     Column(

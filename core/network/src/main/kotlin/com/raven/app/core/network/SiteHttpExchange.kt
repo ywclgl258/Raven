@@ -28,9 +28,7 @@ internal fun buildSiteHttpRequest(
     val builder = Request.Builder()
         .url(url)
         .tag(SiteRequestTag::class.java, SiteRequestTag(siteId = request.siteId, siteRequest = request))
-    if (request.kind == SiteRequestKind.API && request.method == SiteHttpMethod.GET &&
-        !request.followRedirects && !request.allowRetry
-    ) {
+    if (request.kind == SiteRequestKind.API && !request.followRedirects && !request.allowRetry) {
         builder.tag(SiteExchangePermit::class.java, SiteExchangePermit())
     }
 

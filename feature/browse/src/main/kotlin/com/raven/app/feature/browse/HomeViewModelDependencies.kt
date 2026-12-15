@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.DownloadStateRepository
@@ -16,5 +17,6 @@ data class HomeViewModelDependencies(
     val privateLibrary: PrivateLibraryAccess? = null,
     val sessionStore: SiteSessionStore? = null,
     val discoveryHome: DiscoveryHomeFeed? = null,
+    val subscriptions: SubscriptionRepository? = null,
     val networkConnected: StateFlow<Boolean>? = null,
 )

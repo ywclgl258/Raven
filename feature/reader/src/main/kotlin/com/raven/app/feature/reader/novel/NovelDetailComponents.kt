@@ -46,8 +46,8 @@ import com.raven.app.core.model.TagRef
 @Composable
 internal fun NovelDetailHeaderCard(
     detail: NovelDetail,
-    isFavorite: Boolean,
-    resumeChapter: NovelChapterRef?,
+    state: NovelDetailUiState,
+    onLocate: () -> Unit,
     onReadClick: (NovelChapterRef) -> Unit,
     onToggleFavorite: () -> Unit,
     onCoverClick: () -> Unit,
@@ -57,8 +57,7 @@ internal fun NovelDetailHeaderCard(
 ) {
     val colors = LocalRavenColors.current
     val tint = rememberRavenCoverTint(detail.item.coverUrl, detail.item.siteId) ?: colors.crimson
-    val firstChapter = resumeChapter ?: detail.allChapters.firstOrNull()
-    val isResuming = resumeChapter != null && resumeChapter != detail.allChapters.firstOrNull()
+    val firstChapter = if (state.history == null) detail.volumes.firstOrNull()?.chapters?.firstOrNull() else state.resumeChapter
     var descExpanded by remember(detail.item.id) { mutableStateOf(false) }
 
     Column(
@@ -81,23 +80,47 @@ internal fun NovelDetailHeaderCard(
                 modifier = Modifier.clickable { descExpanded = !descExpanded },
             )
         }
+        if (state.history != null) NovelResumeLocation(state, onLocate)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             RavenPrimaryButton(
-                text = if (isResuming) "继续：${firstChapter?.title.orEmpty()}" else "开始阅读",
+                text = if (state.history != null) "继续阅读" else "开始阅读",
                 onClick = { firstChapter?.let(onReadClick) },
                 enabled = firstChapter != null,
                 leadingIcon = RavenIcons.Outlined.AutoStories,
                 modifier = Modifier.weight(1f),
             )
             RavenSecondaryButton(
-                text = if (isFavorite) "已收藏" else "收藏",
+                text = if (state.isFavorite) "已收藏" else "收藏",
                 onClick = onToggleFavorite,
-                leadingIcon = if (isFavorite) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
+                leadingIcon = if (state.isFavorite) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
             )
             if (!detail.item.siteId.isLocal) {
                 RavenTextButton(text = "网页", onClick = onOpenBrowser, accent = false, size = RavenButtonSize.Small)
             }
         }
+    }
+}
+
+@Composable
+private fun NovelResumeLocation(state: NovelDetailUiState, onLocate: () -> Unit) {
+    val volume = state.detail?.volumes?.getOrNull(state.resumeVolumeIndex) ?: return
+    val key = volume.id.ifBlank { state.resumeVolumeIndex.toString() }
+    val chapter = state.resumeChapter
+    val text = if (chapter != null) {
+        val percent = state.chapterProgress[chapter.id]?.let { "${it.percent}%" }
+        val location = listOfNotNull(volume.title.takeIf(String::isNotBlank), chapter.title, percent).joinToString(" · ")
+        "上次读到 $location"
+    } else {
+        state.volumeErrors[key] ?: if (key in state.loadingVolumeIds) "正在查找上次章节…" else "未找到上次章节，请从目录选择"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalRavenColors.current.inkSecondary,
+        )
+        RavenTextButton(text = "定位", onClick = onLocate, size = RavenButtonSize.Small)
     }
 }
 

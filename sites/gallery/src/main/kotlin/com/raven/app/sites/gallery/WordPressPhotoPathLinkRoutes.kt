@@ -14,12 +14,14 @@ internal fun WordPressPhotoRoutes.resolveWordPressPathLink(
     val page = extractWpPathPage(segments)
     val searchQuery = queryParams[scheme.searchQueryParam]?.trim()
     if (!searchQuery.isNullOrEmpty()) {
+        if (descriptor.searchScopes.isEmpty()) return null
         return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = searchQuery, page = page))
     }
     if (segments.size >= 2 && segments[0].equals("category", ignoreCase = true)) {
         return ResolvedLink.Feed(FeedRequest(siteId = siteId, category = segments[1], page = page))
     }
     if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
+        if (descriptor.searchScopes.isEmpty()) return null
         return ResolvedLink.Feed(
             FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = page),
         )

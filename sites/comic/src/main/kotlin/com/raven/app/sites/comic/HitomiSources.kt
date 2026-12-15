@@ -17,6 +17,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import kotlinx.coroutines.CancellationException
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -33,24 +34,34 @@ internal fun hitomiFeedSource(plugin: HitomiSitePlugin): FeedSource = object : F
                 page = 1,
             ),
         )
-        suspend fun loadRanking(section: String): FeedSection? {
+        suspend fun ranking(section: String): FeedSection {
             val request = FeedRequest(SiteId.HITOMI, section = section, sort = FeedSort.POPULAR, language = language)
-            val rankedPage = runCatching { plugin.executeFeed(request, previewSize = 6) }
-                .onFailure { if (it is CancellationException) throw it }.getOrNull()
-                ?.takeIf { it.items.isNotEmpty() } ?: return null
+            val period = if (section == "popular_today") "日榜" else "年榜"
+            val result = suspendRunCatching { plugin.executeFeed(request, previewSize = 6) }
+            val items = result.getOrNull()?.items.orEmpty()
             return FeedSection(
                 id = section,
-                title = rankedPage.title ?: plugin.feedHeading(request),
-                items = rankedPage.items,
+                title = plugin.feedHeading(request),
+                subtitle = when {
+                    result.isFailure -> "${period}暂不可用"
+                    items.isEmpty() -> "${period}暂无作品"
+                    else -> ""
+                },
+                items = items,
                 seeAllRequest = request,
                 isRanked = true,
             )
         }
-        val ranking = loadRanking("popular_today") ?: loadRanking("popular")
+        val daily = ranking("popular_today")
+        val ranking = if (daily.items.isNotEmpty()) daily else {
+            val yearly = ranking("popular")
+            if (yearly.items.isNotEmpty()) yearly.copy(subtitle = daily.subtitle)
+            else daily.copy(subtitle = "${daily.subtitle}，${yearly.subtitle}")
+        }
         return HomeFeed(
             siteId = SiteId.HITOMI,
-            heroItems = ranking?.items?.take(6).orEmpty(),
-            sections = listOfNotNull(ranking),
+            heroItems = ranking.items.take(6),
+            sections = listOf(ranking),
             primaryFeedPage = page,
         )
     }

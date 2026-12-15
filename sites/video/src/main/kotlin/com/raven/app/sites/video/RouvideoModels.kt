@@ -31,7 +31,6 @@ internal object RouvideoModels {
     internal val seriesIdOnlyRegex = Regex("^[A-Za-z0-9]{16,40}$")
     internal val chineseDurationCheck = Regex("^(\\d+(?:小時|小时|時|时))?\\d+分\\d+秒$")
     internal val clockDurationCheck = Regex("^\\d+:\\d{2}(:\\d{2})?$")
-    internal val pageParamRegex = Regex("[?&]page=(\\d+)")
 
     val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         id = SiteId.ROUVIDEO,

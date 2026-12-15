@@ -5,6 +5,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -229,6 +230,97 @@ class PagedAlbumSiteTest {
         assertEquals(2, http.recordedRequests.size)
         http.stubHtml("$work?page=2", block(1, 20))
         assertTrue(runCatching { source.loadGalleryPage(detail, 21) }.exceptionOrNull() is SiteException.ParseError)
+    }
+
+    @Test
+    fun interruptedBlocksRetryInPlaceWithoutCachingAChallengeShortOrOverlappingBlock() = runTest {
+        fun page(number: Int, range: IntRange) = """
+            <h1>Sample (41 photos) - ( Page $number / 3 )</h1>
+            <div class="article-fulltext">${range.joinToString("") { "<img src='/picture-$it.jpg'>" }}</div>
+            <a href="$work?page=2">2</a>
+        """
+        val second = "$work?page=2"
+        http.stubHtml(work, page(1, 1..20))
+        val source = requireNotNull(buon.gallerySource)
+        val detail = source.loadGalleryDetail(work)
+        assertEquals("20", detail.item.extra["albumBlockSize"])
+        http.stubHtml(second, "Just a moment...", 503, mapOf("cf-mitigated" to listOf("challenge")))
+        val blocked = runCatching { source.loadGalleryPage(detail, 21) }.exceptionOrNull()
+        assertTrue(blocked is SiteException.Forbidden && blocked.isChallenge)
+        listOf(21..35, 20..39).forEach { invalid ->
+            http.stubHtml(second, page(2, invalid))
+            val failure = runCatching { source.loadGalleryPage(detail, 21) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError)
+        }
+        http.stubHtml(second, page(2, 21..40))
+        http.stubHtml("$work?page=3", page(3, 41..41))
+        listOf(21, 20, 21, 40, 41).forEach { index ->
+            assertEquals("$root/picture-$index.jpg", source.loadGalleryPage(detail, index).imageUrl)
+        }
+        assertEquals(6, http.recordedRequests.size)
+        val reopened = requireNotNull(BuonDuaSitePlugin(http).gallerySource)
+        assertEquals("$root/picture-21.jpg", reopened.resolvePageImage(detail.pages[20].pageUrl).imageUrl)
+        assertEquals(7, http.recordedRequests.size)
+    }
+
+    @Test
+    fun variableBlocksRejectPartialOverlapOrTruncationAndRetryWithoutReusingInvalidContent() = runTest {
+        fun images(ids: List<Int>) = """<div class="article-fulltext">${ids.joinToString("") { "<img src='/p$it.jpg'>" }}</div>"""
+        val first = """<h1>Forest (4 photos) - ( Page 1 / 2 )</h1><a href="$work?start=1">2</a>"""
+        http.stubHtml(work, first + images(listOf(1, 2)))
+        val source = requireNotNull(buon.gallerySource)
+        listOf(listOf(2, 3), listOf(1, 2), listOf(3)).forEach { invalid ->
+            http.stubHtml("$work?start=1", images(invalid))
+            val failure = suspendRunCatching { source.loadGalleryDetail(work) }.exceptionOrNull()
+            assertTrue(failure is SiteException.ParseError)
+        }
+        http.stubHtml("$work?start=1", images(listOf(3, 4)))
+        assertEquals((1..4).map { "$root/p$it.jpg" }, source.loadGalleryDetail(work).pages.map { it.imageUrl })
+        assertEquals(4, http.recordedRequests.count { it.url == "$work?start=1" })
+    }
+
+    @Test
+    fun aStillOpenArticleValidatesOldBlocksAfterOtherAlbumsAndAfterRestoringTheDetail() = runTest {
+        fun part(url: String, number: Int, ids: IntRange) = """
+            <h1>Forest (41 photos) - ( Page $number / 3 )</h1><a href="$url?page=2">2</a>
+            <div class="article-fulltext">${ids.joinToString("") { "<img src='/p$it.jpg'>" }}</div>
+        """
+        val source = requireNotNull(buon.gallerySource)
+        http.stubHtml(work, part(work, 1, 1..20))
+        val detail = source.loadGalleryDetail(work)
+        http.stubHtml("$work?page=2", part(work, 2, 21..40))
+        assertEquals("$root/p21.jpg", source.loadGalleryPage(detail, 21).imageUrl)
+        repeat(5) { id ->
+            val other = "$root/other-${id + 1}"
+            http.stubHtml(other, part(other, 1, 1..20))
+            source.loadGalleryDetail(other)
+        }
+        http.stubHtml("$work?page=3", part(work, 3, 40..40))
+        val overlap = suspendRunCatching { source.loadGalleryPage(detail, 41) }.exceptionOrNull()
+        assertTrue(overlap is SiteException.ParseError)
+        http.stubHtml("$work?page=3", part(work, 3, 41..41))
+        assertEquals("$root/p41.jpg", source.loadGalleryPage(detail, 41).imageUrl)
+        val restored = requireNotNull(BuonDuaSitePlugin(http).gallerySource)
+        http.stubHtml("$work?page=2", part(work, 2, 21..23))
+        val partial = suspendRunCatching { restored.loadGalleryPage(detail, 21) }.exceptionOrNull()
+        assertTrue(partial is SiteException.ParseError)
+    }
+
+    @Test
+    fun aRedirectCannotChangeTheAlbumFeedSectionPageOrQuery() = runTest {
+        val hot = FeedRequest(buon.id, "hot", page = 2)
+        listOf("$root/?start=20", "$root/hot", "$root/hot?start=40").forEach { redirect ->
+            http.stubHtml("$root/hot?start=20", buonFeed, finalUrl = redirect)
+            assertTrue(suspendRunCatching { buon.feedSource?.loadFeed(hot) }.exceptionOrNull() is SiteException.ParseError)
+        }
+        val search = FeedRequest(pix.id, query = "red tree", page = 2)
+        val searchUrl = "$hub/page/2/?s=red+tree"
+        listOf("$hub/videos/page/2/", "$hub/page/2/?s=blue", "$hub/?s=red+tree").forEach { redirect ->
+            http.stubHtml(searchUrl, card(photo), finalUrl = redirect)
+            assertTrue(suspendRunCatching { pix.searchSource?.search(search) }.exceptionOrNull() is SiteException.ParseError)
+        }
+        http.stubHtml(searchUrl, card(video), finalUrl = "$hub/page/2/?s=red%20tree")
+        assertEquals(video, pix.searchSource?.search(search)?.items?.single()?.url)
     }
 
     @Test

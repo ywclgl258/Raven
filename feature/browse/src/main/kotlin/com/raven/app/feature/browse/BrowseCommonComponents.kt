@@ -44,6 +44,7 @@ internal fun AccessGateActions(
     onOpenAccount: () -> Unit,
     onRefreshStatus: () -> Unit,
     isAgeConfirmation: Boolean,
+    sharedGate: Boolean = false,
 ) {
     RavenButtonRow(
         secondary = { buttonModifier ->
@@ -59,7 +60,11 @@ internal fun AccessGateActions(
         primary = { buttonModifier ->
             val tag = if (isAgeConfirmation) "auth_gate_age_confirmation_button" else "auth_gate_login_button"
             RavenPrimaryButton(
-                text = if (isAgeConfirmation) stringResource(R.string.browse_age_gate_action) else "前往登录",
+                text = when {
+                    isAgeConfirmation -> stringResource(R.string.browse_age_gate_action)
+                    sharedGate -> "管理账号与权限"
+                    else -> "前往登录"
+                },
                 onClick = onOpenAccount,
                 modifier = buttonModifier.testTag(tag),
                 variant = RavenPrimaryButtonVariant.Cta,
@@ -85,14 +90,15 @@ internal fun BrowseAuthGateCard(
 ) {
     val colors = LocalRavenColors.current
     val isAgeConfirmation = site.hasCapability(SiteCapability.AGE_CONFIRMATION)
+    val sharedGate = site.networkProfile.requiresAuthGate && site.id.accountId != site.id
     val accountChannel = channelTitle?.takeIf { it.isNotBlank() && !site.networkProfile.requiresAuthGate && !isAgeConfirmation }
     val bodyText = if (isAgeConfirmation) {
-        stringResource(R.string.browse_age_gate_message)
+        detailMessage?.takeIf { it.startsWith("本站年龄确认") } ?: stringResource(R.string.browse_age_gate_message)
     } else if (accountChannel != null) {
         detailMessage?.takeIf(String::isNotBlank) ?: stringResource(R.string.browse_channel_login_message, site.displayName)
     } else {
         detailMessage?.takeIf { it.isNotBlank() }
-            ?: site.accessNote?.takeIf { it.isNotBlank() }
+            ?: site.accessNote?.takeIf { it.isNotBlank() }?.let { if (sharedGate) "未登录共享账号。$it" else it }
             ?: "该站点需要有效登录会话后才能浏览内容，请前往账号管理完成登录或导入 Cookie。"
     }
 
@@ -128,7 +134,7 @@ internal fun BrowseAuthGateCard(
             } else if (accountChannel != null) {
                 stringResource(R.string.browse_channel_login_title, accountChannel)
             } else {
-                "${site.displayName} 需要登录验证"
+                site.displayName + if (sharedGate) " 访问权限" else " 需要登录验证"
             },
             style = MaterialTheme.typography.titleLarge,
             color = colors.inkPrimary,
@@ -144,7 +150,7 @@ internal fun BrowseAuthGateCard(
 
         Spacer(modifier = Modifier.height(4.dp))
 
-        AccessGateActions(onOpenAccount, onRefreshStatus, isAgeConfirmation)
+        AccessGateActions(onOpenAccount, onRefreshStatus, isAgeConfirmation, sharedGate)
     }
 }
 

@@ -73,6 +73,7 @@ internal fun BoxScope.PlayerErrorOverlay(
             PlayerSurfaceErrorOverlay(
                 message = activeError,
                 requiresAuth = uiState.local.requiresAuth,
+                ageConfirmation = uiState.local.ageConfirmation,
                 hasExternalPlayers = uiState.externalPlayers.isNotEmpty() || uiState.url.startsWith("http"),
                 onRetry = onRetry,
                 onOpenLocalLibrary = onOpenLocalLibrary.takeIf { uiState.local.isLocalVideoMissing },

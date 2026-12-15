@@ -223,8 +223,10 @@ internal class ReaderChapterPrefetcher(
         return scope.async(dispatchers.io) {
             update { it.copy(appendNextChapterError = null) }
             try {
+                target.chapterRestriction?.let { throw SiteException.Forbidden(message = it, siteId = siteId) }
                 val snapshot = pageLoader.loadDetail(siteId, target.id, target.url, offlineOnly = false)
                 val detail = snapshot.detail
+                detail.item.chapterRestriction?.let { throw SiteException.Forbidden(message = it, siteId = siteId) }
                 val total = maxOf(detail.pageCount, detail.pages.size)
                 check(total > 0) { "下一话暂无可加载图片" }
                 val preferOriginal = supportsOriginalImages() && uiState().preferences.preferOriginalImages

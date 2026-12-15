@@ -74,6 +74,7 @@ data class SearchUiState(
     // Single-site results
     val singleSiteItems: List<MediaItem> = emptyList(),
     val singleSiteIsDirectory: Boolean = false,
+    val searchesPeople: Boolean = false,
     val singleSiteLoading: Boolean = false,
     val singleSiteLoadingMore: Boolean = false,
     val singleSiteHasMore: Boolean = false,

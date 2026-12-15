@@ -51,10 +51,13 @@ internal fun SettingsAccountRows(
             RavenGroupedRow(
                 title = entry.descriptor.displayName,
                 iconTint = if (entry.descriptor.id == activeSiteId) colors.crimson else colors.inkPrimary,
-                subtitle = if (isAuthenticated && !isAgeConfirmation) {
-                    entry.authState.username ?: "已加密登录"
-                } else {
-                    entry.descriptor.defaultHost
+                subtitle = when {
+                    isAgeConfirmation -> stringResource(
+                        if (entry.authState.automaticAgeConfirmation) R.string.site_age_confirmation_automatic_on
+                        else R.string.site_age_confirmation_automatic_off,
+                    )
+                    isAuthenticated -> entry.authState.username ?: "已加密登录"
+                    else -> entry.descriptor.defaultHost
                 },
                 showChevron = true,
                 trailingContent = {
@@ -65,7 +68,12 @@ internal fun SettingsAccountRows(
                                 else R.string.site_age_confirmation_required,
                             )
                         } else {
-                            if (isAuthenticated) "已登录" else "未登录"
+                            val shared = entry.descriptor.id.accountId != entry.descriptor.id
+                            when {
+                                isAuthenticated && shared && entry.descriptor.networkProfile.requiresAuthGate -> "共享登录"
+                                isAuthenticated -> "已登录"
+                                else -> "未登录"
+                            }
                         },
                         tone = if (isAuthenticated) RavenStatusTone.SUCCESS else RavenStatusTone.NEUTRAL,
                     )

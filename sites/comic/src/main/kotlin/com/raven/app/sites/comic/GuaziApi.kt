@@ -73,11 +73,11 @@ internal class GuaziApi(
         return pages
     }
 
-    suspend fun buildChapterFeed(comicId: String, allowCache: Boolean = true): FeedPage {
+    suspend fun buildChapterFeed(comicId: String, forSync: Boolean = false): FeedPage {
         val canonical = "${descriptor.baseUrl}/comic.php?id=$comicId"
-        val html = fetchHtml(canonical, allowCache = allowCache)
+        val html = fetchHtml(canonical, allowCache = !forSync)
         val doc = Jsoup.parse(html, canonical)
-        val chapters = parser.parseChapterEntries(doc)
+        val chapters = parser.parseChapterEntries(doc, strict = forSync)
         val items = chapters.map { chapter ->
             MediaItem(
                 siteId = SiteId.GUAZIMANHUA,
@@ -85,7 +85,11 @@ internal class GuaziApi(
                 url = "${descriptor.baseUrl}/chapter.php?id=${chapter.id}",
                 kind = MediaKind.SERIAL_COMIC,
                 title = chapter.title,
-                extra = mapOf("comicId" to comicId, "chapterId" to chapter.id),
+                extra = buildMap {
+                    put("comicId", comicId)
+                    put("chapterId", chapter.id)
+                    if (chapter.locked) markRestrictedChapter()
+                },
             )
         }
         return FeedPage(items = items, hasMore = false, title = "全部章节")

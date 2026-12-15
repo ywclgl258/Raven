@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class SiteFeedKey(val sort: FeedSort, val language: ComicLanguage, val authEpoch: Long)
+internal data class SiteFeedKey(
+    val sort: FeedSort, val language: ComicLanguage, val authEpoch: Long, val sectionOverride: String? = null,
+)
 
 internal data class SiteFeedNetworkState(
     val loadedKey: SiteFeedKey? = null,
@@ -47,6 +49,7 @@ internal class SiteFeedLoader(
     private val supportsLanguage: Boolean,
     private val initialPage: Int,
     private val selectedSort: MutableStateFlow<FeedSort>,
+    private val selectedSection: MutableStateFlow<String?>,
     private val sessionStore: SiteSessionStore?,
 ) {
     val state = MutableStateFlow(SiteFeedNetworkState())
@@ -55,10 +58,27 @@ internal class SiteFeedLoader(
     private var requestGeneration = 0L
     // Consume the share link's starting page after its first successful fetch.
     private var initialPageConsumed = false
+    private val tabPages = mutableMapOf<SiteFeedKey, SiteFeedNetworkState>()
 
     fun loadIfNeeded(key: SiteFeedKey) {
         val current = state.value
-        if (current.loadedKey != key || (current.isLoading && loadJob?.isActive != true)) load(key, isRefresh = false)
+        if (current.loadedKey == key && (!current.isLoading || loadJob?.isActive == true)) return
+        if (requests.tabs && restoreTab(current, key)) return
+        load(key, isRefresh = false)
+    }
+
+    private fun restoreTab(current: SiteFeedNetworkState, key: SiteFeedKey): Boolean {
+        tabPages.keys.removeAll { it.authEpoch != key.authEpoch || it.language != key.language || it.sort != key.sort }
+        val previous = current.loadedKey
+        if (previous != null && previous.copy(sectionOverride = key.sectionOverride) == key &&
+            current.rawItems.isNotEmpty() && current.errorMessage == null
+        ) {
+            tabPages[previous] = current.copy(isRefreshing = false, isLoadingMore = false)
+        }
+        val restored = tabPages.remove(key) ?: return false
+        stop()
+        state.value = restored
+        return true
     }
 
     fun stop() {
@@ -75,7 +95,7 @@ internal class SiteFeedLoader(
         val targetId = siteId ?: return
         scope.launch {
             val language = if (supportsLanguage) preferences.currentSettings().languageFor(targetId) else ComicLanguage.ALL
-            val key = SiteFeedKey(selectedSort.value, language, sessionStore.browseEpoch(plugin))
+            val key = SiteFeedKey(selectedSort.value, language, sessionStore.browseEpoch(plugin), selectedSection.value)
             val previous = state.value
             if (requests.requiresAuth && previous.loadedKey == null) return@launch
             load(key, isRefresh = previous.loadedKey == key && previous.rawItems.isNotEmpty())
@@ -83,7 +103,6 @@ internal class SiteFeedLoader(
     }
 
     private fun load(key: SiteFeedKey, isRefresh: Boolean) {
-        val (sort, language) = key
         val generation = ++requestGeneration
         loadJob?.cancel()
         paginateJob?.cancel()
@@ -117,11 +136,11 @@ internal class SiteFeedLoader(
                         return@launch
                     }
                 }
-                val start = if (!isRefresh && !initialPageConsumed) initialPage else 1
+                val start = if (!isRefresh && !initialPageConsumed && key.sectionOverride == null) initialPage else 1
                 val paging = BrowseFeedPaging(emptyList(), start, start, null, false)
                 paging.loadFirstVisible(
                     fetch = { page, cursor ->
-                        fetch(targetPlugin, sort, language, page, cursor)
+                        fetch(targetPlugin, key, page, cursor)
                     },
                 )
                 ensureActive()
@@ -161,7 +180,6 @@ internal class SiteFeedLoader(
         if (loadJob?.isActive == true || paginateJob?.isActive == true) return
         val snap = state.value
         val key = snap.loadedKey?.takeIf(::matchesSession) ?: return
-        val (sort, language) = key
         if (snap.isLoading || snap.isRefreshing || snap.isLoadingMore || snap.authGateRequired || !snap.hasMore) return
         val targetPlugin = plugin ?: return
         val generation = requestGeneration
@@ -171,7 +189,7 @@ internal class SiteFeedLoader(
             val paging = BrowseFeedPaging(snap.rawItems, snap.currentPage, snap.nextPage, snap.nextCursor, snap.hasMore)
             try {
                 paging.append(
-                    fetch = { page, cursor -> fetch(targetPlugin, sort, language, page, cursor) },
+                    fetch = { page, cursor -> fetch(targetPlugin, key, page, cursor) },
                 )
                 ensureActive()
                 if (isCurrent(generation, key)) publishAppend(paging, null)
@@ -201,6 +219,7 @@ internal class SiteFeedLoader(
             it.copy(
                 isLoadingMore = false,
                 rawItems = paging.items,
+                serverTitle = paging.title ?: it.serverTitle,
                 currentPage = paging.page,
                 nextPage = paging.nextPage,
                 nextCursor = paging.cursor,
@@ -212,11 +231,10 @@ internal class SiteFeedLoader(
 
     private suspend fun fetch(
         plugin: SitePlugin,
-        sort: FeedSort,
-        language: ComicLanguage,
+        key: SiteFeedKey,
         page: Int,
         cursor: String?,
-    ) = requests.build(sort, language, page, cursor).let { request ->
+    ) = requests.build(key.sort, key.language, page, cursor, key.sectionOverride).let { request ->
         withContext(dispatchers.io) { executeFeedOrSearch(plugin, request) }
     }
 

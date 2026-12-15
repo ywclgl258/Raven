@@ -41,7 +41,10 @@ class LeakGallerySitePlugin(private val http: HttpClientAdapter) :
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = feedUrl(request) ?: throw SiteException.Unsupported("LeakGallery 列表路由不可用", id)
-        val title = request.query?.trim()?.takeIf { it.isNotEmpty() } ?: HOME.title
+        val title = request.query?.trim()?.takeIf(String::isNotEmpty)?.let {
+            val scope = if (request.scope == SearchScope.TAG) "标签" else "关键词"
+            "$scope · $it · 当前公开结果"
+        } ?: "${HOME.title} · 当前公开结果"
         // The public HTML only exposes the first batch. Additional batches have no stable page links.
         if (request.page > 1) return FeedPage(items = emptyList(), totalPages = 1, title = title)
         val (document, fromCache) = fetchPage(url)

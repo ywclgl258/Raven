@@ -35,6 +35,7 @@ private val DESCRIPTOR = SiteDescriptor(
     capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE),
     feedSorts = listOf(FeedSort.NEWEST),
     sections = listOf(LATEST_SECTION) + CATEGORY_SECTIONS,
+    featuredSectionIds = listOf(LATEST_SECTION.id) + CATEGORY_SECTIONS.map { it.id },
     searchScopes = emptyList(),
     networkProfile = SiteNetworkProfile(
         userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,

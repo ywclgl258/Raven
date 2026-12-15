@@ -22,27 +22,20 @@ internal suspend fun fetchGalleryDocument(
         allowCache = allowCache,
     )
     val body = response.bodyText()
-    val challenged = GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))
+    if (GalleryUrlUtils.isChallengeHtml(body, response.header("cf-mitigated"))) {
+        throw SiteException.Forbidden(
+            isChallenge = true,
+            message = "${descriptor.displayName} 需安全验证 (HTTP ${response.code})",
+            siteId = descriptor.id,
+        )
+    }
     when (response.code) {
-        in 200..299 -> {
-            if (challenged) {
-                throw SiteException.Forbidden(
-                    isChallenge = true,
-                    message = "${descriptor.displayName} 触发了浏览器验证，请稍后重试或调整网络",
-                    siteId = descriptor.id,
-                )
-            }
-            return Jsoup.parse(body, response.finalUrl.ifBlank { url }) to response.fromCache
-        }
+        in 200..299 -> return Jsoup.parse(body, response.finalUrl.ifBlank { url }) to response.fromCache
         404 -> throw SiteException.NotFound("目标内容不存在 (HTTP 404)", descriptor.id)
         401 -> throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", descriptor.id)
         403 -> throw SiteException.Forbidden(
-            isChallenge = challenged,
-            message = if (challenged) {
-                "${descriptor.displayName} 触发浏览器验证挑战 (HTTP 403)"
-            } else {
-                "访问被拒绝 (HTTP 403)"
-            },
+            isChallenge = false,
+            message = "访问被拒绝 (HTTP 403)",
             siteId = descriptor.id,
         )
         429 -> throw SiteException.RateLimited(

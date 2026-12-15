@@ -378,4 +378,30 @@ class NhentaiSitePluginTest {
         assertEquals(listOf("7001"), catalog.items.map { it.id })
         assertEquals("https://nhentai.net/api/v2/galleries?page=1", http.recordedRequests.last().url)
     }
+
+    @Test
+    fun pageBoundsIncludeEachBoundaryAndExcludeUnknownLengthsOnlyForBoundedQueries() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
+        val rows = listOf(9, 10, 80, 81, null).mapIndexed { index, pages ->
+            gallerySummaryJson(1000 + index, 9000 + index, "Book $index")
+                .replace(""""num_pages": 3,""", pages?.let { """"num_pages": $it,""" }.orEmpty())
+        }
+        http.onMatch({ "/api/v2/search?" in it.url }) { req ->
+            FakeHttpClientAdapter.htmlResponse(req.url, """{"num_pages":2,"result":[${rows.joinToString(",")}]}""")
+        }
+        val plugin = NhentaiSitePlugin(http)
+        suspend fun lengths(min: Int?, max: Int?) = plugin.searchSource.search(
+            FeedRequest(
+                SiteId.NHENTAI, query = "book", language = ComicLanguage.CHINESE,
+                advancedFilters = AdvancedSearchFilters(minPages = min, maxPages = max, excludeTags = listOf("guro")),
+            ),
+        )
+        val result = lengths(10, 80)
+        assertEquals(listOf(10, 80), result.items.map { it.pageCount })
+        assertEquals(2, result.nextPage)
+        assertEquals(listOf(10, 80, 81), lengths(10, null).items.map { it.pageCount })
+        assertEquals(listOf(9, 10, 80), lengths(null, 80).items.map { it.pageCount })
+        assertEquals(listOf(9, 10, 80, 81, null), lengths(null, null).items.map { it.pageCount })
+    }
 }

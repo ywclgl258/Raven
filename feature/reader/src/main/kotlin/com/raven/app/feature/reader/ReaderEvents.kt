@@ -42,6 +42,8 @@ sealed interface ReaderEvent {
         val nextItem: MediaItem,
         val parent: RavenRoute.ReaderParent? = null,
     ) : ReaderEvent
+
+    data class OpenDirectory(val item: MediaItem) : ReaderEvent
 }
 
 internal fun ReaderEvent.preparedExport(): PreparedExport? = when (this) {

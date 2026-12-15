@@ -64,7 +64,11 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            listOf(if (request.section == LATEST.id) FeedSort.NEWEST else FeedSort.DEFAULT)
+            when (request.section) {
+                LATEST.id -> listOf(FeedSort.NEWEST)
+                in TYPES -> listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
+                else -> listOf(FeedSort.DEFAULT)
+            }
     }
 
     override val searchSource: SearchSource = object : SearchSource {
@@ -191,7 +195,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
             ),
             feedSorts = listOf(FeedSort.DEFAULT, FeedSort.NEWEST),
             sections = listOf(HOME, LATEST) + TYPES.map { (type, title) ->
-                SiteSectionSpec(type, title, defaultSort = FeedSort.DEFAULT)
+                SiteSectionSpec(type, title, defaultSort = FeedSort.DEFAULT, groupTitle = "类型")
             } + CATEGORIES,
             networkProfile = SiteNetworkProfile(
                 mediaDomains = HohojParser.streamHosts + HohojParser.IMAGE_HOST,

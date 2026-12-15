@@ -13,7 +13,11 @@ internal class GalleryDetailNavigation(
     private val parent: RavenRoute.ReaderParent?,
     private val onAskChapterPick: () -> Unit = {},
 ) {
-    private fun read(item: MediaItem, page: Int, offline: Boolean = false) =
+    private fun read(item: MediaItem, page: Int, offline: Boolean = false) {
+        if (!offline && !uiState.offlineOnly && item.chapterRestriction != null) {
+            openChapterDetail(item)
+            return
+        }
         navigator.openReader(
             siteId = item.siteId,
             mediaId = item.id,
@@ -22,6 +26,7 @@ internal class GalleryDetailNavigation(
             offlineOnly = uiState.offlineOnly || offline || item.siteId.isLocal,
             parent = parent,
         )
+    }
 
     /** A preview or bookmark explicitly identifies a page of the displayed copy. */
     fun openReader(page: Int, offline: Boolean) {

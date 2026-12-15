@@ -23,6 +23,22 @@ class HipmhChapterCatalogTest {
     }
 
     @Test
+    fun onlyAnExplicitEmptyItemsArrayCanEstablishAnEmptyFirstBatch() = runTest {
+        val invalid = listOf(
+            "", "{", "[]", """{"code":200}""", """{"data":{}}""", """{"data":{"items":null}}""",
+            """{"data":{"items":{}}}""", """{"code":403,"data":{"items":[]}}""",
+            """{"data":{"items":[],"total":1}}""", """{"data":{"page":2,"items":[]}}""",
+        )
+        invalid.forEach { body ->
+            val plugin = site { body }
+            val error = suspendRunCatching { plugin.seriesSource.loadChapters("work") }.exceptionOrNull()
+            assertTrue(error is SiteException.TruncatedCatalog)
+            assertTrue(plugin.loadChapters("work").isEmpty())
+        }
+        assertTrue(site { page() }.seriesSource.loadChapters("work").isEmpty())
+    }
+
+    @Test
     fun missingOrRepeatedPromisedPageIsNotASuccessfulRefresh() = runTest {
         for (last in listOf(page(), """{"code":200}""", page("A", "B", "D"))) {
             val plugin = site { if (it == 1) page("A", "B", "D", pages = 2) else last }
@@ -56,5 +72,20 @@ class HipmhChapterCatalogTest {
         assertTrue(site { page(pages = 1) }.seriesSource.loadChapters("work").isEmpty())
         val partial = site { if (it == 1) page("A", pages = 2) else page() }
         assertEquals(listOf("A"), partial.loadChapters("work").map { it.hid })
+    }
+
+    @Test
+    fun repeatedTitlesAndAppendicesRetainIdsAcrossTheHundredChapterBoundary() = runTest {
+        val plugin = site { n ->
+            val rows = if (n == 1) 1..100 else 101..102
+            val items = rows.joinToString(",") { id ->
+                val title = if (id == 102) "附录" else "同名"
+                """{"hid":"c$id","title":"$title"}"""
+            }
+            """{"code":200,"data":{"items":[$items],"total_pages":2}}"""
+        }
+        val tail = plugin.seriesSource.loadChapters("work").drop(99)
+        assertEquals(listOf("c100", "c101", "c102"), tail.map { it.id })
+        assertEquals(listOf("同名", "同名", "附录"), tail.map { it.title })
     }
 }

@@ -195,6 +195,26 @@ class ChallengeFallbackHttpClientTest {
     }
 
     @Test
+    fun accountPostDoesNotUseBrowserEvenWhenTheApiSupportsFallback() = runTest {
+        val apiPlugin = object : SitePlugin {
+            override val descriptor = plugin.descriptor.copy(
+                networkProfile = plugin.descriptor.networkProfile.copy(useBrowserChallengeApi = true),
+            )
+        }
+        val native = RecordingDelegate(challengeResponse())
+        val browser = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/api/x", "{}"))
+        val store = storeWithSession()
+        val client = ChallengeFallbackHttpClient(native, store, { SiteRegistry(listOf(apiPlugin)) }, { browser })
+        val post = SiteHttpRequest(
+            url = "https://$host/api/x", siteId = site, method = SiteHttpMethod.POST, kind = SiteRequestKind.API,
+            allowRetry = false, followRedirects = false, authEpoch = store.authEpoch(site),
+        )
+        assertEquals(403, client.execute(post).code)
+        assertEquals(listOf(post), native.requests)
+        assertEquals(0, browser.calls.size)
+    }
+
+    @Test
     fun `api opt in routes post through browser without dom expansion`() = runTest {
         val apiPlugin = object : SitePlugin {
             override val descriptor = plugin.descriptor.copy(

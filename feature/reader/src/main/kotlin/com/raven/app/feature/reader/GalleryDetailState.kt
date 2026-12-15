@@ -191,7 +191,7 @@ data class GalleryDetailUiState(
     /** A download can only open its own media key. Online, prefer a known chapter over a newer root. */
     val workResumeProgress: ReadingProgress?
         get() {
-            val work = serialWorkId ?: return ownProgress
+            if (serialWorkId == null) return ownProgress
             if (offlineOnly) return ownProgress?.takeIf { it.toResumeRecord().provenChapterId() != null }
             val latest = latestChapter ?: return null
             if (!requiresChapterMatch) return latest
@@ -200,8 +200,10 @@ data class GalleryDetailUiState(
         }
 
     private val latestChapter: ReadingProgress?
-        get() = (readingProgressByMediaId.values.asSequence() + sequenceOf(readingProgress).filterNotNull())
-            .latestSerialChapter(siteId, serialWorkId ?: return null)
+        get() = serialWorkId?.let { work ->
+            (readingProgressByMediaId.values.asSequence() + sequenceOf(readingProgress).filterNotNull())
+                .latestSerialChapter(siteId, work)
+        }
 
     internal fun chapterResumePage(chapter: MediaItem): Int? = readingProgressByMediaId[chapter.id]
         ?.takeIf { it.siteId == chapter.siteId && !it.completed && it.currentPage > 0 }?.currentPage

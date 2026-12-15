@@ -43,7 +43,8 @@ internal object MissavRoutes {
             return paged(targetUrl)
         }
         if (category.isNotEmpty()) {
-            return paged(withSort("$base/${category.trim('/')}", isSearch = false))
+            val path = category.trim('/').split('/').joinToString("/") { HtmlUrlCleaner.encodePathSegment(it) }
+            return paged(withSort("$base/$path", isSearch = false))
         }
         if (section == "popular") {
             return paged("$base/new?sort=monthly_views")

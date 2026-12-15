@@ -3,6 +3,7 @@ package com.raven.app.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -69,12 +70,22 @@ class SiteAccountViewModel(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                AuthState(isAuthenticated = false)
+            } catch (error: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        authState = AuthState(isAuthenticated = false),
+                        accessCheckResult = null,
+                        ageConfirmationFailed = it.authMode == AuthMode.AgeConfirmation,
+                        errorMessage = it.authErrorMessage(error, "未能读取本站访问状态，请重试"),
+                    )
+                }
+                return@launch
             }
             _uiState.update { current ->
                 current.copy(
                     authState = state,
+                    accessCheckResult = null,
                     usernameInput = if (current.usernameInput.isBlank() && !state.username.isNullOrBlank()) {
                         state.username.orEmpty()
                     } else {
@@ -83,6 +94,34 @@ class SiteAccountViewModel(
                     isLoading = false,
                 )
             }
+        }
+    }
+
+    fun verifySiteAccess() {
+        val target = plugin ?: return
+        val source = target.feedSource ?: return
+        val current = _uiState.value
+        if (current.siteAccessStatus == null || !current.authState.isAuthenticated) return
+        submitAuth(
+            current = current,
+            request = {
+                val identity = target.authProvider.currentAuthState()
+                if (identity.isAuthenticated && identity.epoch == current.authState.epoch) {
+                    source.loadFeed(FeedRequest(siteId = siteId, section = "latest"))
+                    target.authProvider.currentAuthState()
+                } else identity
+            },
+            onFailure = { error ->
+                val reason = when (error) {
+                    is SiteException.Network -> "网络暂不可用，请稍后重试"
+                    is SiteException.AuthRequired -> error.message
+                    else -> "未能验证本站访问，请稍后重试"
+                }
+                copy(accessCheckResult = reason)
+            },
+        ) { identity ->
+            val verified = identity.isAuthenticated && identity.epoch == current.authState.epoch
+            copy(authState = identity, accessCheckResult = "本站已放行".takeIf { verified })
         }
     }
 
@@ -125,21 +164,25 @@ class SiteAccountViewModel(
     }
 
     fun confirmAge() {
-        if (!_uiState.value.authState.isAuthenticated) submitAgeAction { provider, _ -> provider.confirmAge() }
+        if (!_uiState.value.authState.isAuthenticated) submitAgeAction { it.confirmAge() }
     }
 
-    fun setAutomaticAgeConfirmation(enabled: Boolean) = submitAgeAction { provider, state ->
-        provider.setAutomaticAgeConfirmation(enabled)
-        state.copy(automaticAgeConfirmation = enabled)
+    fun setAutomaticAgeConfirmation(enabled: Boolean) {
+        val state = _uiState.value.authState
+        if (enabled == state.automaticAgeConfirmation || (enabled && !state.isAuthenticated)) return
+        submitAgeAction { provider ->
+            provider.setAutomaticAgeConfirmation(enabled)
+            provider.currentAuthState()
+        }
     }
 
-    private fun submitAgeAction(action: suspend (AuthProvider, AuthState) -> AuthState) {
+    private fun submitAgeAction(action: suspend (AuthProvider) -> AuthState) {
         val provider = plugin?.authProvider ?: return
         val current = _uiState.value
         if (current.authMode != AuthMode.AgeConfirmation || current.isLoading) return
         submitAuth(
             current = current,
-            request = { action(provider, current.authState) },
+            request = { action(provider) },
             onFailure = { copy(ageConfirmationFailed = true) },
         ) { state ->
             copy(authState = state)
@@ -181,7 +224,12 @@ class SiteAccountViewModel(
                 copy(errorMessage = authErrorMessage(error, fallback))
             },
         ) { state ->
-            copy(authState = state, cookieInput = "", successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话")
+            copy(
+                authState = state,
+                cookieInput = "",
+                successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话",
+                accessCheckResult = "本站已放行".takeIf { state.isAuthenticated && requiresAuthGate && siteId.accountId != siteId },
+            )
         }
     }
 
@@ -217,6 +265,7 @@ class SiteAccountViewModel(
             errorMessage = null,
             successMessage = null,
             ageConfirmationFailed = false,
+            accessCheckResult = null,
         )
         if (!_uiState.compareAndSet(current, pending)) return
         refreshJob?.cancel()

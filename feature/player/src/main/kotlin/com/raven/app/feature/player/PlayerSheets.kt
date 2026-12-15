@@ -57,6 +57,8 @@ private fun PlayerPlaybackSheetHost(
         PlayerSheet.Quality -> PlayerQualitySheet(
             uiState = uiState,
             onDismiss = overlay::dismiss,
+            onRetrySource = actions.sheets.retryPlaybackSource,
+            onOpenExternal = { overlay.show(PlayerSheet.ExternalPlayers) },
             onSelectQuality = { stream, saveDefault ->
                 actions.sheets.selectStream(stream, saveDefault)
                 overlay.dismiss()

@@ -187,6 +187,7 @@ internal class PublicSitePlugin(
 
     override val directorySource = adapt(host.directorySource, descriptor.hasCapability(SiteCapability.DIRECTORY)) { source ->
         object : DirectorySource {
+            override fun loadedOnly(section: String) = source?.loadedOnly(section) == true
             override fun directorySections() = source?.directorySections() ?: descriptor.sections.filter { it.isDirectory }
 
             override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> =
@@ -215,6 +216,9 @@ internal class PublicSitePlugin(
 
     override val videoSource = adapt(host.videoSource, kinds.any { it.isVideo || it.isAudio }) { source ->
         object : VideoSource {
+            override suspend fun retryPlaybackSource(url: String, sourceId: String) =
+                source?.retryPlaybackSource(url, sourceId)
+
             override suspend fun refreshStreams(url: String) = source?.refreshStreams(url) ?: super.refreshStreams(url)
             override suspend fun refreshDownloadStreams(url: String) =
                 source?.refreshDownloadStreams(url) ?: super.refreshDownloadStreams(url)

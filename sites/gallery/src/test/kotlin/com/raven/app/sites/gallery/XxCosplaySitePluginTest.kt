@@ -16,6 +16,42 @@ import org.junit.Test
 
 class XxCosplaySitePluginTest {
     @Test
+    fun confirmedPhotoCardStaysUniqueAndLegacyClipIdsAreNotGloballyUnique() = runTest {
+        val secondAlbum = "$ORIGIN/albums/another-work"
+        val photo = listing().replace("""<span aria-label="1 videos">1</span>""", "")
+        val plugin = XxCosplaySitePlugin(FakeHttpClientAdapter().apply {
+            stubHtml("$ORIGIN/", photo + photo)
+            stubHtml(ALBUM, DETAIL)
+            stubHtml(secondAlbum, DETAIL.replace("forest-light", "another-work"))
+        })
+        val card = plugin.feedSource.loadHome().primaryFeedPage?.items?.single()
+        assertEquals("图片", card?.extra?.get("badge"))
+        assertEquals(MediaKind.PHOTO, card?.kind)
+        val videos = listOf(ALBUM, secondAlbum).map { plugin.gallerySource.loadGalleryDetail(it).embeddedVideos.first() }
+        assertEquals(1, videos.map { it.id }.distinct().size)
+        assertEquals(2, videos.map { it.url }.distinct().size)
+        val resolved = videos.map { plugin.linkResolver.resolve(it.url) as ResolvedLink.Video }
+        assertEquals(2, resolved.map { it.id }.distinct().size)
+        assertEquals(videos.map { it.url }, resolved.map { it.canonicalUrl })
+    }
+
+    @Test
+    fun secondVideoSurvivesAReopenAndMissingClipsDoNotFallBackToTheFirst() = runTest {
+        val second = """<video playsinline><source src="$MEDIA/second.mp4"></video>"""
+        val http = FakeHttpClientAdapter().apply { stubHtml(ALBUM, DETAIL.replace("</video>", "</video>$second")) }
+        val plugin = XxCosplaySitePlugin(http)
+        val target = plugin.gallerySource.loadGalleryDetail(ALBUM).embeddedVideos[1]
+        assertEquals("$ALBUM#video-2", target.url)
+        repeat(2) {
+            val video = plugin.videoSource.loadVideoDetail(target.url)
+            assertEquals("$MEDIA/second.mp4", video.streams.single().url)
+        }
+        assertNull(plugin.linkResolver.resolve("$ALBUM#video-0"))
+        val failure = runCatching { plugin.videoSource.loadVideoDetail("$ALBUM#video-3") }.exceptionOrNull()
+        assertTrue(failure is SiteException.NotFound)
+    }
+
+    @Test
     fun homeUsesAlbumCardsAndNumberedPagination() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$ORIGIN/", listing("""<a href="/?page=2" rel="next">2</a>"""), fromCache = true)

@@ -36,6 +36,7 @@ class SiteDirectoryViewModel(
     val siteId: SiteId? = runCatching { SiteId.of(route.siteId) }.getOrNull()
     val plugin: SitePlugin? = siteId?.let(siteRegistry::get)
 
+    private fun loadedOnly(section: String) = plugin?.directorySource?.loadedOnly(section) == true
     private val availableSections: List<SiteSectionSpec> = plugin?.directorySections().orEmpty()
 
     private val activeSection = MutableStateFlow(
@@ -67,6 +68,8 @@ class SiteDirectoryViewModel(
             query = query,
             dictionary = tagDictionary,
             translateTags = settings.translateTags,
+            loadedOnly = loadedOnly(section),
+            parentTitle = route.parentTitle?.takeIf { section == route.section },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -112,12 +115,13 @@ class SiteDirectoryViewModel(
     }
 
     fun submitRemoteFilter() {
+        if (loadedOnly(activeSection.value)) return
         val q = filterQuery.value.trim().takeIf { it.isNotEmpty() }
         triggerLoad(section = activeSection.value, remoteQuery = q, isRefresh = false)
     }
 
     fun refresh() {
-        val q = filterQuery.value.trim().takeIf { it.isNotEmpty() }
+        val q = filterQuery.value.trim().takeIf { !loadedOnly(activeSection.value) && it.isNotEmpty() }
         triggerLoad(
             section = activeSection.value,
             remoteQuery = q,
@@ -219,7 +223,7 @@ class SiteDirectoryViewModel(
                     authGateRequired = false,
                     rawEntries = unique,
                     currentPage = 1,
-                    hasMore = unique.isNotEmpty(),
+                    hasMore = !loadedOnly(section) && unique.isNotEmpty(),
                     loadedQuery = remoteQuery?.trim()?.takeIf { it.isNotEmpty() },
                 )
             } catch (ce: CancellationException) {

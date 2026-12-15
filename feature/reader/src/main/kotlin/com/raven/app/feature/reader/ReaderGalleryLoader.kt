@@ -150,6 +150,19 @@ internal class ReaderGalleryLoader(
             pageLoader.loadDetail(siteId = siteId, mediaId = mediaId, url = url, offlineOnly = offlineOnly)
         }
         val detail = snapshot.detail
+        if (!offlineOnly) detail.item.chapterRestriction?.let { message ->
+            progressStore.cancel()
+            pageBuffer.close()
+            update {
+                it.copy(isLoading = false, detail = null, pageNumbers = emptyList(), totalPages = 0, errorMessage = message)
+            }
+            return
+        }
+        if (!offlineOnly && detail.item.extra["missingChapterId"] == mediaId && !detail.chaptersUrl.isNullOrBlank()) {
+            update { it.copy(isLoading = false, detail = null, errorMessage = "该章已不在目录中，请重新选择章节") }
+            emitEvent(ReaderEvent.OpenDirectory(detail.item))
+            return
+        }
         chapters.onDetailLoaded(detail)
         val savedProgress = historyRepository.getReadingProgress(siteId, mediaId)?.takeUnless {
             detail.item.kind.isSerialComic && chapters.seriesFor(detail)?.seriesId == mediaId

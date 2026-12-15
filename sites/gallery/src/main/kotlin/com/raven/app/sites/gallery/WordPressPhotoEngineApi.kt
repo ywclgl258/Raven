@@ -31,21 +31,22 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
 ): Pair<Document, Boolean> {
     val siteId = descriptor.id
     val response = httpClient.execute(
-        SiteHttpRequest(url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs),
+        SiteHttpRequest(url, siteId, headers = headers, allowCache = allowCache, timeoutMs = timeoutMs,
+            allowCookies = config.allowCookies),
     )
     val body = response.bodyText()
     val cfMitigated = response.header("cf-mitigated")
     val safeUrl = LogRedactor.redactUrl(url)
+    if (GalleryUrlUtils.isChallengeHtml(body, cfMitigated)) {
+        RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} browser challenge on ${response.code} url=$safeUrl")
+        throw SiteException.Forbidden(
+            isChallenge = true,
+            message = "${descriptor.displayName} 需安全验证 (HTTP ${response.code})",
+            siteId = siteId,
+        )
+    }
     when (response.code) {
         in 200..299 -> {
-            if (GalleryUrlUtils.isChallengeHtml(body, cfMitigated)) {
-                RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} browser challenge on 2xx url=$safeUrl")
-                throw SiteException.Forbidden(
-                    isChallenge = true,
-                    message = "${descriptor.displayName} 触发了浏览器验证，请稍后重试或调整网络",
-                    siteId = siteId,
-                )
-            }
             val effectiveBase = response.finalUrl.ifBlank { url }
             return Jsoup.parse(body, effectiveBase) to response.fromCache
         }
@@ -58,11 +59,10 @@ internal suspend fun WordPressPhotoEngine.fetchDocument(
             throw SiteException.AuthRequired("需要登录验证 (HTTP 401)", siteId)
         }
         403 -> {
-            val challenged = GalleryUrlUtils.isChallengeHtml(body, cfMitigated)
-            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 403 challenge=$challenged url=$safeUrl")
+            RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} HTTP 403 url=$safeUrl")
             throw SiteException.Forbidden(
-                isChallenge = challenged,
-                message = if (challenged) "${descriptor.displayName} 触发浏览器验证挑战 (HTTP 403)" else "访问被拒绝 (HTTP 403)",
+                isChallenge = false,
+                message = "访问被拒绝 (HTTP 403)",
                 siteId = siteId,
             )
         }

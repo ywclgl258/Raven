@@ -93,8 +93,10 @@ private object BuonDuaRoutes : AlbumRoutes(
 
     override fun images(doc: Document): List<String> {
         val actual = pageCount.find(doc.selectFirst("h1")?.text().orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-        val requested = descriptor.pageUriOrNull(doc.location())?.let { GalleryUrlUtils.queryParameter(it, "page") }?.toIntOrNull()
-        if (requested != null && actual != null && requested != actual) {
+        val uri = descriptor.pageUriOrNull(doc.location())
+        val requested = uri?.let { GalleryUrlUtils.queryParameter(it, "page")?.toIntOrNull()
+            ?: GalleryUrlUtils.queryParameter(it, "start")?.toIntOrNull()?.plus(1) } ?: 1
+        if (actual != null && requested != actual) {
             throw SiteException.ParseError("图集分页返回的页码不符", descriptor.id)
         }
         return super.images(doc)

@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,9 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
                 actionLabel = if (route != null) stringResource(R.string.browse_site_see_all) else null,
                 onActionClick = route?.let { { navigator.openSiteFeed(it) } },
             ) {
+                if (section.isRanked && section.subtitle.contains("榜暂不可用")) {
+                    item { RavenFilterChip("重试原榜", false, actions.onRefresh, enabled = !uiState.isRefreshing) }
+                }
                 items(section.items, key = { it.browseKey }, contentType = { "media" }) { item ->
                     RavenGalleryCard(
                         item = item,
@@ -39,6 +43,7 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
                         onClick = { navigator.openMedia(item) },
                         onLongClick = { actions.onItemLongClick(item) },
                         progressFraction = uiState.galleryProgress(item),
+                        badgeText = item.galleryBadge,
                     )
                 }
             }
@@ -61,3 +66,6 @@ internal fun LazyStaggeredGridScope.galleryShelf(key: String, contentType: Strin
         }) { content() }
     }
 }
+
+internal val MediaItem.galleryBadge: String?
+    get() = extra["accessLabel"] ?: language?.takeIf(String::isNotBlank) ?: extra["badge"]?.takeIf(String::isNotBlank)

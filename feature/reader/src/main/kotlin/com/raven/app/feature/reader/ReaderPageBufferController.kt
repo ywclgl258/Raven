@@ -35,6 +35,7 @@ internal class ReaderPageBufferController(
     private val autoTrim: ReaderAutoTrim,
     private val viewportDecodeBudget: () -> Long = { 0L },
     private val onRatiosUpdated: () -> Unit = {},
+    private val onAlbumPageReady: (Int, Int) -> Unit = { _, _ -> },
 ) {
     var preferOriginal: Boolean = false
     var upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF
@@ -114,6 +115,7 @@ internal class ReaderPageBufferController(
 
         collectJob = scope.launch(dispatchers.main) {
             buffer.state.collectLatest { bufState ->
+                val previous = state.value
                 update { state ->
                     state.copy(
                         bufferState = bufState,
@@ -123,6 +125,11 @@ internal class ReaderPageBufferController(
                             bufState.ratios
                         },
                     )
+                }
+                if (previous.albumBlockSize != null && previous.currentPage !in previous.bufferState.pages &&
+                    previous.currentPage in bufState.pages
+                ) {
+                    onAlbumPageReady(previous.currentPage, previous.stripScrollOffsetPx)
                 }
                 if (bufState.ratios.isNotEmpty()) {
                     onRatiosUpdated()

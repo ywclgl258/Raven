@@ -55,8 +55,26 @@ class JavMenuSitePluginTest {
         assertEquals(2, first.nextPage)
         val second = plugin.feedSource.loadFeed(FeedRequest(SiteId.JAVMENU, section = "censored", page = 2))
         assertEquals("DEMO-456", second.items.single().id)
+        assertEquals("有码", second.items.single().extra["sectionTitle"])
         assertFalse(second.hasMore)
         assertTrue(http.requests.all { !it.allowCookies && it.sessionScope == RequestSessionScope.SITE })
+    }
+
+    @Test
+    fun pageTwoDistinguishesAnUnavailableThumbnailFromASiteChallenge() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = JavMenuSitePlugin(http)
+        val url = "$ORIGIN/fc2/filter?page=2"
+        val request = FeedRequest(plugin.id, section = "fc2", page = 2)
+        http.onGet(url, body = listing("/DEMO-123", lazyImage("https://untrusted.test/cover.jpg")))
+        val item = plugin.loadFeed(request).items.single()
+        assertEquals("FC2", item.extra["sectionTitle"])
+        assertEquals("Sample & Clip", item.title)
+        assertEquals(DETAIL, item.url)
+        http.onGet(url, body = "<title>Just a moment...</title>")
+        val error = suspendRunCatching { plugin.loadFeed(request) }.exceptionOrNull()
+        assertTrue(error is SiteException.Forbidden && error.isChallenge)
+        assertEquals(listOf(url, url), http.requests.map { it.url })
     }
 
     @Test

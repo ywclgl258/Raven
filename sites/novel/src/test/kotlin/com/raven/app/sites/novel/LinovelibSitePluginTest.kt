@@ -36,6 +36,33 @@ class LinovelibSitePluginTest {
     }
 
     @Test
+    fun switchingBetweenMonthlyAndAllTimeRankingsOverridesStaleSections() = runTest {
+        val http = StubHttp()
+        fun rank(path: String, bookId: Int) {
+            http.stub(
+                "https://www.linovelib.com/$path.html",
+                """<div class="rank_d_list"><div class="rank_d_b_name"><a href="/novel/$bookId.html">书 $bookId</a></div></div>""",
+            )
+        }
+        rank("top/allvisit/2", 12)
+        rank("top/monthvisit/1", 21)
+        rank("top/monthvisit/2", 22)
+        rank("top/allvisit/1", 11)
+        rank("top/postdate/1", 31)
+        rank("topfull/allvisit/1", 41)
+        val plugin = LinovelibSitePlugin(http)
+        assertNull(plugin.searchSource)
+        suspend fun book(section: String, sort: FeedSort, page: Int = 1) =
+            plugin.feedSource.loadFeed(FeedRequest(SiteId.LINOVELIB, section = section, sort = sort, page = page))
+        assertEquals("12", book("allvisit", FeedSort.DEFAULT, 2).items.single().id)
+        assertEquals("21", book("allvisit", FeedSort.VIEWS_MONTH).items.single().id)
+        assertEquals("22", book("allvisit", FeedSort.VIEWS_MONTH, 2).items.single().id)
+        assertEquals("11", book("monthvisit", FeedSort.VIEWS).items.single().id)
+        assertEquals("31", book("postdate", FeedSort.NEWEST).items.single().id)
+        assertEquals("完结精选", book("full", FeedSort.DEFAULT).title)
+    }
+
+    @Test
     fun `loads feed detail catalog and multi-page chapter with illustrations`() = runTest {
         val http = StubHttp()
         http.stub(

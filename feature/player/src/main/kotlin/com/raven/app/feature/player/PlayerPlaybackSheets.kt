@@ -32,6 +32,8 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.qualityCaption
 import com.raven.app.core.model.sameSelectionAs
 import com.raven.app.core.model.sourceId
+import com.raven.app.core.sitespi.PlaybackSourceState
+import com.raven.app.core.sitespi.playbackSources
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -115,10 +117,14 @@ internal fun PlayerQualitySheet(
     uiState: PlayerUiState,
     onDismiss: () -> Unit,
     onSelectQuality: (VideoStream, Boolean) -> Unit,
+    onRetrySource: (String) -> Unit = {},
+    onOpenExternal: () -> Unit = {},
 ) {
     var saveAsSiteDefault by remember { mutableStateOf(false) }
-    val sources = remember(uiState.availableStreams) {
-        uiState.availableStreams.groupBy { it.sourceId.orEmpty() }.takeIf { it.size > 1 && "" !in it }.orEmpty()
+    val statuses = uiState.local.detail?.playbackSources.orEmpty()
+    val sources = remember(uiState.availableStreams, statuses) {
+        uiState.availableStreams.groupBy { it.sourceId.orEmpty() }
+            .takeIf { "" !in it && (it.size > 1 || statuses.isNotEmpty()) }.orEmpty()
     }
     val current = uiState.currentStream
     val selected = current?.sourceId.orEmpty()
@@ -133,13 +139,17 @@ internal fun PlayerQualitySheet(
         RavenSheetContentColumn(spacing = 14.dp) {
             PlaybackChips(sources.entries) { (id, options) ->
                 RavenFilterChip(
-                    label = id,
+                    label = if (id in statuses) "$id · 可播放" else id,
                     selected = id == selected,
                     onClick = {
                         StreamSelector.preferred(options, current?.quality.orEmpty())?.let { onSelectQuality(it, false) }
                     },
                 )
             }
+            if (statuses.isNotEmpty()) {
+                PlaybackSourceRows(statuses, onRetrySource, onOpenExternal)
+            }
+            if (visible.isEmpty()) return@RavenSheetContentColumn
             RavenGroupedSection {
                 RavenGroupedSwitchRow(
                     title = "设为该站点默认清晰度",
@@ -159,6 +169,29 @@ internal fun PlayerQualitySheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaybackSourceRows(
+    statuses: Map<String, PlaybackSourceState>,
+    onRetry: (String) -> Unit,
+    onOpenExternal: () -> Unit,
+) {
+    val busy = PlaybackSourceState.CHECKING in statuses.values
+    RavenGroupedSection(title = "线路状态") {
+        statuses.filterValues { it != PlaybackSourceState.READY }.forEach { (id, status) ->
+            val retry = status == PlaybackSourceState.FAILED && !busy
+            RavenGroupedRow(
+                title = "$id · ${status.displayName}",
+                value = "重试".takeIf { retry },
+                enabled = retry || status == PlaybackSourceState.EXTERNAL,
+                onClick = { if (retry) onRetry(id) else onOpenExternal() },
+                modifier = Modifier.testTag("source_status_$id"),
+            )
+            RavenGroupedDivider()
+        }
+        RavenGroupedRow(title = "原站选源", onClick = onOpenExternal)
     }
 }
 

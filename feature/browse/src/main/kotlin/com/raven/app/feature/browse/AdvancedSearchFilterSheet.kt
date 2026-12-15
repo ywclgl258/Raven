@@ -118,7 +118,7 @@ internal fun AdvancedSearchFilterSheet(
 
             draft.CategoryAndLanguage(supportedFilters, supportsLanguageFilter, categoryOptions)
 
-            draft.ReleaseFields(supportedFilters)
+            draft.ReleaseFields(supportedFilters, site.primaryKind.isAudio)
 
             draft.DurationFields(supportedFilters)
 

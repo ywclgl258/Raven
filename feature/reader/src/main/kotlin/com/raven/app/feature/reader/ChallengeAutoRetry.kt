@@ -4,11 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import org.koin.core.context.GlobalContext
 
 /**
@@ -19,20 +22,28 @@ import org.koin.core.context.GlobalContext
  * The session store resolves softly from the global Koin context so previews and screenshot tests
  * without a started Koin application remain no-ops.
  */
-@OptIn(FlowPreview::class)
 @Composable
 internal fun ChallengeAutoRetry(
     siteId: SiteId?,
+    target: String,
     challengeRequired: Boolean,
     onRetry: () -> Unit,
     sessionStore: SiteSessionStore? = GlobalContext.getOrNull()?.getOrNull(),
 ) {
+    if (siteId == null || !challengeRequired || sessionStore == null) return
     val retry by rememberUpdatedState(onRetry)
-    LaunchedEffect(siteId, challengeRequired, sessionStore) {
-        if (siteId == null || !challengeRequired || sessionStore == null) return@LaunchedEffect
-        sessionStore.challengeEpochFlow(siteId)
-            .drop(1)
-            .debounce(250L)
-            .collect { retry() }
+    val owner = LocalLifecycleOwner.current
+    val failedAt = rememberSaveable(siteId.value, target) { sessionStore.challengeEpoch(siteId) }
+    LaunchedEffect(siteId, target, sessionStore, owner) {
+        sessionStore.awaitChallengePass(siteId, failedAt)
+        owner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        if (sessionStore.getChallengeSession(siteId)?.isValid() == true) retry()
+    }
+}
+
+@OptIn(FlowPreview::class)
+internal suspend fun SiteSessionStore.awaitChallengePass(siteId: SiteId, failedAt: Long) {
+    challengeEpochFlow(siteId).debounce(250L).first { epoch ->
+        epoch != failedAt && getChallengeSession(siteId)?.isValid() == true
     }
 }

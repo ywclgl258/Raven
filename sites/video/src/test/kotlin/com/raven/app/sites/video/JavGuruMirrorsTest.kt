@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.sourceId
+import com.raven.app.core.sitespi.PlaybackSourceState
+import com.raven.app.core.sitespi.playbackSources
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlin.io.encoding.Base64
@@ -85,6 +87,24 @@ class JavGuruMirrorsTest {
     }
 
     @Test
+    fun separatesRegionalErrorsAndRetriesOnlyTheFailedMirror() = runTest {
+        arrange()
+        http.onGet(jk, code = 403, body = "not available in your region")
+        http.onGet(lu, code = 503, body = "try later")
+        val detail = source.loadVideoDetail(work)
+        assertEquals(PlaybackSourceState.REGION_RESTRICTED, detail.playbackSources["JK"])
+        assertEquals(PlaybackSourceState.FAILED, detail.playbackSources["LU"])
+        assertEquals(PlaybackSourceState.READY, detail.playbackSources["VI"])
+        http.onGet(lu, body = pack("""jwplayer("vplayer").setup({sources:[{file:"$luMaster"}]});"""))
+        val before = http.requests.size
+        val retry = requireNotNull(source.retryPlaybackSource(work, "LU"))
+        assertEquals(setOf("LU"), retry.streams.map { it.sourceId }.toSet())
+        assertTrue(retry.streams.any { it.quality == "720p" })
+        assertEquals(PlaybackSourceState.READY, retry.playbackSources["LU"])
+        assertEquals(listOf(work, "$search?ed=sample", "$search?er=CBA", lu, luMaster), http.requests.drop(before).map { it.url })
+    }
+
+    @Test
     fun exposesDistinctSourcesInButtonOrderAndKeepsSeparateAudioOnMaster() = runTest {
         arrange()
         val detail = source.loadVideoDetail(work)
@@ -114,11 +134,14 @@ class JavGuruMirrorsTest {
             error("mirror timeout not enforced")
         }
         val snapshots = source.playbackDetails(work).map { detail ->
-            testScheduler.currentTime to detail.streams.map { it.sourceId }.distinct()
+            Triple(testScheduler.currentTime, detail.streams.map { it.sourceId }.distinct(), detail.playbackSources)
         }.toList()
         assertEquals(0L, snapshots.first().first)
-        assertEquals(listOf(1, 2, 3, 4), snapshots.map { it.second.size })
-        assertEquals(4_000L, snapshots.last().first)
+        val playable = snapshots.distinctBy { it.second }
+        assertEquals(listOf(1, 2, 3, 4), playable.map { it.second.size })
+        assertEquals(4_000L, playable.last().first)
+        assertEquals(PlaybackSourceState.CHECKING, snapshots.first().third["DD"])
+        assertEquals(PlaybackSourceState.FAILED, snapshots.last().third["DD"])
         assertEquals(listOf("LU", "JK", "VI", "VO"), snapshots.last().second)
         assertEquals(15_000L, testScheduler.currentTime)
         assertEquals(1, http.requests.count { it.url == work })

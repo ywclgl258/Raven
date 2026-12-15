@@ -17,6 +17,7 @@ import com.raven.app.core.media.playback.AudioPlaybackController
 import com.raven.app.core.media.playback.decodeAudioEqualizerBands
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.Job
@@ -212,19 +213,21 @@ class AudioWorkViewModel internal constructor(
 
         internal fun resolveAudioResumeTarget(
             saved: WatchProgress?,
-            trackCount: Int,
-        ): Pair<Int, Long> {
-            if (saved == null || trackCount <= 0) return 0 to 0L
-            val parsedTrack = saved.quality
-                ?.removePrefix(TRACK_QUALITY_PREFIX)
-                ?.toIntOrNull()
-                ?.coerceIn(0, trackCount - 1)
-                ?: 0
-            val isLastTrack = parsedTrack >= trackCount - 1
-            if (isLastTrack && !CompletionPolicy.isWatchResumable(saved)) {
-                return 0 to 0L
-            }
-            return parsedTrack to saved.positionMs.coerceAtLeast(0L)
+            streams: List<VideoStream>,
+        ): AudioResumeTarget? {
+            if (saved == null || streams.isEmpty() || !CompletionPolicy.isWatchResumable(saved)) return null
+            val path = saved.title.substringAfter('\n', "").trim()
+            val track = if (path.isNotEmpty()) {
+                // Match the recorder's full display label, including the folder. Ambiguous labels cannot prove identity.
+                streams.indices.singleOrNull { index ->
+                    streams[index].label.trim().lineSequence().joinToString(" ").take(240).trimEnd() == path
+                }
+            } else {
+                val marker = saved.quality ?: "${TRACK_QUALITY_PREFIX}0"
+                marker.takeIf { it.startsWith(TRACK_QUALITY_PREFIX) }?.removePrefix(TRACK_QUALITY_PREFIX)
+                    ?.toIntOrNull()?.takeIf { it in streams.indices }
+            } ?: return null
+            return AudioResumeTarget(track, saved.positionMs.coerceAtLeast(0L)).takeIf { track > 0 || it.positionMs > 0L }
         }
 
         fun createKey(route: RavenRoute.AudioWork): String =

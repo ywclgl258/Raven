@@ -8,6 +8,8 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Session/authentication helpers for [EhSharedEngine] (WebView cookies and cookie import).
@@ -20,7 +22,7 @@ internal suspend fun EhSharedEngine.ehCurrentAuthState(): AuthState {
     val cookies = sessionStore.getCookies(accountSiteId)
     val authenticated = EhSharedEngine.hasValidIdentity(cookies)
     val username = if (authenticated) {
-        sessionStore.getUsername(accountSiteId) ?: cookies["ipb_member_id"]?.let { "UID $it" }
+        cookies["ipb_member_id"]?.let { "UID $it" }
     } else {
         null
     }
@@ -37,6 +39,7 @@ internal suspend fun EhSharedEngine.ehLogout() {
 }
 
 internal suspend fun EhSharedEngine.ehImportCookies(cookies: Map<String, String>): AuthState {
+    val expectedEpoch = sessionStore.authEpoch(accountSiteId)
     val candidate = sanitizeAndValidateCookies(cookies).toMutableMap()
     val verifyUrl = resolveFeedUrl(FeedRequest(siteId = siteId, section = "latest"))
     val cookieHeader = buildString {
@@ -57,6 +60,7 @@ internal suspend fun EhSharedEngine.ehImportCookies(cookies: Map<String, String>
                 kind = SiteRequestKind.PAGE,
                 headers = mapOf("Cookie" to cookieHeader),
                 allowCookies = false,
+                authEpoch = expectedEpoch,
                 allowCache = false,
                 allowRetry = false,
             ),
@@ -64,25 +68,14 @@ internal suspend fun EhSharedEngine.ehImportCookies(cookies: Map<String, String>
     } catch (e: CancellationException) {
         throw e
     } catch (e: SiteException) {
-        throw SiteException.AuthRequired(
-            message = "${descriptor.displayName} 会话验证失败：${e.message}",
-            siteId = siteId,
-            cause = e,
-        )
+        if (requiresAuthGate && e is SiteException.Forbidden && !e.isChallenge) {
+            throw SiteException.AuthRequired(EX_ACCESS_DENIED, siteId, e)
+        }
+        throw e
     } catch (e: Exception) {
-        throw SiteException.AuthRequired(
-            message = "${descriptor.displayName} 会话验证失败：${e.message ?: "网络异常"}",
-            siteId = siteId,
-            cause = e,
-        )
+        throw SiteException.Network("${descriptor.displayName} 网络暂不可用，请稍后重试", siteId, e)
     }
-
-    if (!response.isSuccessful) {
-        throw SiteException.AuthRequired(
-            message = "${descriptor.displayName} 会话验证失败：HTTP ${response.code}",
-            siteId = siteId,
-        )
-    }
+    requireEhSuccessfulResponse(response, descriptor, requiresAuthGate)
 
     // Parse and validate that the session can actually access a gallery listing
     // (prevents persisting invalid/Sad-Panda sessions on ExHentai).
@@ -108,15 +101,17 @@ internal suspend fun EhSharedEngine.ehImportCookies(cookies: Map<String, String>
         }
     }
 
-    sessionStore.replaceCookies(accountSiteId, candidate)
-    previewPageCache.clear()
-    val username = "UID ${candidate["ipb_member_id"]}"
-    sessionStore.saveUsername(accountSiteId, username)
-    return AuthState(
-        isAuthenticated = true,
-        username = username,
-        epoch = sessionStore.authEpoch(accountSiteId),
+    currentCoroutineContext().ensureActive()
+    val saved = sessionStore.storeSessionSnapshotIfEpoch(
+        siteId = accountSiteId,
+        expectedEpoch = expectedEpoch,
+        cookies = candidate,
+        secrets = emptyMap(),
+        bumpEpoch = true,
     )
+    if (!saved) throw SiteException.Cancelled("共享账号会话已切换", siteId = siteId)
+    previewPageCache.clear()
+    return ehCurrentAuthState()
 }
 
 internal suspend fun EhSharedEngine.ehImportCookieHeader(rawHeader: String): AuthState =

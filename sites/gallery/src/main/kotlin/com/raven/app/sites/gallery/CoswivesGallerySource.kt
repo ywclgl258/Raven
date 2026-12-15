@@ -39,6 +39,7 @@ internal class CoswivesGallerySource(
                 pageCount = data.images.size,
                 author = data.authors.firstOrNull(),
                 tags = data.tags,
+                extra = mapOf("tagLinksOnly" to "true"),
             ),
             description = "共 ${data.images.size} 张图片",
             pageCount = data.images.size,

@@ -5,6 +5,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.appendPageQuery
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
 
 /**
@@ -72,10 +73,15 @@ internal object RouvideoRoutes {
     }
 
     fun totalPages(doc: Document, currentPage: Int): Int {
-        val maxFound = doc.select("a[href*=page=]").mapNotNull { a ->
-            RouvideoModels.pageParamRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
-        }.maxOrNull() ?: currentPage
-        return maxFound.coerceAtLeast(currentPage)
+        val site = RouvideoSitePlugin.DESCRIPTOR
+        val current = site.pageUriOrNull(doc.location()) ?: return currentPage
+        val filters = VideoSiteSupport.parseQueryParams(current) - "page"
+        return doc.select("a[href*=page=]").mapNotNull { link ->
+            val uri = site.pageUriOrNull(link.absUrl("href")) ?: return@mapNotNull null
+            val params = VideoSiteSupport.parseQueryParams(uri)
+            if (uri.rawPath != current.rawPath || params - "page" != filters) return@mapNotNull null
+            params["page"]?.singleOrNull()?.toIntOrNull()
+        }.maxOrNull()?.coerceAtLeast(currentPage) ?: currentPage
     }
 
     fun looksEmpty(doc: Document): Boolean {

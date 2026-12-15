@@ -12,6 +12,7 @@ import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
@@ -39,11 +40,12 @@ class LinovelibSitePlugin(
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
-            val sectionId = resolveSectionId(request)
+            val section = resolveSection(request)
             val page = request.page.coerceAtLeast(1)
-            val items = fetchTopSection(sectionId, page)
+            val items = fetchTopSection(section.id, page)
             val hasMore = items.size >= PAGE_THRESHOLD
             return FeedPage(
+                title = section.title,
                 items = items,
                 nextPage = if (hasMore) page + 1 else null,
                 hasMore = hasMore,
@@ -51,7 +53,7 @@ class LinovelibSitePlugin(
         }
 
         override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-            listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR)
+            descriptor.feedSorts
     }
 
     override val novelSource: NovelSource = object : NovelSource {
@@ -145,24 +147,17 @@ class LinovelibSitePlugin(
     }
 
     private suspend fun fetchTopSection(sectionId: String, page: Int): List<com.raven.app.core.model.MediaItem> {
-        val url = when (sectionId) {
-            "full" -> "${LinovelibDescriptor.BASE_URL}/topfull/allvisit/$page.html"
-            "allvisit", "monthvisit", "goodnum", "postdate", "lastupdate" ->
-                "${LinovelibDescriptor.BASE_URL}/top/$sectionId/$page.html"
-            else -> "${LinovelibDescriptor.BASE_URL}/top/lastupdate/$page.html"
-        }
-        return LinovelibParsers.parseTopList(getPageText(url))
+        val path = if (sectionId == "full") "topfull/allvisit" else "top/$sectionId"
+        return LinovelibParsers.parseTopList(getPageText("${LinovelibDescriptor.BASE_URL}/$path/$page.html"))
     }
 
-    private fun resolveSectionId(request: FeedRequest): String {
-        request.section?.takeIf { it.isNotBlank() }?.let { return it }
-        return when (request.sort) {
-            FeedSort.VIEWS -> "allvisit"
-            FeedSort.VIEWS_MONTH -> "monthvisit"
-            FeedSort.LIKES -> "goodnum"
-            FeedSort.POPULAR -> "full"
-            else -> "lastupdate"
+    private fun resolveSection(request: FeedRequest): SiteSectionSpec {
+        val sections = descriptor.sections
+        val selected = sections.firstOrNull { it.id == request.section }
+        if (selected != null && (request.sort == FeedSort.DEFAULT || request.sort == selected.defaultSort)) {
+            return selected
         }
+        return sections.firstOrNull { it.defaultSort == request.sort } ?: sections.first()
     }
 
     private fun extractNovelId(url: String): String? {

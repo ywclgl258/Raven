@@ -36,11 +36,16 @@ internal suspend fun HipmhSitePlugin.loadChapters(
     var page = 1
     var declaredPages: Int? = null
     while (page <= HipmhSitePlugin.MAX_CHAPTER_PAGES) {
-        val data = fetchChapterPage(shortMid, page, throwOnError)?.safeObject("data")
-        data?.safeInt("total_pages")?.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
-        val items = data?.safeArray("items").orEmpty()
+        val data = fetchChapterPage(shortMid, page, throwOnError) ?: break
+        data.safeInt("total_pages")?.takeIf { it > 0 }?.let { declaredPages = maxOf(declaredPages ?: 0, it) }
+        val items = data.safeArray("items")
+        if (items == null) {
+            if (throwOnError) throw truncatedChapters()
+            break
+        }
         if (collectChapterItems(items, seen, throwOnError) == 0) {
-            if (throwOnError && ((declaredPages ?: 0) > 1 || items.isNotEmpty())) throw truncatedChapters()
+            val promised = (declaredPages ?: 0) > 1 || (data.safeInt("total") ?: 0) > 0
+            if (throwOnError && (promised || items.isNotEmpty())) throw truncatedChapters()
             break
         }
         val hasNext = declaredPages?.let { page < it } ?: (items.size >= HipmhSitePlugin.CHAPTER_PAGE_SIZE)
@@ -63,22 +68,19 @@ private suspend fun HipmhSitePlugin.fetchChapterPage(
         )
     } catch (ce: CancellationException) {
         throw ce
-    } catch (error: Throwable) {
+    } catch (error: SiteException) {
         if (throwOnError) throw error
         return null
     }
-    if (body.isBlank()) {
-        if (page > 1 && throwOnError) {
-            throw SiteException.ParseError("HipMH 第 $page 页章节列表响应为空", siteId = SiteId.HIPMH)
-        }
+    val root = runCatching { json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+    val data = root?.safeObject("data")
+    val status = root?.safeInt("code")
+    val number = data?.safeInt("page")
+    if (data == null || status != null && status != 200 || number != null && number != page) {
+        if (throwOnError) throw truncatedChapters()
         return null
     }
-    return runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: run {
-        if (page > 1 && throwOnError) {
-            throw SiteException.ParseError("HipMH 第 $page 页章节列表格式异常", siteId = SiteId.HIPMH)
-        }
-        null
-    }
+    return data
 }
 
 private fun collectChapterItems(

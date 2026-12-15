@@ -21,6 +21,8 @@ class CospieSitePluginTest {
         assertEquals(AuthMode.AgeConfirmation, plugin.authProvider.mode)
         val failure = suspendRunCatching { plugin.feedSource.loadHome() }.exceptionOrNull()
         assertTrue(failure is SiteException.AuthRequired)
+        assertTrue(failure?.message.orEmpty().contains("未授权自动恢复"))
+        assertFalse(plugin.descriptor.hasAccountWatchLater)
         val enableFailure = suspendRunCatching { plugin.authProvider.setAutomaticAgeConfirmation(true) }.exceptionOrNull()
         assertTrue(enableFailure is SiteException.AuthRequired)
         assertEquals(listOf(HOME), http.requests.map { it.url })

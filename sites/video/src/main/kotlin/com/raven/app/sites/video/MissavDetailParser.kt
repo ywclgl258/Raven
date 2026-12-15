@@ -8,12 +8,15 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
 
 /**
  * MissAV detail-page metadata parsing.
  */
 internal object MissavDetailParser {
+    private val relationKinds = mapOf("makers" to "maker", "series" to "series", "labels" to "label")
+
     fun parseDetail(
         doc: Document,
         canonicalUrl: String,
@@ -64,21 +67,20 @@ internal object MissavDetailParser {
         }
         val tags = (genreTags + extraTags).distinctBy { it.slug }
 
-        val categories = buildList {
-            listOf(
-                "/makers/" to "maker",
-                "/series/" to "series",
-                "/labels/" to "label",
-            ).forEach { (segment, ns) ->
-                doc.select("a[href*=$segment]").forEach { a ->
-                    val rawSlug = a.attr("href").substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
-                    if (rawSlug.isBlank() || rawSlug.contains('/')) return@forEach
-                    val slug = HtmlUrlCleaner.decodeUrlComponent(rawSlug)
-                    val label = HtmlUrlCleaner.cleanText(a.text()).ifBlank { slug }
-                    add(TagRef(slug = slug, label = label, namespace = ns, url = "${MissavSitePlugin.BASE_URL}$segment$rawSlug"))
-                }
-            }
-        }.distinctBy { "${it.namespace}:${it.slug}" }
+        val categories = doc.select("a[href*=/makers/], a[href*=/series/], a[href*=/labels/]")
+            .mapNotNull { anchor ->
+                val href = VideoSiteSupport.resolveAbsolute(assetOrigin, anchor.attr("href"))
+                val uri = MissavSitePlugin.DESCRIPTOR.pageUriOrNull(href) ?: return@mapNotNull null
+                val parts = VideoSiteSupport.pathSegments(uri)
+                    .dropWhile { MissavModels.mirrorSegmentRegex.matches(it) || MissavModels.langPrefixRegex.matches(it) }
+                if (parts.size != 2) return@mapNotNull null
+                val (section, slug) = parts
+                val namespace = relationKinds[section] ?: return@mapNotNull null
+                if (slug.isBlank() || slug == "." || slug == ".." || '/' in slug) return@mapNotNull null
+                val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { slug }
+                val target = "${MissavSitePlugin.BASE_URL}/$section/${HtmlUrlCleaner.encodePathSegment(slug)}"
+                TagRef(slug, label, namespace, target)
+            }.distinctBy { it.url }
 
         val related = MissavParser.parseCards(doc, assetOrigin).filter { it.id != id }
 

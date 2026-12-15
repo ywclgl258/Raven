@@ -22,7 +22,15 @@ data class SiteAccountUiState(
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val ageConfirmationFailed: Boolean = false,
+    val accessCheckResult: String? = null,
 ) {
+    val siteAccessStatus: String?
+        get() = when {
+            !requiresAuthGate || siteId.accountId == siteId || isLoading -> null
+            !authState.isAuthenticated -> "未登录共享账号"
+            else -> accessCheckResult ?: "已登录共享账号，本站访问待验证"
+        }
+
     val supportsCredentialForm: Boolean
         get() = authMode is AuthMode.FormCredentials ||
             authMode is AuthMode.JwtBearer ||

@@ -7,25 +7,28 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
-import com.raven.app.core.sitespi.appendPageQuery
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.Jsoup
 
 internal fun buildPornhubDirectorySource(
     http: HttpClientAdapter,
     rateLimitBackoffMs: Long,
 ): DirectorySource = object : DirectorySource {
+    override fun loadedOnly(section: String) = true
+
     override suspend fun loadDirectory(
         section: String,
         page: Int,
         query: String?,
     ): List<DirectoryEntry> {
-        val (path, segment, kind) = when (section) {
-            "categories" -> Triple("/categories", "/categories/", SearchScope.ALL)
-            "pornstars" -> Triple("/pornstars", "/pornstar/", SearchScope.AUTHOR)
-            "channels" -> Triple("/channels", "/channels/", SearchScope.AUTHOR)
+        if (page > 1) return emptyList()
+        val (segment, kind, label) = when (section) {
+            "categories" -> Triple("/categories/", SearchScope.ALL, "分类")
+            "pornstars" -> Triple("/pornstar/", SearchScope.AUTHOR, "演员")
+            "channels" -> Triple("/channels/", SearchScope.AUTHOR, "频道")
             else -> return emptyList()
         }
-        val url = appendPageQuery("${PornhubSitePlugin.BASE_URL}$path", page)
+        val url = "${PornhubSitePlugin.BASE_URL}/$section"
         val (_, html) = VideoSiteSupport.fetchHtml(
             http = http,
             siteId = SiteId.PORNHUB,
@@ -34,8 +37,9 @@ internal fun buildPornhubDirectorySource(
         )
         val doc = Jsoup.parse(html, url)
         val entries = doc.select("a[href*=$segment]").mapNotNull { a ->
-            val rawHref = a.attr("href")
-            val slug = rawHref.substringAfter(segment).substringBefore('?').substringBefore('#').trimEnd('/')
+            val target = a.absUrl("href")
+            val path = PornhubSitePlugin.DESCRIPTOR.pageUriOrNull(target)?.rawPath ?: return@mapNotNull null
+            val slug = path.substringAfter(segment, "").trimEnd('/')
             if (slug.isBlank() || slug.contains('/')) return@mapNotNull null
             val cardRoot = a.closest("li, div.category-wrapper, div.performerCard, div.channelCard") ?: a.parent()
             val title = HtmlUrlCleaner.cleanText(
@@ -54,7 +58,8 @@ internal fun buildPornhubDirectorySource(
                 siteId = SiteId.PORNHUB,
                 id = slug,
                 title = title,
-                url = VideoSiteSupport.resolveAbsolute(PornhubSitePlugin.BASE_URL, rawHref),
+                url = target,
+                subtitle = label,
                 kind = kind,
                 coverUrl = VideoSiteSupport.resolveAbsolute(PornhubSitePlugin.BASE_URL, thumbRaw),
                 itemCount = VideoSiteSupport.parseCount(countText)?.toInt(),

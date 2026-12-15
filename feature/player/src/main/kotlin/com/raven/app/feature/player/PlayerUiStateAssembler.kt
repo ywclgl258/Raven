@@ -203,6 +203,13 @@ private fun mergeAuthors(detail: VideoDetail?, detailItem: MediaItem?): List<Aut
     }
 }
 
+private val relationLabels = mapOf("series" to "系列", "label" to "厂牌", "maker" to "片商")
+
+internal fun playerRelationLabel(tag: TagRef, label: String): String {
+    val prefix = relationLabels[tag.namespace]?.takeIf { tag.url.isNotBlank() } ?: return label
+    return "$prefix · $label"
+}
+
 private fun mapPlayerTags(
     source: List<TagRef>,
     appSettings: AppSettings,
@@ -218,7 +225,7 @@ private fun mapPlayerTags(
     }
     PlayerTagDisplay(
         tag = tag,
-        displayLabel = translated ?: tag.label.ifBlank { tag.slug },
+        displayLabel = playerRelationLabel(tag, translated ?: tag.label.ifBlank { tag.slug }),
         translatedLabel = translated,
         isSubscribed = slug in personal.subscribedTagSlugs,
     )

@@ -4,7 +4,9 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.safeBoolOrNull
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.Json
@@ -52,29 +54,36 @@ internal class GuaziParser(
         return seen.values.toList()
     }
 
-    fun parseChapterEntries(doc: Document): List<ChapterEntry> {
-        val seen = LinkedHashMap<String, ChapterEntry>()
-        doc.select("script[type=application/ld+json]").forEach { script ->
-            val root = runCatching { json.parseToJsonElement(script.data()) }.getOrNull() ?: return@forEach
-            collectChapterNodes(root).forEach { node ->
-                val url = node.safeString("url")
-                val id = url.substringAfter("id=", "").substringBefore("&").takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-                    ?: return@forEach
-                val name = node.safeString("name")
-                seen.putIfAbsent(id, ChapterEntry(id, name.ifBlank { "第 ${seen.size + 1} 话" }))
-            }
+    fun parseChapterEntries(doc: Document, strict: Boolean = false): List<ChapterEntry> {
+        val structured = doc.select("script[type=application/ld+json]").flatMap { script ->
+            val root = runCatching { json.parseToJsonElement(script.data()) }.getOrNull()
+            root?.let(::collectChapterNodes).orEmpty()
+        }.mapNotNull { node ->
+            val id = chapterId(node.safeString("url")) ?: return@mapNotNull null
+            ChapterEntry(id, node.safeString("name"), node.safeBoolOrNull("isAccessibleForFree") == false)
         }
-        if (seen.isEmpty()) {
-            doc.select("a[href*='chapter.php?id=']").forEach { anchor ->
-                val id = anchor.attr("href").substringAfter("id=", "").substringBefore("&")
-                    .takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return@forEach
-                val name = HtmlUrlCleaner.cleanText(anchor.attr("title").ifBlank { anchor.text() })
-                    .ifBlank { "第 ${seen.size + 1} 话" }
-                seen.putIfAbsent(id, ChapterEntry(id, name))
-            }
+        val visible = doc.select("a[href*='chapter.php?id=']").mapNotNull { anchor ->
+            val id = chapterId(anchor.attr("href")) ?: return@mapNotNull null
+            val name = HtmlUrlCleaner.cleanText(anchor.attr("title").ifBlank { anchor.text() })
+            val locked = anchor.hasClass("locked") || anchor.attr("data-locked") in setOf("1", "true") ||
+                name.contains("已锁定") || name.contains("已鎖定")
+            ChapterEntry(id, name, locked)
         }
-        return seen.values.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }
+        // JSON-LD owns the directory. A stray visible chapter must never silently extend a follow baseline.
+        val entries = structured.ifEmpty { visible }
+        val byId = entries.distinctBy { it.id }
+        val ids = byId.mapTo(hashSetOf()) { it.id }
+        if (strict && visible.any { it.id !in ids }) {
+            throw SiteException.TruncatedCatalog("瓜子漫画两个章节目录不一致，请重试", siteId = SiteId.GUAZIMANHUA)
+        }
+        val restricted = (structured + visible).filter { it.locked }.mapTo(hashSetOf()) { it.id }
+        return byId.sortedBy { it.id.toLongOrNull() ?: Long.MAX_VALUE }.mapIndexed { index, chapter ->
+            chapter.copy(title = chapter.title.ifBlank { "第 ${index + 1} 话" }, locked = chapter.id in restricted)
+        }
     }
+
+    private fun chapterId(href: String): String? = href.substringAfter("id=", "").substringBefore("&")
+        .substringBefore('#').takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
 
     fun parseComicMetadata(doc: Document): GuaziMeta {
         val authors = LinkedHashMap<String, AuthorRef>()
@@ -179,7 +188,7 @@ internal class GuaziParser(
         return out
     }
 
-    data class ChapterEntry(val id: String, val title: String)
+    data class ChapterEntry(val id: String, val title: String, val locked: Boolean)
 
     data class GuaziMeta(
         val authors: List<AuthorRef>,

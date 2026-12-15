@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
@@ -58,6 +59,26 @@ class HohojSitePluginTest {
         assertEquals(listOf(item), home.sections.single().items)
         assertFalse(requireNotNull(home.primaryFeedPage).hasMore)
         assertEquals(listOf("$SITE/"), http.requests.map { it.url })
+    }
+
+    @Test
+    fun typeAndOrderSurvivePaginationAndCanBeClearedIndependently() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = HohojSitePlugin(http)
+        val combined = FeedRequest(plugin.id, section = "chinese", sort = FeedSort.NEWEST)
+        val cases = listOf(
+            combined.copy(page = 2) to "type=chinese&order=latest&p=2",
+            combined.copy(sort = FeedSort.DEFAULT) to "type=chinese",
+            combined.copy(section = "latest") to "order=latest",
+        )
+        assertEquals(listOf(FeedSort.DEFAULT, FeedSort.NEWEST), plugin.feedSource.supportedSorts(combined))
+        for ((request, params) in cases) {
+            val url = "$SITE/search?$params"
+            http.onGet(url, body = CARD)
+            assertEquals(request, (plugin.linkResolver.resolve(url) as ResolvedLink.Feed).request)
+            assertEquals("101", plugin.feedSource.loadFeed(request).items.single().id)
+        }
+        assertEquals(cases.map { "$SITE/search?${it.second}" }, http.requests.map { it.url })
     }
 
     @Test

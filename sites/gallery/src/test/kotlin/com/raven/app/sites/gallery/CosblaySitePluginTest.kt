@@ -2,8 +2,10 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -98,6 +100,29 @@ class CosblaySitePluginTest {
             "177136",
             plugin.feedSource.loadFeed(FeedRequest(SiteId.COSBLAY, section = "cosplay", page = 2)).items.single().id,
         )
+    }
+
+    @Test
+    fun archiveAndPostPaginationStaySeparateAndUnsupportedSearchNeverSendsARequest() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = CosblaySitePlugin(http)
+        assertEquals(4, plugin.descriptor.featuredSectionIds.size)
+        assertNull(plugin.linkResolver.resolve("$BASE/?s=test"))
+        assertNull(plugin.linkResolver.resolve("$BASE/tag/test/"))
+        val rejected = suspendRunCatching { plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "test")) }
+        assertTrue(rejected.exceptionOrNull() is SiteException.Unsupported)
+        assertTrue(http.recordedRequests.isEmpty())
+        val archive = "$BASE/category/cosplay/page/2/"
+        val post = "$BASE/177140.html"
+        http.stubHtml(archive, listing("177140"))
+        http.stubHtml(post, detailPageOne())
+        val item = plugin.feedSource.loadFeed(FeedRequest(plugin.id, section = "cosplay", page = 2)).items.single()
+        val missing = suspendRunCatching { plugin.gallerySource.loadGalleryDetail(item.url) }
+        assertTrue(missing.exceptionOrNull()?.message.orEmpty().contains("未加载完整"))
+        http.stubHtml("$post/2", detailPageTwo())
+        val detail = plugin.gallerySource.loadGalleryDetail(item.url)
+        assertEquals(3, detail.pageCount)
+        assertEquals(listOf(archive, post, "$post/2", post, "$post/2"), http.recordedRequests.map { it.url })
     }
 
     @Test

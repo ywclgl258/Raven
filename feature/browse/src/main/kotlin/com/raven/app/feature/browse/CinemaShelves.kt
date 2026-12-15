@@ -1,5 +1,9 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+import com.raven.app.core.designsystem.component.RavenFormatters
+import com.raven.app.core.model.WatchProgress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,49 +32,58 @@ internal fun LazyListScope.continueWatchingShelf(
     navigator: BrowseNavigator,
 ) {
     if (uiState.continueWatching.isNotEmpty()) {
-        item(key = "cinema_continue_watching") {
-            RavenHorizontalShelf(
-                title = "继续观看",
-                subtitle = "上次未看完的视频",
-                actionLabel = "历史记录",
-                onActionClick = navigator::openHistory,
-                modifier = Modifier.testTag("home_continue_watching_shelf"),
-            ) {
-                items(
-                    items = uiState.continueWatching,
-                    key = { "cw_${it.compositeKey}" },
-                ) { wp ->
-                    val item = MediaItem(
-                        siteId = wp.siteId,
-                        id = wp.mediaId,
-                        url = wp.url,
-                        kind = MediaKind.VIDEO,
-                        title = wp.title,
-                        coverUrl = wp.coverUrl,
-                        durationSeconds = (wp.durationMs / 1000L).toInt().takeIf { it > 0 },
-                    )
-                    val subtitle = formatContinueWatchingSubtitle(
-                        positionMs = wp.positionMs,
-                        durationMs = wp.durationMs,
-                    )
-                    RavenVideoCard(
-                        item = item,
-                        onClick = {
-                            navigator.openVideo(
-                                siteId = wp.siteId,
-                                mediaId = wp.mediaId,
-                                url = wp.url,
-                                title = wp.title,
-                                coverUrl = wp.coverUrl,
-                            )
-                        },
-                        onLongClick = { actions.onItemLongClick(item) },
-                        progressFraction = wp.progressFraction.coerceAtLeast(0.03f),
-                        subtitleOverride = subtitle,
-                        modifier = Modifier.width(214.dp),
-                    )
-                }
-            }
+        item(key = "cinema_continue_watching") { PlaybackShelf(actions, uiState, navigator) }
+    }
+}
+
+internal fun LazyStaggeredGridScope.continueListeningShelf(
+    actions: HomeFeedActions,
+    uiState: HomeUiState,
+    navigator: BrowseNavigator,
+) {
+    if (uiState.continueWatching.isNotEmpty()) {
+        galleryShelf(key = "audio_continue_listening", contentType = "section") {
+            PlaybackShelf(actions, uiState, navigator)
+        }
+    }
+}
+
+internal fun WatchProgress.listeningSubtitle(): String {
+    val track = quality?.substringAfter("track:", "")?.toIntOrNull()?.takeIf { it >= 0 }
+    val label = title.substringAfter('\n', "").ifBlank { track?.let { "第 ${it + 1} 轨" }.orEmpty() }
+    val path = label.replace(" · ", " / ")
+    return listOf(RavenFormatters.formatDurationMs(positionMs), path).filter(String::isNotBlank).joinToString(" · ")
+}
+
+@Composable
+private fun PlaybackShelf(actions: HomeFeedActions, uiState: HomeUiState, navigator: BrowseNavigator) {
+    val audio = uiState.isAudioHome
+    RavenHorizontalShelf(
+        title = if (audio) "继续收听" else "继续观看",
+        subtitle = if (audio) "打开作品后点播放续听" else "上次未看完的视频",
+        actionLabel = "历史记录",
+        onActionClick = navigator::openHistory,
+        modifier = Modifier.testTag(if (audio) "home_continue_listening_shelf" else "home_continue_watching_shelf"),
+    ) {
+        items(uiState.continueWatching, key = { "cw_${it.compositeKey}" }) { wp ->
+            val item = MediaItem(
+                siteId = wp.siteId,
+                id = wp.mediaId,
+                url = wp.url,
+                kind = if (audio) MediaKind.AUDIO else MediaKind.VIDEO,
+                title = if (audio) wp.title.substringBefore('\n') else wp.title,
+                coverUrl = wp.coverUrl,
+                durationSeconds = (wp.durationMs / 1000L).toInt().takeIf { it > 0 },
+            )
+            RavenVideoCard(
+                item = item,
+                onClick = { navigator.openMedia(item) },
+                onLongClick = { actions.onItemLongClick(item) },
+                progressFraction = wp.progressFraction.coerceAtLeast(0.03f),
+                subtitleOverride = if (audio) wp.listeningSubtitle()
+                    else formatContinueWatchingSubtitle(wp.positionMs, wp.durationMs),
+                modifier = Modifier.width(214.dp),
+            )
         }
     }
 }

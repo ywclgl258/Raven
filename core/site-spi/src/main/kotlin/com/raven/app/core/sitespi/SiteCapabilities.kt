@@ -31,12 +31,33 @@ interface FeedSource {
     fun supportedSorts(request: FeedRequest): List<FeedSort> = listOf(FeedSort.NEWEST)
 }
 
+/** Non-sensitive, per-work status. Only source IDs and public states cross the plugin boundary. */
+enum class PlaybackSourceState { CHECKING, READY, EXTERNAL, REGION_RESTRICTED, FAILED }
+
+private const val SOURCE_STATE_PREFIX = "playbackSource."
+
+fun VideoDetail.withPlaybackSources(states: Map<String, PlaybackSourceState>): VideoDetail {
+    val labels = states.entries.associate { (id, state) -> SOURCE_STATE_PREFIX + id to state.name }
+    return copy(item = item.copy(extra = item.extra + labels))
+}
+
+val VideoDetail.playbackSources: Map<String, PlaybackSourceState>
+    get() = item.extra.mapNotNull { (key, value) ->
+        if (!key.startsWith(SOURCE_STATE_PREFIX)) return@mapNotNull null
+        val id = key.removePrefix(SOURCE_STATE_PREFIX)
+        if (id.length !in 1..16 || !id.all(Char::isLetterOrDigit)) return@mapNotNull null
+        PlaybackSourceState.entries.find { it.name == value }?.let { id to it }
+    }.toMap()
+
 interface VideoSource {
     /** Optional anonymous, fixed-address index supplied only by the installed base. */
     val publicIndex: PublicVideoIndex? get() = null
     suspend fun loadVideoDetail(url: String): VideoDetail
     /** Emit the first playable detail, then cumulative stream lists for the same item. Emit an empty list only as the final fallback. */
     fun playbackDetails(url: String): Flow<VideoDetail> = flow { emit(loadVideoDetail(url)) }
+
+    /** Resolve this failed source only. Older and external providers may not support targeted retries. */
+    suspend fun retryPlaybackSource(url: String, sourceId: String): VideoDetail? = null
 
     suspend fun refreshStreams(url: String): List<VideoStream> = loadVideoDetail(url).streams
     suspend fun refreshDownloadStreams(url: String): List<VideoStream> {
@@ -106,6 +127,9 @@ interface SearchSource {
 }
 
 interface DirectorySource {
+    /** The server exposes a single snapshot. Filtering must stay within that snapshot. */
+    fun loadedOnly(section: String): Boolean = false
+
     suspend fun loadDirectory(
         section: String,
         page: Int = 1,

@@ -28,10 +28,11 @@ fun ReaderScreen(
     ChallengeAutoOpen(
         siteId = uiState.siteId,
         challengeRequired = uiState.challengeRequired,
-        onOpen = { navigator.openSiteChallenge(it) },
+        onOpen = { navigator.openSiteChallenge(it, uiState.url) },
     )
     ChallengeAutoRetry(
         siteId = uiState.siteId,
+        target = uiState.url,
         challengeRequired = uiState.challengeRequired,
         onRetry = { viewModel.loadGallery(forceRefresh = true) },
     )

@@ -258,6 +258,43 @@ class AudioWorkViewModelTest {
     }
 
     @Test
+    fun savedFolderWinsOverTheOldIndexAndAMissingTrackCannotStartAnotherRecording() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val streams = listOf("B", "A").map { folder ->
+            VideoStream("mp3", "$folder · 01.mp3", "https://audio.example/$folder/01.mp3")
+        }
+        val detail = sampleAudioDetail(streams = streams)
+        val saved = WatchProgress(
+            siteId = testAudioSite, mediaId = detail.item.id, url = detail.item.url,
+            title = "${detail.item.title}\nB · 01.mp3", positionMs = 36_000L, durationMs = 90_000L,
+            quality = "track:1", updatedAt = harness.nowMs,
+        )
+        harness.historyRepository.saveWatchProgress(saved)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio, detail)
+        val collectUi = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        assertEquals(AudioResumeTarget(0, 36_000L), vm.uiState.value.savedResume)
+        vm.movePlaybackTrack(0, 1)
+        advanceUntilIdle()
+        assertEquals(AudioResumeTarget(1, 36_000L), vm.uiState.value.savedResume)
+        assertTrue(fakeAudio.playCalls.isEmpty())
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        assertEquals(1, fakeAudio.playCalls.single().startTrackIndex)
+        assertEquals("B · 01.mp3", fakeAudio.playCalls.single().streams[1].label)
+        assertEquals(36_000L, fakeAudio.playCalls.single().startPositionMs)
+        harness.historyRepository.saveWatchProgress(saved.copy(title = "Work\nRemoved · 01.mp3"))
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.savedResume)
+        assertNull(AudioWorkViewModel.resolveAudioResumeTarget(saved, streams.take(1) + streams.first()))
+        assertNull(AudioWorkViewModel.resolveAudioResumeTarget(saved.copy(title = "Legacy"), streams.take(1)))
+        assertNull(AudioWorkViewModel.resolveAudioResumeTarget(saved.copy(completed = true), streams))
+        collectUi.cancel()
+    }
+
+    @Test
     fun enteringAnotherAudioWorkDoesNotInterruptCurrentlyPlayingBackgroundWork() = runTest {
         val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
         val existingPlayback = AudioPlaybackState(

@@ -17,8 +17,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
+import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.ravenBurstFeedback
@@ -38,6 +40,7 @@ internal fun LazyListScope.accountStatus(
     uiState: SiteAccountUiState,
     site: SiteDescriptor,
     authModeLabel: String,
+    onVerifyAccess: () -> Unit,
 ) {
     item(key = "account_status_card") {
         Column(
@@ -70,6 +73,19 @@ internal fun LazyListScope.accountStatus(
                     // 首次读取会话前显示"未登录"会误导已登录用户，先呈现检查中。
                     loading = uiState.isLoading,
                 )
+            }
+
+            uiState.siteAccessStatus?.let { status ->
+                val message = listOfNotNull(site.accessNote, status).joinToString("。")
+                Text(message, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                if (uiState.authState.isAuthenticated) {
+                    RavenSecondaryButton(
+                        text = "验证本站访问",
+                        onClick = onVerifyAccess,
+                        enabled = !uiState.isSubmitting,
+                        modifier = Modifier.fillMaxWidth().testTag("site_account_verify_access"),
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

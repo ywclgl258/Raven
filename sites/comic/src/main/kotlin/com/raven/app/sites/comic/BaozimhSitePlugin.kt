@@ -2,6 +2,7 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
@@ -49,7 +50,7 @@ class BaozimhSitePlugin @JvmOverloads constructor(
         ttlMs = DETAIL_CACHE_TTL_MS,
         clockMs = clockMs,
     )
-    internal val chapterImageCache = LruCache<String, List<String>>(
+    internal val chapterImageCache = LruCache<String, List<GalleryPage>>(
         maxEntries = 128,
         ttlMs = CHAPTER_CACHE_TTL_MS,
         clockMs = clockMs,

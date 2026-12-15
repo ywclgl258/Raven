@@ -44,7 +44,20 @@ fun Throwable.toBrowseErrorMessage(): String {
     return "站点响应异常（HTTP $status），请稍后重试"
 }
 
+// Auth errors may also contain account URLs. Only display fixed labels for known access states.
+private fun SiteException.AuthRequired.gateMessage(): String = when {
+    "本站年龄确认" in message -> if ("已授权自动恢复" in message) {
+        "本站年龄确认已授权自动恢复。可在设置的「管理站点访问」中关闭。"
+    } else {
+        "本站年龄确认尚未授权自动恢复，请先手动确认。"
+    }
+    "暂未放行" in message -> "已登录共享账号，本站暂未放行。请核对访问权限。"
+    "会话已失效" in message -> "本站会话已失效，请重新登录。"
+    else -> errorFallbacks.getValue(SiteException.AuthRequired::class)
+}
+
 private fun Throwable.fallbackBrowseMessage(): String = when (this) {
+    is SiteException.AuthRequired -> gateMessage()
     is SiteException.RateLimited -> rateLimitMessage()
     is SiteException.Forbidden -> if (isChallenge) {
         "触发站点访问验证，请完成验证或切换代理路线/节点后重试"

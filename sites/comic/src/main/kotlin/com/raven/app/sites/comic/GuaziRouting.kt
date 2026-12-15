@@ -15,41 +15,49 @@ internal class GuaziRouting(
 
     fun resolveFeedUrl(request: FeedRequest, page: Int, query: String): String {
         val section = request.section?.trim()?.lowercase().orEmpty()
-        val sort = sortParam(request.sort)
+        val sort = sorts[request.sort]
             ?: if (query.isNotEmpty() || section == "popular") "hits" else "update"
         if (query.isNotEmpty()) {
             // Search must honour the selected sort; the site previously ignored it (fixed hits).
             return "${descriptor.baseUrl}/category.php?keyword=${HtmlUrlCleaner.encodeQueryParam(query)}" +
                 "&sort=$sort&page=$page"
         }
-        val params = mutableListOf<String>()
         val rawCategory = request.category?.trim()?.lowercase().orEmpty()
-        val dimToken = section.takeIf {
-            it.startsWith("cid_") || it.startsWith("city_") || it.startsWith("aud_") || it.startsWith("end_")
-        } ?: rawCategory
-        when {
-            dimToken.startsWith("cid_") && dimToken.removePrefix("cid_").let { it.isNotEmpty() && it.all(Char::isDigit) } ->
-                params += "cid=${dimToken.removePrefix("cid_")}"
-            dimToken.startsWith("city_") && dimToken.removePrefix("city_").let { it.isNotEmpty() && it.all(Char::isDigit) } ->
-                params += "city=${dimToken.removePrefix("city_")}"
-            dimToken.startsWith("aud_") && dimToken.removePrefix("aud_").let { it.isNotEmpty() && it.all(Char::isDigit) } ->
-                params += "audience=${dimToken.removePrefix("aud_")}"
-            dimToken.startsWith("end_") && dimToken.removePrefix("end_").let { it.isNotEmpty() && it.all(Char::isDigit) } ->
-                params += "is_end=${dimToken.removePrefix("end_")}"
-            rawCategory.isNotEmpty() && rawCategory.all(Char::isDigit) ->
-                params += "cid=$rawCategory"
-        }
-        params += "sort=$sort"
-        params += "page=$page"
-        return "${descriptor.baseUrl}/category.php?" + params.joinToString("&")
+        val token = section.takeIf { it.substringBefore('_') in dimensions } ?: rawCategory
+        val parameter = dimensions[token.substringBefore('_', "cid")]
+        val value = token.substringAfter('_', token).takeIf { it.isNotBlank() && it.all(Char::isDigit) }
+        val dimension = if (parameter != null && value != null) "$parameter=$value&" else ""
+        return "${descriptor.baseUrl}/category.php?${dimension}sort=$sort&page=$page"
     }
 
-    private fun sortParam(sort: FeedSort): String? = when (sort) {
-        FeedSort.NEWEST -> "update"
-        FeedSort.POPULAR -> "hits"
-        FeedSort.TRENDING -> "daily"
-        FeedSort.RATING -> "score"
-        else -> null
+    private val dimensions = mapOf("cid" to "cid", "city" to "city", "aud" to "audience", "end" to "is_end")
+
+    private val sorts = mapOf(
+        FeedSort.NEWEST to "update",
+        FeedSort.POPULAR to "hits",
+        FeedSort.TRENDING to "daily",
+        FeedSort.RATING to "score",
+    )
+
+    fun parseFeedUrl(url: ComicUrl): FeedRequest? {
+        val filters = dimensions.flatMap { (prefix, key) ->
+            url.queryParameters(key).map { value -> prefix to value }
+        }
+        val terms = (url.queryParameters("keyword") + url.queryParameters("q")).filter(String::isNotBlank)
+        if (terms.size + filters.size != 1) return null
+        val section = filters.singleOrNull()?.let { (prefix, value) ->
+            if (value.isEmpty() || !value.all(Char::isDigit)) return null
+            "${prefix}_$value"
+        }
+        val sort = url.queryParameter("sort")?.lowercase()
+        return FeedRequest(
+            siteId = descriptor.id,
+            query = terms.singleOrNull(),
+            section = section,
+            category = section,
+            sort = sorts.entries.firstOrNull { it.value == sort }?.key ?: FeedSort.DEFAULT,
+            page = url.queryParameter("page")?.toIntOrNull()?.takeIf { it > 0 } ?: 1,
+        )
     }
 
     /**

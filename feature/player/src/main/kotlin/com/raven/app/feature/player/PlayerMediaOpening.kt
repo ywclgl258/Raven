@@ -101,6 +101,7 @@ internal class PlayerMediaOpening(
                             requiresAuth = false,
                             challengeRequired = false,
                             supportsChallengeVerification = supportsChallenge,
+                            ageConfirmation = mediaLoader.usesAgeConfirmation(normalizedArgs.siteId),
                             siteDisplayName = siteDisplay,
                             hasAccountWatchLater = hasAccountList,
                             watchLaterOriginEpoch = origin,

@@ -43,6 +43,9 @@ internal suspend fun WordPressPhotoEngine.loadHomePage(language: ComicLanguage):
 }
 
 internal suspend fun WordPressPhotoEngine.loadFeedPage(request: FeedRequest): FeedPage {
+    if (!request.query.isNullOrBlank() && descriptor.searchScopes.isEmpty()) {
+        throw SiteException.Unsupported("${descriptor.displayName} 暂不支持搜索，请浏览分类", descriptor.id)
+    }
     val page = request.page.coerceAtLeast(1)
     val url = resolveFeedUrl(request)
     val timeout = if (request.query.isNullOrBlank()) null else 40_000L

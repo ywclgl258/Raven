@@ -11,9 +11,10 @@ import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.ReadingProgress
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.NovelSource
+import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -31,7 +32,7 @@ data class NovelDetailUiState(
     val errorMessage: String? = null,
     val isFavorite: Boolean = false,
     val supportsTagAndAuthorBrowse: Boolean = false,
-    val resumeChapter: NovelChapterRef? = null,
+    val history: ReadingProgress? = null,
     val cachedChapterIds: Set<String> = emptySet(),
     val chapterProgress: Map<String, NovelChapterProgress> = emptyMap(),
     val loadingVolumeIds: Set<String> = emptySet(),
@@ -39,7 +40,13 @@ data class NovelDetailUiState(
     val isOrderReversed: Boolean = false,
     val cachingLabel: String? = null,
     val actionMessage: String? = null,
-)
+) {
+    private val historyChapterId = history?.let { record ->
+        record.seriesId?.let { id -> record.mediaId.takeIf { it.startsWith("$id:") }?.removePrefix("$id:") }
+    }
+    val resumeChapter: NovelChapterRef? = detail?.findResumeChapter(historyChapterId, history?.url)
+    val resumeVolumeIndex: Int = resolveVolumeIndexForChapter(detail?.volumes.orEmpty(), resumeChapter?.id ?: historyChapterId)
+}
 
 class NovelDetailViewModel(
     private val route: RavenRoute.NovelDetail,
@@ -60,8 +67,6 @@ class NovelDetailViewModel(
     val uiState: StateFlow<NovelDetailUiState> = _uiState.asStateFlow()
     internal var cacheJob: Job? = null
     private val volumeLoadJobs = mutableMapOf<String, Job>()
-    private var latestHistoryChapterId: String? = null
-    private var latestHistoryUrl: String? = null
 
     init {
         load()
@@ -86,13 +91,10 @@ class NovelDetailViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false, detail = detail, supportsTagAndAuthorBrowse = canBrowse,
-                        resumeChapter = detail.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)
-                            ?: state.resumeChapter ?: detail.allChapters.firstOrNull(),
                     )
                 }
                 refreshLocalState()
-                val targetVolIdx = resolveVolumeIndexForChapter(detail.volumes, latestHistoryChapterId)
-                if (targetVolIdx >= 0) ensureVolumeLoaded(targetVolIdx)
+                ensureVolumeLoaded(_uiState.value.resumeVolumeIndex)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
@@ -112,13 +114,12 @@ class NovelDetailViewModel(
         volumeLoadJobs[volKey] = viewModelScope.launch {
             try {
                 val chapters = withContext(dispatchers.io) { fetchLazyVolumeChapters(siteRegistry, siteId, volume) }
+                if (chapters.isEmpty()) error("原站暂未提供本卷目录")
                 _uiState.update { state ->
                     val cur = state.detail ?: return@update state
                     val updated = cur.copy(volumes = cur.volumes.withLoadedVolumeChapters(volumeIndex, chapters))
                     state.copy(
                         detail = updated,
-                        resumeChapter = updated.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)
-                            ?: state.resumeChapter ?: updated.allChapters.firstOrNull(),
                         loadingVolumeIds = state.loadingVolumeIds - volKey,
                     )
                 }
@@ -151,11 +152,9 @@ class NovelDetailViewModel(
     private fun cacheIndices(volumeIndices: List<Int>) {
         cacheJob?.cancel()
         cacheJob = viewModelScope.launch {
-            val source = runCatching {
-                if (siteId.isLocal) localNovelSource()
-                else siteRegistry.require(siteId).novelSource
-            }.getOrNull() ?: return@launch
             try {
+                val source = if (siteId.isLocal) localNovelSource() else siteRegistry.require(siteId).novelSource
+                if (source == null) error("无法读取轻小说章节")
                 val pending = resolveChaptersForCache(source, volumeIndices).filter { it.id !in _uiState.value.cachedChapterIds }
                 if (pending.isEmpty()) {
                     _uiState.update { it.copy(actionMessage = "所选章节已全部缓存") }
@@ -177,7 +176,7 @@ class NovelDetailViewModel(
                 pending.forEachIndexed { idx, chapter ->
                     _uiState.update { it.copy(cachingLabel = "正在缓存 ${idx + 1}/${pending.size}…") }
                     val content = withContext(dispatchers.io) {
-                        runCatching { source.loadChapterContent(chapter.url) }
+                        suspendRunCatching { source.loadChapterContent(chapter.url) }
                             .onFailure { err -> RavenLog.w("NovelDetailVM", "Cache failed: ${chapter.id}", err) }
                             .getOrNull()
                     }
@@ -239,17 +238,12 @@ class NovelDetailViewModel(
             .collectLatest { fav -> _uiState.update { it.copy(isFavorite = fav) } }
     }
 
-    private fun observeProgress() {
-        viewModelScope.launch {
-            historyRepository.observeReadingHistory().collectLatest { entries ->
-                val latest = entries.firstOrNull { it.siteId == siteId && (it.seriesId == route.mediaId || it.mediaId == route.mediaId) }
-                latestHistoryChapterId = latest?.mediaId?.substringAfter(':', "")
-                latestHistoryUrl = latest?.url
-                val detail = _uiState.value.detail ?: return@collectLatest
-                detail.findResumeChapter(latestHistoryChapterId, latestHistoryUrl)?.let { matched ->
-                    _uiState.update { it.copy(resumeChapter = matched) }
-                }
-            }
+    private fun observeProgress() = viewModelScope.launch {
+        historyRepository.observeReadingHistoryBySite(siteId).collectLatest { entries ->
+            val latest = entries.firstOrNull { it.kind.isNovel && (it.seriesId == route.mediaId || it.mediaId == route.mediaId) }
+            if (_uiState.value.history == latest) return@collectLatest
+            _uiState.update { it.copy(history = latest) }
+            ensureVolumeLoaded(_uiState.value.resumeVolumeIndex)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.model.SiteSectionSpec
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
@@ -33,6 +34,10 @@ data class SiteFeedUiState(
     val site: SiteDescriptor? = null,
     val title: String = "",
     val subtitle: String? = null,
+    val refinements: List<SiteSectionSpec> = emptyList(),
+    val selectedSection: String? = null,
+    val tabs: Boolean = false,
+    val sortIndependent: Boolean = false,
     val selectedSort: FeedSort = FeedSort.DEFAULT,
     val availableSorts: List<FeedSort> = emptyList(),
     val comicLanguage: ComicLanguage = ComicLanguage.ALL,
@@ -53,6 +58,7 @@ data class SiteFeedUiState(
     val paginationErrorMessage: String? = null,
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
+    val isIncognito: Boolean = false,
     val privateFeedEpoch: Long? = null,
     val watchLaterFeed: AccountWatchLaterFeed? = null,
 )
@@ -79,12 +85,16 @@ class SiteFeedViewModel(
     private val initialSort = route.sort?.let { name -> FeedSort.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
         ?: FeedSort.DEFAULT
     private val selectedSort = MutableStateFlow(initialSort)
+    private val selectedSection = MutableStateFlow<String?>(null)
     private val requests = SiteFeedRequests(route, plugin, siteId, scope, querySlug, tagDictionary)
     private val canSubscribe = querySlug != null && scope in setOf(SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER)
-    private val supportsLanguage = plugin?.descriptor?.hasCapability(SiteCapability.LANGUAGE_FILTER) == true
+    private val supportsLanguage = plugin?.descriptor?.run {
+        hasCapability(SiteCapability.LANGUAGE_FILTER) &&
+            (sections.none { it.groupTitle == "双语分类" } || requests.section?.groupTitle == "双语分类")
+    } == true
     private val loader = SiteFeedLoader(
         viewModelScope, dispatchers, siteId, plugin, requests, preferencesRepository, supportsLanguage,
-        initialPage = (route.page ?: 1).coerceAtLeast(1), selectedSort = selectedSort,
+        initialPage = (route.page ?: 1).coerceAtLeast(1), selectedSort = selectedSort, selectedSection = selectedSection,
         sessionStore = sessionStore,
     )
     private val cards = BrowseCardController(
@@ -103,7 +113,7 @@ class SiteFeedViewModel(
         .map { if (supportsLanguage && siteId != null) it.languageFor(siteId) else ComicLanguage.ALL }
         .distinctUntilChanged()
 
-    private val loadKey = combine(selectedSort, languageFlow, sessionStore.browseEpochFlow(plugin), ::SiteFeedKey)
+    private val loadKey = combine(selectedSort, languageFlow, sessionStore.browseEpochFlow(plugin), selectedSection, ::SiteFeedKey)
         .distinctUntilChanged()
 
     val uiState = SiteFeedStateFlow(
@@ -126,6 +136,16 @@ class SiteFeedViewModel(
         val targetSection = route.section?.trim()?.takeIf { it.isNotEmpty() && !it.equals("chapters", ignoreCase = true) }
         if (siteId != null && targetSection != null && requests.section?.accountList == null) {
             viewModelScope.launch { preferencesRepository.sites.recordSectionOpen(siteId, targetSection) }
+        }
+    }
+
+    fun selectSection(id: String) {
+        if (requests.refinements.none { it.id == id }) return
+        val active = requests.resolveSection(selectedSection.value, selectedSort.value)
+        if (requests.tabs) {
+            selectedSection.value = id.takeUnless { it == requests.section?.id }
+        } else {
+            selectedSection.value = if (active?.id == id) "" else id
         }
     }
 

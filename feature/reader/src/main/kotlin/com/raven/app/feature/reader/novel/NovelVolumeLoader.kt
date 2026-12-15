@@ -39,5 +39,7 @@ internal fun NovelDetail.findResumeChapter(chapterId: String?, url: String?): No
     val cleanId = chapterId?.takeIf { it.isNotBlank() }
     val cleanUrl = url?.takeIf { it.isNotBlank() }
     if (cleanId == null && cleanUrl == null) return null
-    return allChapters.firstOrNull { (cleanId != null && it.id == cleanId) || (cleanUrl != null && it.url == cleanUrl) }
+    return volumes.asSequence().flatMap { it.chapters.asSequence() }.firstOrNull { chapter ->
+        if (cleanId != null) chapter.id == cleanId else chapter.url == cleanUrl
+    }
 }

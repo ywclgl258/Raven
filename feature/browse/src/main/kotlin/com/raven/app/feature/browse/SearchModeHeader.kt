@@ -103,7 +103,7 @@ internal fun SearchQueryField(
             placeholder = if (uiState.mode == SearchMode.CROSS_SITE) {
                 stringResource(R.string.browse_search_cross_hint, uiState.selectedCrossSiteIds.size)
             } else {
-                stringResource(R.string.browse_search_query_hint)
+                uiState.queryHint ?: stringResource(R.string.browse_search_query_hint)
             },
             modifier = Modifier.weight(1f).testTag("search_query_field"),
         )

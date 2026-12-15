@@ -88,23 +88,27 @@ internal object CoswivesParsers {
             .ifBlank { "CosWives" }
         val images = extractImages(doc)
         val cover = ogContent(doc, "og:image").takeIf(::isCdnImage) ?: images.firstOrNull().orEmpty()
-        val authors = doc.select("a.post-hero-tag[href^=/cosplayer/]").mapNotNull { anchor ->
+        val authors = doc.select("a.post-hero-tag[href^=/cosplayer/], .post-hero-tag:not([href]), .post-hero-tag[href='']").mapNotNull { anchor ->
             val name = GalleryUrlUtils.cleanHtmlText(anchor.text())
             if (name.isBlank()) return@mapNotNull null
-            val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
+            val href = anchor.attr("href").takeIf(String::isNotBlank)
+                ?.let { GalleryUrlUtils.resolveAbsoluteUrl(it, descriptor.baseUrl) }.orEmpty()
             AuthorRef(
-                id = pathTail(href).ifBlank { slugify(name) },
+                id = pathTail(href),
                 name = name,
                 role = "cosplayer",
                 url = href,
             )
-        }.distinctBy { it.id }
+        }.distinctBy { it.id.ifBlank { it.name } }
         val tags = doc.select("a.post-hero-tag[href*=\"?tag=\"]").mapNotNull { anchor ->
             val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
             if (label.isBlank()) return@mapNotNull null
-            val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
-            val slug = GalleryUrlUtils.parseUri(href)?.let { GalleryUrlUtils.queryParameters(it)["tag"] }
-                .orEmpty().ifBlank { slugify(label) }
+            val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl) ?: return@mapNotNull null
+            val uri = GalleryUrlUtils.parseUri(href) ?: return@mapNotNull null
+            if (!GalleryUrlUtils.isSafeHttps(href) || !descriptor.matchesHost(uri.host.orEmpty()) ||
+                uri.port !in setOf(-1, 443) || uri.path.trim('/').isNotEmpty()
+            ) return@mapNotNull null
+            val slug = GalleryUrlUtils.queryParameter(uri, "tag")?.trim()?.takeIf(String::isNotBlank) ?: return@mapNotNull null
             TagRef(slug = slug, label = label, namespace = "tag", url = href)
         }.distinctBy { it.slug.lowercase() }
         val categories = doc.select("span.chip:not(.chip-dark)").mapNotNull { chip ->

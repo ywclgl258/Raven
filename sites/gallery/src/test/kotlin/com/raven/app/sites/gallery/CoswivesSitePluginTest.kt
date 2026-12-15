@@ -15,6 +15,23 @@ import org.junit.Test
 class CoswivesSitePluginTest {
 
     @Test
+    fun collaboratorsKeepDistinctRealTagTargetsWithoutInventingProfiles() = runTest {
+        val url = "$BASE/post/pair"
+        val people = """<a class="post-hero-tag" href="/?tag=one">Alex</a>
+            <a class="post-hero-tag" href="/?tag=two">Alex</a>
+            <span class="post-hero-tag">River</span>
+            <a class="post-hero-tag" href="https://foreign.example/?tag=other">External</a>"""
+        val plugin = CoswivesSitePlugin(FakeHttpClientAdapter().apply { stubHtml(url, detail().replace("</h1>", "</h1>$people")) })
+        val gallery = plugin.gallerySource.loadGalleryDetail(url)
+        val targets = gallery.tags.filter { it.label == "Alex" }.map { (plugin.resolve(it.url) as ResolvedLink.Feed).request }
+        assertEquals(listOf("one", "two"), targets.map { it.query })
+        assertTrue(targets.all { it.scope == SearchScope.TAG })
+        assertTrue(gallery.authors.any { it.name == "River" && it.url.isBlank() })
+        assertFalse(gallery.tags.any { it.slug == "other" })
+        assertEquals(listOf(1, 2).map { "$CDN/collections/sample-post/webp/$it.webp" }, gallery.pages.map { it.imageUrl })
+    }
+
+    @Test
     fun feedReadsGridCardsPagerAndSearchRoutes() = runTest {
         val http = FakeHttpClientAdapter().apply {
             stubHtml("$BASE/", listing("sample-post"), fromCache = true)

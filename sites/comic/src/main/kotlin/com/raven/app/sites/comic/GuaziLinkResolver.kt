@@ -1,7 +1,6 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.LinkResolver
@@ -34,27 +33,7 @@ internal class GuaziLinkResolver(
     override fun resolve(url: String): ResolvedLink? {
         val parsed = ComicUrl.parse(url)?.takeIf { descriptor.matchesHost(it.host) } ?: return null
         if (parsed.encodedPath.endsWith("/category.php") || parsed.encodedPath.endsWith("/search.php")) {
-            val keyword = parsed.queryParameter("keyword")?.ifBlank { null }
-                ?: parsed.queryParameter("q")?.ifBlank { null }
-            val cid = parsed.queryParameter("cid")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            val page = parsed.queryParameter("page")?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-            val sort = when (parsed.queryParameter("sort")?.lowercase()) {
-                "hits" -> FeedSort.POPULAR
-                "daily" -> FeedSort.TRENDING
-                "score" -> FeedSort.RATING
-                "update" -> FeedSort.NEWEST
-                else -> FeedSort.DEFAULT
-            }
-            if (keyword != null) {
-                return ResolvedLink.Feed(
-                    FeedRequest(siteId = SiteId.GUAZIMANHUA, query = keyword, sort = sort, page = page),
-                )
-            }
-            if (cid != null) {
-                return ResolvedLink.Feed(
-                    FeedRequest(siteId = SiteId.GUAZIMANHUA, section = "cid_$cid", category = "cid_$cid", sort = sort, page = page),
-                )
-            }
+            return routing.parseFeedUrl(parsed)?.let { ResolvedLink.Feed(it) }
         }
         val id = routing.extractComicId(parsed.toString()) ?: return null
         if (parsed.fragment.equals(GuazimanhuaSitePlugin.CHAPTERS_FRAGMENT, ignoreCase = true)) {

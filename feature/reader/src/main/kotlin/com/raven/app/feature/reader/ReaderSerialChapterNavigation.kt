@@ -82,6 +82,10 @@ private fun ReaderSerialChapterController.requestChapter(
                 return@launch
             }
 
+            target.chapterRestriction?.takeUnless { uiState().offlineOnly }?.let {
+                notice(it)
+                return@launch
+            }
             chapterTransitionEmitted = true
             progressStore.flush()
             emitEvent(

@@ -7,9 +7,11 @@ import com.raven.app.core.model.SiteSectionSpec
 data class SiteDirectoryUiState(
     val site: SiteDescriptor? = null,
     val activeSection: String = "",
+    val parentTitle: String? = null,
     val sections: List<SiteSectionSpec> = emptyList(),
     val filterQuery: String = "",
     val entries: List<DirectoryDisplayEntry> = emptyList(),
+    val loadedOnly: Boolean = false,
     val totalLoadedCount: Int = 0,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,

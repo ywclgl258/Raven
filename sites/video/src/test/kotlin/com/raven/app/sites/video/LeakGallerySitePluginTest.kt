@@ -67,7 +67,13 @@ class LeakGallerySitePluginTest {
         val request = FeedRequest(SiteId.LEAKGALLERY, query = "sample", scope = SearchScope.TAG)
         assertEquals(ResolvedLink.Feed(request), plugin.linkResolver.resolve(tagUrl))
         assertEquals("101", plugin.searchSource.search(request).items.single().id)
-        assertEquals(listOf(searchUrl, tagUrl), http.requests.map { it.url })
+        val sameTerm = "$SITE/search/sample"
+        http.onGet(sameTerm, body = album(CARD, """{"search":[$RECORD]}"""))
+        val keyword = plugin.searchSource.search(request.copy(scope = SearchScope.ALL))
+        assertEquals("关键词 · sample · 当前公开结果", keyword.title)
+        assertFalse(keyword.hasMore)
+        assertTrue(plugin.searchSource.search(request.copy(page = 2)).items.isEmpty())
+        assertEquals(listOf(searchUrl, tagUrl, sameTerm), http.requests.map { it.url })
     }
 
     @Test

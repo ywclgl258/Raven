@@ -1,5 +1,7 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -18,6 +20,8 @@ internal fun SiteFeedVideoGrid(
     onSaveBrowsePosition: (workId: String, throughPage: Int) -> Unit,
     actionTargetItem: MutableState<MediaItem?>,
 ) {
+    val selected = if (uiState.isIncognito || uiState.privateFeedEpoch != null) null
+        else rememberSaveable { mutableStateOf<String?>(null) }
     ExploreVideoGrid(
         items = uiState.items,
         watchProgressMap = uiState.watchProgressMap,
@@ -27,7 +31,11 @@ internal fun SiteFeedVideoGrid(
             hasMore = uiState.hasMore,
             currentPage = uiState.currentPage,
         ),
-        onItemClick = { navigator.openSearchResultItem(plugin, it, uiState.watchLaterFeed) },
+        onItemClick = {
+            selected?.value = it.browseKey
+            navigator.openSearchResultItem(plugin, it, uiState.watchLaterFeed)
+        },
+        badgeProvider = { item -> "上次打开".takeIf { selected?.value == item.browseKey } ?: item.extra["sectionTitle"] },
         onItemLongClick = { actionTargetItem.value = it },
         onLoadNextPage = onLoadNextPage,
         onSaveBrowsePosition = onSaveBrowsePosition,

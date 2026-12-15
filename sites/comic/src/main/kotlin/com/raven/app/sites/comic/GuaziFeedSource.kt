@@ -30,7 +30,7 @@ internal class GuaziFeedSource(
         if (cleanId.isEmpty() || !cleanId.all(Char::isDigit)) {
             throw SiteException.ParseError("无法识别瓜子漫画编号：$seriesId", siteId = SiteId.GUAZIMANHUA)
         }
-        return api.buildChapterFeed(cleanId, allowCache = false).items
+        return api.buildChapterFeed(cleanId, forSync = true).items
     }
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {

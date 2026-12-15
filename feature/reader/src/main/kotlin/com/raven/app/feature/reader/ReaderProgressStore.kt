@@ -135,6 +135,9 @@ internal class ReaderProgressStore(
     private fun primaryForFlush(viewport: ReaderUiState): ReaderProgressWrite? {
         val item = viewport.detail?.item ?: return null
         val page = viewport.currentPage
+        if (viewport.albumBlockSize != null && page !in viewport.bufferState.pages) {
+            return pendingPrimary?.takeIf { it.progress.mediaId == viewport.mediaId }
+        }
         val offset = viewport.stripScrollOffsetPx
         val matches = { write: ReaderProgressWrite ->
             write.progress.currentPage == page && write.progress.scrollOffsetPx == offset
@@ -196,6 +199,7 @@ internal class ReaderProgressStore(
 
     private fun primarySnapshot(viewport: ReaderUiState, page: Int, offset: Int): ReaderProgressWrite? {
         val detail = viewport.detail ?: return null
+        if (viewport.albumBlockSize != null && page !in viewport.bufferState.pages) return null
         return snapshot(detail, mediaId, detail.item.url, detail.item.title, viewport.totalPages, page, offset)
     }
 

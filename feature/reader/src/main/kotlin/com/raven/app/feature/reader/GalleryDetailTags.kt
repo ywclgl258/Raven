@@ -1,5 +1,7 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
@@ -18,23 +20,27 @@ internal fun GalleryTagBlock(
 ) {
     if (allTags.isEmpty()) return
     val dictRevision = uiState.tagDictionaryRevision
+    val extras = uiState.detail?.item?.extra.orEmpty()
     RavenCollapsibleTagSection(
         tags = allTags,
-        title = "标签",
+        title = extras["tagScope"] ?: "标签",
         collapsedLimit = RAVEN_DEFAULT_COLLAPSED_TAG_COUNT,
         key = { "${it.namespace}:${it.slug}" },
     ) { tag ->
         val label = remember(tag, uiState.translateTags, dictRevision) {
             formatTagLabel(tag)
         }
-        val isSubscribed = tagSubscriptionSlug(tag).lowercase() in uiState.subscribedTagSlugs
-        GalleryTagChip(
-            label = label,
-            namespace = tag.namespace,
-            isSubscribed = isSubscribed,
-            onClick = { onOpenTag(tag) },
-            onLongClick = { onLongPressTag(tag) },
-        )
+        if (extras["tagLinksOnly"] == "true" && tag.url.isBlank()) {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        } else {
+            GalleryTagChip(
+                label = label,
+                namespace = tag.namespace,
+                isSubscribed = tagSubscriptionSlug(tag).lowercase() in uiState.subscribedTagSlugs,
+                onClick = { onOpenTag(tag) },
+                onLongClick = { onLongPressTag(tag) },
+            )
+        }
     }
 }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,9 @@ internal fun ReaderBottomChromeSurface(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
             ReaderSerialNavigation(uiState, actions.onPreviousChapter, actions.onNextChapter, actions.onOpenChapters)
+            uiState.albumBlockStatus?.let { status ->
+                Text(text = status, style = MaterialTheme.typography.labelMedium, color = colors.inkSecondary)
+            }
 
             // Page Scrubber Row
             ReaderPageSlider(

@@ -1,5 +1,9 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +48,7 @@ fun SiteFeedScreen(
         plugin = viewModel.plugin,
         navigator = navigator,
         actions = SiteFeedActions(
+            onSelectSection = viewModel::selectSection,
             onSelectSort = viewModel::selectSort,
             onSelectLanguage = viewModel::selectLanguage,
             onToggleSubscribe = viewModel::toggleSubscription,
@@ -98,16 +103,37 @@ fun SiteFeedScreenContent(
         }
         SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe)
 
-        SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage)
+        SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage, actions.onSelectSection)
 
-        SiteFeedStream(
-            uiState, plugin, navigator, actions.onRefresh, actions.onLoadNextPage, actions.onSaveBrowsePosition,
-            actionTargetItem,
-        )
+        val saveRegistry = LocalSaveableStateRegistry.current.takeUnless { uiState.isIncognito || uiState.privateFeedEpoch != null }
+        CompositionLocalProvider(LocalSaveableStateRegistry provides saveRegistry) {
+            SiteFeedSection(uiState, plugin, navigator, actions, actionTargetItem)
+        }
     }
-
-
     SiteFeedCardActions(uiState, plugin, navigator, cards, actionTargetItem)
+}
+
+@Composable
+private fun ColumnScope.SiteFeedSection(
+    uiState: SiteFeedUiState,
+    plugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    actions: SiteFeedActions,
+    actionTargetItem: MutableState<MediaItem?>,
+) {
+    key(uiState.isIncognito) {
+        val sections = rememberSaveableStateHolder()
+        val sectionKey = if (uiState.tabs) uiState.selectedSection.orEmpty() else "current"
+        sections.SaveableStateProvider(sectionKey) {
+            key(uiState.selectedSection, uiState.selectedSort, uiState.comicLanguage) {
+                val visible = LoadedMediaFilter(uiState)
+                SiteFeedStream(
+                    visible, plugin, navigator, actions.onRefresh, actions.onLoadNextPage, actions.onSaveBrowsePosition,
+                    actionTargetItem,
+                )
+            }
+        }
+    }
 }
 
 // Drop remembered actions and painters on account changes. Coil's normal keys only partition by site and URL.

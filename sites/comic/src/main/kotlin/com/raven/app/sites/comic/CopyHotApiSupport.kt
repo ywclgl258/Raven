@@ -84,6 +84,7 @@ internal object CopyHotApiSupport {
         val groupPathWord: String = "default",
         val groupName: String = "",
         val datetimeCreated: String? = null,
+        val locked: Boolean = false,
     ) {
         val displayTitle: String
             get() = if (groupPathWord == "default" || groupName.isBlank()) {

@@ -84,6 +84,7 @@ internal class ReaderSessionControllers(
         update = session::update, offlineOnly = session.offlineOnly, sharedRatios = { session.sharedAspectRatios },
         autoTrim = autoTrim, viewportDecodeBudget = { session.viewportDecodeBudget },
         onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
+        onAlbumPageReady = { page, offset -> progress.schedule(page, offset) },
     )
     private val scrubPreview = ReaderScrubPreviewController(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader,

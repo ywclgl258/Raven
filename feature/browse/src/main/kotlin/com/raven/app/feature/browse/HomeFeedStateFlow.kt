@@ -1,5 +1,13 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.model.FeedSection
+import com.raven.app.core.database.repository.SubscriptionRepository
+import com.raven.app.core.database.repository.observeSeriesFollows
+import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.SeriesFollow
+import com.raven.app.core.model.UpdateInboxItem
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.database.domain.CompletionPolicy
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
@@ -33,6 +41,7 @@ internal class HomeFeedStateFlow(
     private val sites: BrowseSiteSelection,
     private val dictionary: TagDictionary,
     private val sessionStore: SiteSessionStore?,
+    private val subscriptions: SubscriptionRepository? = null,
 ) {
     fun observe(
         settings: Flow<AppSettings>,
@@ -50,21 +59,39 @@ internal class HomeFeedStateFlow(
             val (siteId, language) = key
             val alternate = key.kind?.takeUnless { it == registry.get(siteId)?.descriptor?.primaryKind }
             val positionKey = HomeViewModel.homePositionKey(siteId, language, alternate)
-            val reading = history.observeReadingProgressBySite(siteId).map { it to it.latestReadingByWork() }
+            val reading = combine(history.observeReadingProgressBySite(siteId), followedChapters(key)) { raw, chapters ->
+                Triple(raw, raw.latestReadingByWork(), chapters)
+            }
             combine(
-                history.observeWatchProgressBySite(siteId),
+                if (key.incognito && registry.get(siteId)?.descriptor?.primaryKind == MediaKind.AUDIO) {
+                    flowOf(emptyList())
+                } else history.observeWatchProgressBySite(siteId),
                 reading,
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
                 if (key.incognito) flowOf(null) else positions.observe(positionKey),
                 revision,
-            ) { watches, (raw, grouped), watchLater, position, rev ->
-                LocalContext(watches, raw, grouped, watchLater, position, rev, key)
+            ) { watches, (raw, grouped, updates), watchLater, position, rev ->
+                LocalContext(watches, raw, grouped, watchLater, position, rev, key, updates)
             }
         }
         return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedKeys) {
                 (current, policy), localData, network, tutorialVisible, dismissed ->
             build(current, policy, localData, network, tutorialVisible, dismissed)
         }
+    }
+
+    private fun followedChapters(key: HomeFeedKey): Flow<List<MediaItem>> {
+        val store = subscriptions ?: return flowOf(emptyList())
+        if (key.incognito || registry.get(key.siteId)?.seriesSource == null) return flowOf(emptyList())
+        return combine(store.observeSeriesFollows(key.siteId), store.observeInboxBySite(key.siteId), ::unreadFollowChapters)
+    }
+
+    private fun HomeFeedLoadState.visibleSections(siteId: SiteId, settings: AppSettings): List<FeedSection> {
+        val visible = rawSections.mapNotNull { section ->
+            if (section.items.isEmpty() && (!section.isRanked || section.subtitle.isBlank())) null
+            else section.copy(items = section.items.withLocalizedTags(dictionary, settings.translateTags))
+        }
+        return settings.sortSectionsByUsage(siteId, visible) { it.id }
     }
 
     private fun build(
@@ -89,17 +116,12 @@ internal class HomeFeedStateFlow(
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
         val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()
-        val sections = if (aligned) {
-            val visibleSections = network.rawSections.mapNotNull { section ->
-                if (section.items.isEmpty()) null else section.copy(items = section.items.withLocalizedTags(dictionary, translateTags))
-            }
-            settings.sortSectionsByUsage(siteId, visibleSections) { it.id }
-        } else {
-            emptyList()
-        }
+        val sections = if (aligned) network.visibleSections(siteId, settings) else emptyList()
         val rawHeroes = if (aligned) network.rawHeroItems.withLocalizedTags(dictionary, translateTags) else emptyList()
         val heroes = if ((kind ?: descriptor?.primaryKind) == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
-        val watching = continueWatching(local.watchProgress)
+        val watching = if (descriptor?.primaryKind == MediaKind.AUDIO) {
+            local.watchProgress.filter(CompletionPolicy::isWatchResumable).take(12)
+        } else continueWatching(local.watchProgress)
         val reading = continueReading(local.readingHistory)
         val readingMarkers = buildMap {
             local.readingProgress.forEach { put(it.mediaId, it.progressFraction) }
@@ -133,6 +155,7 @@ internal class HomeFeedStateFlow(
             hasMore = aligned && network.hasMore,
             currentPage = if (aligned) network.currentPage else 1,
             continueWatching = watching,
+            followedUpdates = local.updates,
             resumeReading = reading.firstOrNull(),
             continueReading = reading,
             watchProgressMap = local.watchProgress.associate { it.mediaId to it.progressFraction },
@@ -167,5 +190,17 @@ internal class HomeFeedStateFlow(
         val browsePosition: BrowsePosition? = null,
         val dictRevision: Long = 0L,
         val key: HomeFeedKey? = null,
+        val updates: List<MediaItem> = emptyList(),
     )
+}
+
+internal fun unreadFollowChapters(follows: List<SeriesFollow>, inbox: List<UpdateInboxItem>): List<MediaItem> {
+    val active = follows.associateBy { "${it.siteId.value}:${it.seriesId}" }
+    return inbox.asSequence()
+        .filter { !it.isRead && it.sourceKind == InboxSourceKind.SERIES_FOLLOW && it.item.siteId == active[it.sourceId]?.siteId }
+        .sortedByDescending { it.discoveredAt }
+        .map { it.item }
+        .distinctBy { it.browseKey }
+        .take(12)
+        .toList()
 }

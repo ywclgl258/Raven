@@ -36,6 +36,7 @@ internal fun ReaderEventEffects(
                 snapshotFlow { !currentPicker.isBusy() }.first { it }
                 actions.streams.handleCommand(head.id) { event ->
                     when (event) {
+                        is ReaderEvent.OpenDirectory -> with(event.item) { navigator.openGallery(siteId, id, url) }
                         is ReaderEvent.OpenNextQueueItem -> currentActions.navigationActions.openQueuedItem(event) {
                             navigator.deliverQueueItem(event.nextItem, event.replacement.token, event.replacement.offlineOnly)
                         }

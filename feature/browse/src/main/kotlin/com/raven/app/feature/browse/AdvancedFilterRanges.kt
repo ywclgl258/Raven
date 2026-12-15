@@ -20,9 +20,10 @@ import com.raven.app.core.model.AdvancedFilterField
 @Composable
 internal fun AdvancedFilterDraft.ReleaseFields(
     supportedFilters: Set<AdvancedFilterField>,
+    audio: Boolean,
 ) {
     if (AdvancedFilterField.BRAND in supportedFilters) {
-        RavenGroupedSection(title = "厂商 / 品牌") {
+        RavenGroupedSection(title = if (audio) "社团" else "厂商 / 品牌") {
             CompactSheetTextField(
                 value = brandInput,
                 onValueChange = { brandInput = it },

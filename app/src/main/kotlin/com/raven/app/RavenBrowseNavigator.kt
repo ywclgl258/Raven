@@ -149,12 +149,11 @@ private class RavenBrowseNavigator(
         navController.navigate(route) { launchSingleTop = true }
     }
 
-    override fun openSiteDirectory(siteId: SiteId, section: String) {
-        navController.navigate(
-            RavenRoute.SiteDirectory(siteId = siteId.value, section = section),
-        ) {
-            launchSingleTop = true
-        }
+    override fun openSiteDirectory(siteId: SiteId, section: String) =
+        openSiteDirectory(RavenRoute.SiteDirectory(siteId.value, section))
+
+    override fun openSiteDirectory(route: RavenRoute.SiteDirectory) {
+        navController.navigate(route) { launchSingleTop = true }
     }
 
     override fun openSiteFunctions(siteId: SiteId) {

@@ -1,5 +1,7 @@
 package com.raven.app.feature.browse
 
+import com.raven.app.core.sitespi.DirectorySource
+import com.raven.app.core.sitespi.SitePlugin
 import app.cash.turbine.test
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaKind
@@ -78,7 +80,40 @@ class SiteDirectoryRequestTest {
         }
     }
 
+    @Test
+    fun loadedDirectoryDoesNotSendTheLocalNeedleOrRequestPageTwo() = runTest(mainRule.dispatcher) {
+        val requests = mutableListOf<Pair<Int, String?>>()
+        val vm = directoryModel(localSnapshot = true) { _, page, query ->
+            requests += page to query
+            (1..400).map { entry("name-$it") }
+        }
+        vm.uiState.test {
+            runCurrent()
+            vm.updateFilterQuery("name-401")
+            vm.submitRemoteFilter()
+            vm.loadNextPage()
+            runCurrent()
+            val empty = expectMostRecentItem()
+            assertEquals(400, empty.totalLoadedCount)
+            assertEquals(emptyList<DirectoryDisplayEntry>(), empty.entries)
+            assertFalse(empty.hasMore)
+            vm.updateFilterQuery("name-400")
+            vm.refresh()
+            runCurrent()
+            assertEquals("name-400", expectMostRecentItem().entries.single().entry.id)
+            assertEquals(listOf(1 to null, 1 to null), requests)
+            vm.selectSection("artists")
+            runCurrent()
+            assertFalse(expectMostRecentItem().loadedOnly)
+            vm.loadNextPage()
+            runCurrent()
+            assertEquals(2 to null, requests.last())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun directoryModel(
+        localSnapshot: Boolean = false,
         load: suspend (String, Int, String?) -> List<DirectoryEntry>,
     ): SiteDirectoryViewModel {
         val harness = BrowseTestHarness(mainRule.dispatcher)
@@ -91,9 +126,14 @@ class SiteDirectoryRequestTest {
             ),
             directoryHandler = load,
         )
+        val directory = object : SitePlugin by plugin {
+            override val directorySource = object : DirectorySource by requireNotNull(plugin.directorySource) {
+                override fun loadedOnly(section: String) = localSnapshot && section == "tags"
+            }
+        }
         return SiteDirectoryViewModel(
             route = RavenRoute.SiteDirectory(siteId = SiteId.R34V.value, section = "tags"),
-            siteRegistry = SiteRegistry(listOf(plugin)),
+            siteRegistry = SiteRegistry(listOf(directory)),
             preferencesRepository = harness.preferencesRepository,
             dispatchers = harness.dispatchers,
         )

@@ -33,6 +33,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 internal fun PlayerSurfaceErrorOverlay(
     message: String,
     requiresAuth: Boolean,
+    ageConfirmation: Boolean = false,
     hasExternalPlayers: Boolean,
     onRetry: () -> Unit,
     onOpenLocalLibrary: (() -> Unit)?,
@@ -49,7 +50,7 @@ internal fun PlayerSurfaceErrorOverlay(
     val primaryLabel = when {
         isLocalVideoMissing -> stringResource(R.string.player_open_local_library)
         canVerifyChallenge -> "打开安全验证"
-        requiresAuth -> "前往登录"
+        requiresAuth -> if (ageConfirmation) "本站年龄确认" else "前往登录"
         else -> "重试"
     }
     val primaryTag = if (isLocalVideoMissing) {

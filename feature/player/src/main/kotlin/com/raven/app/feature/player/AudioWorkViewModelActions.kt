@@ -48,28 +48,19 @@ internal fun AudioWorkViewModel.loadContent() {
             } else {
                 null
             }
-            val (resumeTrack, resumePosMs) = AudioWorkViewModel.resolveAudioResumeTarget(saved, detail.streams.size)
-            val resumeTarget = if (detail.streams.isNotEmpty() && (resumeTrack > 0 || resumePosMs > 0L)) {
-                AudioResumeTarget(
-                    trackIndex = resumeTrack,
-                    positionMs = resumePosMs,
-                )
-            } else {
-                null
-            }
             contentState.update {
                 it.copy(
                     isLoading = false,
                     detail = detail,
                     loadError = emptyStreamError,
-                    savedResume = resumeTarget,
+                    savedResume = AudioWorkViewModel.resolveAudioResumeTarget(saved, it.editedStreams ?: detail.streams),
                 )
             }
             cacheDetailTagsIfAllowed(resolvedMediaId, detail)
             historyRepository?.observeWatchProgress(siteId, resolvedMediaId)?.collect { progress ->
-                val (track, position) = AudioWorkViewModel.resolveAudioResumeTarget(progress, detail.streams.size)
-                val resume = AudioResumeTarget(track, position).takeIf { track > 0 || position > 0L }
-                contentState.update { it.copy(savedResume = resume) }
+                contentState.update {
+                    it.copy(savedResume = AudioWorkViewModel.resolveAudioResumeTarget(progress, it.editedStreams ?: detail.streams))
+                }
             }
         } catch (ce: CancellationException) {
             throw ce
@@ -268,7 +259,14 @@ private fun AudioWorkViewModel.applyEditedTracks(
     resetPosition: Boolean,
 ) {
     val labels = streams.map { it.label }
-    contentState.update { it.copy(editedStreams = streams, editedTrackLabels = labels) }
+    contentState.update { state ->
+        val previous = state.editedStreams ?: state.detail?.streams.orEmpty()
+        val resume = state.savedResume?.let { saved ->
+            val track = previous.getOrNull(saved.trackIndex)
+            streams.indices.singleOrNull { streams[it] === track }?.let { saved.copy(trackIndex = it) }
+        }
+        state.copy(editedStreams = streams, editedTrackLabels = labels, savedResume = resume)
+    }
     val state = uiState.value.let { it.copy(playbackStreams = streams) }
     val detail = state.detail ?: return
     if (!state.isLoadedWorkActive) return

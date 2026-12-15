@@ -152,7 +152,10 @@ class CospieSitePlugin(
         isAuthenticated = confirmed, epoch = sessions.authEpoch(id), automaticAgeConfirmation = automaticConfirmationAllowed(),
     )
 
-    private fun ageRequired() = SiteException.AuthRequired("浏览 Cospie 前需要确认已满 18 周岁，且当地允许访问。", id)
+    private fun ageRequired(): SiteException.AuthRequired {
+        val status = if (automaticConfirmationAllowed()) "已授权自动恢复，可在站点设置关闭。" else "未授权自动恢复。"
+        return SiteException.AuthRequired("本站年龄确认：请确认已满 18 周岁且当地允许访问。$status", id)
+    }
 
     private fun parseDocument(html: String, finalUrl: String): Document {
         if (CospieParser.siteUri(finalUrl) == null) throw SiteException.ParseError("Cospie 页面跳转到了站外", id)

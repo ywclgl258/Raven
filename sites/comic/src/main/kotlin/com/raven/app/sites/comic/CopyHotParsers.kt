@@ -9,6 +9,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeBool
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
@@ -69,6 +70,10 @@ internal object CopyHotParsers {
             dateLabel = updated,
             author = authors.firstOrNull(),
             tags = tags,
+            extra = if (siteId == SiteId.RELAMANHUA) {
+                val locked = obj.safeBool("is_lock") || rawObj.safeBool("is_lock")
+                mapOf("accessLabel" to if (locked) "阅读受限" else RELA_ACCESS_UNKNOWN)
+            } else emptyMap(),
         )
     }
 

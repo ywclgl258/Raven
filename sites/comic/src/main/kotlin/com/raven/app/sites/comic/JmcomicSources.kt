@@ -9,6 +9,7 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -20,19 +21,31 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import kotlinx.coroutines.CancellationException
 
+private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String) = withMirror { host ->
+    val url = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", albumId))
+    parseAlbum(fetchDocument(url, host), albumId)
+}
+
+private fun JmcomicSitePlugin.ParsedAlbum.missingChapter(id: String) = GalleryDetail(
+    item = item.copy(
+        kind = MediaKind.SERIAL_COMIC,
+        extra = item.extra + mapOf("comicId" to item.id, "missingChapterId" to "chapter-$id", "requireChapterMatch" to "true"),
+    ),
+    description = description,
+    pageCount = 0,
+    chaptersUrl = "${item.url}#${JmcomicSitePlugin.CHAPTERS_FRAGMENT}",
+)
+
+private fun JmcomicSitePlugin.albumContext(url: ComicUrl): String? =
+    url.fragment?.takeIf { it.startsWith("album=") }?.substringAfter('=')?.takeIf(::isValidId)
+
 internal fun jmcomicSeriesSource(plugin: JmcomicSitePlugin): SeriesSource = object : SeriesSource {
     override suspend fun loadChapters(seriesId: String): List<MediaItem> {
         val cleanId = seriesId.trim()
         if (!plugin.isValidId(cleanId)) {
             throw SiteException.ParseError("无法识别禁漫天堂漫画编号：$seriesId", siteId = SiteId.JMCOMIC)
         }
-        return plugin.withMirror { host ->
-            val doc = plugin.fetchDocument(
-                plugin.canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", cleanId)),
-                host,
-            )
-            plugin.buildChapterFeed(plugin.parseAlbum(doc, cleanId)).items
-        }
+        return plugin.buildChapterFeed(plugin.loadAlbum(cleanId)).items
     }
 }
 
@@ -90,18 +103,27 @@ internal fun jmcomicSearchSource(plugin: JmcomicSitePlugin): SearchSource = obje
 
 internal fun jmcomicGallerySource(plugin: JmcomicSitePlugin): GallerySource = object : GallerySource {
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-        val identity = plugin.parseIdentity(url)
-            ?: throw SiteException.ParseError("无法识别禁漫天堂漫画地址：$url", siteId = SiteId.JMCOMIC)
-        val album = if (identity.kind == "album") {
-            plugin.withMirror { host ->
-                val doc = plugin.fetchDocument(plugin.canonicalResourceUrl(identity), host)
-                plugin.parseAlbum(doc, identity.id)
-            }
-        } else {
-            null
-        }
-        val chapter = plugin.loadChapter(album?.readingId ?: identity.id, forceReload = false)
-        return plugin.buildGalleryDetail(album, chapter)
+        val parsed = plugin.parseSiteUrl(url)
+        val identity = parsed?.let { plugin.parseIdentity(it) }
+            ?: throw SiteException.ParseError("无法识别禁漫天堂漫画地址", siteId = SiteId.JMCOMIC)
+        val albumId = if (identity.kind == "album") identity.id else plugin.albumContext(parsed)
+        val album = albumId?.let { plugin.loadAlbum(it) }
+        if (album == null) return plugin.buildGalleryDetail(null, plugin.loadChapter(identity.id, false))
+        val episode = if (identity.kind == "photo") {
+            album.episodes.firstOrNull { it.id == identity.id } ?: return album.missingChapter(identity.id)
+        } else null
+        val chapterId = episode?.id ?: album.readingId
+        val detail = plugin.buildGalleryDetail(album, plugin.loadChapter(chapterId, false))
+        if (episode == null && album.episodes.size < 2) return detail
+        val item = if (episode == null) detail.item else detail.item.copy(
+            id = "chapter-$chapterId",
+            title = "${album.item.title} · ${episode.title}",
+        )
+        val chapterUrl = plugin.canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("photo", chapterId))
+        return detail.copy(
+            item = item.inJmAlbum(album.item.id, chapterId, chapterUrl),
+            chaptersUrl = "${album.item.url}#${JmcomicSitePlugin.CHAPTERS_FRAGMENT}",
+        )
     }
 
     override suspend fun loadGalleryPage(
@@ -166,7 +188,7 @@ internal fun jmcomicLinkResolver(plugin: JmcomicSitePlugin): LinkResolver = obje
             return when {
                 identity.kind == "album" && parsed.fragment == JmcomicSitePlugin.CHAPTERS_FRAGMENT ->
                     "$base#${JmcomicSitePlugin.CHAPTERS_FRAGMENT}"
-                identity.kind == "photo" && plugin.parsePositiveInt(parsed.fragment) != null ->
+                identity.kind == "photo" && (plugin.parsePositiveInt(parsed.fragment) != null || plugin.albumContext(parsed) != null) ->
                     "$base#${parsed.fragment}"
                 else -> base
             }
@@ -193,7 +215,7 @@ internal fun jmcomicLinkResolver(plugin: JmcomicSitePlugin): LinkResolver = obje
                 ResolvedLink.Gallery(
                     siteId = SiteId.JMCOMIC,
                     id = "chapter-${identity.id}",
-                    canonicalUrl = if (pageIndex != null) "$base#$pageIndex" else base,
+                    canonicalUrl = if (pageIndex != null || plugin.albumContext(parsed) != null) "$base#${parsed.fragment}" else base,
                     pageIndex = pageIndex,
                 )
             }

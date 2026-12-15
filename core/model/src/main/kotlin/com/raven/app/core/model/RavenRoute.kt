@@ -63,6 +63,7 @@ sealed interface RavenRoute {
     data class SiteDirectory(
         val siteId: String,
         val section: String,
+        val parentTitle: String? = null,
     ) : LookupResults
 
     @Serializable

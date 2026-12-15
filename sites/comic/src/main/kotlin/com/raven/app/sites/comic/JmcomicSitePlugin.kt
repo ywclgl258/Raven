@@ -172,7 +172,7 @@ class JmcomicSitePlugin @JvmOverloads constructor(
             displayName = "JMComic",
             shortName = "JMComic",
             primaryKind = MediaKind.COMIC,
-            supportedKinds = setOf(MediaKind.COMIC),
+            supportedKinds = setOf(MediaKind.COMIC, MediaKind.SERIAL_COMIC),
             defaultHost = ALL_HOSTS.first(),
             mirrorHosts = ALL_HOSTS.drop(1),
             capabilities = setOf(

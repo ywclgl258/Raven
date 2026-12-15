@@ -68,6 +68,7 @@ data class HomeUiState(
     val hasMore: Boolean = false,
     val currentPage: Int = 1,
     val continueWatching: List<WatchProgress> = emptyList(),
+    val followedUpdates: List<MediaItem> = emptyList(),
     val resumeReading: ReadingProgress? = null,
     val continueReading: List<ReadingProgress> = emptyList(),
     val watchProgressMap: Map<String, Float> = emptyMap(),
@@ -158,7 +159,7 @@ class HomeViewModel(
         }
     }.shareIn(viewModelScope, SharingStarted.Lazily, replay = 1)
 
-    val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore)
+    val uiState = HomeFeedStateFlow(siteRegistry, sites, tagDictionary, sessionStore, dependencies.subscriptions)
         .observe(
             preferencesRepository.settings, siteKeyFlow, loader.state, showSiteSwitchTutorial, positions.dismissedKeys,
             historyRepository, shelfRepository, browsePositionRepository, dependencies.tagDictionaryRepository,

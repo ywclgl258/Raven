@@ -99,7 +99,11 @@ private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             defaultSort = FeedSort.NEWEST,
             mediaKind = MediaKind.PHOTO,
         ),
-    ),
+    ).map { section ->
+        if (section.id == "latest") section else section.copy(
+            groupTitle = if (section.id in setOf("asian", "european", "vietnamese")) "地区" else "风格",
+        )
+    },
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
     networkProfile = SiteNetworkProfile(
         referer = "https://4kup.net/",
@@ -121,6 +125,12 @@ private val postRule = PostUrlRule(
 
 internal fun buildFourKupConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
+    restrictMediaHosts = true,
+    detailLabels = { doc, pages, _ ->
+        val full = pages.count { it.originalImageUrl != null }
+        val source = if (doc.selectFirst("a[href*=/category/ai-enhanced/], article.category-ai-enhanced") != null) "AI 增强 · " else ""
+        mapOf("galleryStatus" to "${source}$full 张灯箱原图 · ${pages.size - full} 张仅预览")
+    },
     routeScheme = PhotoRouteScheme.WordPressPath(),
     postUrlRule = postRule,
     cardSpec = CardSpec(
@@ -132,6 +142,7 @@ internal fun buildFourKupConfig(): PhotoSiteConfig = PhotoSiteConfig(
     imageSpec = ImageExtractionSpec.DomImages(
         containerSelectors = listOf("div#gallery", "div.entry-content", "article"),
         imageSelector = "a.thumb-photo[href], img",
+        originalAnchorSelector = "a.thumb-photo[href]",
         allowedUrlSubstrings = setOf("googleusercontent.com", "ggpht.com"),
         preferAnchorHref = true,
     ),

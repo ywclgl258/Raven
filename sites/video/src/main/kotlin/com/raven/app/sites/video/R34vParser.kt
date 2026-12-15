@@ -110,7 +110,7 @@ internal object R34vParser {
                     ?: pathPageRegex.find(a.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
             }.maxOrNull()
             ?: current
-        val safeTotal = total.coerceAtLeast(current)
+        val safeTotal = if (request.isR34vRecommendation) 1 else total.coerceAtLeast(current)
         val hasMore = current < safeTotal
         return FeedPage(
             items = videos,

@@ -23,10 +23,10 @@ import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 
 @Composable
-private fun SearchScopeChip(scope: SearchScope, selectedScope: SearchScope, onSelectScope: (SearchScope) -> Unit) {
+private fun SearchScopeChip(scope: SearchScope, state: SearchUiState, onSelectScope: (SearchScope) -> Unit) {
     RavenFilterChip(
-        label = scope.displayLabel(),
-        selected = selectedScope == scope,
+        label = state.scopeLabel(scope),
+        selected = state.scope == scope,
         onClick = { onSelectScope(scope) },
         modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}"),
     )
@@ -106,7 +106,7 @@ private fun SingleSiteFilterSheetRows(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             uiState.supportedScopes.forEach { scope ->
-                SearchScopeChip(scope, uiState.scope) {
+                SearchScopeChip(scope, uiState) {
                     queryActions.onSelectScope(it)
                     onDismiss()
                 }

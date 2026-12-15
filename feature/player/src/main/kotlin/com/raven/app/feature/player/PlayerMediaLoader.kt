@@ -11,6 +11,8 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.playbackSources
+import com.raven.app.core.sitespi.withPlaybackSources
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,6 +43,7 @@ internal class PlayerMediaLoader(
 
     internal var metadataEnrichJob: Job? = null
     internal var refreshStreamJob: Job? = null
+    internal var sourceRetryJob: Job? = null
     internal var seekPreviewJob: Job? = null
     internal var seekPreviewRequests: Channel<Long>? = null
     internal var seekPreviewController: SeekPreviewController? = null
@@ -63,6 +66,9 @@ internal class PlayerMediaLoader(
     fun hasVideoDownloadSource(siteId: SiteId?): Boolean =
         siteId != null && !siteId.isLocal && siteRegistry.get(siteId)?.videoSource != null
 
+    fun usesAgeConfirmation(siteId: SiteId): Boolean =
+        siteRegistry.get(siteId)?.authProvider?.mode == com.raven.app.core.sitespi.AuthMode.AgeConfirmation
+
     fun supportsChallengeVerification(siteId: SiteId): Boolean =
         !siteId.isLocal &&
             siteRegistry.get(siteId)?.descriptor?.hasCapability(com.raven.app.core.model.SiteCapability.CHALLENGE_VERIFICATION) == true
@@ -71,6 +77,7 @@ internal class PlayerMediaLoader(
     fun cancelPendingWork() {
         metadataEnrichJob?.cancel()
         refreshStreamJob?.cancel()
+        sourceRetryJob?.cancel()
         clearSeekPreviewFrame()
         lastHandledEndedKey = null
     }
@@ -126,18 +133,19 @@ internal class PlayerMediaLoader(
         }
     }
 
-    private fun addDiscoveredStreams(detail: VideoDetail) {
+    internal fun addDiscoveredStreams(detail: VideoDetail) {
         val previous = session.localState.value.ui.detail ?: return
         val target = session.activeTarget.value ?: return
         val engine = playback.state.value
         if (!engine.isInitialized || engine.isOffline || engine.siteId != target.siteId ||
             engine.mediaId != target.mediaId || engine.sourceUrl != target.url
         ) return
-        if (previous.item != detail.item || engine.availableStreams != previous.streams ||
-            detail.streams.size <= previous.streams.size || !detail.streams.containsAll(previous.streams)
+        if (engine.availableStreams != previous.streams ||
+            previous.withPlaybackSources(detail.playbackSources).item != detail.item ||
+            !detail.streams.containsAll(previous.streams)
         ) return
-        if (playback.expandStreams(engine, detail.streams)) {
-            session.localState.update { it.copy(ui = it.ui.copy(detail = previous.copy(streams = detail.streams))) }
+        if (detail.streams == previous.streams || playback.expandStreams(engine, detail.streams)) {
+            session.localState.update { it.copy(ui = it.ui.copy(detail = detail)) }
         }
     }
 
@@ -186,7 +194,7 @@ internal class PlayerMediaLoader(
                 session.localState.update { it.copy(ui = it.ui.copy(loadError = "未找到可播放的视频流")) }
             } else if (detail.externalPlayers.any { it.url == detail.item.url && it.provider.isNotBlank() }) {
                 session.localState.update {
-                    it.copy(ui = it.ui.copy(loadError = "此站使用网页播放器，可通过「站外播放」在原页选源"))
+                    it.copy(ui = it.ui.copy(loadError = detail.sourceFallbackMessage()))
                 }
             } else {
                 session.postNotice("当前页面未提供应用内播放源")

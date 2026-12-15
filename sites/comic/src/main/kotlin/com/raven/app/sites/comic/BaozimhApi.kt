@@ -2,7 +2,6 @@ package com.raven.app.sites.comic
 
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.GalleryDetail
-import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteException
@@ -73,14 +72,7 @@ internal suspend fun BaozimhSitePlugin.loadChapterDetail(
         .getOrNull()
     val ch = comicMeta?.chapters?.firstOrNull { it.slot == slot }
     val cdnIdx = parseCdnIndex(rawUrl)
-    val images = loadChapterImages(comicId, slot, forceReload = false)
-    val pages = images.mapIndexed { index, rawImg ->
-        GalleryPage(
-            index = index + 1,
-            pageUrl = pageAddress(comicId, slot, index + 1, cdnIdx),
-            imageUrl = applyImageCdn(rawImg, cdnIdx),
-        )
-    }
+    val pages = loadChapterPages(comicId, slot, cdnIdx)
     val title = listOfNotNull(comicMeta?.title, ch?.name ?: slot)
         .filter { it.isNotBlank() }
         .joinToString(" · ")

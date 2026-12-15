@@ -75,6 +75,7 @@ interface BrowseNavigator {
     fun openSiteFeed(route: RavenRoute.SiteFeed)
 
     fun openSiteDirectory(siteId: SiteId, section: String)
+    fun openSiteDirectory(route: RavenRoute.SiteDirectory) = openSiteDirectory(SiteId.of(route.siteId), route.section)
 
     fun openSiteFunctions(siteId: SiteId)
 
@@ -164,8 +165,11 @@ fun BrowseNavigator.openResolvedLink(
             }
         }
         is ResolvedLink.Directory -> openSiteDirectory(
-            siteId = link.siteId,
-            section = link.section,
+            RavenRoute.SiteDirectory(
+                link.siteId.value,
+                link.section,
+                parentTitle = fallbackTitle?.takeIf { link.section.startsWith("series:") },
+            ),
         )
         is ResolvedLink.Novel -> openNovel(
             siteId = link.siteId,

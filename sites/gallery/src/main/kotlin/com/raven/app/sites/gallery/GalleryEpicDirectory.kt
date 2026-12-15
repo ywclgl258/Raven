@@ -125,5 +125,5 @@ internal fun parseDirectoryDocument(
             coverUrl = coverUrl,
             itemCount = itemCount,
         )
-    }.distinctBy { it.url }
+    }.distinctBy { it.kind to it.id }
 }

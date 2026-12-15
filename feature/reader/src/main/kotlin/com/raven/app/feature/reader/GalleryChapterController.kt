@@ -116,12 +116,20 @@ internal class GalleryChapterController(
             val resume = readingHistory.asSequence().filter { it.mediaId in chapterIds }
                 .latestSerialChapter(siteId, work) ?: return@launch
             val chapter = chapters.singleOrNull { it.id == resume.mediaId } ?: return@launch
+            chapter.chapterRestriction?.let {
+                snackbar(it)
+                return@launch
+            }
             val snapshot = try {
                 withContext(dispatchers.io) { pageLoader.loadDetail(siteId, chapter.id, chapter.url, offlineOnly = false) }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
                 snackbar(error.message?.takeIf(String::isNotBlank) ?: "历史续读章节加载失败，请手动选话")
+                return@launch
+            }
+            snapshot.detail.item.chapterRestriction?.let {
+                snackbar(it)
                 return@launch
             }
             val resumedId = snapshot.detail.item.id.ifBlank { chapter.id }

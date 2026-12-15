@@ -74,18 +74,8 @@ internal class CopyCatalogFeedRequests(
     }
 
     suspend fun loadRankFeed(section: String, page: Int): FeedPage {
-        val dateType = when (section) {
-            "rank_week" -> "week"
-            "rank_month" -> "month"
-            "rank_total" -> "total"
-            else -> "day"
-        }
-        val title = when (dateType) {
-            "week" -> "周榜"
-            "month" -> "月榜"
-            "total" -> "总榜"
-            else -> "日榜"
-        }
+        val dateType = section.removePrefix("rank_")
+        val title = copyHotRankTitles.getValue(section)
         val offset = pageOffset(page, PAGE_SIZE)
         val results = apiCopyOrHot(
             "ranks",

@@ -22,34 +22,6 @@ import java.nio.ByteOrder
 
 class HitomiSitePluginTest {
 
-    private val sampleHashA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab012f"
-    // bucket for sampleHashA: last(1)='f' + last(3).take(2)='12' -> 0xf12 = 3858
-    private val sampleHashB = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876540040"
-    // bucket for sampleHashB: last(1)='0' + last(3).take(2)='04' -> 0x004 = 4
-
-    private val sampleGgJs = """
-        'use strict';
-        var gg = {
-          m: function(g) {
-            var o = 0;
-            switch (g) {
-              case 3858:
-              case 100:
-                o = 1;
-                break;
-            }
-            return o;
-          },
-          b: '1740000000/'
-        };
-    """.trimIndent()
-
-    private fun packBigEndianInts(ids: List<Int>): ByteArray {
-        val buf = ByteBuffer.allocate(ids.size * 4).order(ByteOrder.BIG_ENDIAN)
-        ids.forEach { buf.putInt(it) }
-        return buf.array()
-    }
-
     private fun packDataEntry(ids: List<Int>): ByteArray {
         val buf = ByteBuffer.allocate(4 + ids.size * 4).order(ByteOrder.BIG_ENDIAN)
         buf.putInt(ids.size)
@@ -83,31 +55,6 @@ class HitomiSitePluginTest {
         }
         return buf.array()
     }
-
-    private fun galleryJs(id: Int, title: String = "Hitomi Book $id", blocked: Boolean = false): String = """
-        var galleryinfo = {
-          "id": "$id",
-          "title": "$title",
-          "japanese_title": "日本語タイトル $id",
-          "language": "chinese",
-          "language_localname": "中文",
-          "type": "doujinshi",
-          "date": "2026-02-01 12:00:00-05",
-          "blocked": $blocked,
-          "artists": [{"artist": "alpha artist"}],
-          "groups": [{"group": "beta circle"}],
-          "parodys": [{"parody": "original"}],
-          "characters": [{"character": "heroine"}],
-          "tags": [
-            {"tag": "sole female", "female": "1", "male": ""},
-            {"tag": "glasses", "female": "", "male": "1"}
-          ],
-          "files": [
-            {"hash": "$sampleHashA", "width": 1200, "height": 1700, "name": "01.webp"},
-            {"hash": "$sampleHashB", "width": 1200, "height": 1700, "name": "02.webp"}
-          ]
-        };
-    """.trimIndent()
 
     @Test
     fun `gg js regex parser routes webp page and thumbnail urls without js evaluation`() {

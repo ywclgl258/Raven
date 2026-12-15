@@ -12,6 +12,11 @@ internal fun Sequence<ReadingProgress>.latestSerialChapter(siteId: SiteId, work:
     filter { it.siteId == siteId && it.workId == work && it.currentPage > 0 && it.toResumeRecord().provenChapterId() != null }
         .maxWithOrNull(compareBy(ReadingProgress::updatedAt, ReadingProgress::mediaId))
 
+internal val MediaItem.chapterRestriction: String?
+    get() = if (extra["chapterRestricted"] == "true") {
+        extra["accessLabel"]?.takeIf(String::isNotBlank) ?: "本章受限"
+    } else null
+
 internal fun isMatchingSerialChapter(
     chapter: MediaItem,
     currentChapterId: String,

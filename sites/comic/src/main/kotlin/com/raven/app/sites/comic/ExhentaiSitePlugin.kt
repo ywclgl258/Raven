@@ -24,7 +24,7 @@ class ExhentaiSitePlugin(
         id = SiteId.EXHENTAI,
         displayName = "ExHentai",
         defaultHost = "exhentai.org",
-        accessNote = "需登录及账号权限",
+        accessNote = "与 E-Hentai 共享登录，本站单独验证访问权限",
         requiresAuthGate = true,
     )
 

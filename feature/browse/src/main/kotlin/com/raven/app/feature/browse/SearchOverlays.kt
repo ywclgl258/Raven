@@ -55,7 +55,10 @@ internal fun SearchSaveSheet(
         val summary = if (uiState.mode == SearchMode.CROSS_SITE) {
             "跨站搜索 · ${uiState.selectedCrossSiteIds.size} 个站点 · ${uiState.sort.displayLabel()}"
         } else {
-            "${activeSite?.displayName ?: "当前站点"} · ${uiState.scope.displayLabel()} · ${uiState.sort.displayLabel()}"
+            listOfNotNull(
+                activeSite?.displayName ?: "当前站点", uiState.scopeLabel(), uiState.sort.displayLabel(),
+                uiState.advancedFilters.pageSummary(uiState.comicLanguage),
+            ).joinToString(" · ")
         }
         SaveSearchSheet(
             suggestedName = suggested,

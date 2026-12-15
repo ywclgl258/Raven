@@ -19,6 +19,7 @@ import com.raven.app.core.model.TimeBookmark
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.sourceId
+import com.raven.app.core.sitespi.playbackSources
 import kotlin.math.abs
 
 /**
@@ -37,6 +38,7 @@ data class PlayerLocalUiState(
     val loadError: String? = null,
     val isLocalVideoMissing: Boolean = false,
     val requiresAuth: Boolean = false,
+    val ageConfirmation: Boolean = false,
     val challengeRequired: Boolean = false,
     val supportsChallengeVerification: Boolean = false,
     val hasSeekPreview: Boolean = false,
@@ -160,10 +162,10 @@ data class PlayerUiState(
         )
 
     val hasNativeSources: Boolean
-        get() = availableStreams.any { it.sourceId != null }
+        get() = availableStreams.any { it.sourceId != null } || local.detail?.playbackSources?.isNotEmpty() == true
 
     val canChooseQuality: Boolean
-        get() = !isOffline && !isLocal && availableStreams.size > 1
+        get() = !isOffline && !isLocal && (availableStreams.size > 1 || local.detail?.playbackSources?.isNotEmpty() == true)
 
     val existingBookmarkGroups: List<String>
         get() = timeBookmarks.mapNotNull { it.groupName.trim().takeIf(String::isNotEmpty) }.distinct()

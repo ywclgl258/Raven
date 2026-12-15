@@ -80,4 +80,34 @@ class Manwa2ChapterPaginationTest {
         const val CHAPTER_URL = "https://manwauu.cc/comic/777/301"
         const val PAGINATION_ONLY = """{"pagination":{"totalPages":3}}"""
     }
+
+    @Test
+    fun thirdPageKeepsTheSwitchedCdnDuringForcedReload() = runTest {
+        val source = chapterPlugin { images(it) }.gallerySource
+        val original = source.loadGalleryDetail(CHAPTER_URL).pages[2]
+        val switched = requireNotNull(source.reloadUrlOnError(SiteException.Network("offline"), original))
+        val detail = source.loadGalleryDetail(switched)
+        val page = source.loadGalleryPage(detail, 3, forceReload = true)
+        assertEquals(3, page.index)
+        assertEquals(switched, page.pageUrl)
+        assertEquals(Manwa2SitePlugin.CDN_HOSTS[1], ComicUrl.parse(page.imageUrl)?.host)
+        assertEquals("/301/3.webp", ComicUrl.parse(page.imageUrl)?.encodedPath)
+    }
+
+    @Test
+    fun declaredEleventhPageCannotCompleteOrCacheTheFirstTen() = runTest {
+        var overLimit = true
+        val requests = mutableListOf<Int>()
+        val source = chapterPlugin { page ->
+            requests += page
+            if (overLimit) images(page).replace(":3}", ":11}") else images(page)
+        }.gallerySource
+        val failure = runCatching { source.loadGalleryDetail(CHAPTER_URL) }.exceptionOrNull()
+        assertEquals((1..10).toList(), requests)
+        assertEquals(true, failure is SiteException.ParseError && failure.message.orEmpty().contains("不完整"))
+        overLimit = false
+        requests.clear()
+        assertEquals(3, source.loadGalleryDetail(CHAPTER_URL).pages.size)
+        assertEquals(listOf(1, 2, 3), requests)
+    }
 }

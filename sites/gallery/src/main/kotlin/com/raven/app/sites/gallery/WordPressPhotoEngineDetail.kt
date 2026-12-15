@@ -43,7 +43,7 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         val thumbsByPage = LinkedHashMap<Int, List<String?>>(contentPageCount)
         val sizes = ArrayList<Int>(contentPageCount)
         val fetchedExtras = if (contentPageCount > 1) {
-            fetchAlbumPages(contentPageCount) { loadAndCacheContentPage(canonical, it, forceReload = false) }
+            fetchAlbumPages(contentPageCount) { loadRequiredPage(canonical, it) }
         } else {
             emptyMap()
         }
@@ -56,7 +56,7 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
             if (extracted.images.isEmpty()) {
                 RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} content page $contentPage empty url=${LogRedactor.redactUrl(canonical)}")
                 throw SiteException.ParseError(
-                    message = "${descriptor.displayName} 第 $contentPage 分页未找到图片",
+                    message = "图集未加载完整，${descriptor.displayName} 第 $contentPage 分页未找到图片",
                     siteId = descriptor.id,
                 )
             }
@@ -69,7 +69,12 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
             contentPageUrlFor = { page -> config.postUrlRule.contentPageUrlBuilder(canonical, page) },
             resolvedImagesByPage = imagesByPage,
             resolvedThumbsByPage = thumbsByPage,
-        )
+        ).let { flat ->
+            val originals = (fetchedExtras.values + firstExtracted).flatMapTo(hashSetOf()) { it.originals }
+            if (originals.isEmpty()) flat else flat.map { page ->
+                if (page.imageUrl in originals) page.copy(originalImageUrl = page.imageUrl) else page
+            }
+        }
     } else {
         pages = emptyList()
     }
@@ -96,6 +101,7 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         dateLabel = dateLabel.ifBlank { null },
         author = metadata.authors.firstOrNull(),
         tags = metadata.tags,
+        extra = config.detailLabels?.invoke(firstDoc, pages, contentPageCount).orEmpty(),
     )
     val description = config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
         ?: detailParser.defaultDescription(totalImages, contentPageCount)
@@ -116,6 +122,13 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         fileSizeLabel = metadata.fileSizeLabel,
     )
 }
+
+private suspend fun WordPressPhotoEngine.loadRequiredPage(canonical: String, page: Int): ExtractedImages =
+    try {
+        loadAndCacheContentPage(canonical, page, forceReload = false)
+    } catch (error: SiteException.NotFound) {
+        throw SiteException.ParseError("图集未加载完整，第 $page 页不存在，请重试", descriptor.id)
+    }
 
 internal fun WordPressPhotoEngine.validateContentPageCount(doc: Document, canonical: String): Int {
     val claimed = detailParser.extractContentPageCount(doc)

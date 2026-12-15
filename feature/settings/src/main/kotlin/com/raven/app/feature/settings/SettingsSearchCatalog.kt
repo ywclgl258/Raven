@@ -57,7 +57,7 @@ internal enum class SettingsSection(
     ),
     ACCOUNTS(
         SettingsGroup.SITES, R.string.settings_access,
-        "管理站点账号 账户 登录 注销 cookie 站点安全验证会话 年龄验证 cloudflare account",
+        "管理站点账号 账户 登录 注销 cookie 站点安全验证会话 年龄验证 本站年龄确认 自动恢复 cloudflare account",
         footer = R.string.settings_access_footer,
         rows = { SiteAccessRows() },
     ),

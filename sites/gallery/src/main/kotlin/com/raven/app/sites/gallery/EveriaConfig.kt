@@ -109,6 +109,8 @@ private val postRule = PostUrlRule(
 
 internal fun buildEveriaConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
+    allowCookies = false,
+    detailLabels = { _, _, _ -> mapOf("tagScope" to "全站标签") },
     routeScheme = PhotoRouteScheme.WordPressPath(
         sectionPaths = SECTION_PATHS,
     ),

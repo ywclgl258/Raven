@@ -27,6 +27,8 @@ internal fun DirectoryLoadState.toDirectoryUiState(
     query: String,
     dictionary: TagDictionary,
     translateTags: Boolean,
+    loadedOnly: Boolean = false,
+    parentTitle: String? = null,
 ): SiteDirectoryUiState {
     val currentQuery = query.trim().takeIf { it.isNotEmpty() }
     val matchesLoadedQuery = currentQuery == loadedQuery
@@ -38,10 +40,12 @@ internal fun DirectoryLoadState.toDirectoryUiState(
     return SiteDirectoryUiState(
         site = site,
         activeSection = activeSection,
+        parentTitle = parentTitle?.takeIf(String::isNotBlank),
         sections = sections,
         filterQuery = query,
         entries = entries,
         totalLoadedCount = rawEntries.size,
+        loadedOnly = loadedOnly,
         isLoading = isLoading,
         isRefreshing = isRefreshing,
         isLoadingMore = isLoadingMore,

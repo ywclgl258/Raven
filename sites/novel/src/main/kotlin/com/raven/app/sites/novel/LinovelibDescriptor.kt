@@ -15,13 +15,23 @@ internal object LinovelibDescriptor {
     val SECTIONS: List<SiteSectionSpec> = listOf(
         SiteSectionSpec(
             id = "lastupdate",
+            groupTitle = "找新书",
             title = "最近更新",
             subtitle = "最新更新的轻小说章节",
             defaultSort = FeedSort.NEWEST,
             mediaKind = MediaKind.NOVEL,
         ),
         SiteSectionSpec(
+            id = "postdate",
+            groupTitle = "找新书",
+            title = "最新入库",
+            subtitle = "新收录轻小说作品",
+            defaultSort = FeedSort.NEWEST,
+            mediaKind = MediaKind.NOVEL,
+        ),
+        SiteSectionSpec(
             id = "allvisit",
+            groupTitle = "看榜",
             title = "总点击榜",
             subtitle = "全站人气总排行",
             defaultSort = FeedSort.VIEWS,
@@ -29,6 +39,7 @@ internal object LinovelibDescriptor {
         ),
         SiteSectionSpec(
             id = "monthvisit",
+            groupTitle = "看榜",
             title = "月点击榜",
             subtitle = "本月热门轻小说",
             defaultSort = FeedSort.VIEWS_MONTH,
@@ -36,20 +47,15 @@ internal object LinovelibDescriptor {
         ),
         SiteSectionSpec(
             id = "goodnum",
+            groupTitle = "看榜",
             title = "收藏榜",
-            subtitle = "读者收藏推荐榜",
+            subtitle = "按全站读者收藏量公开排名",
             defaultSort = FeedSort.LIKES,
             mediaKind = MediaKind.NOVEL,
         ),
         SiteSectionSpec(
-            id = "postdate",
-            title = "最新入库",
-            subtitle = "新收录轻小说作品",
-            defaultSort = FeedSort.NEWEST,
-            mediaKind = MediaKind.NOVEL,
-        ),
-        SiteSectionSpec(
             id = "full",
+            groupTitle = "读完结",
             title = "完结精选",
             subtitle = "已完结高人气轻小说",
             defaultSort = FeedSort.POPULAR,
@@ -74,7 +80,7 @@ internal object LinovelibDescriptor {
         accessNote = "免登录阅读轻小说正文；搜索功能受原站图形验证码限制暂不启用",
         feedSorts = listOf(FeedSort.NEWEST, FeedSort.VIEWS, FeedSort.VIEWS_MONTH, FeedSort.LIKES, FeedSort.POPULAR),
         sections = SECTIONS,
-        featuredSectionIds = listOf("lastupdate", "allvisit", "monthvisit", "full"),
+        featuredSectionIds = listOf("lastupdate", "allvisit", "monthvisit", "goodnum", "full"),
         networkProfile = SiteNetworkProfile(
             userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
             referer = "$BASE_URL/",

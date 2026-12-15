@@ -22,17 +22,7 @@ internal fun baozimhGallerySource(plugin: BaozimhSitePlugin): GallerySource = ob
         val parsedDetail = plugin.fetchComicDetail(comicId)
         val first = parsedDetail.chapters.firstOrNull()
         val cdnIdx = plugin.parseCdnIndex(url)
-        val pages = if (first != null) {
-            plugin.loadChapterImages(comicId, first.slot, forceReload = false).mapIndexed { index, rawImg ->
-                GalleryPage(
-                    index = index + 1,
-                    pageUrl = plugin.pageAddress(comicId, first.slot, index + 1, cdnIdx),
-                    imageUrl = plugin.applyImageCdn(rawImg, cdnIdx),
-                )
-            }
-        } else {
-            emptyList()
-        }
+        val pages = first?.let { plugin.loadChapterPages(comicId, it.slot, cdnIdx) }.orEmpty()
         return GalleryDetail(
             item = MediaItem(
                 siteId = SiteId.BAOZIMH,
@@ -75,50 +65,27 @@ internal fun baozimhGallerySource(plugin: BaozimhSitePlugin): GallerySource = ob
         if (pageIndex !in 1..detail.pageCount) {
             throw SiteException.NotFound("页码超出范围：$pageIndex / ${detail.pageCount}", siteId = SiteId.BAOZIMH)
         }
-        if (!forceReload) {
-            detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
-        }
+        val page = detail.pages.firstOrNull { it.index == pageIndex }
+        if (page != null && !forceReload && page.imageUrl.isNotBlank()) return page
+        if (page != null && page.pageUrl.isNotBlank()) return plugin.resolveChapterPage(page.pageUrl, forceReload)
+
         val comicId = detail.item.extra["comicId"].orEmpty()
             .ifBlank { plugin.extractComicId(detail.item.url).orEmpty() }
             .ifBlank { detail.item.id.substringBefore(':') }
-        val slot = detail.item.extra["chapterSlot"].orEmpty().ifBlank {
-            detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-                ?.let { plugin.parseChapterIdentity(it)?.second }
-                .orEmpty()
-        }
+        val slot = detail.item.extra["chapterSlot"].orEmpty()
+            .ifBlank { plugin.parseChapterIdentity(detail.item.url)?.second.orEmpty() }
         if (comicId.isBlank() || slot.isBlank()) {
             throw SiteException.ParseError("包子漫畫章节信息缺失", siteId = SiteId.BAOZIMH)
         }
-        val images = plugin.loadChapterImages(comicId, slot, forceReload = forceReload)
-        val rawImg = images.getOrNull(pageIndex - 1)
-            ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.BAOZIMH)
-        return GalleryPage(
-            index = pageIndex,
-            pageUrl = plugin.pageAddress(comicId, slot, pageIndex, cdnIdx = 0),
-            imageUrl = plugin.applyImageCdn(rawImg, 0),
-        )
+        val cdn = plugin.parseCdnIndex(detail.item.url)
+        return plugin.resolveChapterPage(plugin.pageAddress(comicId, slot, pageIndex, cdn), forceReload)
     }
 
     override suspend fun resolvePageImage(
         pageUrl: String,
         preferOriginal: Boolean,
         forceReload: Boolean,
-    ): GalleryPage {
-        val parsed = ComicUrl.parse(pageUrl)
-            ?: throw SiteException.ParseError("无法识别包子漫畫图页地址", siteId = SiteId.BAOZIMH)
-        val (comicId, slot) = plugin.parseChapterIdentity(pageUrl)
-            ?: throw SiteException.ParseError("无法识别包子漫畫章节编号", siteId = SiteId.BAOZIMH)
-        val pageIndex = parsed.fragment?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-        val cdnIdx = plugin.parseCdnIndex(pageUrl)
-        val images = plugin.loadChapterImages(comicId, slot, forceReload = forceReload)
-        val rawImg = images.getOrNull(pageIndex - 1)
-            ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.BAOZIMH)
-        return GalleryPage(
-            index = pageIndex,
-            pageUrl = plugin.pageAddress(comicId, slot, pageIndex, cdnIdx),
-            imageUrl = plugin.applyImageCdn(rawImg, cdnIdx),
-        )
-    }
+    ): GalleryPage = plugin.resolveChapterPage(pageUrl, forceReload)
 
     override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
         if (cause is SiteException.AuthRequired) return null

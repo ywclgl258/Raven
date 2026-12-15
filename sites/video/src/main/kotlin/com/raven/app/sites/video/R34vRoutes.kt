@@ -8,6 +8,10 @@ import com.raven.app.core.sitespi.HtmlUrlCleaner
 /**
  * Rule34Video feed URL construction and sort-parameter mapping.
  */
+internal val FeedRequest.isR34vRecommendation: Boolean
+    get() = query.isNullOrBlank() && category.isNullOrBlank() &&
+        (section?.trim() == "foryou" || section?.trim() == "for-you")
+
 internal object R34vRoutes {
     private val tagSeparatorRegex = Regex("[_\\-\\s]+")
     private val searchTermRegex = Regex("""(?:[^\s"]|"[^"]*")+""")
@@ -50,7 +54,7 @@ internal object R34vRoutes {
                 val slug = section.removePrefix("channel:").trim()
                 "/channels/${HtmlUrlCleaner.encodePathSegment(slug)}/"
             }
-            section == "foryou" || section == "for-you" -> {
+            request.isR34vRecommendation -> {
                 isForYou = true
                 "/for-you/"
             }

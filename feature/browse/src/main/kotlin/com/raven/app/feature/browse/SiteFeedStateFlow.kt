@@ -73,13 +73,13 @@ internal class SiteFeedStateFlow(
         val aligned = network.loadedKey == key && key.authEpoch == sessionStore.browseEpoch(plugin)
         val net = if (aligned) network else SiteFeedNetworkState()
         val descriptor = plugin?.descriptor
-        val baseRequest = requests.build(sort, language, page = 1, cursor = null)
+        val baseRequest = requests.build(sort, language, page = 1, cursor = null, override = key.sectionOverride)
         val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)
             ?.takeIf { it.isNotEmpty() } ?: descriptor?.feedSorts.orEmpty()
-        val matchedSection = requests.section
+        val matchedSection = requests.resolveSection(key.sectionOverride, sort)
         val items = net.rawItems.withLocalizedTags(tagDictionary, settings.translateTags)
         val title = requests.displayTitle(
-            explicitTitle = route.title,
+            explicitTitle = if (key.sectionOverride == null) route.title else matchedSection?.title,
             serverTitle = net.serverTitle,
             sectionTitle = matchedSection?.title,
             translateTags = settings.translateTags,
@@ -89,11 +89,16 @@ internal class SiteFeedStateFlow(
             descriptor?.takeUnless { title == it.displayName || title == it.shortName }?.let { add(it.shortName) }
             if (querySlug != null && scope != SearchScope.ALL) add(scope.displayLabel())
             matchedSection?.takeIf { it.accountList != null }?.groupTitle?.let { add(it) }
+            net.serverTitle?.takeIf { it.isNotBlank() && it != title && it != matchedSection?.title }?.let { add(it) }
         }.joinToString(" · ").ifBlank { null }
         return SiteFeedUiState(
             site = descriptor,
             title = title,
             subtitle = subtitle,
+            refinements = requests.refinements,
+            selectedSection = matchedSection?.id,
+            tabs = requests.tabs,
+            sortIndependent = requests.sortIndependent,
             selectedSort = sort,
             availableSorts = availableSorts,
             comicLanguage = language,
@@ -114,6 +119,7 @@ internal class SiteFeedStateFlow(
             paginationErrorMessage = net.paginationErrorMessage,
             hasMore = net.hasMore,
             currentPage = net.currentPage,
+            isIncognito = settings.isIncognitoForSite(siteId),
             privateFeedEpoch = key.authEpoch.takeIf { requests.requiresAuth && items.isNotEmpty() },
             watchLaterFeed = sessionStore.watchLaterFeed(
                 plugin, matchedSection, key.authEpoch,

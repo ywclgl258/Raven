@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -28,7 +29,14 @@ internal suspend fun NhentaiSitePlugin.executeFeed(
     val url = resolveApiUrl(request, excludeTags)
     val element = fetchJson(url)
     val cdn = fetchCdn(forceRefresh = false)
-    return parseFeed(element, request.page, cdn, feedHeading(request))
+    return parseFeed(element, request.page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
+}
+
+private fun FeedPage.withPageRange(filters: AdvancedSearchFilters): FeedPage {
+    val min = filters.minPages?.takeIf { it > 0 } ?: 1
+    val max = filters.maxPages?.takeIf { it > 0 } ?: Int.MAX_VALUE
+    if (filters.minPages == null && filters.maxPages == null) return this
+    return copy(items = items.filter { it.pageCount?.let { pages -> pages in min..max } == true })
 }
 
 internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
@@ -52,7 +60,7 @@ internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
         dualStreamPageCache.get(finalUrl)?.let { return it }
         val element = fetchJson(finalUrl)
         val cdn = fetchCdn(forceRefresh = false)
-        val parsed = parseFeed(element, page, cdn, feedHeading(request))
+        val parsed = parseFeed(element, page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
         val slice = StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
         dualStreamPageCache.put(finalUrl, slice)
         return slice

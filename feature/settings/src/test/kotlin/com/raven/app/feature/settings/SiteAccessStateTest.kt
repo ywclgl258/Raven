@@ -1,0 +1,120 @@
+package com.raven.app.feature.settings
+
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AuthMode
+import com.raven.app.core.sitespi.AuthProvider
+import com.raven.app.core.sitespi.AuthState
+import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SiteAccessStateTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun automaticAgeConfirmationRequiresConsentAndRevocationRechecksTheSession() = runTest {
+        val writes = mutableListOf<Boolean>()
+        val provider = object : AuthProvider {
+            override val mode = AuthMode.AgeConfirmation
+            var state = AuthState(isAuthenticated = false)
+            override suspend fun currentAuthState() = state
+            override suspend fun confirmAge() = AuthState(isAuthenticated = true).also { state = it }
+            override suspend fun setAutomaticAgeConfirmation(enabled: Boolean) {
+                writes += enabled
+                state = AuthState(isAuthenticated = enabled, automaticAgeConfirmation = enabled, epoch = state.epoch + 1)
+            }
+        }
+        val plugin = stubPlugin(SiteId.COSPIE, "Cospie", "cospie.example", authProvider = provider)
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        vm.setAutomaticAgeConfirmation(true)
+        advanceUntilIdle()
+        assertTrue(writes.isEmpty())
+        assertFalse(vm.uiState.value.supportsCredentialForm)
+        assertFalse(vm.uiState.value.supportsCookieImport)
+        vm.confirmAge()
+        advanceUntilIdle()
+        vm.setAutomaticAgeConfirmation(true)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.authState.automaticAgeConfirmation)
+        vm.setAutomaticAgeConfirmation(false)
+        advanceUntilIdle()
+        assertEquals(listOf(true, false), writes)
+        assertEquals(provider.state, vm.uiState.value.authState)
+    }
+
+    @Test
+    fun sharedLoginNeverProbesOrGrantsSiteAccessUntilRequested() = runTest {
+        val shared = createTestSiteRegistry()
+        val original = shared.require(SiteId.EXHENTAI)
+        var identity = AuthState(isAuthenticated = true, epoch = 7)
+        var failure: SiteException? = SiteException.AuthRequired("共享账号，本站暂未放行")
+        var calls = 0
+        val plugin = object : SitePlugin by original {
+            override val authProvider = object : AuthProvider by original.authProvider {
+                override val requiresAuthGate = true
+                override suspend fun currentAuthState() = identity
+            }
+            override val feedSource = object : FeedSource {
+                override suspend fun loadHome(language: ComicLanguage): HomeFeed = error("Use the site's own feed")
+                override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                    assertEquals(SiteId.EXHENTAI, request.siteId)
+                    calls++
+                    failure?.let { throw it }
+                    return FeedPage(items = emptyList())
+                }
+            }
+        }
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value),
+            SiteRegistry(listOf(shared.require(SiteId.EHENTAI), plugin)),
+            mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        assertEquals(0, calls)
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("待验证"))
+        vm.verifySiteAccess()
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        assertTrue(vm.uiState.value.authState.isAuthenticated)
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("未放行"))
+        failure = SiteException.Network("offline")
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("网络暂不可用"))
+        failure = SiteException.AuthRequired("会话已失效")
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("失效"))
+        failure = null
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("已放行"))
+        identity = AuthState(isAuthenticated = false, epoch = 8)
+        vm.refreshAuthState()
+        advanceUntilIdle()
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertEquals(4, calls)
+        assertEquals("未登录共享账号", vm.uiState.value.siteAccessStatus)
+    }
+}

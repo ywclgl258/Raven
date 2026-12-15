@@ -90,7 +90,7 @@ internal object XxCosplayRoutes : LinkResolver {
             val canonicalUrl = "$ORIGIN/$ALBUMS/${HtmlUrlCleaner.encodePathSegment(slug)}"
             val fragment = uri.rawFragment?.trim().orEmpty()
             if (isVideoFragment(fragment)) {
-                val index = fragment.substringAfterLast('-').toIntOrNull() ?: return null
+                val index = videoIndex(url) ?: return null
                 return ResolvedLink.Video(
                     siteId = siteId,
                     id = "video-$slug-$index",

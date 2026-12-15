@@ -121,9 +121,12 @@ internal fun requireEhSuccessfulResponse(response: SiteHttpResponse, descriptor:
             }
         }
         throw SiteException.AuthRequired(
-            message = "ExHentai 会话已失效或需要官方验证，请重新登录",
+            message = if (response.code == 401) EX_SESSION_EXPIRED else EX_ACCESS_DENIED,
             siteId = descriptor.id,
         )
+    }
+    if (requiresAuthGate && ComicUrl.parseStrictHttps(response.finalUrl)?.queryParameter("act").equals("Login", ignoreCase = true)) {
+        throw SiteException.AuthRequired(message = EX_SESSION_EXPIRED, siteId = descriptor.id)
     }
     response.throwIfNotSuccessful(descriptor.id, descriptor.displayName)
 }

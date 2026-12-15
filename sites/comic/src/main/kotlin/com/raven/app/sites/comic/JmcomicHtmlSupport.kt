@@ -71,6 +71,22 @@ internal fun buildJmMediaItem(
     tags = tags,
 )
 
+/** Album context travels in the client-side fragment. Mirror requests always use the native path. */
+internal fun MediaItem.inJmAlbum(albumId: String, chapterId: String, chapterUrl: String): MediaItem {
+    val chapterAddress = "$chapterUrl#album=$albumId"
+    return copy(
+        kind = MediaKind.SERIAL_COMIC,
+        url = if (id == albumId) url else chapterAddress,
+        extra = extra + mapOf(
+            "comicId" to albumId,
+            "chapterId" to chapterId,
+            "chapterMediaId" to "chapter-$chapterId",
+            "chapterUrl" to chapterAddress,
+            "requireChapterMatch" to "true",
+        ),
+    )
+}
+
 internal fun extractJmChapterId(
     base: ComicUrl,
     anchor: Element,

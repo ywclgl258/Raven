@@ -36,6 +36,7 @@ internal fun GalleryDetailEffects(
 
     ChallengeAutoRetry(
         siteId = uiState.siteId,
+        target = uiState.url,
         challengeRequired = uiState.challengeRequired,
         onRetry = actions.loadActions.loadDetail,
     )

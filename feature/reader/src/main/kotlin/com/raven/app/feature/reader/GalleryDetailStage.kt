@@ -103,18 +103,20 @@ private fun GalleryDetailErrorState(
     topBarClearance: Dp,
     onRetry: () -> Unit,
 ) {
-    val supportsVerification = uiState.siteDescriptor?.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) == true
+    val canUnlock = uiState.siteDescriptor?.let {
+        it.hasCapability(SiteCapability.CHALLENGE_VERIFICATION) && it.networkProfile.useBrowserChallengeApi
+    } == true
     Box(modifier = Modifier.fillMaxSize().padding(top = topBarClearance)) {
         RavenErrorState(
-            title = "图集加载失败",
+            title = if (uiState.challengeRequired) "需安全验证" else "图集加载失败",
             message = uiState.errorMessage ?: "无法获取图集详情，请检查网络或重试。",
             onRetry = onRetry,
             secondaryActionLabel = when {
-                supportsVerification -> "解锁完整图集"
-                uiState.challengeRequired -> "用浏览器打开"
+                canUnlock -> "解锁完整图集"
+                uiState.challengeRequired -> "打开安全验证"
                 else -> null
             },
-            onSecondaryActionClick = if (supportsVerification) {
+            onSecondaryActionClick = if (canUnlock) {
                 { navigator.openGalleryUnlock(uiState.siteId, uiState.url) }
             } else if (uiState.challengeRequired) {
                 { navigator.openSiteChallenge(uiState.siteId, uiState.url) }

@@ -1,8 +1,5 @@
 package com.raven.app.sites.comic
 
-import kotlinx.serialization.json.JsonObject
-import com.raven.app.core.sitespi.safePrimitiveContent
-
 internal fun RelamanhuaSitePlugin.extractPathWord(url: String): String? {
     val parsed = ComicUrl.parse(url) ?: return null
     val segments = parsed.pathSegments
@@ -28,6 +25,3 @@ internal fun RelamanhuaSitePlugin.parseChapterUuid(url: String): String? {
     }
     return null
 }
-
-internal fun JsonObject.safePrimitiveBoolean(name: String): Boolean? =
-    this[name].safePrimitiveContent()?.toBooleanStrictOrNull()

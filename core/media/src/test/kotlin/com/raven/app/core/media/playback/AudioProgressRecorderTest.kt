@@ -27,6 +27,7 @@ class AudioProgressRecorderTest {
         runCurrent()
         assertEquals(listOf("track:0", "track:1", "track:1"), saved.map { it.quality })
         assertEquals(listOf(5_000L, 0L, 2_000L), saved.map { it.positionMs })
+        assertEquals("Work\nB", saved.last().title)
     }
 
     @Test
@@ -48,6 +49,15 @@ class AudioProgressRecorderTest {
         runCurrent()
 
         assertEquals(listOf("w" to 5_000L, "w" to 14_000L, "other" to 4_000L), saved.map { it.mediaId to it.positionMs })
+    }
+
+    @Test
+    fun sameTrackNameInDifferentFoldersRetainsOnlyTheDisplayPath() = runTest {
+        val saved = mutableListOf<WatchProgress>()
+        val recorder = AudioProgressRecorder(backgroundScope, StandardTestDispatcher(testScheduler)) { saved += it }
+        val labels = listOf("夜间 · 01", "雨天 · 01", "https://example.test/file?private")
+        labels.indices.forEach { recorder.record(playbackState().copy(trackLabels = labels, currentTrackIndex = it)); runCurrent() }
+        assertEquals(listOf("Work\n夜间 · 01", "Work\n雨天 · 01", "Work"), saved.map { it.title })
     }
 
     private fun playbackState() = AudioPlaybackState(

@@ -63,6 +63,7 @@ private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
         ),
     ),
     searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+    featuredSectionIds = listOf("popular", "latest", "cosplay", "album"),
     networkProfile = SiteNetworkProfile(
         referer = "https://www.4khd.com/",
         mediaReferer = "https://www.4khd.com/",
@@ -85,6 +86,7 @@ private val postRule = PostUrlRule(
 
 internal fun buildFourKhdConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
+    detailLabels = { _, pages, _ -> mapOf("galleryStatus" to "已加载 ${pages.size} 张") },
     routeScheme = PhotoRouteScheme.QueryParamWithPathSearch(
         pageQueryParam = "query-3-page",
         popularPath = "/pages/popular",

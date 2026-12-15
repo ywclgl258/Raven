@@ -16,18 +16,8 @@ import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeArray
 
 internal suspend fun RelamanhuaSitePlugin.loadRankFeed(section: String, page: Int): FeedPage {
-    val dateType = when (section) {
-        "rank_week" -> "week"
-        "rank_month" -> "month"
-        "rank_total" -> "total"
-        else -> "day"
-    }
-    val title = when (dateType) {
-        "week" -> "周榜"
-        "month" -> "月榜"
-        "total" -> "总榜"
-        else -> "日榜"
-    }
+    val dateType = section.removePrefix("rank_")
+    val title = copyHotRankTitles.getValue(section)
     val offset = pageOffset(page, RelamanhuaSitePlugin.PAGE_SIZE)
     val results = api(
         path = "ranks",
@@ -119,8 +109,11 @@ internal fun RelamanhuaSitePlugin.parseSummaryList(array: JsonArray?): List<Medi
         }
     }
 
+internal fun RelamanhuaSitePlugin.accessCacheKey(pathWord: String) =
+    "${sessionStore?.authEpoch(SiteId.RELAMANHUA)}:$pathWord"
+
 internal suspend fun RelamanhuaSitePlugin.fetchComicDetailResults(pathWord: String): JsonObject =
-    detailCache.getOrPutSuspend(pathWord) {
+    detailCache.getOrPutSuspend(accessCacheKey(pathWord)) {
         api("comic2/$pathWord", listOf("platform" to "3"))
     }
 
@@ -129,8 +122,9 @@ internal suspend fun RelamanhuaSitePlugin.loadChapters(
     groups: JsonObject?,
     forceRefresh: Boolean = false,
 ): List<CopyHotApiSupport.ChapterEntry> {
+    val key = accessCacheKey(pathWord)
     if (!forceRefresh) {
-        chapterListCache.get(pathWord)?.let { return it }
+        chapterListCache.get(key)?.let { return it }
     }
     val chapters = loadCopyHotChapters(descriptor, groups) { groupPath, offset, limit ->
         api(
@@ -142,7 +136,7 @@ internal suspend fun RelamanhuaSitePlugin.loadChapters(
         )
     }
     if (chapters.isNotEmpty()) {
-        chapterListCache.put(pathWord, chapters)
+        chapterListCache.put(key, chapters)
     }
     return chapters
 }

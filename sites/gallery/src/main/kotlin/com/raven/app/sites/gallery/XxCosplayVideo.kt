@@ -24,8 +24,8 @@ internal suspend fun XxCosplaySitePlugin.resolveXxCosplayVideo(rawUrl: String): 
     if (clips.isEmpty()) {
         throw SiteException.ParseError("该作品未包含可播放的视频", siteId)
     }
-    val index = (XxCosplayRoutes.videoIndex(rawUrl) ?: 1).coerceAtMost(clips.size)
-    val clip = clips[index - 1]
+    val index = XxCosplayRoutes.videoIndex(rawUrl) ?: 1
+    val clip = clips.getOrNull(index - 1) ?: throw SiteException.NotFound("未找到指定的作品视频", siteId)
     val gallery = XxCosplayParser.detail(document, album)
     val item = gallery.embeddedVideos.getOrNull(index - 1)
         ?: throw SiteException.NotFound("未找到指定的作品视频", siteId)

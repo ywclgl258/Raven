@@ -36,7 +36,7 @@ internal class GuaziGallerySource(
         val meta = parser.parseComicMetadata(doc)
         val chapters = parser.parseChapterEntries(doc)
         val firstChapter = chapters.firstOrNull()
-        val pages = if (firstChapter != null) {
+        val pages = if (firstChapter != null && !firstChapter.locked) {
             api.loadChapterPages(firstChapter.id, allowEmpty = true)
         } else {
             emptyList()
@@ -58,6 +58,7 @@ internal class GuaziGallerySource(
                     put("comicId", comicId)
                     put("chapterId", firstChapter?.id.orEmpty())
                     put("chapterTitle", firstChapter?.title.orEmpty())
+                    if (firstChapter?.locked == true) markRestrictedChapter()
                     meta.statusLabel?.let { put("status", it) }
                 },
             ),

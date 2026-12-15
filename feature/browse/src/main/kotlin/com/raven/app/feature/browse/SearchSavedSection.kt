@@ -8,7 +8,9 @@ import com.raven.app.core.model.SavedSearch
 @Composable
 internal fun SavedSearchSection(searches: List<SavedSearch>, actions: SavedSearchActions) {
     SearchShortcutSection(stringResource(R.string.browse_search_saved), searches) { saved ->
-        val label = if (saved.siteIds.size <= 1) saved.name else {
+        val label = if (saved.siteIds.size <= 1) {
+            listOfNotNull(saved.name, saved.filters.pageSummary(saved.language)).joinToString(" · ")
+        } else {
             stringResource(R.string.browse_search_saved_sites, saved.name, saved.siteIds.size)
         }
         SearchShortcutRow(

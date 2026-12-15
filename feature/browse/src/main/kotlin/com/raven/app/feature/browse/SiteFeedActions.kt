@@ -5,6 +5,7 @@ import com.raven.app.core.model.FeedSort
 
 /** SiteFeed 屏幕动作：排序、语言、订阅与信息流翻页。 */
 data class SiteFeedActions(
+    val onSelectSection: (String) -> Unit = {},
     val onSelectSort: (FeedSort) -> Unit = {},
     val onSelectLanguage: (ComicLanguage) -> Unit = {},
     val onToggleSubscribe: () -> Unit = {},

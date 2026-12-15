@@ -4,6 +4,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.sites.comic.CopyHotApiSupport.ChapterEntry
 import kotlinx.serialization.json.JsonObject
+import com.raven.app.core.sitespi.safeBool
 import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeArray
@@ -70,5 +71,6 @@ private fun JsonObject.toChapter(groupPath: String, groupName: String): ChapterE
         groupPathWord = groupPath,
         groupName = groupName,
         datetimeCreated = safeString("datetime_created").takeIf { it.isNotBlank() },
+        locked = safeBool("is_lock"),
     )
 }

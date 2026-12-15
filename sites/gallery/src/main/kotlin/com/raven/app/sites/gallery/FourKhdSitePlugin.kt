@@ -1,5 +1,11 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSection
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -7,6 +13,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.suspendRunCatching
 
 /**
  * 4KHD (`https://www.4khd.com`) photo-set archive plugin built declaratively on [WordPressPhotoEngine].
@@ -28,7 +35,18 @@ class FourKhdSitePlugin(
     )
 
     override val descriptor: SiteDescriptor = engine.descriptor
-    override val feedSource: FeedSource = engine
+    override val feedSource: FeedSource = object : FeedSource by engine {
+        override suspend fun loadHome(language: ComicLanguage): HomeFeed {
+            val home = engine.loadHome(language)
+            val request = FeedRequest(descriptor.id, section = "popular", sort = FeedSort.POPULAR, language = language)
+            val popular = suspendRunCatching { engine.loadFeed(request) }
+                .onFailure { RavenLog.w(PHOTO_ENGINE_LOG_TAG, "4KHD 热门写真暂不可用 (${it.javaClass.simpleName})") }
+                .getOrNull() ?: return home
+            if (popular.items.isEmpty()) return home
+            val shelf = FeedSection("popular", "热门写真", items = popular.items, seeAllRequest = request)
+            return home.copy(sections = listOf(shelf) + home.sections)
+        }
+    }
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
     override val linkResolver: LinkResolver = engine

@@ -43,9 +43,11 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         val (document, fromCache) = fetchPage(url)
         val title = request.query?.trim()?.takeIf(String::isNotEmpty)
             ?: SECTIONS[request.section ?: DEFAULT_SECTION]
-        return numberedFeedPage(
-            JavMenuParser.feed(document), request.page, JavMenuParser.lastPage(document), title, fromCache,
-        )
+        val items = JavMenuParser.feed(document).map { item ->
+            if (title == null || !request.query.isNullOrBlank()) item
+            else item.copy(extra = item.extra + ("sectionTitle" to title))
+        }
+        return numberedFeedPage(items, request.page, JavMenuParser.lastPage(document), title, fromCache)
     }
 
     override fun supportedSorts(request: FeedRequest): List<FeedSort> = DESCRIPTOR.feedSorts
@@ -113,7 +115,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
             capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.CHALLENGE_VERIFICATION),
             feedSorts = listOf(FeedSort.DEFAULT),
             sections = SECTIONS.map { (key, title) ->
-                SiteSectionSpec(key, title, defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO)
+                SiteSectionSpec(key, title, defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO, groupTitle = "分区")
             },
             // Keep the verification session on JavMenu. Tagged playback requests use its media referer.
             networkProfile = SiteNetworkProfile(

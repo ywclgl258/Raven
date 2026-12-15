@@ -71,16 +71,14 @@ internal fun manwa2GallerySource(plugin: Manwa2SitePlugin): GallerySource = obje
         if (pageIndex !in 1..detail.pageCount) {
             throw SiteException.NotFound("页码超出范围：$pageIndex / ${detail.pageCount}", siteId = SiteId.MANWA2)
         }
-        if (!forceReload) {
-            detail.pages.firstOrNull { it.index == pageIndex && it.imageUrl.isNotBlank() }?.let { return it }
-        }
+        val page = detail.pages.firstOrNull { it.index == pageIndex }
+        if (!forceReload && page != null && page.imageUrl.isNotBlank()) return page
+        val cdnIdx = plugin.parseCdnIndex(page?.pageUrl ?: detail.item.url)
         val comicId = detail.item.extra["comicId"].orEmpty()
             .ifBlank { plugin.extractComicId(detail.item.url).orEmpty() }
             .ifBlank { detail.item.id.substringBefore(':') }
         val chapterId = detail.item.extra["chapterId"].orEmpty().ifBlank {
-            detail.pages.firstOrNull { it.index == pageIndex }?.pageUrl
-                ?.let { plugin.parseChapterIds(it)?.second }
-                .orEmpty()
+            page?.pageUrl?.let { plugin.parseChapterIds(it)?.second }.orEmpty()
         }
         if (comicId.isBlank() || chapterId.isBlank()) {
             throw SiteException.ParseError("漫蛙2章节信息缺失", siteId = SiteId.MANWA2)
@@ -90,8 +88,8 @@ internal fun manwa2GallerySource(plugin: Manwa2SitePlugin): GallerySource = obje
             ?: throw SiteException.NotFound("页码超出范围：$pageIndex / ${images.size}", siteId = SiteId.MANWA2)
         return GalleryPage(
             index = pageIndex,
-            pageUrl = plugin.pageAddress(comicId, chapterId, pageIndex, cdnIdx = 0),
-            imageUrl = plugin.rewriteImageHost(rawImg, 0),
+            pageUrl = plugin.pageAddress(comicId, chapterId, pageIndex, cdnIdx),
+            imageUrl = plugin.rewriteImageHost(rawImg, cdnIdx),
         )
     }
 
@@ -121,6 +119,7 @@ internal fun manwa2GallerySource(plugin: Manwa2SitePlugin): GallerySource = obje
 
     override fun reloadUrlOnError(cause: SiteException, page: GalleryPage): String? {
         if (cause is SiteException.NotFound || cause is SiteException.AuthRequired) return null
+        if (cause is SiteException.Forbidden && cause.isChallenge) return null
         val parsed = ComicUrl.parse(page.pageUrl) ?: return null
         val currentCdn = parsed.queryParameter("cdn")?.toIntOrNull() ?: 0
         val nextCdn = currentCdn + 1

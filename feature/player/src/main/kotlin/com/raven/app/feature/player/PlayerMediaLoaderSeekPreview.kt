@@ -57,6 +57,7 @@ internal suspend fun PlayerMediaLoader.closeSeekPreview() {
 internal fun PlayerMediaLoader.dispose() {
     metadataEnrichJob?.cancel()
     refreshStreamJob?.cancel()
+    sourceRetryJob?.cancel()
     clearSeekPreviewFrame()
     val controller = seekPreviewController
     seekPreviewController = null

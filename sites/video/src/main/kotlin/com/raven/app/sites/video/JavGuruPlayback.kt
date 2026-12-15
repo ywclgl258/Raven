@@ -9,6 +9,8 @@ import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.withSourceId
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.PlaybackSourceState
+import com.raven.app.core.sitespi.withPlaybackSources
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.sitespi.safeArray
@@ -31,7 +33,7 @@ import org.jsoup.nodes.Document
 internal class JavGuruPlayback(private val site: SiteDescriptor) {
     private val search = "${site.baseUrl}/searcho/"
 
-    fun resolve(http: HttpClientAdapter, doc: Document, detail: VideoDetail): Flow<VideoDetail> {
+    fun resolve(http: HttpClientAdapter, doc: Document, detail: VideoDetail, sourceId: String? = null): Flow<VideoDetail> {
         val buttons = doc.select("a#wp-btn-iframe[data-localize], a.wp-btn-iframe__shortcode[data-localize]")
             .asSequence()
             .filter { it.attr("data-localize").isNotBlank() && it.attr("href").trim().lowercase() in pickerTargets }
@@ -46,44 +48,57 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
         val picked = detail.copy(externalPlayers = listOf(picker))
         if (detail.streams.isNotEmpty()) return flowOf(picked)
         val localized = loaderCandidates(doc, buttons.values.flatten().toSet())
-        val loaders = buttons.mapNotNull { (mirror, ids) ->
+        val loaders = buttons.filterKeys { sourceId == null || it.name == sourceId }.mapNotNull { (mirror, ids) ->
             val loader = ids.distinct().firstNotNullOfOrNull { id ->
                 localized[id]?.firstOrNull { url -> validLoader(url, mirror.key) }
             } ?: return@mapNotNull null
             mirror to loader
         }.toMap()
-        return discover(JavGuruMedia(site, http), picked, loaders)
+        val states = buttons.keys.associate { mirror ->
+            mirror.name to if (mirror in loaders) PlaybackSourceState.CHECKING else PlaybackSourceState.EXTERNAL
+        }
+        return discover(JavGuruMedia(site, http), picked, loaders, states)
     }
 
     private fun discover(
         media: JavGuruMedia,
         detail: VideoDetail,
         loaders: Map<GuruMirror, String>,
+        statuses: Map<String, PlaybackSourceState>,
     ) = flow {
         coroutineScope {
             val pending = loaders.mapValuesTo(mutableMapOf()) { (mirror, url) ->
                 async { mirror to resolveMirror(media, mirror, url) }
             }
+            val states = statuses.toMutableMap()
             val ready = mutableMapOf<GuruMirror, List<VideoStream>>()
             while (pending.isNotEmpty()) {
-                val (mirror, streams) = select<Pair<GuruMirror, List<VideoStream>>> {
+                val (mirror, result) = select<Pair<GuruMirror, Probe>> {
                     pending.values.forEach { it.onAwait { result -> result } }
                 }
                 pending.remove(mirror)
-                if (streams.isEmpty()) continue
-                ready[mirror] = streams
-                emit(detail.copy(streams = loaders.keys.flatMap { ready[it].orEmpty() }))
+                states[mirror.name] = result.state
+                if (result.streams.isNotEmpty()) ready[mirror] = result.streams
+                if (ready.isNotEmpty()) {
+                    val streams = loaders.keys.flatMap { ready[it].orEmpty() }
+                    emit(detail.copy(streams = streams).withPlaybackSources(states))
+                }
             }
-            if (ready.isEmpty()) emit(detail)
+            if (ready.isEmpty()) emit(detail.withPlaybackSources(states))
         }
     }
+
+    private data class Probe(
+        val state: PlaybackSourceState,
+        val streams: List<VideoStream> = emptyList(),
+    )
 
     private suspend fun resolveMirror(
         media: JavGuruMedia,
         mirror: GuruMirror,
         loader: String,
-    ): List<VideoStream> = try {
-        withTimeoutOrNull(15_000L) {
+    ): Probe = try {
+        val streams = withTimeoutOrNull(15_000L) {
             val config = media.siteRequest(loader, SiteRequestKind.PAGE)
             val target = redirectUrl(VideoSiteSupport.ensureSuccess(config, site.id), mirror.key)
                 ?: return@withTimeoutOrNull emptyList()
@@ -92,7 +107,11 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
             val embed = redirect.header("Location")?.takeIf { redirect.code == 302 }
                 ?: return@withTimeoutOrNull emptyList()
             media.resolve(mirror, embed).map { it.withSourceId(mirror.name) }
-        } ?: mirror.unavailable("timeout")
+        }
+        if (streams.isNullOrEmpty()) mirror.unavailable(if (streams == null) "timeout" else "unavailable")
+        else Probe(PlaybackSourceState.READY, streams)
+    } catch (error: SiteException.RegionRestricted) {
+        Probe(PlaybackSourceState.REGION_RESTRICTED)
     } catch (error: SiteException) {
         if (error is SiteException.Cancelled) throw error
         mirror.unavailable(error.javaClass.simpleName)
@@ -102,9 +121,9 @@ internal class JavGuruPlayback(private val site: SiteDescriptor) {
         mirror.unavailable("invalid player data")
     }
 
-    private fun GuruMirror.unavailable(reason: String): List<VideoStream> {
+    private fun GuruMirror.unavailable(reason: String): Probe {
         RavenLog.w("JavGuru", "$name unavailable ($reason)")
-        return emptyList()
+        return Probe(PlaybackSourceState.FAILED)
     }
 
     private fun loaderCandidates(doc: Document, ids: Set<String>) =

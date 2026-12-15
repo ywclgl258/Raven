@@ -163,4 +163,22 @@ class BrowseErrorFormattingTest {
                 cancelAndIgnoreRemainingEvents()
             }
         }
+
+    @Test
+    fun accessGatesKeepTheReasonButNeverEchoRawCredentialsOrLinks() {
+        val hints = mapOf(
+            "已检测到共享账号，ExHentai 暂未放行，请在原站核对访问权限" to "未放行",
+            "ExHentai 会话已失效，请重新登录" to "会话已失效",
+            "本站年龄确认：已授权自动恢复，可在站点设置关闭。" to "已授权自动恢复",
+            "本站年龄确认：未授权自动恢复。" to "未授权自动恢复",
+            "unknown" to "登录",
+        )
+        for ((raw, expected) in hints) {
+            val failure = SiteException.AuthRequired("$raw https://example.invalid/private?token=sample").toBrowseFailure()
+            assertTrue(failure.authRequired)
+            assertTrue(failure.message.contains(expected))
+            assertFalse(failure.message.contains("private"))
+            assertFalse(failure.message.contains("sample"))
+        }
+    }
 }

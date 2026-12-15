@@ -15,6 +15,9 @@ import org.jsoup.nodes.Document
  * Network fetch and parser-delegation helpers for [EhSharedEngine].
  */
 
+internal const val EX_ACCESS_DENIED = "已检测到共享账号，ExHentai 暂未放行，请在原站核对访问权限"
+internal const val EX_SESSION_EXPIRED = "ExHentai 会话已失效，请重新登录"
+
 internal fun EhSharedEngine.checkAccess(body: String) = htmlParser.checkAccess(body)
 
 internal fun EhSharedEngine.parseFeed(
@@ -52,7 +55,7 @@ internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: B
             url = url,
             siteId = siteId,
             kind = SiteRequestKind.PAGE,
-            allowCache = allowCache,
+            allowCache = allowCache && !requiresAuthGate,
             authEpoch = expectedEpoch,
         )
     } catch (e: CancellationException) {
@@ -61,7 +64,7 @@ internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: B
         if (e is SiteException.Cancelled) throw e
         if (requiresAuthGate && e is SiteException.Forbidden && !e.isChallenge) {
             throw SiteException.AuthRequired(
-                message = "ExHentai 会话已失效或需要官方验证，请重新登录",
+                message = EX_ACCESS_DENIED,
                 siteId = siteId,
                 cause = e,
             )
@@ -70,7 +73,7 @@ internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: B
     } catch (e: ProtocolException) {
         if (requiresAuthGate && e.message.orEmpty().contains("follow-up", ignoreCase = true)) {
             throw SiteException.AuthRequired(
-                message = "ExHentai 会话已失效或需要官方验证，请重新登录",
+                message = EX_SESSION_EXPIRED,
                 siteId = siteId,
                 cause = e,
             )
@@ -88,6 +91,9 @@ internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: B
         )
     }
 
+    if (requiresAuthGate && sessionStore.authEpoch(accountSiteId) != expectedEpoch) {
+        throw SiteException.Cancelled("共享账号会话已切换", siteId = siteId)
+    }
     requireEhSuccessfulResponse(response, descriptor, requiresAuthGate)
     return response
 }
@@ -96,4 +102,5 @@ internal fun EhSharedEngine.canonicalGalleryUrl(raw: String): String? = ehCanoni
 
 internal fun EhSharedEngine.extractPageIndex(raw: String): Int? = ehExtractPageIndex(raw, descriptor)
 
-internal fun EhSharedEngine.previewCacheKey(canonical: String, bucket: Int): String = "$canonical|p=$bucket"
+internal fun EhSharedEngine.previewCacheKey(canonical: String, bucket: Int): String =
+    "${sessionStore.authEpoch(accountSiteId)}|$canonical|p=$bucket"
