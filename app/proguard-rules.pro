@@ -10,3 +10,8 @@
 -keep,includedescriptorclasses class com.raven.app.core.sitespi.AuthState {
     public <init>(boolean, java.lang.String, long, boolean, int, kotlin.jvm.internal.DefaultConstructorMarker);
 }
+
+# The pinned site DEX still calls peek even though current plugin sources only use take.
+-keep,includedescriptorclasses class com.raven.app.core.sitespi.GalleryUnlockCache {
+    public com.raven.app.core.sitespi.UnlockedGallery peek-G_jrQb0(java.lang.String, java.lang.String);
+}
