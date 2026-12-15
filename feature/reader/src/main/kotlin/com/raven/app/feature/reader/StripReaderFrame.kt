@@ -29,7 +29,7 @@ internal fun StripReaderFrame(
             ),
     ) {
         StripReaderListings(
-            uiState, actions.onRetryPage, actions.onRetryAppendChapter, content.transform, content.isZoomed,
+            uiState, actions, content.transform, content.isZoomed,
             content.stripEntries, content.appendedChapterMap, content.listState, content.stripAutoScrollEnabled,
             content.nextChapter, content.colorFilter, environment.colors, environment.canvas,
         )

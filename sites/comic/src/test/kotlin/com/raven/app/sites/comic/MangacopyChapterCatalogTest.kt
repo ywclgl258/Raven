@@ -22,7 +22,32 @@ class MangacopyChapterCatalogTest {
         )
 
     @Test
-    fun chapterDiscussionReadsParentWorkAndRejectsMissingList() = runTest {
+    fun chapterDiscussionUsesOnlyTheRequestedChapterAndKeepsServerOffsets() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onMatch({ it.url.contains("/roasts?") }) {
+            val payload = if (it.url.contains("offset=20")) {
+                """{"list":[{"id":7,"user_name":"读者","comment":"本话讨论"},{"comment":""}],"total":23}"""
+            } else """{"list":[],"total":0}"""
+            jsonResp(it, """{"code":200,"results":$payload}""")
+        }
+        val source = requireNotNull(MangacopySitePlugin(http).workFeatures().chapterComments)
+        val work = "https://www.mangacopy.com/comic/stable-work"
+        val page = source.loadComments("$work/chapter/ch-8", 20)
+        assertEquals("本话讨论", page.comments.single().body)
+        assertEquals(22, page.nextOffset)
+        assertEquals(23, page.total)
+        assertTrue(source.loadComments("$work/chapter/ch-9", 0).comments.isEmpty())
+        assertTrue(suspendRunCatching { source.loadComments(work, 0) }.exceptionOrNull() is SiteException.ParseError)
+        val requests = http.recordedRequests.map { it.url }
+        assertTrue(requests.none { "/comments?" in it || "/comic2/" in it })
+        val discussions = requests.filter { "/roasts?" in it }
+        assertEquals(2, discussions.size)
+        assertTrue("chapter_id=ch-8" in discussions.first())
+        assertTrue("chapter_id=ch-9" in discussions.last())
+    }
+
+    @Test
+    fun workDiscussionReadsParentWorkAndRejectsMissingList() = runTest {
         val http = FakeHttpClientAdapter()
         http.onMatch({ it.url.contains("/comic2/stable-work") }) {
             jsonResp(it, """{"code":200,"results":{"comic":{"uuid":"work-id"}}}""")

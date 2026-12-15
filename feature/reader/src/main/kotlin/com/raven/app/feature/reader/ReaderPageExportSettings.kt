@@ -28,26 +28,11 @@ import com.raven.app.core.media.reader.ExportMode
 internal fun ReaderCurrentPageActions(
     onDismiss: () -> Unit,
     uiState: ReaderUiState,
-    onToggleBookmark: () -> Unit,
     onToggleImageFavorite: (onChanged: (Boolean) -> Unit) -> Unit,
     onExportCurrentPage: (ExportMode) -> Unit,
     activePageNum: Int,
 ) {
     val colors = LocalRavenColors.current
-    ReaderMorphGroupedRow(
-        title = if (uiState.isCurrentPageBookmarked) "取消本页书签" else "添加本页书签",
-        subtitle = "第 $activePageNum 页",
-        onClick = onToggleBookmark,
-        leadingIcon = {
-            RavenMorphIcon(
-                glyph = if (uiState.isCurrentPageBookmarked) RavenMorphIcons.BookmarkFilled else RavenMorphIcons.BookmarkOutline,
-                tint = if (uiState.isCurrentPageBookmarked) colors.crimson else colors.inkPrimary,
-                size = 18.dp,
-                springPreset = MorphSpringPreset.SNAPPY,
-            )
-        },
-    )
-    RavenGroupedDivider(insetWithIcon = true)
     val favoriteBurst = rememberRavenLikeBurst()
     ReaderMorphGroupedRow(
         title = if (uiState.isCurrentPageImageFavorited) "取消收藏当前单图" else "收藏当前单图",
@@ -94,7 +79,6 @@ internal fun ReaderCurrentPageActions(
 internal fun ReaderPageExportSettings(
     onDismiss: () -> Unit,
     uiState: ReaderUiState,
-    onToggleBookmark: () -> Unit,
     onToggleImageFavorite: (onChanged: (Boolean) -> Unit) -> Unit,
     onExportCurrentPage: (ExportMode) -> Unit,
     onExportCbz: (rawRangeOrNull: String?) -> Unit,
@@ -116,7 +100,7 @@ internal fun ReaderPageExportSettings(
     }
     val activePageNum = uiState.displayCurrentPage
     RavenGroupedSection {
-        ReaderCurrentPageActions(onDismiss, uiState, onToggleBookmark, onToggleImageFavorite, onExportCurrentPage, activePageNum)
+        ReaderCurrentPageActions(onDismiss, uiState, onToggleImageFavorite, onExportCurrentPage, activePageNum)
         RavenGroupedRow(
             title = "导出 CBZ 压缩包",
             subtitle = "支持整本或自定义页码范围打包",

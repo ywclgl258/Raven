@@ -84,7 +84,9 @@ class ReaderStripResumeAndroidTest {
 
                 val bottomBar = inReader(ReaderTestTags.READER_BOTTOM_BAR)
                 val thirdPage = hasContentDescription("第 3 页")
-                awaitFullLabelButton("缩略图", bottomBar).performClick()
+                val settings = inReader(ReaderTestTags.READER_SETTINGS_SHEET)
+                awaitFullLabelButton("更多设置", bottomBar).performClick()
+                awaitFullLabelButton(context.getString(ReaderR.string.reader_thumbnails), settings).performClick()
                 awaitDisplayed(
                     hasClickAction() and hasAnyDescendant(thirdPage) and inReader(ReaderTestTags.READER_THUMBNAILS_SHEET),
                 ).performClick()
@@ -94,10 +96,10 @@ class ReaderStripResumeAndroidTest {
                     .getString(ReaderR.string.reader_page_slider_position, 3, 3)
                 awaitDisplayed(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and bottomBar)
                     .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, expectedPage))
-                val brightness = awaitFullLabelButton("亮度/翻页", bottomBar)
-                brightness.performClick()
-                awaitDisplayed(hasTestTag(ReaderTestTags.READER_BRIGHTNESS_PANEL))
-                brightness.performClick()
+                awaitFullLabelButton("更多设置", bottomBar).performClick()
+                awaitFullLabelButton(context.getString(ReaderR.string.reader_display), settings).performClick()
+                awaitDisplayed(hasText("亮度跟随系统") and settings)
+                awaitDisplayed(hasContentDescription("关闭阅读设置")).performClick()
 
                 awaitDisplayed(hasContentDescription("添加书签") and inReader(ReaderTestTags.READER_TOP_BAR)).performClick()
                 val bookmark = runBlocking {

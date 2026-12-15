@@ -1,67 +1,47 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.model.ReaderMode
 
 @Composable
 internal fun ReaderSerialNavigation(
     uiState: ReaderUiState,
-    onPreviousChapter: () -> Unit,
-    onNextChapter: () -> Unit,
-    onOpenChapters: () -> Unit,
+    actions: ReaderBottomChromeActions,
+    scrub: ReaderPageScrubState,
 ) {
-    if (uiState.isSerialComic) {
-        val prevChapter = uiState.effectivePreviousChapter
-        val nextChapter = uiState.effectiveNextChapter
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ReaderChapterButton(
-                icon = RavenIcons.Outlined.SkipPrevious,
-                label = "上一话",
-                subtitle = prevChapter?.title
-                    ?: if (uiState.isChapterListReady) "已是第一话" else "加载或重试",
-                enabled = !uiState.isChapterTransitionLoading &&
-                    (!uiState.isChapterListReady || prevChapter != null),
-                onClick = onPreviousChapter,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("reader_previous_chapter"),
-            )
-            ReaderChapterButton(
-                icon = RavenIcons.AutoMirrored.List,
-                label = "选话",
-                subtitle = if (uiState.chapters.isNotEmpty()) {
-                    "共 ${uiState.chapters.size} 话"
-                } else {
-                    "查看全部章节"
-                },
-                enabled = !uiState.isChapterTransitionLoading,
-                onClick = onOpenChapters,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(ReaderTestTags.READER_CHAPTER_PICKER),
-            )
-            ReaderChapterButton(
-                icon = RavenIcons.Outlined.SkipNext,
-                label = "下一话",
-                subtitle = nextChapter?.title
-                    ?: if (uiState.isChapterListReady) "已是最后一话" else "加载或重试",
-                enabled = !uiState.isChapterTransitionLoading &&
-                    (!uiState.isChapterListReady || nextChapter != null),
-                onClick = onNextChapter,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("reader_next_chapter"),
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (uiState.isSerialComic) ChapterStep(uiState, previous = true, onClick = actions.onPreviousChapter)
+        Box(Modifier.weight(1f)) {
+            ReaderPageSlider(
+                actions.onScrubPreview, actions.onScrubCommit, scrub.pages, scrub.currentPage,
+                scrub.totalPages, scrub.maxIdx, scrub.currentIdx,
+                scrub.scrubInteractions, scrub.displayPage, scrub.isScrubbingState, scrub.scrubIndexState,
+                isRtl = uiState.preferences.mode == ReaderMode.RTL,
+                onJumpToPage = actions.onJumpToPage,
             )
         }
+        if (uiState.isSerialComic) ChapterStep(uiState, previous = false, onClick = actions.onNextChapter)
     }
+}
+
+@Composable
+private fun ChapterStep(uiState: ReaderUiState, previous: Boolean, onClick: () -> Unit) {
+    val target = if (previous) uiState.effectivePreviousChapter else uiState.effectiveNextChapter
+    RavenTextButton(
+        text = if (previous) "上一话" else "下一话",
+        onClick = onClick,
+        enabled = !uiState.isChapterTransitionLoading && (!uiState.isChapterListReady || target != null),
+        modifier = Modifier.testTag(if (previous) "reader_previous_chapter" else "reader_next_chapter"),
+        contentPadding = PaddingValues(horizontal = 2.dp),
+        accent = false,
+    )
 }

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 /** Shared Copy-family read endpoints. Offsets count server records, including hidden or empty entries. */
 enum class CopyCommentFeed(private val path: String, private val parameter: String) {
     COMIC("comments", "comic_id"),
+    CHAPTER("roasts", "chapter_id"),
     BOOK("bookcomments", "book_id");
 
     suspend fun load(
@@ -26,8 +27,9 @@ enum class CopyCommentFeed(private val path: String, private val parameter: Stri
             ?: throw SiteException.ParseError("评论列表格式异常", siteId = siteId)
         val comments = records.mapIndexedNotNull { index, row -> (row as? JsonObject)?.toComment(start + index) }
         val next = start + records.size
-        val more = result.safeInt("total")?.let { next < it } ?: (records.size >= 20)
-        return WorkCommentPage(comments, next.takeIf { records.isNotEmpty() && more })
+        val total = result.safeInt("total")?.takeIf { it >= next }
+        val more = total?.let { next < it } ?: (records.size >= 20)
+        return WorkCommentPage(comments, next.takeIf { records.isNotEmpty() && more }, total)
     }
 
     private fun JsonObject.toComment(position: Int): CommentItem? {

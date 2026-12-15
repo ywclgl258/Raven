@@ -8,7 +8,7 @@ enum class WorkSection(val required: Boolean = false) {
 
 enum class ReaderSection {
     COMMENTS, SCOPE, LAYOUT, APPEARANCE, CONTROLS, FILTER, DISPLAY, AUTO_PAGE, EXPORT,
-    TYPOGRAPHY, THEME, READING, TTS,
+    TYPOGRAPHY, THEME, READING, TTS, THUMBNAILS, BOOKMARKS,
 }
 
 /** Order within each host pane. Missing lists preserve defaults, explicit lists select optional sections. */

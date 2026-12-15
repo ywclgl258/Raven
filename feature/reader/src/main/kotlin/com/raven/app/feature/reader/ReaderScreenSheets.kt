@@ -7,6 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 
@@ -16,25 +17,13 @@ internal fun ReaderScreenSheets(
     actions: ReaderScreenActions,
     openWorkDetail: () -> Unit,
 ) {
-    when (uiState.activeSheet) {
-        ReaderSheet.THUMBNAILS -> {
-            ReaderThumbnailsSheet(
-                uiState = uiState,
-                onLoadThumbnailBitmap = actions.viewportActions.loadThumbnailBitmap,
-                onSelectPage = { page ->
-                    actions.navigationActions.jumpToPage(page, 0, true, uiState.displayMediaId)
-                },
-                onDismiss = actions.panelActions.dismissSheet,
-            )
-        }
-        ReaderSheet.BOOKMARKS -> {
-            ReaderBookmarksSheet(
-                currentPage = uiState.displayCurrentPage,
-                isCurrentPageBookmarked = uiState.isCurrentPageBookmarked,
-                bookmarks = uiState.pageBookmarks,
-                onToggleCurrentPageBookmark = actions.panelActions.toggleCurrentPageBookmark,
-                onJumpToBookmark = actions.navigationActions.jumpToBookmark,
-                onDeleteBookmark = actions.pageActions.deletePageBookmark,
+    when (val sheet = uiState.activeSheet) {
+        is ReaderSheet.Comments -> {
+            ReaderDiscussionSheet(
+                actions.work.collectAsStateWithLifecycle().value,
+                sheet.url ?: uiState.discussionUrl,
+                sheet.title ?: uiState.activeDetail?.item?.extra?.get("chapterName").orEmpty().ifBlank { uiState.displayTitle },
+                sheet.preview,
                 onDismiss = actions.panelActions.dismissSheet,
             )
         }
@@ -70,7 +59,7 @@ internal fun BoxScope.ReaderTutorial(uiState: ReaderUiState, actions: ReaderScre
             RavenTutorialStep(
                 badge = "阅读控制",
                 title = "轻点呼出菜单 · 双指缩放",
-                description = "轻点屏幕中央显示或隐藏顶底工具栏，可随时切换目录、条漫/左翻/右翻/双页模式与亮度；双击或双指捏合可流畅缩放细节。",
+                description = "轻点中央呼出工具栏，进度条两侧可切换章节。在「更多设置」中查看缩略图、调节亮度和自动翻页。双击或双指捏合可缩放画面。",
                 icon = RavenIcons.Outlined.Tune,
             ),
             RavenTutorialStep(

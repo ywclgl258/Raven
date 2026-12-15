@@ -185,16 +185,20 @@ internal class PublicSitePlugin(
             return base
         }
         val source = if (declaration.pagedComments) workerComments(base.comments) else base.comments
-        WorkFeatures(declaration.layout, source).also { inspectedWork = it }
+        val chapters = if (declaration.chapterComments) {
+            workerComments(base.chapterComments, chapter = true)
+        } else base.chapterComments
+        WorkFeatures(declaration.layout, source, chapters).also { inspectedWork = it }
     }
 
-    private fun workerComments(base: WorkCommentSource?) = WorkCommentSource { url, offset ->
+    private fun workerComments(base: WorkCommentSource?, chapter: Boolean = false) = WorkCommentSource { url, offset ->
         descriptor.checkUrl(url)
-        val request = WorkCommentRequest(url, offset)
+        val request = WorkCommentRequest(url, offset, chapter)
         base.attempt({ loadComments(url, offset) }) {
             val reply = call(WorkDeclaration.COMMENTS, Json.encodeToString(request))
             val page = Json.decodeFromString<WorkCommentPage>(reply)
             require(page.comments.size <= 100 && (page.nextOffset?.let { it > offset } != false))
+            require((page.total ?: 0) >= 0)
             page.comments.forEach { comment ->
                 require(comment.id.isNotBlank() && comment.body.isNotBlank())
                 media(comment.avatarUrl)

@@ -109,6 +109,7 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
                     }
                     put("comicId", pathWord)
                     put("chapterUuid", target?.uuid.orEmpty())
+                    chapterWebUrl?.let { put("chapterUrl", it) }
                     put("chapterName", target?.displayTitle.orEmpty())
                     metadata.statusLabel?.let { put("status", it) }
                     metadata.regionLabel?.let { put("region", it) }

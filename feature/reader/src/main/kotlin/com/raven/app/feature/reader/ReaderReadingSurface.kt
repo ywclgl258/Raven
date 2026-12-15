@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenContentCrossfade
 import com.raven.app.core.designsystem.component.RavenErrorState
@@ -29,6 +30,8 @@ internal fun ReaderReadingSurface(
         ReaderMode.STRIP -> {
             StripReaderViewport(
                 uiState = uiState,
+                work = actions.work.collectAsStateWithLifecycle().value,
+                onMoreComments = actions.panelActions.openSheet,
                 requests = actions.streams.stripScrollRequests,
                 scrollTouch = scrollTouch,
                 onStripProgressChanged = actions.viewportActions.onStripViewportProgress,

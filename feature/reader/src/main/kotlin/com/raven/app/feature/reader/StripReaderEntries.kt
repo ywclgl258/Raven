@@ -1,29 +1,31 @@
 package com.raven.app.feature.reader
 
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.ui.input.key.key
 
 @Composable
-internal fun rememberStripEntries(uiState: ReaderUiState, pageNumbers: List<Int>): List<StripFeedEntry> {
-    val stripEntries = remember(uiState.mediaId, pageNumbers, uiState.appendedChapters) {
-        buildList {
-            for (p in pageNumbers) {
-                add(StripFeedEntry.PrimaryPage(uiState.mediaId, p))
+internal fun rememberStripEntries(uiState: ReaderUiState, discussions: Boolean): List<StripFeedEntry> {
+    val primary = uiState.detail?.item
+    val pageNumbers = uiState.pageNumbers
+    return remember(uiState.mediaId, pageNumbers, uiState.appendedChapters, primary, uiState.chapters, discussions) {
+        buildList<StripFeedEntry> {
+            fun addDiscussion(url: String, title: String) {
+                val page = lastOrNull() as? StripFeedEntry.Page ?: return
+                if (url.isNotBlank()) add(StripFeedEntry.Discussion(page, url, title))
             }
-            for (chapter in uiState.appendedChapters) {
+            pageNumbers.mapTo(this) { StripFeedEntry.PrimaryPage(uiState.mediaId, it) }
+            if (discussions && primary != null) {
+                addDiscussion(uiState.primaryDiscussionUrl, primary.extra["chapterName"].orEmpty().ifBlank { primary.title })
+            }
+            uiState.appendedChapters.forEach { chapter ->
                 add(StripFeedEntry.ChapterDivider(chapter.mediaId, chapter.title, chapter.pageNumbers.size))
-                for (p in chapter.pageNumbers) {
-                    add(StripFeedEntry.AppendedPage(chapter.mediaId, p))
-                }
+                chapter.pageNumbers.mapTo(this) { StripFeedEntry.AppendedPage(chapter.mediaId, it) }
+                if (discussions) addDiscussion(chapter.url, chapter.title)
             }
         }
     }
-    return stripEntries
 }
 
 @Composable
@@ -60,6 +62,10 @@ internal sealed interface StripFeedEntry {
         val pageCount: Int,
     ) : StripFeedEntry {
         override val key: String = "strip_sep_$chapterId"
+    }
+
+    data class Discussion(val lastPage: Page, val url: String, val title: String) : StripFeedEntry {
+        override val key = "strip_comments_${lastPage.chapterId}"
     }
 
     data class AppendedPage(

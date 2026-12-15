@@ -2,21 +2,24 @@ package com.raven.app.feature.reader
 
 import com.raven.app.core.media.reader.AutoWebtoonDetector
 import com.raven.app.core.model.ReaderMode
+import com.raven.app.core.sitespi.WorkCommentPage
 
 /** Active bottom sheet in [ReaderScreen]. */
-enum class ReaderSheet {
-    NONE,
-    THUMBNAILS,
-    BOOKMARKS,
-    CHAPTERS,
-    SETTINGS,
+sealed interface ReaderSheet {
+    data object NONE : ReaderSheet
+    data object CHAPTERS : ReaderSheet
+    data object SETTINGS : ReaderSheet
+    data class Comments(
+        val url: String? = null,
+        val title: String? = null,
+        val preview: WorkCommentPage? = null,
+    ) : ReaderSheet
 }
 
 /** Active lightweight inline frosted panel above the bottom bar in [ReaderScreen]. */
 enum class ReaderQuickPanel {
     NONE,
     MODE,
-    BRIGHTNESS_AUTO_PAGE,
 }
 
 internal class ReaderPresentation(

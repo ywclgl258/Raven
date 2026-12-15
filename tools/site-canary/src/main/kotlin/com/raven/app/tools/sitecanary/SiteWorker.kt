@@ -91,7 +91,7 @@ object SiteWorker {
         else if (!id.isKnown) CatalogSite(descriptor).verifyImplementation(this)
         if (payload != WorkDeclaration.INSPECT) return Json.encodeToString(descriptor)
         val features = workFeatures()
-        return Json.encodeToString(WorkDeclaration(id, features.layout, features.comments != null))
+        return Json.encodeToString(WorkDeclaration(id, features.layout, features.comments != null, features.chapterComments != null))
     }
 
     private val operations: Map<String, suspend (SitePlugin, String) -> String> = mapOf(
@@ -99,7 +99,9 @@ object SiteWorker {
         "inspect-public" to { plugin, payload -> plugin.inspect(payload, signed = true) },
         WorkDeclaration.COMMENTS to operation {
             val request = Json.decodeFromString<WorkCommentRequest>(it)
-            requireNotNull(workFeatures().comments).loadComments(request.url, request.offset)
+            val features = workFeatures()
+            val source = if (request.chapter) features.chapterComments else features.comments
+            requireNotNull(source).loadComments(request.url, request.offset)
         },
         "home" to operation { requireNotNull(feedSource).loadHome(request(it).language) },
         "feed" to operation { requireNotNull(feedSource).loadFeed(request(it)) },

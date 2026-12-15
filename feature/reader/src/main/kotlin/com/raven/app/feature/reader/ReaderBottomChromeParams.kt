@@ -10,11 +10,10 @@ import androidx.compose.runtime.MutableState
 internal data class ReaderBottomChromeActions(
     val onScrubPreview: (Int) -> Unit,
     val onScrubCommit: (Int) -> Unit,
-    val onOpenThumbnails: () -> Unit,
-    val onOpenBookmarks: () -> Unit,
+    val onOpenComments: (() -> Unit)?,
+    val chapterComments: Boolean,
     val onToggleSpreadOffset: () -> Unit,
     val onToggleModePanel: () -> Unit,
-    val onToggleBrightnessPanel: () -> Unit,
     val onOpenSettings: () -> Unit,
     val onPreviousChapter: () -> Unit,
     val onNextChapter: () -> Unit,

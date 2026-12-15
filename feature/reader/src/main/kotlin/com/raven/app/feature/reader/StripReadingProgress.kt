@@ -101,7 +101,8 @@ private class StripProgressAnchor(private var selectedKey: String?) {
         val preferred = selectedKey?.let { key -> visible.firstOrNull { it.key == key && it.size > 0 } }
         val anchorItem = preferred ?: visible.firstOrNull { entries.pageAt(it.index, it.key) != null } ?: return
         val anchor = entries.pageAt(anchorItem.index, anchorItem.key) ?: return
-        val offset = (frame.layout.viewportStartOffset - anchorItem.offset).coerceAtLeast(0)
+        // Reading a discussion still belongs to its last page. Never restore comment pixels into an image.
+        val offset = if (anchor.key == anchorItem.key) (frame.layout.viewportStartOffset - anchorItem.offset).coerceAtLeast(0) else 0
         val key = StripProgressKey(first.key, last.key, anchor.key, offset.takeUnless { frame.scrolling }, frame.nextChapterId)
         if (!leaving && key == lastReport) return
         lastReport = key
@@ -116,8 +117,10 @@ private class StripProgressAnchor(private var selectedKey: String?) {
     }
 }
 
-private fun List<StripFeedEntry>.pageAt(index: Int, key: Any): StripFeedEntry.Page? =
-    (getOrNull(index) as? StripFeedEntry.Page)?.takeIf { it.key == key }
+internal fun List<StripFeedEntry>.pageAt(index: Int, key: Any): StripFeedEntry.Page? {
+    val entry = getOrNull(index)?.takeIf { it.key == key } ?: return null
+    return if (entry is StripFeedEntry.Discussion) entry.lastPage else entry as? StripFeedEntry.Page
+}
 
 @Composable
 internal fun StripEndEffect(

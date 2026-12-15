@@ -3,6 +3,7 @@ package com.raven.app.feature.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.ReaderPreferences
@@ -17,7 +18,8 @@ internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScree
         subtitle = scope + " · " + uiState.siteDisplayName,
         modifier = Modifier.testTag(ReaderTestTags.READER_SETTINGS_SHEET),
         work = actions.work.collectAsStateWithLifecycle().value,
-        pages = listOf(
+        navigation = readerNavigationPages(uiState, actions),
+        pages = readerDevicePages(uiState, actions) + listOf(
             ReaderSettingsPage(ReaderSection.SCOPE, "设置范围", "本书独立设置、恢复来源默认", RavenIcons.Outlined.Tune) {
                 ReaderScopeSettings(
                     uiState = uiState,
@@ -52,31 +54,12 @@ internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScree
                     prefs = prefs,
                 )
             },
-            ReaderSettingsPage(ReaderSection.DISPLAY, "屏幕与按键", "亮度、常亮与音量键翻页", RavenIcons.Outlined.Brightness6) {
-                ReaderDeviceSettings(
-                    onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
-                    onKeepScreenOnChange = actions.pagePreferences.setKeepScreenOn,
-                    onVolumeKeyPagingChange = actions.automationPreferences.setVolumeKeyPaging,
-                    onReverseVolumeKeysChange = actions.automationPreferences.setReverseVolumeKeys,
-                    prefs = prefs,
-                )
-            },
-            ReaderSettingsPage(ReaderSection.AUTO_PAGE, "自动翻页", "滚动速度、翻页间隔与幻灯片", RavenIcons.Outlined.AutoMode) {
-                ReaderAutoPageSettings(
-                    uiState = uiState,
-                    onAutoScrollSpeedChange = actions.automationPreferences.setAutoScrollSpeedDp,
-                    onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll,
-                    onResumeStripScrollAfterTouchChange = actions.automationPreferences.setResumeStripScrollAfterTouch,
-                    onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
-                    onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
-                    prefs = prefs,
-                )
-            },
-            ReaderSettingsPage(ReaderSection.EXPORT, "当前页与导出", "书签、图片保存与 CBZ 导出", RavenIcons.Outlined.SaveAlt) {
+            ReaderSettingsPage(
+                ReaderSection.EXPORT, "当前页与导出", stringResource(R.string.reader_export_summary), RavenIcons.Outlined.SaveAlt,
+            ) {
                 ReaderPageExportSettings(
                     onDismiss = actions.panelActions.dismissSheet,
                     uiState = uiState,
-                    onToggleBookmark = actions.panelActions.toggleCurrentPageBookmark,
                     onToggleImageFavorite = actions.panelActions.toggleCurrentPageImageFavorite,
                     onExportCurrentPage = actions.exportActions.exportCurrentPage,
                     onExportCbz = actions.exportActions.exportCbz,
@@ -85,6 +68,57 @@ internal fun ReaderPreferencesSheet(uiState: ReaderUiState, actions: ReaderScree
         ),
     )
 }
+
+@Composable
+private fun readerDevicePages(uiState: ReaderUiState, actions: ReaderScreenActions) = listOf(
+    ReaderSettingsPage(
+        ReaderSection.DISPLAY, stringResource(R.string.reader_display), "屏幕常亮与音量键翻页", RavenIcons.Outlined.Brightness6,
+    ) {
+        ReaderDeviceSettings(
+            onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
+            onKeepScreenOnChange = actions.pagePreferences.setKeepScreenOn,
+            onVolumeKeyPagingChange = actions.automationPreferences.setVolumeKeyPaging,
+            onReverseVolumeKeysChange = actions.automationPreferences.setReverseVolumeKeys,
+            prefs = uiState.preferences,
+        )
+    },
+    ReaderSettingsPage(ReaderSection.AUTO_PAGE, "自动翻页", "滚动速度、翻页间隔与幻灯片", RavenIcons.Outlined.AutoMode) {
+        ReaderAutoPageSettings(
+            uiState = uiState,
+            onAutoScrollSpeedChange = actions.automationPreferences.setAutoScrollSpeedDp,
+            onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll,
+            onResumeStripScrollAfterTouchChange = actions.automationPreferences.setResumeStripScrollAfterTouch,
+            onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
+            onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
+            prefs = uiState.preferences,
+        )
+    },
+)
+
+@Composable
+private fun readerNavigationPages(uiState: ReaderUiState, actions: ReaderScreenActions) = listOf(
+    ReaderSettingsPage(
+        ReaderSection.THUMBNAILS, stringResource(R.string.reader_thumbnails),
+        stringResource(R.string.reader_page_slider_position, uiState.displayCurrentPage, uiState.displayTotalPages),
+        RavenIcons.Outlined.GridView,
+    ) {
+        ReaderThumbnailGrid(uiState, actions.viewportActions.loadThumbnailBitmap) { page ->
+            actions.navigationActions.jumpToPage(page, 0, true, uiState.displayMediaId)
+        }
+    },
+    ReaderSettingsPage(
+        ReaderSection.BOOKMARKS, stringResource(R.string.reader_bookmarks),
+        stringResource(R.string.reader_manage_bookmarks), RavenIcons.Outlined.BookmarkBorder,
+    ) {
+        ReaderBookmarkList(
+            currentPage = uiState.displayCurrentPage,
+            bookmarks = uiState.pageBookmarks,
+            onToggleCurrentPageBookmark = actions.panelActions.toggleCurrentPageBookmark,
+            onJumpToBookmark = actions.navigationActions.jumpToBookmark,
+            onDeleteBookmark = actions.pageActions.deletePageBookmark,
+        )
+    },
+)
 
 @Composable
 private fun PageLayoutSettings(uiState: ReaderUiState, actions: ReaderScreenActions, prefs: ReaderPreferences) {

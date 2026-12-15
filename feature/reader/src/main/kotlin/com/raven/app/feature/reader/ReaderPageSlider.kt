@@ -70,7 +70,7 @@ internal fun ReaderPageSlider(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             ReaderPageJumpField(
                 currentPage = displayPage,
@@ -109,7 +109,7 @@ internal fun ReaderPageSlider(
                 text = totalPages.toString(),
                 style = RavenTabularTextStyle,
                 color = colors.inkSecondary,
-                modifier = Modifier.widthIn(min = 40.dp),
+                modifier = Modifier.widthIn(min = 28.dp),
                 textAlign = TextAlign.Start,
                 maxLines = 1,
             )
@@ -148,7 +148,7 @@ private fun ReaderPageJumpField(
             style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
             color = colors.inkPrimary,
             modifier = Modifier
-                .widthIn(min = 40.dp)
+                .widthIn(min = 28.dp)
                 .clickable { editing = true }
                 .semantics { contentDescription = "当前第 $currentPage 页，点击输入页码跳转" }
                 .testTag("reader_page_jump_field"),

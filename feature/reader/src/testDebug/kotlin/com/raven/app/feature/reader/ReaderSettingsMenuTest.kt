@@ -3,12 +3,15 @@ package com.raven.app.feature.reader
 import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -29,6 +32,8 @@ import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.feature.reader.novel.NovelChapterControls
 import com.raven.app.feature.reader.novel.NovelContentBlockView
 import com.raven.app.feature.reader.novel.NovelReaderDisplay
 import com.raven.app.feature.reader.novel.NovelSettingsBottomSheet
@@ -44,6 +49,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -54,6 +60,7 @@ import org.robolectric.annotation.GraphicsMode
 class ReaderSettingsMenuTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val folder = TemporaryFolder()
+    private fun label(id: Int) = RuntimeEnvironment.getApplication().getString(id)
 
     @Test
     fun tappingNovelTextReachesTheMenuWhileLongPressOnlySelectsText() {
@@ -91,8 +98,12 @@ class ReaderSettingsMenuTest {
         val harness = ReaderTestHarness(UnconfinedTestDispatcher(), folder.newFolder())
         val detail = sampleGalleryDetail(SiteId.MANGACOPY)
         val item = detail.item
+        val requests = mutableListOf<String>()
         val plugin = object : SitePlugin by FakeGallerySitePlugin(sampleSiteDescriptor(item.siteId, displayName = "拷贝漫画"), detailHandler = { detail }) {
-            override val commentSource = WorkCommentSource { _, _ -> WorkCommentPage(emptyList()) }
+            override suspend fun workFeatures() = WorkFeatures(
+                comments = WorkCommentSource { _, _ -> error("Unexpected work request") },
+                chapterComments = WorkCommentSource { url, _ -> requests.add(url); WorkCommentPage(emptyList()) },
+            )
         }
         val loader = FakeReaderPageLoader(detailLoader = { _, _, _, _ ->
             OfflineGallerySnapshot(detail, emptyList(), emptyList(), "", false)
@@ -112,11 +123,41 @@ class ReaderSettingsMenuTest {
             ),
         )
         try {
-            assertNull(plugin.readerWork(model.viewModelScope, item.url, harness.dispatchers, offlineOnly = true).value.loadComments)
+            val offline = plugin.readerWork(model.viewModelScope, item.url, harness.dispatchers, offlineOnly = true).value
+            assertNull(offline.loadComments)
+            assertTrue(!offline.hasReaderComments)
             val actions = readerScreenActions(model)
-            compose.setContent { RavenTheme { ReaderPreferencesSheet(model.uiState.value, actions) } }
+            compose.setContent {
+                RavenTheme {
+                    val state = model.uiState.collectAsState().value
+                    ReaderBoundControls(state, actions)
+                    ReaderScreenSheets(state, actions) {}
+                }
+            }
+            compose.onNodeWithText(label(R.string.reader_thumbnails)).assertDoesNotExist()
+            compose.onNodeWithText("亮度/翻页").assertDoesNotExist()
+            compose.onNodeWithText("书签").assertDoesNotExist()
+            assertTrue(requests.isEmpty())
+            compose.onNodeWithText(label(R.string.reader_chapter_comments)).performClick()
+            compose.onNodeWithText(label(R.string.reader_chapter_comments_empty)).assertIsDisplayed()
+            assertEquals(listOf(item.url), requests)
+            compose.onNodeWithText("关闭").performClick()
+            compose.onNodeWithText("更多设置").performClick()
+            compose.onNodeWithText("作品评论").assertDoesNotExist()
+            compose.onNodeWithText(label(R.string.reader_thumbnails)).performClick()
+            compose.onNodeWithTag(ReaderTestTags.READER_THUMBNAILS_SHEET).assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回阅读设置").performClick()
+            compose.onNodeWithText(label(R.string.reader_bookmarks)).performClick()
+            compose.onNodeWithText("暂无页码书签").assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回阅读设置").performClick()
+            compose.onNodeWithText(label(R.string.reader_display)).performScrollTo().performClick()
+            compose.onNodeWithText("亮度跟随系统").assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回阅读设置").performClick()
+            compose.onNodeWithText("自动翻页").performScrollTo().performClick()
+            compose.onNodeWithText("翻页间隔").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription("返回阅读设置").performClick()
             compose.onNodeWithText("白边裁切").assertDoesNotExist()
-            compose.onNodeWithText("排版与画面").performClick()
+            compose.onNodeWithText("排版与画面").performScrollTo().performClick()
             compose.onNodeWithText("白边裁切").performScrollTo().assertIsDisplayed()
             compose.onNodeWithContentDescription("返回阅读设置").performClick()
             compose.onNodeWithText("当前页与导出").performScrollTo().performClick()
@@ -127,7 +168,7 @@ class ReaderSettingsMenuTest {
     }
 
     @Test
-    fun novelSettingsReturnToCategoriesAndOnlyLoadCommentsOnDemand() {
+    fun novelSettingsReturnToCategoriesWithoutDuplicatingComments() {
         val offsets = mutableListOf<Int>()
         val load: LoadWorkComments = { offset ->
             offsets += offset
@@ -145,9 +186,47 @@ class ReaderSettingsMenuTest {
         compose.onNodeWithText("阅读背景主题").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回阅读设置").performClick()
         assertEquals(emptyList<Int>(), offsets)
-        compose.onNodeWithText("作品评论").performClick()
+        compose.onNodeWithText("作品评论").assertDoesNotExist()
+    }
+
+    @Test
+    fun novelToolbarLoadsCommentsOnlyOnDemand() {
+        val offsets = mutableListOf<Int>()
+        val work = ReaderWork(loadComments = { offsets.add(it); WorkCommentPage(emptyList()) })
+        compose.setContent { RavenTheme { NovelChapterControls(work, null, {}, {}, {}, {}, {}) } }
+        assertTrue(offsets.isEmpty())
+        compose.onNodeWithText(label(R.string.reader_comments)).performClick()
+        compose.onNodeWithText("作品评论").assertIsDisplayed()
         compose.onNodeWithText("暂无评论").assertIsDisplayed()
         assertEquals(listOf(0), offsets)
+    }
+
+    @Test
+    fun continuousReadingResetsDiscussionAndPagingWhenTheVisibleChapterChanges() {
+        val item = sampleGalleryDetail(SiteId.MANGACOPY)
+        val first = item.item.copy(extra = mapOf("chapterUrl" to "first"))
+        val second = SerialStripChapter("2", "第二话", "second", item, "", listOf(1))
+        val state = mutableStateOf(ReaderUiState(
+            first.siteId, first.id, first.url, false,
+            detail = item.copy(item = first), appendedChapters = listOf(second),
+        ))
+        val requests = mutableListOf<Pair<String, Int>>()
+        val work = ReaderWork(chapterComments = WorkCommentSource { url, offset ->
+            requests += url to offset
+            WorkCommentPage(listOf(CommentItem("1", "读者", "$url-$offset")), 20.takeIf { offset == 0 }, 21)
+        })
+        compose.setContent {
+            RavenTheme { ReaderDiscussionSheet(work, state.value.discussionUrl, state.value.displayTitle) {} }
+        }
+        compose.onNodeWithText("first-0").assertIsDisplayed()
+        compose.onNodeWithText("加载更多评论").performClick()
+        compose.runOnIdle { state.value = state.value.copy(activeStripChapterId = "2", activeStripChapterTitle = "第二话") }
+        compose.onNodeWithText("second-0").assertIsDisplayed()
+        compose.onNodeWithText("第二话", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("first-0").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(activeStripChapterId = null, activeStripChapterTitle = null) }
+        compose.onNodeWithText("first-0").assertIsDisplayed()
+        assertEquals(listOf("first" to 0, "first" to 20, "second" to 0, "first" to 0), requests)
     }
 
     @Test
@@ -183,7 +262,7 @@ class ReaderSettingsMenuTest {
             }
         }
         compose.setContent { RavenTheme { WorkCommentsAction(load) } }
-        compose.onNodeWithText("评论").performClick()
+        compose.onNodeWithText(label(R.string.reader_comments)).performClick()
         compose.onNodeWithText("加载更多评论").performClick()
         compose.onNodeWithText(first.body).assertIsDisplayed()
         compose.onNodeWithText("重试").performClick()

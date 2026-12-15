@@ -71,6 +71,7 @@ internal fun BoxScope.ReaderFloatingQueueConfirmation(
 @Composable
 internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenActions) {
     val scrubPreview by actions.streams.scrubPreviewState.collectAsStateWithLifecycle()
+    val work by actions.work.collectAsStateWithLifecycle()
     ReaderBottomControlBar(
         uiState = uiState,
         scrubPreview = scrubPreview,
@@ -81,11 +82,12 @@ internal fun ReaderBoundControls(uiState: ReaderUiState, actions: ReaderScreenAc
                 actions.viewportActions.endScrubPreview()
                 actions.navigationActions.jumpToPage(targetPage, 0, false, uiState.displayMediaId)
             },
-            onOpenThumbnails = { actions.panelActions.openSheet(ReaderSheet.THUMBNAILS) },
-            onOpenBookmarks = { actions.panelActions.openSheet(ReaderSheet.BOOKMARKS) },
+            onOpenComments = if (work.hasReaderComments) {
+                { actions.panelActions.openSheet(ReaderSheet.Comments()) }
+            } else null,
+            chapterComments = work.chapterComments != null,
             onToggleSpreadOffset = actions.panelActions.toggleSpreadPageOffset,
             onToggleModePanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.MODE) },
-            onToggleBrightnessPanel = { actions.panelActions.toggleQuickPanel(ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE) },
             onOpenSettings = { actions.panelActions.openSheet(ReaderSheet.SETTINGS) },
             onPreviousChapter = actions.navigationActions.openPreviousChapter,
             onNextChapter = actions.navigationActions.openNextChapter,

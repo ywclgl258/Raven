@@ -53,16 +53,12 @@ internal fun ReaderSettingsMenu(
     work: ReaderWork,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    navigation: List<ReaderSettingsPage> = emptyList(),
 ) {
-    val discussion = work.loadComments?.let { load ->
-        ReaderSettingsPage(ReaderSection.COMMENTS, "作品评论", "查看读者讨论", RavenIcons.Outlined.Groups) {
-            WorkCommentList(load)
-        }
-    }
-    val byId = (listOfNotNull(discussion) + pages).associateBy { it.id }
+    val byId = pages.associateBy { it.id }
     val visible = work.layout.settings(byId.keys.toList()).mapNotNull(byId::get)
     var selected by rememberSaveable { mutableStateOf<ReaderSection?>(null) }
-    val page = visible.firstOrNull { it.id == selected }
+    val page = navigation.firstOrNull { it.id == selected } ?: visible.firstOrNull { it.id == selected }
     val menuScroll = rememberScrollState()
     val back = { selected = null }
     RavenBottomSheet(
@@ -78,11 +74,10 @@ internal fun ReaderSettingsMenu(
             ReaderSettingsHeader(page?.title, subtitle, back, onDismiss)
             if (page == null) {
                 Column(Modifier.verticalScroll(menuScroll), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
-                    val separate = discussion != null && visible.firstOrNull() === discussion
-                    if (separate) ReaderMenuGroup(visible.take(1)) { selected = it }
-                    ReaderMenuGroup(if (separate) visible.drop(1) else visible) { selected = it }
+                    if (navigation.isNotEmpty()) ReaderMenuGroup(navigation) { selected = it }
+                    ReaderMenuGroup(visible) { selected = it }
                 }
-            } else if (page === discussion) {
+            } else if (page.id == ReaderSection.THUMBNAILS) {
                 page.content()
             } else key(page.id) {
                 Column(Modifier.verticalScroll(rememberScrollState())) { page.content() }

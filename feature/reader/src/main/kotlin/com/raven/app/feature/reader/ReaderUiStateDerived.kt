@@ -57,6 +57,9 @@ val ReaderUiState.activeStripChapter: SerialStripChapter?
 val ReaderUiState.activeDetail: GalleryDetail?
     get() = activeStripChapter?.detail ?: detail
 
+internal val ReaderUiState.discussionUrl: String
+    get() = activeStripChapter?.url?.takeIf(String::isNotBlank) ?: primaryDiscussionUrl
+
 val ReaderUiState.activeUrl: String
     get() = activeStripChapter?.url?.takeIf(String::isNotBlank)
         ?: detail?.item?.url?.takeIf(String::isNotBlank)

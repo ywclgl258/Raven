@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
 import kotlinx.coroutines.CancellationException
@@ -72,6 +73,15 @@ class MangacopySitePlugin @JvmOverloads constructor(
         val uuid = catalog.fetchComicDetailResults(pathWord).safeObject("comic")?.safeString("uuid").orEmpty()
         CopyCommentFeed.COMIC.load(id, uuid, offset, ::apiCopyOrHot)
     }
+
+    override suspend fun workFeatures() = WorkFeatures(
+        comments = commentSource,
+        chapterComments = WorkCommentSource { url, offset ->
+            val uuid = parseChapterUuid(url)
+                ?: throw SiteException.ParseError("无法识别本话地址", siteId = id)
+            CopyCommentFeed.CHAPTER.load(id, uuid, offset, ::apiCopyOrHot)
+        },
+    )
 
     override val gallerySource: GallerySource = CopyHotGallerySource(
         CopyHotGallerySpec(

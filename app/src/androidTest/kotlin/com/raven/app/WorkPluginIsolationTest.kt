@@ -86,6 +86,10 @@ class WorkPluginIsolationTest {
                 val data = when (uri.path.substringAfter("/api/v3/")) {
                     "comic2/story" -> """{"comic":{"uuid":"parent"}}"""
                     "book/story" -> """{"uuid":"parent"}"""
+                    "roasts" -> {
+                        assertTrue(uri.query.contains("chapter_id=8") && uri.query.contains("offset=0"))
+                        """{"list":[{"id":"7","comment":"Chapter eight"}],"total":1}"""
+                    }
                     "comments", "bookcomments" -> {
                         assertTrue(uri.query.contains("_id=parent") && uri.query.contains("offset=20"))
                         """{"list":[{"id":"21","comment":"Hello"}],"total":21}"""
@@ -107,10 +111,18 @@ class WorkPluginIsolationTest {
             val plugin = PublicSitePlugin(host, { false }) { operation, payload ->
                 runner.call(host.descriptor, bundle, operation, payload)
             }
-            val source = requireNotNull(plugin.workFeatures().comments)
+            val features = plugin.workFeatures()
+            val source = requireNotNull(features.comments)
             val page = source.loadComments(host.descriptor.baseUrl + path, 20)
             assertEquals("Hello", page.comments.single().body)
             assertNull(page.nextOffset)
+            if (site is MangacopySitePlugin) {
+                val discussion = requireNotNull(features.chapterComments).loadComments(host.descriptor.baseUrl + path, 0)
+                assertEquals("Chapter eight", discussion.comments.single().body)
+                assertEquals(1, discussion.total)
+            } else {
+                assertNull(features.chapterComments)
+            }
         }
     }
 }

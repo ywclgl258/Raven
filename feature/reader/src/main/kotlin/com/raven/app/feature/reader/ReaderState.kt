@@ -101,14 +101,7 @@ data class ReaderUiState(
         } == true
 
     internal val stripTailChapterIndex: Int
-        get() {
-            val tail = appendedChapters.lastOrNull()
-            val item = tail?.detail?.item ?: detail?.item ?: return -1
-            val chapterId = tail?.mediaId ?: mediaId
-            val chapterUrl = tail?.url ?: item.extra["chapterUrl"].orEmpty()
-            val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
-            return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
-        }
+        get() = chapterIndex(appendedChapters.lastOrNull())
 
     internal val nextStripChapter: MediaItem?
         get() = if (appendedChapters.isEmpty()) {
@@ -157,13 +150,20 @@ data class ReaderUiState(
         }
 
     internal val activeChapterIndex: Int
-        get() {
-            if (chapters.isEmpty()) return -1
-            val active = activeStripChapter
-            val item = active?.detail?.item ?: detail?.item ?: return -1
-            val chapterId = active?.mediaId ?: mediaId
-            val chapterUrl = active?.url ?: item.extra["chapterUrl"].orEmpty()
-            val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
-            return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
-        }
+        get() = chapterIndex(activeStripChapter)
+
+    /** A work URL can open the first chapter before the chapter picker has loaded. */
+    internal val primaryDiscussionUrl: String
+        get() = detail?.item?.extra?.get("chapterUrl")?.takeIf(String::isNotBlank)
+            ?: chapters.getOrNull(chapterIndex(null))?.url?.takeIf(String::isNotBlank)
+            ?: detail?.item?.url?.takeIf(String::isNotBlank) ?: url
+
+    private fun chapterIndex(chapter: SerialStripChapter?): Int {
+        if (chapters.isEmpty()) return -1
+        val item = chapter?.detail?.item ?: detail?.item ?: return -1
+        val chapterId = chapter?.mediaId ?: mediaId
+        val chapterUrl = chapter?.url ?: item.extra["chapterUrl"].orEmpty()
+        val hints = listOfNotNull(item.id, item.extra["chapterId"], item.extra["chapterUuid"], item.extra["chapterHid"])
+        return chapters.indexOfFirst { isMatchingSerialChapter(it, chapterId, chapterUrl, hints) }
+    }
 }

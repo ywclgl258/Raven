@@ -15,14 +15,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.motion.ravenMotionFrameRate
@@ -31,7 +29,7 @@ import com.raven.app.core.model.MediaItem
 
 internal fun LazyListScope.stripReaderPages(
     uiState: ReaderUiState,
-    onRetryPage: (chapterMediaId: String, pageNumber: Int) -> Unit,
+    actions: ReaderStripActions,
     stripEntries: List<StripFeedEntry>,
     appendedChapterMap: Map<String, SerialStripChapter>,
     colorFilter: ColorFilter?,
@@ -41,19 +39,22 @@ internal fun LazyListScope.stripReaderPages(
     items(
         items = stripEntries,
         key = { entry -> entry.key },
+        contentType = { it::class },
     ) { entry ->
         when (entry) {
-            is StripFeedEntry.PrimaryPage -> {
-                val loaded = uiState.bufferState.pages[entry.pageNumber]
+            is StripFeedEntry.Page -> {
+                val chapter = appendedChapterMap[entry.chapterId]
+                val buffer = chapter?.bufferState ?: uiState.bufferState
+                val loaded = buffer.pages[entry.pageNumber]
                 StripReaderPageItem(
                     pageNumber = entry.pageNumber,
                     loadedPage = loaded,
-                    errorMessage = uiState.bufferState.errors[entry.pageNumber],
-                    preservedAspectRatio = uiState.pageAspectRatios[entry.pageNumber],
+                    errorMessage = buffer.errors[entry.pageNumber],
+                    preservedAspectRatio = (chapter?.pageAspectRatios ?: uiState.pageAspectRatios)[entry.pageNumber],
                     cropPercent = uiState.preferences.cropPercent,
                     colorFilter = colorFilter,
                     autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
-                    onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
+                    onRetry = { actions.onRetryPage(entry.chapterId, entry.pageNumber) },
                     canvasBackground = canvas,
                 )
             }
@@ -90,20 +91,8 @@ internal fun LazyListScope.stripReaderPages(
                     )
                 }
             }
-            is StripFeedEntry.AppendedPage -> {
-                val chapter = appendedChapterMap[entry.chapterId]
-                val loaded = chapter?.bufferState?.pages?.get(entry.pageNumber)
-                StripReaderPageItem(
-                    pageNumber = entry.pageNumber,
-                    loadedPage = loaded,
-                    errorMessage = chapter?.bufferState?.errors?.get(entry.pageNumber),
-                    preservedAspectRatio = chapter?.pageAspectRatios?.get(entry.pageNumber),
-                    cropPercent = uiState.preferences.cropPercent,
-                    colorFilter = colorFilter,
-                    autoTrim = uiState.pageTrim(entry.chapterId, entry.pageNumber, loaded?.bitmap),
-                    onRetry = { onRetryPage(entry.chapterId, entry.pageNumber) },
-                    canvasBackground = canvas,
-                )
+            is StripFeedEntry.Discussion -> actions.chapterComments?.let { source ->
+                ChapterDiscussionPreview(entry, source, actions.onMoreComments)
             }
         }
     }
@@ -112,8 +101,7 @@ internal fun LazyListScope.stripReaderPages(
 @Composable
 internal fun StripReaderListings(
     uiState: ReaderUiState,
-    onRetryPage: (chapterMediaId: String, pageNumber: Int) -> Unit,
-    onRetryAppendChapter: () -> Unit,
+    actions: ReaderStripActions,
     transform: ReaderZoomState,
     isZoomed: Boolean,
     stripEntries: List<StripFeedEntry>,
@@ -143,7 +131,7 @@ internal fun StripReaderListings(
                 translationY = transform.pan.y
             },
     ) {
-        stripReaderPages(uiState, onRetryPage, stripEntries, appendedChapterMap, colorFilter, dividerColors, canvas)
-        stripChapterFooter(uiState, onRetryAppendChapter, nextChapter, dividerColors)
+        stripReaderPages(uiState, actions, stripEntries, appendedChapterMap, colorFilter, dividerColors, canvas)
+        stripChapterFooter(uiState, actions.onRetryAppendChapter, nextChapter, dividerColors)
     }
 }

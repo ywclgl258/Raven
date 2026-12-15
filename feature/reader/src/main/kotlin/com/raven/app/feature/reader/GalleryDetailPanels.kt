@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenAvatar
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -86,26 +87,28 @@ internal fun GalleryCommentsSection(
 }
 
 @Composable
-internal fun WorkCommentRow(comment: CommentItem) {
+internal fun WorkCommentRow(comment: CommentItem, maxLines: Int = Int.MAX_VALUE) {
     val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val name = comment.author.ifBlank { "匿名" }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        RavenAvatar(name = name, imageUrl = comment.avatarUrl.takeIf { it.startsWith("https://") })
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = comment.author.ifBlank { "匿名" },
+                text = name,
                 style = MaterialTheme.typography.titleSmall,
-                color = colors.inkPrimary,
+                color = colors.crimson,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = comment.body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkPrimary,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
             )
             if (comment.timestampLabel.isNotBlank()) {
                 Text(
@@ -117,10 +120,5 @@ internal fun WorkCommentRow(comment: CommentItem) {
                 )
             }
         }
-        Text(
-            text = comment.body,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.inkSecondary,
-        )
     }
 }

@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 internal fun StripReaderViewport(
     uiState: ReaderUiState,
+    work: ReaderWork,
+    onMoreComments: (ReaderSheet.Comments) -> Unit,
     requests: StateFlow<StripScrollRequest?>,
     scrollTouch: StripScrollTouch?,
     onStripProgressChanged: StripProgressListener,
@@ -29,12 +31,12 @@ internal fun StripReaderViewport(
     val colors = LocalRavenColors.current
     val surface = rememberReaderSurfacePalette(uiState)
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
-    val pageNumbers = uiState.pageNumbers
-    val stripEntries = rememberStripEntries(uiState, pageNumbers)
+    val source = work.chapterComments?.takeIf { work.hasReaderComments && !uiState.offlineOnly }
+    val stripEntries = rememberStripEntries(uiState, source != null)
     val appendedChapterMap = remember(uiState.appendedChapters) {
         uiState.appendedChapters.associateBy { it.mediaId }
     }
-    val listState = rememberStripListState(uiState, pageNumbers)
+    val listState = rememberStripListState(uiState, uiState.pageNumbers)
 
     val motionReduced = LocalMotionReduced.current
     val transform = rememberReaderZoomState(Unit)
@@ -79,6 +81,8 @@ internal fun StripReaderViewport(
             onSingleTap = onSingleTap,
             onRetryPage = onRetryPage,
             onRetryAppendChapter = onRetryAppendChapter,
+            chapterComments = source,
+            onMoreComments = onMoreComments,
         ),
         environment = ReaderStripEnvironment(
             chapterPull = chapterPull,

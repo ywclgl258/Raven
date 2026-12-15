@@ -15,10 +15,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.database.model.NovelReadingDirection
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSlider
@@ -28,6 +34,10 @@ import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.NovelChapterContent
+import com.raven.app.feature.reader.R
+import com.raven.app.feature.reader.ReaderDiscussionSheet
+import com.raven.app.feature.reader.ReaderWork
 import kotlin.math.roundToInt
 
 @Composable
@@ -95,24 +105,40 @@ internal fun NovelReaderHudOverlay(
                 modifier = Modifier.fillMaxWidth().background(colors.surface1).navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 NovelHudProgressRow(uiState, pagedIndex, pagedTotal, onSeekPercent, onJumpPage)
-                NovelChapterControls(actions, onExportTxt)
+                NovelChapterControls(
+                    actions.tocActions.work.collectAsStateWithLifecycle().value, uiState.content,
+                    actions.navigationActions.openPreviousChapter, actions.navigationActions.openNextChapter,
+                    { actions.tocActions.setTocSheetVisible(true) }, { actions.tocActions.setSettingsSheetVisible(true) },
+                    onExportTxt,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NovelChapterControls(actions: NovelReaderActions, onExportTxt: () -> Unit) {
-    val tools = listOf(
-        "目录" to { actions.tocActions.setTocSheetVisible(true) },
-        "设置" to { actions.tocActions.setSettingsSheetVisible(true) },
+internal fun NovelChapterControls(
+    work: ReaderWork,
+    chapter: NovelChapterContent?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOpenToc: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onExportTxt: () -> Unit,
+) {
+    var showComments by rememberSaveable { mutableStateOf(false) }
+    val comments = stringResource(R.string.reader_comments)
+    val tools = listOfNotNull(
+        "目录" to onOpenToc,
+        if (work.hasReaderComments) comments to { showComments = true } else null,
+        "设置" to onOpenSettings,
         "导出" to onExportTxt,
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RavenIconButton(
             icon = RavenIcons.Outlined.SkipPrevious,
             contentDescription = "上一章",
-            onClick = actions.navigationActions.openPreviousChapter,
+            onClick = onPrevious,
         )
         tools.forEach { (title, action) ->
             RavenTextButton(
@@ -126,8 +152,11 @@ private fun NovelChapterControls(actions: NovelReaderActions, onExportTxt: () ->
         RavenIconButton(
             icon = RavenIcons.Outlined.SkipNext,
             contentDescription = "下一章",
-            onClick = actions.navigationActions.openNextChapter,
+            onClick = onNext,
         )
+    }
+    if (showComments) {
+        ReaderDiscussionSheet(work, chapter?.url.orEmpty(), chapter?.title.orEmpty()) { showComments = false }
     }
 }
 

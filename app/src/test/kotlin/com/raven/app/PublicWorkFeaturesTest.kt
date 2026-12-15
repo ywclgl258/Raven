@@ -56,9 +56,26 @@ class PublicWorkFeaturesTest {
         assertEquals(listOf("inspect"), calls)
         assertSame(results.first(), results.last())
         assertEquals(layout, results.first().layout)
+        assertNull(results.first().chapterComments)
         val source = requireNotNull(results.first().comments)
         assertEquals(40, source.loadComments(url, 20).nextOffset)
         assertEquals(listOf("inspect", WorkDeclaration.COMMENTS), calls)
+    }
+
+    @Test fun chapterRequestsNeverFallBackToTheParentDiscussion() = runTest {
+        val plugin = PublicSitePlugin(host(WorkCommentSource { _, _ -> error("Unexpected work request") }), { false }) { op, payload ->
+            if (op == "inspect") Json.encodeToString(WorkDeclaration(site.id, layout, true, chapterComments = true))
+            else {
+                assertEquals(WorkDeclaration.COMMENTS, op)
+                val request = Json.decodeFromString<WorkCommentRequest>(payload)
+                assertTrue(request.chapter)
+                if (request.offset > 0) error("Chapter unavailable")
+                Json.encodeToString(WorkCommentPage(listOf(comment), 1, 2))
+            }
+        }
+        val source = requireNotNull(plugin.workFeatures().chapterComments)
+        assertEquals(2, source.loadComments(url, 0).total)
+        assertTrue(runCatching { source.loadComments(url, 1) }.exceptionOrNull() is SiteException.ParseError)
     }
 
     @Test fun legacyDescriptorKeepsTheInstalledSourceWithoutProbingComments() = runTest {

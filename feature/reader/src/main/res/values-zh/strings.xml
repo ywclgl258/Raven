@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reader_comments">评论</string>
+    <string name="reader_more_comments">查看更多评论</string>
+    <string name="reader_show_comments">展开</string>
+    <string name="reader_hide_comments">收起</string>
+    <string name="reader_chapter_comments">本话评论</string>
+    <string name="reader_chapter_comments_empty">本话暂无评论</string>
+    <string name="reader_comment_count">共 %1$d 条评论</string>
+    <string name="reader_thumbnails">缩略图</string>
+    <string name="reader_bookmarks">书签列表</string>
+    <string name="reader_manage_bookmarks">查看、跳转或删除页码书签</string>
+    <string name="reader_display">亮度与按键</string>
+    <string name="reader_export_summary">保存原图、分享图片与 CBZ 导出</string>
     <string name="reader_page_slider">页码</string>
     <string name="reader_page_slider_position">第 %1$d 页，共 %2$d 页</string>
     <string name="gallery_last_read_position">上次位置 · 第 %1$d 页</string>

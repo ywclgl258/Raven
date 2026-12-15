@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reader_comments">Comments</string>
+    <string name="reader_more_comments">View more comments</string>
+    <string name="reader_show_comments">Show</string>
+    <string name="reader_hide_comments">Hide</string>
+    <string name="reader_chapter_comments">Chapter comments</string>
+    <string name="reader_chapter_comments_empty">No comments on this chapter yet</string>
+    <string name="reader_comment_count">Comments · %1$d</string>
+    <string name="reader_thumbnails">Thumbnails</string>
+    <string name="reader_bookmarks">Bookmarks</string>
+    <string name="reader_manage_bookmarks">View, jump to or delete bookmarks</string>
+    <string name="reader_display">Brightness and keys</string>
+    <string name="reader_export_summary">Save or share images and export CBZ</string>
     <string name="reader_page_slider">Page number</string>
     <string name="reader_page_slider_position">Page %1$d of %2$d</string>
     <string name="gallery_last_read_position">Last read · Page %1$d</string>

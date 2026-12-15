@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RavenMotion
-import com.raven.app.core.model.ReaderMode
 
 @Composable
 internal fun ReaderInlineQuickPanels(
@@ -39,11 +38,9 @@ internal fun ReaderInlineQuickPanels(
         },
         label = "readerQuickPanel",
     ) { panel ->
-        Box(Modifier.fillMaxWidth()) {
-            if (panel != ReaderQuickPanel.NONE) {
-                Box(Modifier.padding(bottom = 8.dp)) {
-                    ReaderQuickPanelContent(panel, uiState, actions)
-                }
+        if (panel == ReaderQuickPanel.MODE) {
+            Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                ReaderQuickPanelContent(uiState, actions)
             }
         }
     }
@@ -51,32 +48,18 @@ internal fun ReaderInlineQuickPanels(
 
 @Composable
 private fun ReaderQuickPanelContent(
-    panel: ReaderQuickPanel,
     uiState: ReaderUiState,
     actions: ReaderScreenActions,
 ) {
-    when (panel) {
-        ReaderQuickPanel.MODE -> ReaderQuickModePanel(
-            currentMode = uiState.preferences.mode,
-            currentFit = uiState.preferences.fit,
-            isLandscapeViewport = uiState.isLandscapeViewport,
-            stripPageGapDp = uiState.preferences.stripPageGapDp,
-            upscaleMode = uiState.imageUpscaleMode,
-            onSelectMode = actions.layoutPreferences.setReadingMode,
-            onSelectFit = actions.layoutPreferences.setReaderFit,
-            onSelectStripGap = actions.layoutPreferences.setStripPageGapDp,
-            onSelectUpscaleMode = actions.pagePreferences.setImageUpscaleMode,
-        )
-        ReaderQuickPanel.BRIGHTNESS_AUTO_PAGE -> ReaderQuickBrightnessAutoPagePanel(
-            brightnessPercent = uiState.preferences.brightnessPercent,
-            smoothStripScroll = uiState.smoothStripScroll,
-            onSmoothStripScrollChange = actions.automationPreferences.setSmoothStripScroll.takeIf { uiState.preferences.mode == ReaderMode.STRIP },
-            autoPageIntervalSeconds = uiState.autoPageIntervalSeconds,
-            slideshowOrder = uiState.slideshowOrder,
-            onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,
-            onAutoPageIntervalChange = actions.automationPreferences.setAutoPageInterval,
-            onSlideshowOrderChange = actions.pagePreferences.setSlideshowOrder,
-        )
-        ReaderQuickPanel.NONE -> Unit
-    }
+    ReaderQuickModePanel(
+        currentMode = uiState.preferences.mode,
+        currentFit = uiState.preferences.fit,
+        isLandscapeViewport = uiState.isLandscapeViewport,
+        stripPageGapDp = uiState.preferences.stripPageGapDp,
+        upscaleMode = uiState.imageUpscaleMode,
+        onSelectMode = actions.layoutPreferences.setReadingMode,
+        onSelectFit = actions.layoutPreferences.setReaderFit,
+        onSelectStripGap = actions.layoutPreferences.setStripPageGapDp,
+        onSelectUpscaleMode = actions.pagePreferences.setImageUpscaleMode,
+    )
 }
