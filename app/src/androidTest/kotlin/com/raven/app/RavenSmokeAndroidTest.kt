@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -97,11 +98,11 @@ class RavenSmokeAndroidTest {
         waitForTag("site_switcher_sheet")
         composeRule.onNodeWithTag("site_switcher_content").assertIsDisplayed()
 
-        val categoryBar = composeRule.onNodeWithTag("site_switcher_categories")
+        val inCategories = hasAnyAncestor(hasTestTag("site_switcher_categories"))
+        val categoryBar = composeRule.onNode(hasScrollAction() and inCategories)
         fun selectCategory(label: String) {
             categoryBar.performScrollToNode(hasText(label))
-            composeRule.onNode(hasText(label) and hasAnyAncestor(hasTestTag("site_switcher_categories")))
-                .performClick()
+            composeRule.onNode(hasText(label) and inCategories).assertIsDisplayed().performClick()
         }
 
         selectCategory("AV")
