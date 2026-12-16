@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.sitespi.copyShelfWriter
 import com.raven.app.core.sitespi.readCopyAccountList
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeObject
@@ -187,6 +188,11 @@ internal class CopyAppApiStrategy(
         }
         throw lastError ?: SiteException.Network("拷贝漫画接口节点均不可用", siteId = SiteId.MANGACOPY)
     }
+
+    val accountWriter = copyShelfWriter(
+        SiteId.MANGACOPY, sessionStore, httpClient, CopyHotApiSupport.COPY_API_HOSTS.first(),
+        MangacopySitePlugin.BASE_URL + "/comic", ::buildCopyHeaders,
+    )
 
     suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =
         readCopyAccountList(sessionStore, httpClient, CopyHotApiSupport.COPY_API_HOSTS, section, request, "comics", ::buildCopyHeaders) {

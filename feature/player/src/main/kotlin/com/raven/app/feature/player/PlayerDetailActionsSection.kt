@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.crossSiteWorkQuery
+import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenLoadingSkeleton
 
 internal fun LazyListScope.playerDetailActions(
@@ -36,6 +37,10 @@ internal fun LazyListScope.playerDetailActions(
             },
             modifier = Modifier.padding(horizontal = 16.dp),
         )
+    }
+
+    uiState.local.detail?.item?.let { work ->
+        item(key = "account_actions") { AccountActionButton(work) }
     }
 
     // Loading skeleton while detail metadata is still loading

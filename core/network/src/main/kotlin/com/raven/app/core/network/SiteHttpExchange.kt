@@ -53,11 +53,11 @@ internal fun buildSiteHttpRequest(
     when (request.method) {
         SiteHttpMethod.GET -> builder.get()
         SiteHttpMethod.HEAD -> builder.head()
-        SiteHttpMethod.POST -> {
+        SiteHttpMethod.POST, SiteHttpMethod.PUT, SiteHttpMethod.DELETE -> {
             val mediaType = request.contentType?.toMediaTypeOrNull()
             val rawBody = (request.body ?: ByteArray(0)).toRequestBody(mediaType)
             val body = if (!request.allowRetry) SingleUseRequestBody(rawBody) else rawBody
-            builder.post(body)
+            builder.method(request.method.name, body)
         }
     }
     return builder.build()

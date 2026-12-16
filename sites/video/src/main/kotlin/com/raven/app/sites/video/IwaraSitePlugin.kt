@@ -48,6 +48,7 @@ class IwaraSitePlugin @JvmOverloads constructor(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val authProvider: AuthProvider = session
+    override val accountWriter = iwaraWriter(http, sessionStore)
     override val accountFolders = AccountFolders(
         id, sessionStore, "我的播放列表", MediaKind.VIDEO, feeds::playlists, feeds::playlistVideos,
     )

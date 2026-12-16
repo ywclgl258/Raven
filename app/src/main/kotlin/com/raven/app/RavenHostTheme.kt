@@ -37,8 +37,7 @@ internal fun Activity.RavenHostTheme(
         CompositionLocalProvider(
             LocalRavenImageRequestDecorator provides ::ravenImageRequestDecorator,
             LocalSafeCoverMode provides safeCoverMode,
-            content = content,
-        )
+        ) { ProvideAccountActions(settings, content) }
     }
 }
 

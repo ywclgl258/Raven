@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
@@ -66,6 +67,7 @@ internal fun GalleryMoreActionsSheet(
                 onOpenShelfPicker = onOpenShelfPicker,
                 onDismiss = onDismiss,
             )
+            if (!uiState.isLocal) AccountActionButton(item, onDismiss)
             GalleryMoreToolsSection(
                 uiState = uiState,
                 hasCrossSiteCandidate = hasCrossSiteCandidate,

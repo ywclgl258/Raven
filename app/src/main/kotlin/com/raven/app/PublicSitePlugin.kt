@@ -93,6 +93,7 @@ internal class PublicSitePlugin(
     override val authProvider: AuthProvider = host.authProvider,
     private val call: suspend (String, String) -> String,
 ) : SitePlugin by host {
+    override val accountWriter get() = null
     private val standalone = host is CatalogSite
     private val signedOrigins = (host as? CatalogSite)?.ownsOrigins == true
 

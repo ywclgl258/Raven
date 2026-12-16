@@ -13,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
@@ -182,13 +183,10 @@ internal fun MediaCardActionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         title = item.title,
-        subtitle = buildList {
-            add(item.kind.displayLabel())
-            val duration = RavenFormatters.formatDuration(item.durationSeconds)
-            if (duration.isNotEmpty()) add(duration)
-            val pages = RavenFormatters.formatPageCount(item.pageCount)
-            if (pages.isNotEmpty()) add(pages)
-        }.joinToString(" · "),
+        subtitle = listOf(
+            item.kind.displayLabel(), RavenFormatters.formatDuration(item.durationSeconds),
+            RavenFormatters.formatPageCount(item.pageCount),
+        ).filter(String::isNotEmpty).joinToString(" · "),
     ) {
         RavenPrimaryButton(
             text = if (item.kind.isVideo) "立即播放" else "查看作品详情",
@@ -200,6 +198,7 @@ internal fun MediaCardActionSheet(
                 onOpen()
             },
         )
+        AccountActionButton(item, onDismiss)
         RavenGroupedSection {
             // 稍后看只服务于视频追剧；漫画/写真用收藏与追更，重复入口只会让操作变糊。
             MediaWatchLaterAction(item, isInWatchLater, onDismiss, onToggleWatchLater, hasAccountWatchLater)

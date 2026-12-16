@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.sitespi.copyShelfWriter
 import com.raven.app.core.sitespi.readCopyAccountList
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
@@ -250,6 +251,11 @@ internal class CopynovelApiClient(
         }
         return root
     }
+
+    val accountWriter = copyShelfWriter(
+        SiteId.COPYNOVEL, sessionStore, httpClient, CopyAppProtocol.COPY_API_HOSTS.first(),
+        CopynovelDescriptor.BASE_URL + "/book", ::buildCopyHeaders, book = true,
+    )
 
     suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =
         readCopyAccountList(sessionStore, httpClient, CopyAppProtocol.COPY_API_HOSTS, section, request, "books", ::buildCopyHeaders) {

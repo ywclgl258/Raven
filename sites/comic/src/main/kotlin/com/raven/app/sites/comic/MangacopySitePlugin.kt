@@ -67,6 +67,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
     )
 
     override val hostRouter: HostRouter = copyApp.hostRouter
+    override val accountWriter = copyApp.accountWriter
     override val authProvider: AuthProvider = copyApp
     override val feedSource: FeedSource = catalog.withAccountLists(descriptor, copyApp::accountPage)
     override val seriesSource: SeriesSource = catalog

@@ -10,9 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
 import com.raven.app.core.designsystem.component.RavenDetailCreators
 import com.raven.app.core.designsystem.component.RavenMetadataRow
@@ -98,6 +99,7 @@ internal fun AudioWorkOverview(
         },
         primaryAction = { AudioPrimaryActionBar(ui, transport.playPrimaryAction, transport.restartFromBeginning) },
         actions = {
+            item?.let { AccountActionButton(it) }
             AudioWorkDetailActionBar(ui, canDownloadAudio, onOpenSheet, transport.openLyrics, actions.library.toggleFavorite)
         },
         tags = {

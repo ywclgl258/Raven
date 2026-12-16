@@ -18,14 +18,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.designsystem.component.AccountActionButton
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
-import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenDetailActionBar
 import com.raven.app.core.designsystem.component.RavenDetailActionItem
 import com.raven.app.core.designsystem.component.RavenDetailAuthors
+import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
@@ -129,6 +130,7 @@ private fun NovelDetailActionBar(detail: NovelDetail, state: NovelDetailUiState,
         }
     }
     RavenDetailActionBar(actions = items)
+    AccountActionButton(detail.item)
     state.cachingLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium.tabular(), color = LocalRavenColors.current.crimsonText) }
     if (!showMore || (!web && !canClear)) return
     RavenBottomSheet(title = stringResource(R.string.novel_more_actions), onDismissRequest = { showMore = false }) {

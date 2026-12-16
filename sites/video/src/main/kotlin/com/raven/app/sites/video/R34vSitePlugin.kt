@@ -189,6 +189,7 @@ class R34vSitePlugin @JvmOverloads constructor(
             descriptor.sections.filter { it.isDirectory }
     }
 
+    override val accountWriter = r34vWriter(http, sessionStore)
     override val authProvider: AuthProvider = R34vAuthProvider(http, sessionStore)
 
     override val linkResolver: LinkResolver = R34vLinkResolver()

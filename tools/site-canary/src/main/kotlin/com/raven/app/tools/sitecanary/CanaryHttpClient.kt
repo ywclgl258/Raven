@@ -123,6 +123,7 @@ internal class CanaryHttpClient(
         when (method) {
             SiteHttpMethod.GET -> outgoing.get()
             SiteHttpMethod.HEAD -> outgoing.head()
+            SiteHttpMethod.PUT, SiteHttpMethod.DELETE -> error("Canary does not write accounts")
             SiteHttpMethod.POST -> outgoing.post(
                 (request.body ?: ByteArray(0)).toRequestBody(request.contentType?.toMediaTypeOrNull()),
             )

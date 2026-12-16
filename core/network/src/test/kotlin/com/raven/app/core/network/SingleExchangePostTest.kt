@@ -27,7 +27,7 @@ import org.junit.Test
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Local transport contract. No live account endpoint is known or enabled. */
+/** Mutations use only the loopback server. */
 class SingleExchangePostTest {
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
@@ -36,14 +36,29 @@ class SingleExchangePostTest {
         .readTimeout(1, TimeUnit.SECONDS)
         .build()
 
-    private fun request(server: MockWebServer): Request {
+    private fun request(server: MockWebServer, method: SiteHttpMethod = SiteHttpMethod.POST): Request {
         val request = SiteHttpRequest(
             url = server.url("/action").toString(), siteId = SiteId.HANIME1,
-            method = SiteHttpMethod.POST, kind = SiteRequestKind.API,
+            method = method, kind = SiteRequestKind.API,
             followRedirects = false, allowRetry = false, allowCache = false, authEpoch = 1L,
             body = "saved=true".encodeToByteArray(),
         )
         return buildSiteHttpRequest(request, request.url, InMemorySiteSessionStore())
+    }
+
+    @Test
+    fun progressAndRemovalUseOneNetworkExchangeEvenWhenCloned() {
+        MockWebServer().use { server ->
+            server.start()
+            listOf(SiteHttpMethod.PUT, SiteHttpMethod.DELETE).forEach { method ->
+                server.enqueue(MockResponse().setResponseCode(204))
+                val action = request(server, method)
+                client.newCall(action).execute().use { assertEquals(204, it.code) }
+                assertEquals(method.name, server.takeRequest().method)
+                assertThrows(IOException::class.java) { client.newCall(action.newBuilder().build()).execute().close() }
+            }
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test

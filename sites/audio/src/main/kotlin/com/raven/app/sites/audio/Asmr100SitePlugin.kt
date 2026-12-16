@@ -94,6 +94,7 @@ class Asmr100SitePlugin @JvmOverloads constructor(
             parseFeedResponse(accountData(path, epoch), request, request.page, null, false, personal = true)
         }
 
+    override val accountWriter = listeningWriter(http, sessionStore)
     override val accountFolders = AccountFolders(id, sessionStore, "我的听单", MediaKind.AUDIO, ::playlists, ::playlistWorks)
 
     private suspend fun accountData(path: String, epoch: Long): JsonObject {

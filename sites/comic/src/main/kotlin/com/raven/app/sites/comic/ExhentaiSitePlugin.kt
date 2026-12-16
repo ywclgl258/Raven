@@ -35,6 +35,7 @@ class ExhentaiSitePlugin(
         requiresAuthGate = true,
     )
 
+    override val accountWriter = engine.favoriteWriter()
     override val accountFolders = engine.favoriteFolders()
     override val feedSource: FeedSource = engine
     override val gallerySource: GallerySource = engine

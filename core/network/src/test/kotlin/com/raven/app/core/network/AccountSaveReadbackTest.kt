@@ -1,16 +1,23 @@
 package com.raven.app.core.network
 
 import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountMutation
+import com.raven.app.core.sitespi.AccountOutcome
+import com.raven.app.core.sitespi.AccountSnapshot
+import com.raven.app.core.sitespi.AccountWriter
+import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.accountFlag
 import com.raven.app.core.sitespi.suspendRunCatching
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -30,7 +37,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** W1. Local model of a single saved item. No site protocol, credentials or production action. */
+/** Local reference model plus the production confirmation path, both targeting a loopback fixture. */
 class AccountSaveReadbackTest {
     private val site = SiteId.HANIME1
     private val host = "shelf.invalid"
@@ -77,7 +84,7 @@ class AccountSaveReadbackTest {
                 if (request.method == "GET") return MockResponse().setBody(saved.get().toString())
                 if (request.method != "POST") return MockResponse().setResponseCode(405)
                 if (!accept) return MockResponse().setResponseCode(403)
-                saved.set(request.body.clone().readUtf8().toBooleanStrict())
+                saved.set(request.body.clone().readUtf8().removePrefix("saved=").toBooleanStrict())
                 return afterWrite()
             }
         }
@@ -85,14 +92,54 @@ class AccountSaveReadbackTest {
         runBlocking { run() }
     }
 
+    private fun fixtureUrl() = server.url("/fixture/item").newBuilder().host(host).build().toString()
+
     private fun request(epoch: Long, target: Boolean? = null) = SiteHttpRequest(
-        url = server.url("/fixture/item").newBuilder().host(host).build().toString(),
+        url = fixtureUrl(),
         siteId = site, kind = SiteRequestKind.API, authEpoch = epoch,
         method = if (target == null) SiteHttpMethod.GET else SiteHttpMethod.POST,
         body = target?.toString()?.encodeToByteArray(),
         allowCookies = false, allowCache = false, allowRetry = false, followRedirects = false,
         timeoutMs = if (target == null) 5_000L else 1_000L,
     )
+
+    private val item = MediaItem(site, "7", "https://$host/fixture/item", MediaKind.VIDEO, "fixture")
+
+    private fun writer(): AccountWriter {
+        sessions.saveBearerToken(site, "fixture")
+        val loopback = object : HttpClientAdapter {
+            override suspend fun execute(request: SiteHttpRequest) =
+                client.execute(request.copy(url = fixtureUrl()))
+                    .copy(finalUrl = request.url)
+        }
+        return AccountWriter(site, sessions, loopback, "https://$host", supports = { true }) {
+            val present = get("/fixture/item").bodyText().toBooleanStrict()
+            val action = AccountMutation("/fixture/item", form = mapOf("saved" to (!present).toString()))
+            AccountSnapshot(it.id, listOf(accountFlag("saved", present, "收藏", "取消收藏", action)))
+        }
+    }
+
+    @Test
+    fun productionReviewUsesFreshReadOnePostAndUncachedReadback() = scenario {
+        val writer = writer()
+        for (target in listOf(true, false)) {
+            val review = writer.open(item) { true }
+            assertEquals(AccountOutcome.VERIFIED, review.confirm(0))
+            assertEquals(target, saved.get())
+            assertEquals(AccountOutcome.CHANGED, review.confirm(0))
+        }
+        assertTraffic("GET", "GET", "POST saved=true", "GET", "GET", "GET", "POST saved=false", "GET")
+    }
+
+    @Test
+    fun productionReviewRechecksPrivacyAfterHostPacing() = scenario {
+        var allowed = true
+        val review = writer().open(item) { allowed }
+        var waits = 0
+        onWait = { if (++waits == 2) allowed = false }
+        assertTrue(suspendRunCatching { review.confirm(0) }.exceptionOrNull() is SiteException.Cancelled)
+        assertTraffic("GET", "GET")
+    }
 
     private suspend fun read(epoch: Long = sessions.authEpoch(site)): Boolean {
         val response = client.execute(request(epoch))

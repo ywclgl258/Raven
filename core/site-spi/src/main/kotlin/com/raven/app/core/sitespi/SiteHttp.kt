@@ -24,6 +24,8 @@ enum class SiteHttpMethod {
     GET,
     POST,
     HEAD,
+    PUT,
+    DELETE,
 }
 
 enum class SiteRequestKind {

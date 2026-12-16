@@ -66,6 +66,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
     )
 
     override val hostRouter: HostRouter = api.hostRouter
+    override val accountWriter = api.accountWriter
     override val authProvider: AuthProvider = api
     override val feedSource: FeedSource = catalog.withAccountLists(descriptor, api::accountPage)
     override val searchSource: SearchSource = catalog

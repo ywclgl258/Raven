@@ -2,6 +2,8 @@ package com.raven.app.core.network
 
 import android.os.SystemClock
 import android.util.Log
+import com.raven.app.core.sitespi.AccountDispatchGuard
+import kotlinx.coroutines.currentCoroutineContext
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
@@ -109,6 +111,7 @@ class SiteHttpClient(
             ?: maxResponseBytesFor(request.kind)
         val response = withContext(dispatchers.io) {
             try {
+                currentCoroutineContext()[AccountDispatchGuard]?.check()
                 executeSiteCallCancellable(client, okHttpRequest, request.timeoutMs, maxBytes)
             } catch (ce: CancellationException) {
                 throw ce

@@ -1,5 +1,28 @@
 # 原站账号与写回准入记录
 
+## 2026-12-16 · P2 原站写回
+
+长按作品卡片，或在支持的作品详情页选择「原站账号操作」。画廊和连载漫画可从「更多操作」进入。选择动作后还需确认一次，关闭面板、返回选择、登录成功、播放结束或收藏到本地都不会触发提交。只对当前启用的内置站点和可核实的作品开放，无痕模式、外部替换源、章节链接和无法核对的状态不提供写入。
+
+| 站点 | 可选操作 | 提交前复查 |
+| --- | --- | --- |
+| Hanime1 | 加入和移出稍后再看，喜欢和取消喜欢 | 核对账号菜单、表单用户和视频 ID，使用最新防伪令牌。不能确认喜欢状态或已有负向评价时不显示喜欢操作。 |
+| Rule34Video | 收藏和取消收藏 | 检查登录标记、作品 ID、成对的收藏控件和防伪字段。 |
+| Iwara | 关注和取消关注作者，喜欢和取消喜欢视频或图库 | 核实当前用户、作者和作品，分别读取关注与喜欢状态，禁止关注自己。 |
+| E-Hentai、ExHentai | 按分组收藏、移组、移出收藏 | 在所属域名核对图库编号和令牌，保留表单备注。ExHentai 拒绝访问时保留共享会话。 |
+| 拷贝漫画、热辣漫画、拷贝轻小说 | 加入和移出书架 | 作品路径、原站 UUID 和登录态都需匹配。明确的空收藏记录表示尚未加入，缺失字段则停止。热辣漫画只使用本站接口。 |
+| ASMR Online | 想听、在听、听完、重听、搁置 | 核对账号、作品编号和内部数字 ID，只更新收听状态，保留返回的个人评分及评论。 |
+
+[确认流程](../core/site-spi/src/main/kotlin/com/raven/app/core/sitespi/AccountWriter.kt)绑定站点、会话版本、作品和所选动作。同一站点同一时间只能提交一次。提交前重查，目标状态已达成时零提交。发送前再次核对账号、站点来源和无痕设置。禁止自动重试、重定向、缓存和浏览器回退。提交后重新读取，只有原站响应通过检查且新状态匹配才显示已确认。结果不明时「重新核对」只发读取请求。关闭面板不能撤回已经送达原站的请求。
+
+### P2 验证范围
+
+本轮定向回归共通过 287 项 JVM 测试（含 Robolectric）和 9 项 Android 14 断网模拟器测试。模拟器核对了实际加载的 41 站基础包，仅上述 9 站注册写回能力。界面测试使用 Iwara 合成数据验证确认、返回、重新核对、换号关闭、无痕及来源替换。其他站点的请求和响应由 JVM 夹具验证。
+
+- [九站契约测试](../app/src/test/kotlin/com/raven/app/AccountWriteContractTest.kt)使用合成 JSON、表单和内存会话核对请求目标、参数、正反操作和回读。另见[提交保护测试](../core/site-spi/src/test/kotlin/com/raven/app/core/sitespi/AccountWriterTest.kt)、[本机请求计数](../core/network/src/test/kotlin/com/raven/app/core/network/AccountSaveReadbackTest.kt)和[断网 Android 测试](../app/src/androidTest/kotlin/com/raven/app/AccountWriteAndroidTest.kt)。
+- 接口参考包括[拷贝路由表](../reference/copymanga-3.1.1/routes.csv)、[漫画](https://github.com/caolib/kira/blob/main/lib/api/manga/manga_api.dart)和[小说](https://github.com/caolib/kira/blob/main/lib/api/novel/novel_api.dart)客户端、[LoveIwara](https://github.com/FoxSensei001/LoveIwara/blob/master/lib/app/services/user_service.dart)、[Kikoeru](https://github.com/kikoeru-project/kikoeru-express/blob/master/routes/review.js)、[Hanime 表单](https://github.com/Yuki-alice/LoveHan1me/blob/main/shared/src/commonMain/kotlin/lovehan1me/data/network/service/HanimeMyListService.kt)、[Rule34Video 公开脚本](https://rule34video.com/static/js/custom.min.js)和[图库收藏客户端](https://www.javatips.net/api/EhViewer-master/app/src/main/java/com/hippo/ehviewer/client/EhEngine.java)。
+- 尚未用真实账号修改任何站点。热辣漫画接口兼容性、Hanime1、Rule34Video、E-Hentai 和 ExHentai 登录后的实际表单、令牌有效期、原站权限和更新延迟仍需实站确认。经账号本人明确授权后，选可恢复的作品，记录原始状态，在客户端执行单项变更，用原站独立刷新核对，再恢复原值。无需向他人提供密码、Cookie 或令牌。
+
 ## 2026-12-16 · P0 会话与 P1 原站列表
 
 在「设置 → 站点账号」选择站点。进入账号页时只读本机加密会话。点击「验证登录状态」才会读取原站账号列表首页。ExHentai 需要单独验证访问权限，拒绝访问时保留共享登录。确认会话失效后清除对应凭据，提示重新登录。遇到限流、浏览器验证、网络异常或未知页面时保留凭据。
@@ -14,7 +37,7 @@
 | 热辣漫画 | 书架、阅读历史 | 独立登录 |
 | ASMR Online | 想听、在听、听完、重听、搁置 | 我的听单和听单内作品 |
 
-共 9 站、7 组会话、24 个固定入口。分组和播放列表只能通过账号页选择。导航只携带临时编号，切换账号或重启后需要重新选择。个人列表不走公共页面缓存，不自动合并本机收藏、历史或播放进度。本轮未增加原站写入操作。Cospie 的年龄确认单独管理。
+共 9 站、7 组会话、24 个固定入口。分组和播放列表只能通过账号页选择。导航只携带临时编号，切换账号或重启后需要重新选择。个人列表不走公共页面缓存，不自动合并本机收藏、历史或播放进度。P0 和 P1 仅涉及登录和读取。Cospie 的年龄确认单独管理。
 
 ### 证据和验收范围
 
@@ -26,7 +49,7 @@
 
 ## 2026-12-15 · 实施前的准入记录
 
-以下保留当时的证据与待核项。已落地的只读功能以上表为准。
+以下保留实施前的证据与待核项。当前实现及验证范围以上方 P0 至 P2 记录为准。
 
 **2026-12-15 · 本地复核**　现有 9 个账号站按凭证归属分成 7 组，其中 ExHentai 保留整站访问门槛。3 个候选站均保留公开浏览。本次未新增登录、私有频道或对原站的写回操作。
 

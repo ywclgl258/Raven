@@ -43,6 +43,7 @@ class HanimeSitePlugin @JvmOverloads constructor(
 
     override val videoSource: VideoSource = buildHanimeVideoSource(http, rateLimitBackoffMs, DESCRIPTOR)
 
+    override val accountWriter = hanimeWriter(http, sessionStore)
     override val authProvider: AuthProvider = HanimeAuthProvider(http, sessionStore)
 
     override val linkResolver: LinkResolver = buildHanimeLinkResolver(DESCRIPTOR)
