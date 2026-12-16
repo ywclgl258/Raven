@@ -267,7 +267,7 @@
   <main id="main" class="wrap" tabindex="-1">
     <section class="hero" aria-labelledby="title">
       <div class="hero-copy">
-        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.13</div>
+        <div class="version">ANDROID&nbsp; / &nbsp;v1.1.14</div>
         <h1 id="title">Raven<span>渡鸦</span></h1>
         <p class="hero-line">一个 App，浏览视频、番剧、漫画、图集、音声与轻小说</p>
         <p class="lede">跨站搜索想看的作品，接着上次的进度播放或阅读。把喜欢的内容收进鸦巢，也能下载到设备，留到离线时慢慢看。</p>
@@ -344,14 +344,14 @@
     <section id="download" class="section" aria-labelledby="download-title">
       <div class="download-panel">
         <div>
-          <div class="version">v1.1.13 · 正式版</div>
+          <div class="version">v1.1.14 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
-          <p class="download-meta">Android 7.0+ · APK 8.39 MiB · <code>com.raven.app</code></p>
+          <p class="download-meta">Android 7.0+ · APK 8.42 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">首次打开需联网下载约 2.63 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.13/Raven-v1.1.13-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.13-release.apk" download>VPS 镜像下载</a>
+          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.14/Raven-v1.1.14-release.apk">GitHub 下载</a>
+          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.14-release.apk" download>VPS 镜像下载</a>
         </div>
         <div class="install-guide">
           <details>
@@ -365,8 +365,8 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">47f699cc3b8233aabddb52bd19c3e4ad78377bc4493c6735a949e3db2f2c7e51</code>
-            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.13/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
+            <code class="hash">8303c9fea12a3efdff85dab8fe6c8b31aea07999b2e018ca46b257c5b5178f09</code>
+            <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.14/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
       </div>
@@ -379,6 +379,21 @@
       </div>
       <div>
         <details class="release" open>
+          <summary><span class="version release-version">v1.1.14</span><span class="label">冷启动提醒与跨版本更新说明、QuickSRNet 超分和番剧海报</span><time datetime="2026-12-16">2026-12-16</time></summary>
+          <div class="release-content">
+            <ul>
+              <li>冷启动检测到新版后，解锁进入应用即可看到「新版本已准备好」。开启自动检查后，检查间隔为 12 小时。</li>
+              <li>更新弹窗按本机版本列出错过的每个正式版，汇总新增功能、优化和修复。可展开详情，记录加载不全时可重试。</li>
+              <li>直接在弹窗中下载并安装，无需进入应用设置。可查看进度、取消或重试，已有安装包可点「立即安装」，校验通过后由系统确认安装。</li>
+              <li>漫画和图集改用 QuickSRNet 超分，支持 2× 和 4× 放大。此功能默认关闭，适用于支持该引擎的 ARM64 设备。使用旧模型的用户需在阅读设置下载新模型。引擎和模型校验通过后可离线使用。</li>
+              <li>滑动翻页时继续增强当前页和相邻页，大图会限制输出尺寸。4× 更耗电和内存，已下载的作品可在下载中心提前处理。</li>
+              <li>花子动漫和 MX 动漫按原比例完整显示海报。尺寸未知时先以 2∶3 占位，普通视频卡片保持 16∶9。</li>
+              <li>首页、排行、推荐、搜索、站点列表、鸦巢、浏览记录和下载页均适配番剧海报。加载时也使用竖版占位。</li>
+            </ul>
+            <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.1.14">查看 v1.1.14 发布详情</a>
+          </div>
+        </details>
+        <details class="release">
           <summary><span class="version release-version">v1.1.13</span><span class="label">新增番剧分类，支持选集、换线和 Animeko 联动</span><time datetime="2026-12-16">2026-12-16</time></summary>
           <div class="release-content">
             <ul>
