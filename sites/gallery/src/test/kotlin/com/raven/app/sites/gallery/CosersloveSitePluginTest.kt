@@ -81,6 +81,17 @@ class CosersloveSitePluginTest {
     }
 
     @Test
+    fun `related albums remain separate from the current page table`() = runBlocking {
+        val other = feed.substringBefore("<a rel=").replace(albumId, imageE)
+        val html = albumPage1.replace("</body>", "${feed.substringBefore("<a rel=")}$other$other</body>")
+        val http = FakeHttp(mapOf(canonical to html, "$canonical/2" to albumPage2), defaultContinue)
+        val detail = CosersloveSitePlugin(http).loadGalleryDetail(canonical)
+        assertEquals(imageE, detail.related.single().id)
+        assertEquals(5, detail.pageCount)
+        assertTrue(detail.pages.all { CosersloveParsers.parseImageUrl(it.imageUrl)?.first == albumId })
+    }
+
+    @Test
     fun `album detail merges every page and deduplicates images`() = runBlocking {
         val detail = plugin().loadGalleryDetail("https://coserslove.com/album/7efee96a-7835-5cca-94a5-c250f39b4510")
 

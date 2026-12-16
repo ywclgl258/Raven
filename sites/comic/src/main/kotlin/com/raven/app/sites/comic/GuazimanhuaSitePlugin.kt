@@ -45,6 +45,7 @@ class GuazimanhuaSitePlugin(
 
     override val searchSource: SearchSource = feeds
 
+    override suspend fun workFeatures() = comicSeriesFeatures
     override val gallerySource: GallerySource = gallery
 
     override val linkResolver: LinkResolver = GuaziLinkResolver(DESCRIPTOR, routing)
@@ -70,6 +71,7 @@ class GuazimanhuaSitePlugin(
         internal val SECTIONS: List<SiteSectionSpec> = buildList {
             add(SiteSectionSpec("latest", "最近更新", defaultSort = FeedSort.NEWEST))
             add(SiteSectionSpec("popular", "人气榜", defaultSort = FeedSort.POPULAR))
+            addAll(guaziRankSections())
             fun dimension(group: String, vararg values: Pair<String, String>) {
                 values.forEach { (id, title) ->
                     add(SiteSectionSpec(id, title, category = id, groupTitle = group))
@@ -106,6 +108,7 @@ class GuazimanhuaSitePlugin(
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
                 SiteCapability.TAGS,
+                SiteCapability.LISTING_TAGS,
                 SiteCapability.AUTHORS,
                 SiteCapability.RELATED,
             ),

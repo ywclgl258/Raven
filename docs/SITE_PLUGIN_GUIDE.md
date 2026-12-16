@@ -189,6 +189,21 @@ override suspend fun workFeatures() = WorkFeatures(
 
 两侧按钮、一级菜单、二级菜单依次占用入口。一级最多五项，与侧边按钮同排时最多四项，超出项自动移入二级菜单。若二级菜单没有可用项，恢复可用的本地分类。一级设置快捷方式直达对应页面。旧字段 `reader` 仍决定默认设置分类和阅读器评论总开关，显式指定 `reader` 时需包含 `COMMENTS` 才能查看阅读器评论。单独隐藏工具栏入口可改 `toolbar`，保留条漫画末预览。
 
+现有阅读站点把常用操作放在下面这些位置。宿主会根据当前作品和阅读模式过滤不可用的按钮，双页偏移只在双页模式下出现。
+
+| 插件 | 常用操作 |
+|---|---|
+| E-Hentai、ExHentai、nhentai | 缩略图、作品评论、阅读模式、双页偏移 |
+| 禁漫天堂 | 目录、相册评论、阅读模式、双页偏移 |
+| Hitomi、WNACG | 缩略图、阅读模式、色彩滤镜、双页偏移 |
+| 包子漫画、嬉皮漫画、漫蛙2 | 目录、阅读模式、自动翻页、双页偏移 |
+| 瓜子漫画、热辣漫画 | 目录、阅读模式、排版与画面、双页偏移 |
+| 4KHD、Everia | 缩略图、色彩滤镜、导出、阅读模式 |
+| 4KUP | 缩略图、作品评论、自动翻页、阅读模式 |
+| Coserslove、XXCosplay、Cosplaytele | 缩略图、自动翻页、双页偏移、阅读模式 |
+| GalleryEpic、FoamGirl、Cosblay、Coswives、BuonDua、PixiBB | 缩略图、自动翻页、导出、阅读模式 |
+| 哔哩轻小说 | 目录、排版、导出。首页的最近更新支持翻页，月榜、总榜和完结精选可分别展开。 |
+
 #### 评论显示与交互
 
 `WorkLayout.discussion` 接受 `DiscussionLayout`，同一配置用于话末预览、评论面板和作品详情中的评论列表。
@@ -214,6 +229,37 @@ override suspend fun workFeatures() = WorkFeatures(
 - 隔离插件使用临时会话标记。宿主只为同站、固定 API 域名、与当前操作精确匹配的评论表单附加登录凭据。每次操作限一次 POST，禁用 Cookie、重定向、重试和回退重发。拷贝要求 HTTP 2xx 且响应明确返回业务码 200。独立新增站点仍为匿名只读。
 
 首次启用需要支持此协议的宿主和共享运行库。后续可单独发布站点 DEX，按现有流程递增站点版本和清单修订号，并验证两份签名。布局声明不改变清单格式、账号权限或网络策略。调整已支持的操作开关、字数限制、楼中楼解析或阅读布局可以更新插件。涉及新增登录写入路径或表单权限、原生组件、本机存储方式时，仍需更新宿主。可参考 [独立测试站点](../tools/site-canary/src/siteTest/kotlin/com/raven/app/sites/portable/SampleSitePlugin.kt) 和 [隔离进程测试](../app/src/androidTest/kotlin/com/raven/app/WorkPluginIsolationTest.kt)。
+
+#### 只读评论和视频评论
+
+通过 `readOnlyDiscussion` 声明浏览和本机喜欢。它不开放发布、回复或站点点赞。HTML 列表可用 `discussionPage` 去重并分段返回，每次最多 100 条。仅将有稳定编号的行放入 `CommentTargets.replyCounts`。内嵌视频评论缺少稳定编号时使用 `positionalCommentId`，宿主会跳过喜欢按钮。
+
+| 站点 | 评论来源与边界 |
+|---|---|
+| E-Hentai、ExHentai | 从画廊页读取，页面提供同画廊的展开链接时读取完整列表。ExHentai 沿用登录和访问检查。 |
+| nhentai | 通过公开的 `/api/v2/galleries/{id}/comments?page=N` 分页，按 `gallery_id` 校验归属并按评论编号去重。阅读页和图集共用作品评论。 |
+| 禁漫天堂 | 读取相册评论。章节链接须包含所属相册，不把相册讨论标成单话讨论。 |
+| 4KUP | 读取图集第一页返回的 WordPress 评论和嵌套回复，受页面解析上限约束。 |
+| Iwara | 视频和图集分别按 `video/id`、`image/id` 分组。分页按原始条数推进。 |
+| Hanime1、R34V、Pornhub | 展开详情已有评论，不推断额外分页地址。 |
+
+播放器在展开后加载分页数据，离线时只用现有预览。视频和阅读器共用评论翻页、去重与本机喜欢。热辣漫画仍保留原有详情解析，不声明未经验证的评论入口。
+
+### 1.7 站点列表的本机筛选
+
+站点频道右上角的筛选仅匹配当前列表。多个关键词取交集。筛选期间暂停自动翻页，可手动再载一页。清除后恢复原列表，筛选结果不覆盖原浏览位置。筛选词不写入搜索历史，不发送给站点。
+
+- 复用作品的时长、页数、评分、语言、标签、作者及阅读权限等字段。缺失数据不参与分组。连载章数不会被算作画廊页数。
+- 插件可用 `MediaItem.extra["filter.维度名"]` 提供短选项，例如 `filter.文库`、`filter.字幕` 或 `filter.榜单变化`。每项最多读取 6 个扩展字段，维度名最多 12 字符，选项最多 32 字符。使用可公开显示的分类文字，避免标识符、链接、登录信息和个人数据。
+- ASMR100 可搜索声优，按单人或多人、字幕、评分和时长筛选。哔哩轻小说取书卡上的文库和连载状态。热辣漫画按本期和上期排名显示新上榜、上升、持平或下降，同时保留阅读权限提示。
+- nhentai 的关键词匹配包含日文原题。Hitomi 支持按作品类型筛选，WNACG 识别合集和连载中标记。
+- 只展示能区分已加载作品的维度。单个维度再次点选可取消。不同维度同时生效。视频标注画质来自列表，播放时仍以实际返回的流为准。
+
+目录的查询范围由插件声明。单页快照使用 `DirectorySource.loadedOnly`，不请求第二页。仅支持分页浏览的目录使用 `filterLoadedPages`，在已加载的所有页内筛选，清空筛选后继续翻页。两者都不会把筛选词发送给站点。支持真实目录查询的插件继续实现 `loadDirectory` 的查询参数。
+
+### 1.8 详情页关联作品
+
+JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡片。沿用列表的域名与作品地址校验，同一作品只保留一条，排除当前作品，最多展示 24 条。缺少可识别的卡片时隐藏推荐区。Cospie 的封面和时长可来自当前播放器和页面结构化数据，播放地址仍以同编号的站内 MP4 为准。
 
 ## 2. `SiteKit` 公共协议工具库参考
 
@@ -262,7 +308,7 @@ override suspend fun workFeatures() = WorkFeatures(
 | `pornhub` | `PornhubSitePlugin.kt` | `www.pornhub.com` / `pornhub.com`；媒体：`*.phncdn.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 双 DOM 解析：优先桌面端 `li.pcVideoListItem`，自动回退移动端 `li[data-video-vkey]`；详情从 `flashvars_*` 的 `mediaDefinitions` 数组（`JsExtractor.extractBalanced(..., '[', ']')` + 正则兜底）提取多档 HLS/MP4，排序 HLS 优先、高分辨率优先；目录支持 `/categories` 与 `/pornstars` |
 | `hohoj` | `HohojSitePlugin.kt` | `hohoj.tv`，媒体域 `cdn-1.ggjav.com`、`video-7.ggjav.com` 与 `video-8.ggjav.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | `p` 分页，验证同源播放器及作品 ID 后读取 HLS 清单 |
 | `leakgallery` | `LeakGallerySitePlugin.kt` | `leakgallery.com`，媒体域 `cdn.leakgallery.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 匿名读取首页、关键词和标签首批。详情优先使用原站播放器。仅遇到浏览器验证时，允许用同一作品公开卡片中明确给出的 MP4 和基础资料，详见第 5.2 节。 |
-| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `2608.xbv2608.com` HLS，兼容旧 `*.cdn2020.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 分类按 `page` 翻页，关键词用 `/search?wd=`。详情按作品核对主播放器，只有元数据时保留详情。封面图床不能用作 HLS 来源。 |
+| `javmenu` | `JavMenuSitePlugin.kt` | `javmenu.com`，主播放器使用 `2608.xbv2608.com` HLS，兼容旧 `*.cdn2020.com` | `None` | `Feed`, `Video`, `Search`, `Directory`, `Link` | 四个分区均提供日、周、月榜。有码、无码、欧美另提供演员榜和系列目录。详情可进入同编号前缀的作品列表。分类按 `page` 翻页，关键词用 `/search?wd=`。详情按作品核对主播放器，只有元数据时保留详情。封面图床不能用作 HLS 来源。 |
 | `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | `AgeConfirmation`（本人确认） | `Feed`, `Video`, `Search`, `Link`, `Auth` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
 | `javguru` | `VideoArchiveSites.kt` 中的 `JavGuruSitePlugin` | `jav.guru`，封面 `cdn.javguru.cc`，媒体域见 `GuruMirror` | `None` | `Feed`, `Video`, `Search`, `Link` | AV 分组。数字作品 ID。优先使用作品页直接声明的媒体，否则按按钮解析 [六路原生源](JAV_GURU_MIRRORS.md)，保留原站选源 |
 | `xasiat` | `VideoArchiveSites.kt` 中的 `XasiatSitePlugin` | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | `None` | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道分别分页。公开搜索可能拒绝单字符，检查时可用完整词复核。识别 MP4 或 HLS，无直链时保留原站入口。 |
@@ -273,7 +319,7 @@ override suspend fun workFeatures() = WorkFeatures(
 |---|---|---|---|---|---|
 | `ehentai` | `EhentaiSitePlugin.kt` | `e-hentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（可选登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；UA 用 `RAVEN_API_UA`；默认注入 `nw=1`；分类采用位掩码 `f_cats = 1023 xor categoryBit`；列表强制 `inline_set=dm_l` 并通过 `a#unext[href]` 游标翻页；详情分页预览缓存（`previewPageCache` 64 桶）；支持 `fullimg.php` 原图、`509.gif` 配额检测、`rejectCrossHostImageRedirect = true` 与 `?nl=<token>` 换线自愈 |
 | `exhentai` | `ExhentaiSitePlugin.kt` | `exhentai.org`；媒体：`*.ehgt.org`, `*.hath.network` | `WebViewCookie`（要求本人登录） | `Feed`, `Gallery`, `Search`, `Link`, `Auth` | 共享 `EhSharedEngine`；导入 Cookie 前**必须实测能拉取并解析真实画廊列表**才持久化，防止 Sad Panda / 白屏脏会话写入；401/403、重定向循环（`ProtocolException("follow-up")`）或缺少 `.itg`/`#gn`/`#img` 均转为 `SiteException.AuthRequired` |
-| `nhentai` | `NhentaiSitePlugin.kt` | `nhentai.net`；媒体：`*.nhentai.net`（动态下发） | `None` | `Feed`, `Gallery`, `Search`, `Link` | 公共 `/api/v2/` REST API（`Cache-Control: no-cache`）；调用 `/api/v2/cdn`（30 分钟缓存）并严格正则白名单 `^[it]\d*\.nhentai\.net$` 校验图片与缩略图主机；路径经 `HtmlUrlCleaner.deduplicateImageExtension` 消除 `.webp.webp` 并校验 `^galleries/<mediaId>/...`；`CHINESE_AND_JAPANESE` 通过 `DualLanguageMerger` 合并中文与 `-language:chinese` 日文流 |
+| `nhentai` | `NhentaiSitePlugin.kt` | `nhentai.net`；媒体：`*.nhentai.net`（动态下发） | `None` | `Feed`, `Gallery`, `Search`, `Link` | 评论使用单独的分页接口，列表保留日文原题。公共 `/api/v2/` REST API（`Cache-Control: no-cache`）；调用 `/api/v2/cdn`（30 分钟缓存）并严格正则白名单 `^[it]\d*\.nhentai\.net$` 校验图片与缩略图主机；路径经 `HtmlUrlCleaner.deduplicateImageExtension` 消除 `.webp.webp` 并校验 `^galleries/<mediaId>/...`；`CHINESE_AND_JAPANESE` 通过 `DualLanguageMerger` 合并中文与 `-language:chinese` 日文流 |
 | `hitomi` | `HitomiSitePlugin.kt` | `hitomi.la`；API/索引：`ltn.gold-usergeneratedcontent.net`；媒体：`*.gold-usergeneratedcontent.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 纯二进制静态索引协议：**零远程 JS 执行**。分页通过 HTTP 206 `Range` 请求读取 4 字节大端 `.nozomi`（每次 `12 * 4 = 48B`，校验 `Content-Range`）；关键词检索使用 `SHA-256` 前 4 字节遍历 464B 磁盘 B-Tree（上限 16 层 + 环检测）；`gg.js` 仅用正则提取 `b` 前缀、`var o` 与 `case` 桶映射（10 分钟缓存），算出 `w{1+server}`/`atn` 或 `btn` URL；元数据并发 `Semaphore(3)` |
 | `wnacg` | `WnacgSitePlugin.kt` | `www.wnacg.com`；封面：`t2/t3.wnimg1.ru`, `t4.qy0.ru`；图源：`img2/img5.wnimg1.ru`, `img5.qy0.ru` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 桌面页面按语言映射分类。新版阅读页使用同作品 `photos-item-aid-<id>.html` 的 `mReader.initData` 图页数组。旧版读取 `document.writeln` 中的 `imglist` 并剔除末尾收藏提示图。检查图床和声明页数。 |
 | `jmcomic` | `JmcomicSitePlugin.kt` | `jmcomic-zzz.one` / 镜像 `18comic.ink`, `jmcomic-zzz.org`, `18comic.vip`；CDN：`cdn-msp[2\|3].(18comic.ink\|jmcomic-zzz.one)` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `ImageUnscrambler` | 4 镜像 10 分钟租约 `MirrorLeaseRouter`（按 `routeKey` 变更自动失效，单次探活 5s、手动限 3 次重定向校验同站点）；支持多章节漫画（`#chapters` 虚拟流）；阅读页解析脚本变量 `scramble_id`/`aid`/`speed`，通过 `JmcomicStripMath` 计算 `stripCount` 与 `unscrambleSeed`（`"$chapterId:$scrambleId:$filenameStem"`），由 `:core:media` 的 `JmcomicBitmapUnscrambler` 重组位图。旧版阅读链接与章节优先。新版阅读菜单须与作品编号一致，且封面指向同一作品的阅读页。跳转到站内 `/login` 时报告 `AuthRequired`，不跟随登录页或改用其他镜像。 |
@@ -285,9 +331,9 @@ override suspend fun workFeatures() = WorkFeatures(
 | `mangacopy` | `MangacopySitePlugin.kt` | `www.mangacopy.com`；镜像 `copymanga.com` / `www.copy4000.com`；API：`api.copy202601.com` 等（`MirrorLeaseRouter` 动态刷新 `network2`）；热辣兜底簇：`mapi.hotmangasg.com` 等；桌面 HTML AES 兜底 | `JwtBearer`（`POST /api/v3/login` 密码加盐后传参，token 附带 `Token <token>`） | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `Auth` | 复刻 CopyManga 3.1.1（85）完整握手头（`COPY/3.1.1`、`X-Auth-Timestamp`/`X-Auth-Signature` HMAC-SHA256、`umstring`、`dt`、稳定 `device`/`pseudoid`）；三层抗 210 容灾链：官方 App API（`chapter2` 按 `words` 索引重排）→ 热辣同源 API 簇 → 桌面端 HTML AES-CBC；内置 `LruCache` 缓减高频限流，支持 `homeIndex2`、榜单/完结/推荐、作者搜索与完整分页 |
 | `relamanhua` | `RelamanhuaSitePlugin.kt` | `m.relamanhua.org`；镜像 `www.relamanhua.com` / `www.hotmangasd.com` / `2024manga.com`；API：`mapi.hotmangasg.com` / `api.manga2026.xyz` / `mapi.fgjfghkk.club`（`MirrorLeaseRouter`） | `JwtBearer` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `Auth` | 与拷贝同源的热辣漫画（HotManga）独立插件，复刻 HotManga 客户端签名头；支持 `discoverIndex` 首页、`freeComic`/更新/人气/题材/推荐分区、直接 `/chapter/` JSON 免重排读图、作者/关键字搜索、登录与 `LruCache` |
 | `manwa2` | `Manwa2SitePlugin.kt` | `manwauu.cc`，镜像含 `manwari.cc`、`manwaan.cc` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link`, `MediaTransportHook` | 进入前先通过 302 跳转解析真实可用主机，避免 `POST /api/cate` 被重定向为 `GET 405`；支持 `/api/cate` 与 HTML 兜底、`/api/search`、详情/章节/图页 JSON、`base.js` 动态提取 `AES_KEY`、多 CDN 线路自动轮换（`reloadUrlOnError`），并通过 `ManwaImageAesProtocol` 在 `:core:network` 透明解密 `/en_images/` AES-256-CBC 图页 |
-| `baozimh` | `BaozimhSitePlugin.kt` | `tw.webmota.com` / `www.baozimh.com` / `cn.baozimh.com` / `www.twmanga.com`（`MirrorLeaseRouter`） | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 支持 `/api/bzmhq/amp_comic_list` JSON 分类接口、`/list/new` 与 `/search`；对 `page_direct` 缩略图规整与多分页章节（`章节_N.html`）自动拼接；遇到 `404` 自动尝试 `CHAPTER_FALLBACK_HOSTS`（`www.webmota.com` 等）；支持阅读图源 CDN 自动切线与人机验证拦截显式报错（不绕过） |
-| `hipmh` | `HipmhSitePlugin.kt` | `m.hipmh.com` / `hipmh.com`，API `hipapi1.s3file.top`，阅读器 `reader.hipmh.top` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 分类列表使用 `/v1/mangas`，关键词优先走 `/v1/search`。旧 `weekly` 请求继续走人气列表。章节目录可跨页读取，图源出错时可切换 `hip-tx-*` 与 `hip-cf-*` 线路 |
-| `guazimanhua` | `GuazimanhuaSitePlugin.kt` | `www.guazimanhua.com`；图源 `img.guazicdn.com` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 列表 `/update.php`、`/category.php`、搜索 `/search.php`；详情 `/comic.php?id=` 用 `application/ld+json` 递归抽取章节目录；阅读页 `/chapter.php?id=` 图页 URL 内嵌 HTML，直接正则收集并按序分页 |
+| `baozimh` | `BaozimhSitePlugin.kt` | `tw.webmota.com` / `www.baozimh.com` / `cn.baozimh.com` / `www.twmanga.com`（`MirrorLeaseRouter`） | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 支持 25 个题材、4 个地区和 2 种连载状态。详情标签和 `/classify` 组合链接可还原 `/api/bzmhq/amp_comic_list` 的筛选条件，历史 `type_rexue` 入口映射到现用的 `rexie`。另有 `/list/new` 与 `/search`；对 `page_direct` 缩略图规整与多分页章节（`章节_N.html`）自动拼接；遇到 `404` 自动尝试 `CHAPTER_FALLBACK_HOSTS`（`www.webmota.com` 等）；支持阅读图源 CDN 自动切线与人机验证拦截显式报错（不绕过） |
+| `hipmh` | `HipmhSitePlugin.kt` | `m.hipmh.com` / `hipmh.com`，API `hipapi1.s3file.top`，阅读器 `reader.hipmh.top` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 作者页读取作者作品卡片。标签与题材页读取各自编号再分页请求 `/v1/mangas`，列表展示作者和统计数据。关键词优先走 `/v1/search`。旧 `weekly` 请求继续走人气列表。章节目录可跨页读取，图源出错时可切换 `hip-tx-*` 与 `hip-cf-*` 线路 |
+| `guazimanhua` | `GuazimanhuaSitePlugin.kt` | `www.guazimanhua.com`；图源 `img.guazicdn.com` | `None` | `Feed`, `Gallery`, `Search`, `Series`, `Link` | 通过 `/top.php` 提供日、周、月、总人气和新作、收藏、畅销榜。列表 `/category.php` 支持大类 `cid`、细分标签 `tid` 与连载状态，搜索链接兼容 `/search.php`；详情 `/comic.php?id=` 用 `application/ld+json` 递归抽取章节目录；阅读页 `/chapter.php?id=` 图页 URL 内嵌 HTML，直接正则收集并按序分页 |
 
 ### 3.4 写真站点（`:sites:gallery`，12 站）
 
@@ -298,13 +344,13 @@ override suspend fun workFeatures() = WorkFeatures(
 | `4kup` | `FourKupSitePlugin.kt` | `4kup.net`；媒体：`blogger.googleusercontent.com` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 标准 `PhotoRouteScheme.WordPressPath`；GeneratePress 单页文章 `/<slug>/`；文章 `img[src]` 多为 `data:image/gif` 占位图，高清原图在 `a.thumb-photo[href]`，启用 `preferAnchorHref = true` 与 `allowedUrlSubstrings = setOf("googleusercontent.com")` |
 | `galleryepic` | `GalleryEpicSitePlugin.kt` | `galleryepic.com`；媒体：`static.galleryepic.xyz` | `None` | `Feed`, `Gallery`, `Search`, `Directory`, `Link` | Next.js 站点，`PhotoRouteScheme.GalleryEpicRoutes`（`/en/cosplays/N`、`/en/coser/<id>/N`、`/en/character/<id>`、`/en/parody/<id>`）；`SearchSource.isDirectorySearch = true`，搜索查 `/en/cosers/N?coserName=<q>`；详情用 `ImageExtractionSpec.NextJsRscUuidPayload` 从 RSC `"images":[...]` 抽出全部 UUID 拼为 `https://static.galleryepic.xyz/image/<uuid>`；`<dl><dt>/<dd>` 抽 Cosplayer/Character/Series/Contents；Coser 分页器严格限定前缀 `/en/coser/<id>/` |
 | `cosplaytele` | `CosplayteleSitePlugin.kt` | `cosplaytele.com`；媒体：`*.cossora.stream`（视频） | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Link`, `MediaTransportHook` | 标准 `WordPressPath`；`strictPrimaryContainer = true` 锁定 `div#gallery-1` 隔离底部 `.crp_related` 推荐缩略图；`blockquote` 解析 Cosplayer/Character/Series；内置 `CossoraAesProtocol` 扫描并解密 `https://cossora.stream/embed/<uuid>` AES-256-CBC 加密的 HLS 视频，通过 `GalleryDetail.embeddedVideos` 独立呈现，并通过 `VideoSource` + `MediaTransportHook`（补 `Referer: https://cossora.stream/`）在播放器中直接播放 |
-| `foamgirl` | `FoamGirlSitePlugin.kt` | `foamgirl.net`，媒体域 `cdn.foamgirl.net` | `None`（可能需要网页验证） | `Feed`, `Gallery`, `Link` | 按 `/page/N` 读取归档，图集用 `/<id>_<page>.html` 分页。兼容 `#image_div` 与 `#content`，仅返回页面可见的图片，遇到站点验证时提示用户。 |
+| `foamgirl` | `FoamGirlSitePlugin.kt` | `foamgirl.net`，媒体域 `cdn.foamgirl.net` | `None`（可能需要网页验证） | `Feed`, `Gallery`, `Search`, `Link` | 关键词走 `?post_type=post&s=`，按 `/page/N` 读取同一查询，图集用 `/<id>_<page>.html` 分页。兼容 `#image_div` 与 `#content`，仅返回页面可见的图片，遇到站点验证时提示用户。 |
 | `xxcosplay` | `XxCosplaySitePlugin.kt` | `xxcosplay.com`，媒体域 `media.xxcosplay.com` | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Directory`, `Link` | `/albums/<slug>` 作品：灯箱图片按原站顺序成为图页，灯箱内 `<video>` 成为 `GalleryDetail.embeddedVideos`。仅含视频的作品在列表中以 `VIDEO` 条目出现并带 `#video-N` 片段，经 `VideoSource` 在视频详情页播放（补 `Referer: https://xxcosplay.com/`）；图文混合作品保留图集入口并带「含视频」角标。`/search?q=` 支持分页。视频 ID 由作品标识和片段序号共同确定。 |
-| `coswives` | `CoswivesSitePlugin.kt` | `coswives.com`，图片 `media.coswives.com`、`coswives-cdn.b-cdn.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 列表按 `?page=N` 翻页，`/popular` 为热门榜。关键词 `/?q=` 与标签 `/?tag=` 保持各自范围。详情从 RSC `imagesArray` 读取正文，只接受两个媒体主机下的 HTTPS `/collections/` 图片。 |
-| `cosblay` | `CosblaySitePlugin.kt` | `cosblay.com`；媒体：`c1.cosblay.com` | `None` | `Feed`, `Gallery`, `Link` | GeneratePress 写真站，列表 `div.inside-article` + `a.page-numbers` 翻页，分类 `/category/<slug>`。文章路径 `/<id>.html`，多内容页 `/<id>.html/<page>` 由 `.post-page-numbers` 驱动；正文图限定 `cosblay.com/wp-content/uploads/`。原站搜索被拒绝，未声明搜索能力 |
-| `coserslove` | `CosersloveSitePlugin.kt` | `coserslove.com`；媒体：`img.coserslove.com` | `None`（Cloudflare 人工验证） | `Feed`, `Video`, `Gallery`, `Search`, `Link` | 区分写真与视频。图集只接受当前作品的图片路径。列表、关键词搜索及详情分别判断访问条件，遇到网页验证时保留人工入口。 |
-| `buondua` | `BuonDuaSitePlugin.kt` | `buondua.com` 及其图床子域 | `None` | `Feed`, `Gallery`, `Link` | 列表按 `start` 偏移翻页，详情按 `page` 分页。页数和张数匹配时按需加载正文，使用 `PhotoPageAddress` 恢复原图位置 |
-| `pixibb` | `PixiBBSitePlugin.kt` | `hub.pixibb.com`、`cosplay.pixibb.com`、`sexy.pixibb.com`、`www.pixieugirls.com` | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Link` | 主分类为写真。作品按域名、路径和媒体类型区分。写真合并正文分页，视频从站点的播放列表提取外部分集入口 |
+| `coswives` | `CoswivesSitePlugin.kt` | `coswives.com`，图片 `media.coswives.com`、`coswives-cdn.b-cdn.net` | `None` | `Feed`, `Gallery`, `Search`, `Link` | 列表按 `?page=N` 翻页，`/popular` 为热门榜。关键词 `/?q=` 与标签 `/?tag=` 与 `/cosplayer/<slug>` 作者、`/character/<slug>` 角色各自独立。详情只启用有站内链接的署名，并保留关联作品。详情从 RSC `imagesArray` 读取正文，只接受两个媒体主机下的 HTTPS `/collections/` 图片。 |
+| `cosblay` | `CosblaySitePlugin.kt` | `cosblay.com`；媒体：`c1.cosblay.com` | `None` | `Feed`, `Gallery`, `Search`, `Link` | GeneratePress 写真站，列表 `div.inside-article` + `a.page-numbers` 翻页，分类 `/category/<slug>`。文章路径 `/<id>.html`，多内容页 `/<id>.html/<page>` 由 `.post-page-numbers` 驱动；正文图限定 `cosblay.com/wp-content/uploads/`。关键词搜索使用 `/?s=` 和 `/page/N/?s=`，不把文章分页当作搜索翻页。 |
+| `coserslove` | `CosersloveSitePlugin.kt` | `coserslove.com`；媒体：`img.coserslove.com` | `None`（Cloudflare 人工验证） | `Feed`, `Video`, `Gallery`, `Search`, `Link` | 区分写真与视频。图集只接受当前作品的图片路径。相关推荐按封面所属的图集编号去重，独立于阅读页。列表、关键词搜索及详情分别判断访问条件，遇到网页验证时保留人工入口。 |
+| `buondua` | `BuonDuaSitePlugin.kt` | `buondua.com` 及其图床子域 | `None` | `Feed`, `Gallery`, `Search`, `Link` | 最新、热门、`/?search=` 和 `/tag/<slug>` 各自按 `start` 翻页，详情提供标签和相关图集，按 `page` 分页。页数和张数匹配时按需加载正文，使用 `PhotoPageAddress` 恢复原图位置 |
+| `pixibb` | `PixiBBSitePlugin.kt` | `hub.pixibb.com`、`cosplay.pixibb.com`、`sexy.pixibb.com`、`www.pixieugirls.com` | `None` | `Feed`, `Video`, `Gallery`, `Search`, `Directory`, `Link` | 主分类为写真。`/models/` 支持目录翻页和完整名称查找。写真、视频详情保留模特、标签和相关作品，`/model/` 与 `/tag/` 分开翻页。作品按域名、路径和媒体类型区分。写真合并正文分页，视频从站点的播放列表提取外部分集入口 |
 
 ### 3.5 音声站点（`:sites:audio`，1 站）
 

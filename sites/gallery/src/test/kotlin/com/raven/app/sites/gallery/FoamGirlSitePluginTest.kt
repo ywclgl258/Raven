@@ -2,10 +2,12 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -128,19 +130,40 @@ class FoamGirlSitePluginTest {
         val plugin = FoamGirlSitePlugin(http)
         assertTrue(plugin.descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION))
         assertTrue(plugin.descriptor.networkProfile.useBrowserChallengeHtml)
-        assertNull(plugin.searchSource)
+        assertEquals(setOf(SearchScope.ALL), plugin.searchSource.supportedScopes)
         assertNull(plugin.directorySource)
         listOf("$BASE/?s=meadow", "$BASE/category/sample", "$BASE/not-a-post.html", COVER).forEach { url ->
             assertFalse(plugin.linkResolver.canHandle(url))
             assertNull(plugin.linkResolver.canonicalize(url))
         }
-        val unsupported = runCatching { plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "meadow")) }.exceptionOrNull()
+        val unsupported = runCatching { plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "meadow", scope = SearchScope.TAG)) }.exceptionOrNull()
         assertTrue(unsupported is SiteException.Unsupported)
         assertTrue(http.recordedRequests.isEmpty())
 
         val challenge = runCatching { plugin.feedSource.loadHome() }.exceptionOrNull() as SiteException.Forbidden
         assertTrue(challenge.isChallenge)
         assertEquals(SiteId.FOAMGIRL, challenge.siteId)
+    }
+
+    @Test
+    fun keywordPagingRetainsPostTypeAndIgnoresUnrelatedArchiveLinks() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = FoamGirlSitePlugin(http)
+        val query = "?post_type=post&s=red+tree"
+        val first = "$BASE/$query"
+        val second = "$BASE/page/2$query"
+        http.stubHtml(first, listing(POST).replace("page/2", "page/2$query"))
+        http.stubHtml(second, listing(NEXT_POST))
+        val request = FeedRequest(plugin.id, query = "red tree")
+        val page = plugin.search(request)
+        assertEquals(2, page.totalPages)
+        assertEquals(2, page.nextPage)
+        assertEquals(second, plugin.canonicalize("$BASE/page/2?s=red%20tree&post_type=post"))
+        assertEquals(NEXT_POST, plugin.search(request.copy(page = 2)).items.single().id)
+        http.stubHtml(first, "<div class=filter-tag><div class=fl_list><span>A total of 0 articles were found</span></div></div>")
+        assertTrue(plugin.search(request).items.isEmpty())
+        http.stubHtml(first, listing(POST), finalUrl = "$BASE/")
+        assertTrue(suspendRunCatching { plugin.search(request) }.exceptionOrNull() is SiteException.ParseError)
     }
 
     companion object {

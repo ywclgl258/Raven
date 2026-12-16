@@ -27,29 +27,30 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.database.LocalCommentLikes
+import com.raven.app.core.designsystem.component.LikeSelection
 import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenBottomSheetStyle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.component.rememberLikeSelection
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenSpacing
-import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.ReaderSection
-import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
 import com.raven.app.core.sitespi.CommentInteractions
-import com.raven.app.core.sitespi.CommentTargets
+import com.raven.app.core.sitespi.DiscussionPager
+import com.raven.app.core.sitespi.DiscussionState
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.WorkReplySource
-import com.raven.app.core.sitespi.suspendRunCatching
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 
 internal typealias LoadWorkComments = suspend (Int) -> WorkCommentPage
 
@@ -131,64 +133,6 @@ internal fun ReaderDiscussionSheet(
     key(load, url) { WorkCommentsSheet(work, load, chapterTitle.takeIf { source != null }, url, preview, onDismiss) }
 }
 
-private data class DiscussionState(
-    val comments: List<CommentItem> = emptyList(),
-    val nextOffset: Int? = 0,
-    val total: Int? = null,
-    val loading: Boolean = false,
-    val error: String? = null,
-    val targets: CommentTargets? = null,
-) {
-    fun append(page: WorkCommentPage, offset: Int): DiscussionState {
-        val merged = (comments + page.comments).distinctBy { it.id }
-        val duplicate = page.comments.isNotEmpty() && merged.size == comments.size
-        val metadata = if (targets == null) page.targets else {
-            val more = requireNotNull(page.targets)
-            require(targets.subjectId == more.subjectId)
-            CommentTargets(targets.subjectId, targets.replyCounts + more.replyCounts)
-        }
-        return DiscussionState(
-            merged, page.nextOffset?.takeIf { it > offset && !duplicate }, page.total ?: total, targets = metadata,
-        )
-    }
-}
-
-private class DiscussionPager(private val load: LoadWorkComments, preview: WorkCommentPage?) {
-    var state by mutableStateOf(preview?.let { DiscussionState().append(it, 0) } ?: DiscussionState())
-        private set
-
-    fun publishedReply(parent: String) {
-        val targets = state.targets ?: return
-        val counts = targets.replyCounts
-        val count = counts[parent] ?: return
-        if (count == Int.MAX_VALUE) return
-        state = state.copy(targets = targets.copy(replyCounts = counts + (parent to count + 1)))
-    }
-
-    suspend fun loadNext(refresh: Boolean = false) {
-        val offset = if (refresh) 0 else state.nextOffset ?: return
-        if (state.loading) return
-        state = state.copy(loading = true, error = null)
-        val result = try {
-            suspendRunCatching { (if (refresh) DiscussionState() else state).append(load(offset), offset) }
-        } catch (cancelled: CancellationException) {
-            state = state.copy(loading = false)
-            throw cancelled
-        }
-        state = result.fold(
-            onSuccess = { it },
-            onFailure = { failure ->
-                val message = when (failure) {
-                    is SiteException.AuthRequired -> "登录后可查看评论"
-                    is SiteException.RateLimited -> "请求过于频繁，请稍后再试"
-                    else -> "评论加载失败，请稍后重试"
-                }
-                state.copy(loading = false, error = message, nextOffset = offset)
-            },
-        )
-    }
-}
-
 @Composable
 private fun rememberDiscussion(
     load: LoadWorkComments,
@@ -197,7 +141,7 @@ private fun rememberDiscussion(
 ): DiscussionPager {
     val pager = remember(load, preview) { DiscussionPager(load, preview) }
     if (!collapsed && preview == null) {
-        LaunchedEffect(pager) { if (pager.state.nextOffset == 0) pager.loadNext() }
+        LaunchedEffect(pager) { if (pager.state.value.nextOffset == 0) pager.loadNext() }
     }
     return pager
 }
@@ -217,8 +161,13 @@ private fun WorkCommentsSheet(
     val layout = work.layout.discussion
     val chapter = chapterTitle != null
     val composer = rememberCommentComposer(work, url, chapter)
-    val subjectId = root.state.targets?.subjectId
-    val local = rememberLocalLikes(work.siteId, subjectId, chapter, composer)
+    val rootState by root.state.collectAsStateWithLifecycle()
+    val subjectId = rootState.targets?.subjectId
+    val local = if (work.siteId != null && subjectId != null && composer?.options?.localLikes == true) {
+        val store = koinInject<LocalCommentLikes>()
+        val group = LocalCommentLikes.group(work.siteId, chapter, subjectId)
+        rememberLikeSelection(group, store::observe, store::toggle, composer::localError)
+    } else null
     val thread = composer?.thread
     val replies = composer?.replies
     val pager = if (thread != null && replies != null) {
@@ -232,7 +181,7 @@ private fun WorkCommentsSheet(
         rememberDiscussion(fetch)
     } else root
     val scroll = if (thread == null) rootScroll else rememberLazyListState()
-    val state = pager.state
+    val state by pager.state.collectAsStateWithLifecycle()
     val editorBlocked = state.loading || (state.error != null && state.comments.isEmpty())
     val title = when {
         thread != null -> "评论回复"
@@ -273,7 +222,7 @@ private fun DiscussionList(
     scroll: LazyListState,
     modifier: Modifier,
 ) {
-    val state = pager.state
+    val state by pager.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LazyColumn(modifier, state = scroll) {
         composer?.thread?.let { parent ->
@@ -337,7 +286,7 @@ internal fun ChapterDiscussionPreview(
     var collapsed by rememberSaveable(entry.url, layout.collapsed) { mutableStateOf(layout.collapsed) }
     val load = remember<LoadWorkComments>(source, entry.url) { { offset -> source.loadComments(entry.url, offset) } }
     val pager = rememberDiscussion(load, collapsed = collapsed)
-    val state = pager.state
+    val state by pager.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().background(colors.surface1).padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

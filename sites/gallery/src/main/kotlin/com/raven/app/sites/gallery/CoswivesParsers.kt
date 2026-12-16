@@ -5,8 +5,11 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.JsExtractor
+import com.raven.app.core.sitespi.pageUriOrNull
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 
 internal data class CoswivesDetailData(
     val title: String,
@@ -15,6 +18,7 @@ internal data class CoswivesDetailData(
     val authors: List<AuthorRef>,
     val tags: List<TagRef>,
     val categories: List<TagRef>,
+    val characters: List<TagRef>,
 )
 
 internal object CoswivesParsers {
@@ -29,9 +33,9 @@ internal object CoswivesParsers {
 
     fun postId(rawUrl: String, descriptor: SiteDescriptor): String? {
         val absolute = GalleryUrlUtils.resolveAbsoluteUrl(rawUrl, descriptor.baseUrl) ?: return null
-        val uri = GalleryUrlUtils.parseUri(absolute) ?: return null
-        if (!descriptor.matchesHost(uri.host.orEmpty()) || !uri.rawUserInfo.isNullOrEmpty()) return null
-        return POST_PATH.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1)
+        val uri = descriptor.pageUriOrNull(absolute) ?: return null
+        val id = POST_PATH.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1) ?: return null
+        return id.takeIf { gallerySlug(HtmlUrlCleaner.decodePathSegment(it)) != null }
     }
 
     fun parseCards(doc: Document, descriptor: SiteDescriptor): List<MediaItem> =
@@ -50,7 +54,7 @@ internal object CoswivesParsers {
                 val href = GalleryUrlUtils.resolveAbsoluteUrl(anchor.attr("href"), descriptor.baseUrl).orEmpty()
                 val name = GalleryUrlUtils.cleanHtmlText(anchor.attr("title").ifBlank { anchor.text() })
                 if (name.isBlank()) null else AuthorRef(
-                    id = pathTail(href).ifBlank { slugify(name) },
+                    id = profileId(descriptor, href, "cosplayer") ?: return@let null,
                     name = name,
                     role = "cosplayer",
                     url = href,
@@ -61,12 +65,7 @@ internal object CoswivesParsers {
                     val label = GalleryUrlUtils.cleanHtmlText(text)
                     if (label.isNotBlank()) add(TagRef(slugify(label), label, namespace = "category"))
                 }
-                card.selectFirst("a[href^=/character/]")?.let { anchor ->
-                    val label = GalleryUrlUtils.cleanHtmlText(anchor.text())
-                    if (label.isNotBlank()) {
-                        add(TagRef(pathTail(anchor.attr("href")).ifBlank { slugify(label) }, label, namespace = "character"))
-                    }
-                }
+                addAll(characters(card, descriptor))
             }
             MediaItem(
                 siteId = descriptor.id,
@@ -95,7 +94,7 @@ internal object CoswivesParsers {
             val href = anchor.attr("href").takeIf(String::isNotBlank)
                 ?.let { GalleryUrlUtils.resolveAbsoluteUrl(it, descriptor.baseUrl) }.orEmpty()
             AuthorRef(
-                id = pathTail(href),
+                id = profileId(descriptor, href, "cosplayer").orEmpty(),
                 name = name,
                 role = "cosplayer",
                 url = href,
@@ -116,7 +115,8 @@ internal object CoswivesParsers {
             val label = GalleryUrlUtils.cleanHtmlText(chip.text())
             label.takeIf { it.isNotBlank() }?.let { TagRef(slugify(it), it, namespace = "category") }
         }.distinctBy { it.slug.lowercase() }
-        return CoswivesDetailData(title, images, cover, authors, tags, categories)
+        val characters = characters(doc, descriptor, "a.post-hero-tag")
+        return CoswivesDetailData(title, images, cover, authors, tags, categories, characters)
     }
 
     fun extractImages(doc: Document): List<String> {
@@ -155,8 +155,19 @@ internal object CoswivesParsers {
     private fun ogContent(doc: Document, property: String): String =
         doc.selectFirst("meta[property=$property]")?.attr("content").orEmpty().trim()
 
-    private fun pathTail(url: String): String =
-        GalleryUrlUtils.parseUri(url)?.let { GalleryUrlUtils.pathSegments(it).lastOrNull() }.orEmpty()
+    private fun characters(element: Element, descriptor: SiteDescriptor, selector: String = "a"): List<TagRef> =
+        element.select("$selector[href^=/character/]").mapNotNull { link ->
+            val label = GalleryUrlUtils.cleanHtmlText(link.text()).ifBlank { return@mapNotNull null }
+            val slug = profileId(descriptor, link.absUrl("href"), "character") ?: return@mapNotNull null
+            TagRef(slug, label, namespace = "character", url = link.absUrl("href"))
+        }.distinctBy { it.slug }
+
+    private fun profileId(descriptor: SiteDescriptor, url: String, path: String): String? {
+        val uri = descriptor.pageUriOrNull(url) ?: return null
+        val parts = HtmlUrlCleaner.decodePathSegments(uri.rawPath)
+        if (parts.size != 2 || parts.first() != path) return null
+        return parts.last().takeIf { gallerySlug(it) != null }
+    }
 
     private fun slugify(text: String): String =
         text.lowercase().replace(NON_ALNUM, "-").trim('-').ifBlank { "item" }

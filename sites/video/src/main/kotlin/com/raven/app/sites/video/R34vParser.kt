@@ -79,8 +79,8 @@ internal object R34vParser {
                 dateLabel = dateLabel,
                 previewUrl = preview.ifBlank { null },
                 tags = badgeTags,
-                extra = buildMap {
-                    if (badge.isNotBlank()) put("badge", badge)
+                extra = item.videoLabels {
+                    if (badge.isNotBlank()) putVideoBadge(badge)
                     if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
                 },
             )

@@ -21,7 +21,7 @@ internal fun WordPressPhotoRoutes.resolveWordPressPathLink(
         return ResolvedLink.Feed(FeedRequest(siteId = siteId, category = segments[1], page = page))
     }
     if (segments.size >= 2 && segments[0].equals("tag", ignoreCase = true)) {
-        if (descriptor.searchScopes.isEmpty()) return null
+        if (SearchScope.TAG !in descriptor.searchScopes) return null
         return ResolvedLink.Feed(
             FeedRequest(siteId = siteId, query = segments[1], scope = SearchScope.TAG, page = page),
         )

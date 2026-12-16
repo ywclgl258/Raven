@@ -1,19 +1,19 @@
 package com.raven.app.feature.browse
 
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.key
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,13 +101,14 @@ fun SiteFeedScreenContent(
                 onDismiss = onDismissActionMessage,
             )
         }
-        SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe)
+        val showFilter = remember(uiState.site?.id, uiState.isIncognito) { mutableStateOf(false) }
+        SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe) { showFilter.value = true }
 
         SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage, actions.onSelectSection)
 
         val saveRegistry = LocalSaveableStateRegistry.current.takeUnless { uiState.isIncognito || uiState.privateFeedEpoch != null }
         CompositionLocalProvider(LocalSaveableStateRegistry provides saveRegistry) {
-            SiteFeedSection(uiState, plugin, navigator, actions, actionTargetItem)
+            SiteFeedSection(uiState, plugin, navigator, actions, actionTargetItem, showFilter)
         }
     }
     SiteFeedCardActions(uiState, plugin, navigator, cards, actionTargetItem)
@@ -120,19 +121,40 @@ private fun ColumnScope.SiteFeedSection(
     navigator: BrowseNavigator,
     actions: SiteFeedActions,
     actionTargetItem: MutableState<MediaItem?>,
+    showFilter: MutableState<Boolean>,
 ) {
-    key(uiState.isIncognito) {
+    key(uiState.isIncognito, uiState.site?.id) {
         val sections = rememberSaveableStateHolder()
         val sectionKey = if (uiState.tabs) uiState.selectedSection.orEmpty() else "current"
         sections.SaveableStateProvider(sectionKey) {
             key(uiState.selectedSection, uiState.selectedSort, uiState.comicLanguage) {
-                val visible = LoadedMediaFilter(uiState)
-                SiteFeedStream(
-                    visible, plugin, navigator, actions.onRefresh, actions.onLoadNextPage, actions.onSaveBrowsePosition,
-                    actionTargetItem,
-                )
+                val visible = LoadedMediaFilter(uiState, showFilter.value, { showFilter.value = false }, actions.onLoadNextPage)
+                SiteFeedResults(visible, visible.items !== uiState.items, plugin, navigator, actions, actionTargetItem)
             }
         }
+    }
+}
+
+@Composable
+private fun ColumnScope.SiteFeedResults(
+    visible: SiteFeedUiState,
+    filtered: Boolean,
+    plugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    actions: SiteFeedActions,
+    actionTargetItem: MutableState<MediaItem?>,
+) {
+    val original = rememberSaveableStateHolder()
+    val stream: @Composable () -> Unit = {
+        SiteFeedStream(
+            visible, plugin, navigator, actions.onRefresh, actions.onLoadNextPage,
+            if (filtered) { _, _ -> } else actions.onSaveBrowsePosition, actionTargetItem,
+        )
+    }
+    when {
+        !filtered -> original.SaveableStateProvider("unfiltered", stream)
+        visible.items.isEmpty() -> FilterEmptyState()
+        else -> stream()
     }
 }
 

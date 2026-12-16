@@ -52,6 +52,8 @@ class NhentaiSitePlugin @JvmOverloads constructor(
 
     override val feedSource: FeedSource = nhentaiFeedSource(this)
     override val searchSource: SearchSource = nhentaiSearchSource(this)
+    override val commentSource = galleryComments()
+    override suspend fun workFeatures() = galleryDiscussion(commentSource)
     override val gallerySource: GallerySource = nhentaiGallerySource(this)
     override val linkResolver: LinkResolver = nhentaiLinkResolver(this)
 
@@ -116,6 +118,7 @@ class NhentaiSitePlugin @JvmOverloads constructor(
                 SiteCapability.AUTHORS,
                 SiteCapability.CHARACTERS,
                 SiteCapability.RELATED,
+                SiteCapability.COMMENTS,
                 SiteCapability.LANGUAGE_FILTER,
                 SiteCapability.SERVER_EXCLUDE_TAGS,
             ),

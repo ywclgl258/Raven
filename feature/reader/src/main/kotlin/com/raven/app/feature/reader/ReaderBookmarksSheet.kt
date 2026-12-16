@@ -28,7 +28,7 @@ internal fun ReaderBookmarkList(
     if (bookmarks.isEmpty()) {
         RavenEmptyState(
             title = "暂无页码书签",
-            message = "轻点阅读器右上角的书签图标，即可记录当前页码与滚动位置。",
+            message = "书签会保存当前页码和滚动位置。",
             icon = RavenIcons.Outlined.BookmarkBorder,
             actionLabel = "添加第 $currentPage 页书签",
             onActionClick = onToggleCurrentPageBookmark,

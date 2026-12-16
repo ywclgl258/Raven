@@ -3,8 +3,24 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedTitles
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+
+internal val guaziRanks = mapOf(
+    "rank_today" to ("period=today" to "今日人气"),
+    "rank_week" to ("period=week" to "本周人气"),
+    "rank_month" to ("period=month" to "本月人气"),
+    "rank_all" to ("" to "总人气"),
+    "rank_fav" to ("type=fav" to "收藏榜"),
+    "rank_new" to ("type=new" to "新作榜"),
+    "rank_sale" to ("type=sale" to "畅销榜"),
+)
+
+internal fun guaziRankSections() = guaziRanks.map { (id, rank) ->
+    SiteSectionSpec(id, rank.second, groupTitle = "排行榜")
+}
 
 /**
  * Feed URL construction, section titles, and URL/id routing for the 瓜子漫画 plugin.
@@ -15,6 +31,12 @@ internal class GuaziRouting(
 
     fun resolveFeedUrl(request: FeedRequest, page: Int, query: String): String {
         val section = request.section?.trim()?.lowercase().orEmpty()
+        guaziRanks[section]?.let { (param, _) ->
+            if (page != 1 || query.isNotEmpty() || !request.category.isNullOrBlank()) {
+                throw SiteException.Unsupported("瓜子漫画榜单仅支持完整列表", descriptor.id)
+            }
+            return "${descriptor.baseUrl}/top.php" + if (param.isEmpty()) "" else "?$param"
+        }
         val sort = sorts[request.sort]
             ?: if (query.isNotEmpty() || section == "popular") "hits" else "update"
         if (query.isNotEmpty()) {
@@ -30,7 +52,18 @@ internal class GuaziRouting(
         return "${descriptor.baseUrl}/category.php?${dimension}sort=$sort&page=$page"
     }
 
-    private val dimensions = mapOf("cid" to "cid", "city" to "city", "aud" to "audience", "end" to "is_end")
+    fun hasNextPage(doc: org.jsoup.nodes.Document, url: String, page: Int): Boolean {
+        val current = ComicUrl.parse(url) ?: return false
+        val filters = current.queryParams.filterNot { it.first == "page" }.toMap()
+        return doc.select("a[href]").any { link ->
+            val next = ComicUrl.parseStrictHttps(link.absUrl("href")) ?: return@any false
+            next.host == current.host && next.encodedPath == current.encodedPath &&
+                next.queryParameter("page")?.toIntOrNull() == page + 1 &&
+                next.queryParams.filterNot { it.first == "page" }.toMap() == filters
+        }
+    }
+
+    private val dimensions = mapOf("tid" to "tid", "cid" to "cid", "city" to "city", "aud" to "audience", "end" to "is_end")
 
     private val sorts = mapOf(
         FeedSort.NEWEST to "update",
@@ -40,11 +73,16 @@ internal class GuaziRouting(
     )
 
     fun parseFeedUrl(url: ComicUrl): FeedRequest? {
+        if (url.encodedPath == "/top.php") {
+            val rank = guaziRanks.entries.find { it.value.first == url.rawQuery.orEmpty() } ?: return null
+            return FeedRequest(descriptor.id, section = rank.key)
+        }
         val filters = dimensions.flatMap { (prefix, key) ->
             url.queryParameters(key).map { value -> prefix to value }
         }
         val terms = (url.queryParameters("keyword") + url.queryParameters("q")).filter(String::isNotBlank)
         if (terms.size + filters.size != 1) return null
+        val page = (url.queryParameter("page") ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
         val section = filters.singleOrNull()?.let { (prefix, value) ->
             if (value.isEmpty() || !value.all(Char::isDigit)) return null
             "${prefix}_$value"
@@ -56,7 +94,7 @@ internal class GuaziRouting(
             section = section,
             category = section,
             sort = sorts.entries.firstOrNull { it.value == sort }?.key ?: FeedSort.DEFAULT,
-            page = url.queryParameter("page")?.toIntOrNull()?.takeIf { it > 0 } ?: 1,
+            page = page,
         )
     }
 

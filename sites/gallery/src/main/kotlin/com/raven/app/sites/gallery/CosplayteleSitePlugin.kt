@@ -39,6 +39,7 @@ class CosplayteleSitePlugin(
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = engine
+    override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
 

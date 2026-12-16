@@ -22,6 +22,7 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.pageUriOrNull
 
 /**
  * CosWives (`https://coswives.com`) Next.js cosplay archive.
@@ -36,6 +37,7 @@ class CoswivesSitePlugin(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val feedSource: FeedSource = this
+    override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = CoswivesGallerySource(http, DESCRIPTOR)
     override val searchSource: SearchSource = this
     override val supportedScopes = descriptor.searchScopes.toSet()
@@ -65,6 +67,9 @@ class CoswivesSitePlugin(
         val url = resolveFeedUrl(normalized)
             ?: throw SiteException.Unsupported("CosWives 不支持该列表路由", id)
         val (doc, fromCache) = fetchGalleryDocument(http, DESCRIPTOR, url)
+        if (resolve(doc.location()) != resolve(url)) {
+            throw SiteException.ParseError("CosWives 返回了其他列表或页码", id)
+        }
         val items = CoswivesParsers.parseCards(doc, DESCRIPTOR)
         if (items.isEmpty() && !isSearchLike(normalized)) {
             throw SiteException.ParseError("列表结构不可识别，站点可能已改版", siteId = id)
@@ -83,15 +88,15 @@ class CoswivesSitePlugin(
 
     override suspend fun search(request: FeedRequest): FeedPage {
         if (request.query.isNullOrBlank()) {
-            if (request.scope == SearchScope.TAG) {
-                throw SiteException.Unsupported("CosWives 标签搜索需要关键词", id)
+            if (request.scope != SearchScope.ALL) {
+                throw SiteException.Unsupported("CosWives 分类搜索需要关键词", id)
             }
             return FeedPage(items = emptyList(), title = "CosWives 搜索")
         }
         return loadFeed(request)
     }
 
-    override fun canHandle(url: String): Boolean = parseSiteUri(url) != null
+    override fun canHandle(url: String): Boolean = resolve(url) != null
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
@@ -100,26 +105,30 @@ class CoswivesSitePlugin(
     }
 
     override fun resolve(url: String): ResolvedLink? {
+        val uri = descriptor.pageUriOrNull(url) ?: return null
         CoswivesParsers.postId(url, DESCRIPTOR)?.let { postId ->
             return ResolvedLink.Gallery(id, postId, "$BASE_URL/post/$postId")
         }
-        val uri = parseSiteUri(url) ?: return null
         val params = GalleryUrlUtils.queryParameters(uri)
-        val page = params["page"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-        val query = params["q"]?.trim()?.takeIf { it.isNotEmpty() }
-        val tag = params["tag"]?.trim()?.takeIf { it.isNotEmpty() }
-        val path = uri.rawPath.orEmpty().trimEnd('/').ifEmpty { "/" }
-        return when {
-            path == "/popular" -> ResolvedLink.Feed(
-                FeedRequest(id, section = POPULAR_SECTION.id, sort = FeedSort.POPULAR, page = page),
-            )
-            path == "/" && query != null -> ResolvedLink.Feed(FeedRequest(id, query = query, page = page))
-            path == "/" && tag != null -> ResolvedLink.Feed(
-                FeedRequest(id, query = tag, scope = SearchScope.TAG, page = page),
-            )
-            path == "/" -> ResolvedLink.Feed(FeedRequest(id, section = LATEST_SECTION.id, page = page))
-            else -> null
+        val page = (params["page"] ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val path = uri.rawPath.trim('/')
+        val filters = searchKeys.filterValues { it in params }
+        if (filters.size > 1 || (path.isNotEmpty() && filters.isNotEmpty())) return null
+        filters.entries.singleOrNull()?.let { (scope, key) ->
+            val term = params[key]?.trim()?.takeIf(String::isNotEmpty) ?: return null
+            return ResolvedLink.Feed(FeedRequest(id, scope = scope, query = term, page = page))
         }
+        val section = when (path) {
+            "" -> FeedRequest(id, section = LATEST_SECTION.id, page = page)
+            "popular" -> FeedRequest(id, section = POPULAR_SECTION.id, sort = FeedSort.POPULAR, page = page)
+            else -> {
+                val scope = profiles.entries.find { path.startsWith("${it.value}/") }?.key ?: return null
+                val slug = HtmlUrlCleaner.decodePathSegment(path.substringAfter('/'))
+                gallerySlug(slug) ?: return null
+                FeedRequest(id, scope = scope, query = slug, page = page)
+            }
+        }
+        return ResolvedLink.Feed(section)
     }
 
     internal fun resolveFeedUrl(request: FeedRequest): String? {
@@ -127,19 +136,22 @@ class CoswivesSitePlugin(
         val query = request.query?.trim().orEmpty()
         val section = request.section?.trim().orEmpty()
         if (!request.category.isNullOrBlank()) return null
-        if (request.scope !in setOf(SearchScope.ALL, SearchScope.TAG)) return null
-        if (request.sort !in setOf(FeedSort.DEFAULT, FeedSort.NEWEST, FeedSort.POPULAR)) return null
+        if (request.sort != FeedSort.DEFAULT && request.sort !in descriptor.feedSorts) return null
+        val pageParam = if (page > 1) "?page=$page" else ""
+        profiles[request.scope]?.let { path ->
+            return "$BASE_URL/$path/${archiveSlug(query) ?: return null}$pageParam"
+        }
+        val param = searchKeys[request.scope] ?: return null
         if (query.isNotEmpty()) {
             val encoded = HtmlUrlCleaner.encodeQueryParam(query)
-            val param = if (request.scope == SearchScope.TAG) "tag" else "q"
             return "$BASE_URL/?$param=$encoded" + if (page > 1) "&page=$page" else ""
         }
-        if (request.scope == SearchScope.TAG) return null
+        if (request.scope != SearchScope.ALL) return null
         return when {
             section == POPULAR_SECTION.id || request.sort == FeedSort.POPULAR ->
-                "$BASE_URL/popular" + if (page > 1) "?page=$page" else ""
+                "$BASE_URL/popular$pageParam"
             section.isBlank() || section == LATEST_SECTION.id ->
-                "$BASE_URL/" + if (page > 1) "?page=$page" else ""
+                "$BASE_URL/$pageParam"
             else -> null
         }
     }
@@ -159,17 +171,9 @@ class CoswivesSitePlugin(
     private fun isSearchLike(request: FeedRequest): Boolean =
         !request.query.isNullOrBlank() || request.scope == SearchScope.TAG
 
-    private fun parseSiteUri(url: String): java.net.URI? {
-        val uri = GalleryUrlUtils.parseUri(url) ?: return null
-        val scheme = uri.scheme?.lowercase().orEmpty()
-        if (scheme != "https" && scheme != "http") return null
-        if (!DESCRIPTOR.matchesHost(uri.host.orEmpty())) return null
-        if (!uri.rawUserInfo.isNullOrEmpty()) return null
-        if (uri.port != -1 && uri.port != 443 && uri.port != 80) return null
-        return uri
-    }
-
     companion object {
+        private val profiles = mapOf(SearchScope.AUTHOR to "cosplayer", SearchScope.CHARACTER to "character")
+        private val searchKeys = mapOf(SearchScope.ALL to "q", SearchScope.TAG to "tag")
         internal const val BASE_URL = CoswivesParsers.BASE_URL
 
         internal val LATEST_SECTION = SiteSectionSpec("latest", "最新写真", mediaKind = MediaKind.PHOTO)
@@ -191,12 +195,13 @@ class CoswivesSitePlugin(
                 SiteCapability.FEED,
                 SiteCapability.EXPLORE,
                 SiteCapability.SEARCH,
-                SiteCapability.TAGS,
+                SiteCapability.TAGS, SiteCapability.RELATED,
                 SiteCapability.AUTHORS,
+                SiteCapability.CHARACTERS,
             ),
             feedSorts = listOf(FeedSort.NEWEST, FeedSort.POPULAR),
             sections = listOf(LATEST_SECTION, POPULAR_SECTION),
-            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+            searchScopes = searchKeys.keys.toList() + profiles.keys,
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
                 referer = "$BASE_URL/",

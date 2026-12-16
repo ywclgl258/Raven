@@ -30,9 +30,10 @@ import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
-import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
+import com.raven.app.core.designsystem.theme.ravenSpringPress
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.TimeBookmark
 
 /** 详情页列表行：时间书签行与评论行。 */
@@ -129,6 +130,7 @@ private fun TimeBookmark.detailCaption(isSegment: Boolean): String =
 @Composable
 internal fun PlayerCommentRow(
     comment: CommentItem,
+    layout: DiscussionLayout,
     maxDurationMs: Long?,
     onSeekTo: (Long) -> Unit,
 ) {
@@ -151,8 +153,8 @@ internal fun PlayerCommentRow(
                 modifier = Modifier.weight(1f),
             )
             val suffix = buildList {
-                if (comment.timestampLabel.isNotBlank()) add(comment.timestampLabel)
-                comment.likes?.takeIf { it > 0 }?.let { add("${RavenFormatters.formatCount(it.toLong())} 赞") }
+                if (layout.showTime && comment.timestampLabel.isNotBlank()) add(comment.timestampLabel)
+                comment.likes?.takeIf { layout.showLikes && it > 0 }?.let { add("${RavenFormatters.formatCount(it.toLong())} 赞") }
             }.joinToString(" · ")
             if (suffix.isNotEmpty()) {
                 Text(

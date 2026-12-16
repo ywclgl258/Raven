@@ -7,14 +7,14 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeLong
-import com.raven.app.core.sitespi.safeArray
 
 /**
  * Pure JSON and HTML parsers for [Manwa2SitePlugin] (category listings, search results,
@@ -71,6 +71,13 @@ internal class Manwa2Parser(
         return seen.values.toList()
     }
 
+    private fun publicationStatus(obj: JsonObject) =
+        when (obj.safeInt("status")) {
+            1 -> "连载中"
+            2 -> "已完结"
+            else -> HtmlUrlCleaner.cleanText(obj.safeString("status")).takeIf { it.isNotBlank() }
+        }
+
     fun parseCateComic(obj: JsonObject): MediaItem? {
         val urlPath = obj.safeString("url").takeIf { it.isNotBlank() }
         val comicId = obj.safeInt("id")?.toString()
@@ -98,6 +105,7 @@ internal class Manwa2Parser(
             dateLabel = dateLabel,
             author = author,
             tags = tags,
+            extra = publicationStatus(obj)?.let { mapOf("status" to it) }.orEmpty(),
         )
     }
 
@@ -121,6 +129,7 @@ internal class Manwa2Parser(
             coverUrl = rewriteImageHost(rawCover, 0),
             author = author,
             tags = tags,
+            extra = publicationStatus(obj)?.let { mapOf("status" to it) }.orEmpty(),
         )
     }
 
@@ -153,11 +162,7 @@ internal class Manwa2Parser(
             .filter { it.isNotBlank() }
             .map { AuthorRef(id = it, name = it) }
         val tags = parseTags(obj.safeString("tags"))
-        val statusLabel = when (obj.safeInt("status")) {
-            1 -> "连载中"
-            2 -> "已完结"
-            else -> HtmlUrlCleaner.cleanText(obj.safeString("status")).takeIf { it.isNotBlank() }
-        }
+        val statusLabel = publicationStatus(obj)
         val categories = if (!statusLabel.isNullOrBlank()) {
             listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
         } else {

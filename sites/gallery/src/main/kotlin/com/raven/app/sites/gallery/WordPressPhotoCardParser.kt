@@ -118,7 +118,10 @@ internal class WordPressPhotoCardParser(
             views = views,
             dateLabel = dateLabel,
             tags = cardTags,
-            extra = badge?.let { mapOf("badge" to it) }.orEmpty(),
+            extra = buildMap {
+                badge?.let { put("badge", it) }
+                cardTags.firstOrNull { it.namespace == "category" }?.let { put("filter.分类", it.label) }
+            },
         )
     }
 

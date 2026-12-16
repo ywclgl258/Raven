@@ -55,6 +55,7 @@ class HipmhSitePlugin @JvmOverloads constructor(
 
     override val searchSource: SearchSource = feeds
 
+    override suspend fun workFeatures() = stripSeriesFeatures
     override val gallerySource: GallerySource = gallery
 
     override val linkResolver: LinkResolver = HipmhLinkResolver(this)

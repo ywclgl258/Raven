@@ -79,9 +79,7 @@ internal fun NhentaiSitePlugin.parseGalleryDetail(
         }
     }
 
-    val japaneseTitle = obj["title"]?.asObjectOrNull()?.stringOrEmpty("japanese")
-        ?.ifBlank { obj.stringOrEmpty("japanese_title") }
-        .orEmpty()
+    val japaneseTitle = baseItem.extra["japaneseTitle"].orEmpty()
     val favorites = obj.longOrNull("num_favorites")
     val languageLabel = languages.joinToString(" / ").ifBlank { null }
     val description = buildList {
@@ -94,9 +92,6 @@ internal fun NhentaiSitePlugin.parseGalleryDetail(
         author = authors.firstOrNull(),
         tags = tags,
         likes = favorites ?: baseItem.likes,
-        extra = baseItem.extra + buildMap {
-            if (japaneseTitle.isNotEmpty()) put("japaneseTitle", japaneseTitle)
-        },
     )
 
     return GalleryDetail(

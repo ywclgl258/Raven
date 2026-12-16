@@ -48,7 +48,7 @@ class PagedAlbumSiteTest {
         val home = requireNotNull(pix.feedSource).loadHome()
         assertTrue(home.fromCache)
         assertTrue(pix.descriptor.hasCapability(SiteCapability.DUAL_MEDIA))
-        assertEquals(listOf("home", "albums", "videos"), pix.descriptor.sections.map { it.id })
+        assertEquals(listOf("home", "albums", "videos", "models"), pix.descriptor.sections.map { it.id })
         assertEquals(3, home.heroItems.map { it.id }.toSet().size)
         assertEquals(listOf(MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.PHOTO), home.heroItems.map { it.kind })
         assertTrue(home.heroItems.all { it.coverUrl == "https://wpmedia001.pixibb.com/cover.jpg" })
@@ -57,7 +57,7 @@ class PagedAlbumSiteTest {
     @Test
     fun threeSectionStackResolvesHomeAlbumsAndVideosRoutes() = runTest {
         val resolver = requireNotNull(pix.linkResolver)
-        assertEquals(listOf("home", "albums", "videos"), pix.descriptor.sections.map { it.id })
+        assertEquals(listOf("home", "albums", "videos", "models"), pix.descriptor.sections.map { it.id })
         val expected = listOf(
             Triple("$hub/home/", "home", 1),
             Triple("$hub/albums/", "albums", 1),
@@ -187,7 +187,7 @@ class PagedAlbumSiteTest {
         }
         http.stubHtml("$root/hot", rows + """<footer><h2><a href="/extra-45">Extra</a></h2></footer>""")
         assertEquals(20, source.loadFeed(FeedRequest(buon.id)).items.size)
-        assertNull(buon.searchSource)
+        assertTrue(buon.searchSource != null)
         assertNull(buon.linkResolver?.resolve("$root/collection/album-2"))
         assertFalse(requireNotNull(buon.linkResolver).canHandle("https://i2.buondua.com/image-32"))
     }

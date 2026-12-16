@@ -1,5 +1,6 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -9,17 +10,26 @@ import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.NovelDetail
+import com.raven.app.core.model.ReaderMenuLayout
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.NovelSource
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.net.URI
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 class LinovelibSitePlugin(
     private val http: HttpClientAdapter,
@@ -27,16 +37,38 @@ class LinovelibSitePlugin(
 
     override val descriptor: SiteDescriptor = LinovelibDescriptor.descriptor
 
+    override suspend fun workFeatures() = WorkFeatures(
+        layout = WorkLayout(menu = ReaderMenuLayout(
+            toolbar = listOf(ReaderSection.CATALOG, ReaderSection.TYPOGRAPHY, ReaderSection.EXPORT, ReaderSection.SETTINGS),
+        )),
+    )
+
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
-            val latest = fetchTopSection("lastupdate", page = 1)
-            val popular = fetchTopSection("allvisit", page = 1)
-            val hero = popular.take(5).ifEmpty { latest.take(5) }
-            val sections = buildList {
-                if (latest.isNotEmpty()) add(FeedSection(id = "lastupdate", title = "最近更新", items = latest))
-                if (popular.isNotEmpty()) add(FeedSection(id = "allvisit", title = "总点击榜", items = popular))
+            val updates = FeedRequest(id, section = "lastupdate", sort = FeedSort.NEWEST)
+            val latest = loadFeed(updates)
+            val shelves = coroutineScope {
+                listOf("monthvisit", "allvisit", "full").map { async { shelf(it) } }.awaitAll().filterNotNull()
             }
-            return HomeFeed(siteId = SiteId.LINOVELIB, heroItems = hero, sections = sections)
+            return HomeFeed(
+                siteId = id, heroItems = (shelves.firstOrNull()?.items ?: latest.items).take(5),
+                sections = shelves, primaryFeedPage = latest, primaryFeedRequest = updates,
+            )
+        }
+
+        private suspend fun shelf(sectionId: String): FeedSection? {
+            val section = descriptor.sections.first { it.id == sectionId }
+            val request = FeedRequest(id, section = sectionId, sort = section.defaultSort)
+            val page = suspendRunCatching { withTimeoutOrNull(3_000) { loadFeed(request) } }
+                .onFailure {
+                    if (it is SiteException.Cancelled) throw it
+                    RavenLog.w("Linovelib", "$sectionId unavailable (${it.javaClass.simpleName})")
+                }.getOrNull()
+            if (page == null || page.items.isEmpty()) return null
+            return FeedSection(
+                id = section.id, title = section.title, subtitle = section.subtitle,
+                items = page.items.take(10), seeAllRequest = request, isRanked = sectionId != "full",
+            )
         }
 
         override suspend fun loadFeed(request: FeedRequest): FeedPage {

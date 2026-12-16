@@ -8,6 +8,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeBool
+import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safePrimitiveContent
@@ -47,10 +48,16 @@ internal object CopyHotParsers {
             dateLabel = updated,
             author = authors.firstOrNull(),
             tags = tags,
-            extra = if (siteId == SiteId.RELAMANHUA) {
-                val locked = obj.safeBool("is_lock") || rawObj.safeBool("is_lock")
-                mapOf("accessLabel" to if (locked) "阅读受限" else RELA_ACCESS_UNKNOWN)
-            } else emptyMap(),
+            extra = buildMap {
+                if (siteId == SiteId.RELAMANHUA) {
+                    val locked = obj.safeBool("is_lock") || rawObj.safeBool("is_lock")
+                    put("accessLabel", if (locked) "阅读受限" else RELA_ACCESS_UNKNOWN)
+                }
+                rankChange(rawObj)?.let { (badge, direction) ->
+                    put("badge", badge)
+                    put("filter.榜单变化", direction)
+                }
+            },
         )
     }
 
@@ -60,6 +67,17 @@ internal object CopyHotParsers {
      */
     fun comicObject(rawObj: JsonObject): JsonObject? =
         (rawObj.safeObject("comic") ?: rawObj).takeIf { it.safeString("path_word").isNotBlank() }
+
+    private fun rankChange(row: JsonObject): Pair<String, String>? {
+        val now = row.safeInt("sort")?.takeIf { it > 0 } ?: return null
+        val previous = row.safeInt("sort_last")?.takeIf { it >= 0 } ?: return null
+        if (previous == 0) return "新上榜" to "新上榜"
+        return when {
+            previous > now -> "↑ ${previous - now} 位" to "上升"
+            previous < now -> "↓ ${now - previous} 位" to "下降"
+            else -> "持平" to "持平"
+        }
+    }
 
     fun parseComicMetadata(comic: JsonObject): CopyHotApiSupport.ComicMetadata {
         val authors = comic.safeArray("author").orEmpty().mapNotNull { el ->

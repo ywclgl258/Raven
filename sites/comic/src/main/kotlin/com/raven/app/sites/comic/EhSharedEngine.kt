@@ -35,6 +35,7 @@ class EhSharedEngine(
 ) : FeedSource, GallerySource, SearchSource, AuthProvider, LinkResolver {
 
     internal val siteId: SiteId = descriptor.id
+    internal val discussion = galleryDiscussion(galleryComments())
 
     // E-Hentai and ExHentai share one account identity (same forum cookies), so all session
     // reads/writes for either host resolve to the same storage bucket.

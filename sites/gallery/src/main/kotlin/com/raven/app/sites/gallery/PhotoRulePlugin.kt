@@ -46,7 +46,7 @@ fun photoRulePlugin(id: SiteId, bytes: ByteArray, http: HttpClientAdapter): Site
         id = id, displayName = name, shortName = name, defaultHost = host,
         sections = original.sections.take(1),
         searchScopes = if (searchable) listOf(SearchScope.ALL) else emptyList(),
-        capabilities = if (searchable) original.capabilities + SiteCapability.SEARCH else original.capabilities,
+        capabilities = if (searchable) original.capabilities + SiteCapability.SEARCH else original.capabilities - SiteCapability.SEARCH,
         networkProfile = original.networkProfile.copy(
             referer = "https://$host/", mediaReferer = "https://$host/", mediaDomains = setOf(host),
         ),

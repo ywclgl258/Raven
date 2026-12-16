@@ -105,6 +105,10 @@ internal fun baozimhLinkResolver(plugin: BaozimhSitePlugin): LinkResolver = obje
 
     override fun canonicalize(url: String): String? {
         val parsed = ComicUrl.parse(url)?.takeIf { plugin.matchesContentHost(it.host) } ?: return null
+        if (parsed.encodedPath == "/classify") {
+            BaozimhFilters.resolve(parsed) ?: return null
+            return parsed.withHost(plugin.descriptor.defaultHost).toString()
+        }
         plugin.parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
             return "${plugin.descriptor.baseUrl}/comic/chapter/$comicId/$slot.html"
         }
@@ -119,6 +123,7 @@ internal fun baozimhLinkResolver(plugin: BaozimhSitePlugin): LinkResolver = obje
 
     override fun resolve(url: String): ResolvedLink? {
         val parsed = ComicUrl.parse(url)?.takeIf { plugin.matchesContentHost(it.host) } ?: return null
+        if (parsed.encodedPath == "/classify") return BaozimhFilters.resolve(parsed)?.let { ResolvedLink.Feed(it) }
         plugin.parseChapterIdentity(parsed.toString())?.let { (comicId, slot) ->
             return ResolvedLink.Gallery(
                 siteId = SiteId.BAOZIMH,

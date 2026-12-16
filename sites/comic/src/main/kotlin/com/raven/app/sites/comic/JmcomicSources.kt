@@ -19,12 +19,15 @@ import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.discussionPage
 import kotlinx.coroutines.CancellationException
 
-private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String) = withMirror { host ->
-    val url = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", albumId))
-    parseAlbum(fetchDocument(url, host), albumId)
-}
+private suspend fun JmcomicSitePlugin.loadAlbum(albumId: String, preferredHost: String? = null) =
+    withMirror(preferredHost) { host ->
+        val url = canonicalResourceUrl(JmcomicSitePlugin.ResourceIdentity("album", albumId))
+        parseAlbum(fetchDocument(url, host), albumId)
+    }
 
 private fun JmcomicSitePlugin.ParsedAlbum.missingChapter(id: String) = GalleryDetail(
     item = item.copy(
@@ -101,12 +104,24 @@ internal fun jmcomicSearchSource(plugin: JmcomicSitePlugin): SearchSource = obje
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = JmcomicSitePlugin.SEARCH_SORTS
 }
 
+private fun JmcomicSitePlugin.albumTarget(url: String): Pair<JmcomicSitePlugin.ResourceIdentity, String?> {
+    val parsed = parseSiteUrl(url)
+    val identity = parsed?.let { parseIdentity(it) }
+        ?: throw SiteException.ParseError("无法识别禁漫天堂漫画地址", siteId = id)
+    return identity to if (identity.kind == "album") identity.id else albumContext(parsed)
+}
+
+internal fun JmcomicSitePlugin.albumComments() = WorkCommentSource { url, offset ->
+    val albumId = albumTarget(url).second
+        ?: throw SiteException.Unsupported("请从作品页打开评论", siteId = id)
+    // The isolated reader accepts album GETs but cannot run the mirror discovery probe.
+    val album = loadAlbum(albumId, parseSiteUrl(url)?.host ?: descriptor.defaultHost)
+    album.comments.discussionPage(albumId, offset) { !it.startsWith("jm-c-") }
+}
+
 internal fun jmcomicGallerySource(plugin: JmcomicSitePlugin): GallerySource = object : GallerySource {
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
-        val parsed = plugin.parseSiteUrl(url)
-        val identity = parsed?.let { plugin.parseIdentity(it) }
-            ?: throw SiteException.ParseError("无法识别禁漫天堂漫画地址", siteId = SiteId.JMCOMIC)
-        val albumId = if (identity.kind == "album") identity.id else plugin.albumContext(parsed)
+        val (identity, albumId) = plugin.albumTarget(url)
         val album = albumId?.let { plugin.loadAlbum(it) }
         if (album == null) return plugin.buildGalleryDetail(null, plugin.loadChapter(identity.id, false))
         val episode = if (identity.kind == "photo") {

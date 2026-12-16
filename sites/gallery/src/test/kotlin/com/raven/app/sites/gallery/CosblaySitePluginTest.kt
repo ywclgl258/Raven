@@ -2,6 +2,7 @@ package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
@@ -75,7 +76,7 @@ class CosblaySitePluginTest {
             stubHtml("$BASE/category/cosplay/page/2/", listing("177136"))
         }
         val plugin = CosblaySitePlugin(http)
-        assertNull(plugin.searchSource)
+        assertEquals(setOf(SearchScope.ALL), requireNotNull(plugin.searchSource).supportedScopes)
         assertEquals(MediaKind.PHOTO, plugin.descriptor.primaryKind)
         assertTrue(plugin.descriptor.matchesMediaHost("c1.cosblay.com"))
 
@@ -107,9 +108,9 @@ class CosblaySitePluginTest {
         val http = FakeHttpClientAdapter()
         val plugin = CosblaySitePlugin(http)
         assertEquals(4, plugin.descriptor.featuredSectionIds.size)
-        assertNull(plugin.linkResolver.resolve("$BASE/?s=test"))
+        assertTrue(plugin.linkResolver.resolve("$BASE/?s=test") is ResolvedLink.Feed)
         assertNull(plugin.linkResolver.resolve("$BASE/tag/test/"))
-        val rejected = suspendRunCatching { plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "test")) }
+        val rejected = suspendRunCatching { plugin.feedSource.loadFeed(FeedRequest(plugin.id, query = "test", scope = SearchScope.TAG)) }
         assertTrue(rejected.exceptionOrNull() is SiteException.Unsupported)
         assertTrue(http.recordedRequests.isEmpty())
         val archive = "$BASE/category/cosplay/page/2/"
@@ -209,6 +210,23 @@ class CosblaySitePluginTest {
           </div>
         </body></html>
     """.trimIndent()
+
+    @Test
+    fun wordpressKeywordsUseServerResultsAndRejectRedirectedArchives() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = CosblaySitePlugin(http)
+        val source = requireNotNull(plugin.searchSource)
+        val query = FeedRequest(plugin.id, query = "red tree")
+        val url = "$BASE/?s=red%20tree"
+        http.stubHtml(url, listing("177140").replace("page/2", "page/2/?s=red+tree"))
+        http.stubHtml("$BASE/page/2/?s=red%20tree", listing("177141"))
+        assertEquals(2, source.search(query).nextPage)
+        assertEquals("177141", source.search(query.copy(page = 2)).items.single().id)
+        http.stubHtml(url, "<section class=no-results>Nothing Found</section>")
+        assertTrue(source.search(query).items.isEmpty())
+        http.stubHtml(url, listing("177140"), finalUrl = "$BASE/")
+        assertTrue(suspendRunCatching { source.search(query) }.exceptionOrNull() is SiteException.ParseError)
+    }
 
     companion object {
         private const val BASE = "https://cosblay.com"

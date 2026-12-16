@@ -9,6 +9,7 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LruCache
+import org.jsoup.nodes.Document
 
 /** Gallery reader for CosWives, reading the full RSC `imagesArray`. */
 internal class CoswivesGallerySource(
@@ -22,7 +23,7 @@ internal class CoswivesGallerySource(
     override suspend fun loadGalleryDetail(url: String): GalleryDetail {
         val canonical = canonicalize(url)
             ?: throw SiteException.ParseError("无法识别 CosWives 图集地址", id)
-        val (doc, _) = fetchGalleryDocument(http, descriptor, canonical)
+        val doc = loadPost(canonical)
         val data = CoswivesParsers.parseDetail(doc, descriptor)
         if (data.images.isEmpty()) {
             throw SiteException.ParseError("CosWives 未找到可浏览的图片内容", siteId = id)
@@ -47,6 +48,8 @@ internal class CoswivesGallerySource(
             tags = data.tags,
             authors = data.authors,
             categories = data.categories,
+            characters = data.characters,
+            related = CoswivesParsers.parseCards(doc, descriptor).filterNot { it.url == canonical }.take(24),
             previewPageSize = data.images.size,
         )
     }
@@ -84,8 +87,12 @@ internal class CoswivesGallerySource(
     private fun canonicalize(url: String): String? =
         CoswivesParsers.postId(url, descriptor)?.let { "${CoswivesParsers.BASE_URL}/post/$it" }
 
-    private suspend fun fetchImages(canonical: String): List<String> {
+    private suspend fun fetchImages(canonical: String): List<String> =
+        CoswivesParsers.extractImages(loadPost(canonical))
+
+    private suspend fun loadPost(canonical: String): Document {
         val (doc, _) = fetchGalleryDocument(http, descriptor, canonical)
-        return CoswivesParsers.extractImages(doc)
+        if (canonicalize(doc.location()) != canonical) throw SiteException.ParseError("CosWives 返回了其他作品", id)
+        return doc
     }
 }

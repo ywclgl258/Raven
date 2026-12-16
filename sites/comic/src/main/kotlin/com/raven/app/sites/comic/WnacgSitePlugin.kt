@@ -43,6 +43,7 @@ class WnacgSitePlugin(
 
     override val searchSource: SearchSource = wnacgSearchSource(this)
 
+    override suspend fun workFeatures() = comicBookFeatures
     override val gallerySource: GallerySource = wnacgGallerySource(this)
 
     override val linkResolver: LinkResolver = wnacgLinkResolver(this)

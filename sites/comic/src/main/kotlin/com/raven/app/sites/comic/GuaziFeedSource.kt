@@ -82,7 +82,8 @@ internal class GuaziFeedSource(
         val url = routing.resolveFeedUrl(request, page, query)
         val html = api.fetchHtml(url)
         val doc = Jsoup.parse(html, url)
-        val items = parser.parseComicCards(doc)
+        val rank = request.section in guaziRanks
+        val items = parser.parseComicCards(doc, rank)
         if (items.isEmpty()) {
             // An explicit site empty-state is a genuine zero-result; anything else means the
             // markup no longer matches the parser and MUST surface as an error, not as "0 条".
@@ -100,8 +101,7 @@ internal class GuaziFeedSource(
                 siteId = SiteId.GUAZIMANHUA,
             )
         }
-        val hasMore = doc.selectFirst("a[href*='page=${page + 1}']") != null ||
-            html.contains("rel=\"next\"", ignoreCase = true)
+        val hasMore = !rank && routing.hasNextPage(doc, url, page)
         return FeedPage(
             items = items,
             nextPage = if (hasMore) page + 1 else null,
@@ -115,7 +115,7 @@ internal class GuaziFeedSource(
      * value in [GuazimanhuaSitePlugin.FEED_SORTS] genuinely changes the request. Chapter feeds are lists only.
      */
     override fun supportedSorts(request: FeedRequest): List<FeedSort> =
-        if (request.section.equals(GuazimanhuaSitePlugin.CHAPTERS_SECTION, ignoreCase = true)) {
+        if (request.section in guaziRanks || request.section.equals(GuazimanhuaSitePlugin.CHAPTERS_SECTION, ignoreCase = true)) {
             emptyList()
         } else {
             GuazimanhuaSitePlugin.FEED_SORTS

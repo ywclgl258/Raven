@@ -51,7 +51,8 @@ private abstract class VideoRoutes(
         id = site, displayName = name, primaryKind = MediaKind.VIDEO, defaultHost = host,
         sections = sections,
         capabilities = setOf(
-            SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.CHALLENGE_VERIFICATION,
+            SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH,
+            SiteCapability.RELATED, SiteCapability.CHALLENGE_VERIFICATION,
         ),
         networkProfile = SiteNetworkProfile(
             referer = "https://$host/", mediaReferer = "https://$host/",
@@ -151,9 +152,9 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         val url = linkResolver.requireFeedUrl(request)
         val (doc, cached) = http.fetchVideoDocument(
             descriptor, url, true,
-            acceptsUrl = { linkResolver.resolve(it) is ResolvedLink.Feed },
+            acceptsUrl = { linkResolver.resolve(it) == linkResolver.resolve(url) },
         )
-        val items = doc.select(linkResolver.cards).mapNotNull(::card).distinctBy { it.id }
+        val items = cards(doc).toList()
         if (items.isEmpty() && (request.query.isNullOrBlank() || !linkResolver.acceptsEmptySearch(doc))) {
             throw SiteException.ParseError("未找到可识别的视频列表", id)
         }
@@ -165,6 +166,13 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
 
     override suspend fun search(request: FeedRequest): FeedPage =
         if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+
+    private fun cards(doc: Document, excludeId: String? = null) =
+        doc.select(linkResolver.cards).asSequence()
+            .filterNot { excludeId != null && it.selectFirst("h1") != null }
+            .mapNotNull(::card)
+            .filterNot { it.id == excludeId }
+            .distinctBy { it.id }
 
     private fun card(element: Element): MediaItem? {
         val (link, work) = element.select("a[href]").firstNotNullOfOrNull { link ->
@@ -178,7 +186,8 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
             .firstNotNullOfOrNull { descriptor.publicMediaUrl(element.baseUri(), img?.attr(it)) }
         return MediaItem(
             id, work.id, work.canonicalUrl, MediaKind.VIDEO, title, cover.orEmpty(),
-            durationSeconds = VideoSiteSupport.parseDurationSeconds(element.selectFirst(".duration, .time")?.text()),
+            durationSeconds = element.listingDuration(),
+            extra = element.videoLabels(),
         )
     }
 
@@ -210,7 +219,10 @@ private class VideoArchive(private val http: HttpClientAdapter, override val lin
         )
         val streams = streams(doc, work.id)
         val players = if (streams.isEmpty()) listOf(ExternalPlayerLink("打开原网页", work.canonicalUrl)) else emptyList()
-        val detail = VideoDetail(item, meta?.description.orEmpty(), streams, externalPlayers = players)
+        val detail = VideoDetail(
+            item, meta?.description.orEmpty(), streams, externalPlayers = players,
+            related = cards(doc, work.id).take(24).toList(),
+        )
         emitAll(linkResolver.resolvePlayback(http, doc, detail, sourceId))
     }
 

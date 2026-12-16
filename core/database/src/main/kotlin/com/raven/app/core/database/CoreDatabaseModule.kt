@@ -1,6 +1,7 @@
 package com.raven.app.core.database
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
@@ -60,6 +61,10 @@ val coreDatabaseModule: Module = module {
     single { get<RavenDatabase>().localLibraryCleanupDao() }
     single { get<RavenDatabase>().feedEventDao() }
 
+    single {
+        val directory = androidContext().noBackupFilesDir
+        LocalCommentLikes(PreferenceDataStoreFactory.create { directory.resolve("comment_likes.preferences_pb") })
+    }
     // Preferences DataStore
     single<DataStore<Preferences>> { SettingsDataStore.createDataStore(androidContext()) }
     single<RavenInstallState> { RavenInstallState.detect(androidContext()) }

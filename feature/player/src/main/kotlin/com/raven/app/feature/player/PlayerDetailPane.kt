@@ -18,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -38,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.common.TimestampParser
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.component.ravenWorkSections
-import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RAVEN_TABULAR_FONT_FEATURE
 import com.raven.app.core.designsystem.theme.RavenSpacing
@@ -122,12 +120,11 @@ internal fun PlayerDetailPane(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRavenColors.current
-    val motionReduced = LocalMotionReduced.current
     val listState = rememberLazyListState()
     LaunchedEffect(uiState.siteId, uiState.mediaId) {
         listState.scrollToItem(0)
     }
-    val commentsExpandedState = remember(uiState.mediaId) { mutableStateOf(false) }
+    val discussion = rememberPlayerDiscussion(uiState)
     val maxDurationForLinks = uiState.effectiveDurationMs.takeIf { it > 0L }
     val combinedTags = remember(uiState.tags, uiState.characters, uiState.categories) {
         (uiState.tags + uiState.characters + uiState.categories)
@@ -162,7 +159,7 @@ internal fun PlayerDetailPane(
         ravenWorkSections(
             uiState.local.workLayout,
             WorkSection.COMMENTS to {
-                playerDetailComments(uiState, actions.metadata.onSeekTo, colors, motionReduced, maxDurationForLinks, commentsExpandedState)
+                playerDetailComments(discussion, actions.metadata.onSeekTo, maxDurationForLinks)
             },
             WorkSection.RELATED to { playerDetailRelated(uiState, compactRelatedList, actions.bookmarks.onRelatedClick) },
         )

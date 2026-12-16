@@ -19,11 +19,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.LikeSelection
 import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenCommentLike
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextField
 import com.raven.app.core.designsystem.component.RavenTextFieldOptions
-import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.SiteException
@@ -147,16 +148,7 @@ internal fun CommentRowActions(
                 size = RavenButtonSize.Small, accent = false,
             )
         }
-        if (local != null) {
-            val marked = local.ids?.contains(comment.id) == true
-            RavenTextButton(
-                text = if (marked) "本机已喜欢" else "本机喜欢",
-                enabled = local.ids != null,
-                accent = marked, size = RavenButtonSize.Small,
-                leadingIcon = if (marked) RavenIcons.Filled.Favorite else RavenIcons.Outlined.FavoriteBorder,
-                onClick = { local.toggle(comment.id) },
-            )
-        }
+        if (local != null) RavenCommentLike(local, comment.id)
         if (!composer.options.localLikes && CommentAction.LIKE in composer.supported) {
             val liked = comment.id in composer.liked
             RavenTextButton(

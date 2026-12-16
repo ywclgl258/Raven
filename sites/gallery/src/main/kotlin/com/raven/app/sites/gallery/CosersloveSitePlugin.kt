@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -9,13 +10,12 @@ import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
-import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.FeedSource
-import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryImageCounts
+import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.GalleryUnlockCache
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -27,8 +27,8 @@ import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SitePlugin
-import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.VideoSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -51,6 +51,7 @@ class CosersloveSitePlugin(
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
     override val feedSource: FeedSource = this
+    override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = this
     override val searchSource: SearchSource = this
     override val linkResolver: LinkResolver = this
@@ -175,6 +176,7 @@ class CosersloveSitePlugin(
             pages = pages,
             tags = item.tags,
             authors = listOfNotNull(item.author),
+            related = meta?.related.orEmpty(),
         )
         imageCounts.check(albumId, detail)
         albumImageCache.put(albumId, imageIds)

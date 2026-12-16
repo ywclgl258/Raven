@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.designsystem.component.RavenFilterChip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -12,6 +11,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.model.FeedSection
@@ -68,4 +68,9 @@ internal fun LazyStaggeredGridScope.galleryShelf(key: String, contentType: Strin
 }
 
 internal val MediaItem.galleryBadge: String?
-    get() = extra["accessLabel"] ?: language?.takeIf(String::isNotBlank) ?: extra["badge"]?.takeIf(String::isNotBlank)
+    get() {
+        val badge = extra["badge"]?.takeIf(String::isNotBlank)
+        val access = extra["accessLabel"]?.takeIf(String::isNotBlank)
+        return if (access != null && badge != null) "$badge · $access"
+        else access ?: language?.takeIf(String::isNotBlank) ?: badge
+    }

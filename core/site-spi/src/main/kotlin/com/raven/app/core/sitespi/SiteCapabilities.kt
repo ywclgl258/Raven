@@ -130,6 +130,9 @@ interface DirectorySource {
     /** The server exposes a single snapshot. Filtering must stay within that snapshot. */
     fun loadedOnly(section: String): Boolean = false
 
+    /** Paged archives with no remote text filter can still search all pages already loaded. */
+    fun filterLoadedPages(section: String): Boolean = false
+
     suspend fun loadDirectory(
         section: String,
         page: Int = 1,
@@ -232,19 +235,23 @@ interface AuthProvider {
 }
 
 sealed interface ResolvedLink {
-    data class Feed(val request: FeedRequest) : ResolvedLink
-    data class Video(val siteId: SiteId, val id: String, val canonicalUrl: String) : ResolvedLink
-    data class Audio(val siteId: SiteId, val id: String, val canonicalUrl: String) : ResolvedLink
+    val canonicalUrl: String?
+
+    data class Feed(val request: FeedRequest) : ResolvedLink {
+        override val canonicalUrl: String? get() = null
+    }
+    data class Video(val siteId: SiteId, val id: String, override val canonicalUrl: String) : ResolvedLink
+    data class Audio(val siteId: SiteId, val id: String, override val canonicalUrl: String) : ResolvedLink
     data class Gallery(
         val siteId: SiteId,
         val id: String,
-        val canonicalUrl: String,
+        override val canonicalUrl: String,
         val pageIndex: Int? = null,
     ) : ResolvedLink
 
-    data class Directory(val siteId: SiteId, val section: String, val canonicalUrl: String) : ResolvedLink
+    data class Directory(val siteId: SiteId, val section: String, override val canonicalUrl: String) : ResolvedLink
 
-    data class Novel(val siteId: SiteId, val id: String, val canonicalUrl: String, val chapterId: String? = null, val chapterUrl: String? = null) : ResolvedLink
+    data class Novel(val siteId: SiteId, val id: String, override val canonicalUrl: String, val chapterId: String? = null, val chapterUrl: String? = null) : ResolvedLink
 }
 
 interface LinkResolver {

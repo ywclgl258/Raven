@@ -65,29 +65,12 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
             return plugin.loadNewReleasesFeed()
         }
 
-        var type = "all"
-        var region = "all"
-        var state = "all"
-        val effectiveFilter = section.takeIf {
-            it == "ongoing" || it == "completed" || it.startsWith("region_") || it.startsWith("type_")
-        } ?: request.category?.trim()?.lowercase().orEmpty().ifBlank {
-            request.advancedFilters.category?.trim()?.lowercase().orEmpty()
-        }
-        when {
-            effectiveFilter == "ongoing" -> state = "serial"
-            effectiveFilter == "completed" -> state = "pub"
-            effectiveFilter.startsWith("region_") -> region = effectiveFilter.removePrefix("region_")
-            effectiveFilter.startsWith("type_") -> type = effectiveFilter.removePrefix("type_")
-            effectiveFilter.isNotEmpty() -> {
-                val matchedType = BaozimhSitePlugin.TYPE_NAME_TO_SLUG[effectiveFilter]
-                if (matchedType != null) type = matchedType
-            }
-        }
+        val filters = BaozimhFilters.parameters(request)
         return plugin.withMirror { host ->
             val url = ComicUrl.requireParse("https://$host/api/bzmhq/amp_comic_list", siteId = SiteId.BAOZIMH)
-                .addQueryParameter("type", type)
-                .addQueryParameter("region", region)
-                .addQueryParameter("state", state)
+                .addQueryParameter("type", filters["type"] ?: "all")
+                .addQueryParameter("region", filters["region"] ?: "all")
+                .addQueryParameter("state", filters["state"] ?: "all")
                 .addQueryParameter("filter", "*")
                 .addQueryParameter("page", page.toString())
                 .addQueryParameter("limit", BaozimhSitePlugin.PAGE_SIZE.toString())

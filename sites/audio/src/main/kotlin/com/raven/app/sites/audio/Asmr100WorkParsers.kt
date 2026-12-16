@@ -6,16 +6,16 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import java.util.Locale
-import com.raven.app.core.sitespi.stringOrNull
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeBoolOrNull
+import com.raven.app.core.sitespi.safeDouble
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
-import com.raven.app.core.sitespi.safeDouble
-import com.raven.app.core.sitespi.safeBoolOrNull
-import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.stringOrNull
+import java.util.Locale
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 /** Work item mapping, tag/VA parsing and local defense-in-depth filtering for ASMR Online. */
 internal object Asmr100WorkParsers {
@@ -69,7 +69,12 @@ internal object Asmr100WorkParsers {
 
         val extra = buildMap<String, String> {
             put(EXTRA_API_ID, numericId.toString())
-            if (hasSubtitle) put(EXTRA_HAS_SUBTITLE, "true")
+            if (hasSubtitle) {
+                put(EXTRA_HAS_SUBTITLE, "true")
+                put("filter.字幕", "带字幕")
+            }
+            rate?.let { put("filter.评分", if (it >= 4.5f) "4.5 分及以上" else "低于 4.5 分") }
+            if (vas.isNotEmpty()) put("filter.声优", if (vas.size == 1) "单人" else "多人")
             if (!ageRating.isNullOrBlank()) put(EXTRA_AGE_RATING, ageRating)
             if (circleId != null && circleId > 0) put(EXTRA_CIRCLE_ID, circleId.toString())
             if (vas.isNotEmpty()) put(EXTRA_VAS, vas.joinToString(" / ") { it.name })

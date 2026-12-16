@@ -16,7 +16,6 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -59,7 +58,8 @@ class WnacgAndJmcomicPluginTest {
         val http = FakeHttpClientAdapter()
         http.onUrlText(
             "https://www.wnacg.com/albums-index-page-1.html",
-            wnacgFeedHtml(listOf(77777 to "Latest Book"), nextHref = "/albums-index-page-2.html"),
+            wnacgFeedHtml(listOf(77777 to "Latest Book"), nextHref = "/albums-index-page-2.html")
+                .replace("<img ", """<span class="sr_tags"><span class="sr_ctag">合集</span>連載中</span><img """),
         )
         http.onUrlText(
             "https://www.wnacg.com/albums-index-page-1-cate-1.html",
@@ -85,6 +85,8 @@ class WnacgAndJmcomicPluginTest {
         val latest = plugin.feedSource.loadFeed(FeedRequest(SiteId.WNACG, page = 1))
         assertEquals(1, latest.items.size)
         assertEquals("77777", latest.items.single().id)
+        assertEquals("合集", latest.items.single().extra["filter.收录"])
+        assertEquals("连载中", latest.items.single().extra["status"])
         assertEquals(24, latest.items.single().pageCount)
         assertEquals("https://t2.wnimg1.ru/data/t/00/77777.jpg", latest.items.single().coverUrl)
         assertTrue(latest.hasMore)

@@ -32,6 +32,7 @@ class EveriaSitePlugin(
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = engine
+    override suspend fun workFeatures() = photoEditFeatures
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
     override val linkResolver: LinkResolver = engine

@@ -50,7 +50,8 @@ internal fun GalleryHeroHeader(
             RavenDetailAuthors(
                 authors = detail.authors,
                 fallback = item.author,
-                onClick = actions.onOpenAuthor.takeUnless { item.extra["tagLinksOnly"] == "true" },
+                onClick = actions.onOpenAuthor,
+                requireId = item.extra["tagLinksOnly"] == "true",
                 onLongClick = actions.onLongPressAuthor,
             )
         },

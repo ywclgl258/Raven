@@ -3,15 +3,17 @@ package com.raven.app
 import android.os.Build
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.network.HostPacer
@@ -19,10 +21,14 @@ import com.raven.app.core.security.InMemoryVaultStorage
 import com.raven.app.core.security.SessionVault
 import com.raven.app.core.security.VaultCipher
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
+import com.raven.app.core.sitespi.WorkCommentPage
+import com.raven.app.core.sitespi.WorkCommentRequest
+import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.feature.settings.SiteCatalogEndpoints
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.SiteCodeBundle
@@ -55,6 +61,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.koin.core.context.GlobalContext
@@ -87,6 +94,33 @@ class SiteIsolationTest {
             sample.url to Json.encodeToString(exampleVideo),
             "$origin/" to """<div class="inside-article"><div class="post-image"><a href="$origin/12345.html">
                 <img src="$origin/cover.jpg"></a></div><h2 class="entry-title"><a href="$origin/12345.html">Item</a></h2></div>""",
+            "$origin/page/2/?s=blue%20sky" to """<div class="inside-article">
+                <div class="post-image"><a href="$origin/33333.html"><img src="$origin/sky.jpg"></a></div>
+                <h2 class="entry-title"><a href="$origin/33333.html">Blue sky</a></h2></div>""",
+            "https://buondua.com/tag/sky?start=20" to
+                """<div class="items-row"><h2><a href="/river-123">River</a></h2></div>""",
+            "https://hub.pixibb.com/model/sky/" to """<div class="featured__post-single">
+                <h2 class="post-title"><a href="https://cosplay.pixibb.com/sky/">Sky</a></h2></div>""",
+            "https://coswives.com/character/sky?page=2" to
+                """<article class="post-card"><a class="card-title" href="/post/sky">Sky</a></article>""",
+            "https://foamgirl.net/?post_type=post&s=sky" to """<ul id="index_ajax_list"><li class="i_list">
+                <a class="thumb-srcbox" href="/456789.html">
+                    <figure><img data-original="https://cdn.foamgirl.net/wp-content/uploads/sky.jpg"></figure>
+                </a>
+                <div class="case_info"><a class="meta-title" href="/456789.html">Sky</a></div></li></ul>""",
+            "https://nhentai.net/api/v2/galleries/456/comments?page=1" to """
+                {"num_pages":1,"total":1,"result":[{"gallery_id":456,"id":123,"poster":{"username":"River"},"body":"Sample"}]}""",
+            "https://javmenu.com/rank/censored/actress" to """<div class="page-content">
+                <div class="card"><a href="/actor/AbCd"><img data-src="https://c0.jdbstatic.com/sample.jpg"></a>
+                <h4 class="series-card-text">River</h4></div></div>""",
+            "https://javmenu.com/actor/AbCd" to """<div class="video-list-item">
+                <div class="card"><a href="/DEMO-123"><img src="/cover.jpg"></a>
+                <h5 class="card-title">Sample</h5></div></div>""",
+            "https://www.guazimanhua.com/top.php?period=week" to """<article class="mobile-rank-card">
+                <a class="mobile-rank-cover" href="/comic.php?id=901"></a><h2>Forest</h2></article>""",
+            "https://m.hipmh.com/tag/sky" to """<div id="manga-list-container" data-tag-id="108"></div>""",
+            "https://hipapi1.s3file.top/v1/mangas?tag=108&page=1&per_page=18" to
+                """{"data":{"page":1,"total_pages":1,"items":[{"mid":"m-109","title":"Sky"}]}}""",
             video to """<meta property="og:title" content="Sample">
                 <div class="player-col"><div class="hh-player"><iframe class="player" src="/embed?id=101"></iframe></div></div>""",
             "https://www.manwacs.cc/cate?page=1" to "<html></html>",
@@ -126,6 +160,11 @@ class SiteIsolationTest {
                 })
             } else host.descriptor
             assertEquals(id.value, expected, inspected)
+            registry.builtIns.firstOrNull { it.id == id }?.let { original ->
+                val actual = runner.call(host.descriptor, bundle, "inspect", WorkDeclaration.INSPECT)
+                val expectedWork = original.workFeatures().declaration(id, legacy = false)
+                assertEquals(id.value, expectedWork, Json.decodeFromString<WorkDeclaration>(actual))
+            }
             id
         }
         assertEquals(if (standalone) SiteId.ALL_LIVE + sampleId else SiteId.ALL_LIVE, loaded)
@@ -149,6 +188,37 @@ class SiteIsolationTest {
             runner.call(registry.require(id).descriptor, bundles.getValue(id), operation, payload)
         val feed = parse(SiteId.COSBLAY, "feed", Json.encodeToString(FeedRequest(SiteId.COSBLAY)))
         assertEquals("12345", Json.decodeFromString<FeedPage>(feed).items.single().id)
+        val archives = mapOf(
+            FeedRequest(SiteId.COSBLAY, query = "blue sky", page = 2) to "33333",
+            FeedRequest(SiteId.BUONDUA, query = "sky", scope = SearchScope.TAG, page = 2) to "123",
+            FeedRequest(SiteId.PIXIBB, query = "sky", scope = SearchScope.AUTHOR) to "cosplay.pixibb.com:sky",
+            FeedRequest(SiteId.COSWIVES, query = "sky", scope = SearchScope.CHARACTER, page = 2) to "sky",
+            FeedRequest(SiteId.FOAMGIRL, query = "sky") to "456789",
+            FeedRequest(SiteId.HIPMH, section = "tag", query = "sky") to "m-109",
+        )
+        archives.forEach { (request, id) ->
+            val result = parse(request.siteId, "search", Json.encodeToString(request))
+            assertEquals(request.siteId.value, id, Json.decodeFromString<FeedPage>(result).items.single().id)
+        }
+        val rank = FeedRequest(SiteId.GUAZIMANHUA, section = "rank_week")
+        val ranked = parse(rank.siteId, "feed", Json.encodeToString(rank))
+        assertEquals("901", Json.decodeFromString<FeedPage>(ranked).items.single().id)
+        val discussion = WorkCommentRequest("https://nhentai.net/g/456/", 0, includeTargets = true)
+        val reply = parse(SiteId.NHENTAI, WorkDeclaration.COMMENTS, Json.encodeToString(discussion))
+        val page = Json.decodeFromString<WorkCommentPage>(reply)
+        assertEquals("River", page.comments.single().author)
+        assertEquals("456", page.targets?.subjectId)
+        assertEquals(setOf("123"), page.targets?.replyCounts?.keys)
+        val actors = FeedRequest(SiteId.JAVMENU, section = "actors_censored")
+        val directory = parse(actors.siteId, "directory", Json.encodeToString(actors))
+        val entry = Json.decodeFromString<List<DirectoryEntry>>(directory).single()
+        assertEquals("AbCd", entry.id)
+        assertEquals("https://javmenu.com/actor/AbCd", entry.url)
+        val host = registry.require(actors.siteId)
+        assertTrue(requireNotNull(host.directorySource).filterLoadedPages("actors_censored"))
+        val actor = requireNotNull(host.linkResolver).resolve(entry.url) as ResolvedLink.Feed
+        val works = parse(actors.siteId, "feed", Json.encodeToString(actor.request))
+        assertEquals("DEMO-123", Json.decodeFromString<FeedPage>(works).items.single().id)
         val detail = parse(SiteId.HOHOJ, "video", video)
         assertEquals(stream, Json.decodeFromString<VideoDetail>(detail).streams.single().url)
         val request = FeedRequest(SiteId.MANWA2, query = "sample")

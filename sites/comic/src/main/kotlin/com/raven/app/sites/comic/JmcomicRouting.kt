@@ -10,7 +10,10 @@ import kotlinx.coroutines.CancellationException
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
-internal suspend fun <T> JmcomicSitePlugin.withMirror(block: suspend (host: String) -> T): T {
+internal suspend fun <T> JmcomicSitePlugin.withMirror(
+    preferredHost: String? = null,
+    block: suspend (host: String) -> T,
+): T {
     val routeKey = httpClient.currentRouteKey(mirrorProbeUrls)
     synchronized(routeLock) {
         if (lastObservedRouteKey != null && lastObservedRouteKey != routeKey) {
@@ -21,8 +24,9 @@ internal suspend fun <T> JmcomicSitePlugin.withMirror(block: suspend (host: Stri
     val attempted = LinkedHashSet<String>()
     var lastError: Throwable? = null
     val orderedCandidates = ArrayDeque<String>(JmcomicSitePlugin.ALL_HOSTS.size)
-    orderedCandidates += mirrorRouter.activeHost(routeKey)
-    mirrorRouter.candidateHosts().forEach { candidate ->
+    val candidates = mirrorRouter.candidateHosts()
+    orderedCandidates += preferredHost?.takeIf { it in candidates } ?: mirrorRouter.activeHost(routeKey)
+    candidates.forEach { candidate ->
         if (candidate !in orderedCandidates) orderedCandidates += candidate
     }
 

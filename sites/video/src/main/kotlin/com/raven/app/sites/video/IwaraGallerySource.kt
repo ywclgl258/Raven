@@ -26,7 +26,7 @@ internal class IwaraGallerySource(
         val epoch = session.epoch()
         val dataDeferred = async { fetchGalleryMetadata(id, refresh = false, epoch = epoch) }
         val relatedDeferred = async { api.fetchOptionalResults("$endpoint/related", authEpoch = epoch) }
-        val commentsDeferred = async { api.fetchOptionalResults("$endpoint/comments?limit=12&page=0", authEpoch = epoch) }
+        val commentsDeferred = async { api.fetchOptionalResults(iwaraCommentUrl(endpoint), authEpoch = epoch) }
         val data = dataDeferred.await()
         val detail = IwaraDetailParser.parseGalleryDetail(data, relatedDeferred.await(), commentsDeferred.await())
         session.ensureEpoch(epoch)

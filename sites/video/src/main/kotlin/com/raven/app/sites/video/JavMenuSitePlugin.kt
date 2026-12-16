@@ -1,6 +1,7 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -12,7 +13,9 @@ import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.sitespi.DirectorySource
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.HttpClientAdapter
@@ -26,12 +29,31 @@ import com.raven.app.core.sitespi.numberedFeedPage
 import org.jsoup.nodes.Document
 
 class JavMenuSitePlugin(private val http: HttpClientAdapter) :
-    SitePlugin, FeedSource, SearchSource, VideoSource, LinkResolver {
+    SitePlugin, FeedSource, SearchSource, VideoSource, LinkResolver, DirectorySource {
     override val descriptor = DESCRIPTOR
     override val feedSource: FeedSource = this
     override val videoSource: VideoSource = this
     override val searchSource: SearchSource = this
     override val linkResolver: LinkResolver = this
+    override val directorySource: DirectorySource = this
+    override fun filterLoadedPages(section: String) = true
+    override fun directorySections() = descriptor.sections.filter { it.isDirectory }
+
+    override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
+        val folder = directories[section] ?: throw SiteException.Unsupported("未知的 JavMenu 目录", id)
+        val url = appendPageQuery(JavMenuParser.BASE_URL + folder.path, page)
+        val (doc, _) = try {
+            fetchPage(url)
+        } catch (e: SiteException.NotFound) {
+            if (page <= 1) throw e
+            return emptyList()
+        }
+        if (resolve(doc.location()) != resolve(url)) throw SiteException.ParseError("JavMenu 目录跳转到了其他页面", id)
+        val entries = JavMenuParser.directory(doc, folder.targetPrefix)
+        if (entries.isEmpty()) throw SiteException.ParseError("未识别 JavMenu 目录条目", id)
+        val term = query?.trim().orEmpty()
+        return entries.filter { it.title.contains(term, true) || it.id.contains(term, true) }
+    }
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val request = FeedRequest(id, section = DEFAULT_SECTION, language = language)
@@ -41,8 +63,9 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val url = feedUrl(request) ?: throw SiteException.Unsupported("JavMenu 列表路由不可用", id)
         val (document, fromCache) = fetchPage(url)
+        if (resolve(document.location()) != resolve(url)) throw SiteException.ParseError("JavMenu 返回的列表不匹配", id)
         val title = request.query?.trim()?.takeIf(String::isNotEmpty)
-            ?: SECTIONS[request.section ?: DEFAULT_SECTION]
+            ?: feeds[request.section ?: DEFAULT_SECTION]?.title
         val items = JavMenuParser.feed(document).map { item ->
             if (title == null || !request.query.isNullOrBlank()) item
             else item.copy(extra = item.extra + ("sectionTitle" to title))
@@ -59,7 +82,13 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         val link = JavMenuParser.videoLink(url)
             ?: throw SiteException.ParseError("无法识别 JavMenu 作品地址", id)
         val (document, _) = fetchPage(link.canonicalUrl, allowCache = false)
-        return JavMenuParser.detail(document, link)
+        val detail = JavMenuParser.detail(document, link)
+        val tags = document.select(".code a[href]").mapNotNull { anchor ->
+            val request = (resolve(anchor.absUrl("href")) as? ResolvedLink.Feed)?.request ?: return@mapNotNull null
+            val code = request.category?.takeIf { request.section == "code" } ?: return@mapNotNull null
+            TagRef(code, anchor.text().ifBlank { code }, "系列", feedUrl(request) ?: return@mapNotNull null)
+        }.distinctBy { it.slug }
+        return detail.copy(tags = tags, item = detail.item.copy(tags = tags))
     }
 
     override fun canHandle(url: String): Boolean = resolve(url) != null
@@ -67,6 +96,7 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Video -> link.canonicalUrl
         is ResolvedLink.Feed -> feedUrl(link.request)
+        is ResolvedLink.Directory -> link.canonicalUrl
         else -> null
     }
 
@@ -74,12 +104,19 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         JavMenuParser.videoLink(url)?.let { return it }
         val uri = JavMenuParser.siteUri(url) ?: return null
         val path = JavMenuParser.sitePath(uri)
-        val page = VideoSiteSupport.queryParam(uri, "page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val page = (VideoSiteSupport.queryParam(uri, "page") ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
         if (path == SEARCH) {
             val query = VideoSiteSupport.queryParam(uri, "wd")?.trim()?.takeIf(String::isNotEmpty) ?: return null
             return ResolvedLink.Feed(FeedRequest(id, page = page, query = query))
         }
-        val section = SECTIONS.keys.firstOrNull { path == "/$it/filter" }
+        directories.entries.find { it.value.path == path }?.let { (section, _) ->
+            return ResolvedLink.Directory(id, section, appendPageQuery(JavMenuParser.BASE_URL + path, page))
+        }
+        prefixes.entries.find { path.startsWith(it.value) }?.let { (section, prefix) ->
+            val key = path.removePrefix(prefix).takeIf(JavMenuParser.archiveKey::matches) ?: return null
+            return ResolvedLink.Feed(FeedRequest(id, section = section, category = key, page = page))
+        }
+        val section = feeds.entries.find { it.value.path == path }?.key
             ?: DEFAULT_SECTION.takeIf { path.isEmpty() }
             ?: return null
         return ResolvedLink.Feed(FeedRequest(id, section = section, page = page))
@@ -88,10 +125,11 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
     private fun feedUrl(request: FeedRequest): String? {
         val query = request.query?.trim().orEmpty()
         val section = request.section ?: DEFAULT_SECTION
+        val prefix = prefixes[section]
         val endpoint = when {
-            query.isNotEmpty() -> "$SEARCH?wd=${HtmlUrlCleaner.encodeQueryParam(query)}"
-            section in SECTIONS -> "/$section/filter"
-            else -> return null
+            query.isNotBlank() -> "$SEARCH?wd=${HtmlUrlCleaner.encodeQueryParam(query)}"
+            prefix != null -> prefix + (request.category?.takeIf(JavMenuParser.archiveKey::matches) ?: return null)
+            else -> feeds[section]?.path ?: return null
         }
         return appendPageQuery(JavMenuParser.BASE_URL + endpoint, request.page)
     }
@@ -107,15 +145,45 @@ class JavMenuSitePlugin(private val http: HttpClientAdapter) :
         private const val SEARCH = "/search"
         private val SECTIONS = linkedMapOf("censored" to "有码", "uncensored" to "无码", "western" to "欧美", "fc2" to "FC2")
 
+        private data class Channel(val title: String, val path: String, val targetPrefix: String = "")
+
+        private val periods = mapOf("day" to "日榜", "week" to "周榜", "month" to "月榜")
+        private val feeds = SECTIONS.mapValues { (key, title) -> Channel(title, "/$key/filter") } +
+            SECTIONS.flatMap { (group, label) ->
+                periods.map { (period, title) ->
+                    "rank_${group}_$period" to Channel("$label · $title", "/rank/$group/$period")
+                }
+            }.toMap()
+        private val directories = SECTIONS.filterKeys { it != "fc2" }.flatMap { (key, title) ->
+            listOf(
+                "actors_$key" to Channel("$title · 演员榜", "/rank/$key/actress", "/actor/"),
+                "series_$key" to Channel("$title · 系列", "/series/$key", "/$key/series/"),
+            )
+        }.toMap()
+        private val prefixes = directories.filterKeys { it.startsWith("series_") }
+            .mapKeys { "works_${it.key}" }.mapValues { it.value.targetPrefix } +
+            mapOf("actor" to "/actor/", "code" to "/code/")
+
         val DESCRIPTOR = SiteDescriptor(
             id = SiteId.JAVMENU,
             displayName = "JavMenu",
             primaryKind = MediaKind.VIDEO,
             defaultHost = JavMenuParser.HOST,
-            capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.CHALLENGE_VERIFICATION),
+            capabilities = setOf(
+                SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.CHALLENGE_VERIFICATION,
+                SiteCapability.DIRECTORY, SiteCapability.TAGS, SiteCapability.RELATED,
+            ),
             feedSorts = listOf(FeedSort.DEFAULT),
-            sections = SECTIONS.map { (key, title) ->
-                SiteSectionSpec(key, title, defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO, groupTitle = "分区")
+            sections = (feeds + directories).map { (key, channel) ->
+                val group = when (key) {
+                    in SECTIONS -> "分区"
+                    in directories -> "目录"
+                    else -> "排行榜"
+                }
+                SiteSectionSpec(
+                    key, channel.title, defaultSort = FeedSort.DEFAULT, mediaKind = MediaKind.VIDEO,
+                    groupTitle = group, isDirectory = key in directories,
+                )
             },
             // Keep the verification session on JavMenu. Tagged playback requests use its media referer.
             networkProfile = SiteNetworkProfile(

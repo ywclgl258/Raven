@@ -1,5 +1,8 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
@@ -26,7 +29,11 @@ class BuonDuaSitePlugin(http: HttpClientAdapter) : SitePlugin by PagedAlbumSite(
 private object BuonDuaRoutes : AlbumRoutes(
     SiteDescriptor(
         id = SiteId.BUONDUA, displayName = "BuonDua", primaryKind = MediaKind.PHOTO, defaultHost = "buondua.com",
-        capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.CHALLENGE_VERIFICATION),
+        capabilities = setOf(
+            SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.CHALLENGE_VERIFICATION,
+            SiteCapability.SEARCH, SiteCapability.TAGS, SiteCapability.RELATED, SiteCapability.LISTING_TAGS,
+        ),
+        searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
         sections = listOf(SiteSectionSpec("hot", "热门写真"), SiteSectionSpec("latest", "最新写真")),
         networkProfile = SiteNetworkProfile(
             referer = "https://buondua.com/", mediaReferer = "https://buondua.com/",
@@ -44,30 +51,62 @@ private object BuonDuaRoutes : AlbumRoutes(
     private val background = Regex("""url\(\s*['"]?([^'")]+)""", RegexOption.IGNORE_CASE)
 
     override fun feedUrl(request: FeedRequest): String? {
-        val path = when (request.section) {
-            null, "hot" -> "hot"
-            "latest" -> ""
-            else -> return null
+        val query = request.query?.trim().orEmpty()
+        if (request.scope !in descriptor.searchScopes) return null
+        val url = when {
+            request.scope == SearchScope.TAG -> "$base/tag/${gallerySlug(query) ?: return null}"
+            query.isNotBlank() -> "$base/?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
+            else -> when (request.section) {
+                null, "hot" -> "$base/hot"
+                "latest" -> "$base/"
+                else -> return null
+            }
         }
-        val url = "$base/$path"
         val offset = pageOffset(request.page, LIST_SIZE)
-        return if (offset == 0L) url else "$url?start=$offset"
+        if (offset == 0L) return url
+        return url + (if ('?' in url) "&" else "?") + "start=$offset"
     }
 
     override fun parse(uri: URI): ResolvedLink? {
         val path = uri.rawPath.trim('/')
-        if (path.isEmpty() || path == "hot") {
-            val start = GalleryUrlUtils.queryParameter(uri, "start")
-            val page = if (start != null) {
-                val offset = start.toIntOrNull()?.takeIf { it >= 0 && it % LIST_SIZE == 0 } ?: return null
-                offset / LIST_SIZE + 1
-            } else GalleryUrlUtils.queryParameter(uri, "page")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        if (path.isEmpty() || path == "hot" || path.startsWith("tag/")) {
+            val params = GalleryUrlUtils.queryParameters(uri)
+            val page = listingPage(params) ?: return null
+            val query = params["search"]?.trim()
+            if (query != null) {
+                if (path.isNotEmpty() || query.isBlank()) return null
+                return ResolvedLink.Feed(FeedRequest(descriptor.id, query = query, page = page))
+            }
+            if (path.startsWith("tag/")) {
+                val tag = HtmlUrlCleaner.decodePathSegment(path.removePrefix("tag/"))
+                gallerySlug(tag) ?: return null
+                return ResolvedLink.Feed(FeedRequest(descriptor.id, scope = SearchScope.TAG, query = tag, page = page))
+            }
             return ResolvedLink.Feed(FeedRequest(descriptor.id, path.ifEmpty { "latest" }, page = page))
         }
         if ('/' in path) return null
         val key = albumId.find(path)?.groupValues?.get(1) ?: return null
         return ResolvedLink.Gallery(descriptor.id, key, "$base/$path")
     }
+
+    private fun listingPage(params: Map<String, String>): Int? {
+        val start = params["start"] ?: return (params["page"] ?: "1").toIntOrNull()?.takeIf { it > 0 }
+        val offset = start.toIntOrNull()?.takeIf { it >= 0 && it % LIST_SIZE == 0 } ?: return null
+        return offset / LIST_SIZE + 1
+    }
+
+    private fun tags(element: Element, selector: String): List<TagRef> =
+        element.select(selector).mapNotNull { link ->
+            val request = (resolve(link.absUrl("href")) as? ResolvedLink.Feed)?.request ?: return@mapNotNull null
+            val slug = request.query?.takeIf { request.scope == SearchScope.TAG } ?: return@mapNotNull null
+            TagRef(slug, link.text().ifBlank { slug }, "tag", requireFeedUrl(request))
+        }.distinctBy { it.slug }
+
+    override fun metadata(doc: Document) = ExtractedGalleryMetadata(
+        tags = tags(doc, ".article-tags a[href]"),
+    )
+
+    override fun isEmptySearch(doc: Document) = doc.selectFirst(".view-list pre")?.text()?.startsWith("No item", ignoreCase = true) == true
 
     override fun items(doc: Document): List<MediaItem> {
         val links = doc.select("a[href]").groupBy { it.absUrl("href") }
@@ -79,7 +118,10 @@ private object BuonDuaRoutes : AlbumRoutes(
             val container = link.closest(".items-row, article, .item, .post, .blog-item, .thumbnail") ?: link.parent()?.parent()
             val cover = (links[url].orEmpty() + listOfNotNull(container)).firstNotNullOfOrNull(::cover)
             val count = photoCount.find(title)?.groupValues?.get(1)?.toIntOrNull()
-            MediaItem(descriptor.id, work.id, work.canonicalUrl, MediaKind.PHOTO, title, cover.orEmpty(), pageCount = count)
+            MediaItem(
+                descriptor.id, work.id, work.canonicalUrl, MediaKind.PHOTO, title, cover.orEmpty(), pageCount = count,
+                tags = container?.let { tags(it, ".item-tags a[href]") }.orEmpty(),
+            )
         }
     }
 

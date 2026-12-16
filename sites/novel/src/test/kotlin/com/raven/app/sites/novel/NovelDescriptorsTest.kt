@@ -28,6 +28,7 @@ class NovelDescriptorsTest {
                 SiteCapability.SEARCH,
                 SiteCapability.DIRECTORY,
                 SiteCapability.TAGS,
+                SiteCapability.COMMENTS,
                 SiteCapability.AUTHORS,
                 SiteCapability.AUTH,
                 SiteCapability.MIRRORS,

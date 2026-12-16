@@ -1,12 +1,19 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.model.CommentAvatar
+import com.raven.app.core.model.DiscussionLayout
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.discussionPage
+import com.raven.app.core.sitespi.readOnlyDiscussion
 
 /**
  * 4KUp (`https://4kup.net`) photo-set archive plugin built declaratively on [WordPressPhotoEngine].
@@ -34,5 +41,19 @@ class FourKupSitePlugin(
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
     override val linkResolver: LinkResolver = engine
+    override val commentSource = WorkCommentSource { url, offset ->
+        val canonical = engine.canonicalizePostUrl(url)
+            ?: throw SiteException.ParseError("无法识别图集地址", id)
+        val post = engine.routes.extractPostId(canonical)
+            ?: throw SiteException.ParseError("未取得图集编号", id)
+        val document = engine.fetchPostDocument(canonical, contentPage = 1)
+        engine.extractDetailComments(document).discussionPage(post, offset) { key -> key.all(Char::isDigit) }
+    }
 
+    override suspend fun workFeatures() = readOnlyDiscussion(
+        commentSource,
+        photoLayout(ReaderSection.COMMENTS, ReaderSection.AUTO_PAGE).copy(
+            discussion = DiscussionLayout(avatar = CommentAvatar.SMALL, dividers = false),
+        ),
+    )
 }

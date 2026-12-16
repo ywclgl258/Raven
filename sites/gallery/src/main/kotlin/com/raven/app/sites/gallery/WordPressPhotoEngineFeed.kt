@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.common.log.LogRedactor
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ComicLanguage
@@ -43,13 +44,19 @@ internal suspend fun WordPressPhotoEngine.loadHomePage(language: ComicLanguage):
 }
 
 internal suspend fun WordPressPhotoEngine.loadFeedPage(request: FeedRequest): FeedPage {
-    if (!request.query.isNullOrBlank() && descriptor.searchScopes.isEmpty()) {
-        throw SiteException.Unsupported("${descriptor.displayName} 暂不支持搜索，请浏览分类", descriptor.id)
+    if (!request.query.isNullOrBlank() && request.scope !in supportedScopes) {
+        throw SiteException.Unsupported("${descriptor.displayName} 不支持此搜索范围，请浏览分类", descriptor.id)
     }
     val page = request.page.coerceAtLeast(1)
     val url = resolveFeedUrl(request)
     val timeout = if (request.query.isNullOrBlank()) null else 40_000L
     val (doc, fromCache) = this.fetchDocument(url, timeoutMs = timeout)
+    if (timeout != null && config.routeScheme is PhotoRouteScheme.WordPressPath) {
+        val expected = resolve(url)
+        if (expected !is ResolvedLink.Feed || resolve(doc.location()) != expected) {
+            throw SiteException.ParseError("${descriptor.displayName} 搜索结果跳转到了其他列表", descriptor.id)
+        }
+    }
     return parseFeedDocument(doc, request.copy(page = page), fromCache)
 }
 

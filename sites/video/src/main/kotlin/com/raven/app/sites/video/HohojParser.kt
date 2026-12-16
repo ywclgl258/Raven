@@ -42,6 +42,8 @@ internal object HohojParser {
             kind = MediaKind.VIDEO,
             title = title,
             coverUrl = coverUrl(anchor.selectFirst("img[src]")?.attr("src")),
+            durationSeconds = anchor.listingDuration(),
+            extra = anchor.videoLabels(),
             rating = VideoSiteSupport.parseRatingStars(anchor.selectFirst(".video-item-rating")?.text()),
         )
     }

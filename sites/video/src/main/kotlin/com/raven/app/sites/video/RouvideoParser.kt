@@ -51,6 +51,7 @@ internal object RouvideoParser {
             coverAspectRatio = RouvideoModels.DEFAULT_COVER_RATIO,
             durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
             views = VideoSiteSupport.parseCount(viewsLabel),
+            extra = anchor.videoLabels(),
             dateLabel = dateLabel,
         )
     }

@@ -1,6 +1,7 @@
 package com.raven.app
 
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
@@ -11,13 +12,14 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.directorySections
-import com.raven.app.core.sitespi.feedSections
 import com.raven.app.core.sitespi.featuredSections
+import com.raven.app.core.sitespi.feedSections
 import com.raven.app.sites.audio.audioSitesModule
 import com.raven.app.sites.comic.comicSitesModule
 import com.raven.app.sites.gallery.gallerySitesModule
 import com.raven.app.sites.novel.novelSitesModule
 import com.raven.app.sites.video.videoSitesModule
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -32,6 +34,27 @@ import org.koin.dsl.module
  * across all registered [com.raven.app.core.sitespi.SitePlugin] implementations.
  */
 class SitePluginContractTest {
+
+    @Test fun builtInReadersRetainSettingsAndPostOnlyWhereSupported() = runTest {
+        val plugins = buildRegistry().builtIns
+        val readers = plugins.filter { plugin ->
+            val kind = plugin.descriptor.primaryKind
+            (kind.isGallery || kind.isNovel) && plugin.id !in setOf(SiteId.MANGACOPY, SiteId.COPYNOVEL)
+        }
+        assertEquals(24, readers.size)
+        readers.forEach { plugin ->
+            val toolbar = requireNotNull(plugin.workFeatures().layout.menu.toolbar) { plugin.id.value }
+            assertTrue(plugin.id.value, ReaderSection.SETTINGS in toolbar)
+        }
+        val interactions = plugins.mapNotNull { plugin -> plugin.workFeatures().interactions?.let { plugin.id to it } }
+        val writable = interactions.filter { it.second.work.isNotEmpty() || it.second.chapter.isNotEmpty() }
+        assertEquals(setOf(SiteId.MANGACOPY, SiteId.COPYNOVEL), writable.map { it.first }.toSet())
+        val local = interactions.filter { it.second.options.localLikes }.map { it.first }.toSet()
+        assertTrue(local.containsAll(listOf(
+            SiteId.EHENTAI, SiteId.EXHENTAI, SiteId.NHENTAI, SiteId.JMCOMIC, SiteId.FOURKUP,
+            SiteId.IWARA, SiteId.R34V, SiteId.HANIME1, SiteId.PORNHUB,
+        )))
+    }
 
     @Test fun cosersloveHasTwoFeedTargetsButOnlyAlbumSearch() {
         val site = requireNotNull(buildRegistry().get(SiteId.COSERSLOVE))

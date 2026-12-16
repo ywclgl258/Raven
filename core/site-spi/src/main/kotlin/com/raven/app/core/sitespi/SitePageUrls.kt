@@ -28,11 +28,9 @@ abstract class SitePageRoutes(val descriptor: SiteDescriptor) : LinkResolver {
 
     final override fun canHandle(url: String): Boolean = resolve(url) != null
     final override fun resolve(url: String): ResolvedLink? = descriptor.pageUriOrNull(url)?.let(::parse)
-    final override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
-        is ResolvedLink.Feed -> feedUrl(link.request)
-        is ResolvedLink.Video -> link.canonicalUrl
-        is ResolvedLink.Gallery -> link.canonicalUrl
-        else -> null
+    final override fun canonicalize(url: String): String? {
+        val link = resolve(url) ?: return null
+        return if (link is ResolvedLink.Feed) feedUrl(link.request) else link.canonicalUrl
     }
 
     fun requireFeedUrl(request: FeedRequest): String = feedUrl(request)
@@ -43,7 +41,10 @@ abstract class SitePageRoutes(val descriptor: SiteDescriptor) : LinkResolver {
         val current = feedUrl(request)?.let(::resolve) as? ResolvedLink.Feed ?: return null
         return links.asSequence()
             .mapNotNull { (resolve(it) as? ResolvedLink.Feed)?.request }
-            .filter { it.query == current.request.query && it.section == current.request.section }
+            .filter {
+                it.query == current.request.query && it.section == current.request.section &&
+                    it.scope == current.request.scope && it.category == current.request.category
+            }
             .maxOfOrNull { it.page }
     }
 }

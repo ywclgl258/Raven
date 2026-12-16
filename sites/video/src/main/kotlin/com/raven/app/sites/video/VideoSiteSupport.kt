@@ -1,15 +1,18 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.HostRouter
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.readOnlyDiscussion
 import java.net.URI
 
 /**
@@ -18,6 +21,8 @@ import java.net.URI
  * the stable call surface used across the site plugins and tests.
  */
 internal object VideoSiteSupport {
+    val embeddedDiscussion = readOnlyDiscussion(layout = WorkLayout(discussion = DiscussionLayout(previewCount = 2)))
+
     fun isChallengeHtml(body: String): Boolean = VideoSiteResponse.isChallengeHtml(body)
 
     fun isChallengeResponse(response: SiteHttpResponse, bodyText: String = response.bodyText()): Boolean =

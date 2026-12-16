@@ -113,6 +113,34 @@ class CospieParserTest {
     }
 
     @Test
+    fun detailBindsMetadataToTheCurrentPlayerAndRelatedCardsToTheSite() {
+        val document = page(
+            """
+            <video controls src="/s/101.mp4" poster="https://example.test/banner.jpg"></video>
+            <script type="application/ld+json">{"@type":"VideoObject","url":"/watch/202","name":"Other"}</script>
+            <script type="application/ld+json">
+              {"@type":"VideoObject","url":"/watch/101","name":"Current","description":"Summary",
+              "duration":"PT2M3S","thumbnailUrl":"/thumb.jpg","interactionCount":123}
+            </script>
+            <div class="grid">
+              <a class="card" href="/watch/101"><h3>Current</h3></a>
+              <a class="card" href="/watch/202"><h3>Related</h3></a>
+              <a class="card" href="/watch/202"><h3>Duplicate</h3></a>
+              <a class="card" href="https://example.test/watch/303"><h3>External</h3></a>
+            </div>
+            """,
+            DETAIL,
+        )
+        val detail = CospieParser.detail(document, requireNotNull(CospieParser.videoLink(DETAIL)))
+        assertEquals("Current", detail.item.title)
+        assertEquals("Summary", detail.description)
+        assertEquals("$SITE/thumb.jpg", detail.item.coverUrl)
+        assertEquals(123, detail.item.durationSeconds)
+        assertEquals(123L, detail.item.views)
+        assertEquals("$SITE/watch/202", detail.related.single().url)
+    }
+
+    @Test
     fun rejectsUnscopedOrMismatchedPlayback() {
         val link = requireNotNull(CospieParser.videoLink(DETAIL))
         val invalid = listOf(

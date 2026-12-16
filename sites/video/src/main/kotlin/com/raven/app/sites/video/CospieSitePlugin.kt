@@ -174,7 +174,10 @@ class CospieSitePlugin(
             displayName = "Cospie",
             primaryKind = MediaKind.VIDEO,
             defaultHost = CospieParser.HOST,
-            capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH, SiteCapability.AUTH, SiteCapability.AGE_CONFIRMATION),
+            capabilities = setOf(
+                SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH,
+                SiteCapability.AUTH, SiteCapability.AGE_CONFIRMATION, SiteCapability.RELATED,
+            ),
             feedSorts = listOf(FeedSort.DEFAULT),
             sections = listOf(HOME),
             networkProfile = SiteNetworkProfile(referer = HOME_URL, mediaReferer = HOME_URL),

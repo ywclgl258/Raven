@@ -72,6 +72,7 @@ internal fun WnacgSitePlugin.parseGalleryCards(doc: org.jsoup.nodes.Document, ba
         val infoText = card.selectFirst(".info_col")?.text().orEmpty()
         val pageCount = WnacgSitePlugin.CARD_COUNT_REGEX.find(infoText)
             ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        val labels = card.selectFirst(".pic_box")?.select(".sr_tags")?.text().orEmpty()
         val dateLabel = WnacgSitePlugin.CARD_DATE_REGEX.find(infoText)?.groupValues?.get(1)
         MediaItem(
             siteId = SiteId.WNACG,
@@ -82,6 +83,10 @@ internal fun WnacgSitePlugin.parseGalleryCards(doc: org.jsoup.nodes.Document, ba
             coverUrl = coverUrl,
             pageCount = pageCount,
             dateLabel = dateLabel,
+            extra = buildMap {
+                if ("合集" in labels) put("filter.收录", "合集")
+                if ("連載中" in labels || "连载中" in labels) put("status", "连载中")
+            },
         )
     }.distinctBy { it.id }
 

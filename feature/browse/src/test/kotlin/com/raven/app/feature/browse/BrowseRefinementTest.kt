@@ -93,6 +93,23 @@ class BrowseRefinementTest {
     }
 
     @Test
+    fun themesStayWithRegionFiltersWhenASeparateRankingListExists() = runTest(mainRule.dispatcher) {
+        val (vm, site) = fixture(
+            SiteSectionSpec("cid_1", "冒险", category = "cid_1", groupTitle = "题材"),
+            SiteSectionSpec("city_2", "日本", category = "city_2", groupTitle = "地区"),
+            SiteSectionSpec("rank_all", "人气总榜", groupTitle = "排行榜"),
+        )
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.selectSection("city_2")
+            advanceUntilIdle()
+            assertEquals("日本", expectMostRecentItem().title)
+            assertEquals(listOf("cid_1", "city_2"), site.feedRequests.map { it.category })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
     fun rankingTabsPreserveTheThemeWithoutSendingAnUnsupportedCombination() = runTest(mainRule.dispatcher) {
         val (vm, site) = fixture(
             SiteSectionSpec("theme_a", "冒险", category = "theme_a", groupTitle = "题材"),

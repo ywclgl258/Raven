@@ -73,18 +73,13 @@ internal object LeakGalleryParser {
         val stream = streamUrl(document, record.text("file_path")) ?: throw parseError("详情未提供有效的 MP4 地址")
         val title = clean(record.text("caption_title")).ifBlank { docTitle(document) }.ifBlank { "视频 ${link.id}" }
         val poster = cdnUrl(document.selectFirst("meta[property=og:image]")?.attr("content").orEmpty(), document.baseUri())
-        val tags = (record["tags"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-            .mapNotNull { entry ->
-                entry.text("slug").takeIf { it.isNotBlank() }?.let { slug ->
-                    TagRef(slug, url = "$BASE_URL/tag/${HtmlUrlCleaner.encodePathSegment(slug)}")
-                }
-            }.distinctBy(TagRef::slug)
+        val work = item(canonical, title, poster, record)
         val suggestions = (record["suggested_media"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         return VideoDetail(
-            item = item(canonical, title, poster, record).copy(tags = tags),
+            item = work,
             description = clean(record.text("caption_description")),
             streams = listOf(mp4(stream, "原画")),
-            tags = tags,
+            tags = work.tags,
             related = cards(document, suggestions).map { it.item }.filter { it.id != link.id },
         )
     }
@@ -138,6 +133,12 @@ internal object LeakGalleryParser {
         views = record.text("views_count").toLongOrNull()?.takeIf { it >= 0 },
         likes = record.text("likes_count").toLongOrNull()?.takeIf { it >= 0 },
         dateLabel = record.text("added").takeIf { it.isNotBlank() },
+        tags = (record["tags"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .mapNotNull { entry ->
+                entry.text("slug").takeIf { it.isNotBlank() }?.let { slug ->
+                    TagRef(slug, url = "$BASE_URL/tag/${HtmlUrlCleaner.encodePathSegment(slug)}")
+                }
+            }.distinctBy(TagRef::slug),
     )
 
     private fun streamUrl(document: Document, filePath: String): String? {

@@ -7,14 +7,15 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.safeLong
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jsoup.nodes.Document
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeLong
 
 /**
  * Pure JSON and HTML parsers for [HipmhSitePlugin]. Obfuscated image-list decoding lives in
@@ -37,26 +38,13 @@ internal class HipmhParser(
         val related: List<MediaItem>,
     )
 
-    fun parseMangaSummary(obj: JsonObject): MediaItem? {
-        val mid = obj.safeString("mid").takeIf { it.isNotBlank() } ?: return null
-        val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
-        val coverPath = obj.safeString("vertical_image_url").ifBlank { obj.safeString("cover_image_url") }
-        return MediaItem(
-            siteId = SiteId.HIPMH,
-            id = mid,
-            url = "${descriptor.baseUrl}/works/$mid",
-            kind = MediaKind.SERIAL_COMIC,
-            title = HtmlUrlCleaner.cleanText(title),
-            coverUrl = normalizeCoverUrl(coverPath),
-            views = obj.safeLong("views")?.takeIf { it > 0L },
-            dateLabel = obj.safeString("updated_at").ifBlank { obj.safeString("last_update") }.ifBlank { null },
-            author = parseListingAuthor(obj),
-            tags = parseListingTags(obj),
-        )
-    }
+    fun parseMangaSummary(obj: JsonObject) = summary(obj, obj.safeString("mid"))
 
-    fun parseSearchMangaSummary(obj: JsonObject): MediaItem? {
-        val mid = obj.safeString("id").ifBlank { obj.safeString("mid") }.takeIf { it.isNotBlank() } ?: return null
+    fun parseSearchMangaSummary(obj: JsonObject) = summary(obj, obj.safeString("id").ifBlank { obj.safeString("mid") })
+
+    private fun summary(obj: JsonObject, mid: String): MediaItem? {
+        if (!validHipSlug(mid)) return null
+        val stats = obj.safeObject("stats")
         val title = obj.safeString("title").takeIf { it.isNotBlank() } ?: return null
         val coverPath = obj.safeString("vertical_image_url")
             .ifBlank { obj.safeString("cover_image_url") }
@@ -68,7 +56,8 @@ internal class HipmhParser(
             kind = MediaKind.SERIAL_COMIC,
             title = HtmlUrlCleaner.cleanText(title),
             coverUrl = normalizeCoverUrl(coverPath),
-            views = obj.safeLong("views")?.takeIf { it > 0L },
+            views = (obj.safeLong("views") ?: stats?.safeLong("views"))?.takeIf { it > 0L },
+            likes = stats?.safeLong("likes")?.takeIf { it > 0L },
             dateLabel = obj.safeString("updated_at").ifBlank { obj.safeString("last_update") }.ifBlank { null },
             author = parseListingAuthor(obj),
             tags = parseListingTags(obj),
@@ -88,7 +77,7 @@ internal class HipmhParser(
             val name = HtmlUrlCleaner.cleanText(el.text())
             if (name.isBlank()) null else AuthorRef(id = name, name = name, url = el.absUrl("href"))
         }.distinctBy { it.name }
-        val tags = doc.select("#d-tab-info a[href^=/tag/]").mapNotNull { el ->
+        val tags = doc.select("#d-tab-info a[href^=/tag/], #d-tab-info a[href^=/genre/]").mapNotNull { el ->
             val label = HtmlUrlCleaner.cleanText(el.text()).removePrefix("#").trim()
             if (label.isBlank()) null else TagRef(slug = label, label = label, url = el.absUrl("href"))
         }.distinctBy { it.label }
@@ -101,7 +90,8 @@ internal class HipmhParser(
             else -> null
         }
         val categories = if (!statusLabel.isNullOrBlank()) {
-            listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
+            val state = if (statusLabel == "連載中") "ongoing" else "completed"
+            listOf(TagRef(statusLabel, statusLabel, "status", "${descriptor.baseUrl}/status/$state"))
         } else {
             emptyList()
         }
@@ -136,13 +126,14 @@ internal class HipmhParser(
         )
     }
 
-    fun parseRelatedWorks(doc: Document, selfMid: String): List<MediaItem> {
+    fun parseRelatedWorks(doc: Document, selfMid: String, authorPage: Boolean = false): List<MediaItem> {
         val seen = LinkedHashMap<String, MediaItem>()
-        doc.select("a[href^=/works/]").forEach { anchor ->
+        val selector = if (authorPage) "a.manga-card-link[href^=/works/]" else "a[href^=/works/]"
+        doc.select(selector).forEach { anchor ->
             val href = anchor.attr("href").trim()
             val slug = href.removePrefix("/works/").substringBefore('?').substringBefore('#').trim('/')
-            if (slug.isBlank() || slug == selfMid || slug.contains('/')) return@forEach
-            val container = anchor.closest("article, li, .comic-card, .manga-item, .work-card, div") ?: anchor
+            if (!validHipSlug(HtmlUrlCleaner.decodePathSegment(slug)) || slug == selfMid) return@forEach
+            val container = anchor.closest("a.manga-card-link, article, li, .comic-card, .manga-item, .work-card, div") ?: anchor
             val title = HtmlUrlCleaner.cleanText(
                 anchor.attr("title")
                     .ifBlank { container.selectFirst("h3, h4, .title, .name")?.text().orEmpty() }
@@ -177,7 +168,7 @@ internal class HipmhParser(
     }
 
     private fun parseListingAuthor(obj: JsonObject): AuthorRef? {
-        val raw = obj["author"] ?: obj["authors"] ?: return null
+        val raw = obj["author"] ?: obj["authors"] ?: obj["author_names"] ?: return null
         val name = when (raw) {
             is JsonPrimitive -> HtmlUrlCleaner.cleanText(raw.contentOrNull.orEmpty())
             is JsonObject -> HtmlUrlCleaner.cleanText(raw.safeString("name"))

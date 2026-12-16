@@ -118,6 +118,10 @@ internal fun NhentaiSitePlugin.parseMediaItem(obj: JsonObject, cdn: NhentaiSiteP
         pageCount = numPages,
         likes = numFavorites,
         dateLabel = uploadDate,
+        extra = buildMap {
+            val japanese = obj.stringOrEmpty("japanese_title").ifBlank { titleObj?.stringOrEmpty("japanese").orEmpty() }
+            if (japanese.isNotBlank()) put("japaneseTitle", HtmlUrlCleaner.cleanText(japanese))
+        },
     )
 }
 

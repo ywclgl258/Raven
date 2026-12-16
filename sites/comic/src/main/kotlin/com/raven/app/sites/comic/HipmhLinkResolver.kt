@@ -1,8 +1,8 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.FeedRequest
-import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 
@@ -19,26 +19,31 @@ internal class HipmhLinkResolver(
     }
 
     override fun canonicalize(url: String): String? {
-        val parsed = ComicUrl.parse(url)?.takeIf { site.descriptor.matchesHost(it.host) } ?: return null
+        val parsed = ComicUrl.parseStrictHttps(url)?.takeIf { site.descriptor.matchesHost(it.host) } ?: return null
         parseChapterHid(parsed.toString())?.let { hid ->
             return "${HipmhSitePlugin.READER_BASE}/chapter/$hid"
         }
+        val feed = (resolve(url) as? ResolvedLink.Feed)?.request
+        if (feed != null && feed.section != "chapters") return site.archiveUrl(feed)
         val slug = extractWorkSlug(parsed.toString()) ?: return null
         val base = "${site.descriptor.baseUrl}/works/$slug"
         return if (parsed.fragment.equals("chapters", ignoreCase = true)) "$base#chapters" else base
     }
 
     override fun resolve(url: String): ResolvedLink? {
-        val parsed = ComicUrl.parse(url)?.takeIf { site.descriptor.matchesHost(it.host) } ?: return null
+        val parsed = ComicUrl.parseStrictHttps(url)?.takeIf { site.descriptor.matchesHost(it.host) } ?: return null
         parseChapterHid(parsed.toString())?.let { hid ->
             return ResolvedLink.Gallery(SiteId.HIPMH, hid, "${HipmhSitePlugin.READER_BASE}/chapter/$hid")
         }
-        val segments = parsed.pathSegments
-        if (segments.size >= 2 && (segments[0] == "tag" || segments[0] == "author")) {
-            val query = segments[1].trim()
-            if (query.isNotBlank()) {
-                return ResolvedLink.Feed(FeedRequest(siteId = SiteId.HIPMH, query = query, scope = SearchScope.ALL))
-            }
+        val path = parsed.pathSegments
+        val state = path.lastOrNull()?.takeIf { it == "ongoing" || it == "completed" }
+        if (state != null && (path.size == 1 || path == listOf("status", state))) {
+            return ResolvedLink.Feed(FeedRequest(site.id, section = state))
+        }
+        if (path.size == 2 && path.first() in hipArchives) {
+            val slug = path.last().takeIf(::validHipSlug) ?: return null
+            val page = (parsed.queryParameter("page") ?: "1").toIntOrNull()?.takeIf { it > 0 } ?: return null
+            return ResolvedLink.Feed(FeedRequest(site.id, section = path.first(), query = slug, page = page))
         }
         val slug = extractWorkSlug(parsed.toString()) ?: return null
         if (parsed.fragment.equals("chapters", ignoreCase = true)) {
@@ -52,4 +57,18 @@ internal class HipmhLinkResolver(
         }
         return ResolvedLink.Gallery(SiteId.HIPMH, slug, "${site.descriptor.baseUrl}/works/$slug")
     }
+}
+
+internal val hipArchives = setOf("author", "genre", "tag")
+
+internal fun validHipSlug(raw: String) =
+    raw.length in 1..160 && raw.none { it.isISOControl() || it in "/\\?#%." }
+
+internal fun HipmhSitePlugin.archiveUrl(request: FeedRequest): String? {
+    val section = request.section ?: return null
+    if (section == "completed" || section == "ongoing") return "${descriptor.baseUrl}/status/$section"
+    if (section !in hipArchives) return null
+    val slug = request.query?.takeIf(::validHipSlug) ?: return null
+    val url = "${descriptor.baseUrl}/$section/${HtmlUrlCleaner.encodePathSegment(slug)}"
+    return if (section == "author" && request.page > 1) "$url?page=${request.page}" else url
 }

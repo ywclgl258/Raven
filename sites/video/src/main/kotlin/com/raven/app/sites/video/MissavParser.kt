@@ -49,8 +49,8 @@ internal object MissavParser {
             coverUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, thumbRaw),
             durationSeconds = VideoSiteSupport.parseDurationSeconds(durationLabel),
             previewUrl = VideoSiteSupport.resolveAbsolute(assetOrigin, previewRaw).ifBlank { null },
-            extra = buildMap {
-                if (!badge.isNullOrBlank()) put("badge", badge)
+            extra = card.videoLabels {
+                if (!badge.isNullOrBlank()) putVideoBadge(badge)
             },
         )
     }

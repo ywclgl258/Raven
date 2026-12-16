@@ -132,6 +132,7 @@ internal class HitomiGalleryDetailParser(
             language = language.ifBlank { null },
             extra = buildMap {
                 if (type.isNotEmpty()) put("type", type)
+                categories.firstOrNull()?.let { put("category", it.label) }
                 if (japaneseTitle.isNotEmpty()) put("japaneseTitle", japaneseTitle)
             },
         )

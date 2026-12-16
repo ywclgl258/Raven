@@ -2,8 +2,9 @@ package com.raven.app
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.platform.app.InstrumentationRegistry
+import com.raven.app.core.database.LocalCommentLikes
 import com.raven.app.core.model.SiteId
-import com.raven.app.feature.reader.LocalCommentLikes
+import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +13,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.util.UUID
 
 class LocalCommentLikesAndroidTest {
     @Test fun repeatedUpdatesAndRemovalPersistOnDevice() = runBlocking {

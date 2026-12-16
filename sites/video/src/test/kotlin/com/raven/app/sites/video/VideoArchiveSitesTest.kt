@@ -31,6 +31,24 @@ class VideoArchiveSitesTest {
     """
 
     @Test
+    fun detailKeepsOnlyOtherWorksFromTheSameArchive() = runTest {
+        val nextGuru = guruHtml.replace("/42/", "/43/")
+        http.onGet(guruUrl, body = """
+            <article><h1>Current</h1><a href="/66/extra/">Extra</a></article>
+            $guruHtml$nextGuru$nextGuru
+        """)
+        val guruDetail = requireNotNull(guru.videoSource).loadVideoDetail(guruUrl)
+        assertEquals("43", guruDetail.related.single().id)
+        assertEquals(guruUrl, guruDetail.externalPlayers.single().url)
+
+        val nextVideo = xasiatHtml.replace("/18/", "/19/")
+        http.onGet(xasiatUrl, body = "<h1>Current</h1>$xasiatHtml$nextVideo$nextVideo")
+        val xasiatDetail = requireNotNull(xasiat.videoSource).loadVideoDetail(xasiatUrl)
+        assertEquals("19", xasiatDetail.related.single().id)
+        assertEquals(182, xasiatDetail.related.single().durationSeconds)
+    }
+
+    @Test
     fun guruAvHomeDeduplicatesNestedCardsAndFollowsWordPressPagination() = runTest {
         assertTrue(guru.id in SiteId.AV_SITES)
         http.onGet("https://jav.guru/", body = guruHtml)

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TimeBookmark
 import org.junit.Assert.assertEquals
@@ -93,6 +94,7 @@ class PlayerDetailRowsTest {
         compose.setContent {
             RavenTheme {
                 PlayerCommentRow(
+                    layout = DiscussionLayout(),
                     comment = CommentItem(
                         id = "c1",
                         author = "",

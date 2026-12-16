@@ -38,6 +38,7 @@ class R34vSitePlugin @JvmOverloads constructor(
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override suspend fun workFeatures() = VideoSiteSupport.embeddedDiscussion
 
     override val pacingPolicy: SitePacingPolicy = SitePacingPolicy(
         paceMediaRequests = true,
@@ -121,6 +122,8 @@ class R34vSitePlugin @JvmOverloads constructor(
     override val videoSource: VideoSource = R34vVideoSource(http, rateLimitBackoffMs)
 
     override val directorySource: DirectorySource = object : DirectorySource {
+        override fun filterLoadedPages(section: String) = true
+
         override suspend fun loadDirectory(
             section: String,
             page: Int,

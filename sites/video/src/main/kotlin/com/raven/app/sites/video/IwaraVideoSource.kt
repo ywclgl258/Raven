@@ -35,7 +35,7 @@ internal class IwaraVideoSource(
         val metadata = api.fetchObject(endpoint)
         val fileUrl = requirePlayableFileUrl(metadata)
         val relatedDeferred = async { api.fetchOptionalResults("$endpoint/related") }
-        val commentsDeferred = async { api.fetchOptionalResults("$endpoint/comments?limit=12&page=0") }
+        val commentsDeferred = async { api.fetchOptionalResults(iwaraCommentUrl(endpoint)) }
         val sources = fetchSignedSources(fileUrl)
         IwaraDetailParser.parseVideoDetail(metadata, sources, relatedDeferred.await(), commentsDeferred.await())
     }

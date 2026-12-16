@@ -33,6 +33,7 @@ class PornhubSitePlugin @JvmOverloads constructor(
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override suspend fun workFeatures() = VideoSiteSupport.embeddedDiscussion
 
     override val feedSource: FeedSource = buildPornhubFeedSource(http, rateLimitBackoffMs, DESCRIPTOR)
 

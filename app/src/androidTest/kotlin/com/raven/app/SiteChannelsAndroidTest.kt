@@ -6,8 +6,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -15,7 +17,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.MediaItem
@@ -32,6 +37,9 @@ import com.raven.app.feature.browse.BrowseNavigator
 import com.raven.app.feature.browse.HomeFeedActions
 import com.raven.app.feature.browse.HomeScreenContent
 import com.raven.app.feature.browse.HomeUiState
+import com.raven.app.feature.browse.SiteFeedActions
+import com.raven.app.feature.browse.SiteFeedScreenContent
+import com.raven.app.feature.browse.SiteFeedUiState
 import com.raven.app.feature.browse.SiteFunctionsScreen
 import com.raven.app.feature.browse.SiteSwitcherActions
 import org.junit.Assert.assertEquals
@@ -115,6 +123,40 @@ class SiteChannelsAndroidTest {
     }
 
     @Test
+    fun localFilterSurvivesDetailAndClearingRestoresTheOriginalPage() {
+        val plugin = BrowseFixture()
+        val items = (1..2).flatMap { page -> (1..20).map { BrowseFixture.item("Home", page, it) } }
+        val state = SiteFeedUiState(
+            site = plugin.descriptor, effectiveMediaKind = MediaKind.COMIC, currentPage = 2,
+            items = items, isLoading = false,
+        )
+        val navigator = ChannelNavigator()
+        compose.setContent {
+            RavenTheme {
+                val screens = rememberSaveableStateHolder()
+                if (navigator.last == null) screens.SaveableStateProvider("feed") {
+                    SiteFeedScreenContent(state, plugin, navigator, SiteFeedActions(), BrowseCardBundle(), null, {})
+                }
+            }
+        }
+        compose.onNodeWithTag("browse_gallery_grid").performScrollToIndex(39)
+        val anchor = compose.onNodeWithText("Home 2:19").assertIsDisplayed()
+        val initial = anchor.fetchSemanticsNode().positionInRoot.y
+        compose.onNodeWithContentDescription("筛选已加载内容").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Home-1-13")
+        compose.onNodeWithText("查看 1 项").performScrollTo().performClick()
+        val result = compose.onNodeWithText("Home 1:13").assertIsDisplayed()
+        result.performClick()
+        compose.runOnIdle {
+            assertEquals("Home-1-13", (navigator.last as RavenRoute.GalleryDetail).mediaId)
+            navigator.last = null
+        }
+        result.assertIsDisplayed()
+        compose.onNodeWithText("清除").performClick()
+        assertEquals(initial, anchor.assertIsDisplayed().fetchSemanticsNode().positionInRoot.y, 1f)
+    }
+
+    @Test
     fun audioCardSaveActionOpensTheOwningWorksTrackPicker() {
         val site = GlobalContext.get().get<SiteRegistry>().require(SiteId.ASMR100).descriptor
         val work = MediaItem(site.id, "RJ1234", "https://www.asmr-100.com/work/RJ1234", MediaKind.AUDIO, "Sample audio")
@@ -194,7 +236,7 @@ class SiteChannelsAndroidTest {
     }
 
     private class ChannelNavigator : BrowseNavigator {
-        var last: RavenRoute? = null
+        var last by mutableStateOf<RavenRoute?>(null)
         var challengeSite: SiteId? = null
         override fun openSiteFeed(route: RavenRoute.SiteFeed) { last = route }
         override fun openSiteDirectory(siteId: SiteId, section: String) { last = RavenRoute.SiteDirectory(siteId.value, section) }
@@ -205,7 +247,9 @@ class SiteChannelsAndroidTest {
         override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, showDownloadOptions: Boolean) {
             last = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, showDownloadOptions = showDownloadOptions)
         }
-        override fun openGallery(siteId: SiteId, mediaId: String, url: String) = unexpected()
+        override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+            last = RavenRoute.GalleryDetail(siteId.value, mediaId, url)
+        }
         override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = unexpected()
         override fun openNovelReader(
             siteId: SiteId,

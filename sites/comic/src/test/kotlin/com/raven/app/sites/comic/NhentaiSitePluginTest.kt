@@ -40,6 +40,7 @@ class NhentaiSitePluginTest {
               "id": $id,
               "media_id": "$mediaId",
               "english_title": "$title",
+              "japanese_title": "別名 $id",
               "thumbnail": { "path": "$thumbPath", "width": 350, "height": 500 },
               "num_pages": 3,
               "num_favorites": 120
@@ -122,6 +123,7 @@ class NhentaiSitePluginTest {
         val popular = plugin.feedSource.loadFeed(FeedRequest(SiteId.NHENTAI, section = "popular"))
         assertEquals(1, popular.items.size)
         assertEquals("7001", popular.items.single().id)
+        assertEquals("別名 7001", popular.items.single().extra["japaneseTitle"])
         assertFalse(popular.hasMore)
 
         // Search with artist scope + advanced filters

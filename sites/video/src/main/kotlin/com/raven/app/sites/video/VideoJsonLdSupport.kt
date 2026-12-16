@@ -30,8 +30,12 @@ internal object VideoJsonLdSupport {
      * Extracts schema.org `VideoObject` fields from `<script type="application/ld+json">` blocks
      * as a structured fallback when site HTML selectors vary or omit metadata.
      */
-    fun extractJsonLdVideoMetadata(doc: Document): JsonLdVideoMetadata? {
+    fun extractJsonLdVideoMetadata(
+        doc: Document,
+        matchesWork: (String) -> Boolean = { true },
+    ): JsonLdVideoMetadata? {
         for (videoObj in videoObjects(doc)) {
+            if (!matchesWork(videoObj.workUrl())) continue
             val title = HtmlUrlCleaner.cleanText(videoObj.strVal("name"))
             val description = HtmlUrlCleaner.cleanText(videoObj.strVal("description"))
             val thumb = when (val t = videoObj["thumbnailUrl"]) {
@@ -61,8 +65,10 @@ internal object VideoJsonLdSupport {
     }
 
     fun workBoundContentUrls(doc: Document, matchesWork: (String) -> Boolean): Sequence<String> =
-        videoObjects(doc).filter { matchesWork(it.strVal("url").ifBlank { it.strVal("mainEntityOfPage") }) }
+        videoObjects(doc).filter { matchesWork(it.workUrl()) }
             .map { it.strVal("contentUrl") }.filter(String::isNotBlank)
+
+    private fun JsonObject.workUrl() = strVal("url").ifBlank { strVal("mainEntityOfPage") }
 
     private fun videoObjects(doc: Document): Sequence<JsonObject> =
         doc.select("script[type=application/ld+json]").asSequence().mapNotNull { script ->

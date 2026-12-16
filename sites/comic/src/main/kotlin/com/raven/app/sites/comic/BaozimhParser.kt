@@ -60,7 +60,7 @@ internal class BaozimhParser(
             }.orEmpty()
             val tags = card.select("small.tags, .tags span").mapNotNull { el ->
                 val t = HtmlUrlCleaner.cleanText(el.text())
-                if (t.isBlank()) null else TagRef(slug = t, label = t)
+                if (t.isBlank()) null else BaozimhFilters.tag(t, descriptor.baseUrl)
             }
             MediaItem(
                 siteId = SiteId.BAOZIMH,
@@ -87,7 +87,7 @@ internal class BaozimhParser(
         }
         val tags = obj.safeArray("type_names").orEmpty().mapNotNull { el ->
             val t = el.safePrimitiveContent()?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TagRef(slug = t, label = HtmlUrlCleaner.cleanText(t))
+            BaozimhFilters.tag(HtmlUrlCleaner.cleanText(t), descriptor.baseUrl)
         }
         val dateLabel = obj.safeString("update_time").ifBlank { obj.safeString("updated_at") }.ifBlank { null }
         return MediaItem(
@@ -98,6 +98,8 @@ internal class BaozimhParser(
             title = HtmlUrlCleaner.cleanText(name),
             coverUrl = coverUrl,
             dateLabel = dateLabel,
+            extra = obj.safeString("region_name").takeIf(String::isNotBlank)
+                ?.let { mapOf("filter.地区" to it) }.orEmpty(),
             author = author,
             tags = tags,
         )
@@ -126,9 +128,9 @@ internal class BaozimhParser(
         }
         val tags = rawTags.filterNot { it == statusLabel }
             .filter { it.isNotBlank() }
-            .map { TagRef(slug = it, label = it) }
+            .map { BaozimhFilters.tag(it, descriptor.baseUrl) }
         val categories = if (!statusLabel.isNullOrBlank()) {
-            listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
+            listOf(BaozimhFilters.tag(statusLabel, descriptor.baseUrl, "status"))
         } else {
             emptyList()
         }

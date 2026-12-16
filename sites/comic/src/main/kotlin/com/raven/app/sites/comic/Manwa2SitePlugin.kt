@@ -99,6 +99,7 @@ class Manwa2SitePlugin @JvmOverloads constructor(
 
     override val feedSource: FeedSource = manwa2FeedSource(this)
     override val searchSource: SearchSource = manwa2SearchSource(this)
+    override suspend fun workFeatures() = stripSeriesFeatures
     override val gallerySource: GallerySource = manwa2GallerySource(this)
     override val linkResolver: LinkResolver = manwa2LinkResolver(this)
 

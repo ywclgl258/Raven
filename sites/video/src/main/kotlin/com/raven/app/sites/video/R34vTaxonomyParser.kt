@@ -3,6 +3,7 @@ package com.raven.app.sites.video
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.positionalCommentId
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -147,7 +148,7 @@ internal object R34vTaxonomyParser {
                     item.selectFirst(".comment_likes, .rating, .likes")?.text(),
                 )?.toInt()
                 CommentItem(
-                    id = item.attr("data-comment-id").ifBlank { "c-$idx" },
+                    id = item.attr("data-comment-id").ifBlank { positionalCommentId(idx) },
                     author = author,
                     body = body,
                     timestampLabel = timestamp,

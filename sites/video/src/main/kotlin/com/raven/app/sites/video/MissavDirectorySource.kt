@@ -19,6 +19,8 @@ internal class MissavDirectorySource(
 ) : DirectorySource {
     private val countHintRegex = Regex("""\d[\d,.\s]*(?:部|videos?|影片)?""", RegexOption.IGNORE_CASE)
 
+    override fun filterLoadedPages(section: String) = true
+
     override suspend fun loadDirectory(
         section: String,
         page: Int,

@@ -50,6 +50,7 @@ class HitomiSitePlugin @JvmOverloads constructor(
 
     override val feedSource: FeedSource = hitomiFeedSource(this)
     override val searchSource: SearchSource = hitomiSearchSource(this)
+    override suspend fun workFeatures() = comicBookFeatures
     override val gallerySource: GallerySource = hitomiGallerySource(this)
     override val linkResolver: LinkResolver = hitomiLinkResolver(this)
 

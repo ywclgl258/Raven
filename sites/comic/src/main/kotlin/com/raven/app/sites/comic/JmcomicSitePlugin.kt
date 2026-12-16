@@ -1,10 +1,14 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.CommentAvatar
 import com.raven.app.core.model.CommentItem
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.ReaderMenuLayout
+import com.raven.app.core.model.ReaderSection
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -12,6 +16,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
 import com.raven.app.core.sitespi.HostRouter
@@ -23,6 +28,7 @@ import com.raven.app.core.sitespi.MirrorLeaseRouter
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.readOnlyDiscussion
 
 /**
  * JMComic (`SiteId.JMCOMIC`) comic plugin.
@@ -71,6 +77,17 @@ class JmcomicSitePlugin @JvmOverloads constructor(
     override val gallerySource: GallerySource = jmcomicGallerySource(this)
 
     override val linkResolver: LinkResolver = jmcomicLinkResolver(this)
+    override val commentSource = albumComments()
+    override suspend fun workFeatures() = readOnlyDiscussion(
+        commentSource,
+        WorkLayout(
+            menu = ReaderMenuLayout(toolbar = listOf(
+                ReaderSection.CATALOG, ReaderSection.COMMENTS, ReaderSection.MODE,
+                ReaderSection.SPREAD, ReaderSection.SETTINGS,
+            )),
+            discussion = DiscussionLayout(avatar = CommentAvatar.HIDDEN),
+        ),
+    )
 
     internal data class ResourceIdentity(val kind: String, val id: String)
     internal data class Episode(val id: String, val title: String)

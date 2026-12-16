@@ -36,6 +36,27 @@ class LinovelibSitePluginTest {
     }
 
     @Test
+    fun homeSupportsPagingAndSkipsUnavailableOptionalRankings() = runTest {
+        val http = StubHttp()
+        fun card(id: Int) = """<div class="rank_d_list">
+            <div class="rank_d_b_name"><a href="/novel/$id.html">书 $id</a></div>
+            <div class="rank_d_b_cate"><a>作者</a><a>测试文库</a><a>完结</a></div></div>"""
+        val base = "https://www.linovelib.com"
+        http.stub("$base/top/lastupdate/1.html", (1..20).joinToString("") { card(it) })
+        http.stub("$base/top/monthvisit/1.html", card(21))
+        http.stub("$base/topfull/allvisit/1.html", card(22))
+        val home = LinovelibSitePlugin(http).feedSource.loadHome()
+        assertEquals(listOf("monthvisit", "full"), home.sections.map { it.seeAllRequest?.section })
+        assertTrue(home.sections.first().isRanked)
+        assertEquals(2, home.primaryFeedPage?.nextPage)
+        assertEquals("lastupdate", home.primaryFeedRequest?.section)
+        val book = home.heroItems.single()
+        assertEquals("21", book.id)
+        assertEquals("测试文库", book.extra["filter.文库"])
+        assertEquals("已完结", book.extra["status"])
+    }
+
+    @Test
     fun switchingBetweenMonthlyAndAllTimeRankingsOverridesStaleSections() = runTest {
         val http = StubHttp()
         fun rank(path: String, bookId: Int) {

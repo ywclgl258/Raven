@@ -16,6 +16,78 @@ import org.junit.Test
 
 class JavMenuSitePluginTest {
     @Test
+    fun allRankPeriodsRetainTheirOwnPageAndCannotFallBackToGenericLists() = runTest {
+        val http = FakeHttpClientAdapter()
+        val site = JavMenuSitePlugin(http)
+        val rankings = site.descriptor.sections.filter { it.groupTitle == "排行榜" }
+        assertEquals(12, rankings.size)
+        rankings.forEach { rank ->
+            val path = "/" + rank.id.replace('_', '/')
+            val url = "$ORIGIN$path?page=2"
+            http.onGet(url, body = listing("/DEMO-123") + """
+                <ul class="pagination"><a class="page-link" href="$path?page=3">3</a>
+                <a class="page-link" href="/censored/filter?page=40">40</a></ul>""")
+            val request = (site.resolve(url) as ResolvedLink.Feed).request
+            assertEquals(rank.id, request.section)
+            val page = site.loadFeed(request)
+            assertEquals(3, page.totalPages)
+            assertEquals(rank.title, page.title)
+        }
+        val url = "$ORIGIN/rank/censored/month"
+        http.onGet(url, body = listing("/DEMO-123"), finalUrl = "$ORIGIN/censored/filter")
+        val req = (site.resolve(url) as ResolvedLink.Feed).request
+        assertTrue(suspendRunCatching { site.loadFeed(req) }.exceptionOrNull() is SiteException.ParseError)
+        assertNull(site.resolve("$ORIGIN/rank/fc2/actress"))
+        assertNull(site.resolve("$ORIGIN/rank/censored/year"))
+    }
+
+    @Test
+    fun actorAndSeriesDirectoryEntriesKeepCaseAndResolveToDistinctWorkLists() = runTest {
+        val http = FakeHttpClientAdapter()
+        val site = JavMenuSitePlugin(http)
+        assertEquals(6, site.directorySections().size)
+        val fixtures = mapOf(
+            "/rank/censored/actress" to "/actor/ABcD",
+            "/series/western" to "/western/series/ABcD",
+        )
+        fixtures.forEach { (path, target) ->
+            val url = "$ORIGIN$path?page=2"
+            val link = site.resolve(url) as ResolvedLink.Directory
+            assertEquals(url, site.canonicalize(url))
+            val card = """<div class="card"><a href="$target"><img data-src="$COVER"></a>
+                <h4 class="series-card-text">River</h4></div>"""
+            val foreign = card.replace(target, "https://other.invalid$target")
+            http.onGet(url, body = """<div class="page-content">$foreign$card$card</div>""")
+            val entry = site.loadDirectory(link.section, page = 2).single()
+            assertEquals("River", entry.title)
+            assertEquals("ABcD", entry.id)
+            assertEquals(COVER, entry.coverUrl)
+            assertEquals("$ORIGIN$target", entry.url)
+            http.onGet(entry.url, body = listing("/DEMO-123"))
+            val request = (site.resolve(entry.url) as ResolvedLink.Feed).request
+            assertEquals("DEMO-123", site.loadFeed(request).items.single().id)
+        }
+        listOf("/actor/..", "/actor/one/two", "/actor/a%2Fb", "/fc2/series/abc", "/actor/").forEach {
+            assertNull(site.resolve(ORIGIN + it))
+        }
+    }
+
+    @Test
+    fun detailCodeLinksOpenOnlyMatchingCodeArchives() = runTest {
+        val http = FakeHttpClientAdapter()
+        val site = JavMenuSitePlugin(http)
+        val url = "$ORIGIN/code/SAMPLE"
+        http.onGet(DETAIL, body = detail(PLAYLIST) + """
+            <div class="code"><a href="$url">SAMPLE</a>
+            <a href="https://foreign.invalid/code/BAD">BAD</a></div>""")
+        val tag = site.loadVideoDetail(DETAIL).tags.single()
+        assertEquals(url, tag.url)
+        http.onGet(url, body = listing("/SAMPLE-123"))
+        val request = (site.resolve(tag.url) as ResolvedLink.Feed).request
+        assertEquals("SAMPLE-123", site.loadFeed(request).items.single().id)
+    }
+
+    @Test
     fun verifiedWorkWithoutPlayerHasMetadataOnlyButRejectsForeignIdentity() = runTest {
         val http = FakeHttpClientAdapter()
         val plugin = JavMenuSitePlugin(http)

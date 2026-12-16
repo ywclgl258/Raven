@@ -45,6 +45,7 @@ import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.WorkReplySource
 import com.raven.app.core.sitespi.requireSignedUrl
+import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -54,7 +55,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
-import java.net.URI
 
 private fun SiteDescriptor.checkLegacyUrl(url: String, media: Boolean = false) {
     require(url.length in 1..8192)
@@ -188,8 +188,12 @@ internal class PublicSitePlugin(
         val chapters = if (declaration.chapterComments) {
             workerComments(base.chapterComments, targets, chapter = true)
         } else base.chapterComments
-        val interactions = if (signedOrigins || !id.isLive || !canUseWorker()) null else {
-            workerInteractions(declaration, base.interactions?.replies)
+        val interactions = when {
+            signedOrigins || !id.isLive -> null
+            canUseWorker() -> workerInteractions(declaration, base.interactions?.replies)
+            else -> base.interactions?.takeIf {
+                it.options.localLikes && it.work.isEmpty() && it.chapter.isEmpty() && it.replies == null
+            }
         }
         WorkFeatures(declaration.layout, source, chapters, interactions).also { inspectedWork = it }
     }
@@ -278,6 +282,7 @@ internal class PublicSitePlugin(
     override val directorySource = adapt(host.directorySource, descriptor.hasCapability(SiteCapability.DIRECTORY)) { source ->
         object : DirectorySource {
             override fun loadedOnly(section: String) = source?.loadedOnly(section) == true
+            override fun filterLoadedPages(section: String) = source?.filterLoadedPages(section) == true
             override fun directorySections() = source?.directorySections() ?: descriptor.sections.filter { it.isDirectory }
 
             override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> =

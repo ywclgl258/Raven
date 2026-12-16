@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -32,6 +33,10 @@ import org.jsoup.nodes.Element
 internal abstract class AlbumRoutes(descriptor: SiteDescriptor, private val imageSelector: String) :
     SitePageRoutes(descriptor) {
     abstract fun items(doc: Document): List<MediaItem>
+    abstract fun metadata(doc: Document): ExtractedGalleryMetadata
+    abstract fun isEmptySearch(doc: Document): Boolean
+    fun related(doc: Document, item: MediaItem) =
+        items(doc).distinctBy { it.browseKey }.filterNot { it.browseKey == item.browseKey }.take(24)
     open fun indexedPages(doc: Document, canonical: String, first: List<String>): List<GalleryPage>? = null
     abstract fun pageUrls(doc: Document, canonical: String): List<String>
     abstract fun isPageUrl(url: String, identity: PhotoPageIdentity): Boolean
@@ -59,9 +64,18 @@ internal abstract class AlbumRoutes(descriptor: SiteDescriptor, private val imag
 internal open class PagedAlbumSite(
     private val http: HttpClientAdapter,
     final override val linkResolver: AlbumRoutes,
-) : SitePlugin, FeedSource, GallerySource {
+) : SitePlugin, FeedSource, GallerySource, SearchSource {
+    override suspend fun workFeatures() = slideshowFeatures
     final override val descriptor = linkResolver.descriptor
     override val feedSource: FeedSource = this
+    override val searchSource: SearchSource = this
+    override val supportedScopes = descriptor.searchScopes.toSet()
+
+    override suspend fun search(request: FeedRequest): FeedPage {
+        if (request.scope !in supportedScopes) throw SiteException.Unsupported("不支持此搜索范围", id)
+        return if (request.query.isNullOrBlank()) FeedPage(emptyList()) else loadFeed(request)
+    }
+
     override val gallerySource: GallerySource = this
     private val imageCache = LruCache<String, List<String>>(maxEntries = 32)
     private val pageLocks = LruCache<String, Mutex>(maxEntries = 32)
@@ -120,7 +134,9 @@ internal open class PagedAlbumSite(
             throw SiteException.ParseError("图集列表跳转到其他分区、查询或页码，请重试", id)
         }
         val items = linkResolver.items(doc).distinctBy { it.id }
-        if (items.isEmpty() && request.query.isNullOrBlank()) throw SiteException.ParseError("未找到作品列表", id)
+        if (items.isEmpty() && (request.query.isNullOrBlank() || !linkResolver.isEmptySearch(doc))) {
+            throw SiteException.ParseError("未找到作品列表", id)
+        }
         val last = linkResolver.lastPage(doc.select("a[href]").eachAttr("abs:href"), request)
         return numberedFeedPage(items, request.page, last, request.query, cached)
     }
@@ -161,8 +177,15 @@ internal open class PagedAlbumSite(
         val indexed = linkResolver.indexedPages(first, canonical, initial)
         val pages = indexed ?: enumeratePages(linkResolver.pageUrls(first, canonical), initial, title)
         val extra = if (indexed != null) mapOf("albumBlockSize" to initial.size.toString()) else emptyMap()
-        val item = MediaItem(id, work.id, canonical, MediaKind.PHOTO, title, initial.first(), pageCount = pages.size, extra = extra)
-        val detail = GalleryDetail(item, pageCount = pages.size, pages = pages, previewPageSize = initial.size)
+        val info = linkResolver.metadata(first)
+        val item = MediaItem(
+            id, work.id, canonical, MediaKind.PHOTO, title, initial.first(),
+            pageCount = pages.size, extra = extra, tags = info.tags, author = info.authors.firstOrNull(),
+        )
+        val detail = GalleryDetail(
+            item, pageCount = pages.size, pages = pages, previewPageSize = initial.size,
+            tags = info.tags, authors = info.authors, related = linkResolver.related(first, item),
+        )
         indexFor(detail)
         return detail
     }

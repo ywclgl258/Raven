@@ -6,11 +6,14 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.PlaybackPreferences
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class PlayerMediaOpening(
     private val session: PlayerSessionState,
@@ -97,6 +100,8 @@ internal class PlayerMediaOpening(
                         ui = state.ui.copy(
                             isLoadingDetail = true,
                             workLayout = WorkLayout.Default,
+                            commentSource = null,
+                            localCommentLikes = false,
                             detail = null,
                             loadError = null,
                             isLocalVideoMissing = false,
@@ -124,12 +129,7 @@ internal class PlayerMediaOpening(
                         autoSkippedIntroForKey = if (switchingMedia) null else state.autoSkippedIntroForKey,
                     )
                 }
-                launch(session.dispatchers.io) {
-                    val layout = mediaLoader.siteRegistry.get(normalizedArgs.siteId)?.workFeatures()?.layout
-                    if (layout != null && activeTarget.value?.siteId == normalizedArgs.siteId) {
-                        localState.update { it.copy(ui = it.ui.copy(workLayout = layout)) }
-                    }
-                }
+                launch(session.dispatchers.io) { loadWorkFeatures(normalizedArgs) }
                 observeOrigin(normalizedArgs.siteId, origin)
                 mediaLoader.load(normalizedArgs) {
                     if (queueSelection != null) queue.clearInPlace(queueSelection)
@@ -140,6 +140,27 @@ internal class PlayerMediaOpening(
             } finally {
                 if (queueSelection != null) queue.clearInPlace(queueSelection)
             }
+        }
+    }
+
+    private suspend fun loadWorkFeatures(args: PlayerLaunchArgs) {
+        val features = suspendRunCatching {
+            mediaLoader.siteRegistry.get(args.siteId)?.workFeatures()
+        }.onFailure {
+            RavenLog.w("Player", "Cannot inspect work features (${it.javaClass.simpleName})")
+        }.getOrNull() ?: return
+        val comments = features.comments?.takeUnless { args.offlineOnly }?.let { source ->
+            WorkCommentSource { url, offset ->
+                withContext(session.dispatchers.io) { source.loadComments(url, offset) }
+            }
+        }
+        localState.update { state ->
+            if (activeTarget.value?.compositeKey != args.compositeKey) return@update state
+            state.copy(ui = state.ui.copy(
+                workLayout = features.layout,
+                commentSource = comments,
+                localCommentLikes = features.interactions?.options?.localLikes == true,
+            ))
         }
     }
 

@@ -1,5 +1,9 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.sitespi.pageUriOrNull
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
@@ -26,10 +30,11 @@ private val DESCRIPTOR = SiteDescriptor(
     capabilities = setOf(
         SiteCapability.FEED,
         SiteCapability.EXPLORE,
+        SiteCapability.SEARCH,
         SiteCapability.CHALLENGE_VERIFICATION,
     ),
     sections = listOf(FOAMGIRL_LATEST_SECTION),
-    searchScopes = emptyList(),
+    searchScopes = listOf(SearchScope.ALL),
     networkProfile = SiteNetworkProfile(
         referer = "$BASE_URL/",
         mediaReferer = "$BASE_URL/",
@@ -39,7 +44,23 @@ private val DESCRIPTOR = SiteDescriptor(
     ),
 )
 
-internal fun foamGirlArchiveUrl(page: Int): String = if (page > 1) "$BASE_URL/page/$page" else "$BASE_URL/"
+internal fun foamGirlArchiveUrl(page: Int, query: String? = null): String {
+    val archive = if (page > 1) "$BASE_URL/page/$page" else "$BASE_URL/"
+    return if (query.isNullOrBlank()) archive else "$archive?post_type=post&s=${HtmlUrlCleaner.encodeQueryParam(query.trim())}"
+}
+
+internal fun foamArchive(url: String): FeedRequest? {
+    val uri = DESCRIPTOR.pageUriOrNull(url) ?: return null
+    val path = uri.rawPath.orEmpty()
+    val page = if (path.isEmpty() || path == "/") 1
+    else FOAMGIRL_ARCHIVE_PAGE_PATH.matchEntire(path)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+    val params = GalleryUrlUtils.queryParameters(uri)
+    val query = params["s"]?.trim()?.takeIf(String::isNotBlank)
+    if (!uri.rawQuery.isNullOrBlank() &&
+        (query == null || params["post_type"] != "post" || params.size != 2)
+    ) return null
+    return FeedRequest(DESCRIPTOR.id, section = FOAMGIRL_LATEST_SECTION.id, page = page, query = query)
+}
 
 internal fun buildFoamGirlConfig() = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
@@ -66,8 +87,13 @@ internal fun buildFoamGirlConfig() = PhotoSiteConfig(
         pageCountExtractor = { card, _ ->
             card.selectFirst(".postlist-imagenum > span")?.text()?.toIntOrNull()?.takeIf { it > 0 }
         },
-        pagerLinkSelector = "nav.navigation.pagination .nav-links " +
-            "a.page-numbers[href~=^(?:$ORIGIN_PATTERN)?$ARCHIVE_PAGE_PATTERN$]",
+        totalPagesExtractor = { doc ->
+            val current = foamArchive(doc.location())
+            doc.select("nav.navigation.pagination .nav-links a.page-numbers[href]").asSequence()
+                .mapNotNull { foamArchive(it.absUrl("href")) }
+                .filter { it.query == current?.query }
+                .maxOfOrNull { it.page }
+        },
     ),
     imageSpec = ImageExtractionSpec.DomImages(
         // Two live detail layouts: an old `#image_div` wrapper and a newer unwrapped

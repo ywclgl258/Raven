@@ -76,6 +76,7 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
 
     override val searchSource: SearchSource = relamanhuaSearchSource(this)
 
+    override suspend fun workFeatures() = comicSeriesFeatures
     override val gallerySource: GallerySource = CopyHotGallerySource(
         CopyHotGallerySpec(
             siteId = SiteId.RELAMANHUA,

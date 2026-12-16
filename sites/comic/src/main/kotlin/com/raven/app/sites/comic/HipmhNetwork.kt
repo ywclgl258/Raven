@@ -89,7 +89,7 @@ internal suspend fun HipmhSitePlugin.fetchApi(url: String): String {
     return response.bodyText()
 }
 
-internal suspend fun HipmhSitePlugin.fetchHtml(url: String): String {
+internal suspend fun HipmhSitePlugin.fetchHtml(url: String, verifyArchive: Boolean = false): String {
     val response = try {
         httpClient.getHtmlPage(
             url = url,
@@ -108,5 +108,8 @@ internal suspend fun HipmhSitePlugin.fetchHtml(url: String): String {
         )
     }
     response.throwIfNotSuccessful(SiteId.HIPMH, descriptor.displayName)
+    if (verifyArchive && linkResolver.resolve(response.finalUrl) != linkResolver.resolve(url)) {
+        throw SiteException.ParseError("嬉皮漫畫跳转到了其他分类", id)
+    }
     return response.bodyText()
 }

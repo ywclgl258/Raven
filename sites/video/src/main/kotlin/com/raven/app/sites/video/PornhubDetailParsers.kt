@@ -10,6 +10,7 @@ import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.positionalCommentId
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.select.Elements
@@ -199,7 +200,7 @@ internal object PornhubDetailParsers {
                 block.selectFirst(".voteTotal, .likes")?.text(),
             )?.toInt()
             CommentItem(
-                id = block.attr("data-comment-id").ifBlank { block.id().ifBlank { "phc-$idx" } },
+                id = block.attr("data-comment-id").ifBlank { block.id().ifBlank { positionalCommentId(idx) } },
                 author = author.ifBlank { "用户" },
                 body = body,
                 timestampLabel = time,

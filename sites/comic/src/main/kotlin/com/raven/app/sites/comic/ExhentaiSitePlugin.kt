@@ -40,4 +40,6 @@ class ExhentaiSitePlugin(
     override val searchSource: SearchSource = engine
     override val authProvider: AuthProvider = engine
     override val linkResolver: LinkResolver = engine
+    override val commentSource = engine.discussion.comments
+    override suspend fun workFeatures() = engine.discussion
 }

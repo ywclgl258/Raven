@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.CommentAvatar
+import com.raven.app.core.model.DiscussionLayout
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -15,6 +17,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -24,6 +27,7 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.readOnlyDiscussion
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -46,6 +50,10 @@ class IwaraSitePlugin @JvmOverloads constructor(
     override val videoSource: VideoSource = IwaraVideoSource(api, clockMs)
     override val gallerySource: GallerySource = IwaraGallerySource(api, session)
     override val linkResolver: LinkResolver = IwaraLinkResolver
+    override val commentSource = iwaraComments(api, session)
+    override suspend fun workFeatures() = readOnlyDiscussion(
+        commentSource, WorkLayout(discussion = DiscussionLayout(previewCount = 3, avatar = CommentAvatar.SMALL, detailCount = 12)),
+    )
 
     companion object {
         const val BASE_URL: String = "https://www.iwara.tv"

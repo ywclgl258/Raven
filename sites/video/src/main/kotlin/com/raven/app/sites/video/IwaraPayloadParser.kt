@@ -7,6 +7,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.positionalCommentId
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.BASE_URL
 import com.raven.app.sites.video.IwaraSitePlugin.Companion.IMAGE_CDN
 import kotlinx.serialization.json.Json
@@ -79,7 +80,10 @@ internal object IwaraPayloadParser {
             author = author,
             tags = tags,
             previewUrl = if (fileId.isNotBlank()) buildImageUrl("original", fileId, "preview.webp") else null,
-            extra = if (isEmbed) mapOf("badge" to "站外视频") else emptyMap(),
+            extra = buildMap {
+                if (isEmbed) put("badge", "站外视频")
+                if (isEmbed || fileId.isNotBlank()) put("filter.来源", if (isEmbed) "站外视频" else "站内视频")
+            },
         )
     }
 
@@ -115,8 +119,9 @@ internal object IwaraPayloadParser {
         )
     }
 
-    fun parseComments(comments: JsonArray): List<CommentItem> =
+    fun parseComments(comments: JsonArray, start: Int = 0, skip: Int = 0): List<CommentItem> =
         comments.mapIndexedNotNull { idx, el ->
+            if (idx < skip) return@mapIndexedNotNull null
             val c = el as? JsonObject ?: return@mapIndexedNotNull null
             val body = HtmlUrlCleaner.cleanText(c.str("body"))
             if (body.isBlank()) return@mapIndexedNotNull null
@@ -125,7 +130,7 @@ internal object IwaraPayloadParser {
                 u.str("name").ifBlank { u.str("username") }
             }.orEmpty().ifBlank { "用户" }
             CommentItem(
-                id = c.str("id").ifBlank { "ic-$idx" },
+                id = c.str("id").ifBlank { positionalCommentId(start + idx) },
                 author = author,
                 body = body,
                 timestampLabel = c.str("createdAt").substringBefore('T'),

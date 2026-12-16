@@ -29,6 +29,7 @@ internal data class CosersloveAlbumMeta(
     val tags: List<TagRef>,
     val author: AuthorRef?,
     val description: String,
+    val related: List<MediaItem>,
 )
 
 /**
@@ -183,6 +184,7 @@ internal object CosersloveParsers {
             tags = tags,
             author = authorOf(doc),
             description = description,
+            related = parseCards(doc).filterNot { it.id == albumId }.take(24),
         )
     }
 

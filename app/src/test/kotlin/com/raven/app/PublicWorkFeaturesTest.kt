@@ -19,6 +19,7 @@ import com.raven.app.core.sitespi.WorkCommentRequest
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.WorkDeclaration
 import com.raven.app.core.sitespi.WorkFeatures
+import com.raven.app.core.sitespi.readOnlyDiscussion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -195,6 +196,22 @@ class PublicWorkFeaturesTest {
         repeat(3) {
             assertTrue(runCatching { source.loadComments(url, 20) }.exceptionOrNull() is SiteException.ParseError)
         }
+    }
+
+    @Test fun gatedSitesKeepDeviceOnlyLikesWithoutForwardingWorkerActions() = runTest {
+        val local = WorkCommentSource { _, _ -> WorkCommentPage(listOf(comment)) }
+        val base = object : SitePlugin {
+            override val descriptor = site.copy(id = SiteId.EXHENTAI)
+            override suspend fun workFeatures() = readOnlyDiscussion(local)
+        }
+        val plugin = PublicSitePlugin(base, { true }) { op, _ ->
+            assertEquals("inspect", op)
+            Json.encodeToString(WorkDeclaration(base.id, layout, true, workActions = setOf(CommentAction.POST)))
+        }
+        val features = plugin.workFeatures()
+        val actions = requireNotNull(features.interactions)
+        assertTrue(actions.options.localLikes && actions.work.isEmpty() && actions.chapter.isEmpty())
+        assertEquals(comment, requireNotNull(features.comments).loadComments(url, 0).comments.single())
     }
 
     @Test fun anActiveChallengeStaysLocalAndCancellationDoesNotRetry() = runTest {

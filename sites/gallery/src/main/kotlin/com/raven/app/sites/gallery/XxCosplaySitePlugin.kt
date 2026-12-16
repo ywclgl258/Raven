@@ -36,6 +36,7 @@ class XxCosplaySitePlugin(
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
+    override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = this
     override val directorySource: DirectorySource = this
     override val videoSource: VideoSource = object : VideoSource {
@@ -66,6 +67,8 @@ class XxCosplaySitePlugin(
 
     override suspend fun search(request: FeedRequest): FeedPage =
         if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+
+    override fun filterLoadedPages(section: String) = true
 
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         val url = XxCosplayRoutes.directoryUrl(section, page)

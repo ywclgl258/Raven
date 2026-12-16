@@ -26,6 +26,11 @@ internal object LinovelibParsers {
         val nextHref: String?,
     )
 
+    private val publicationStates = mapOf(
+        "连载" to "连载中", "连载中" to "连载中", "完结" to "已完结", "已完结" to "已完结",
+        "連載" to "连载中", "連載中" to "连载中", "完結" to "已完结", "已完結" to "已完结",
+    )
+
     fun parseTopList(html: String): List<MediaItem> {
         val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
         return doc.select("div.rank_d_list").mapNotNull { card ->
@@ -56,7 +61,12 @@ internal object LinovelibParsers {
                     AuthorRef(id = it, name = it, url = "${LinovelibDescriptor.BASE_URL}/authorarticle/$it.html")
                 },
                 tags = tags,
-                extra = if (summary.isNotEmpty()) mapOf("summary" to summary) else emptyMap(),
+                extra = buildMap {
+                    if (summary.isNotEmpty()) put("summary", summary)
+                    val labels = tags.map { it.label }
+                    labels.firstOrNull { it.endsWith("文库") || it.endsWith("文庫") }?.let { put("filter.文库", it) }
+                    labels.firstNotNullOfOrNull { publicationStates[it] }?.let { put("status", it) }
+                },
             )
         }
     }

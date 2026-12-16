@@ -1,5 +1,7 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -16,11 +18,18 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
 
 /** FoamGirl's photo archive and paginated WordPress galleries. */
-class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource, LinkResolver {
+class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource, SearchSource, LinkResolver {
     private val engine = WordPressPhotoEngine(buildFoamGirlConfig(), httpClient)
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = this
+    override val searchSource: SearchSource = this
+
+    override suspend fun search(request: FeedRequest): FeedPage =
+        if (request.query.isNullOrBlank()) FeedPage(emptyList()) else loadFeed(request)
+
+    override fun supportedSearchSorts(scope: SearchScope) = descriptor.feedSorts
+    override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = engine
     override val linkResolver: LinkResolver = this
 
@@ -29,13 +38,21 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val section = request.section?.trim().orEmpty()
         if ((section.isNotEmpty() && section != FOAMGIRL_LATEST_SECTION.id) ||
-            !request.query.isNullOrBlank() || !request.category.isNullOrBlank() ||
+            !request.category.isNullOrBlank() ||
             request.scope != SearchScope.ALL ||
             (request.sort != FeedSort.DEFAULT && request.sort !in descriptor.feedSorts)
         ) {
-            throw SiteException.Unsupported("FoamGirl 仅支持最新写真列表", id)
+            throw SiteException.Unsupported("FoamGirl 仅支持最新写真和关键词搜索", id)
         }
-        val (doc, fromCache) = engine.fetchDocument(foamGirlArchiveUrl(request.page))
+        val url = foamGirlArchiveUrl(request.page, request.query)
+        val (doc, fromCache) = engine.fetchDocument(url)
+        if (foamArchive(doc.location()) != foamArchive(url)) {
+            throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
+        }
+        val count = doc.selectFirst(".filter-tag .fl_list span")?.text().orEmpty()
+        if (!request.query.isNullOrBlank() && count.startsWith("A total of 0 articles were found", ignoreCase = true)) {
+            return FeedPage(emptyList(), title = request.query, fromCache = fromCache)
+        }
         return engine.parseFeedDocument(doc, request, fromCache)
     }
 
@@ -43,26 +60,13 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
 
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
-        is ResolvedLink.Feed -> foamGirlArchiveUrl(link.request.page)
+        is ResolvedLink.Feed -> foamGirlArchiveUrl(link.request.page, link.request.query)
         else -> null
     }
 
     override fun resolve(url: String): ResolvedLink? {
-        val uri = GalleryUrlUtils.parseUri(url) ?: return null
-        if (!uri.scheme.equals("https", ignoreCase = true) ||
-            !descriptor.matchesHost(uri.host.orEmpty()) ||
-            uri.rawUserInfo != null || (uri.port != -1 && uri.port != 443)
-        ) return null
-
-        val path = uri.rawPath.orEmpty()
-        if (FOAMGIRL_POST_PATH.matches(path)) return engine.resolve(url)
-        if (!uri.rawQuery.isNullOrEmpty()) return null
-        val page = if (path.isEmpty() || path == "/") {
-            1
-        } else {
-            FOAMGIRL_ARCHIVE_PAGE_PATH.matchEntire(path)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-        }
-        return ResolvedLink.Feed(FeedRequest(id, section = FOAMGIRL_LATEST_SECTION.id, page = page))
+        val uri = descriptor.pageUriOrNull(url) ?: return null
+        if (FOAMGIRL_POST_PATH.matches(uri.rawPath.orEmpty())) return engine.resolve(url)
+        return foamArchive(url)?.let { ResolvedLink.Feed(it) }
     }
-
 }

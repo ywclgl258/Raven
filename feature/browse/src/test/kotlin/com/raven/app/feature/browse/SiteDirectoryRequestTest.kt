@@ -112,8 +112,37 @@ class SiteDirectoryRequestTest {
         }
     }
 
+    @Test
+    fun filteringPagedArchivesKeepsAllLoadedPagesAndNeverSendsTheNeedle() = runTest(mainRule.dispatcher) {
+        val requests = mutableListOf<Pair<Int, String?>>()
+        val vm = directoryModel(localPages = true) { _, page, query ->
+            requests += page to query
+            listOf(entry("name-$page"))
+        }
+        vm.uiState.test {
+            runCurrent()
+            vm.loadNextPage()
+            runCurrent()
+            vm.updateFilterQuery("name-2")
+            vm.submitRemoteFilter()
+            vm.loadNextPage()
+            runCurrent()
+            val filtered = expectMostRecentItem()
+            assertEquals(2, filtered.totalLoadedCount)
+            assertEquals("name-2", filtered.entries.single().entry.id)
+            vm.updateFilterQuery("")
+            runCurrent()
+            vm.loadNextPage()
+            runCurrent()
+            assertEquals(3, expectMostRecentItem().entries.size)
+            assertEquals(listOf(1 to null, 2 to null, 3 to null), requests)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     private fun directoryModel(
         localSnapshot: Boolean = false,
+        localPages: Boolean = false,
         load: suspend (String, Int, String?) -> List<DirectoryEntry>,
     ): SiteDirectoryViewModel {
         val harness = BrowseTestHarness(mainRule.dispatcher)
@@ -129,6 +158,7 @@ class SiteDirectoryRequestTest {
         val directory = object : SitePlugin by plugin {
             override val directorySource = object : DirectorySource by requireNotNull(plugin.directorySource) {
                 override fun loadedOnly(section: String) = localSnapshot && section == "tags"
+                override fun filterLoadedPages(section: String) = localPages
             }
         }
         return SiteDirectoryViewModel(

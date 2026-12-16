@@ -20,6 +20,7 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.sourceId
+import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.playbackSources
 import kotlin.math.abs
 
@@ -61,6 +62,8 @@ data class PlayerLocalUiState(
     val showDiagnosticsHud: Boolean = false,
     val resumedFromMs: Long? = null,
     val workLayout: WorkLayout = WorkLayout.Default,
+    val commentSource: WorkCommentSource? = null,
+    val localCommentLikes: Boolean = false,
 )
 
 /** Complete reactive UI state for [VideoPlayerScreen]. */

@@ -47,6 +47,7 @@ class FourKhdSitePlugin(
             return home.copy(sections = listOf(shelf) + home.sections)
         }
     }
+    override suspend fun workFeatures() = photoEditFeatures
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
     override val linkResolver: LinkResolver = engine

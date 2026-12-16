@@ -4,16 +4,41 @@ import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.WorkCommentSource
+import com.raven.app.core.sitespi.discussionPage
 import org.jsoup.Jsoup
 
 /**
  * Gallery detail, preview paging, and page-image resolution for [EhSharedEngine].
  */
 
-internal suspend fun EhSharedEngine.ehLoadGalleryDetail(url: String): GalleryDetail {
+private suspend fun EhSharedEngine.galleryAddress(url: String): String {
     requireAccess()
-    val canonical = canonicalGalleryUrl(url) ?: ehGalleryFromSharedPage(url)
+    return canonicalGalleryUrl(url) ?: ehGalleryFromSharedPage(url)
         ?: throw SiteException.ParseError("无法识别画廊地址：$url", siteId = siteId)
+}
+
+internal fun EhSharedEngine.galleryComments() = WorkCommentSource { url, offset ->
+    val canonical = galleryAddress(url)
+    val galleryId = canonical.substringAfter("/g/").substringBefore('/')
+    val html = fetchHtml(canonical, allowCache = false)
+    checkAccess(html)
+    val doc = Jsoup.parse(html, canonical)
+    val expandable = doc.select("#cdiv a[href]").any { link ->
+        val target = link.absUrl("href")
+        val parsed = ComicUrl.parseStrictHttps(target)
+        canonicalGalleryUrl(target) == canonical && parsed?.queryParameter("hc") == "1"
+    }
+    val comments = if (!expandable) doc else {
+        val full = fetchHtml("${canonical}?hc=1", allowCache = false)
+        checkAccess(full)
+        Jsoup.parse(full, canonical)
+    }
+    parseEhGalleryComments(comments).discussionPage(galleryId, offset) { id -> id.all(Char::isDigit) }
+}
+
+internal suspend fun EhSharedEngine.ehLoadGalleryDetail(url: String): GalleryDetail {
+    val canonical = galleryAddress(url)
     val cacheKey = previewCacheKey(canonical, 0)
     val html = fetchHtml(canonical)
     val detail = parseGalleryDetail(html, canonical)

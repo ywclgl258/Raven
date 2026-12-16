@@ -295,6 +295,7 @@ class HitomiSitePluginTest {
         val detail = plugin.gallerySource.loadGalleryDetail("https://hitomi.la/doujinshi/some-book-123456.html")
         assertEquals("123456", detail.item.id)
         assertEquals("中文", detail.item.language)
+        assertEquals("同人志", detail.item.extra["category"])
         assertEquals(2, detail.pageCount)
         assertTrue(detail.tags.any { it.slug == "female:sole_female" && it.namespace == "female" })
         assertTrue(detail.tags.any { it.slug == "male:glasses" && it.namespace == "male" })

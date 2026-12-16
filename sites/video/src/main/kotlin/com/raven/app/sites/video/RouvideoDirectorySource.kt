@@ -16,6 +16,8 @@ internal class RouvideoDirectorySource(
     private val http: HttpClientAdapter,
     private val rateLimitBackoffMs: Long,
 ) : DirectorySource {
+    override fun loadedOnly(section: String) = true
+
     override suspend fun loadDirectory(
         section: String,
         page: Int,

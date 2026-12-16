@@ -6,11 +6,11 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
-import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.sitespi.AuthProvider
@@ -34,6 +34,7 @@ class HanimeSitePlugin @JvmOverloads constructor(
 ) : SitePlugin {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override suspend fun workFeatures() = VideoSiteSupport.embeddedDiscussion
 
     override val feedSource: FeedSource =
         buildHanimeFeedSource(http, sessionStore, rateLimitBackoffMs, DESCRIPTOR)

@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
@@ -32,11 +33,11 @@ private val DESCRIPTOR = SiteDescriptor(
     primaryKind = MediaKind.PHOTO,
     supportedKinds = setOf(MediaKind.PHOTO),
     defaultHost = HOST,
-    capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE),
+    capabilities = setOf(SiteCapability.FEED, SiteCapability.EXPLORE, SiteCapability.SEARCH),
     feedSorts = listOf(FeedSort.NEWEST),
     sections = listOf(LATEST_SECTION) + CATEGORY_SECTIONS,
     featuredSectionIds = listOf(LATEST_SECTION.id) + CATEGORY_SECTIONS.map { it.id },
-    searchScopes = emptyList(),
+    searchScopes = listOf(SearchScope.ALL),
     networkProfile = SiteNetworkProfile(
         userAgent = SiteNetworkProfile.DESKTOP_WINDOWS_UA,
         referer = "$BASE_URL/",

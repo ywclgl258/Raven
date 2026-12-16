@@ -37,6 +37,7 @@ class GalleryEpicSitePlugin(
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = engine
+    override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine
     override val directorySource: DirectorySource = object : DirectorySource by requireNotNull(engine.optionalDirectorySource) {

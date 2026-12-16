@@ -43,6 +43,8 @@ internal object CospieParser {
                 kind = MediaKind.VIDEO,
                 title = title,
                 coverUrl = cover?.toString()?.let(HtmlUrlCleaner::stripFragment).orEmpty(),
+                durationSeconds = card.listingDuration(),
+                extra = card.videoLabels(),
             )
         }.distinctBy(MediaItem::id)
     }
@@ -74,20 +76,31 @@ internal object CospieParser {
             throw SiteException.ParseError("Cospie 详情地址与所选视频不匹配", SiteId.COSPIE)
         }
         val expectedPath = "/s/${actual.id}.mp4"
-        val source = document.select("video[controls][src]").firstNotNullOfOrNull { player ->
-            resolveSiteUri(location, player.attr("src"))?.takeIf { it.rawPath == expectedPath }
+        val (player, source) = document.select("video[controls][src]").firstNotNullOfOrNull { element ->
+            resolveSiteUri(location, element.attr("src"))?.takeIf { it.rawPath == expectedPath }?.let { element to it }
         } ?: throw SiteException.ParseError("Cospie 播放器未提供匹配的 MP4 地址", SiteId.COSPIE)
         // The player URL includes opaque server parameters. Preserve their original encoding and order.
         val stream = VideoStream("source", "原画", HtmlUrlCleaner.stripFragment(source.toString()), mimeTypeHint = "video/mp4")
+        val meta = VideoJsonLdSupport.extractJsonLdVideoMetadata(document) { url ->
+            url.isBlank() || resolveSiteUri(location, url)?.let(::watchLink) == actual
+        }
+        val poster = listOfNotNull(player.attr("poster"), meta?.thumbnailUrl)
+            .filter(String::isNotBlank).firstNotNullOfOrNull { resolveSiteUri(location, it) }
         return VideoDetail(
             item = MediaItem(
                 siteId = actual.siteId,
                 id = actual.id,
                 url = actual.canonicalUrl,
                 kind = MediaKind.VIDEO,
-                title = HtmlUrlCleaner.cleanText(document.title()).ifBlank { "视频 ${actual.id}" },
+                title = HtmlUrlCleaner.cleanText(document.title()).ifBlank { meta?.title.orEmpty() }.ifBlank { "视频 ${actual.id}" },
+                coverUrl = poster?.toString()?.let(HtmlUrlCleaner::stripFragment).orEmpty(),
+                durationSeconds = meta?.durationSeconds,
+                dateLabel = meta?.uploadDate,
+                views = meta?.views,
             ),
+            description = meta?.description.orEmpty(),
             streams = listOf(stream),
+            related = cards(document).filterNot { it.id == actual.id }.take(24),
         )
     }
 

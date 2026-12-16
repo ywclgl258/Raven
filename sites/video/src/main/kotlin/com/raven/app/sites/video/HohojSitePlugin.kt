@@ -76,6 +76,8 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     }
 
     override val directorySource: DirectorySource = object : DirectorySource {
+        override fun loadedOnly(section: String) = true
+
         override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
             if (section != CATEGORIES.id || page > 1) return emptyList()
             val (_, html) = VideoSiteSupport.fetchHtml(http, id, "$BASE_URL/")

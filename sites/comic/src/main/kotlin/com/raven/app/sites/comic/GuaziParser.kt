@@ -6,15 +6,15 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.safeBoolOrNull
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.safeBoolOrNull
+import com.raven.app.core.sitespi.safePrimitiveContent
+import com.raven.app.core.sitespi.safeString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.jsoup.nodes.Document
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safePrimitiveContent
 
 /**
  * DOM and JSON-LD parsing for the 瓜子漫画 plugin.
@@ -25,33 +25,39 @@ internal class GuaziParser(
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun parseComicCards(doc: Document): List<MediaItem> {
-        val seen = LinkedHashMap<String, MediaItem>()
-        doc.select("a[href*='comic.php?id=']").forEach { anchor ->
-            val href = anchor.attr("href")
-            val id = href.substringAfter("id=", "").substringBefore("&").takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-                ?: return@forEach
-            val container = anchor.closest("li, .comic-card, .item, article, .book-item") ?: anchor
+    fun parseComicCards(doc: Document, rank: Boolean = false): List<MediaItem> {
+        val selector = if (rank) ".mobile-rank-card a.mobile-rank-cover" else "a[href*='comic.php?id=']"
+        return doc.select(selector).mapNotNull { anchor ->
+            val url = ComicUrl.parseStrictHttps(anchor.absUrl("href")) ?: return@mapNotNull null
+            if (!descriptor.matchesHost(url.host) || url.encodedPath != "/comic.php") return@mapNotNull null
+            val id = url.queryParameter("id")?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return@mapNotNull null
+            val card = anchor.closest(".mobile-rank-card, .card, li, .comic-card, .item, article, .book-item") ?: anchor
+            val image = card.selectFirst("img")
             val title = HtmlUrlCleaner.cleanText(
-                container.selectFirst(".title, .comic-title, h3, h4")?.text()
-                    ?.takeIf { it.isNotBlank() }
-                    ?: anchor.attr("title").ifBlank { anchor.text() },
+                card.selectFirst(".title, .comic-title, h2, h3, h4")?.text().orEmpty()
+                    .ifBlank { anchor.attr("title") }.ifBlank { image?.attr("alt").orEmpty() }.ifBlank { anchor.text() },
+            ).ifBlank { return@mapNotNull null }
+            val meta = card.selectFirst(".meta")?.text().orEmpty().split('·').map(String::trim).filter(String::isNotEmpty)
+            val rankTags = card.selectFirst(".mobile-rank-card p")?.text().orEmpty().split('/').map(String::trim)
+            val labels = if (rank) rankTags else meta.drop(1)
+            val status = card.selectFirst(".genre")?.text().orEmpty().trim()
+            val score = card.selectFirst(".score")?.text()?.toFloatOrNull()?.takeIf { it in 0f..10f }
+            MediaItem(
+                siteId = descriptor.id, id = id, url = "${descriptor.baseUrl}/comic.php?id=$id",
+                kind = MediaKind.SERIAL_COMIC, title = title,
+                coverUrl = image?.guaziImageCandidates()?.firstOrNull().orEmpty(),
+                author = meta.firstOrNull()?.let { AuthorRef(it, it) },
+                tags = labels.filter(String::isNotEmpty).distinct().map(::topic),
+                rating = score?.div(2f),
+                extra = if (status.isBlank()) emptyMap() else mapOf("status" to status),
             )
-            if (title.isBlank()) return@forEach
-            val cover = container.selectFirst("img")?.guaziImageCandidates()?.firstOrNull().orEmpty()
-            seen.putIfAbsent(
-                id,
-                MediaItem(
-                    siteId = SiteId.GUAZIMANHUA,
-                    id = id,
-                    url = "${descriptor.baseUrl}/comic.php?id=$id",
-                    kind = MediaKind.SERIAL_COMIC,
-                    title = title,
-                    coverUrl = cover,
-                ),
-            )
-        }
-        return seen.values.toList()
+        }.distinctBy { it.id }
+    }
+
+    private fun topic(label: String): TagRef {
+        val category = descriptor.sections.firstOrNull { it.groupTitle == "题材" && it.title == label }
+        val url = category?.let { "${descriptor.baseUrl}/category.php?cid=${it.id.removePrefix("cid_")}" }
+        return TagRef(category?.id ?: label, label, url = url.orEmpty())
     }
 
     fun parseChapterEntries(doc: Document, strict: Boolean = false): List<ChapterEntry> {
@@ -106,20 +112,23 @@ internal class GuaziParser(
             }
         }
 
-        doc.select("a[href*='category.php?cid=']").forEach { anchor ->
-            val label = HtmlUrlCleaner.cleanText(anchor.text())
-            val cid = anchor.attr("href").substringAfter("cid=", "").substringBefore("&")
-                .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            if (label.isNotBlank()) {
-                val slug = cid?.let { "cid_$it" } ?: label
-                tags.putIfAbsent(label, TagRef(slug = slug, label = label, url = anchor.absUrl("href")))
-            }
+        doc.select("a[href*='category.php?cid='], a[href*='category.php?tid=']").forEach { anchor ->
+            val label = HtmlUrlCleaner.cleanText(anchor.text()).ifBlank { return@forEach }
+            val url = ComicUrl.parseStrictHttps(anchor.absUrl("href")) ?: return@forEach
+            if (!descriptor.matchesHost(url.host) || url.encodedPath != "/category.php") return@forEach
+            val (key, value) = url.queryParams.singleOrNull() ?: return@forEach
+            if (key !in setOf("cid", "tid") || value.isEmpty() || !value.all(Char::isDigit)) return@forEach
+            tags[label] = TagRef("${key}_$value", label, url = url.toString())
         }
+        doc.select(".mobile-comic-tags").map { it.text() }.firstOrNull { it.startsWith("作者：") }
+            ?.removePrefix("作者：")?.trim()?.takeIf(String::isNotBlank)?.let { name ->
+                authors.putIfAbsent(name, AuthorRef(name, name))
+            }
         doc.select(".comic-author a, .author a, a[href*='author']").forEach { anchor ->
             val name = HtmlUrlCleaner.cleanText(anchor.text())
             if (name.isNotBlank()) authors.putIfAbsent(name, AuthorRef(id = name, name = name, url = anchor.absUrl("href")))
         }
-        val infoText = doc.select(".comic-info, .detail-info, .comic-meta, .meta").text()
+        val infoText = doc.select(".comic-info, .detail-info, .comic-meta, .cinema-info .meta, .mobile-comic-hero-info").text()
         val statusLabel = when {
             infoText.contains("已完结") || infoText.contains("已完結") -> "已完结"
             infoText.contains("连载中") || infoText.contains("連載中") -> "连载中"
@@ -138,13 +147,14 @@ internal class GuaziParser(
             }
         }
         val categories = if (!statusLabel.isNullOrBlank()) {
-            listOf(TagRef(slug = statusLabel, label = statusLabel, namespace = "status"))
+            val value = if (statusLabel == "已完结") 1 else 2
+            listOf(TagRef(statusLabel, statusLabel, "status", "${descriptor.baseUrl}/category.php?is_end=$value"))
         } else {
             emptyList()
         }
         return GuaziMeta(
             authors = authors.values.toList(),
-            tags = tags.values.toList(),
+            tags = tags.values.map { if (it.url.isBlank()) topic(it.label) else it },
             categories = categories,
             statusLabel = statusLabel,
             dateLabel = dateLabel,

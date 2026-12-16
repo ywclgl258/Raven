@@ -1,5 +1,6 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -16,11 +17,11 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.offsetFeedPage
 import com.raven.app.core.sitespi.pageOffset
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.JsonObject
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.suspendRunCatching
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 
 internal fun relamanhuaSeriesSource(plugin: RelamanhuaSitePlugin): SeriesSource = object : SeriesSource {
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =
@@ -30,74 +31,40 @@ internal fun relamanhuaSeriesSource(plugin: RelamanhuaSitePlugin): SeriesSource 
 internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = object : FeedSource {
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val latestRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "latest", sort = FeedSort.NEWEST)
-        val discover = runCatching {
+        val discover = optionalShelf("推荐") {
             plugin.api("h5/discoverIndex/freeComic", listOf("platform" to "3", "_update" to "true"))
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
-
-        if (discover != null) {
-            val banners = discover.safeArray("banners").orEmpty().mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val comic = obj.safeObject("comic") ?: return@mapNotNull null
-                CopyHotApiSupport.parseComicSummary(
-                    comic,
-                    SiteId.RELAMANHUA,
-                    plugin.descriptor.baseUrl,
-                    RelamanhuaSitePlugin.WEB_COMIC_PREFIX,
-                )
+        } ?: JsonObject(emptyMap())
+        val primary = loadFeed(latestRequest)
+        fun items(field: String) = plugin.parseSummaryList(homeList(discover, field))
+        val recs = items("recs")
+        val rank = items("rankDayComics").ifEmpty {
+            optionalShelf("日榜") { plugin.loadRankFeed("rank_day", 1).items.take(10) }.orEmpty()
+        }
+        val shelves = buildList {
+            fun shelf(id: String, title: String, items: List<MediaItem>, subtitle: String = "") {
+                if (items.isEmpty()) return
+                add(FeedSection(
+                    id = id, title = title, subtitle = subtitle, items = items,
+                    seeAllRequest = FeedRequest(siteId = plugin.id, section = id),
+                    isRanked = id in copyHotRankTitles,
+                ))
             }
-            val recs = plugin.parseSummaryList(discover.safeObject("recs")?.safeArray("list"))
-            val rankDay = plugin.parseSummaryList(discover.safeObject("rankDayComics")?.safeArray("list"))
-            val finished = plugin.parseSummaryList(discover.safeObject("finishComics")?.safeArray("list"))
-            val primary = loadFeed(latestRequest)
-            val sections = buildList {
-                if (recs.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "recs",
-                            title = "站点推荐",
-                            subtitle = "阅读权限以当前章节为准",
-                            items = recs,
-                            seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "recs"),
-                        ),
-                    )
-                }
-                if (rankDay.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "rank_day",
-                            title = "日榜热门",
-                            subtitle = "查看全部为男频榜",
-                            items = rankDay,
-                            seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "rank_day"),
-                            isRanked = true,
-                        ),
-                    )
-                }
-                if (finished.isNotEmpty()) {
-                    add(
-                        FeedSection(
-                            id = "finish",
-                            title = "已完结",
-                            items = finished,
-                            seeAllRequest = FeedRequest(siteId = SiteId.RELAMANHUA, section = "finish"),
-                        ),
-                    )
-                }
-            }
-            return HomeFeed(
-                siteId = SiteId.RELAMANHUA,
-                heroItems = banners.ifEmpty { recs.take(6) },
-                sections = sections,
-                primaryFeedPage = primary,
-                primaryFeedRequest = latestRequest,
-            )
+            shelf("recs", "站点推荐", recs, "阅读权限以当前章节为准")
+            shelf("rank_day", "日榜热门", rank, "查看全部为男频榜")
+            shelf("finish", "已完结", items("finishComics"))
         }
         return HomeFeed(
-            siteId = SiteId.RELAMANHUA,
-            primaryFeedPage = loadFeed(latestRequest),
-            primaryFeedRequest = latestRequest,
+            siteId = plugin.id, heroItems = items("banners").ifEmpty { recs.take(6) },
+            sections = shelves, primaryFeedPage = primary, primaryFeedRequest = latestRequest,
         )
     }
+
+    private suspend fun <T> optionalShelf(label: String, fetch: suspend () -> T): T? =
+        suspendRunCatching { withTimeoutOrNull(3_000) { fetch() } }
+            .onFailure {
+                if (it is SiteException.Cancelled) throw it
+                RavenLog.w("Relamanhua", "$label 加载失败 (${it.javaClass.simpleName})")
+            }.getOrNull()
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val page = request.page.coerceAtLeast(1)

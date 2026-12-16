@@ -108,7 +108,7 @@ internal object PornhubCardParsers {
             dateLabel = dateLabel,
             author = author,
             previewUrl = VideoSiteSupport.resolveAbsolute(baseUrl, preview).ifBlank { null },
-            extra = buildMap {
+            extra = item.videoLabels {
                 if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
             },
         )
@@ -149,7 +149,7 @@ internal object PornhubCardParsers {
             dateLabel = dateLabel,
             author = author,
             previewUrl = VideoSiteSupport.resolveAbsolute(baseUrl, preview).ifBlank { null },
-            extra = buildMap {
+            extra = item.videoLabels {
                 if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
             },
         )

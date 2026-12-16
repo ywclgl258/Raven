@@ -123,3 +123,11 @@ internal object GalleryUrlUtils {
     fun isChallengeHtml(body: String, cfMitigatedHeader: String? = null): Boolean =
         GalleryChallengeDetector.isChallengeHtml(body, cfMitigatedHeader)
 }
+
+/** A single decoded archive slug, never a path supplied by a search term or a shared link. */
+internal fun gallerySlug(value: String): String? = value.trim()
+    .takeIf { it.length in 1..160 && it.none { ch -> ch.isISOControl() || ch in "/\\?#%." } }
+    ?.let(HtmlUrlCleaner::encodePathSegment)
+
+internal fun archiveSlug(term: String): String? =
+    gallerySlug(term.lowercase().split(' ').filter(String::isNotBlank).joinToString("-"))

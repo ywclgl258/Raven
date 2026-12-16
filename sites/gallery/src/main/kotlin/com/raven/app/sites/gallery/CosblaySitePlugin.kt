@@ -12,14 +12,15 @@ import com.raven.app.core.sitespi.SitePlugin
  *
  * Posts use `/<id>.html` with append-only content pages `/<id>.html/<page>` and a
  * `.post-page-numbers` pager inside `.entry-content`; images are served from the
- * `c1.cosblay.com` CDN. WordPress search is blocked by the origin, so only feed,
- * category archives, and link resolution are exposed.
+ * `c1.cosblay.com` CDN. Search is the WordPress keyword archive, distinct from categories.
  */
 class CosblaySitePlugin(httpClient: HttpClientAdapter) : SitePlugin {
     internal val engine = WordPressPhotoEngine(buildCosblayConfig(), httpClient)
 
     override val descriptor: SiteDescriptor = engine.descriptor
     override val feedSource: FeedSource = engine
+    override val searchSource = engine.searchSource
+    override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = engine
     override val linkResolver: LinkResolver = engine
 

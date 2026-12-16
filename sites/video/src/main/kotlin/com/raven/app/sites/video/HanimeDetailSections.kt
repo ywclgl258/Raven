@@ -5,6 +5,7 @@ import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.positionalCommentId
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
@@ -98,7 +99,7 @@ internal class HanimeDetailSections(private val doc: Document, private val baseU
                 el.selectFirst(".comment-likes, .like-count, .likes")?.text(),
             )?.toInt()
             CommentItem(
-                id = el.attr("data-comment-id").ifBlank { "hc-$idx" },
+                id = el.attr("data-comment-id").ifBlank { positionalCommentId(idx) },
                 author = author.ifBlank { "用户" },
                 body = body,
                 timestampLabel = time,

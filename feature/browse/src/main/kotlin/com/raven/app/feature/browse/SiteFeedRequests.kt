@@ -30,7 +30,9 @@ internal class SiteFeedRequests(
 
     // Rank endpoints have a fixed audience. A theme stays available as its own tab, never a rank parameter.
     private val ranks = sections.filter { it.groupTitle == "排行榜" && !it.isDirectory && !it.requiresAuth }
-    private val rankTabs = ranks.isNotEmpty() && section?.groupTitle in setOf("题材", "排行榜")
+    private val hasDimensions = sections.any { it.groupTitle in categoryDimensions && it.groupTitle != "题材" }
+    private val rankTabs = ranks.isNotEmpty() && (section?.groupTitle == "排行榜" ||
+        (section?.groupTitle == "题材" && !hasDimensions))
 
     // Only public, non-directory sections can replace an unscoped listing.
     val refinements: List<SiteSectionSpec> = when {
@@ -48,7 +50,9 @@ internal class SiteFeedRequests(
         if (override == null || refinements.isEmpty() || (tabs && override.isEmpty())) return section
         if (override.isNotEmpty()) return refinements.firstOrNull { it.id == override } ?: section
         val base = if (sortIndependent && sort == FeedSort.DEFAULT) "home" else "latest"
-        return sections.firstOrNull { it.id == base && !it.isDirectory && !it.requiresAuth } ?: section
+        return sections.firstOrNull { it.id == base && !it.isDirectory && !it.requiresAuth }
+            ?: sections.firstOrNull { hasDimensions && it.id == "popular" && !it.isDirectory && !it.requiresAuth }
+            ?: section
     }
 
     fun build(

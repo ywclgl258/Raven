@@ -85,7 +85,7 @@ internal object HanimeParser {
             rating = VideoSiteSupport.parseRatingStars(ratingLabel),
             dateLabel = dateLabel,
             author = author,
-            extra = buildMap {
+            extra = card.videoLabels {
                 if (ratingLabel.isNotBlank()) put("ratingLabel", ratingLabel)
             },
         )

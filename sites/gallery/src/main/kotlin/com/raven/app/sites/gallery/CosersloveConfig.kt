@@ -38,6 +38,7 @@ internal fun buildCosersloveDescriptor(): SiteDescriptor = SiteDescriptor(
         SiteCapability.FEED,
         SiteCapability.DUAL_MEDIA,
         SiteCapability.SEARCH,
+        SiteCapability.RELATED,
         SiteCapability.ORIGINAL_IMAGES,
         SiteCapability.CHALLENGE_VERIFICATION,
     ),

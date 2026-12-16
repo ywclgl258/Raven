@@ -7,7 +7,6 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -220,6 +219,10 @@ class GallerySitesUpgradesTest {
         assertEquals("502", detail.comments[1].id)
         assertEquals("Bob", detail.comments[1].author)
         assertEquals("Agreed!", detail.comments[1].body)
+        val page = plugin.commentSource.loadComments(postUrl, 0)
+        assertEquals(detail.comments, page.comments)
+        assertEquals(setOf("501", "502"), page.targets?.replyCounts?.keys)
+        assertEquals(listOf("502"), plugin.commentSource.loadComments(postUrl, 1).comments.map { it.id })
     }
 
     @Test

@@ -3,8 +3,10 @@ package com.raven.app.sites.gallery
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
@@ -183,6 +185,32 @@ class CoswivesSitePluginTest {
           <script>self.__next_f.push([1,"38:[\"$\",\"main\",null,{\"imagesArray\":[\"$CDN/collections/sample-post/webp/1.webp\",\"$CDN/collections/sample-post/webp/2.webp\"]}"])</script>
         </body></html>
     """.trimIndent()
+
+    @Test
+    fun linkedPeopleAndCharactersRetainDistinctProfilesOnCardsAndDetail() = runTest {
+        val url = "$BASE/post/one"
+        val http = FakeHttpClientAdapter()
+        val plugin = CoswivesSitePlugin(http)
+        val people = """<a class="post-hero-tag" href="/character/machi">Machi</a>
+            <a class="post-hero-tag" href="/character/other/one">Bad</a>"""
+        http.stubHtml(url, detail().replace("</h1>", "</h1>$people") + listing("two"))
+        val detail = plugin.gallerySource.loadGalleryDetail(url)
+        assertEquals("two", detail.related.single().id)
+        assertEquals("$BASE/character/sample", detail.related.single().tags.single { it.namespace == "character" }.url)
+        val targets = mapOf(detail.authors.single().url to SearchScope.AUTHOR, detail.characters.single().url to SearchScope.CHARACTER)
+        assertEquals(2, targets.size)
+        targets.forEach { (link, scope) ->
+            val request = (plugin.resolve("$link?page=2") as ResolvedLink.Feed).request
+            assertEquals(FeedRequest(plugin.id, query = "machi", page = 2, scope = scope), request)
+            http.stubHtml("$link?page=2", listing(scope.name))
+            assertEquals(scope.name, plugin.search(request).items.single().id)
+            http.stubHtml("$link?page=2", listing("wrong"), finalUrl = "$BASE/?q=machi&page=2")
+            assertTrue(suspendRunCatching { plugin.search(request) }.exceptionOrNull() is SiteException.ParseError)
+        }
+        listOf("character/a%2Fb", "cosplayer/..", "cosplayer/name?q=another", "?q=one&tag=two").forEach {
+            assertNull(plugin.resolve("$BASE/$it"))
+        }
+    }
 
     companion object {
         private const val BASE = "https://coswives.com"

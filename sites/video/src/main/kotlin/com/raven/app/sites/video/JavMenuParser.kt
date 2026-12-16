@@ -1,8 +1,10 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.VideoDetail
@@ -22,11 +24,30 @@ internal object JavMenuParser {
     private const val CARD = ".video-list-item .card"
     private const val PLAYER = "#primary-player video#seo-main-video"
     private val emptyResultText = setOf("no results", "no results found", "no videos found", "未找到影片", "未找到视频", "沒有搜尋結果")
+    val archiveKey = Regex("[A-Za-z0-9_-]{1,80}")
     private val workCode = Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")
     private val siteId get() = SiteId.JAVMENU
 
     fun recognizesPage(html: String): Boolean = html.contains("id=\"seo-main-video\"") ||
-        (html.contains("video-list-item") && html.contains("card-title"))
+        (html.contains("video-list-item") && (html.contains("card-title") || html.contains("rank-img-wrapper"))) ||
+        html.contains("series-card-text")
+
+    fun directory(doc: Document, prefix: String): List<DirectoryEntry> =
+        doc.select(".page-content .card").mapNotNull { card ->
+            val link = card.selectFirst("a[href]") ?: return@mapNotNull null
+            val uri = siteUri(link.absUrl("href")) ?: return@mapNotNull null
+            val path = sitePath(uri)
+            if (!path.startsWith(prefix)) return@mapNotNull null
+            val key = path.removePrefix(prefix).takeIf(archiveKey::matches) ?: return@mapNotNull null
+            val title = card.selectFirst("h4, .series-card-text")?.text()?.trim()?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            val image = card.selectFirst("img")
+            DirectoryEntry(
+                siteId, key, title, "$BASE_URL$path",
+                kind = if (prefix == "/actor/") SearchScope.AUTHOR else SearchScope.TAG,
+                coverUrl = coverUrl(doc, image?.attr("data-src"), image?.attr("src")),
+            )
+        }.distinctBy { it.id }
 
     fun feed(document: Document): List<MediaItem> {
         val cards = cards(document)
@@ -124,7 +145,11 @@ internal object JavMenuParser {
         val image = card.selectFirst("img.card-img-top") ?: card.selectFirst("img[data-src], img[data-original]")
             ?: card.selectFirst("img[src]")
         val cover = coverUrl(document, image?.attr("data-src"), image?.attr("data-original"), image?.attr("src"))
-        MediaItem(siteId = siteId, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO, title = title, coverUrl = cover)
+        MediaItem(
+            siteId = siteId, id = link.id, url = link.canonicalUrl, kind = MediaKind.VIDEO, title = title,
+            coverUrl = cover, durationSeconds = card.listingDuration(), extra = card.videoLabels(),
+            dateLabel = card.selectFirst(".video-card__meta time")?.text()?.trim()?.takeIf(String::isNotBlank),
+        )
     }.distinctBy(MediaItem::id)
 
     private fun detailCover(document: Document, player: Element?, thumbnail: String?): String = coverUrl(
