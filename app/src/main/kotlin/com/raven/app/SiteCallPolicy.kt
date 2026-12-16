@@ -123,7 +123,10 @@ internal class SiteCallPolicy(
             allowCookies = useSession,
             authEpoch = accountEpoch,
         )
-        if (!post) return authorized
+        return if (post) authorizePost(request, authorized) else authorized
+    }
+
+    private fun authorizePost(request: SiteHttpRequest, authorized: SiteHttpRequest): SiteHttpRequest {
         require(site.id.isLive && (login == null || request.url in login.endpoints))
         val type = (request.contentType ?: request.headers.entries.single { it.key.equals("Content-Type", true) }.value)
             .substringBefore(';').trim().lowercase()
