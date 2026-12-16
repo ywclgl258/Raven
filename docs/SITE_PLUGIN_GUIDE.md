@@ -1,4 +1,4 @@
-# Raven（渡鸦）站点插件架构、39 站维护手册与新站接入指南
+# Raven（渡鸦）站点插件架构、41 站维护手册与新站接入指南
 
 > 适用范围包括 `:core:model`、`:core:site-spi`、五个 `:sites:*` 模块及 `:app` 的 Koin 装配。
 > [站点频道与能力总表](SITE_CHANNELS.md) · [架构](ARCHITECTURE.md) · [接手指南](ONBOARDING.md) · [数据、媒体与安全](DATA_MEDIA_SECURITY.md) · [设计与界面](DESIGN_AND_UI_GUIDE.md)
@@ -21,7 +21,7 @@ flowchart LR
     end
 
     subgraph Sites["Pure JVM 站点实现层 (:sites:*)"]
-        SV[":sites:video (12 站)\nvideoSitesModule"]
+        SV[":sites:video (14 站)\nvideoSitesModule"]
         SC[":sites:comic (12 站 = 6 + 6)\ncomicSitesModule"]
         SG[":sites:gallery (12 站)\ngallerySitesModule"]
         SA[":sites:audio (1 站)\naudioSitesModule"]
@@ -73,7 +73,7 @@ flowchart LR
 
 - **`SiteDescriptor` 与 `SiteNetworkProfile`**（`core/model/src/main/kotlin/com/raven/app/core/model/SiteDescriptor.kt`）
   声明式描述一个站点的全部静态元信息，驱动站点切换器、探索分区、搜索过滤、网络限速与域名隔离：
-  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 39 个原生站点（12 视频、6 漫画、6 连载漫画、12 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
+  - `id: SiteId`：`@JvmInline value class`，`ALL_LIVE` 包含 41 个原生站点（14 视频（含 2 个番剧站）、6 漫画、6 连载漫画、12 写真、1 音声、2 轻小说），首站为 `HANIME1`。`SiteId.LOCAL` 和 `RETIRED_HOSTS` 中的退役标识继续用于片库和备份识别。
   - **新站收录硬约束**：切站面板收录提供原生浏览及播放或阅读的站点。今后**不再收录必须登录才能浏览或阅读正文内容的站点**（此前如 `vomic` 因正文章节强制要求登录而被移除并迁入退役列表）。
   - `primaryKind` 和 `supportedKinds` 描述视频、漫画、连载漫画、写真、音声或轻小说。Iwara、Cosplaytele、XXCosplay、CosersLove 和 PixiBB 同时支持 `VIDEO` 和 `PHOTO`。JMComic 主类型是漫画，也提供连载章节。
   - `defaultHost` / `mirrorHosts` / `allHosts`：主域名与镜像域名列表；提供 `matchesHost(hostname)`、`matchesRequestHost(hostname)`（含 `apiHosts`）、`matchesMediaHost(hostname)`（含 `mediaDomains` 及其子域）。
@@ -123,7 +123,7 @@ flowchart LR
   - 提供查询：`allPlugins()`、`allDescriptors()`、`get(siteId)`、`require(siteId)`（对退役站点自动抛出带提示的 `SiteException.Unsupported`）、`byPrimaryKind(kind)`、`supportingKind(kind)`、`withCapability(cap)`、`findForHost`、`findForRequestHost`、`findForMediaHost`、`isRegisteredSiteHost`、`resolveLink(url)`、`resolveLinkFromText(text)`。
 - **Koin Multi-binding 自动装配**：
   1. 五个站点模块各自通过 `bind SitePlugin::class` 注册单例。
-     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，12 站，首站默认 `hanime1`）
+     - `sites/video/src/main/kotlin/com/raven/app/sites/video/VideoSitesModule.kt`（`videoSitesModule`，14 站，首站默认 `hanime1`）
      - `sites/comic/src/main/kotlin/com/raven/app/sites/comic/ComicSitesModule.kt`（`comicSitesModule`，12 站：6 漫画 + 6 连载漫画）
      - `sites/gallery/src/main/kotlin/com/raven/app/sites/gallery/GallerySitesModule.kt`（`gallerySitesModule`，12 站）
      - `sites/audio/src/main/kotlin/com/raven/app/sites/audio/AudioSitesModule.kt`（`audioSitesModule`，1 站）
@@ -135,7 +135,7 @@ flowchart LR
 
 ### 1.5 启动同步与站点热更新
 
-APK 固定 39 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
+APK 固定 41 站基础包的索引和摘要。`SiteBootstrap` 通过 `SiteBaseCache` 校验本机缓存，缺失或损坏时才下载基础包。首次安装且没有可验证的缓存时，离线模式仅提供本地内容。加载基础包后再恢复可用目录。
 
 首帧后和应用重新进入前台时先检查 [GitHub 签名目录](https://github.com/ywclgl258/Raven-Plugins/tree/main/android/v1)，主源不可用或无法通过校验时，尝试 VPS 的 `/raven/sites/index.json`。清单未改动时使用 ETag 和本地缓存。只下载本地缺失或损坏的包，校验清单签名、版本和包摘要后，整批写入不参与备份的 DataStore，再更新 `SiteRegistry.catalog`。每次从同一个来源获取清单、签名和所需包，两个来源的 ETag 不混用。同步失败保留上次可用目录。
 
@@ -290,13 +290,13 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 
 ---
 
-## 3. 全部 39 个在线站点维护总表
+## 3. 全部 41 个在线站点维护总表
 
 按 `SiteManifest.entries` 的次序排列。插件文件位于各模块的 `src/main/kotlin/com/raven/app/sites/<模块>/`。主机列给出默认主机及部分相关域名，完整授权范围由描述符和宿主共同约束。退役站点不计入现役表。
 
 能力列列出实际提供的可选接口。`Video` 也为音声提供播放详情，`Auth` 表示存在非空的访问或登录模式，年龄确认、网页验证、私人频道授权分别判断。各站共用的路由与限速策略不重复列出。`SiteGuideContractTest` 会用生产注册表核对表格顺序、实现、主机、认证模式和能力。
 
-### 3.1 视频站点（`:sites:video`，12 站）
+### 3.1 视频站点（`:sites:video`，14 站）
 
 | `SiteId` | 实现 | 主机 | 认证模式 | 能力 | 维护要点 |
 |---|---|---|---|---|---|
@@ -312,6 +312,8 @@ JAV.GURU、Xasiat、Cospie、CosersLove 只读取详情 HTML 已有的作品卡�
 | `cospie` | `CospieSitePlugin.kt` | `cospie.xyz` | `AgeConfirmation`（本人确认） | `Feed`, `Video`, `Search`, `Link`, `Auth` | 用户确认年龄后由站点发放会话。可授权 Raven 在 365 天内自动恢复本站访问，也可随时撤销。列表用 `page` 分页和 `q` 搜索，作品 `/watch/<id>` 使用匹配同一 ID 的站内 MP4 |
 | `javguru` | `VideoArchiveSites.kt` 中的 `JavGuruSitePlugin` | `jav.guru`，封面 `cdn.javguru.cc`，媒体域见 `GuruMirror` | `None` | `Feed`, `Video`, `Search`, `Link` | AV 分组。数字作品 ID。优先使用作品页直接声明的媒体，否则按按钮解析 [六路原生源](JAV_GURU_MIRRORS.md)，保留原站选源 |
 | `xasiat` | `VideoArchiveSites.kt` 中的 `XasiatSitePlugin` | `www.xasiat.com` 及站内媒体子域，图床 `pic.xascdn.li` | `None` | `Feed`, `Video`, `Search`, `Link` | 最新、热门和高分频道分别分页。公开搜索可能拒绝单字符，检查时可用完整词复核。识别 MP4 或 HLS，无直链时保留原站入口。 |
+| `huazidm` | `HuaziSitePlugin.kt` 中的 `HuaziSitePlugin` | `www.huazidm.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 目录和选集走公开接口，仅请求所选集的播放地址。搜索可能需要验证。 |
+| `mxfuns` | `MxFunsSitePlugin.kt` 中的 `MxFunsSitePlugin` | `www.mxfuns.com` | `None` | `Feed`, `Video`, `Search`, `Link` | 分类页分页，解析分集和原站播放页公开的媒体地址，保留网页入口。 |
 
 ### 3.2 漫画站点（`:sites:comic`，6 站）
 
@@ -450,7 +452,7 @@ https://www.4khd.com/content/2026/sample.html/2#15-2-4
 
 1. 按[基础包构建说明](../deploy/update-server/README.md#11-站点基础包)生成 DEX，核对 `sha256.txt`、`app/site-base.sha256` 和 Debug APK 的 `SITE_BASE_SHA256`。离线部署时，将同一 DEX 以只读方式放在 Debug 应用私有目录 `no_backup/site-base/<摘要>.dex`，宿主仍按 APK 内固定的摘要校验。
 2. 使用 `.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest -Praven.testInstalledBase=true` 构建，分别安装 Debug APK 和测试 APK。此开关只用于基础包测试，避免测试包中的站点类遮蔽宿主动态加载的实现。执行常规仪器测试时去掉开关，重新构建测试包。
-3. 仅在允许访问公开站点、串流真实媒体的测试设备上执行 `adb shell am instrument -w -r -e class com.raven.app.LeakGalleryPlaybackAndroidTest -e ravenLivePlayback true com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。默认跳过。该测试确认 39 个基础实现来自同一个内存 DEX 加载器，分别记录独立更新的站点，并确认生效的 LeakGallery 仍为基础实现，取首页前两条标注时长至少 20 秒的作品实播，再仅对第一条的详情请求模拟验证页，核对同一作品的公开列表流。播放器静音输出到屏外 Surface，检查首帧、持续出帧和中点跳转后续播。结果不包含画面或媒体地址。
+3. 仅在允许访问公开站点、串流真实媒体的测试设备上执行 `adb shell am instrument -w -r -e class com.raven.app.LeakGalleryPlaybackAndroidTest -e ravenLivePlayback true com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。默认跳过。该测试确认 41 个基础实现来自同一个内存 DEX 加载器，分别记录独立更新的站点，并确认生效的 LeakGallery 仍为基础实现，取首页前两条标注时长至少 20 秒的作品实播，再仅对第一条的详情请求模拟验证页，核对同一作品的公开列表流。播放器静音输出到屏外 Surface，检查首帧、持续出帧和中点跳转后续播。结果不包含画面或媒体地址。
 4. 前台实播使用 `adb shell am instrument -w -r -e class com.raven.app.LeakGalleryScreenAndroidTest -e ravenVisiblePlayback true com.raven.app.debug.test/androidx.test.runner.AndroidJUnitRunner`。会在屏幕上播放并沿用系统音量。使用已解锁、允许播放的专用测试设备。选择公开列表中时长至少 340 秒、最接近 680 秒的视频。默认连续播放 600 秒，距片尾只剩 5 秒时提前结束。可用 `-e ravenPlaySeconds 30` 短测，`-e ravenSample 1` 选择第二条符合条件的作品。
 5. 两项测试都先启动 Debug 桌面入口，避免平板冻结后台进程或拒绝后台拉起播放器。前台测试必须让 Compose 在采样之间完成界面更新，才能把 Media3 交给 `PlayerView`。通过 `RavenScreenTest` 日志检查窗口可见性、视频表面的时间戳、解码计数、音轨和拖动后续播。播放时钟前进不足以证明视频已显示。设备静音、切到后台、缺少视频或音轨时应保留测试失败原因，不替用户调整系统设置。
 

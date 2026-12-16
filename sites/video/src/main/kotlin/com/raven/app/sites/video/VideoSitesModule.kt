@@ -22,4 +22,6 @@ val videoSitesModule: Module = module {
     single { CospieSitePlugin(get(), get()) } bind SitePlugin::class
     single { JavGuruSitePlugin(get()) } bind SitePlugin::class
     single { XasiatSitePlugin(get()) } bind SitePlugin::class
+    single { HuaziSitePlugin(get()) } bind SitePlugin::class
+    single { MxFunsSitePlugin(get()) } bind SitePlugin::class
 }

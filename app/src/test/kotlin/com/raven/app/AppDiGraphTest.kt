@@ -95,7 +95,7 @@ class AppDiGraphTest {
         val registry = buildSiteKoinRegistry()
         val orderedIds = registry.allPlugins().map { it.id }
 
-        assertEquals(39, registry.size)
+        assertEquals(SiteId.ALL_LIVE.size, registry.size)
         assertEquals(SiteId.ALL_LIVE, orderedIds)
         assertNotNull(registry.get(SiteId.FOURKHD))
         assertNotNull(registry.get(SiteId.LINOVELIB))
@@ -147,7 +147,7 @@ class AppDiGraphTest {
             assertNotNull(koinApp.koin.get<SiteErrorReporter>())
 
             val registry = koinApp.koin.get<SiteRegistry>()
-            assertEquals(39, registry.size)
+            assertEquals(SiteId.ALL_LIVE.size, registry.size)
             SiteId.ALL_LIVE.forEach { id ->
                 assertNotNull("Missing SitePlugin for $id", registry.get(id))
             }

@@ -17,6 +17,7 @@ internal enum class SiteSwitcherCategory(
     ALL(R.string.site_switcher_category_all, null),
     AV(R.string.site_switcher_category_av, RavenIcons.Outlined.Movie, MediaKind.VIDEO),
     VIDEO(R.string.site_switcher_category_video, RavenIcons.Outlined.Movie, MediaKind.VIDEO),
+    ANIME(R.string.site_switcher_category_anime, RavenIcons.Outlined.Subscriptions, MediaKind.VIDEO),
     PHOTO(R.string.site_switcher_category_photo, RavenIcons.Outlined.PhotoLibrary, MediaKind.PHOTO),
     ASMR(R.string.site_switcher_category_asmr, RavenIcons.Outlined.Headphones, MediaKind.AUDIO),
     COMIC(R.string.site_switcher_category_comic, RavenIcons.AutoMirrored.MenuBook, MediaKind.COMIC),
@@ -27,7 +28,13 @@ internal enum class SiteSwitcherCategory(
         if (this == ALL) return true
         if (this == ASMR) return site.primaryKind.isAudio
         if (site.primaryKind != kind) return false
-        return kind != MediaKind.VIDEO || (this == AV) == (site.id in SiteId.AV_SITES)
+        if (kind != MediaKind.VIDEO) return true
+        val category = when {
+            site.id in SiteId.ANIME_SITES -> ANIME
+            site.id in SiteId.AV_SITES -> AV
+            else -> VIDEO
+        }
+        return this == category
     }
 }
 

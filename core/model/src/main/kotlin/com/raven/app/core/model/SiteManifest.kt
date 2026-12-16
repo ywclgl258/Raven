@@ -32,7 +32,7 @@ data class SiteManifestEntry(
 internal object SiteManifest {
     /** Every live site exactly once; group declaration order drives switcher order. */
     val entries: List<SiteManifestEntry> = listOf(
-        // Video (12)
+        // Video (14, including anime)
         entry(SiteId.HANIME1, SiteGroup.VIDEO, "hanime1.me"),
         entry(SiteId.R34V, SiteGroup.VIDEO, "rule34video.com"),
         entry(SiteId.IWARA, SiteGroup.VIDEO, "www.iwara.tv", "iwara.tv"),
@@ -45,6 +45,8 @@ internal object SiteManifest {
         entry(SiteId.COSPIE, SiteGroup.VIDEO, "cospie.xyz"),
         entry(SiteId.JAV_GURU, SiteGroup.VIDEO, "jav.guru"),
         entry(SiteId.XASIAT, SiteGroup.VIDEO, "www.xasiat.com", "xasiat.com"),
+        entry(SiteId.HUAZIDM, SiteGroup.VIDEO, "www.huazidm.com", "huazidm.com"),
+        entry(SiteId.MXFUNS, SiteGroup.VIDEO, "www.mxfuns.com", "mxfuns.com"),
 
         // Comics (6)
         entry(SiteId.EHENTAI, SiteGroup.COMIC, "e-hentai.org"),

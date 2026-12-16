@@ -3,6 +3,7 @@ package com.raven.app.feature.player
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.hasEpisodes
 import com.raven.app.core.model.sourceId
 import com.raven.app.core.sitespi.PlaybackSourceState
 import com.raven.app.core.sitespi.playbackSources
@@ -24,6 +25,7 @@ private val stateLabels = mapOf(
 internal val PlaybackSourceState.displayName: String get() = stateLabels.getValue(this)
 
 internal fun VideoDetail.sourceFallbackMessage(): String {
+    if (hasEpisodes) return "当前线路暂不可用，请切换线路或在原站播放"
     val states = playbackSources.values
     return when {
         PlaybackSourceState.FAILED in states -> "部分线路暂时失败，可在「线路与清晰度」中单独重试"

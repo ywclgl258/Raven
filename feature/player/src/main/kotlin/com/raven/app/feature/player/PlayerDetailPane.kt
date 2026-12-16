@@ -135,6 +135,7 @@ internal fun PlayerDetailPane(
         playerDetailQueue(uiState, actions.queue.onConfirmQueueNext, actions.queue.onEndQueue, actions.queue.onOpenQueue)
 
         playerDetailMetadata(uiState, actions.metadata.onAuthorClick, colors)
+        playerEpisodes(uiState.local.detail, actions.bookmarks.onRelatedClick)
 
         playerDetailActions(
             uiState = uiState,

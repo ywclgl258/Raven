@@ -16,6 +16,7 @@ import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.hasEpisodes
 
 /**
  * Pure UI-state assembly extracted from [PlayerViewModel]: merges the player engine snapshot,
@@ -161,7 +162,7 @@ private fun rankPlayerRelatedVideos(
     cachedTagsByKey: Map<String, List<TagRef>>,
     likedTagWeights: List<LikedTagWeight>,
 ): List<MediaItem> {
-    if (detail == null) return emptyList()
+    if (detail == null || detail.hasEpisodes) return emptyList()
     return if (detail.related.size > 1) {
         LikeRecommendationEngine.rankSimilarWorks(
             query = SimilarWorkQuery(

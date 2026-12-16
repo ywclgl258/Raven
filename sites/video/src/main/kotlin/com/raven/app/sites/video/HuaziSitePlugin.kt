@@ -1,0 +1,153 @@
+package com.raven.app.sites.video
+
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.VideoEpisode
+import com.raven.app.core.model.VideoStream
+import com.raven.app.core.sitespi.HtmlUrlCleaner
+import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SitePlugin
+import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.pageUriOrNull
+import com.raven.app.core.sitespi.publicMediaUrl
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeBool
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
+import java.net.URI
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jsoup.Jsoup
+
+class HuaziSitePlugin(http: HttpClientAdapter) : SitePlugin by Huazi(http)
+
+private class Huazi(http: HttpClientAdapter) : AnimeSite(
+    http, SiteId.HUAZIDM, "花子动漫", "www.huazidm.com",
+    listOf(
+        SiteSectionSpec("latest", "最新更新"), SiteSectionSpec("20", "连载动画"),
+        SiteSectionSpec("1", "TV 动画"), SiteSectionSpec("2", "剧场"), SiteSectionSpec("4", "美漫"),
+        SiteSectionSpec("3", "特摄"),
+    ),
+    setOf(
+        "qpic.cn", "p0.meituan.net", "gimg0.baidu.com", "cos.hxx2023.cc", "r2.anibt.net", "mapp.alicdn.com",
+        "gd1.alicdn.com", "m.ykimg.com", "p4-ad.adukwai.com", "v16.akamaized.net", "h2.static.yximgs.com",
+    ),
+) {
+    override fun feedUrl(request: FeedRequest): String? {
+        val query = request.query?.trim().orEmpty()
+        if (query.isNotEmpty()) return "$base/search?q=${HtmlUrlCleaner.encodeQueryParam(query)}"
+        val key = section(request.section)?.id ?: return null
+        return if (key == "latest") "$base/catalog" else "$base/catalog/$key"
+    }
+
+    override fun listing(uri: URI): FeedRequest? {
+        val path = VideoSiteSupport.pathSegments(uri)
+        if (path == listOf("search")) {
+            val query = VideoSiteSupport.queryParam(uri, "q")?.takeIf(String::isNotBlank) ?: return null
+            return FeedRequest(id, query = query)
+        }
+        if (path.isNotEmpty() && (path.first() != "catalog" || path.size > 2)) return null
+        return FeedRequest(id, section(path.getOrNull(1))?.id ?: return null)
+    }
+
+    override fun videoLink(uri: URI): AnimeLink? {
+        val path = VideoSiteSupport.pathSegments(uri)
+        if (path.size != 2 || path.first() !in listOf("anime", "play", "vod")) return null
+        val key = path.last().toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val source = VideoSiteSupport.queryParam(uri, "from").orEmpty()
+        if (!source.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return null
+        val ep = VideoSiteSupport.queryParam(uri, "ep") ?: "1"
+        return AnimeLink(key.toString(), source, ep.toIntOrNull()?.takeIf { it > 0 } ?: return null)
+    }
+
+    override fun videoUrl(link: AnimeLink): String {
+        val url = "$base/anime/${link.series}"
+        if (link.source.isEmpty() && link.episode == 1) return url
+        return "$url?from=${HtmlUrlCleaner.encodeQueryParam(link.source)}&ep=${link.episode}"
+    }
+
+    private fun response(body: String): JsonObject {
+        val json = parseJson(body)
+        if (json.safeInt("code") == 4001 || "验证码" in json.safeString("message")) {
+            throw SiteException.Forbidden(true, "花子动漫要求在原站完成验证", id)
+        }
+        return json
+    }
+
+    private suspend fun catalog(path: String): Pair<JsonObject, Boolean> {
+        val (reply, body) = VideoSiteSupport.fetchApiText(http, id, "$base/api/catalog/$path")
+        if (reply.finalUrl.isNotBlank() && descriptor.pageUriOrNull(reply.finalUrl) == null) {
+            throw SiteException.ParseError("花子动漫接口跳转到了站外", id)
+        }
+        return response(body) to reply.fromCache
+    }
+
+    override suspend fun loadFeed(request: FeedRequest): FeedPage {
+        requireFeedUrl(request)
+        val query = request.query?.trim().orEmpty()
+        val page = request.page.coerceAtLeast(1)
+        val section = section(request.section)
+        val route = if (query.isNotEmpty()) "query?q=${HtmlUrlCleaner.encodeQueryParam(query)}&" else {
+            val type = section?.id?.toIntOrNull()
+            if (type == null) "items?" else "items?typeId=$type&"
+        }
+        val (data, cached) = catalog("${route}page=$page&pageSize=24")
+        val list = data.safeArray("list") ?: throw SiteException.ParseError("未找到番剧列表", id)
+        val items = list.mapNotNull { (it as? JsonObject)?.let(::card) }.distinctBy { it.id }
+        if (list.isNotEmpty() && items.isEmpty()) throw SiteException.ParseError("番剧列表格式异常", id)
+        val size = data.safeInt("pageSize")?.takeIf { it > 0 } ?: 24
+        val total = data.safeInt("total") ?: list.size
+        return numberedFeedPage(items, page, (total - 1) / size + 1, query.ifBlank { section?.title }, cached)
+    }
+
+    private fun card(data: JsonObject): MediaItem? {
+        val key = data.safeInt("vodId")?.takeIf { it > 0 }?.toString() ?: return null
+        val title = data.safeString("vodName").ifBlank { return null }
+        val image = data.safeString("vodPic").let { if (it.startsWith("http://")) "https://" + it.removePrefix("http://") else it }
+        val subject = data.safeInt("vodBgmId")?.takeIf { it > 0 }
+        return MediaItem(
+            id, key, videoUrl(AnimeLink(key)), MediaKind.VIDEO, title,
+            coverUrl = descriptor.publicMediaUrl(base, image).orEmpty(),
+            dateLabel = data.safeString("vodRemarks"),
+            extra = subject?.let { mapOf(VideoEpisode.BANGUMI_SUBJECT to it.toString()) }.orEmpty(),
+        )
+    }
+
+    override suspend fun series(key: String): AnimeSeries {
+        val data = catalog("item/$key").first.safeObject("data") ?: throw SiteException.NotFound("未找到番剧", id)
+        val item = card(data)?.takeIf { it.id == key } ?: throw SiteException.ParseError("番剧详情不匹配", id)
+        val episodes = data.safeArray("playSources").orEmpty().filterIsInstance<JsonObject>()
+            .flatMap { source -> episodes(key, source) }.distinctBy { it.link }
+        val intro = data.safeString("vodContent").ifBlank { data.safeString("vodBlurb") }
+        return AnimeSeries(item, Jsoup.parse(intro).text(), episodes)
+    }
+
+    private fun episodes(key: String, source: JsonObject): List<Episode> {
+        val code = source.safeString("sourceCode").ifBlank { return emptyList() }
+        val name = source.safeString("sourceName").ifBlank { code }
+        return source.safeArray("episodes").orEmpty().mapIndexedNotNull { index, element ->
+            val episode = element as? JsonObject ?: return@mapIndexedNotNull null
+            Episode(AnimeLink(key, code, index + 1), name, episode.safeString("name").ifBlank { "第${index + 1}集" })
+        }
+    }
+
+    override suspend fun stream(link: AnimeLink): VideoStream? {
+        val payload = buildJsonObject {
+            put("vodId", link.series.toInt())
+            put("sourceCode", link.source)
+            put("ep", link.episode)
+        }
+        val reply = http.postJson("$base/api/stream/open", payload.toString(), id)
+        val data = response(VideoSiteSupport.ensureSuccess(reply, id, checkChallenge = false))
+        if (!data.safeBool("ok")) return null
+        val type = mapOf("mp4" to "video/mp4", "m3u8" to HLS_VIDEO_MIME)[data.safeString("kind")]
+        return media(data.safeString("playUrl"), type.orEmpty())
+    }
+}
