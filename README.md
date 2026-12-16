@@ -14,6 +14,16 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ---
 
+## 1.1.13 之后的更新（尚未发布）
+
+- **冷启动提醒**　开启自动检查后，冷启动检测到新版会在解锁后提示「新版本已准备好」。检查间隔为 12 小时。
+- **跨版本更新说明**　按本机版本列出尚未安装的各个正式版，从新到旧展示新增功能、优化和修复。可切换摘要与详情，说明加载不完整时可重试。
+- **直接下载安装**　在弹窗内查看进度、取消下载或失败后重试。已有安装包可直接点「立即安装」，校验通过后进入系统安装确认，无需打开应用设置。
+- **漫画超分**　阅读器接入 QuickSRNet，支持 2× 和 4× 放大。默认关闭，可在阅读设置按需下载引擎和模型，下载完成并校验后可离线使用。
+- **连续阅读**　滑动时继续处理当前页和相邻页，大图限制输出尺寸。已下载的作品可在下载中心提前处理。
+- **番剧海报**　花子动漫和 MX 动漫的封面加载前优先使用已知比例，尺寸未知时以 2∶3 占位。加载后按原比例完整显示，普通视频卡片保留 16∶9。
+- **多页面布局**　首页、排行、推荐、搜索、站点列表、鸦巢、浏览记录和下载页同步适配番剧海报，加载占位也改用竖版布局。
+
 ## 核心能力
 
 | 能力 | 说明 |
@@ -96,7 +106,7 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v19）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 2,742 处 JVM `@Test`（529 个文件）与 143 处 `androidTest` `@Test`（54 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 2,744 处 JVM `@Test`（530 个文件）与 143 处 `androidTest` `@Test`（54 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 

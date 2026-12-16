@@ -88,7 +88,7 @@ internal fun ExploreFeedStage(
             }
             ExploreStage.Loading -> {
                 BrowseFeedStateFrame(chrome.topChromeReservedHeightDp) {
-                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
+                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO, siteId = activeSite?.id)
                 }
             }
             ExploreStage.Error -> {

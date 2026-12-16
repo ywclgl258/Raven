@@ -10,6 +10,7 @@ import kotlin.math.floor
  */
 object RavenFormatters {
     const val VIDEO_ASPECT_RATIO: Float = 16f / 9f
+    const val POSTER_ASPECT_RATIO: Float = 2f / 3f
     const val DEFAULT_GALLERY_ASPECT_RATIO: Float = 0.72f
     const val MIN_ASPECT_RATIO: Float = 0.45f
     const val MAX_ASPECT_RATIO: Float = 2.2f

@@ -1,7 +1,6 @@
 package com.raven.app.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.shelfCoverWidth
 import com.raven.app.core.designsystem.component.rememberRavenTopBarScrollFraction
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -77,7 +76,7 @@ internal fun LazyListScope.watchLaterShelf(
                         onClick = { navigator.openMedia(mediaItem) },
                         badgeText = badge,
                         subtitleOverride = if (shelfItem.completed) "已看完" else null,
-                        modifier = Modifier.width(216.dp),
+                        modifier = Modifier.width(mediaItem.siteId.shelfCoverWidth(216.dp)),
                     )
                 } else {
                     RavenGalleryCard(

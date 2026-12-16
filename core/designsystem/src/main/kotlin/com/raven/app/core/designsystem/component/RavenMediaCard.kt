@@ -34,25 +34,25 @@ fun RavenRankedVideoCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    cardWidth: Dp = 204.dp,
+    cardWidth: Dp = item.siteId.shelfCoverWidth(204.dp),
     progressFraction: Float? = null,
     badgeText: String? = null,
 ) {
     val colors = LocalRavenColors.current
     val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val rankFontSp = minOf(52f, 64f / fontScale).sp
-    val posterHeight = cardWidth / RavenFormatters.VIDEO_ASPECT_RATIO
+    val poster = item.siteId.usesPosterCover
     val rankMinWidth = if (rank >= 10) 56.dp else 34.dp
 
     Row(
         modifier = modifier.testTag("raven_ranked_card_$rank"),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = if (poster) Alignment.CenterVertically else Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Box(
             modifier = Modifier
                 .widthIn(min = rankMinWidth)
-                .height(posterHeight),
+                .then(if (poster) Modifier else Modifier.height(cardWidth / RavenFormatters.VIDEO_ASPECT_RATIO)),
             contentAlignment = Alignment.BottomEnd,
         ) {
             Text(

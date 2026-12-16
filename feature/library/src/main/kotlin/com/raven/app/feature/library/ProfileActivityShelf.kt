@@ -11,6 +11,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.shelfCoverWidth
 import com.raven.app.core.designsystem.icon.RavenIcons
 
 internal fun LazyListScope.continueWatchingShelf(
@@ -36,7 +37,7 @@ internal fun LazyListScope.continueWatchingShelf(
                         progressFraction = entry.progressFraction.takeIf { it > 0f },
                         badgeText = entry.siteLabel,
                         subtitleOverride = entry.resumeLabel,
-                        modifier = Modifier.width(216.dp),
+                        modifier = Modifier.width(entry.mediaItem.siteId.shelfCoverWidth(216.dp)),
                     )
                 } else {
                     ProfileContinueGalleryCard(

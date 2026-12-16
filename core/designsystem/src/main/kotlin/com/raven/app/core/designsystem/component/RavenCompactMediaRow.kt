@@ -23,12 +23,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
@@ -59,8 +57,6 @@ fun RavenCompactMediaRow(
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isVideo = item.kind == MediaKind.VIDEO
-    val thumbWidth = if (isVideo) 118.dp else 68.dp
-    val thumbHeight = if (isVideo) 68.dp else 90.dp
     val cornerLabel = remember(item.durationSeconds, item.pageCount, isVideo) {
         resolveCompactCornerLabel(item, isVideo)
     }
@@ -102,8 +98,6 @@ fun RavenCompactMediaRow(
     ) {
         RavenCompactRowThumb(
             item = item,
-            thumbWidth = thumbWidth,
-            thumbHeight = thumbHeight,
             badgeText = badgeText,
             cornerLabel = cornerLabel,
             progressFraction = progressFraction,
@@ -131,28 +125,22 @@ private fun resolveCompactCornerLabel(item: MediaItem, isVideo: Boolean): String
 @Composable
 private fun RavenCompactRowThumb(
     item: MediaItem,
-    thumbWidth: Dp,
-    thumbHeight: Dp,
     badgeText: String?,
     cornerLabel: String,
     progressFraction: Float?,
 ) {
     val colors = LocalRavenColors.current
-    Box(
+    val landscape = item.kind.isVideo && !item.siteId.usesPosterCover
+    RavenCoverFrame(
+        siteId = item.siteId,
+        url = item.coverUrl,
+        coverAspectRatio = item.coverAspectRatio,
+        defaultRatio = if (landscape) 118f / 68f else 68f / 90f,
         modifier = Modifier
-            .width(thumbWidth)
-            .height(thumbHeight)
+            .width(if (landscape) 118.dp else 68.dp)
             .clip(RavenShapes.ControlShape)
             .background(colors.surface2),
     ) {
-        RavenImage(
-            url = item.coverUrl,
-            siteId = item.siteId,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-
         if (!badgeText.isNullOrBlank()) {
             OverlayMicroBadge(
                 text = badgeText,

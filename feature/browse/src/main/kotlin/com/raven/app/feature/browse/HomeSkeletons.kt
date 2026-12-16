@@ -22,12 +22,13 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenGalleryCardSkeleton
 import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
+import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
 
 /** 首页加载骨架屏：影院式与瀑布流两套骨架。 */
 
 @Composable
-internal fun CinemaHomeSkeleton(channels: @Composable () -> Unit) {
+internal fun CinemaHomeSkeleton(siteId: SiteId, channels: @Composable () -> Unit) {
     val progress = rememberRavenShimmerProgress()
     BoxWithConstraints(Modifier.fillMaxSize().testTag("cinema_home_skeleton")) {
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
@@ -43,7 +44,7 @@ internal fun CinemaHomeSkeleton(channels: @Composable () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 RavenSkeletonBox(progress = progress, modifier = Modifier.width(120.dp).height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    repeat(columns) { RavenVideoCardSkeleton(progress = progress, modifier = Modifier.weight(1f)) }
+                    repeat(columns) { RavenVideoCardSkeleton(progress = progress, modifier = Modifier.weight(1f), siteId = siteId) }
                 }
             }
         }

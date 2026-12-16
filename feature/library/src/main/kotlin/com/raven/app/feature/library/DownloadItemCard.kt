@@ -3,15 +3,12 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,11 +20,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenCoverFrame
+import com.raven.app.core.designsystem.component.usesPosterCover
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -129,21 +126,18 @@ internal fun DownloadRowContent(
                 modifier = Modifier.size(22.dp),
             )
         }
-        Box(
+        val landscape = item.kind == DownloadKind.VIDEO && !item.siteId.usesPosterCover
+        RavenCoverFrame(
+            siteId = item.siteId,
+            url = item.coverUrl,
+            contentDescription = item.title,
+            defaultRatio = if (landscape) 96f / 58f else 62f / 82f,
             modifier = Modifier
-                .width(if (item.kind == DownloadKind.VIDEO) 96.dp else 62.dp)
-                .height(if (item.kind == DownloadKind.VIDEO) 58.dp else 82.dp)
+                .width(if (landscape) 96.dp else 62.dp)
                 .clip(RavenShapes.ControlShape)
                 .background(colors.surface2)
                 .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
         ) {
-            RavenImage(
-                url = item.coverUrl,
-                siteId = item.siteId,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
             if (!selectionMode) DownloadPrimaryGlyph(item.status, Modifier.align(Alignment.Center))
         }
 

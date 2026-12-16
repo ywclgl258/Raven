@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -37,7 +35,7 @@ import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 
 /**
- * Pure STATELESS 16:9 cinema video card (zero internal StateFlows or dialog hosts).
+ * Cinema card with the original artwork proportions for anime and 16:9 for other videos.
  * Renders poster, optional top-left badge, bottom-right tabular duration pill, optional `2.5dp`
  * Raven Crimson resume progress bar, crisp 2-line title, and metadata line.
  *
@@ -122,21 +120,15 @@ private fun RavenVideoCardPoster(
     progressFraction: Float?,
 ) {
     val colors = LocalRavenColors.current
-    Box(
+    RavenCoverFrame(
+        siteId = item.siteId,
+        url = item.coverUrl,
+        coverAspectRatio = item.coverAspectRatio,
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(RavenFormatters.VIDEO_ASPECT_RATIO)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1),
     ) {
-        RavenImage(
-            url = item.coverUrl,
-            siteId = item.siteId,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-
         // Subtle bottom contrast gradient behind duration pill / progress bar
         Box(
             modifier = Modifier

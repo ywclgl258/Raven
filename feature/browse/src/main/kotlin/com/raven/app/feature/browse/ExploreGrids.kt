@@ -186,7 +186,7 @@ private fun ExploreGridFrame(
 }
 
 @Composable
-internal fun ExploreLoadingGrid(isVideo: Boolean) {
+internal fun ExploreLoadingGrid(isVideo: Boolean, siteId: SiteId?) {
     val shimmerProgress = rememberRavenShimmerProgress()
     BoxWithConstraints(
         modifier = Modifier
@@ -206,7 +206,7 @@ internal fun ExploreLoadingGrid(isVideo: Boolean) {
                 ) {
                     repeat(columns) {
                         if (isVideo) {
-                            RavenVideoCardSkeleton(progress = shimmerProgress, modifier = Modifier.weight(1f))
+                            RavenVideoCardSkeleton(progress = shimmerProgress, modifier = Modifier.weight(1f), siteId = siteId)
                         } else {
                             RavenGalleryCardSkeleton(progress = shimmerProgress, modifier = Modifier.weight(1f))
                         }

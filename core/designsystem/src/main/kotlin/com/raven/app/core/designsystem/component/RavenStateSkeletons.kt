@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.model.SiteId
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -115,7 +116,9 @@ fun RavenVideoCardSkeleton(
     modifier: Modifier = Modifier,
     brush: Brush? = null,
     progress: State<Float> = rememberRavenShimmerProgress(),
+    siteId: SiteId? = null,
 ) {
+    val ratio = if (siteId?.usesPosterCover == true) RavenFormatters.POSTER_ASPECT_RATIO else RavenFormatters.VIDEO_ASPECT_RATIO
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -126,7 +129,7 @@ fun RavenVideoCardSkeleton(
             progress = progress,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(RavenFormatters.VIDEO_ASPECT_RATIO),
+                .aspectRatio(ratio),
         )
         RavenSkeletonBox(
             brush = brush,

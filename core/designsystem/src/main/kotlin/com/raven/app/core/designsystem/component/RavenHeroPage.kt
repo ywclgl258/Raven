@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,10 @@ internal fun HeroPage(
             .clipToBounds()
             .clickable(role = Role.Button, onClick = onClick),
     ) {
+        if (item.siteId.usesPosterCover) {
+            PosterHero(item, ambient, hasControls, pageOffset, actions)
+            return@Box
+        }
         RavenImage(
             url = item.coverUrl,
             siteId = item.siteId,
@@ -132,7 +139,6 @@ private fun HeroForeground(
     modifier: Modifier = Modifier,
     actions: @Composable () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -144,16 +150,66 @@ private fun HeroForeground(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         HeroMetadataRow(item, maxPills)
-        RavenTextReveal(
-            text = item.title,
-            revealKey = item.compositeKey,
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.inkPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        HeroTitle(item, maxLines = 2)
         actions()
     }
+}
+
+@Composable
+private fun PosterHero(
+    item: MediaItem,
+    ambient: HeroAmbientConfig,
+    hasControls: Boolean,
+    pageOffset: () -> Float?,
+    actions: @Composable () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(listOf(ambient.tint.copy(alpha = 0.28f), colors.canvas)))
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 60.dp, bottom = if (hasControls) 52.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth().heroPageLayer(pageOffset) { offset ->
+                alpha = RavenMotion.computeHeroPageTransform(offset).contentAlpha
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            RavenCoverFrame(
+                siteId = item.siteId,
+                url = item.coverUrl,
+                coverAspectRatio = item.coverAspectRatio,
+                modifier = Modifier.weight(0.45f, fill = false).clip(RavenShapes.CardShape),
+            )
+            Column(
+                modifier = Modifier.weight(0.55f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HeroTitle(item, maxLines = 4)
+                item.dateLabel?.takeIf { it.isNotBlank() }?.let { label ->
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary, maxLines = 1)
+                }
+            }
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun HeroTitle(item: MediaItem, maxLines: Int) {
+    val titleStyle = MaterialTheme.typography.headlineMedium
+    RavenTextReveal(
+        text = item.title,
+        revealKey = item.compositeKey,
+        style = if (item.siteId.usesPosterCover) titleStyle.copy(lineBreak = LineBreak.Heading) else titleStyle,
+        color = LocalRavenColors.current.inkPrimary,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 private fun Modifier.heroPageLayer(

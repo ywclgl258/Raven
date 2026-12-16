@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,11 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCrimsonProgressBar
-import com.raven.app.core.designsystem.component.RavenImage
+import com.raven.app.core.designsystem.component.RavenCoverFrame
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenLinearProgress
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -131,22 +129,18 @@ internal fun DownloadPosterCover(
     // 2dp of the surrounding 6dp card gutter to match the 7dp badge inset.
     val actionGutter = 4.dp
     Box(modifier = Modifier.fillMaxWidth()) {
-        Box(
+        RavenCoverFrame(
+            siteId = item.siteId,
+            url = item.coverUrl,
+            contentDescription = item.title,
+            defaultRatio = if (item.kind == DownloadKind.VIDEO) RavenFormatters.VIDEO_ASPECT_RATIO else 3f / 4f,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(6.dp)
-                .aspectRatio(if (item.kind == DownloadKind.VIDEO) 16f / 9f else 3f / 4f)
                 .clip(RavenShapes.ControlShape)
                 .background(colors.surface2)
                 .border(0.5.dp, colors.hairline, RavenShapes.ControlShape),
         ) {
-            RavenImage(
-                url = item.coverUrl,
-                siteId = item.siteId,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

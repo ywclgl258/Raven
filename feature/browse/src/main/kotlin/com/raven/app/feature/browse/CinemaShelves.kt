@@ -20,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenHorizontalShelf
 import com.raven.app.core.designsystem.component.RavenRankedVideoCard
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenVideoCard
+import com.raven.app.core.designsystem.component.shelfCoverWidth
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -82,7 +83,7 @@ private fun PlaybackShelf(actions: HomeFeedActions, uiState: HomeUiState, naviga
                 progressFraction = wp.progressFraction.coerceAtLeast(0.03f),
                 subtitleOverride = if (audio) wp.listeningSubtitle()
                     else formatContinueWatchingSubtitle(wp.positionMs, wp.durationMs),
-                modifier = Modifier.width(214.dp),
+                modifier = Modifier.width(item.siteId.shelfCoverWidth(214.dp)),
             )
         }
     }
@@ -132,7 +133,7 @@ internal fun LazyListScope.cinemaSectionShelves(
                             onLongClick = { actions.onItemLongClick(item) },
                             progressFraction = uiState.watchProgressMap[item.id],
                             badgeText = item.extra["badge"],
-                            modifier = Modifier.width(210.dp),
+                            modifier = Modifier.width(item.siteId.shelfCoverWidth(210.dp)),
                         )
                     }
                 }

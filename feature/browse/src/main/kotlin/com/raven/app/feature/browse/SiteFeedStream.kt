@@ -58,7 +58,7 @@ internal fun ColumnScope.SiteFeedStream(
                     SiteFeedAuth(uiState, navigator, onRefresh, site)
                 }
                 SiteFeedStage.Loading -> {
-                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
+                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO, siteId = site?.id)
                 }
                 SiteFeedStage.Error -> {
                     SiteFeedError(uiState, navigator, onRefresh, site)

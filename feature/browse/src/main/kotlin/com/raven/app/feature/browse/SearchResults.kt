@@ -135,7 +135,7 @@ internal fun SingleSiteResultsBody(
             }
             SearchStage.Loading -> {
                 SearchActiveLoadingState(subtitle = "正在检索 ${activeSite.shortName}…") {
-                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO)
+                    ExploreLoadingGrid(isVideo = uiState.effectiveMediaKind == MediaKind.VIDEO, siteId = activeSite.id)
                 }
             }
             SearchStage.Error -> {

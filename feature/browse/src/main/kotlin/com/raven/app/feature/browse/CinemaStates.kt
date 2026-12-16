@@ -22,7 +22,7 @@ internal fun HomeChannelStage(
         if (uiState.featuredSections.isNotEmpty()) HomeChannelShortcuts(site.id, uiState, navigator)
     }
     if (stage == HomeStreamStage.LOADING && uiState.usesCinemaLayout) {
-        CinemaHomeSkeleton(channels)
+        CinemaHomeSkeleton(site.id, channels)
         return
     }
     val showChannels = stage != HomeStreamStage.CONTENT
