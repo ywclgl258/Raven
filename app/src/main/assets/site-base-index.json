@@ -1,280 +1,280 @@
 {
   "schemaVersion": 2,
-  "revision": 6,
+  "revision": 7,
   "entries": [
     {
       "id": "hanime1",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.HanimeSitePlugin",
-      "sha256": "4e852359d27723cc19f4a9d90b3f4568654fde9711598cca9a24ffe6f004df57"
+      "sha256": "00207a591fb4f866cbdfdf02c3f0ba1142cd188895b06eb9db18e90bd7bff28d"
     },
     {
       "id": "r34v",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.R34vSitePlugin",
-      "sha256": "a04d80692c3c18ddc72a411e89d44587cd2099b386b4a91091931560ec4ec4ee"
+      "sha256": "b14774ef5c82a5828480a25f723d47a4e4ab54b746719b2ae3a276482dd6661e"
     },
     {
       "id": "iwara",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.video.IwaraSitePlugin",
-      "sha256": "b0e49966e30a53bf4b4ff85dcc4d2311920a8bd73347338cbdb3cd604b3e2f60"
+      "sha256": "c4daf8061e3b9d33eeb6f85b4d4c29fc6c90a7f211512dc6ac2ee27351347e83"
     },
     {
       "id": "missav",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.MissavSitePlugin",
-      "sha256": "4ff476c0c9bd26bc0d78bff4f711099d413beb894bba4788c0c640bf562e1f22"
+      "sha256": "74321d5aebecaa782ab6619005750c0bbacc8aed7be68b1869aa11074933f082"
     },
     {
       "id": "rouvideo",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.RouvideoSitePlugin",
-      "sha256": "82b5214e283adec77322efe7ff53bac18399267d7b8f996e0e0f98b59b9cc320"
+      "sha256": "b9eb33bf9bfff89583ca33f25220ac7c6870c56dd0860f6e77f993629f2a4adf"
     },
     {
       "id": "pornhub",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.PornhubSitePlugin",
-      "sha256": "988fd4ac2d5d5c887c1bd380e190ca27eb20624c66b5381782595a4236b14089"
+      "sha256": "df7668e00b3c378a831da0de799231cc52c82c9ccc70d2bbd243b07a1af5f3ac"
     },
     {
       "id": "hohoj",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.HohojSitePlugin",
-      "sha256": "7aba3fec9cb959146cb89895a0d36449c6f48cbbc0c01f9b634613da6309ab7d"
+      "sha256": "77a129aeb50f543ce4e423678ab10d15b3bcd7672b649b4c4d3eee072f79bc44"
     },
     {
       "id": "leakgallery",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.video.LeakGallerySitePlugin",
-      "sha256": "c5027755750e02eb41999af2c4070a23cd06c3401cd15487c730582a70a63951"
+      "sha256": "c240d1efde8fb6c1bd04be9adf46a68931c442a922e0d42a55152d5aada8537c"
     },
     {
       "id": "javmenu",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.JavMenuSitePlugin",
-      "sha256": "091286ebd022cd46149d8c917c18c226aaa7200d15fa7e482160428e0aaebea0"
+      "sha256": "9e2c827f0f3d63974aa71a55ffe5c16dc2132b886d8e990969d456641aa8d3ec"
     },
     {
       "id": "cospie",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.video.CospieSitePlugin",
-      "sha256": "1f4aac906201f1619814cd5afc171637292069cb9fe20a0bb1279226d1e01dce"
+      "sha256": "6b81c611f12a3bdf1d4bc38c850c2a8828f109d3fc9ed1047f68b74969095410"
     },
     {
       "id": "javguru",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.JavGuruSitePlugin",
-      "sha256": "3ab4f3bd135c5f619ffa2e310eed71242827ec00b2b48dcf48c3bf2122efc0ba"
+      "sha256": "7fc1a2045ff81dcf3725e19bca644ca7aee685267349c375e5e12cd681301b64"
     },
     {
       "id": "xasiat",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.video.XasiatSitePlugin",
-      "sha256": "3abcd3427393614fbd16047175d81ae3a2c26e352b1b0e43ac49e69fc335777d"
+      "sha256": "a74bb0f24a28221b0f9afa6a3ab9c68f22512f32ad5e176dfe62cd263b1d670f"
     },
     {
       "id": "ehentai",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.EhentaiSitePlugin",
-      "sha256": "33dbbf0860c83f3b95f2bb9a67fbdccfa337b7ebaa8d67968e9b2d3b98ae1efe"
+      "sha256": "c865c4dd1ca8331ea5f98f1ab26d24ca39e1c991ad07c70459197b57ba5fae82"
     },
     {
       "id": "exhentai",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.ExhentaiSitePlugin",
-      "sha256": "3ce638f575227869e44b5b6da8a42643e703dece75c7cba176ac9db7339b077b"
+      "sha256": "676e6d7eee8f462a2d3a20e535aa2b9af79bd21d05ee5baec70b6507e7bad043"
     },
     {
       "id": "nhentai",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.NhentaiSitePlugin",
-      "sha256": "d1e4e57a6d4742488e5c57e9c9d51a5c546e91097c7aa1a398be832ac39832d5"
+      "sha256": "72d13512931a5cbfb408cf039fcede6fd1e69c8e47deeecb4be48ce6d8c3f078"
     },
     {
       "id": "hitomi",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.HitomiSitePlugin",
-      "sha256": "e484bc42c55fa3eef6dd711c51e7f14de9ec5e21c8f9e68b44c613bf10fb75a0"
+      "sha256": "5379ec92d930c16f9a8ae2c2ae6096811e07fd45b867d5ef35d582086708e213"
     },
     {
       "id": "wnacg",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.WnacgSitePlugin",
-      "sha256": "b2640bf61f52472748be12e0887aa05c148678ccfb936b91e0b28738cfc56c2d"
+      "sha256": "cf18ab73f5d822ba6d35856f8eba5ef65aaa9a8145c571b9ef884b1114063c74"
     },
     {
       "id": "jmcomic",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.JmcomicSitePlugin",
-      "sha256": "b590b10e59045b4e96e71a379b3c983f9b8ddd95d25d1bf30c4f9a8970a5085c"
+      "sha256": "4cec1ae80561253a4d8b38c85e97c4a0451ffd84daddc87e6774403b48ab1fb9"
     },
     {
       "id": "mangacopy",
       "status": "active",
-      "version": 4,
+      "version": 5,
       "entry": "com.raven.app.sites.comic.MangacopySitePlugin",
-      "sha256": "ccad3eedf7fe517ce4fd72c17ade8a86721cf885917702e7c6764bf42a373c9b"
+      "sha256": "2b090a2139bc6360c6f80326274500d361e57e6e22410ebd94f3887dfabcbb4c"
     },
     {
       "id": "relamanhua",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.comic.RelamanhuaSitePlugin",
-      "sha256": "c9cde6e64f3eb389c3ee7f13fbc7412a700b20de0ae3f1c665af45084aa7c119"
+      "sha256": "e194e10e9a259db00fe0db46be5a0fac283ebbf09b0d089442cd2ecd616ea7fc"
     },
     {
       "id": "manwa2",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.Manwa2SitePlugin",
-      "sha256": "d59b43e6d168ea168cab0c7e508996d52722a2fbb5194032dd004835d4dbf030"
+      "sha256": "9ed8f5a7c5ddba61ca1d0e7fe0ddfe4a782e1b254d0054fe4289faed38c90947"
     },
     {
       "id": "baozimh",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.BaozimhSitePlugin",
-      "sha256": "453348382506a94b2431771aeff983e89e67f9154c2d7cd84646aac577cf8a83"
+      "sha256": "9b9a5dd23286b260da2f8ea6f6593dc95c0d43db1c8342bcb8c7d602beb0bf38"
     },
     {
       "id": "hipmh",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.comic.HipmhSitePlugin",
-      "sha256": "bb6c936e8d984b2144d36686dcdf586d59db1724d8f8c80b1165f4a051ca8520"
+      "sha256": "ba39eeb5b7a68a546ab4612c6856c3ac81e4cae646c9f1c5c9f2be295f2e3e94"
     },
     {
       "id": "guazimanhua",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.comic.GuazimanhuaSitePlugin",
-      "sha256": "7fb8cf8e82e64213660a34337fb31ed9f345e364c626a562a20f0b749b83087b"
+      "sha256": "e60698a8d6273cb42e63d970a10ee89a1a1e032ad975f2dd73328be6c5483692"
     },
     {
       "id": "4khd",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.FourKhdSitePlugin",
-      "sha256": "64ad95f3818405bf032e660800eec2f3ed7e95abff145d9e96092d5f5862c31c"
+      "sha256": "0e2278854894c9bb76970501e5f08abaaf7da8f4c4af7c0e24dfc6984d110644"
     },
     {
       "id": "everia",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.EveriaSitePlugin",
-      "sha256": "6768d81afd75ea2b89a5d6c6da0e0fc8e4659b7e9ffb36a0507be9eb32cac1c5"
+      "sha256": "b456e3f0f40e19e548461143527b0a6b4c775c0948a5a4680f42c028b5571fa9"
     },
     {
       "id": "4kup",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.FourKupSitePlugin",
-      "sha256": "4fe3580801b56e60ba4c625c4ae514c8c02014fbef627ebbfc0969083613e834"
+      "sha256": "dbeda5d6f3a65cca07caeef1ab306130e3c8d563d2fb9c7b79a0a922dc68be56"
     },
     {
       "id": "galleryepic",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.GalleryEpicSitePlugin",
-      "sha256": "fbeba3ab325faf6f33093ec843ef510ba20a1cfe73017410b5507ab6918402e3"
+      "sha256": "7ba759082ff2119dacbe5ac5d1ac4a4e429bcd7408072756bbc42361d21328c7"
     },
     {
       "id": "cosplaytele",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.CosplayteleSitePlugin",
-      "sha256": "1f0752c9e4bd98797a4cbcf9ee759e1077d103152cd044c524b80e6f7f12e7c3"
+      "sha256": "03423b0e2156c90881dbeb295bad9d8eb6e1f717af9cbfebb0f00ce1b711f412"
     },
     {
       "id": "foamgirl",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.FoamGirlSitePlugin",
-      "sha256": "f091d537ebf7233dcf698d4209a44fcd81b31cb0a2f656a265bdab14277a1c60"
+      "sha256": "08ffcc1ace327e81e15fc42f9dec226a49daa13676b288f3a9787880d4ef199c"
     },
     {
       "id": "xxcosplay",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.XxCosplaySitePlugin",
-      "sha256": "06fc2e4e66ee6c0330deeaa03204439c17839903e8821ad8d9f0cc767299cc77"
+      "sha256": "9dce453dec91c79d9b9ef98fea9196dd516ceaea31cea58d7f1431c675adaeed"
     },
     {
       "id": "coswives",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.CoswivesSitePlugin",
-      "sha256": "f81cb4561f3b4fd10e8744a4c16518a6d17a4a2a92b4c74beda0624cd88215d1"
+      "sha256": "f68915dabb471a3e8c2d4073e0d9d90828b3ef8bfba897ce94295c9ff829cde9"
     },
     {
       "id": "cosblay",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.CosblaySitePlugin",
-      "sha256": "33ae1d236fac209d80e510d7bc62e381ebf16832ffa5c1d0afbc6c7def47f87e"
+      "sha256": "54db578d7b0b99da2e54f1629f1267b9664cc5a44b361727622a1fea37119918"
     },
     {
       "id": "coserslove",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.CosersloveSitePlugin",
-      "sha256": "8f3977123342c76533316d9019c00623db827b683cd9be4873899d6ae6c7521a"
+      "sha256": "4f532d22127cd6b5b13198d1ce75c173e3e157ebebb02ff452af2c485b75109c"
     },
     {
       "id": "buondua",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.BuonDuaSitePlugin",
-      "sha256": "fafe40de0d478d7f3aa079eeaf53672d1c5650e35a772350952d6c0fa6a99359"
+      "sha256": "7d59428a91d333e57ac38bd0086869cad8c3d3909b9a4d2b68f31111a7f9fc62"
     },
     {
       "id": "pixibb",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.gallery.PixiBBSitePlugin",
-      "sha256": "e28f950902a01de03b71e85722b642af54387bf925426c25de20efe768578d52"
+      "sha256": "ce049d1ac34837f219338243e10bc8d00339b11c839a4960f7e3bb877101edf0"
     },
     {
       "id": "asmr100",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.audio.Asmr100SitePlugin",
-      "sha256": "5e817999b44b12c2eda7c7e3f2519cf5a6a94ad141bcb3412af2c75810cf9885"
+      "sha256": "bf7b6b890e75f08945ab55270f23cf1632b599b3913c1f49f9681eeae9147aff"
     },
     {
       "id": "linovelib",
       "status": "active",
-      "version": 2,
+      "version": 3,
       "entry": "com.raven.app.sites.novel.LinovelibSitePlugin",
-      "sha256": "4cbb88a88d84f5228caf146c95a426444be9c3433470b6f46d785ea6af952f4d"
+      "sha256": "4d6d6564245c2b888a6177301137bb851a317fa42718e8ff8f00ab26ab9216a9"
     },
     {
       "id": "copynovel",
       "status": "active",
-      "version": 3,
+      "version": 4,
       "entry": "com.raven.app.sites.novel.CopynovelSitePlugin",
-      "sha256": "00c2c6a02793636e79c9748b51ed7d4295d203b2be6a1f21ce3c4586c1257415"
+      "sha256": "cdd24d9d5cf4eb83662bc7dd81211699ca91ef222aea86ed475bae1eb356bc7c"
     }
   ],
-  "workerSha256": "3cfca339953a858188028950a53cf05018e1d644fc63ca6d8707599196880792"
+  "workerSha256": "cacb98b8dfda2f23576ae512a3e0099f5aa9e635e84ea08191b9f1acc01e0087"
 }
