@@ -32,6 +32,7 @@ class RavenUpdater(
     usableSpaceBytes: (File) -> Long = ::availableStorageBytes,
 ) {
     private val operationMutex = Mutex()
+    internal val currentVersion: String get() = appInfo.versionName
     private val discovery = UpdateReleaseDiscovery(
         metadataClient,
         appInfo,
@@ -85,7 +86,8 @@ class RavenUpdater(
 
         val release = latest.release
         val remoteTag = release.tagName.trim()
-        if (remoteTag.isEmpty() || release.draft || release.prerelease) {
+        val version = parseSemVer(remoteTag)
+        if (version == null || version.prerelease != null || release.draft || release.prerelease) {
             return UpdateCheckOutcome.Error("未获取到有效的正式版本发布信息")
         }
         if (!isRemoteVersionNewer(remoteTag, appInfo.versionName)) {
@@ -110,9 +112,13 @@ class RavenUpdater(
                 asset = asset,
                 cachedApk = cached,
                 sourceBaseUrl = latest.baseUrl,
+                history = ReleaseHistoryBuilder(currentVersion, remoteTag).apply { add(release) }.build(),
             ),
         )
     }
+
+    internal suspend fun releaseHistory(release: RavenReleaseInfo, previous: ReleaseHistory): ReleaseHistory =
+        withContext(dispatchers.io) { discovery.history(release, previous) }
 
     /** Streams the selected asset and publishes it only after size, digest and APK verification. */
     suspend fun downloadAndVerify(
@@ -171,7 +177,7 @@ class RavenUpdater(
         const val AUTO_CHECK_INTERVAL_MS: Long = 12L * 60L * 60L * 1_000L
         internal const val MAX_METADATA_BYTES = 1024L * 1024L
         internal const val MAX_APK_BYTES = 512L * 1024L * 1024L
-        private const val MAX_RELEASE_NOTES_CHARS: Int = 2_000
+        internal const val MAX_RELEASE_NOTES_CHARS: Int = 8_000
         internal val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
 
         /** Compares numeric segments and prereleases, accepting a leading v or V. */

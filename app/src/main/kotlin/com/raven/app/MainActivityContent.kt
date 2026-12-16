@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.designsystem.component.RavenBloubLoadingIndicator
@@ -26,6 +29,7 @@ import com.raven.app.core.media.reader.clearIncognitoCache
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.feature.settings.AppLockSessionState
 import com.raven.app.feature.settings.RavenPrivacyGate
+import com.raven.app.feature.settings.StartupUpdateDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -36,24 +40,11 @@ internal fun MainActivity.MainContent() {
     val appSettings = loadedSettings ?: AppSettings()
     val unreadCountFlow = remember(subscriptionRepository) { subscriptionRepository.observeUnreadCount() }
     val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
-    val startupUpdate by StartupUpdateNotifier.latestUpdate.collectAsStateWithLifecycle()
     val lockState by appLockCoordinator.state.collectAsStateWithLifecycle()
     val safeCoverMode = lockState.safeCoverMode || lockState.isDecoySession
     val hostSnackbarState = rememberHostSnackbar(hostNotices)
     val privateSession by privateLibrary.session.collectAsState()
     SecureHostWindow(loadedSettings?.privacyScreenSecure, privateSession.unlocked)
-    LaunchedEffect(startupUpdate?.release?.tagName, lockState.isLocked, lockState.lockInitialized) {
-        val available = startupUpdate ?: return@LaunchedEffect
-        if (lockState.isLocked || !lockState.lockInitialized) return@LaunchedEffect
-        if (!StartupUpdateNotifier.consumeToastFor(available.release.tagName)) return@LaunchedEffect
-        postHostNotice(
-            message = "发现新版本 ${available.release.tagName}，可在设置中查看",
-            actionLabel = "查看",
-            duration = SnackbarDuration.Long,
-        ) {
-            requests.pendingNavigationRoute = RavenRoute.Settings()
-        }
-    }
     RavenHostTheme(appSettings, safeCoverMode) {
         RavenPrivacyGate(
             coordinator = appLockCoordinator,
@@ -113,6 +104,7 @@ private fun MainActivity.MainNavigation(
             }
         }
     }
+    val navController = rememberNavController()
     RavenAppShell(
         siteRegistry = siteRegistry,
         hostActions = this,
@@ -132,8 +124,35 @@ private fun MainActivity.MainNavigation(
             railExtended = appSettings.railExtended,
             onToggleRailExtended = toggleRailExtended,
         ),
-        navController = rememberNavController(),
+        navController = navController,
         hostSnackbarState = hostSnackbarState,
+    )
+    if (!decoy && appSettings.autoUpdateCheck && requests.pendingSharedLink == null) {
+        StartupUpdatePrompt(navController)
+    }
+}
+
+@Composable
+private fun MainActivity.StartupUpdatePrompt(navController: NavHostController) {
+    val pending by startupUpdates.state.collectAsStateWithLifecycle()
+    val state = pending ?: return
+    val entry by navController.currentBackStackEntryAsState()
+    if (entry?.destination?.hasRoute<RavenRoute.Settings>() != false) return
+    if (state.update.readyApk != null) {
+        LaunchedEffect(state.update.readyApk) {
+            lifecycle.withResumed {
+                if (appLockCoordinator.state.value.allowsOwnerAccess) {
+                    startupUpdates.takePendingInstall()?.let(::openAppUpdateInstaller)
+                }
+            }
+        }
+        return
+    }
+    StartupUpdateDialog(
+        state = state,
+        onDownload = startupUpdates::downloadAndInstall,
+        onRetryHistory = startupUpdates::loadHistory,
+        onDismiss = startupUpdates::dismiss,
     )
 }
 

@@ -64,7 +64,7 @@ data class RavenAppInfo(
 }
 
 @Serializable
-data class GitHubReleaseDto(
+internal data class GitHubReleaseDto(
     val id: Long = 0L,
     @SerialName("tag_name") val tagName: String = "",
     val name: String = "",
@@ -73,6 +73,16 @@ data class GitHubReleaseDto(
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     val assets: List<GitHubReleaseAssetDto> = emptyList(),
+    val history: List<ReleaseNotesDto> = emptyList(),
+)
+
+@Serializable
+internal data class ReleaseNotesDto(
+    @SerialName("tag_name") val tagName: String = "",
+    val name: String? = null,
+    val body: String? = null,
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
 )
 
 @Serializable
@@ -129,6 +139,7 @@ data class RavenReleaseInfo(
     val cachedApk: File? = null,
     /** The endpoint that supplied this metadata; downloads must stay on the same working source. */
     val sourceBaseUrl: String? = null,
+    val history: ReleaseHistory = ReleaseHistory(emptyList(), complete = false),
 )
 
 sealed interface UpdateCheckOutcome {

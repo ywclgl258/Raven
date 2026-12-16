@@ -1,6 +1,6 @@
 package com.raven.app.feature.settings
 
-import kotlinx.coroutines.CancellationException
+import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,14 +20,7 @@ internal class SettingsUpdateController(
             auxState.update { it.copy(updateState = UpdateUiState.Checking) }
             when (val outcome = ravenUpdater.checkForUpdate(manual = manual)) {
                 is UpdateCheckOutcome.UpdateAvailable -> {
-                    auxState.update {
-                        it.copy(
-                            updateState = UpdateUiState.Available(
-                                release = outcome.release,
-                                readyApk = outcome.release.cachedApk,
-                            ),
-                        )
-                    }
+                    auxState.update { it.copy(updateState = UpdateUiState.Available(outcome.release)) }
                 }
                 is UpdateCheckOutcome.UpToDate -> {
                     auxState.update {
@@ -60,47 +53,13 @@ internal class SettingsUpdateController(
     fun downloadAvailableUpdate() {
         val current = auxState.value.updateState as? UpdateUiState.Available ?: return
         if (current.isDownloading) return
-        val release = current.release
         updateJob?.cancel()
         updateJob = scope.launch {
-            auxState.update {
-                it.copy(
-                    updateState = current.copy(
-                        isDownloading = true,
-                        downloadProgress = UpdateDownloadProgress(0L, release.asset.sizeBytes),
-                        downloadError = null,
-                    ),
-                )
-            }
-            try {
-                val verifiedFile = ravenUpdater.downloadAndVerify(release) { progress ->
-                    auxState.update { state ->
-                        val active = state.updateState as? UpdateUiState.Available ?: return@update state
-                        state.copy(updateState = active.copy(downloadProgress = progress))
-                    }
-                }
+            ravenUpdater.downloadUpdate(current) { next ->
                 auxState.update { state ->
-                    val active = state.updateState as? UpdateUiState.Available ?: return@update state
-                    state.copy(
-                        updateState = active.copy(
-                            isDownloading = false,
-                            downloadProgress = UpdateDownloadProgress(release.asset.sizeBytes, release.asset.sizeBytes),
-                            readyApk = verifiedFile,
-                            downloadError = null,
-                        ),
-                    ).withFeedback("更新包 ${release.tagName} 已下载并通过签名校验")
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                auxState.update { state ->
-                    val active = state.updateState as? UpdateUiState.Available ?: return@update state
-                    state.copy(
-                        updateState = active.copy(
-                            isDownloading = false,
-                            downloadError = e.message ?: "更新包下载或校验失败",
-                        ),
-                    )
+                    if (state.updateState !is UpdateUiState.Available) return@update state
+                    val feedback = next.readyApk?.let { "更新包 ${next.release.tagName} 已下载并通过签名校验" }
+                    state.copy(updateState = next).withFeedback(feedback)
                 }
             }
         }
@@ -114,4 +73,28 @@ internal class SettingsUpdateController(
             it.copy(updateState = UpdateUiState.Idle).withFeedback("已取消更新下载".takeIf { wasDownloading })
         }
     }
+}
+
+internal suspend fun RavenUpdater.downloadUpdate(
+    current: UpdateUiState.Available,
+    onChange: (UpdateUiState.Available) -> Unit,
+) {
+    val release = current.release
+    val size = release.asset.sizeBytes
+    val downloading = current.copy(
+        isDownloading = true,
+        downloadProgress = UpdateDownloadProgress(0L, size),
+        readyApk = null,
+        downloadError = null,
+    )
+    onChange(downloading)
+    val result = suspendRunCatching {
+        downloadAndVerify(release) { onChange(downloading.copy(downloadProgress = it)) }
+    }
+    onChange(
+        result.fold(
+            onSuccess = { current.copy(readyApk = it, downloadProgress = UpdateDownloadProgress(size, size), downloadError = null) },
+            onFailure = { current.copy(readyApk = null, downloadError = it.message ?: "更新包下载或校验失败") },
+        ),
+    )
 }

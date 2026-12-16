@@ -131,6 +131,28 @@ class StructureTests(unittest.TestCase):
         # Manifest must be written only after the asset exists.
         self.assertTrue((self.ws.web_root / "raven/releases/assets/9000014").is_file())
 
+    def test_manifest_keeps_public_notes_across_retries_and_asset_pruning(self) -> None:
+        for version in (1, 2, 2, 3, 4):
+            self.publish(
+                self.ws.apk(seed=version), self.ws.properties(version_name=f"1.0.{version}", version_code=version),
+                release_notes=f"优化 {version}", keep_previous=0,
+            )
+        self.assertEqual(
+            [{"tag_name": f"v1.0.{version}", "body": f"优化 {version}"} for version in (3, 2, 1)],
+            self.ws.manifest()["history"],
+        )
+        self.assertNotIn("9000001", self.ws.assets())
+
+    def test_notes_budget_keeps_newest_versions_without_oversizing_next_manifest(self) -> None:
+        previous = {"tag_name": "v1.1.0", "body": "最新",
+                    "history": [{"tag_name": f"v1.0.{v}", "body": "字" * 8000} for v in range(40, 0, -1)]}
+        manifest = {"tag_name": "v1.2.0", "body": "更" * 8000}
+        manifest["history"] = support.publisher._release_notes_history(manifest, previous)
+        self.assertEqual("v1.1.0", manifest["history"][0]["tag_name"])
+        self.assertLess(len(manifest["history"]), 41)
+        encoded = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8") + b"\n"
+        self.assertLessEqual(len(encoded), support.publisher.MAX_MANIFEST_BYTES)
+
     def test_manifest_write_failure_leaves_previous_release_servable(self) -> None:
         first = self.ws.apk(seed=1)
         self.publish(first, self.ws.properties(version_name="1.0.0", version_code=10))

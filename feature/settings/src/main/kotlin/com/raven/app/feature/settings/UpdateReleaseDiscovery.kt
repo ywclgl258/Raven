@@ -2,6 +2,7 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.network.awaitResponse
+import com.raven.app.core.sitespi.suspendRunCatching
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -16,7 +17,10 @@ internal class UpdateReleaseDiscovery(
     private val appInfo: RavenAppInfo,
     val primaryBaseUrl: String,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
     sealed interface Result {
         data class Latest(val release: GitHubReleaseDto, val baseUrl: String) : Result
@@ -86,16 +90,44 @@ internal class UpdateReleaseDiscovery(
         }
     }
 
-    private suspend fun fetchLatestRelease(endpoint: UpdateEndpoint): GitHubReleaseDto {
+    suspend fun history(release: RavenReleaseInfo, previous: ReleaseHistory): ReleaseHistory {
+        val history = ReleaseHistoryBuilder(appInfo.versionName, release.tagName, previous.versions)
+        val complete = suspendRunCatching {
+            fetchHistoryPages(history)
+        }.onFailure { RavenLog.w(UPDATE_LOG_TAG, "release history unavailable", it) }.getOrDefault(false)
+        if (complete || release.sourceBaseUrl != primaryBaseUrl) return history.build(complete)
+        val endpoint = mirrorEndpoint() ?: return history.build(complete = false)
+        val mirror = suspendRunCatching { fetchLatestRelease(endpoint) }
+            .onFailure { RavenLog.w(UPDATE_LOG_TAG, "mirror history unavailable", it) }
+            .getOrNull() ?: return history.build(complete = false)
+        if (mirror.draft || mirror.prerelease) return history.build(complete = false)
+        history.add(mirror)
+        return history.build(history.includesInstalledVersion && mirror.tagName.trim() == release.tagName)
+    }
+
+    private suspend fun fetchHistoryPages(history: ReleaseHistoryBuilder): Boolean {
+        for (page in 1..MAX_HISTORY_PAGES) {
+            val url = "$primaryBaseUrl?per_page=$HISTORY_PAGE_SIZE&page=$page"
+            val entries = json.decodeFromString<List<ReleaseNotesDto>>(fetchMetadata(url, "GitHub"))
+            history.add(entries)
+            if (history.includesInstalledVersion || entries.size < HISTORY_PAGE_SIZE) return true
+        }
+        return false
+    }
+
+    private suspend fun fetchLatestRelease(endpoint: UpdateEndpoint): GitHubReleaseDto =
+        json.decodeFromString(GitHubReleaseDto.serializer(), fetchMetadata("${endpoint.baseUrl}/latest", endpoint.label))
+
+    private suspend fun fetchMetadata(url: String, label: String): String {
         val request = Request.Builder()
-            .url("${endpoint.baseUrl}/latest")
+            .url(url)
             .header("Accept", "application/vnd.github+json, application/json")
             .header("Cache-Control", "no-cache")
             .header("User-Agent", "Raven/${appInfo.versionName} (Android)")
             .build()
         return client.newCall(request).awaitResponse().use { response ->
             if (response.code == 403 || response.code == 429) {
-                throw IOException("${endpoint.label} 请求受限 (HTTP ${response.code})")
+                throw IOException("$label 请求受限 (HTTP ${response.code})")
             }
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code}")
@@ -106,29 +138,20 @@ internal class UpdateReleaseDiscovery(
             if (body.contentLength() > limit || source.request(limit + 1L)) {
                 throw IOException("发布清单超过大小上限")
             }
-            json.decodeFromString(GitHubReleaseDto.serializer(), source.readUtf8())
+            source.readUtf8()
         }
+    }
+
+    private companion object {
+        const val HISTORY_PAGE_SIZE = 20
+        const val MAX_HISTORY_PAGES = 50
     }
 }
 
 internal fun isNewerReleaseTag(remoteTag: String, currentVersion: String): Boolean {
     val remote = parseSemVer(remoteTag) ?: return false
     val current = parseSemVer(currentVersion) ?: return false
-
-    val maxLen = maxOf(remote.numbers.size, current.numbers.size)
-    for (i in 0 until maxLen) {
-        val r = remote.numbers.getOrElse(i) { 0 }
-        val c = current.numbers.getOrElse(i) { 0 }
-        if (r != c) return r > c
-    }
-
-    // Equal numeric segments: stable > prerelease.
-    val rPre = remote.prerelease
-    val cPre = current.prerelease
-    if (rPre == null && cPre == null) return false
-    if (rPre == null) return true
-    if (cPre == null) return false
-    return comparePrerelease(rPre, cPre) > 0
+    return remote > current
 }
 
 internal fun chooseReleaseAsset(
@@ -175,19 +198,27 @@ private fun isCompatPackageName(name: String): Boolean {
     return lower.contains("-compat") || lower.contains("_compat")
 }
 
-private data class ParsedVersion(val numbers: List<Int>, val prerelease: String?)
+internal data class ParsedVersion(val numbers: List<Int>, val prerelease: String?) : Comparable<ParsedVersion> {
+    override fun compareTo(other: ParsedVersion): Int {
+        for (i in 0 until maxOf(numbers.size, other.numbers.size)) {
+            val result = numbers.getOrElse(i) { 0 }.compareTo(other.numbers.getOrElse(i) { 0 })
+            if (result != 0) return result
+        }
+        if (prerelease == other.prerelease) return 0
+        if (prerelease == null) return 1
+        if (other.prerelease == null) return -1
+        return comparePrerelease(prerelease, other.prerelease)
+    }
+}
 
-private fun parseSemVer(raw: String): ParsedVersion? {
+internal fun parseSemVer(raw: String): ParsedVersion? {
     val cleaned = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+')
     if (cleaned.isEmpty()) return null
     val dashIdx = cleaned.indexOf('-')
     val numericPart = if (dashIdx >= 0) cleaned.substring(0, dashIdx) else cleaned
     val prePart = if (dashIdx >= 0) cleaned.substring(dashIdx + 1).trim().takeIf { it.isNotEmpty() } else null
-    val segments = numericPart.split('.').map { seg ->
-        seg.takeWhile(Char::isDigit).toIntOrNull()
-    }
-    if (segments.isEmpty() || segments.all { it == null }) return null
-    return ParsedVersion(numbers = segments.map { it ?: 0 }, prerelease = prePart)
+    val segments = numericPart.split('.').map { it.toIntOrNull()?.takeIf { number -> number >= 0 } ?: return null }
+    return ParsedVersion(numbers = segments, prerelease = prePart)
 }
 
 private fun comparePrerelease(a: String, b: String): Int {
