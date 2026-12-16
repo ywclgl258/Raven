@@ -19,6 +19,8 @@ import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WorkLayout
+import com.raven.app.core.model.accountSection
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.GallerySource
@@ -46,6 +48,9 @@ class IwaraSitePlugin @JvmOverloads constructor(
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
     override val authProvider: AuthProvider = session
+    override val accountFolders = AccountFolders(
+        id, sessionStore, "我的播放列表", MediaKind.VIDEO, feeds::playlists, feeds::playlistVideos,
+    )
     override val feedSource: FeedSource = feeds
     override val searchSource: SearchSource = feeds
     override val videoSource: VideoSource = IwaraVideoSource(api, clockMs)
@@ -123,6 +128,8 @@ class IwaraSitePlugin @JvmOverloads constructor(
                     defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO, requiresAuth = true,
                     groupTitle = FOLLOWING_GROUP, accountList = SiteAccountList.SUBSCRIPTIONS,
                 ),
+                accountSection("favorites", "我喜欢的视频", SiteAccountList.LIKES, MediaKind.VIDEO),
+                accountSection("favorites-images", "我喜欢的图库", SiteAccountList.LIKES, MediaKind.PHOTO),
             ),
             searchScopes = listOf(
                 SearchScope.ALL,

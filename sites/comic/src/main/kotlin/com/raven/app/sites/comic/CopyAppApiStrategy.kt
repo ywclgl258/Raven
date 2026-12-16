@@ -1,9 +1,10 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.sitespi.WorkReplySource
-import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -12,14 +13,18 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkReplySource
+import com.raven.app.core.sitespi.completeLogin
+import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.sitespi.readCopyAccountList
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
 
 /** App API transport, lazy configuration refresh and account session handling. */
 internal class CopyAppApiStrategy(
@@ -65,6 +70,7 @@ internal class CopyAppApiStrategy(
             pseudoId = pseudo,
             epochMillis = clockMs(),
         )
+        val epoch = store.authEpoch(SiteId.MANGACOPY)
         val credentialHosts = CopyHotApiSupport.COPY_API_HOSTS
         var response: SiteHttpResponse? = null
         var lastFailure: SiteException? = null
@@ -115,22 +121,11 @@ internal class CopyAppApiStrategy(
         val resolvedName = results.safeString("nickname")
             .ifBlank { results.safeString("username") }
             .ifBlank { cleanUser }
-        store.saveBearerToken(SiteId.MANGACOPY, token, resolvedName)
-        return AuthState(
-            isAuthenticated = true,
-            username = resolvedName,
-            epoch = store.authEpoch(SiteId.MANGACOPY),
-        )
+        return store.completeLogin(SiteId.MANGACOPY, epoch, CopyAppProtocol.loginResult(resolvedName, token, headers))
     }
 
     override suspend fun logout() {
-        val token = sessionStore?.getBearerToken(SiteId.MANGACOPY)
-        if (!token.isNullOrBlank()) {
-            httpClient.logoutCopyAccount(SiteId.MANGACOPY, CopyHotApiSupport.COPY_API_HOSTS) {
-                buildCopyHeaders(token)
-            }
-        }
-        sessionStore?.clearSite(SiteId.MANGACOPY)
+        CopyAppProtocol.logoutCopyAccount(httpClient, SiteId.MANGACOPY, sessionStore, headers = ::buildCopyHeaders)
     }
 
     override suspend fun currentAuthState(): AuthState {
@@ -139,6 +134,7 @@ internal class CopyAppApiStrategy(
         return AuthState(
             isAuthenticated = !token.isNullOrBlank(),
             username = store.getUsername(SiteId.MANGACOPY),
+            sessionExpired = store.sessionExpired(SiteId.MANGACOPY),
             epoch = store.authEpoch(SiteId.MANGACOPY),
         )
     }
@@ -192,6 +188,11 @@ internal class CopyAppApiStrategy(
         throw lastError ?: SiteException.Network("拷贝漫画接口节点均不可用", siteId = SiteId.MANGACOPY)
     }
 
+    suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =
+        readCopyAccountList(sessionStore, httpClient, CopyHotApiSupport.COPY_API_HOSTS, section, request, "comics", ::buildCopyHeaders) {
+            CopyHotApiSupport.parseComicSummary(it, SiteId.MANGACOPY, MangacopySitePlugin.BASE_URL)
+        }
+
     private fun buildCopyHeaders(token: String?): Map<String, String> {
         val (device, pseudo) = CopyHotApiSupport.stableDeviceIdentity(sessionStore, SiteId.MANGACOPY)
         return CopyHotApiSupport.buildCopyAppHeaders(
@@ -205,12 +206,4 @@ internal class CopyAppApiStrategy(
 
     private fun isCredentialHost(host: String): Boolean =
         CopyHotApiSupport.isPinnedApiHost(host, CopyHotApiSupport.COPY_API_HOSTS)
-}
-
-internal suspend fun HttpClientAdapter.logoutCopyAccount(
-    siteId: SiteId,
-    apiHosts: Iterable<String>,
-    headers: () -> Map<String, String>,
-) {
-    CopyAppProtocol.logoutCopyAccount(this, siteId, apiHosts, headers)
 }

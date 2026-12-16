@@ -75,7 +75,10 @@ object SiteWorker {
     private suspend fun login(plugin: SitePlugin, payload: String, sessions: InMemorySiteSessionStore): String {
         require(plugin.id.isLive)
         val input = Json.decodeFromString<Map<String, String>>(payload)
-        val state = plugin.authProvider.loginWithCredentials(input.getValue("username"), input.getValue("password"))
+        val username = input.getValue("username")
+        val password = input.getValue("password")
+        plugin.authProvider.credentialCandidate(username, password)?.let { return Json.encodeToString(it) }
+        val state = plugin.authProvider.loginWithCredentials(username, password)
         require(state.isAuthenticated)
         return Json.encodeToString(sessions.loginResult(plugin.id))
     }

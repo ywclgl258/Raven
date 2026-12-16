@@ -5,13 +5,16 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
+import com.raven.app.core.sitespi.CopyAppProtocol
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteLoginResult
+import com.raven.app.core.sitespi.completeLogin
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeInt
-import com.raven.app.core.sitespi.safeObject
 
 internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider = object : AuthProvider {
     override val credentialEndpoints get() = CopyHotApiSupport.HOTMANGA_API_HOSTS.map { "https://$it/api/v3/login" }.toSet()
@@ -28,6 +31,7 @@ internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider 
 
         val salt = SecureRandom().nextInt(9000) + 1000
         val encodedPassword = CopyHotApiSupport.encodeLoginPassword(password, salt)
+        val epoch = store.authEpoch(SiteId.RELAMANHUA)
         val preferredHost = plugin.apiRouter.activeHost(
             plugin.httpClient.currentRouteKey(
                 listOf("https://${CopyHotApiSupport.HOTMANGA_API_HOSTS.first()}/api/v3/comics"),
@@ -89,22 +93,14 @@ internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider 
         val resolvedName = results.safeString("nickname")
             .ifBlank { results.safeString("username") }
             .ifBlank { cleanUser }
-        store.saveBearerToken(SiteId.RELAMANHUA, token, resolvedName)
-        return AuthState(
-            isAuthenticated = true,
-            username = resolvedName,
-            epoch = store.authEpoch(SiteId.RELAMANHUA),
-        )
+        return store.completeLogin(SiteId.RELAMANHUA, epoch, SiteLoginResult(resolvedName, token))
     }
 
     override suspend fun logout() {
-        val token = plugin.sessionStore?.getBearerToken(SiteId.RELAMANHUA)
-        if (!token.isNullOrBlank()) {
-            plugin.httpClient.logoutCopyAccount(SiteId.RELAMANHUA, CopyHotApiSupport.HOTMANGA_API_HOSTS) {
-                CopyHotApiSupport.buildHotmangaHeaders(token)
-            }
-        }
-        plugin.sessionStore?.clearSite(SiteId.RELAMANHUA)
+        CopyAppProtocol.logoutCopyAccount(
+            plugin.httpClient, SiteId.RELAMANHUA, plugin.sessionStore,
+            CopyHotApiSupport.HOTMANGA_API_HOSTS, CopyHotApiSupport::buildHotmangaHeaders,
+        )
     }
 
     override suspend fun currentAuthState(): AuthState {
@@ -113,6 +109,7 @@ internal fun relamanhuaAuthProvider(plugin: RelamanhuaSitePlugin): AuthProvider 
         return AuthState(
             isAuthenticated = !token.isNullOrBlank(),
             username = store.getUsername(SiteId.RELAMANHUA),
+            sessionExpired = store.sessionExpired(SiteId.RELAMANHUA),
             epoch = store.authEpoch(SiteId.RELAMANHUA),
         )
     }

@@ -28,6 +28,55 @@ class EhWatchedFeedTest {
     private suspend fun feedFailure(request: FeedRequest = watched): Throwable? =
         suspendRunCatching { plugin.feedSource.loadFeed(request) }.exceptionOrNull()
 
+    @Test
+    fun favoritesRequireLoginAndNeverAcceptPublicOrWatchedCursors() = runTest {
+        val favorites = watched.copy(section = "favorites")
+        body = listing("Saved") + """<a id="unext" href="/favorites.php?next=711">next</a>"""
+        val page = plugin.feedSource.loadFeed(favorites)
+        assertEquals("Saved", page.items.single().title)
+        assertEquals("https://e-hentai.org/favorites.php?next=711", page.nextCursor)
+        assertFalse(http.recordedRequests.single().allowCache)
+        assertTrue(feedFailure(watched.copy(cursor = page.nextCursor)) is SiteException.ParseError)
+        body = "<p>No hits found</p>"
+        assertTrue(plugin.feedSource.loadFeed(favorites.copy(cursor = page.nextCursor, page = 2)).items.isEmpty())
+        plugin.authProvider.logout()
+        assertTrue(feedFailure(favorites) is SiteException.AuthRequired)
+        assertEquals(2, http.recordedRequests.size)
+    }
+
+    @Test
+    fun favoriteFoldersBindCursorsAndNeverReuseAnOldSelection() = runTest {
+        val groups = plugin.accountFolders
+        body = """<div class="fp" onclick="document.location='/favorites.php?favcat=2'"><span>5</span><span>Art</span></div>
+            <a href="/favorites.php?favcat=0">Books</a><a href="/favorites.php?favcat=all">All</a>"""
+        val folders = groups.list(1).folders
+        assertEquals(listOf("Art", "Books"), folders.map { it.title })
+        val request = watched.copy(section = groups.section.id, category = folders.first().id)
+        body = listing("Private") + """<a id="unext" href="/favorites.php?favcat=2&amp;next=711">next</a>"""
+        val page = groups.load(request)
+        assertEquals("Private", page.items.single().title)
+        assertTrue(http.recordedRequests.last().url.contains("favcat=2"))
+        assertTrue(groups.load(request.copy(page = 2, cursor = page.nextCursor)).items.isNotEmpty())
+        val wrong = request.copy(page = 2, cursor = "https://e-hentai.org/favorites.php?favcat=3")
+        assertTrue(suspendRunCatching { groups.load(wrong) }.exceptionOrNull() is SiteException.ParseError)
+        sessions.saveCookies(plugin.id, mapOf("ipb_member_id" to "77", "ipb_pass_hash" to "next"))
+        assertTrue(suspendRunCatching { groups.load(request) }.exceptionOrNull() is SiteException.ParseError)
+        assertEquals(3, http.recordedRequests.size)
+    }
+
+    @Test
+    fun dedicatedLoginRedirectOnlyExpiresTheOriginatingLogin() = runTest {
+        finalUrl = "https://exhentai.org/bounce_login.php"
+        val ex = ExhentaiSitePlugin(http, sessions)
+        val denied = suspendRunCatching { ex.feedSource.loadFeed(watched.copy(siteId = ex.id)) }
+        assertTrue(denied.exceptionOrNull() is SiteException.AuthRequired)
+        assertTrue(plugin.authProvider.currentAuthState().isAuthenticated)
+        finalUrl = "https://e-hentai.org/bounce_login.php?b=d"
+        assertTrue(feedFailure() is SiteException.AuthRequired)
+        assertTrue(plugin.authProvider.currentAuthState().sessionExpired)
+        assertFalse(ex.authProvider.currentAuthState().isAuthenticated)
+    }
+
     private fun listing(title: String) =
         """<table class="itg"><tr><td><a href="/g/711/abc123/">$title</a></td></tr></table>"""
 

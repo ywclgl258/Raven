@@ -11,8 +11,10 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.SiteLoginResult
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.completeLogin
 import com.raven.app.core.sitespi.cookieRequestHeaders
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -44,6 +46,7 @@ internal class HanimeAuthProvider(
         if (trimmedEmail.isBlank() || password.isEmpty()) {
             throw SiteException.AuthRequired("请填写邮箱和密码", siteId = SiteId.HANIME1)
         }
+        val epoch = sessionStore.authEpoch(SiteId.HANIME1)
         val candidate = LinkedHashMap<String, String>()
         val challenge = seedBotManagementCookies(candidate)
         val loginUrl = "${HanimeSitePlugin.BASE_URL}/login"
@@ -60,7 +63,7 @@ internal class HanimeAuthProvider(
                 fields = linkedMapOf("_token" to token, "email" to trimmedEmail, "password" to password),
                 siteId = SiteId.HANIME1,
                 headers = requestHeadersFor(candidate, challenge),
-                followRedirects = true,
+                followRedirects = false,
                 sessionScope = RequestSessionScope.ISOLATED,
             )
         }
@@ -76,14 +79,22 @@ internal class HanimeAuthProvider(
             throw SiteException.AuthRequired("邮箱或密码错误，或站点要求完成验证", siteId = SiteId.HANIME1)
         }
         candidate.putAll(VideoSiteSupport.extractSetCookies(verifyResp))
-        val userId = HanimeSitePlugin.extractUserId(verifyResp.bodyText())?.takeIf { it.isNotBlank() }
-        return persistAccountSession(candidate, userId = userId, email = trimmedEmail, username = trimmedEmail)
+        requireHanimeSessionCookie(candidate)
+        val userId = HanimeSitePlugin.extractUserId(verifyResp.bodyText()) ?: run {
+            val home = executeIsolatedGet("${HanimeSitePlugin.BASE_URL}/", candidate, challenge)
+            val body = VideoSiteSupport.ensureSuccess(home, SiteId.HANIME1, checkChallenge = true)
+            candidate.putAll(VideoSiteSupport.extractSetCookies(home))
+            HanimeSitePlugin.extractUserId(body)
+                ?: throw SiteException.AuthRequired("未能确认登录账号，请使用网页登录", SiteId.HANIME1)
+        }
+        return persistAccountSession(candidate, userId, trimmedEmail, epoch)
     }
 
     override suspend fun logout() = sessionStore.clearSite(SiteId.HANIME1)
 
     override suspend fun importCookies(cookies: Map<String, String>): AuthState {
         requireHanimeSessionCookie(cookies)
+        val epoch = sessionStore.authEpoch(SiteId.HANIME1)
         val storedChallenge = sessionStore.getChallengeSession(SiteId.HANIME1)?.takeIf { it.isValid() }
         val probeCookies = LinkedHashMap(cookies)
         if (probeCookies[ChallengeSession.COOKIE_NAME].isNullOrBlank() && storedChallenge != null) {
@@ -101,7 +112,7 @@ internal class HanimeAuthProvider(
         if (VideoSiteSupport.isChallengeResponse(verifyResp, body)) {
             throw SiteException.Forbidden(isChallenge = true, message = "Hanime1 验证被浏览器挑战拦截，请稍后重试", siteId = SiteId.HANIME1)
         }
-        return verifyAndPersistImportedHtml(cookies, body)
+        return verifyAndPersistImportedHtml(cookies, body, epoch)
     }
 
     override suspend fun importCookiesFromVerifiedPage(
@@ -130,38 +141,35 @@ internal class HanimeAuthProvider(
         } else null
         return AuthState(
             isAuthenticated = isAuthenticated, username = resolvedUsername, epoch = sessionStore.authEpoch(SiteId.HANIME1),
-            sessionExpired = knownAccount && !isAuthenticated,
+            sessionExpired = sessionStore.sessionExpired(SiteId.HANIME1) || (knownAccount && !isAuthenticated),
         )
     }
 
-    private fun verifyAndPersistImportedHtml(cookies: Map<String, String>, html: String): AuthState {
+    private suspend fun verifyAndPersistImportedHtml(
+        cookies: Map<String, String>, html: String, epoch: Long = sessionStore.authEpoch(SiteId.HANIME1),
+    ): AuthState {
         val accountUserId = HanimeSitePlugin.extractUserId(html)
             ?: throw SiteException.AuthRequired("Hanime1 返回的是匿名首页（HTTP 200），该 Cookie 未登录任何账号，请重新登录", siteId = SiteId.HANIME1)
         val previousUserId = sessionStore.getSecret(SiteId.HANIME1, HANIME_USER_ID_KEY)
         val previousEmail = if (previousUserId == null || previousUserId == accountUserId) {
             sessionStore.getSecret(SiteId.HANIME1, HANIME_ACCOUNT_EMAIL_KEY)?.takeIf { it.isNotBlank() }
         } else null
-        return persistAccountSession(cookies, userId = accountUserId, email = previousEmail, username = previousEmail ?: "UID $accountUserId")
+        return persistAccountSession(cookies, accountUserId, previousEmail, epoch)
     }
 
-    private fun persistAccountSession(
-        cookies: Map<String, String>,
-        userId: String?,
-        email: String?,
-        username: String,
+    private suspend fun persistAccountSession(
+        cookies: Map<String, String>, userId: String, email: String?, epoch: Long,
     ): AuthState {
-        sessionStore.storeSessionSnapshot(
-            siteId = SiteId.HANIME1,
+        val result = SiteLoginResult(
+            username = email ?: "UID $userId",
             cookies = cookies.filterKeys { !it.equals(ChallengeSession.COOKIE_NAME, ignoreCase = true) },
             secrets = buildMap {
                 put(SESSION_MARKER_KEY, "1")
                 put(HANIME_USER_ID_KEY, userId)
-                put(HANIME_ACCOUNT_EMAIL_KEY, email)
+                if (email != null) put(HANIME_ACCOUNT_EMAIL_KEY, email)
             },
-            bumpEpoch = true,
         )
-        sessionStore.saveUsername(SiteId.HANIME1, username)
-        return AuthState(isAuthenticated = true, username = username, epoch = sessionStore.authEpoch(SiteId.HANIME1))
+        return sessionStore.completeLogin(SiteId.HANIME1, epoch, result)
     }
 
     private suspend fun executeIsolatedGet(

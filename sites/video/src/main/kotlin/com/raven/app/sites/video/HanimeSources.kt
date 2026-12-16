@@ -21,6 +21,7 @@ import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
 import com.raven.app.core.sitespi.numberedFeedPage
+import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -127,6 +128,11 @@ private class HanimePrivatePage(
         // VideoSiteHttp can retry after a 429; check again after its backoff.
         requireCurrentSession()
         val response = http.execute(request)
+        if (response.code == 401 && !response.fromCache && !VideoSiteSupport.isChallengeResponse(response, response.bodyText()) &&
+            sitePath(response.finalUrl) == sitePath(request.url)
+        ) {
+            store.rejectSession(SiteId.HANIME1, authEpoch)
+        }
         // An error response can also delete the last cookie, before normal HTTP error mapping.
         if (!response.isSuccessful) requireCurrentSession()
         return response
@@ -143,9 +149,11 @@ private class HanimePrivatePage(
 
     fun verifyResponse(url: String, response: SiteHttpResponse, doc: Document) {
         // The cookie summary can outlive the actual cookie. Author links are not login evidence.
-        val profile = doc.select("a#user-modal-trigger[href]").singleOrNull()?.absUrl("href")
+        if (!response.fromCache && sitePath(response.finalUrl) == "/login") {
+            store.rejectSession(SiteId.HANIME1, authEpoch)
+        }
         if (response.fromCache || sitePath(response.finalUrl) != sitePath(url) ||
-            profile == null || sitePath(profile) != "/user/$userId"
+            HanimeRoutes.extractUserId(doc) != userId
         ) {
             authRequired()
         }

@@ -70,6 +70,7 @@ internal fun SettingsAccountRows(
                         } else {
                             val shared = entry.descriptor.id.accountId != entry.descriptor.id
                             when {
+                                entry.authState.sessionExpired -> "登录已过期"
                                 isAuthenticated && shared && entry.descriptor.networkProfile.requiresAuthGate -> "共享登录"
                                 isAuthenticated -> "已登录"
                                 else -> "未登录"

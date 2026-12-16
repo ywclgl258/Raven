@@ -5,9 +5,16 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.AccountFolder
+import com.raven.app.core.sitespi.AccountFolderPage
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.SiteHttpResponse
+import com.raven.app.core.sitespi.readAccount
+import com.raven.app.core.sitespi.rejectSession
+import org.jsoup.Jsoup
 
 /**
  * Feed/search request handling for [EhSharedEngine].
@@ -33,11 +40,64 @@ internal suspend fun EhSharedEngine.ehSearch(request: FeedRequest): FeedPage =
 private suspend fun EhSharedEngine.ehExecuteFeed(request: FeedRequest, allowTagExclusions: Boolean = false): FeedPage {
     requireAccess()
     val url = feedQuery.resolveFeedUrl(request, allowTagExclusions)
-    val watched = request.section == "watched"
-    if (watched && !EhSharedEngine.hasValidIdentity(sessionStore.getCookies(accountSiteId))) {
-        throw SiteException.AuthRequired("请登录后查看我的关注", siteId = siteId)
+    if (descriptor.sections.none { it.id == request.section && it.requiresAuth }) {
+        return validatedFeed(fetchHtmlResponse(url, allowCache = true), url, request)
     }
-    val response = fetchHtmlResponse(url, allowCache = !watched)
+    return sessionStore.readAccount(siteId) { epoch ->
+        withAccountResponse(url, epoch) { response -> validatedFeed(response, url, request) }
+    }
+}
+
+private suspend fun <T> EhSharedEngine.withAccountResponse(url: String, epoch: Long, parse: (SiteHttpResponse) -> T): T {
+    if (!EhSharedEngine.hasValidIdentity(sessionStore.getCookies(accountSiteId))) {
+        throw SiteException.AuthRequired("请登录后查看原站列表", siteId)
+    }
+    val response = fetchHtmlResponse(url, allowCache = false, accountEpoch = epoch)
+    if (response.fromCache) throw SiteException.ParseError("请刷新原站账号列表", siteId)
+    val target = ComicUrl.parseStrictHttps(response.finalUrl)
+    val loginPage = target?.host == descriptor.defaultHost && target.encodedPath == "/bounce_login.php"
+    if (loginPage && !response.header("cf-mitigated").equals("challenge", true)) {
+        if (!requiresAuthGate) sessionStore.rejectSession(siteId, epoch)
+        throw SiteException.AuthRequired(EX_SESSION_EXPIRED, siteId)
+    }
+    return try {
+        parse(response)
+    } catch (error: SiteException.AuthRequired) {
+        // EX may deny a valid shared login. Only EH's own login form proves expiration here.
+        if (!requiresAuthGate && response.finalUrl == url) sessionStore.rejectSession(siteId, epoch)
+        throw error
+    }
+}
+
+internal fun EhSharedEngine.favoriteFolders() = AccountFolders(
+    siteId, sessionStore, "收藏分组", MediaKind.COMIC,
+    index = { page, epoch ->
+        val request = FeedRequest(siteId, section = "favorites")
+        val url = feedQuery.resolveFeedUrl(request)
+        withAccountResponse(url, epoch) { response ->
+            val base = validateFeedResponse(response, url, request)
+            val body = response.bodyText()
+            val doc = Jsoup.parse(body, base)
+            htmlParser.checkAccess(body, doc)
+            htmlParser.validateAccountAccess(doc)
+            val groups = doc.select("a[href*=favcat], .fp[onclick*=favcat]").mapNotNull { element ->
+                val value = if (element.hasAttr("href")) {
+                    ComicUrl.parseStrictHttps(element.absUrl("href"))
+                        ?.takeIf { it.host == descriptor.defaultHost && it.encodedPath == "/favorites.php" }
+                        ?.queryParameter("favcat")
+                } else element.attr("onclick").substringAfter("favcat=", "").takeWhile(Char::isDigit)
+                val number = value?.singleOrNull()?.takeIf { it in '0'..'9' } ?: return@mapNotNull null
+                val name = element.children().lastOrNull()?.text().orEmpty().ifBlank { element.text() }
+                AccountFolder(number.toString(), name)
+            }
+            if (groups.isEmpty() || page != 1) throw SiteException.ParseError("原站未返回收藏分组", siteId)
+            AccountFolderPage(groups, page, more = false)
+        }
+    },
+    contents = { id, request, _ -> ehLoadFeed(request.copy(section = "favorites", category = "favcat-$id")) },
+)
+
+private fun EhSharedEngine.validatedFeed(response: SiteHttpResponse, url: String, request: FeedRequest): FeedPage {
     val baseUrl = validateFeedResponse(response, url, request)
     val isPopular = feedQuery.isPopularRequest(request)
     val clientLanguage = if (isPopular) request.language else ComicLanguage.ALL
@@ -66,6 +126,7 @@ private fun EhSharedEngine.validateFeedResponse(response: SiteHttpResponse, url:
     if (target == null || !target.matchesEhFeed(descriptor, request.section)) {
         throw SiteException.ParseError("原站返回的地址与当前列表不符，请刷新列表", siteId = siteId)
     }
+    if (!target.matchesFavoriteGroup(request)) throw SiteException.ParseError("原站返回了其他收藏分组", siteId)
     return target.toString()
 }
 

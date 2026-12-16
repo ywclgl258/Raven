@@ -32,7 +32,9 @@ internal class SiteWorkerAuth(
             // Never replay credential submissions or expose the worker's raw reply in diagnostics.
             throw SiteException.ParseError("站点登录失败（${error.javaClass.simpleName}）", id)
         }
-        if (!sessions.commitSiteLogin(id, epoch, candidate)) throw SiteException.Cancelled(siteId = id)
+        if (sessions.authEpoch(id) != epoch) throw SiteException.Cancelled(siteId = id)
+        val verified = host.authProvider.exchangeCredential(candidate)
+        if (!sessions.commitSiteLogin(id, epoch, verified)) throw SiteException.Cancelled(siteId = id)
         return host.authProvider.currentAuthState()
     }
 

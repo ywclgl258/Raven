@@ -47,7 +47,7 @@ internal suspend fun Asmr100SitePlugin.executeFeed(
         is Asmr100FeedPlan.SearchPost -> this.executeSearchPlan(feedRequest, page, plan)
     }
     return this.parseFeedResponse(
-        responseText = responseText,
+        root = parseJsonObject(responseText),
         request = feedRequest,
         page = page,
         randomSeed = randomSeed,
@@ -94,13 +94,13 @@ internal suspend fun Asmr100SitePlugin.executeSearchPlan(
 }
 
 internal fun Asmr100SitePlugin.parseFeedResponse(
-    responseText: String,
+    root: JsonObject,
     request: FeedRequest,
     page: Int,
     randomSeed: Int?,
     isUnfilteredCatalog: Boolean,
+    personal: Boolean = false,
 ): FeedPage {
-    val root = this.parseJsonObject(responseText)
     val works = root.safeArray("works")
         ?: throw SiteException.ParseError("音声列表缺少 works 数组，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
     val rawItems = works.mapNotNull { node -> node as? JsonObject }
@@ -118,6 +118,10 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
     val pagination = root.safeObject("pagination")
     val totalCount = pagination?.safeLong("totalCount") ?: 0L
     val pageSize = pagination?.safeInt("pageSize")?.takeIf { it > 0 } ?: Asmr100SitePlugin.PAGE_SIZE
+    if (personal) root.hasNextAccountPage(page, rawItems.size)
+    if (personal && rawItems.isEmpty() && works.isNotEmpty()) {
+        throw SiteException.ParseError("听单内容格式异常", id)
+    }
     val totalPages = ceilDiv(totalCount.toInt(), pageSize).coerceAtLeast(page)
     if (rawItems.isEmpty() && isUnfilteredCatalog && totalCount == 0L) {
         throw SiteException.ParseError("音声列表为空且无分页信息，API 可能已改版", siteId = Asmr100SitePlugin.SITE_ID)
@@ -130,9 +134,18 @@ internal fun Asmr100SitePlugin.parseFeedResponse(
         hasMore = hasMore,
         totalPages = totalPages,
         totalCount = totalCount.toInt().takeIf { it > 0 },
-        title = Asmr100SitePlugin.feedTitle(request),
+        title = if (personal) null else Asmr100SitePlugin.feedTitle(request),
         fromCache = false,
     )
+}
+
+internal fun JsonObject.hasNextAccountPage(page: Int, returned: Int): Boolean {
+    fun invalid(): Nothing = throw SiteException.ParseError("原站听单或分页数据不完整，请重试", Asmr100SitePlugin.SITE_ID)
+    val pagination = safeObject("pagination") ?: invalid()
+    val count = pagination.safeInt("totalCount")?.takeIf { it >= returned } ?: invalid()
+    val size = pagination.safeInt("pageSize")?.takeIf { it > 0 } ?: invalid()
+    if (pagination.safeInt("currentPage") != page || (returned == 0 && count > 0)) invalid()
+    return page.toLong() * size < count
 }
 
 internal fun Asmr100SitePlugin.resolveRandomSeed(request: FeedRequest, page: Int): Int? {

@@ -25,8 +25,9 @@ internal fun EhHtmlParser.ehParseFeed(
 ): FeedPage {
     val doc = Jsoup.parse(body, baseUrl)
     checkAccess(body, doc)
-    val watched = ComicUrl.parseStrictHttps(baseUrl)?.isEhWatched == true
-    if (watched) validateWatchedAccess(doc)
+    val target = ComicUrl.parseStrictHttps(baseUrl)
+    val personal = target?.isEhWatched == true || target?.encodedPath == "/favorites.php"
+    if (personal) validateAccountAccess(doc)
     val rows = (doc.select("table.itg tr") + doc.select(".itg .gl1t")).distinct()
     val parsed = rows.mapNotNull { row ->
         val anchor = row.selectFirst(".glname a[href*=/g/], a[href*=/g/]") ?: return@mapNotNull null
@@ -88,9 +89,15 @@ internal fun EhHtmlParser.ehParseFeed(
         ) to languageTags
     }.distinctBy { it.first.id }
 
-    if (parsed.isEmpty()) validateEmptyFeed(if (watched) doc.body().text() else body)
+    if (parsed.isEmpty()) validateEmptyFeed(if (personal) doc.body().text() else body)
 
     val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
+    if (personal && nextCursor != null) {
+        val section = if (target.isEhWatched == true) "watched" else "favorites"
+        if (ComicUrl.parseStrictHttps(nextCursor)?.matchesEhFeed(descriptor, section) != true) {
+            throw SiteException.ParseError("原站列表翻页地址异常", siteId)
+        }
+    }
     val requiredLanguages = clientLanguage.languageKeys()
     val filteredItems = parsed
         .filter { (_, langs) -> requiredLanguages.isEmpty() || langs.any(requiredLanguages::contains) }
@@ -105,7 +112,7 @@ internal fun EhHtmlParser.ehParseFeed(
     )
 }
 
-private fun EhHtmlParser.validateWatchedAccess(doc: Document) {
+internal fun EhHtmlParser.validateAccountAccess(doc: Document) {
     if (doc.selectFirst("#cf-challenge, #challenge-form, script[src*=/cdn-cgi/challenge-platform/]") != null ||
         doc.title().startsWith("Just a moment", ignoreCase = true) ||
         doc.body().select(":containsOwn(Checking your browser), :containsOwn(DDoS-Guard)")
@@ -114,7 +121,7 @@ private fun EhHtmlParser.validateWatchedAccess(doc: Document) {
         throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
     }
     if (doc.selectFirst("form[action*=act=Login], input[type=password], a[href*=act=Login]") != null) {
-        throw SiteException.AuthRequired("请重新登录后查看我的关注", siteId = siteId)
+        throw SiteException.AuthRequired("请重新登录后查看原站列表", siteId = siteId)
     }
 }
 

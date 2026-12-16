@@ -1,6 +1,5 @@
 package com.raven.app.sites.comic
 
-import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
@@ -24,10 +23,12 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.withAccountLists
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -67,7 +68,7 @@ class MangacopySitePlugin @JvmOverloads constructor(
 
     override val hostRouter: HostRouter = copyApp.hostRouter
     override val authProvider: AuthProvider = copyApp
-    override val feedSource: FeedSource = catalog
+    override val feedSource: FeedSource = catalog.withAccountLists(descriptor, copyApp::accountPage)
     override val seriesSource: SeriesSource = catalog
     override val searchSource: SearchSource = catalog
 

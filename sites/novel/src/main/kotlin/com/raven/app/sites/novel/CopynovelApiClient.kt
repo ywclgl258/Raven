@@ -1,9 +1,10 @@
 package com.raven.app.sites.novel
 
-import com.raven.app.core.sitespi.WorkReplySource
-import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -17,6 +18,12 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkReplySource
+import com.raven.app.core.sitespi.completeLogin
+import com.raven.app.core.sitespi.copyCommentInteractions
+import com.raven.app.core.sitespi.readCopyAccountList
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.safeString
 import java.net.URI
 import java.security.SecureRandom
 import kotlinx.coroutines.CancellationException
@@ -24,8 +31,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import com.raven.app.core.sitespi.safeString
-import com.raven.app.core.sitespi.safeObject
 
 /** CopyManga light novel API transport, credential isolation, CDN fetcher, and auth provider. */
 internal class CopynovelApiClient(
@@ -60,28 +65,27 @@ internal class CopynovelApiClient(
         val salt = random.nextInt(9999)
         val encodedPassword = CopyAppProtocol.encodeLoginPassword(password, salt)
         val headers = buildCopyHeaders(token = null)
+        val epoch = store.authEpoch(SiteId.COPYNOVEL)
         val finalResponse = postLoginAcrossHosts(cleanUser, encodedPassword, salt, headers)
         val results = parseEnvelope(finalResponse).safeObject("results")
             ?: throw SiteException.ParseError("拷贝登录结果为空", siteId = SiteId.COPYNOVEL)
         val token = results.safeString("token").takeIf { it.isNotBlank() }
             ?: throw SiteException.AuthRequired("拷贝未返回有效登录令牌", siteId = SiteId.COPYNOVEL)
         val resolvedName = results.safeString("nickname").ifBlank { results.safeString("username") }.ifBlank { cleanUser }
-        store.saveBearerToken(SiteId.COPYNOVEL, token, resolvedName)
-        return AuthState(isAuthenticated = true, username = resolvedName, epoch = store.authEpoch(SiteId.COPYNOVEL))
+        return store.completeLogin(SiteId.COPYNOVEL, epoch, CopyAppProtocol.loginResult(resolvedName, token, headers))
     }
 
     override suspend fun logout() {
-        val token = sessionStore?.getBearerToken(SiteId.COPYNOVEL)
-        if (!token.isNullOrBlank()) {
-            CopyAppProtocol.logoutCopyAccount(httpClient, SiteId.COPYNOVEL) { buildCopyHeaders(token) }
-        }
-        sessionStore?.clearSite(SiteId.COPYNOVEL)
+        CopyAppProtocol.logoutCopyAccount(httpClient, SiteId.COPYNOVEL, sessionStore, headers = ::buildCopyHeaders)
     }
 
     override suspend fun currentAuthState(): AuthState {
         val store = sessionStore ?: return AuthState(isAuthenticated = false)
         val token = store.getBearerToken(SiteId.COPYNOVEL)
-        return AuthState(!token.isNullOrBlank(), store.getUsername(SiteId.COPYNOVEL), store.authEpoch(SiteId.COPYNOVEL))
+        return AuthState(
+            !token.isNullOrBlank(), store.getUsername(SiteId.COPYNOVEL), store.authEpoch(SiteId.COPYNOVEL),
+            sessionExpired = store.sessionExpired(SiteId.COPYNOVEL),
+        )
     }
 
     override fun decorateRequestHeaders(request: SiteHttpRequest, host: String): Map<String, String> =
@@ -246,6 +250,11 @@ internal class CopynovelApiClient(
         }
         return root
     }
+
+    suspend fun accountPage(section: SiteSectionSpec, request: FeedRequest): FeedPage =
+        readCopyAccountList(sessionStore, httpClient, CopyAppProtocol.COPY_API_HOSTS, section, request, "books", ::buildCopyHeaders) {
+            CopynovelParsers.parseBookSummary(it)
+        }
 
     private fun buildCopyHeaders(token: String?): Map<String, String> {
         val (device, pseudo) = CopyAppProtocol.stableDeviceIdentity(sessionStore, SiteId.COPYNOVEL)

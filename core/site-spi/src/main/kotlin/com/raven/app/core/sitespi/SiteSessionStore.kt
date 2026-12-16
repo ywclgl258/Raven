@@ -75,6 +75,9 @@ interface SiteSessionStore {
 
     fun getBearerToken(siteId: SiteId): String?
 
+    /** Replace the whole candidate login in one write, only while its initiating session is current. */
+    fun commitSiteLogin(siteId: SiteId, epoch: Long, result: SiteLoginResult): Boolean = false
+
     fun saveBearerToken(siteId: SiteId, token: String, username: String? = null)
 
     fun getUsername(siteId: SiteId): String?
@@ -144,6 +147,10 @@ interface SiteSessionStore {
 
     /** Removes all cookies, tokens, usernames, and secrets belonging to [siteId] and increments [authEpoch]. */
     fun clearSite(siteId: SiteId)
+
+    /** A rejection from an old request must never log out the replacement account. */
+    fun clearIfCurrent(siteId: SiteId, expectedEpoch: Long, expired: Boolean = false): Boolean = false
+    fun sessionExpired(siteId: SiteId): Boolean = false
 
     /** Monotonically increasing per-site auth mutation counter (shared by EH/EX via [SiteId.accountId]). */
     fun authEpoch(siteId: SiteId): Long

@@ -22,6 +22,8 @@ import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.readCopyAccountList
+import com.raven.app.core.sitespi.withAccountLists
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -72,7 +74,12 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
 
     override val authProvider: AuthProvider = relamanhuaAuthProvider(this)
 
-    override val feedSource: FeedSource = relamanhuaFeedSource(this)
+    override val feedSource: FeedSource = relamanhuaFeedSource(this).withAccountLists(descriptor) { section, request ->
+        readCopyAccountList(
+            sessionStore, httpClient, CopyHotApiSupport.HOTMANGA_API_HOSTS, section, request,
+            "comics", CopyHotApiSupport::buildHotmangaHeaders,
+        ) { CopyHotApiSupport.parseComicSummary(it, id, descriptor.baseUrl, WEB_COMIC_PREFIX) }
+    }
 
     override val searchSource: SearchSource = relamanhuaSearchSource(this)
 

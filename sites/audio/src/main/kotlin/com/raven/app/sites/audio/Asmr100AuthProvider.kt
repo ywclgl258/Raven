@@ -8,8 +8,15 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.RequestSessionScope
 import com.raven.app.core.sitespi.SiteHttpMethod
 import com.raven.app.core.sitespi.SiteHttpRequest
+import com.raven.app.core.sitespi.SiteLoginResult
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.completeLogin
+import com.raven.app.core.sitespi.safeObject
+import com.raven.app.core.sitespi.stringOrNull
+import java.io.IOException
+import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
@@ -17,11 +24,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
-import java.io.IOException
-import java.util.Locale
-import java.util.UUID
-import com.raven.app.core.sitespi.stringOrNull
-import com.raven.app.core.sitespi.safeObject
 
 /**
  * Optional JWT authentication and recommender UUID provider for ASMR Online (`api.asmr-200.com`).
@@ -145,19 +147,9 @@ internal class Asmr100AuthProvider(
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() && !resolvedName.equals(GUEST_USERNAME, ignoreCase = true) }
 
-                if (sessionStore.authEpoch(Asmr100QueryBuilder.SITE_ID) != expectedEpoch) {
-                    throw SiteException.Cancelled("ASMR Online 会话已切换", siteId = Asmr100QueryBuilder.SITE_ID)
-                }
-                sessionStore.saveBearerToken(Asmr100QueryBuilder.SITE_ID, token, resolvedName)
-                sessionStore.saveSecret(
-                    Asmr100QueryBuilder.SITE_ID,
-                    SECRET_RECOMMENDER_UUID,
-                    accountRecommenderUuid,
-                )
-                return AuthState(
-                    isAuthenticated = true,
-                    username = resolvedName,
-                    epoch = sessionStore.authEpoch(Asmr100QueryBuilder.SITE_ID),
+                val secrets = accountRecommenderUuid?.let { mapOf(SECRET_RECOMMENDER_UUID to it) }.orEmpty()
+                return sessionStore.completeLogin(
+                    Asmr100QueryBuilder.SITE_ID, expectedEpoch, SiteLoginResult(resolvedName, token, secrets = secrets),
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -187,6 +179,7 @@ internal class Asmr100AuthProvider(
         return AuthState(
             isAuthenticated = hasToken,
             username = if (hasToken) sessionStore.getUsername(Asmr100QueryBuilder.SITE_ID) else null,
+            sessionExpired = sessionStore.sessionExpired(Asmr100QueryBuilder.SITE_ID),
             epoch = sessionStore.authEpoch(Asmr100QueryBuilder.SITE_ID),
         )
     }

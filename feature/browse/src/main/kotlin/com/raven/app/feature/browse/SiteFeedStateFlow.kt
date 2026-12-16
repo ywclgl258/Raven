@@ -74,7 +74,7 @@ internal class SiteFeedStateFlow(
         val net = if (aligned) network else SiteFeedNetworkState()
         val descriptor = plugin?.descriptor
         val baseRequest = requests.build(sort, language, page = 1, cursor = null, override = key.sectionOverride)
-        val availableSorts = plugin?.feedSource?.supportedSorts(baseRequest)
+        val availableSorts = if (requests.folder) listOf(sort) else plugin?.feedSource?.supportedSorts(baseRequest)
             ?.takeIf { it.isNotEmpty() } ?: descriptor?.feedSorts.orEmpty()
         val matchedSection = requests.resolveSection(key.sectionOverride, sort)
         val items = net.rawItems.withLocalizedTags(tagDictionary, settings.translateTags)

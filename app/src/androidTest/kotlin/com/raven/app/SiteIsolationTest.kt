@@ -251,7 +251,7 @@ class SiteIsolationTest {
                 assertEquals(SiteException.AuthRequired::class.java, failure?.javaClass)
                 assertEquals(2, transport.posts[host.id])
                 assertEquals(signedIn, auth.currentAuthState())
-                assertEquals("fixture-session", vault.getBearerToken(host.id))
+                assertEquals("access-fixture", vault.getBearerToken(host.id))
             }
         }
     }
@@ -263,13 +263,21 @@ class SiteIsolationTest {
             assertFalse(request.allowCookies || request.followRedirects || request.allowRetry)
             val id = requireNotNull(request.siteId)
             if (request.method == SiteHttpMethod.GET) {
-                if (id in posts) return SiteHttpResponse(404, request.url)
+                if (id in posts) {
+                    val profile = """<a id="user-modal-trigger" href="/user/42">Account</a>"""
+                    return SiteHttpResponse(404, request.url, body = profile.encodeToByteArray())
+                }
                 val csrf = """<input name="_token" value="csrf"><input name="remember_me_csrf_token" value="csrf">"""
                 return SiteHttpResponse(200, request.url, body = csrf.encodeToByteArray())
             }
+            if (request.url == "https://apiq.iwara.tv/user/token") {
+                assertEquals(SiteId.IWARA, id)
+                assertTrue(request.headers.containsKey("Authorization"))
+                return SiteHttpResponse(200, request.url, body = """{"accessToken":"access-fixture"}""".encodeToByteArray())
+            }
             posts[id] = posts.getOrDefault(id, 0) + 1
             if (id == SiteId.IWARA) {
-                assertEquals("https://apiq.iwara.tv/auth/login", request.url)
+                assertEquals("https://apiq.iwara.tv/user/login", request.url)
                 val fields = Json.parseToJsonElement(requireNotNull(request.body).decodeToString()).jsonObject
                 assertEquals("fixture-password", fields.getValue("password").jsonPrimitive.content)
                 if (posts[id] != 1) return SiteHttpResponse(401, request.url, body = "{}".encodeToByteArray())
@@ -277,7 +285,10 @@ class SiteIsolationTest {
             val cookies = mapOf("Set-Cookie" to listOf("PHPSESSID=demo; Path=/", "hanime1_session=demo; Path=/"))
             val body = """{"token":"fixture-session","code":200,"results":{"token":"fixture-session"}}"""
             val form = id == SiteId.HANIME1 || id == SiteId.R34V
-            return SiteHttpResponse(200, request.url, if (form) cookies else emptyMap(), body.encodeToByteArray())
+            return SiteHttpResponse(
+                200, request.url, if (form) cookies else emptyMap(),
+                (if (id == SiteId.R34V) """<a href="/logout/">Logout</a>""" else body).encodeToByteArray(),
+            )
         }
     }
 

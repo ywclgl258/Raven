@@ -78,7 +78,7 @@ class SessionVault(
         }
     }
 
-    fun commitSiteLogin(siteId: SiteId, epoch: Long, result: SiteLoginResult): Boolean =
+    override fun commitSiteLogin(siteId: SiteId, epoch: Long, result: SiteLoginResult): Boolean =
         credentials.commitSiteLogin(siteId, epoch, result)
 
     override fun getCookies(siteId: SiteId): Map<String, String> = credentials.getCookies(siteId)
@@ -130,7 +130,12 @@ class SessionVault(
         credentials.storeSessionSnapshot(siteId, cookies, secrets, bumpEpoch)
     }
 
-    override fun clearSite(siteId: SiteId) = credentials.clearSite(siteId)
+    override fun clearSite(siteId: SiteId) { credentials.clearSite(siteId) }
+
+    override fun clearIfCurrent(siteId: SiteId, expectedEpoch: Long, expired: Boolean) =
+        credentials.clearSite(siteId, expectedEpoch, expired)
+
+    override fun sessionExpired(siteId: SiteId) = credentials.sessionExpired(siteId)
 
     override fun authEpoch(siteId: SiteId): Long = credentials.epoch(siteId)
 

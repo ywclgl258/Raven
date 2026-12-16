@@ -8,6 +8,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.accountSection
 
 /**
  * Descriptor/section construction for the E-Hentai/ExHentai engine, split out of
@@ -25,6 +26,7 @@ internal fun ehBuildSections(): List<SiteSectionSpec> = buildList {
             groupTitle = "原站账号", accountList = SiteAccountList.SUBSCRIPTIONS,
         ),
     )
+    add(accountSection("favorites", "原站收藏夹", SiteAccountList.FAVORITES))
     EhSharedEngine.CATEGORIES.forEach { (key, title) ->
         add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
     }

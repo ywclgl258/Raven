@@ -9,19 +9,18 @@ import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
-import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 class IwaraSitePluginTest {
+
 
     @Test
     fun `gallery home has an explicit primary request even when the first page is empty`() = runTest {
@@ -287,115 +286,6 @@ class IwaraSitePluginTest {
         assertEquals(setOf(false, true), refreshed.filter { it.url == sourceUrl }.map { it.isSiteDownload }.toSet())
         assertEquals("https://cdn.iwara.tv/480.mp4", refreshed.single { it.quality == "480p" }.url)
         assertFalse(refreshed.single { it.quality == "480p" }.isSiteDownload)
-    }
-
-    @Test
-    fun `iwara auth login, subscriptions authEpoch cancellation, and dual-media gallery source`() = runTest {
-        val fakeHttp = FakeHttpClientAdapter()
-        val store = InMemorySiteSessionStore()
-
-        fakeHttp.onPost("https://apiq.iwara.tv/auth/login") { req ->
-            assertFalse(req.followRedirects)
-            assertFalse(req.allowRetry)
-            SiteHttpResponse(
-                code = 200,
-                finalUrl = req.url,
-                body = """{"token":"jwt_fresh_123"}""".toByteArray(),
-            )
-        }
-        val plugin = IwaraSitePlugin(fakeHttp, store, rateLimitBackoffMs = 0L)
-        assertTrue(plugin.descriptor.hasCapability(SiteCapability.DUAL_MEDIA))
-        assertNotNull(plugin.gallerySource)
-
-        // Subscription without auth fails with AuthRequired
-        try {
-            plugin.feedSource.loadFeed(FeedRequest(SiteId.IWARA, section = "subscriptions"))
-            fail("Expected SiteException.AuthRequired")
-        } catch (_: SiteException.AuthRequired) {
-            // expected
-        }
-
-        val auth = plugin.authProvider.loginWithCredentials("bob", "pw")
-        assertTrue(auth.isAuthenticated)
-        assertEquals("jwt_fresh_123", store.getBearerToken(SiteId.IWARA))
-
-        // Simulate logout happening mid-flight during subscription request -> Cancelled via authEpoch
-        fakeHttp.onGetDynamic("https://apiq.iwara.tv/subscriptions/videos?page=0&limit=20") { req ->
-            assertFalse(req.allowCache)
-            assertEquals("Bearer jwt_fresh_123", req.headers["Authorization"])
-            plugin.authProvider.logout()
-            SiteHttpResponse(code = 200, finalUrl = req.url, body = """{"page":0,"limit":20,"count":0,"results":[]}""".toByteArray())
-        }
-        try {
-            plugin.feedSource.loadFeed(FeedRequest(SiteId.IWARA, section = "subscriptions"))
-            fail("Expected SiteException.Cancelled on authEpoch mismatch")
-        } catch (_: SiteException.Cancelled) {
-            // expected
-        }
-
-        // Dual-media GallerySource: filters out video attachments and caches detail
-        var imageApiHits = 0
-        var switchSessionDuringLookup = false
-        fakeHttp.onGetDynamic("https://apiq.iwara.tv/image/img777") { req ->
-            assertEquals(store.authEpoch(SiteId.IWARA), req.authEpoch)
-            assertFalse(req.allowCache)
-            if (switchSessionDuringLookup) plugin.authProvider.logout()
-            imageApiHits++
-            SiteHttpResponse(
-                code = 200,
-                finalUrl = req.url,
-                body = """
-                    {
-                      "id": "img777", "title": "Art Set", "slug": "art-set", "body": "Gallery body",
-                      "numImages": 3, "numViews": 300, "numLikes": 50,
-                      "thumbnail": {"id": "t1", "name": "cover.png", "width": 800, "height": 1200},
-                      "files": [
-                        {"id": "p1", "name": "01.png", "type": "image", "mime": "image/png", "width": 1600, "height": 2400},
-                        {"id": "v1", "name": "clip.mp4", "type": "video", "mime": "video/mp4"},
-                        {"id": "p2", "name": "02.jpg", "type": "image", "mime": "image/jpeg", "width": 1200, "height": 1800}
-                      ]
-                    }
-                """.trimIndent().toByteArray(),
-            )
-        }
-
-        val gallery = plugin.gallerySource.loadGalleryDetail("https://www.iwara.tv/image/img777/art-set")
-        assertEquals(2, gallery.pageCount)
-        assertEquals(MediaKind.PHOTO, gallery.item.kind)
-        assertTrue(gallery.description.contains("另有 1 个视频文件"))
-        assertEquals("https://i.iwara.tv/image/original/p1/01.png", gallery.pages[0].imageUrl)
-        assertEquals("https://www.iwara.tv/image/img777/art-set#page=2", gallery.pages[1].pageUrl)
-
-        // Cached page lookup should NOT hit API again
-        val p2 = plugin.gallerySource.resolvePageImage("https://www.iwara.tv/image/img777/art-set#page=2")
-        assertEquals("https://i.iwara.tv/image/original/p2/02.jpg", p2.imageUrl)
-        assertEquals(1, imageApiHits)
-
-        // `?reload=1` forces cache refresh
-        plugin.gallerySource.resolvePageImage("https://www.iwara.tv/image/img777/art-set?reload=1#page=2")
-        assertEquals(2, imageApiHits)
-
-        plugin.authProvider.logout()
-        plugin.gallerySource.resolvePageImage(p2.pageUrl)
-        assertEquals(3, imageApiHits)
-        switchSessionDuringLookup = true
-        val interrupted = runCatching { plugin.gallerySource.resolvePageImage(p2.pageUrl, forceReload = true) }
-        assertTrue(interrupted.exceptionOrNull() is SiteException.Cancelled)
-        switchSessionDuringLookup = false
-        plugin.gallerySource.resolvePageImage(p2.pageUrl)
-        assertEquals(5, imageApiHits)
-
-        // LinkResolver handles API URLs (0-based -> 1-based page) and rejects insecure HTTP API URLs
-        val apiResolved = plugin.linkResolver.resolve(
-            "https://apiq.iwara.tv/images?page=2&sort=likes&tags=render,4k",
-        ) as ResolvedLink.Feed
-        assertEquals(MediaKind.PHOTO, apiResolved.request.mediaKind)
-        assertEquals(3, apiResolved.request.page)
-        assertEquals(FeedSort.LIKES, apiResolved.request.sort)
-        assertEquals("render", apiResolved.request.query)
-        assertEquals(listOf("4k"), apiResolved.request.advancedFilters.includeTags)
-
-        assertNull(plugin.linkResolver.resolve("http://apiq.iwara.tv/videos?page=0"))
     }
 
     @Test

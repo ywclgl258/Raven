@@ -270,4 +270,7 @@ data class SiteSectionSpec(
 
 /** Declared read-only channel semantics, never proof of login or item membership. */
 @Serializable
-enum class SiteAccountList { LIKES, WATCH_LATER, SUBSCRIPTIONS }
+enum class SiteAccountList { LIKES, WATCH_LATER, SUBSCRIPTIONS, FAVORITES, HISTORY, BOOKSHELF, PLAYLISTS }
+
+fun accountSection(id: String, title: String, list: SiteAccountList, kind: MediaKind? = null) =
+    SiteSectionSpec(id, title, mediaKind = kind, requiresAuth = true, groupTitle = "原站账号", accountList = list)

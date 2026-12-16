@@ -1,7 +1,9 @@
 package com.raven.app.sites.audio
 
 import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.accountSection
 import com.raven.app.sites.audio.Asmr100QueryBuilder.DIR_CIRCLES
 import com.raven.app.sites.audio.Asmr100QueryBuilder.DIR_TAGS
 import com.raven.app.sites.audio.Asmr100QueryBuilder.DIR_VAS
@@ -25,6 +27,11 @@ private const val RANKING_GROUP = "排行榜"
 private const val LANGUAGE_AND_SUBTITLES_GROUP = "语言与字幕"
 private const val AGE_RATING_GROUP = "年龄分级"
 private const val THEME_GROUP = "主题"
+
+internal val listeningStates = mapOf(
+    "marked" to "想听", "listening" to "在听", "listened" to "听完",
+    "replay" to "重听", "postponed" to "搁置",
+)
 
 internal val asmr100Sections: List<SiteSectionSpec> = listOf(
     SiteSectionSpec(SECTION_LATEST, "最新发售", subtitle = "按发售日期倒序", defaultSort = FeedSort.NEWEST),
@@ -60,6 +67,9 @@ internal val asmr100Sections: List<SiteSectionSpec> = listOf(
         category = SECTION_WHISPER, defaultSort = FeedSort.POPULAR, groupTitle = THEME_GROUP,
     ),
     SiteSectionSpec(SECTION_RANDOM, "手气不错", subtitle = "随机发现音声", defaultSort = FeedSort.RANDOM),
+    *listeningStates.map { (state, title) ->
+        accountSection("progress-$state", title, SiteAccountList.PLAYLISTS)
+    }.toTypedArray(),
     SiteSectionSpec(DIR_TAGS, "标签目录", subtitle = "按作品数浏览全部标签", isDirectory = true),
     SiteSectionSpec(DIR_VAS, "声优 / CV 目录", subtitle = "按作品数浏览声优", isDirectory = true),
     SiteSectionSpec(DIR_CIRCLES, "社团目录", subtitle = "按作品数浏览社团", isDirectory = true),

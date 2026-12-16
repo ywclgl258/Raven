@@ -158,6 +158,12 @@ internal object VideoSiteHttp {
             } catch (io: IOException) {
                 throw SiteException.Network("API 请求失败：${io.message.orEmpty()}", siteId = siteId, cause = io)
             }
+            if (authEpoch != null && !allowCache && (response.finalUrl != url || response.fromCache)) {
+                throw SiteException.ParseError("无法验证账号响应来源", siteId)
+            }
+            if (authEpoch != null && response.header("cf-mitigated").equals("challenge", true)) {
+                throw SiteException.Forbidden(true, siteId = siteId)
+            }
             if (response.code == 429 && attempt == 1) {
                 val waitMs = computeRetryWaitMs(response.retryAfterSeconds, rateLimitBackoffMs)
                 if (waitMs > 0L) delay(waitMs)

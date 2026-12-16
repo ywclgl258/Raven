@@ -36,6 +36,7 @@ class EhentaiSitePlugin(
         requiresAuthGate = false,
     )
 
+    override val accountFolders = engine.favoriteFolders()
     override val feedSource: FeedSource = engine
     override val gallerySource: GallerySource = engine
     override val searchSource: SearchSource = engine

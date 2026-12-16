@@ -16,6 +16,7 @@ import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SeriesSource
+import com.raven.app.core.sitespi.copyAccountSections
 import com.raven.app.core.sitespi.safeArray
 import com.raven.app.core.sitespi.safeObject
 import kotlinx.coroutines.CancellationException
@@ -191,6 +192,7 @@ internal fun buildCopyHotCatalogSections(themes: List<Pair<String, String>>): Li
     add(SiteSectionSpec("popular", "人气", defaultSort = FeedSort.POPULAR))
     add(SiteSectionSpec("recs", "推荐", defaultSort = FeedSort.POPULAR))
     add(SiteSectionSpec("finish", "已完结", defaultSort = FeedSort.NEWEST))
+    addAll(copyAccountSections)
     copyHotRankTitles.forEach { (id, title) ->
         add(SiteSectionSpec(id, title, defaultSort = FeedSort.POPULAR, groupTitle = "排行榜"))
     }

@@ -29,6 +29,7 @@ internal suspend fun EhSharedEngine.ehCurrentAuthState(): AuthState {
     return AuthState(
         isAuthenticated = authenticated,
         username = username,
+        sessionExpired = sessionStore.sessionExpired(accountSiteId),
         epoch = sessionStore.authEpoch(accountSiteId),
     )
 }

@@ -189,6 +189,10 @@ interface AuthProvider {
      */
     val supportsCredentialFallback: Boolean get() = false
 
+    /** Multi-step logins keep token exchange in the trusted host, outside the password broker. */
+    suspend fun credentialCandidate(username: String, password: String): SiteLoginResult? = null
+    suspend fun exchangeCredential(candidate: SiteLoginResult): SiteLoginResult = candidate
+
     suspend fun loginWithCredentials(username: String, password: String): AuthState =
         throw SiteException.Unsupported("Credential login is not supported for this site")
 

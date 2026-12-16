@@ -25,6 +25,8 @@ import com.raven.app.core.sitespi.SitePacingPolicy
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.VideoSource
+import com.raven.app.core.sitespi.readAccount
+import com.raven.app.core.sitespi.rejectSession
 import com.raven.app.core.sitespi.suspendRunCatching
 import org.jsoup.nodes.Element
 
@@ -44,6 +46,28 @@ class R34vSitePlugin @JvmOverloads constructor(
         paceMediaRequests = true,
         rateLimitCooldownMs = rateLimitBackoffMs.takeIf { it > 0L } ?: DEFAULT_RATE_LIMIT_COOLDOWN_MS,
     )
+
+    private suspend fun loadAccountPage(request: FeedRequest, url: String): FeedPage = sessionStore.readAccount(id) { epoch ->
+        if (!authProvider.currentAuthState().isAuthenticated) throw SiteException.AuthRequired(siteId = id)
+        val response = http.getText(url, siteId = id, allowCache = false, authEpoch = epoch)
+        if (response.fromCache) throw SiteException.ParseError("请刷新原站账号列表", id)
+        val html = try {
+            VideoSiteSupport.ensureSuccess(response, id, checkChallenge = true)
+        } catch (error: SiteException.AuthRequired) {
+            if (VideoSiteSupport.isChallengeResponse(response, response.bodyText())) throw SiteException.Forbidden(true, siteId = id)
+            if (response.finalUrl == url) sessionStore.rejectSession(id, epoch)
+            throw error
+        }
+        val loggedIn = html.hasR34vLogout()
+        val guestHome = response.finalUrl == "$BASE_URL/" && html.contains("id=\"login\"")
+        val loginForm = response.finalUrl == url && html.contains("id=\"login_username\"")
+        if (!loggedIn && (guestHome || loginForm || response.finalUrl == "$BASE_URL/login/")) {
+            sessionStore.rejectSession(id, epoch)
+        }
+        if (response.finalUrl != url) throw SiteException.ParseError("原站账号页发生跳转，请重新验证", id)
+        if (!loggedIn) throw SiteException.ParseError("原站未返回登录标识，请重新验证", id)
+        parseFeed(html, request, baseUrl = url, fromCache = false)
+    }
 
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed {
@@ -75,6 +99,7 @@ class R34vSitePlugin @JvmOverloads constructor(
             VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.R34V)
             if (request.isR34vRecommendation && request.page > 1) return FeedPage(emptyList(), totalPages = 1)
             val url = resolveFeedUrl(request)
+            if (request.section?.trim() in R34vRoutes.accountPaths) return loadAccountPage(request, url)
             val (response, html) = VideoSiteSupport.fetchHtml(
                 http = http,
                 siteId = SiteId.R34V,
@@ -97,7 +122,8 @@ class R34vSitePlugin @JvmOverloads constructor(
             return if (filtered === parsed.items) parsed else parsed.copy(items = filtered)
         }
 
-        override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
+        override fun supportedSorts(request: FeedRequest): List<FeedSort> =
+            if (request.section in R34vRoutes.accountPaths) listOf(FeedSort.NEWEST) else descriptor.feedSorts
     }
 
     override val searchSource: SearchSource = object : SearchSource {

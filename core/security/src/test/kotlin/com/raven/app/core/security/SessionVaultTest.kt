@@ -11,6 +11,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionVaultTest {
+    @Test fun expiryIsAtomicAcrossAliasesAndNeverClearsANewerLogin() {
+        val (vault, _) = newVault()
+        val id = SiteId.MANGACOPY
+        vault.saveBearerToken(id, "first", "A")
+        val old = vault.authEpoch(id)
+        vault.saveBearerToken(id, "second", "B")
+        assertFalse(vault.clearIfCurrent(SiteId.COPYNOVEL, old, expired = true))
+        assertEquals("second", vault.getBearerToken(id))
+        assertTrue(vault.clearIfCurrent(SiteId.COPYNOVEL, vault.authEpoch(id), expired = true))
+        assertTrue(vault.sessionExpired(id))
+        assertFalse(vault.hasSession(id))
+        assertNull(vault.getUsername(id))
+        vault.saveBearerToken(id, "renewed", "B")
+        assertFalse(vault.sessionExpired(SiteId.COPYNOVEL))
+    }
 
     @Test fun pluginLoginCommitsOnceAndRejectsLogoutRace() {
         val (vault, _) = newVault()

@@ -35,7 +35,7 @@ fun imageRefererForTarget(referer: String, target: HttpUrl): String? {
 
 /**
  * Wraps a [RequestBody] as one-shot so OkHttp never silently replays sensitive login POST bodies
- * (e.g., Iwara `/auth/login`).
+ * (e.g., Iwara `/user/login`).
  */
 internal class SingleUseRequestBody(
     private val delegate: RequestBody,

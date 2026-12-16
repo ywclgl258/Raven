@@ -9,6 +9,7 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.sites.video.IwaraPayloadParser.num
@@ -21,8 +22,11 @@ import kotlinx.serialization.json.JsonObject
 
 internal object IwaraFeed {
     private const val PAGE_LIMIT = 20
-    private val subscriptionEndpoints = mapOf("subscriptions" to "videos", "subscriptions-images" to "images")
-    private val gallerySections = setOf("images", "image-likes", "subscriptions-images")
+    private val accountEndpoints = mapOf(
+        "subscriptions" to "subscriptions/videos", "subscriptions-images" to "subscriptions/images",
+        "favorites" to "favorites/videos", "favorites-images" to "favorites/images",
+    )
+    private val gallerySections = setOf("images", "image-likes", "subscriptions-images", "favorites-images")
     private val sectionSorts = mapOf(
         "trending" to FeedSort.TRENDING,
         "popular" to FeedSort.POPULAR,
@@ -50,11 +54,11 @@ internal object IwaraFeed {
     fun isGalleryRequest(request: FeedRequest): Boolean =
         request.mediaKind?.isGallery == true || request.section in gallerySections
 
-    fun isSubscription(request: FeedRequest): Boolean = request.section in subscriptionEndpoints
+    fun isAccountFeed(request: FeedRequest): Boolean = request.section in accountEndpoints
 
     fun supportedSorts(request: FeedRequest): List<FeedSort> {
         sectionSorts[request.section]?.let { return listOf(it) }
-        if (isSubscription(request)) return listOf(FeedSort.NEWEST)
+        if (isAccountFeed(request)) return listOf(FeedSort.NEWEST)
         val isSearch = request.scope == SearchScope.ALL && !request.query.isNullOrBlank()
         return DESCRIPTOR.feedSorts.filter { isSearch || it != FeedSort.RELEVANCE }
     }
@@ -63,8 +67,8 @@ internal object IwaraFeed {
         require(request.page > 0) { "页码必须大于零" }
         val page = request.page - 1
         val base = apiBase.trimEnd('/')
-        subscriptionEndpoints[request.section]?.let {
-            return "$base/subscriptions/$it?page=$page&limit=$PAGE_LIMIT"
+        accountEndpoints[request.section]?.let {
+            return "$base/$it?page=$page&limit=$PAGE_LIMIT"
         }
         val query = request.query?.trim().orEmpty()
         val isSearch = request.scope == SearchScope.ALL && query.isNotEmpty()
@@ -113,7 +117,14 @@ internal object IwaraFeed {
         val limit = root.num("limit", PAGE_LIMIT.toLong()).coerceAtLeast(1L)
         val count = root.num("count", 0L).coerceAtLeast(0L)
         val totalPages = ((count + limit - 1L) / limit).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        val items = results.mapNotNull { (it as? JsonObject)?.let(parseItem) }.distinctBy { it.id }
+        val nestedKey = if (isGalleryRequest(request)) "image" else "video"
+        val items = results.mapNotNull {
+            val row = it as? JsonObject ?: return@mapNotNull null
+            parseItem(row[nestedKey] as? JsonObject ?: row)
+        }.distinctBy { it.id }
+        if ((isAccountFeed(request) || request.section == AccountFolders.SECTION) && (current != request.page || (items.isEmpty() && results.isNotEmpty()))) {
+            throw SiteException.ParseError(invalidResponse, siteId = SiteId.IWARA)
+        }
         return numberedFeedPage(
             items = items,
             page = current,

@@ -7,6 +7,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
+import com.raven.app.core.sitespi.rejectSession
 import java.net.ProtocolException
 import kotlinx.coroutines.CancellationException
 import org.jsoup.nodes.Document
@@ -44,12 +45,14 @@ internal fun EhSharedEngine.parsePageImage(
 internal suspend fun EhSharedEngine.fetchHtml(url: String, allowCache: Boolean = true): String =
     fetchHtmlResponse(url, allowCache).bodyText()
 
-internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: Boolean): SiteHttpResponse {
+internal suspend fun EhSharedEngine.fetchHtmlResponse(
+    url: String, allowCache: Boolean, accountEpoch: Long? = null,
+): SiteHttpResponse {
     // The epoch MUST come from the shared account bucket (`accountId`), never from the host
     // identity: importing credentials writes EHENTAI's record, while a feed read is tagged
     // EXHENTAI. Capturing and comparing the same account-scoped counter keeps an in-flight
     // list request valid after import, and still cancels it when the account really switches.
-    val expectedEpoch = sessionStore.authEpoch(accountSiteId)
+    val expectedEpoch = accountEpoch ?: sessionStore.authEpoch(accountSiteId)
     val response = try {
         httpClient.getText(
             url = url,
@@ -93,6 +96,10 @@ internal suspend fun EhSharedEngine.fetchHtmlResponse(url: String, allowCache: B
 
     if (requiresAuthGate && sessionStore.authEpoch(accountSiteId) != expectedEpoch) {
         throw SiteException.Cancelled("共享账号会话已切换", siteId = siteId)
+    }
+    if (accountEpoch != null && response.code == 401 && !response.fromCache && response.finalUrl == url) {
+        if (response.header("cf-mitigated").equals("challenge", true)) throw SiteException.Forbidden(true, siteId = siteId)
+        if (!requiresAuthGate) sessionStore.rejectSession(siteId, accountEpoch)
     }
     requireEhSuccessfulResponse(response, descriptor, requiresAuthGate)
     return response

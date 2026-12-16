@@ -1,6 +1,5 @@
 package com.raven.app.sites.novel
 
-import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelChapterRef
@@ -26,10 +25,12 @@ import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.WorkCommentPage
 import com.raven.app.core.sitespi.WorkCommentSource
 import com.raven.app.core.sitespi.WorkFeatures
 import com.raven.app.core.sitespi.safeObject
 import com.raven.app.core.sitespi.safeString
+import com.raven.app.core.sitespi.withAccountLists
 import java.net.URI
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -66,7 +67,7 @@ class CopynovelSitePlugin @JvmOverloads constructor(
 
     override val hostRouter: HostRouter = api.hostRouter
     override val authProvider: AuthProvider = api
-    override val feedSource: FeedSource = catalog
+    override val feedSource: FeedSource = catalog.withAccountLists(descriptor, api::accountPage)
     override val searchSource: SearchSource = catalog
     override val directorySource: DirectorySource = catalog
 

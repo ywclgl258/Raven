@@ -212,11 +212,31 @@ object CopyAppProtocol {
         return !IPV4_HOST_REGEX.matches(host)
     }
 
+    fun loginResult(username: String, token: String, headers: Map<String, String>) = SiteLoginResult(
+        username, token, secrets = buildMap {
+            headers["device"]?.let { put(SECRET_KEY_DEVICE, it) }
+            headers["pseudoid"]?.let { put(SECRET_KEY_PSEUDO, it) }
+        },
+    )
+
     suspend fun logoutCopyAccount(
         httpClient: HttpClientAdapter,
         siteId: SiteId,
+        store: SiteSessionStore?,
         apiHosts: Iterable<String> = COPY_API_HOSTS,
-        headers: () -> Map<String, String>,
+        headers: (String) -> Map<String, String>,
+    ) {
+        if (store == null) return
+        val token = store.getBearerToken(siteId)
+        val signed = token?.takeIf { it.isNotBlank() }?.let(headers)
+        val epoch = store.authEpoch(siteId)
+        if (store.getBearerToken(siteId) != token) throw SiteException.Cancelled(siteId = siteId)
+        if (signed != null) revokeToken(httpClient, siteId, apiHosts, signed)
+        if (!store.clearIfCurrent(siteId, epoch)) throw SiteException.Cancelled(siteId = siteId)
+    }
+
+    private suspend fun revokeToken(
+        httpClient: HttpClientAdapter, siteId: SiteId, apiHosts: Iterable<String>, headers: Map<String, String>,
     ) {
         val signedOut = apiHosts.any { host ->
             suspendRunCatching {
@@ -224,8 +244,9 @@ object CopyAppProtocol {
                     url = "https://$host/api/v3/logout",
                     fields = emptyMap(),
                     siteId = siteId,
-                    headers = headers(),
+                    headers = headers,
                     followRedirects = false,
+                    sessionScope = RequestSessionScope.ISOLATED,
                 ).isSuccessful
             }.getOrDefault(false)
         }

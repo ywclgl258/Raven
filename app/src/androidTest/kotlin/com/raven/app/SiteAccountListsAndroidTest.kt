@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.sitespi.AccountFolder
+import com.raven.app.core.sitespi.AccountFolderPage
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
@@ -20,10 +22,15 @@ import com.raven.app.feature.settings.SettingsNavigator
 import com.raven.app.feature.settings.SiteAccessCheck
 import com.raven.app.feature.settings.SiteAccountScreenContent
 import com.raven.app.feature.settings.SiteAccountUiState
+import com.raven.app.sites.audio.Asmr100SitePlugin
 import com.raven.app.sites.comic.EhentaiSitePlugin
 import com.raven.app.sites.comic.ExhentaiSitePlugin
+import com.raven.app.sites.comic.MangacopySitePlugin
+import com.raven.app.sites.comic.RelamanhuaSitePlugin
+import com.raven.app.sites.novel.CopynovelSitePlugin
 import com.raven.app.sites.video.HanimeSitePlugin
 import com.raven.app.sites.video.IwaraSitePlugin
+import com.raven.app.sites.video.R34vSitePlugin
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -48,15 +55,27 @@ class SiteAccountListsAndroidTest {
             RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
                 SiteAccountScreenContent(
                     uiState = state.value, navigator = navigator, onUsernameChange = {}, onPasswordChange = {},
+                    onFolders = {
+                        val folders = AccountFolderPage(listOf(AccountFolder("opaque", "Private name")), it, false)
+                        state.value = state.value.copy(folderPage = folders)
+                    },
                     onLogin = {}, onCookieInputChange = {}, onImportCookies = {}, onLogout = {}, onConfirmAge = {},
                 )
             }
         }
+        val shelves = listOf("bookshelf", "reading-history")
+        val galleries = listOf("watched", "favorites")
         val cases = listOf(
             hanime to listOf("my_likes", "my_saves", "my_subscriptions"),
-            IwaraSitePlugin(http, sessions) to listOf("subscriptions", "subscriptions-images"),
-            EhentaiSitePlugin(http, sessions) to listOf("watched"),
-            ExhentaiSitePlugin(http, sessions) to listOf("watched"),
+            IwaraSitePlugin(http, sessions) to listOf("subscriptions", "subscriptions-images", "favorites", "favorites-images"),
+            R34vSitePlugin(http, sessions) to listOf("favorites", "watch-later"),
+            EhentaiSitePlugin(http, sessions) to galleries,
+            ExhentaiSitePlugin(http, sessions) to galleries,
+            MangacopySitePlugin(http, sessions) to shelves,
+            RelamanhuaSitePlugin(http, sessions) to shelves,
+            CopynovelSitePlugin(http, sessions) to shelves,
+            Asmr100SitePlugin(http, sessions) to listOf("marked", "listening", "listened", "replay", "postponed")
+                .map { "progress-$it" },
         )
         for ((plugin, ids) in cases) {
             val signedIn = account(plugin)
@@ -67,8 +86,7 @@ class SiteAccountListsAndroidTest {
             }
             for (id in ids) {
                 val tag = "account_list_$id"
-                compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
-                compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+                clickTag(tag)
                 val section = plugin.descriptor.sections.single { it.id == id }
                 compose.runOnIdle {
                     val route = requireNotNull(opened)
@@ -79,12 +97,30 @@ class SiteAccountListsAndroidTest {
                     opened = null
                 }
             }
+            signedIn.folderSection?.let { section ->
+                clickTag("account_folders")
+                clickTag("account_folder_0")
+                compose.runOnIdle {
+                    val route = requireNotNull(opened)
+                    assertEquals(section.id, route.section)
+                    assertEquals("opaque", route.category)
+                    assertEquals(section.title, route.title)
+                    opened = null
+                }
+            }
             compose.runOnIdle { state.value = signedIn.copy(authState = AuthState(false)) }
+            compose.onNodeWithTag("account_folders").assertDoesNotExist()
             compose.onNodeWithText("原站账号").assertDoesNotExist()
         }
     }
 
+    private fun clickTag(tag: String) {
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertIsDisplayed().performClick()
+    }
+
     private fun account(plugin: SitePlugin) = SiteAccountUiState(
+        folderSection = plugin.accountFolders?.section,
         siteId = plugin.id, site = plugin.descriptor, authMode = plugin.authProvider.mode,
         requiresAuthGate = plugin.authProvider.requiresAuthGate, authState = AuthState(true, epoch = 1),
     )

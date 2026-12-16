@@ -1,6 +1,5 @@
 package com.raven.app.feature.browse
 
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
@@ -10,6 +9,8 @@ import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.SitePlugin
 
 internal class SiteFeedRequests(
@@ -24,9 +25,11 @@ internal class SiteFeedRequests(
         ?.let { name -> MediaKind.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
     private val filters = AdvancedSearchFilters(includeTags = route.includeTags.map(String::trim).filter(String::isNotEmpty))
     private val sections = plugin?.descriptor?.sections.orEmpty()
-    val section = sections.firstOrNull { !it.isDirectory && it.id == route.section?.trim() }
+    val folder = route.section?.trim() == AccountFolders.SECTION
+    val section = if (folder) plugin?.accountFolders?.section else
+        sections.firstOrNull { !it.isDirectory && it.id == route.section?.trim() }
         ?: sections.firstOrNull { !it.isDirectory && !route.category.isNullOrBlank() && it.category == route.category }
-    val requiresAuth = plugin?.authProvider?.requiresAuthGate == true || section?.requiresAuth == true
+    val requiresAuth = folder || plugin?.authProvider?.requiresAuthGate == true || section?.requiresAuth == true
 
     // Rank endpoints have a fixed audience. A theme stays available as its own tab, never a rank parameter.
     private val ranks = sections.filter { it.groupTitle == "排行榜" && !it.isDirectory && !it.requiresAuth }

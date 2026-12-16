@@ -4,11 +4,13 @@ import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.model.accountSection
 
 /**
  * Rule34Video descriptor and shared regex constants.
@@ -55,6 +57,8 @@ internal object R34vModels {
             SiteSectionSpec("latest", "最新更新", defaultSort = FeedSort.NEWEST),
             SiteSectionSpec("rated", "高分榜", defaultSort = FeedSort.RATING),
             SiteSectionSpec("foryou", "为你推荐", defaultSort = FeedSort.DEFAULT),
+            accountSection("favorites", "原站收藏", SiteAccountList.FAVORITES),
+            accountSection("watch-later", "稍后再看", SiteAccountList.WATCH_LATER),
             SiteSectionSpec("categories", "分类", "按内容类型浏览", isDirectory = true),
             SiteSectionSpec("works", "角色与作品", isDirectory = true),
             SiteSectionSpec("artists", "作者字母索引", "按原站 A–Z 顺序浏览", isDirectory = true),

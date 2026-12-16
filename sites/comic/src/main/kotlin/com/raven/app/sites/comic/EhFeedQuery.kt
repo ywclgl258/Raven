@@ -11,10 +11,22 @@ import com.raven.app.core.model.SiteId
 
 internal val ComicUrl.isEhWatched: Boolean get() = encodedPath == "/watched" || encodedPath == "/watched/"
 
+private val FeedRequest.favoriteGroup: String?
+    get() = category?.removePrefix("favcat-")?.takeIf {
+        section == "favorites" && category == "favcat-$it" && it.length == 1 && it[0] in '0'..'9'
+    }
+
+internal fun ComicUrl.matchesFavoriteGroup(request: FeedRequest): Boolean =
+    request.section != "favorites" || queryParameter("favcat") == request.favoriteGroup
+
 private val publicFeedPaths = setOf("/", "/popular", "/popular/", "/toplist.php")
 
 internal fun ComicUrl.matchesEhFeed(descriptor: SiteDescriptor, section: String?): Boolean =
-    descriptor.matchesHost(host) && if (section == "watched") isEhWatched else encodedPath in publicFeedPaths
+    descriptor.matchesHost(host) && when (section) {
+        "watched" -> isEhWatched
+        "favorites" -> encodedPath == "/favorites.php"
+        else -> encodedPath in publicFeedPaths
+    }
 
 /**
  * Builds E-Hentai/ExHentai gallery-list URLs from feed requests: native discovery surfaces,
@@ -32,7 +44,7 @@ internal class EhFeedQuery(
         val cursorRaw = request.cursor?.trim().orEmpty()
         if (cursorRaw.isNotEmpty()) {
             val cursor = ComicUrl.parseStrictHttps(cursorRaw)
-                ?.takeIf { it.matchesEhFeed(descriptor, request.section) }
+                ?.takeIf { it.matchesEhFeed(descriptor, request.section) && it.matchesFavoriteGroup(request) }
                 ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
             return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
         }
@@ -42,11 +54,13 @@ internal class EhFeedQuery(
             // Native pages that share the standard gallery-list markup.
             "toplist" -> builder = builder.addPathSegment("toplist.php").setQueryParameter("tl", "1")
             "watched" -> builder = builder.addPathSegment("watched")
+            "favorites" -> builder = builder.addPathSegment("favorites.php")
             else -> if (isPopularRequest(request)) {
                 builder = builder.addPathSegment("popular")
             }
         }
 
+        request.favoriteGroup?.let { builder = builder.setQueryParameter("favcat", it) }
         val categoryKey = EhSharedEngine.resolveCategoryKey(request.category)
             ?: request.section?.takeIf { it in EhSharedEngine.CATEGORIES }
         if (categoryKey != null) {
@@ -76,6 +90,7 @@ internal class EhFeedQuery(
             isPopularRequest(request) -> "热门画廊"
             section == "toplist" -> "排行榜"
             section == "watched" -> "我的关注"
+            section == "favorites" -> "原站收藏夹"
             !category.isNullOrBlank() -> EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(category)] ?: category
             section != null && section in EhSharedEngine.CATEGORIES -> EhSharedEngine.CATEGORIES[section] ?: "画廊分类"
             !query.isNullOrBlank() -> query

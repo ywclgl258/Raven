@@ -4,15 +4,20 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.HomeFeed
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteException
-import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
+import com.raven.app.core.sitespi.AccountFolder
+import com.raven.app.core.sitespi.AccountFolderPage
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.core.sitespi.FeedSource
+import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -80,6 +85,61 @@ class SiteAccessStateTest {
         assertTrue(state.copy(isSubmitting = true).accountSections.isEmpty())
         assertTrue(state.copy(authState = AuthState(false)).accountSections.isEmpty())
         assertTrue(state.copy(authState = AuthState(true, sessionExpired = true)).accountSections.isEmpty())
+    }
+
+    @Test
+    fun readingAGroupIsExplicitAndChangingIdentityClearsItsNameAndInputs() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        store.saveBearerToken(original.id, "fixture", "A")
+        var reads = 0
+        val plugin = object : SitePlugin by original {
+            override val descriptor = original.descriptor.copy(sections = listOf(
+                SiteSectionSpec("favorites", "收藏", requiresAuth = true, accountList = SiteAccountList.FAVORITES),
+            ))
+            override val authProvider = object : AuthProvider by original.authProvider {
+                override suspend fun currentAuthState() = AuthState(
+                    store.hasSession(id), store.getUsername(id), store.authEpoch(id), sessionExpired = store.sessionExpired(id),
+                )
+            }
+            override val accountFolders = AccountFolders(id, store, "播放列表", MediaKind.VIDEO, { page, _ ->
+                reads++
+                AccountFolderPage(listOf(AccountFolder("original", "Private")), page, more = page == 1)
+            }, { _, _, _ -> error("No private prefetch") })
+            override val feedSource = object : FeedSource {
+                override suspend fun loadHome(language: ComicLanguage): HomeFeed = error("Use the account feed")
+                override suspend fun loadFeed(request: FeedRequest): FeedPage {
+                    assertEquals("favorites", request.section)
+                    store.clearIfCurrent(id, store.authEpoch(id), expired = true)
+                    throw SiteException.AuthRequired(siteId = id)
+                }
+            }
+        }
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        assertEquals(0, reads)
+        vm.loadFolders(1)
+        vm.loadFolders(1)
+        advanceUntilIdle()
+        assertEquals(1, reads)
+        assertEquals("Private", vm.uiState.value.folderPage?.folders?.single()?.title)
+        vm.updatePassword("draft")
+        vm.updateCookieInput("draft")
+        store.saveBearerToken(plugin.id, "replacement", "B")
+        vm.refreshAuthState()
+        advanceUntilIdle()
+        with(vm.uiState.value) {
+            assertEquals(null, folderPage)
+            assertEquals("B", usernameInput)
+            assertTrue(passwordInput.isEmpty() && cookieInput.isEmpty())
+        }
+        vm.verifySiteAccess()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.authState.sessionExpired)
+        assertTrue(vm.uiState.value.accountSections.isEmpty())
+        assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("重新登录"))
     }
 
     @Test

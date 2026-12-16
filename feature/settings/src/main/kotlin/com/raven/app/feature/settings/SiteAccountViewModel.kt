@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.AccountFolderPage
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -39,6 +40,7 @@ class SiteAccountViewModel(
         SiteAccountUiState(
             siteId = siteId,
             site = plugin?.descriptor,
+            folderSection = plugin?.accountFolders?.section,
             logoutSiteNames = siteRegistry.allPlugins()
                 .filter { it.id.accountId == siteId.accountId }
                 .joinToString("、") { it.descriptor.displayName },
@@ -76,6 +78,7 @@ class SiteAccountViewModel(
                         isLoading = false,
                         authState = AuthState(isAuthenticated = false),
                         accessCheckResult = null,
+                        folderPage = null,
                         ageConfirmationFailed = it.authMode == AuthMode.AgeConfirmation,
                         errorMessage = it.authErrorMessage(error, "未能读取本站访问状态，请重试"),
                     )
@@ -85,46 +88,82 @@ class SiteAccountViewModel(
             _uiState.update { current ->
                 current.copy(
                     authState = state,
+                    folderPage = current.folderPage.takeIf { state.isAuthenticated && current.authState.epoch == state.epoch },
                     accessCheckResult = current.accessCheckResult?.takeIf {
                         state.isAuthenticated && it is SiteAccessCheck.Granted && it.epoch == state.epoch
                     },
-                    usernameInput = if (current.usernameInput.isBlank() && !state.username.isNullOrBlank()) {
+                    usernameInput = if (current.usernameInput.isBlank() || current.authState.epoch != state.epoch) {
                         state.username.orEmpty()
-                    } else {
-                        current.usernameInput
-                    },
+                    } else current.usernameInput,
+                    passwordInput = current.passwordInput.takeIf { current.authState.epoch == state.epoch }.orEmpty(),
+                    cookieInput = current.cookieInput.takeIf { current.authState.epoch == state.epoch }.orEmpty(),
                     isLoading = false,
                 )
             }
         }
     }
 
-    fun verifySiteAccess() {
+    fun verifySiteAccess() = readAccountPage(null)
+
+    fun loadFolders(page: Int) {
+        if (page == 0) _uiState.update { it.copy(folderPage = null) }
+        else if (page > 0 && _uiState.value.accountSections.isNotEmpty()) readAccountPage(page)
+    }
+
+    private data class AccountResult(
+        val auth: AuthState,
+        val folders: AccountFolderPage? = null,
+        val failure: SiteAccessCheck.Failed? = null,
+    )
+
+    private fun readAccountPage(page: Int?) {
         val target = plugin ?: return
         val source = target.feedSource ?: return
         val current = _uiState.value
-        if (current.siteAccessStatus == null || !current.authState.isAuthenticated) return
+        val section = current.privateFeeds.firstOrNull() ?: return
+        if (current.isLoading || !current.authState.isAuthenticated || current.authState.sessionExpired) return
+        val expected = current.authState.epoch
         submitAuth(
             current = current,
             request = {
                 val identity = target.authProvider.currentAuthState()
-                if (identity.isAuthenticated && identity.epoch == current.authState.epoch) {
-                    source.loadFeed(FeedRequest(siteId = siteId, section = "latest"))
-                    target.authProvider.currentAuthState()
-                } else identity
-            },
-            onFailure = { error ->
-                val reason = when (error) {
-                    is SiteException.Network -> "网络暂不可用，请稍后重试"
-                    is SiteException.AuthRequired -> error.message
-                    else -> "未能验证本站访问，请稍后重试"
+                if (!identity.isAuthenticated || identity.epoch != expected) return@submitAuth AccountResult(identity)
+                try {
+                    val folders = if (page == null) {
+                        source.loadFeed(FeedRequest(siteId, section = section.id, mediaKind = section.mediaKind))
+                        null
+                    } else requireNotNull(target.accountFolders).list(page)
+                    AccountResult(target.authProvider.currentAuthState(), folders)
+                } catch (error: SiteException) {
+                    AccountResult(target.authProvider.currentAuthState(), failure = current.accessFailure(error))
                 }
-                copy(accessCheckResult = SiteAccessCheck.Failed(reason))
             },
-        ) { identity ->
-            val verified = identity.isAuthenticated && identity.epoch == current.authState.epoch
-            copy(authState = identity, accessCheckResult = SiteAccessCheck.Granted(identity.epoch).takeIf { verified })
+            onFailure = { copy(accessCheckResult = SiteAccessCheck.Failed("未能读取原站账号，请稍后重试")) },
+        ) { result ->
+            val identity = result.auth
+            val sameAccount = identity.epoch == expected && identity.isAuthenticated && !identity.sessionExpired
+            copy(
+                authState = identity,
+                folderPage = result.folders.takeIf { sameAccount },
+                accessCheckResult = (result.failure ?: SiteAccessCheck.Granted(expected)).takeIf { sameAccount },
+                usernameInput = if (sameAccount) usernameInput else identity.username.orEmpty(),
+                passwordInput = "",
+                cookieInput = "",
+            )
         }
+    }
+
+    private fun SiteAccountUiState.accessFailure(error: SiteException): SiteAccessCheck.Failed {
+        val reason = when {
+            error is SiteException.Network -> "网络暂不可用，请稍后重试"
+            error is SiteException.RateLimited -> "原站请求过多，请稍后重试"
+            error is SiteException.Forbidden && error.isChallenge -> "请先在原站完成浏览器验证"
+            error is SiteException.AuthRequired && requiresAuthGate -> error.message
+            error is SiteException.AuthRequired -> "会话未通过验证，请重新登录"
+            error is SiteException.ParseError -> "原站列表格式异常，请稍后重试"
+            else -> "未能验证本站访问，请稍后重试"
+        }
+        return SiteAccessCheck.Failed(reason, error is SiteException.AuthRequired)
     }
 
     fun updateUsername(value: String) {
@@ -245,6 +284,7 @@ class SiteAccountViewModel(
         ) { state ->
             copy(
                 authState = state,
+                usernameInput = "",
                 passwordInput = "",
                 cookieInput = "",
                 successMessage = "已退出 $logoutSiteNames",
@@ -252,11 +292,11 @@ class SiteAccountViewModel(
         }
     }
 
-    private fun submitAuth(
+    private fun <T> submitAuth(
         current: SiteAccountUiState,
-        request: suspend () -> AuthState,
+        request: suspend () -> T,
         onFailure: SiteAccountUiState.(Exception) -> SiteAccountUiState,
-        onSuccess: SiteAccountUiState.(AuthState) -> SiteAccountUiState,
+        onSuccess: SiteAccountUiState.(T) -> SiteAccountUiState,
     ) {
         if (current.isSubmitting) return
         val pending = current.copy(
@@ -266,6 +306,7 @@ class SiteAccountViewModel(
             successMessage = null,
             ageConfirmationFailed = false,
             accessCheckResult = null,
+            folderPage = null,
         )
         if (!_uiState.compareAndSet(current, pending)) return
         refreshJob?.cancel()

@@ -1,5 +1,33 @@
 # 原站账号与写回准入记录
 
+## 2026-12-16 · P0 会话与 P1 原站列表
+
+在「设置 → 站点账号」选择站点。进入账号页时只读本机加密会话。点击「验证登录状态」才会读取原站账号列表首页。ExHentai 需要单独验证访问权限，拒绝访问时保留共享登录。确认会话失效后清除对应凭据，提示重新登录。遇到限流、浏览器验证、网络异常或未知页面时保留凭据。
+
+| 站点 | 固定入口 | 按需加载 |
+| --- | --- | --- |
+| Hanime1 | 喜欢、稍后再看、订阅 | 通过账号菜单确认用户 ID |
+| Rule34Video | 收藏、稍后再看 | 登录返回首页后核对退出链接 |
+| Iwara | 视频和图库各自的关注动态、喜欢列表 | 我的播放列表和列表内视频 |
+| E-Hentai、ExHentai | 两站分别提供关注、收藏夹 | 各自的收藏分组 |
+| 拷贝漫画、拷贝轻小说 | 两站分别提供书架、阅读历史 | 共享拷贝账号，分别读取漫画和小说 |
+| 热辣漫画 | 书架、阅读历史 | 独立登录 |
+| ASMR Online | 想听、在听、听完、重听、搁置 | 我的听单和听单内作品 |
+
+共 9 站、7 组会话、24 个固定入口。分组和播放列表只能通过账号页选择。导航只携带临时编号，切换账号或重启后需要重新选择。个人列表不走公共页面缓存，不自动合并本机收藏、历史或播放进度。本轮未增加原站写入操作。Cospie 的年龄确认单独管理。
+
+### 证据和验收范围
+
+2026-12-16 的本地回归通过了 245 项 JVM 测试（含 Robolectric）和 6 项 Android 14 断网模拟器测试。模拟器加载了本地基础包、41 个站点包和隔离运行组件，验证了七站的模拟表单登录、账号列表跳转和退出后的入口隐藏。EH 和 EX 采用 Cookie 导入，权限与过期分支由合成响应验证。测试专用资源只装入测试 APK，正式更新通道未改动。
+
+- [账号列表契约测试](../app/src/test/kotlin/com/raven/app/AccountListsContractTest.kt) 覆盖读取、分页、异常响应、换号与旧请求。另见 [EH 分组](../sites/comic/src/test/kotlin/com/raven/app/sites/comic/EhWatchedFeedTest.kt)、[Iwara 播放列表导航](../feature/browse/src/testDebug/kotlin/com/raven/app/feature/browse/IwaraAccountFolderTest.kt) 和 [Android 账号入口](../app/src/androidTest/kotlin/com/raven/app/SiteAccountListsAndroidTest.kt)。
+- Iwara 的邮箱登录与凭据交换按 [gallery-dl 的 Iwara 客户端](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py) 核对，播放列表参考 [LoveIwara](https://github.com/FoxSensei001/LoveIwara/blob/master/lib/app/services/play_list_service.dart)。拷贝接口参考[客户端路由表](../reference/copymanga-3.1.1/routes.csv)。ASMR 状态参考 [Kikoeru](https://github.com/kikoeru-project/kikoeru-express/blob/master/routes/review.js) 及托管站公开前端。
+- 本轮只用合成响应和公开匿名页面检查。真人账号仍需逐站确认登录、列表归属、空页、第二页、分组名称、过期后重新登录与退出。尤其需核对热辣漫画和拷贝轻小说的响应字段、Iwara 访问令牌寿命、ASMR 节点可达性和收藏分组的真实页面结构。
+
+## 2026-12-15 · 实施前的准入记录
+
+以下保留当时的证据与待核项。已落地的只读功能以上表为准。
+
 **2026-12-15 · 本地复核**　现有 9 个账号站按凭证归属分成 7 组，其中 ExHentai 保留整站访问门槛。3 个候选站均保留公开浏览。本次未新增登录、私有频道或对原站的写回操作。
 
 本记录核对 [站点频道](SITE_CHANNELS.md)、内置插件源码与合成夹具。下列主机来自插件声明，只标识已知读取或登录来源。本轮未联网查验原站说明，未使用真人账号，未对外提交。表中的空页、失败和退出行为来自本地契约，未观察到的原站行为均待核。测试名链接指向回归依据，不代表对应网站已通过在线验收。

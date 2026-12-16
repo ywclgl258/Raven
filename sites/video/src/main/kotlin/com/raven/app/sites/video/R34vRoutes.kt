@@ -13,6 +13,7 @@ internal val FeedRequest.isR34vRecommendation: Boolean
         (section?.trim() == "foryou" || section?.trim() == "for-you")
 
 internal object R34vRoutes {
+    val accountPaths = mapOf("favorites" to "videos", "watch-later" to "videos-watch-later")
     private val tagSeparatorRegex = Regex("[_\\-\\s]+")
     private val searchTermRegex = Regex("""(?:[^\s"]|"[^"]*")+""")
 
@@ -22,6 +23,10 @@ internal object R34vRoutes {
         val category = request.category?.trim().orEmpty()
         val section = request.section?.trim().orEmpty()
 
+        accountPaths[section]?.let { folder ->
+            val suffix = if (page == 1) "" else "$page/"
+            return "${baseUrl.trimEnd('/')}/my/favourites/$folder/$suffix"
+        }
         var isSearch = false
         var isForYou = false
         var effectiveSort = request.sort

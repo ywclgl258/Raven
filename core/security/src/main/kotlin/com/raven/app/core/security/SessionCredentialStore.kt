@@ -15,6 +15,7 @@ internal class SessionCredentialStore(
     open: (sealed: String, associatedData: String) -> String,
     private val lock: Any,
 ) {
+    private val expiredEpochs = mutableMapOf<SiteId, Long>()
     private val epochs = SessionVaultEpochs(lock)
     private val records = SessionVaultRecords(storage, seal, open)
 
@@ -196,12 +197,17 @@ internal class SessionCredentialStore(
      * Logout / clear-site. Uses durable storage writes so a process kill immediately after logout
      * cannot leave resurrectable ciphertext behind (routine cookie refresh keeps using `apply()`).
      */
-    fun clearSite(siteId: SiteId) {
+    fun clearSite(siteId: SiteId, expectedEpoch: Long? = null, expired: Boolean = false): Boolean = epochs.mutate {
         val key = siteId.accountId
-        epochs.mutate {
-            records.removeAllDurably(key)
-            epochs.bumpLocked(key)
-        }
+        if (expectedEpoch != null && epochs.epoch(key) != expectedEpoch) return@mutate false
+        records.removeAllDurably(key)
+        if (expired) expiredEpochs[key] = epochs.epoch(key) + 1 else expiredEpochs.remove(key)
+        epochs.bumpLocked(key)
+        true
+    }
+
+    fun sessionExpired(siteId: SiteId): Boolean = synchronized(lock) {
+        expiredEpochs[siteId.accountId] == epochs.epoch(siteId)
     }
 
     fun hasAnySession(siteId: SiteId): Boolean = synchronized(lock) { records.hasAny(siteId) }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class InMemorySiteSessionStore : SiteSessionStore {
     private class SiteBucket {
         val cookies = LinkedHashMap<String, String>()
+        var expiredEpoch: Long? = null
         var bearerToken: String? = null
         var username: String? = null
         val secrets = LinkedHashMap<String, String>()
@@ -62,6 +63,20 @@ class InMemorySiteSessionStore : SiteSessionStore {
         buckets[siteId.accountId]?.bearerToken
     }
 
+    override fun commitSiteLogin(siteId: SiteId, epoch: Long, result: SiteLoginResult): Boolean = synchronized(lock) {
+        val account = bucket(siteId)
+        if (account.epoch != epoch) return false
+        require(result.cookies.isNotEmpty() || !result.bearerToken.isNullOrBlank())
+        account.cookies.clear()
+        account.cookies.putAll(result.cookies)
+        account.secrets.clear()
+        account.secrets.putAll(result.secrets)
+        account.username = result.username
+        account.bearerToken = result.bearerToken
+        account.epoch++
+        true
+    }
+
     override fun saveBearerToken(siteId: SiteId, token: String, username: String?) {
         synchronized(lock) {
             val b = bucket(siteId)
@@ -107,6 +122,18 @@ class InMemorySiteSessionStore : SiteSessionStore {
             b.secrets.clear()
             b.epoch++
         }
+    }
+
+    override fun clearIfCurrent(siteId: SiteId, expectedEpoch: Long, expired: Boolean): Boolean = synchronized(lock) {
+        val account = bucket(siteId)
+        if (account.epoch != expectedEpoch) return false
+        account.expiredEpoch = (expectedEpoch + 1).takeIf { expired }
+        clearSite(siteId)
+        true
+    }
+
+    override fun sessionExpired(siteId: SiteId): Boolean = synchronized(lock) {
+        bucket(siteId).run { expiredEpoch == epoch }
     }
 
     override fun authEpoch(siteId: SiteId): Long = synchronized(lock) {

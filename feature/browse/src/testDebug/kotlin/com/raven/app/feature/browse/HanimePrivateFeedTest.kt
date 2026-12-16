@@ -108,7 +108,7 @@ class HanimePrivateFeedTest {
     }
 
     @Test
-    fun expiredAppendDropsPrivateItemsTitleAndCursorWithoutEpochChange() = runTest(main.dispatcher) {
+    fun expiredAppendRevokesSessionAndDropsPrivateItemsTitleAndCursor() = runTest(main.dispatcher) {
         sessions.saveChallengeSession(plugin.id, ChallengeSession("fixture", "agent", issuingOrigin = plugin.descriptor.baseUrl))
         val vm = feed()
         vm.uiState.test {
@@ -126,7 +126,9 @@ class HanimePrivateFeedTest {
             vm.loadNextPage()
             advanceUntilIdle()
             val expired = expectMostRecentItem()
-            assertEquals(epoch, sessions.authEpoch(plugin.id))
+            assertEquals(epoch + 1, sessions.authEpoch(plugin.id))
+            assertTrue(sessions.sessionExpired(plugin.id))
+            assertFalse(sessions.hasSession(plugin.id))
             assertTrue(expired.authGateRequired)
             assertTrue(expired.items.isEmpty())
             assertFalse(expired.title.contains("111"))
@@ -427,7 +429,9 @@ class HanimePrivateFeedTest {
             vm.loadNextPage()
             advanceUntilIdle()
             val expired = expectMostRecentItem()
-            assertEquals(epoch, sessions.authEpoch(plugin.id))
+            assertEquals(epoch + 1, sessions.authEpoch(plugin.id))
+            assertTrue(sessions.sessionExpired(plugin.id))
+            assertFalse(sessions.hasSession(plugin.id))
             assertTrue(expired.authGateRequired)
             assertTrue(expired.items.isEmpty())
             assertNull(expired.pageTitle)

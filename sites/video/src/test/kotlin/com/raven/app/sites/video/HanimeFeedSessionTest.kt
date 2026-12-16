@@ -106,6 +106,22 @@ class HanimeFeedSessionTest {
     }
 
     @Test
+    fun authorProfileAndStaleCookieImportCannotReplaceAnAccount() = runTest {
+        val http = FakeHttpClientAdapter {
+            sessions.saveCookies(SiteId.HANIME1, mapOf("hanime1_session" to "new"))
+            SiteHttpResponse(200, it.url, body = accountLink("111").toByteArray())
+        }
+        val provider = HanimeSitePlugin(http, sessions).authProvider
+        val candidate = mapOf("hanime1_session" to "old")
+        val guest = runCatching {
+            provider.importCookiesFromVerifiedPage(candidate, HanimeSitePlugin.BASE_URL, """<a href="/user/111">author</a>""")
+        }
+        assertTrue(guest.exceptionOrNull() is SiteException.AuthRequired)
+        assertTrue(runCatching { provider.importCookies(candidate) }.exceptionOrNull() is SiteException.Cancelled)
+        assertEquals("new", sessions.getCookies(SiteId.HANIME1)["hanime1_session"])
+    }
+
+    @Test
     fun uidAloneIsNotALogin() = runTest {
         HanimeSitePlugin.persistAccountUserId(sessions, "111")
         val http = FakeHttpClientAdapter { SiteHttpResponse(200, it.url, body = page()) }

@@ -78,6 +78,7 @@ internal fun LazyListScope.accountStatus(
                     requiresAuthGate = uiState.requiresAuthGate,
                     // 首次读取会话前显示"未登录"会误导已登录用户，先呈现检查中。
                     loading = uiState.isLoading,
+                    expired = uiState.authState.sessionExpired,
                 )
             }
 
@@ -86,7 +87,7 @@ internal fun LazyListScope.accountStatus(
                 Text(message, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
                 if (uiState.authState.isAuthenticated) {
                     RavenSecondaryButton(
-                        text = "验证本站访问",
+                        text = if (uiState.requiresAuthGate) "验证本站访问" else "验证登录状态",
                         onClick = onVerifyAccess,
                         enabled = !uiState.isSubmitting,
                         modifier = Modifier.fillMaxWidth().testTag("site_account_verify_access"),
@@ -107,7 +108,11 @@ internal fun LazyListScope.accountStatus(
     }
 }
 
-internal fun LazyListScope.accountLists(uiState: SiteAccountUiState, onOpen: (RavenRoute.SiteFeed) -> Unit) {
+internal fun LazyListScope.accountLists(
+    uiState: SiteAccountUiState,
+    onOpen: (RavenRoute.SiteFeed) -> Unit,
+    onFolders: (Int) -> Unit,
+) {
     val sections = uiState.accountSections
     if (sections.isEmpty()) return
     val siteId = uiState.siteId
@@ -117,16 +122,40 @@ internal fun LazyListScope.accountLists(uiState: SiteAccountUiState, onOpen: (Ra
             footer = stringResource(R.string.site_account_lists_note),
         ) {
             sections.forEachIndexed { index, section ->
-                if (index > 0) RavenGroupedDivider()
-                RavenGroupedRow(
-                    title = section.title,
-                    showChevron = true,
-                    onClick = { onOpen(section.toSiteFeedRoute(siteId)) },
-                    modifier = Modifier.testTag("account_list_${section.id}"),
-                )
+                AccountLinkRow(section.title, "account_list_${section.id}", index > 0) {
+                    onOpen(section.toSiteFeedRoute(siteId))
+                }
             }
+            AccountFolderRows(uiState, onOpen, onFolders)
         }
     }
+}
+
+@Composable
+private fun AccountFolderRows(
+    state: SiteAccountUiState,
+    onOpen: (RavenRoute.SiteFeed) -> Unit,
+    onFolders: (Int) -> Unit,
+) {
+    val section = state.folderSection ?: return
+    val page = state.folderPage
+    val title = if (page == null) section.title else "收起${section.title}"
+    AccountLinkRow(title, "account_folders") { onFolders(if (page == null) 1 else 0) }
+    if (page == null) return
+    page.folders.forEachIndexed { index, folder ->
+        AccountLinkRow(folder.title, "account_folder_$index") {
+            onOpen(section.copy(category = folder.id).toSiteFeedRoute(state.siteId))
+        }
+    }
+    if (page.folders.isEmpty()) RavenGroupedRow(title = "暂无分组")
+    if (page.page > 1) AccountLinkRow("上一页", "account_previous") { onFolders(page.page - 1) }
+    if (page.more) AccountLinkRow("下一页", "account_next") { onFolders(page.page + 1) }
+}
+
+@Composable
+private fun AccountLinkRow(title: String, tag: String, divider: Boolean = true, onClick: () -> Unit) {
+    if (divider) RavenGroupedDivider()
+    RavenGroupedRow(title = title, showChevron = true, onClick = onClick, modifier = Modifier.testTag(tag))
 }
 
 internal fun LazyListScope.accountFeedback(uiState: SiteAccountUiState) {
@@ -160,9 +189,14 @@ internal fun AccountAuthStatusPill(
     requiresAuthGate: Boolean,
     modifier: Modifier = Modifier,
     loading: Boolean = false,
+    expired: Boolean = false,
 ) {
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
+    if (expired && !loading) {
+        RavenStatusPill(text = "已过期", tone = RavenStatusTone.WARNING, modifier = modifier)
+        return
+    }
     if (loading) {
         RavenStatusPill(text = "检查会话…", tone = RavenStatusTone.NEUTRAL, modifier = modifier)
         return

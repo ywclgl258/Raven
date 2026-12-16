@@ -10,6 +10,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.copyAccountSections
 import java.util.Locale
 
 internal object CopynovelDescriptor {
@@ -66,6 +67,7 @@ internal object CopynovelDescriptor {
                 mediaKind = MediaKind.NOVEL,
             ),
         )
+        addAll(copyAccountSections)
         add(THEMES_SECTION)
         THEMES.forEach { (slug, label) ->
             val id = "theme_$slug"

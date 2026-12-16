@@ -37,7 +37,7 @@ internal class SiteLoginInput(username: String, private val password: String, va
     fun fill(type: String, body: String): String {
         if (type == JSON) {
             val fields = Json.parseToJsonElement(body).jsonObject
-            require(listOfNotNull(fields["user"], fields["name"]) == listOf(JsonPrimitive(user)))
+            require(listOfNotNull(fields["user"], fields["name"], fields["email"]) == listOf(JsonPrimitive(user)))
             require(fields["password"] == JsonPrimitive(marker))
             return JsonObject(fields + ("password" to JsonPrimitive(password))).toString()
         }

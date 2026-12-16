@@ -6,6 +6,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -239,7 +240,10 @@ internal class SiteFeedLoader(
     }
 
     private suspend fun executeFeedOrSearch(targetPlugin: SitePlugin, request: FeedRequest) =
-        if (!request.query.isNullOrBlank() && targetPlugin.searchSource != null) {
+        if (requests.folder) {
+            targetPlugin.accountFolders?.load(request)
+                ?: throw SiteException.Unsupported("当前站点不支持此分组", targetPlugin.id)
+        } else if (requests.section?.accountList == null && !request.query.isNullOrBlank() && targetPlugin.searchSource != null) {
             requireNotNull(targetPlugin.searchSource).search(request)
         } else if (targetPlugin.feedSource != null) {
             requireNotNull(targetPlugin.feedSource).loadFeed(request)

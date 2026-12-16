@@ -99,6 +99,7 @@ fun SiteAccountScreen(
         onLogout = viewModel::logout,
         onConfirmAge = viewModel::confirmAge,
         onVerifyAccess = viewModel::verifySiteAccess,
+        onFolders = viewModel::loadFolders,
         onAutomaticAgeConfirmationChange = viewModel::setAutomaticAgeConfirmation,
         modifier = modifier,
     )
@@ -118,6 +119,7 @@ fun SiteAccountScreenContent(
     modifier: Modifier = Modifier,
     onAutomaticAgeConfirmationChange: (Boolean) -> Unit = {},
     onVerifyAccess: () -> Unit = {},
+    onFolders: (Int) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val site = uiState.site
@@ -153,6 +155,7 @@ fun SiteAccountScreenContent(
                 onImportCookies = onImportCookies,
                 onLogout = onLogout,
                 onVerifyAccess = onVerifyAccess,
+                onFolders = onFolders,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -171,6 +174,7 @@ private fun SiteAccountSignInContent(
     onImportCookies: () -> Unit,
     onLogout: () -> Unit,
     onVerifyAccess: () -> Unit,
+    onFolders: (Int) -> Unit,
     modifier: Modifier,
 ) {
     val colors = LocalRavenColors.current
@@ -201,7 +205,7 @@ private fun SiteAccountSignInContent(
         ) {
             accountStatus(colors, uiState, site, authModeLabel, onVerifyAccess)
             accountFeedback(uiState)
-            accountLists(uiState, navigator::openSiteFeed)
+            accountLists(uiState, navigator::openSiteFeed, onFolders)
             accountSignInOptions(
                 colors, uiState, navigator, onUsernameChange, onPasswordChange,
                 onLogin, site, passwordVisible, onTogglePassword, onImport,

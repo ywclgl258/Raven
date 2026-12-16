@@ -103,7 +103,7 @@ class SiteBundleTest {
             stream.writeUTF(registry.require(id).javaClass.name)
             stream.writeUTF(id.value)
             wire.start("login", Json.encodeToString(mapOf("username" to "demo", "password" to "marker")), WorkerSession())
-            wire.respond(SiteHttpResponse(200, "https://apiq.iwara.tv/auth/login", body = """{"token":"fixture-token"}""".encodeToByteArray()))
+            wire.respond(SiteHttpResponse(200, "https://apiq.iwara.tv/user/login", body = """{"token":"fixture-token"}""".encodeToByteArray()))
         }
         val response = ByteArrayOutputStream()
         SiteWorker.run(DataInputStream(request.toByteArray().inputStream()), DataOutputStream(response))
@@ -111,7 +111,7 @@ class SiteBundleTest {
             val wire = SiteWire(stream, DataOutputStream(ByteArrayOutputStream()))
             assertEquals("http", stream.readUTF())
             val sent = wire.request()
-            assertEquals("https://apiq.iwara.tv/auth/login", sent.url)
+            assertEquals("https://apiq.iwara.tv/user/login", sent.url)
             assertEquals(id, sent.siteId)
             assertEquals("result", stream.readUTF())
             val login = Json.decodeFromString<SiteLoginResult>(wire.readBytes(SiteWire.MAX_RESULT).decodeToString())

@@ -44,7 +44,10 @@ class SiteCallPolicyTest {
         val encoded = policy.authorize(request.copy(body = form.encodeToByteArray(), contentType = "application/x-www-form-urlencoded"))
         val expected = HtmlUrlCleaner.encodeQueryParam(CopyAppProtocol.encodeLoginPassword("fixture-密码&+", 23))
         assertEquals("username=demo&salt=23&password=$expected", requireNotNull(encoded.body).decodeToString())
+        val email = request.copy(body = """{"email":"demo","password":"${input.marker}"}""".encodeToByteArray())
+        assertFalse(policy.authorize(email).allowCookies)
         for (bad in listOf(
+            request.copy(body = """{"email":"demo","user":"demo","password":"${input.marker}"}""".encodeToByteArray()),
             request.copy(siteId = SiteId.HANIME1),
             request.copy(body = """{"user":"other","password":"${input.marker}"}""".encodeToByteArray()),
             request.copy(url = "https://cdn.demo.example/login"),

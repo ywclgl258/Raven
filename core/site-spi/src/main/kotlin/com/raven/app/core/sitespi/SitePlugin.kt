@@ -25,6 +25,7 @@ interface SitePlugin {
     val descriptor: SiteDescriptor
     val id: SiteId get() = descriptor.id
 
+    val accountFolders: AccountFolders? get() = null
     val feedSource: FeedSource? get() = null
     val videoSource: VideoSource? get() = null
     val gallerySource: GallerySource? get() = null
