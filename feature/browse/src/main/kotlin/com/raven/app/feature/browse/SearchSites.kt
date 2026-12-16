@@ -2,27 +2,34 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.model.AppSettings
-import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 internal class SearchSites(
     route: RavenRoute.Search,
-    private val registry: SiteRegistry,
     val browse: BrowseSiteSelection,
-    private val preferences: PreferencesRepository,
+    dependencies: SearchViewModelDependencies,
     private val scope: CoroutineScope,
 ) {
+    private val registry = dependencies.siteRegistry
+    private val preferences = dependencies.preferencesRepository
+    private val sessions = dependencies.sessionStore
+    private val io = dependencies.dispatchers.io
+    val credentialEpoch: (SiteId) -> Long = { sessions.browseEpoch(registry.get(it)) }
     val searchable get() = registry.allPlugins().filter { it.searchSource != null }.map { it.descriptor }
     private val mutex = Mutex()
     private val routeKind = MediaKind.entries.firstOrNull { it.name == route.initialMediaKind }
@@ -57,82 +64,86 @@ internal class SearchSites(
 
     fun visibleSearchable(policy: PrivateLibraryVisibility? = browse.policy()) = browse.visibleFrom(searchable, policy)
 
-    fun toggleCrossSearchSite(siteId: SiteId) {
-        if (registry.get(siteId)?.searchSource == null) return
+    fun visibleSearchIds(policy: PrivateLibraryVisibility? = browse.policy()) =
+        visibleSearchable(policy).mapTo(linkedSetOf()) { it.id }
+
+    fun toggleCrossSearchSites(results: CrossSiteResultState, matches: (SiteDescriptor) -> Boolean) {
         scope.launch {
             mutex.withLock {
-                val settings = preferences.currentSettings()
                 val allowed = visibleSearchable()
-                val allowedIds = allowed.mapTo(HashSet()) { it.id }
-                if (siteId !in allowedIds) return@withLock
-                val current = selection(settings, allowed, allowedIds)
-                val next = if (siteId in current) {
-                    if (current.size <= 1) current else current - siteId
+                val targets = allowed.filter(matches).mapTo(linkedSetOf()) { it.id }
+                if (targets.isEmpty()) return@withLock
+                val allowedIds = allowed.mapTo(linkedSetOf()) { it.id }
+                val current = selectedIds(preferences.currentSettings(), results, allowedIds)
+                val next = if (current.containsAll(targets)) {
+                    (current - targets).ifEmpty { current }
                 } else {
-                    current + siteId
+                    (current + targets).distinct()
                 }
-                persist(if (next.size == allowed.size) emptyList() else next)
+                persist(next, allowedIds)
             }
         }
     }
 
     fun selectAllCrossSearchSites() {
-        scope.launch { mutex.withLock { persist(emptyList()) } }
-    }
-
-    fun toggleCrossSearchSitesByKind(kind: MediaKind) {
         scope.launch {
             mutex.withLock {
-                val allowed = visibleSearchable()
-                val allowedIds = allowed.mapTo(HashSet()) { it.id }
-                val kindIds = allowed.filter { it.primaryKind == kind }.map { it.id }
-                if (kindIds.isEmpty()) return@withLock
-                val current = selection(preferences.currentSettings(), allowed, allowedIds)
-                val kindSet = kindIds.toSet()
-                val next = if (current.toSet().containsAll(kindSet)) {
-                    current.filterNot { it in kindSet }.ifEmpty { current }
-                } else {
-                    (current + kindIds).distinct()
-                }
-                persist(normalizeCrossSiteSelection(next, allowed, allowedIds))
+                val ids = visibleSearchIds()
+                persist(ids.toList(), ids)
             }
         }
     }
 
     fun applyCrossSearchSites(siteIds: Collection<SiteId>) {
-        scope.launch {
-            mutex.withLock {
-                val allowed = visibleSearchable()
-                val allowedIds = allowed.mapTo(HashSet()) { it.id }
-                val cleaned = siteIds.distinct().filter { it in allowedIds }
-                if (cleaned.isEmpty()) return@withLock
-                persist(normalizeCrossSiteSelection(cleaned, allowed, allowedIds))
-            }
+        scope.launch { restoreCrossSearchSites(siteIds) }
+    }
+
+    suspend fun restoreCrossSearchSites(siteIds: Collection<SiteId>) {
+        mutex.withLock {
+            val allowedIds = visibleSearchIds()
+            val cleaned = siteIds.distinct().filter { it in allowedIds }
+            if (cleaned.isNotEmpty()) persist(cleaned, allowedIds)
         }
     }
 
-    suspend fun restoreCrossSearchSites(siteIds: List<SiteId>) {
-        mutex.withLock {
-            val allowed = visibleSearchable()
-            val allowedIds = allowed.mapTo(HashSet()) { it.id }
-            preferences.sites.setCrossSearchSiteIds(normalizeCrossSiteSelection(siteIds.filter { it in allowedIds }, allowed, allowedIds))
-        }
-    }
+    suspend fun selectedIds(
+        settings: AppSettings,
+        results: CrossSiteResultState,
+        allowedIds: Set<SiteId> = visibleSearchIds(),
+    ) = selection(settings, allowedIds).first().resultIds(results, credentialEpoch)
 
     fun selection(
         settings: AppSettings,
-        allowed: List<SiteDescriptor>,
-        allowedIds: Set<SiteId> = allowed.mapTo(HashSet()) { it.id },
+        allowedIds: Set<SiteId>,
         overrideIds: List<SiteId>? = null,
         routeIds: List<SiteId>? = initialCrossSiteIds.value,
-    ): List<SiteId> {
-        // Only the persisted selection uses an empty list to mean all sites.
-        if (overrideIds == null && routeIds != null) return routeIds.filter { it in allowedIds }
-        return (overrideIds ?: settings.crossSearchSiteIds).filter { it in allowedIds }.ifEmpty { allowed.map { it.id } }
+    ): Flow<CrossSearchSelection> {
+        if (overrideIds != null) return flowOf(CrossSearchSelection(overrideIds.filter { it in allowedIds }))
+        if (routeIds != null) return defaults(routeIds.filter { it in allowedIds })
+        val explicit = settings.crossSearchSiteIds.filter { it in allowedIds }
+        return if (explicit.isEmpty()) defaults(allowedIds.toList()) else flowOf(CrossSearchSelection(explicit))
     }
 
-    private suspend fun persist(siteIds: List<SiteId>) {
-        preferences.sites.setCrossSearchSiteIds(siteIds)
+    private fun defaults(ids: List<SiteId>): Flow<CrossSearchSelection> {
+        val candidates = SiteId.SEARCH_FALLBACKS.mapNotNull { (preferred, fallback) ->
+            if (preferred !in ids || fallback !in ids) return@mapNotNull null
+            val plugin = registry.get(preferred) ?: return@mapNotNull null
+            sessions.browseEpochFlow(plugin).map {
+                val signedIn = withContext(io) { plugin.authProvider.channelAuthState().isAuthenticated }
+                if (signedIn) preferred to fallback else null
+            }
+        }
+        if (candidates.isEmpty()) return flowOf(CrossSearchSelection(ids))
+        return combine(candidates) { pairs ->
+            val fallbacks = pairs.filterNotNull().toMap()
+            CrossSearchSelection(ids - fallbacks.values.toSet(), fallbacks)
+        }
+    }
+
+    private suspend fun persist(siteIds: List<SiteId>, allowedIds: Set<SiteId>) {
+        // Empty means automatic. Preserve an explicit "all" when it adds a public gallery.
+        val all = siteIds.toSet() == allowedIds && defaults(siteIds).first().fallbacks.isEmpty()
+        preferences.sites.setCrossSearchSiteIds(if (all) emptyList() else siteIds)
         initialCrossSiteIds.value = null
     }
 }

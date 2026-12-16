@@ -103,20 +103,22 @@ internal fun resolveDirectoryResults(
 internal fun List<SiteDescriptor>.activeBrowseSite(preferred: SiteId): SiteId =
     firstOrNull { it.id == preferred }?.id ?: firstOrNull()?.id ?: SiteId.GLOBAL
 
-/**
- * Empty selection means "all searchable sites", so a full explicit selection is collapsed to an
- * empty list and persists as the default instead of a redundant id snapshot.
- */
-internal fun normalizeCrossSiteSelection(
-    ids: List<SiteId>,
-    searchableDescriptors: List<SiteDescriptor>,
-    searchableIdSet: Set<SiteId>,
-): List<SiteId> =
-    if (ids.size == searchableDescriptors.size && ids.toSet() == searchableIdSet) {
-        emptyList()
-    } else {
-        ids
+internal data class CrossSearchSelection(
+    val ids: List<SiteId>,
+    val fallbacks: Map<SiteId, SiteId> = emptyMap(),
+) {
+    fun resultIds(results: CrossSiteResultState, epoch: (SiteId) -> Long): List<SiteId> {
+        if (fallbacks.isEmpty()) return ids
+        val buckets = results.bucketsBySite
+        return ids + fallbacks.mapNotNull { (preferred, fallback) ->
+            val primary = buckets[preferred] ?: return@mapNotNull null
+            fallback.takeIf { it in buckets && primary.failed && primary.authEpoch == epoch(preferred) }
+        }
     }
+}
+
+internal val CrossSiteBucketState.failed: Boolean
+    get() = status == CrossSiteStatus.AUTH_REQUIRED || status == CrossSiteStatus.ERROR
 
 internal suspend fun SiteSessionStore?.searchAtEpoch(
     plugin: SitePlugin,

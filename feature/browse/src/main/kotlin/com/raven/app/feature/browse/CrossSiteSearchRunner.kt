@@ -34,6 +34,7 @@ internal class CrossSiteSearchRunner(
     private val currentGeneration: () -> Long,
     private val sessionStore: SiteSessionStore?,
     private val networkConnected: StateFlow<Boolean>?,
+    private val onFallback: (SiteId) -> Unit,
 ) {
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
@@ -105,11 +106,11 @@ internal class CrossSiteSearchRunner(
         }
     }
 
-    fun start(targetSiteIds: List<SiteId>, input: SearchInputState, generation: Long) {
+    fun start(selection: CrossSearchSelection, input: SearchInputState, generation: Long) {
         if (generation != currentGeneration()) return
         cancelAll()
         submittedInput = input
-        val plugins = targetSiteIds.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
+        val plugins = selection.ids.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
         val initialBuckets = plugins.associate { it.id to initialBucket(it, input.scope) }
         _state.value = CrossSiteResultState(
             hasSearched = true,
@@ -117,7 +118,7 @@ internal class CrossSiteSearchRunner(
             bucketsBySite = initialBuckets,
         )
         for (plugin in plugins) {
-            loadFirstPage(plugin, input, initialBuckets.getValue(plugin.id), generation)
+            loadFirstPage(plugin, input, initialBuckets.getValue(plugin.id), generation, selection.fallbacks[plugin.id])
         }
     }
 
@@ -133,6 +134,7 @@ internal class CrossSiteSearchRunner(
         input: SearchInputState,
         initial: CrossSiteBucketState,
         generation: Long,
+        fallback: SiteId? = null,
     ) {
         val source = plugin.searchSource ?: return
         val epoch = initial.authEpoch
@@ -161,7 +163,9 @@ internal class CrossSiteSearchRunner(
                 )
             }
             ensureActive()
-            if (isCurrent(plugin, generation, epoch)) updateBucket(bucket)
+            if (!isCurrent(plugin, generation, epoch)) return@launchSite
+            updateBucket(bucket)
+            if (bucket.failed && fallback != null && fallback !in _state.value.bucketsBySite) onFallback(fallback)
         }
     }
 

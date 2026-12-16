@@ -96,6 +96,9 @@ value class SiteId(val value: String) {
 
         private val ACCOUNT_OWNERS = mapOf(EXHENTAI to EHENTAI, COPYNOVEL to MANGACOPY)
 
+        /** Only these signed-in catalogues cover a public source. Sharing an account alone is insufficient. */
+        val SEARCH_FALLBACKS = mapOf(EXHENTAI to EHENTAI)
+
         // Local non-network library source
         val LOCAL = SiteId("local")
 

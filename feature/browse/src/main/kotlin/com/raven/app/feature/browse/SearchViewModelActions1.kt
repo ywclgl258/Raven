@@ -55,11 +55,13 @@ internal fun SearchViewModel.setDateRange(publishedFrom: String?, publishedTo: S
 
 internal fun SearchViewModel.toggleCrossSiteResultFilter(siteId: SiteId) = input.toggleCrossSiteResultFilter(siteId)
 
-internal fun SearchViewModel.toggleCrossSearchSite(siteId: SiteId) = sites.toggleCrossSearchSite(siteId)
+internal fun SearchViewModel.toggleCrossSearchSite(siteId: SiteId) =
+    sites.toggleCrossSearchSites(session.cross.state.value) { it.id == siteId }
 
 internal fun SearchViewModel.selectAllCrossSearchSites() = sites.selectAllCrossSearchSites()
 
-internal fun SearchViewModel.toggleCrossSearchSitesByKind(kind: MediaKind) = sites.toggleCrossSearchSitesByKind(kind)
+internal fun SearchViewModel.toggleCrossSearchSitesByKind(kind: MediaKind) =
+    sites.toggleCrossSearchSites(session.cross.state.value) { it.primaryKind == kind }
 
 internal fun SearchViewModel.applyCrossSearchSites(siteIds: Collection<SiteId>) {
     sites.applyCrossSearchSites(siteIds)

@@ -28,7 +28,7 @@ class SearchViewModel(
     internal val privateLibrary: PrivateLibraryAccess? = dependencies.privateLibrary
 
     internal val browseSites = BrowseSiteSelection(siteRegistry, privateLibrary, preferencesRepository, viewModelScope)
-    internal val sites = SearchSites(initialRoute, siteRegistry, browseSites, preferencesRepository, viewModelScope)
+    internal val sites = SearchSites(initialRoute, browseSites, dependencies, viewModelScope)
     internal val session = SearchSession(
         initialRoute, viewModelScope, dispatchers, siteRegistry, preferencesRepository,
         dependencies.searchHistoryRepository, privateLibrary, sites, dependencies.sessionStore,

@@ -63,10 +63,9 @@ internal class SearchHistoryActions(
             val activeSiteId = sites.resolve(settings)
             val plugin = registry.get(activeSiteId)
             val activeSite = plugin?.descriptor
-            val selectedCross = sites.selection(settings, sites.visibleSearchable())
             val targetSites = when (snapshot.mode) {
                 SearchMode.SINGLE_SITE -> listOfNotNull(activeSite?.id)
-                SearchMode.CROSS_SITE -> selectedCross
+                SearchMode.CROSS_SITE -> sites.selectedIds(settings, session.cross.state.value)
             }
             if (targetSites.isEmpty()) return@launch
             val searchSource = plugin?.searchSource

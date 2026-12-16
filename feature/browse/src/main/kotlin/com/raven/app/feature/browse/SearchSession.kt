@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -48,6 +49,7 @@ internal class SearchSession(
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, preferences, currentGeneration = { generation },
         sessionStore = sessionStore, networkConnected = networkConnected,
+        onFallback = ::retryCrossSite,
     )
 
     fun rememberHomeQuery(overrideSingleSiteId: SiteId? = null) {
@@ -94,10 +96,9 @@ internal class SearchSession(
             if (submittedGeneration != generation) return@launch
             val policy = privateLibrary?.current()
             val activeSiteId = overrideSingleSiteId ?: sites.resolve(settings, policy = policy)
-            val allowed = sites.visibleSearchable(policy)
+            val allowed = sites.visibleSearchIds(policy)
             if (mode == SearchMode.SINGLE_SITE && sites.browse.visible(policy).none { it.id == activeSiteId }) return@launch
             if (mode == SearchMode.CROSS_SITE && allowed.isEmpty()) return@launch
-            val selectedCross = sites.selection(settings, allowed, overrideIds = overrideCrossSiteIds)
             val historySiteId = if (mode == SearchMode.CROSS_SITE) SiteId.GLOBAL else activeSiteId
             val incognito = if (mode == SearchMode.CROSS_SITE) settings.incognitoMode else settings.isIncognitoForSite(activeSiteId)
             val historyQuery = if (mode == SearchMode.CROSS_SITE) terms.query else query
@@ -114,7 +115,7 @@ internal class SearchSession(
                     generation = submittedGeneration,
                 )
                 SearchMode.CROSS_SITE -> cross.start(
-                    targetSiteIds = selectedCross,
+                    selection = sites.selection(settings, allowed, overrideIds = overrideCrossSiteIds).first(),
                     input = snapshot.copy(
                         mode = mode, mediaKind = null, query = executionQuery,
                         sort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,

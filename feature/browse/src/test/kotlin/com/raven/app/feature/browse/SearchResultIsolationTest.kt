@@ -4,7 +4,9 @@ import app.cash.turbine.test
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SiteRegistry
@@ -24,6 +26,120 @@ import org.junit.Test
 class SearchResultIsolationTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `default search follows shared login without querying both galleries or changing preferences`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val sessions = InMemorySiteSessionStore()
+        val public = gallery(SiteId.EHENTAI)
+        val gated = gallery(SiteId.EXHENTAI)
+        val vm = harness.viewModel(sessions, public, gated, route = RavenRoute.Search(crossSite = true))
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertTrue(public.id in expectMostRecentItem().selectedCrossSiteIds)
+            gated.isAuthenticated = true
+            sessions.saveCookies(public.id, mapOf("test-session" to "signed-in"))
+            advanceUntilIdle()
+            assertEquals(listOf(gated.id), expectMostRecentItem().selectedCrossSiteIds)
+            vm.updateQuery("first")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(listOf(gated.id), expectMostRecentItem().crossSiteMediaItems.map { it.siteId })
+            assertTrue(public.searchRequests.isEmpty())
+            gated.isAuthenticated = false
+            sessions.clearSite(public.id)
+            advanceUntilIdle()
+            assertTrue(public.id in expectMostRecentItem().selectedCrossSiteIds)
+            vm.updateQuery("second")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(listOf("second"), public.searchRequests.map { it.query })
+            assertTrue(harness.preferencesRepository.currentSettings().crossSearchSiteIds.isEmpty())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `comic shortcut tries the gated gallery first and falls back only on failure`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val public = gallery(SiteId.EHENTAI)
+        val gated = gallery(SiteId.EXHENTAI) {
+            if (it == "denied") throw SiteException.AuthRequired("Access denied", SiteId.EXHENTAI)
+            FeedPage(emptyList())
+        }.apply { isAuthenticated = true }
+        val route = RavenRoute.Search(initialQuery = "empty", crossSite = true, initialMediaKind = MediaKind.COMIC.name)
+        val sessions = InMemorySiteSessionStore()
+        val vm = harness.viewModel(sessions, public, gated, route = route)
+        vm.uiState.test {
+            advanceUntilIdle()
+            assertEquals(listOf(gated.id), expectMostRecentItem().selectedCrossSiteIds)
+            assertTrue(public.searchRequests.isEmpty())
+            vm.updateQuery("denied")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(listOf("empty", "denied"), gated.searchRequests.map { it.query })
+            assertEquals(listOf("denied"), public.searchRequests.map { it.query })
+            assertEquals(listOf(public.id), expectMostRecentItem().crossSiteMediaItems.map { it.siteId })
+            sessions.saveCookies(public.id, mapOf("test-session" to "replacement"))
+            advanceUntilIdle()
+            assertEquals(listOf(gated.id), expectMostRecentItem().selectedCrossSiteIds)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `saved searches never expand an explicit restricted scope on access failure`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val public = gallery(SiteId.EHENTAI)
+        val gated = gallery(SiteId.EXHENTAI) {
+            throw SiteException.AuthRequired("Access denied", SiteId.EXHENTAI)
+        }.apply { isAuthenticated = true }
+        val vm = harness.viewModel(InMemorySiteSessionStore(), public, gated, route = RavenRoute.Search(crossSite = true))
+        vm.uiState.test {
+            advanceUntilIdle()
+            val saved = SavedSearch("saved", "Gallery", query = "saved", siteIds = listOf(gated.id))
+            vm.applySavedSearch(saved)
+            advanceUntilIdle()
+            assertEquals(CrossSiteStatus.AUTH_REQUIRED, expectMostRecentItem().crossSiteBuckets.single().status)
+            assertTrue(public.searchRequests.isEmpty())
+            vm.applySavedSearch(saved.copy(siteIds = listOf(gated.id, public.id)))
+            advanceUntilIdle()
+            assertEquals(setOf(gated.id, public.id), expectMostRecentItem().selectedCrossSiteIds.toSet())
+            assertEquals(listOf("saved"), public.searchRequests.map { it.query })
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `manual gallery selection overrides automatic preference even when both are all available sites`() = runTest {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val public = gallery(SiteId.EHENTAI)
+        val gated = gallery(SiteId.EXHENTAI).apply { isAuthenticated = true }
+        val vm = harness.viewModel(InMemorySiteSessionStore(), public, gated, route = RavenRoute.Search(crossSite = true))
+        vm.uiState.test {
+            advanceUntilIdle()
+            vm.toggleCrossSearchSite(public.id)
+            advanceUntilIdle()
+            assertEquals(setOf(gated.id, public.id), expectMostRecentItem().selectedCrossSiteIds.toSet())
+            vm.applyCrossSearchSites(listOf(public.id))
+            advanceUntilIdle()
+            vm.updateQuery("public")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(listOf(public.id), expectMostRecentItem().selectedCrossSiteIds)
+            assertTrue(gated.searchRequests.isEmpty())
+            vm.selectAllCrossSearchSites()
+            advanceUntilIdle()
+            assertEquals(setOf(gated.id, public.id), expectMostRecentItem().selectedCrossSiteIds.toSet())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    private fun gallery(id: SiteId, search: (String?) -> FeedPage = { resultPage(id, "shared", 1) }) = FakeSitePlugin(
+        descriptor = SiteDescriptor(id, id.value, primaryKind = MediaKind.COMIC, defaultHost = "${id.value}.example"),
+        requiresAuthGateFlag = id != id.accountId,
+        searchHandler = { search(it.query) },
+    )
 
     @Test
     fun `single-site logout hides retained results and drops a pending append`() = runTest {

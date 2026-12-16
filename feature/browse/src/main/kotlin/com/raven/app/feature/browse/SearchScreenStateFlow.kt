@@ -13,7 +13,6 @@ import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.database.repository.observeSavedSearches
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.Shelf
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.CoroutineScope
@@ -129,6 +128,10 @@ internal class SearchScreenStateFlow(
 
     private val settingsAndPolicy = combine(preferences.settings, sites.initialCrossSiteIds, sites.browse.visibility) { settings, routeSites, policy ->
         Triple(settings, policy, routeSites)
+    }.flatMapLatest { (settings, policy, routeSites) ->
+        sites.selection(settings, sites.visibleSearchIds(policy), routeIds = routeSites).map { selection ->
+            Triple(settings, policy, selection)
+        }
     }
 
     private val crossResults = if (sessionStore == null) session.cross.state else {
@@ -138,7 +141,6 @@ internal class SearchScreenStateFlow(
             }
         combine(session.cross.state, credentialChanges) { results, _ -> results }
     }
-    private val credentialEpoch: (SiteId) -> Long = { sessionStore.browseEpoch(registry.get(it)) }
 
     val state = combine(
         settingsAndPolicy,
@@ -146,7 +148,7 @@ internal class SearchScreenStateFlow(
         session.single.state,
         crossResults,
         db,
-    ) { (settings, policy, routeSites), (input, discoverySnapshot), single, cross, local ->
+    ) { (settings, policy, selection), (input, discoverySnapshot), single, cross, local ->
         val descriptors = sites.browse.visible(policy)
         if (sites.browse.all.isNotEmpty() && descriptors.isEmpty()) return@combine SearchUiState(mode = input.mode)
         val searchable = sites.visibleSearchable(policy)
@@ -163,10 +165,10 @@ internal class SearchScreenStateFlow(
                 activePlugin = registry.get(activeSiteId),
                 allDescriptors = descriptors,
                 searchableDescriptors = searchable,
-                selectedCrossIds = sites.selection(settings, searchable, routeIds = routeSites),
+                selectedCrossIds = selection.resultIds(cross, sites.credentialEpoch),
             ),
             tagDictionary = tagDictionary,
-            credentialEpoch = credentialEpoch,
+            credentialEpoch = sites.credentialEpoch,
         )
     }.flowOn(dispatchers.default).buffer(0).stateIn(
         scope,
