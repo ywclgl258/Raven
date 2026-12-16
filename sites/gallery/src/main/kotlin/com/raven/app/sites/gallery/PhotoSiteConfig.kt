@@ -255,6 +255,7 @@ data class PhotoSiteConfig(
     val sortsForRequest: ((FeedRequest) -> List<FeedSort>)? = null,
     val restrictMediaHosts: Boolean = false,
     val allowCookies: Boolean = true,
+    val indexedPageSizes: ((Document, String, Int) -> List<Int>?)? = null,
     val detailLabels: ((Document, List<GalleryPage>, Int) -> Map<String, String>)? = null,
     val embeddedVideoExtractor: ((doc: Document, canonicalUrl: String, articleTitle: String, coverUrl: String) -> List<MediaItem>)? = null,
 ) {

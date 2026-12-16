@@ -11,6 +11,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
@@ -65,7 +66,7 @@ class IwaraSitePlugin @JvmOverloads constructor(
 
         private const val VIDEO_GROUP = "视频"
         private const val GALLERY_GROUP = "图库"
-        private const val FOLLOWING_GROUP = "关注"
+        private const val FOLLOWING_GROUP = "原站账号"
 
         val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
             id = SiteId.IWARA,
@@ -115,12 +116,12 @@ class IwaraSitePlugin @JvmOverloads constructor(
                 SiteSectionSpec(
                     "subscriptions", "关注动态", "已关注作者的最新作品",
                     defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.VIDEO, requiresAuth = true,
-                    groupTitle = FOLLOWING_GROUP,
+                    groupTitle = FOLLOWING_GROUP, accountList = SiteAccountList.SUBSCRIPTIONS,
                 ),
                 SiteSectionSpec(
                     "subscriptions-images", "关注图库", "已关注作者的最新图库",
                     defaultSort = FeedSort.NEWEST, mediaKind = MediaKind.PHOTO, requiresAuth = true,
-                    groupTitle = FOLLOWING_GROUP,
+                    groupTitle = FOLLOWING_GROUP, accountList = SiteAccountList.SUBSCRIPTIONS,
                 ),
             ),
             searchScopes = listOf(

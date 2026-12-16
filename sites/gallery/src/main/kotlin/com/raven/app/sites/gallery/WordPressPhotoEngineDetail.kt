@@ -38,49 +38,15 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         )
     }
 
-    val contentPageCount = this.validateContentPageCount(firstDoc, canonical)
-    val pages: List<GalleryPage>
-    if (firstExtracted.images.isNotEmpty()) {
-        contentPageCache.put(this.cacheKey(canonical, 1), firstExtracted)
-        // Capacity is the *validated* count, never the raw site claim (bounded by MAX_CONTENT_PAGES).
-        val imagesByPage = LinkedHashMap<Int, List<String>>(contentPageCount)
-        val thumbsByPage = LinkedHashMap<Int, List<String?>>(contentPageCount)
-        val sizes = ArrayList<Int>(contentPageCount)
-        val fetchedExtras = if (contentPageCount > 1) {
-            fetchAlbumPages(contentPageCount) { loadRequiredPage(canonical, it) }
-        } else {
-            emptyMap()
-        }
-        for (contentPage in 1..contentPageCount) {
-            val extracted = if (contentPage == 1) {
-                firstExtracted
-            } else {
-                fetchedExtras.getValue(contentPage)
-            }
-            if (extracted.images.isEmpty()) {
-                RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} content page $contentPage empty url=${LogRedactor.redactUrl(canonical)}")
-                throw SiteException.ParseError(
-                    message = "图集未加载完整，${descriptor.displayName} 第 $contentPage 分页未找到图片",
-                    siteId = descriptor.id,
-                )
-            }
-            imagesByPage[contentPage] = extracted.images
-            thumbsByPage[contentPage] = extracted.thumbs
-            sizes += extracted.images.size
-        }
-        pages = PhotoPageAddress.buildPages(
-            pageSizes = sizes,
-            contentPageUrlFor = { page -> config.postUrlRule.contentPageUrlBuilder(canonical, page) },
-            resolvedImagesByPage = imagesByPage,
-            resolvedThumbsByPage = thumbsByPage,
-        ).let { flat ->
-            val originals = (fetchedExtras.values + firstExtracted).flatMapTo(hashSetOf()) { it.originals }
-            if (originals.isEmpty()) flat else flat.map { page ->
-                if (page.imageUrl in originals) page.copy(originalImageUrl = page.imageUrl) else page
-            }
-        }
-    } else {
-        pages = emptyList()
+    val sizes = config.indexedPageSizes?.invoke(firstDoc, title, firstExtracted.images.size)
+    val contentPageCount = sizes?.size ?: validateContentPageCount(firstDoc, canonical)
+    val pages = when {
+        sizes != null -> PhotoPageAddress.buildPages(
+            sizes, { config.postUrlRule.contentPageUrlBuilder(canonical, it) },
+            mapOf(1 to firstExtracted.images), mapOf(1 to firstExtracted.thumbs),
+        )
+        firstExtracted.images.isEmpty() -> emptyList()
+        else -> loadCompleteAlbum(canonical, firstExtracted, contentPageCount)
     }
 
     val metadata = detailParser.extractDetailMetadata(firstDoc)
@@ -105,7 +71,10 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         dateLabel = dateLabel.ifBlank { null },
         author = metadata.authors.firstOrNull(),
         tags = metadata.tags,
-        extra = config.detailLabels?.invoke(firstDoc, pages, contentPageCount).orEmpty(),
+        extra = buildMap {
+            config.detailLabels?.invoke(firstDoc, pages, contentPageCount)?.let(::putAll)
+            if (sizes != null) put("albumBlockSize", sizes.first().toString())
+        },
     )
     val description = config.metadataSpec.descriptionBuilder?.invoke(firstDoc, totalImages, contentPageCount)
         ?: detailParser.defaultDescription(totalImages, contentPageCount)
@@ -124,7 +93,30 @@ internal suspend fun WordPressPhotoEngine.loadDetail(url: String): GalleryDetail
         embeddedVideos = embeddedVideos,
         previewPageSize = firstExtracted.images.size.takeIf { it > 0 },
         fileSizeLabel = metadata.fileSizeLabel,
+    ).also { if (sizes != null) indexes.indexFor(it) }
+}
+
+private suspend fun WordPressPhotoEngine.loadCompleteAlbum(
+    canonical: String,
+    first: ExtractedImages,
+    count: Int,
+): List<GalleryPage> {
+    contentPageCache.put(cacheKey(canonical, 1), first)
+    val blocks = mapOf(1 to first) + fetchAlbumPages(count) { loadRequiredPage(canonical, it) }
+    val missing = blocks.entries.firstOrNull { it.value.images.isEmpty() }
+    if (missing != null) throw SiteException.ParseError(
+        "图集未加载完整，${descriptor.displayName} 第 ${missing.key} 分页未找到图片", descriptor.id,
     )
+    val pages = PhotoPageAddress.buildPages(
+        pageSizes = (1..count).map { blocks.getValue(it).images.size },
+        contentPageUrlFor = { config.postUrlRule.contentPageUrlBuilder(canonical, it) },
+        resolvedImagesByPage = blocks.mapValues { it.value.images },
+        resolvedThumbsByPage = blocks.mapValues { it.value.thumbs },
+    )
+    val originals = blocks.values.flatMapTo(hashSetOf()) { it.originals }
+    return if (originals.isEmpty()) pages else pages.map { page ->
+        if (page.imageUrl in originals) page.copy(originalImageUrl = page.imageUrl) else page
+    }
 }
 
 private suspend fun WordPressPhotoEngine.loadRequiredPage(canonical: String, page: Int): ExtractedImages {

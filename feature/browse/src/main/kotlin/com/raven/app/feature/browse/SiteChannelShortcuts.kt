@@ -20,7 +20,6 @@ import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.toSiteFeedRoute
@@ -29,14 +28,7 @@ internal fun BrowseNavigator.openChannel(siteId: SiteId, section: SiteSectionSpe
     if (section.isDirectory) {
         openSiteDirectory(siteId, section.id)
     } else {
-        val request = FeedRequest(
-            siteId = siteId,
-            section = section.id,
-            category = section.category.takeIf(String::isNotBlank),
-            sort = section.defaultSort,
-            mediaKind = section.mediaKind,
-        )
-        openSiteFeed(request.toSiteFeedRoute(title = section.title))
+        openSiteFeed(section.toSiteFeedRoute(siteId))
     }
 }
 

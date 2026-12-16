@@ -13,14 +13,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.raven.app.core.designsystem.theme.RavenTheme
-import com.raven.app.core.model.SiteId
 import com.raven.app.core.security.BackupSummary
-import com.raven.app.feature.settings.SettingsNavigator
 import com.raven.app.feature.settings.lansync.LanSyncPullPreviewUi
 import com.raven.app.feature.settings.lansync.LanSyncScreenActions
 import com.raven.app.feature.settings.lansync.LanSyncScreenContent
 import com.raven.app.feature.settings.lansync.LanSyncUiState
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -46,7 +43,7 @@ class LanModalPriorityAndroidTest {
             RavenTheme {
                 LanSyncScreenContent(
                     uiState = state.value,
-                    navigator = TestNavigator,
+                    navigator = TestSettingsNavigator,
                     actions = LanSyncScreenActions(
                         onToggleDiscoverable = {},
                         onRefreshDiscovery = {},
@@ -96,19 +93,4 @@ class LanModalPriorityAndroidTest {
             searchHistoryCount = 0, siteIdsPresent = emptySet(), retiredSiteIdsPresent = emptySet(),
         ),
     )
-
-    private object TestNavigator : SettingsNavigator {
-        override fun openSiteFunctions(siteId: SiteId) = Unit
-        override fun openSiteAccount(siteId: SiteId) = Unit
-        override fun openTagDictionary() = Unit
-        override fun openBackupRestore() = Unit
-        override fun openLanSync() = Unit
-        override fun openFeedback() = Unit
-        override fun openStorageMigration() = Unit
-        override fun openStorageHealth() = Unit
-        override fun openDuplicateScanner() = Unit
-        override fun launchWebViewAuth(siteId: SiteId) = Unit
-        override fun openAppUpdateInstaller(apkFile: File) = Unit
-        override fun navigateBack() = Unit
-    }
 }

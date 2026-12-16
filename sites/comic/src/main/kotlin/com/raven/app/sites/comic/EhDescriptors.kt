@@ -3,6 +3,7 @@ package com.raven.app.sites.comic
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
@@ -18,7 +19,12 @@ internal fun ehBuildSections(): List<SiteSectionSpec> = buildList {
     add(SiteSectionSpec(id = "latest", title = "最新画廊", defaultSort = FeedSort.NEWEST))
     add(SiteSectionSpec(id = "popular", title = "热门画廊", defaultSort = FeedSort.POPULAR))
     add(SiteSectionSpec(id = "toplist", title = "排行榜", subtitle = "站内评分与浏览榜"))
-    add(SiteSectionSpec(id = "watched", title = "我的关注", subtitle = "已关注的画廊更新", requiresAuth = true))
+    add(
+        SiteSectionSpec(
+            id = "watched", title = "我的关注", subtitle = "已关注的画廊更新", requiresAuth = true,
+            groupTitle = "原站账号", accountList = SiteAccountList.SUBSCRIPTIONS,
+        ),
+    )
     EhSharedEngine.CATEGORIES.forEach { (key, title) ->
         add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
     }

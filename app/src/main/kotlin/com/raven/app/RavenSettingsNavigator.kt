@@ -26,6 +26,10 @@ internal fun rememberSettingsNavigator(
                 }
             }
 
+            override fun openSiteFeed(route: RavenRoute.SiteFeed) {
+                navController.navigate(route) { launchSingleTop = true }
+            }
+
             override fun openTagDictionary() {
                 navController.navigate(RavenRoute.TagDictionary) { launchSingleTop = true }
             }

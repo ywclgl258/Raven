@@ -18,7 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenGroupedRow
+import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenMorphToggleIcon
 import com.raven.app.core.designsystem.component.RavenSecondaryButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
@@ -33,7 +37,9 @@ import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularMediumTextStyle
 import com.raven.app.core.designsystem.theme.ravenCardSurface
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.toSiteFeedRoute
 
 internal fun LazyListScope.accountStatus(
     colors: RavenExtendedColors,
@@ -96,6 +102,28 @@ internal fun LazyListScope.accountStatus(
                         tone = RavenStatusTone.ACCENT,
                     )
                 }
+            }
+        }
+    }
+}
+
+internal fun LazyListScope.accountLists(uiState: SiteAccountUiState, onOpen: (RavenRoute.SiteFeed) -> Unit) {
+    val sections = uiState.accountSections
+    if (sections.isEmpty()) return
+    val siteId = uiState.siteId
+    item(key = "account_lists", contentType = "account_lists") {
+        RavenGroupedSection(
+            title = stringResource(R.string.site_account_lists),
+            footer = stringResource(R.string.site_account_lists_note),
+        ) {
+            sections.forEachIndexed { index, section ->
+                if (index > 0) RavenGroupedDivider()
+                RavenGroupedRow(
+                    title = section.title,
+                    showChevron = true,
+                    onClick = { onOpen(section.toSiteFeedRoute(siteId)) },
+                    modifier = Modifier.testTag("account_list_${section.id}"),
+                )
             }
         }
     }

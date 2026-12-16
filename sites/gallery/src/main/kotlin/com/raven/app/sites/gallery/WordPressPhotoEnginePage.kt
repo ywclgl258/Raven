@@ -19,7 +19,7 @@ internal suspend fun WordPressPhotoEngine.loadGalleryPageImpl(
     val existing = detail.pages.firstOrNull { it.index == pageIndex }
     if (existing != null) {
         if (!forceReload && existing.imageUrl.isNotBlank()) return existing
-        return resolvePageImage(existing.pageUrl, preferOriginal = false, forceReload = forceReload)
+        return resolvePageImageImpl(existing.pageUrl, false, forceReload, indexes.indexFor(detail))
     }
 
     // Sparse detail fallback: resolve deterministically by walking content pages.
@@ -63,10 +63,28 @@ internal suspend fun WordPressPhotoEngine.resolvePageImageImpl(
     pageUrl: String,
     preferOriginal: Boolean,
     forceReload: Boolean,
+    index: AlbumIndexes.AlbumIndex? = null,
 ): GalleryPage {
     val identity = decodePageIdentity(pageUrl) ?: run {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} unrecognized page URL=${LogRedactor.redactUrl(pageUrl)}")
         throw SiteException.ParseError("无法识别 ${descriptor.displayName} 图片页地址", descriptor.id)
+    }
+    val album = index ?: indexes.activeIndex(identity.canonicalUrl)
+    if (album != null) {
+        val url = pageUrl.substringBefore('#')
+        val images = album.images(url, forceReload) {
+            val doc = fetchPostDocument(identity.canonicalUrl, identity.contentPage)
+            val spec = config.imageSpec as? ImageExtractionSpec.DomImages
+                ?: throw SiteException.ParseError("图集分页方式已变化，请刷新图集", descriptor.id)
+            val current = doc.select(spec.contentPageLinkSelector).singleOrNull { it.hasClass("current") }
+            if (current?.text()?.trim()?.toIntOrNull() != identity.contentPage) {
+                throw SiteException.ParseError("图集第 ${identity.contentPage} 页返回的页码不符，请重试", descriptor.id)
+            }
+            detailParser.extractImages(doc)
+        }
+        val image = images.getOrNull(identity.offset)
+            ?: throw SiteException.ParseError("图集分页已变化，请刷新图集", descriptor.id)
+        return GalleryPage(identity.flatIndex, pageUrl, image)
     }
     if (forceReload) {
         for (delta in 0 until PhotoPageAddress.MAX_DRIFT_PAGES) {

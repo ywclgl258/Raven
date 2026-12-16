@@ -207,6 +207,7 @@ private fun SitePersonalActions(siteId: SiteId, uiState: SiteFunctionsUiState, n
     RavenGroupedSection(title = stringResource(R.string.browse_site_personal)) {
         RavenGroupedRow(
             title = stringResource(R.string.browse_site_favorites),
+            subtitle = stringResource(R.string.browse_site_favorites_local),
             value = uiState.favoriteCount.takeIf { it > 0 }?.toString(),
             icon = RavenIcons.Outlined.FavoriteBorder,
             showChevron = true,

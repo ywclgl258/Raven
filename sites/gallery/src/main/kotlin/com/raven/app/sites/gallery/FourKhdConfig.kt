@@ -16,6 +16,8 @@ import org.jsoup.nodes.Element
 private val CONTENT_PATH_REGEX = Regex("^/content/(\\d+)/([^/]+)\\.html(?:/(\\d+))?/?$")
 private val TITLE_SUFFIX_REGEX = Regex("\\s*[-|–—]\\s*4KHD\\s*$", RegexOption.IGNORE_CASE)
 private val DIGITS_REGEX = Regex("(\\d[\\d,]*)")
+private const val PHOTOS_PER_PAGE = 20
+private const val PAGE_SELECTOR = "ul.page-links li.numpages"
 private const val DEFAULT_COVER_ASPECT_RATIO = 850f / 1158f
 
 private val DESCRIPTOR: SiteDescriptor = SiteDescriptor(
@@ -86,7 +88,11 @@ private val postRule = PostUrlRule(
 
 internal fun buildFourKhdConfig(): PhotoSiteConfig = PhotoSiteConfig(
     descriptor = DESCRIPTOR,
-    detailLabels = { _, pages, _ -> mapOf("galleryStatus" to "已加载 ${pages.size} 张") },
+    indexedPageSizes = ::fourKhdPageSizes,
+    detailLabels = { _, pages, _ ->
+        val loaded = pages.count { it.imageUrl.isNotEmpty() }
+        mapOf("galleryStatus" to if (loaded < pages.size) "共 ${pages.size} 张 · 按需加载" else "已加载 $loaded 张")
+    },
     routeScheme = PhotoRouteScheme.QueryParamWithPathSearch(
         pageQueryParam = "query-3-page",
         popularPath = "/pages/popular",
@@ -114,7 +120,7 @@ internal fun buildFourKhdConfig(): PhotoSiteConfig = PhotoSiteConfig(
         imageSelector = "img",
         allowedUrlSubstrings = setOf("pic.4khd.com", "/4KHD-beautifulGirls"),
         preferAnchorHref = true,
-        contentPageLinkSelector = "ul.page-links li.numpages",
+        contentPageLinkSelector = PAGE_SELECTOR,
     ),
     metadataSpec = DetailMetadataSpec(
         titleSuffixRegex = TITLE_SUFFIX_REGEX,
@@ -124,6 +130,24 @@ internal fun buildFourKhdConfig(): PhotoSiteConfig = PhotoSiteConfig(
     ),
     sortsForRequest = ::supportedSortsFor,
 )
+
+// Larger sets exceed the isolated parser's 12-request budget. Only index a verified run of pages.
+private fun fourKhdPageSizes(doc: Document, title: String, firstSize: Int): List<Int>? {
+    if (firstSize != PHOTOS_PER_PAGE) return null
+    val total = WordPressPhotoCardParser.extractPhotoCountFromTitle(title)?.takeIf { it in 1..10_000 } ?: return null
+    val count = (total - 1) / PHOTOS_PER_PAGE + 1
+    if (count <= 12) return null
+    val canonical = postRule.canonicalUrl(doc.location(), DESCRIPTOR) ?: return null
+    val links = doc.select(PAGE_SELECTOR)
+    if (links.size != count || !links[0].hasClass("current")) return null
+    val valid = links.withIndex().all { (index, node) ->
+        val page = index + 1
+        val href = node.selectFirst("a[href]")?.absUrl("href").orEmpty()
+        node.text().trim().toIntOrNull() == page &&
+            (page == 1 || postRule.matchesContentPage(href, canonical, page, DESCRIPTOR))
+    }
+    return if (valid) List(count) { (total - it * PHOTOS_PER_PAGE).coerceAtMost(PHOTOS_PER_PAGE) } else null
+}
 
 private fun extractFourKhdRelatedGalleries(
     doc: Document,

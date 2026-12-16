@@ -130,6 +130,27 @@ class GalleryOriginalImageFetcherTest {
     }
 
     @Test
+    fun restoredBlockAlbumUsesItsDetailEvenWhenTheReaderHasAPageHint() = runTest {
+        val item = MediaItem(
+            SiteId.FOURKHD, "album", "https://www.4khd.com/content/14/album.html", MediaKind.PHOTO, "Album",
+            extra = mapOf("albumBlockSize" to "20"),
+        )
+        val last = GalleryPage(21, "${item.url}/2#21-2-0", "")
+        val restored = GalleryDetail(item, pageCount = 21, pages = listOf(last))
+        val source = object : GallerySource by OriginalSource({ error("No original") }) {
+            override suspend fun loadGalleryPage(detail: GalleryDetail, pageIndex: Int, forceReload: Boolean): GalleryPage {
+                assertSame(restored, detail)
+                assertEquals(21, pageIndex)
+                assertTrue(forceReload)
+                return last.copy(imageUrl = "https://pic.4khd.com/21.webp")
+            }
+        }
+        val resolved = fetcher(byteArrayOf()).resolveOnlineGalleryPage(restored, 21, last.pageUrl, source, false, true)
+        assertEquals("https://pic.4khd.com/21.webp", resolved.imageUrl)
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun `reader original page lookup does not retry a cancelled site request`() = runTest {
         val siteId = SiteId.EHENTAI
         val item = MediaItem(siteId, "42", "https://e-hentai.org/g/42/test/", MediaKind.COMIC, "Gallery")

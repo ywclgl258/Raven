@@ -201,6 +201,7 @@ private fun SiteAccountSignInContent(
         ) {
             accountStatus(colors, uiState, site, authModeLabel, onVerifyAccess)
             accountFeedback(uiState)
+            accountLists(uiState, navigator::openSiteFeed)
             accountSignInOptions(
                 colors, uiState, navigator, onUsernameChange, onPasswordChange,
                 onLogin, site, passwordVisible, onTogglePassword, onImport,

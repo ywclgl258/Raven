@@ -22,7 +22,6 @@ import com.raven.app.core.sitespi.SitePageRoutes
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.numberedFeedPage
 import com.raven.app.core.sitespi.publicMediaUrl
-import java.util.WeakHashMap
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -79,42 +78,7 @@ internal open class PagedAlbumSite(
     override val gallerySource: GallerySource = this
     private val imageCache = LruCache<String, List<String>>(maxEntries = 32)
     private val pageLocks = LruCache<String, Mutex>(maxEntries = 32)
-    // A live detail keeps its validated blocks even when other albums are opened.
-    private val indexedAlbums = WeakHashMap<MediaItem, AlbumIndex>()
-
-    @Synchronized
-    private fun indexFor(detail: GalleryDetail): AlbumIndex? {
-        val item = detail.item
-        val size = item.extra["albumBlockSize"]?.toIntOrNull()?.takeIf { it in 1..detail.pages.size } ?: return null
-        val initial = detail.pages.take(size).map { it.imageUrl }
-        return indexedAlbums[item]?.takeIf { it.get(item.url) == initial } ?: AlbumIndex(detail.pages).also {
-            it.put(item.url, initial)
-            indexedAlbums[item] = it
-        }
-    }
-
-    @Synchronized
-    private fun activeIndex(canonical: String): AlbumIndex? =
-        indexedAlbums.entries.firstOrNull { it.key.url == canonical }?.value
-
-    // Sparse page addresses must keep their original offsets. Never cache a short or repeated block.
-    private inner class AlbumIndex(pages: List<GalleryPage>) {
-        private val sizes = pages.groupingBy { it.pageUrl.substringBefore('#') }.eachCount()
-        private val loaded = mutableMapOf<String, List<String>>()
-
-        @Synchronized
-        fun get(url: String) = loaded[url]
-
-        @Synchronized
-        fun put(url: String, block: List<String>) {
-            if (sizes[url] != block.size) throw SiteException.ParseError("图集未加载完整，请重试当前分段", id)
-            val candidates = block.toSet()
-            if (loaded.any { (other, images) -> other != url && images.any(candidates::contains) }) {
-                throw SiteException.ParseError("图集分页返回了重复内容，请重试当前分段", id)
-            }
-            loaded[url] = block
-        }
-    }
+    private val indexes = AlbumIndexes(id)
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
         val section = descriptor.sections.first()
@@ -153,16 +117,17 @@ internal open class PagedAlbumSite(
     }
 
     private suspend fun images(
-        url: String, canonical: String, reload: Boolean, index: AlbumIndex? = null,
+        url: String, canonical: String, reload: Boolean, index: AlbumIndexes.AlbumIndex? = null,
     ): List<String> {
-        fun cached() = if (index != null) index.get(url) else imageCache.get(url)
-        if (!reload) cached()?.let { return it }
+        suspend fun load() = linkResolver.images(document(url, canonical, reload = true))
+        if (index != null) return index.images(url, reload) { load() }
+        if (!reload) imageCache.get(url)?.let { return it }
         val lock = synchronized(pageLocks) { pageLocks.getOrPut(url) { Mutex() } }
         return lock.withLock {
-            if (!reload) cached()?.let { return@withLock it }
-            val block = linkResolver.images(document(url, canonical, reload = true))
+            if (!reload) imageCache.get(url)?.let { return@withLock it }
+            val block = load()
             currentCoroutineContext().ensureActive()
-            index?.put(url, block) ?: imageCache.put(url, block)
+            imageCache.put(url, block)
             block
         }
     }
@@ -186,7 +151,7 @@ internal open class PagedAlbumSite(
             item, pageCount = pages.size, pages = pages, previewPageSize = initial.size,
             tags = info.tags, authors = info.authors, related = linkResolver.related(first, item),
         )
-        indexFor(detail)
+        indexes.indexFor(detail)
         return detail
     }
 
@@ -225,7 +190,7 @@ internal open class PagedAlbumSite(
             ?: throw SiteException.ParseError("图集页地址无效", id)
         val url = pageUrl.substringBefore('#')
         if (!linkResolver.isPageUrl(url, identity)) throw SiteException.ParseError("图集分页与页码不匹配", id)
-        val index = if (detail != null) indexFor(detail) else activeIndex(identity.canonicalUrl)
+        val index = if (detail != null) indexes.indexFor(detail) else indexes.activeIndex(identity.canonicalUrl)
         val image = images(url, identity.canonicalUrl, forceReload, index).getOrNull(identity.offset)
             ?: throw SiteException.ParseError("分页内容已变化，请刷新图集", id)
         return GalleryPage(identity.flatIndex, pageUrl, image)

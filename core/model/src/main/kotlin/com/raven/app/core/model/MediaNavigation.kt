@@ -1,5 +1,13 @@
 package com.raven.app.core.model
 
+fun SiteSectionSpec.toSiteFeedRoute(siteId: SiteId): RavenRoute.SiteFeed = FeedRequest(
+    siteId = siteId,
+    section = id,
+    category = category.takeIf(String::isNotBlank),
+    sort = defaultSort,
+    mediaKind = mediaKind,
+).toSiteFeedRoute(title)
+
 /**
  * Converts a plugin [FeedRequest] into a Type-Safe [RavenRoute.SiteFeed].
  *

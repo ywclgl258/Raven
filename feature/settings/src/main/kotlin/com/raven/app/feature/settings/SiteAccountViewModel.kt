@@ -85,7 +85,9 @@ class SiteAccountViewModel(
             _uiState.update { current ->
                 current.copy(
                     authState = state,
-                    accessCheckResult = null,
+                    accessCheckResult = current.accessCheckResult?.takeIf {
+                        state.isAuthenticated && it is SiteAccessCheck.Granted && it.epoch == state.epoch
+                    },
                     usernameInput = if (current.usernameInput.isBlank() && !state.username.isNullOrBlank()) {
                         state.username.orEmpty()
                     } else {
@@ -117,11 +119,11 @@ class SiteAccountViewModel(
                     is SiteException.AuthRequired -> error.message
                     else -> "未能验证本站访问，请稍后重试"
                 }
-                copy(accessCheckResult = reason)
+                copy(accessCheckResult = SiteAccessCheck.Failed(reason))
             },
         ) { identity ->
             val verified = identity.isAuthenticated && identity.epoch == current.authState.epoch
-            copy(authState = identity, accessCheckResult = "本站已放行".takeIf { verified })
+            copy(authState = identity, accessCheckResult = SiteAccessCheck.Granted(identity.epoch).takeIf { verified })
         }
     }
 
@@ -224,7 +226,9 @@ class SiteAccountViewModel(
                 authState = state,
                 cookieInput = "",
                 successMessage = "已验证并安全导入 ${targetPlugin.descriptor.displayName} 会话",
-                accessCheckResult = "本站已放行".takeIf { state.isAuthenticated && requiresAuthGate && siteId.accountId != siteId },
+                accessCheckResult = SiteAccessCheck.Granted(state.epoch).takeIf {
+                    state.isAuthenticated && requiresAuthGate && siteId.accountId != siteId
+                },
             )
         }
     }

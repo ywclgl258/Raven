@@ -1,5 +1,6 @@
 package com.raven.app.feature.settings
 
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import java.io.File
 import java.text.SimpleDateFormat
@@ -15,6 +16,8 @@ interface SettingsNavigator {
     fun openSiteFunctions(siteId: SiteId)
 
     fun openSiteAccount(siteId: SiteId)
+
+    fun openSiteFeed(route: RavenRoute.SiteFeed)
 
     fun openTagDictionary()
 

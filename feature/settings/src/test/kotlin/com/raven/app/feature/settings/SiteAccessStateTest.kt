@@ -5,7 +5,9 @@ import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.SiteAccountList
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
@@ -62,6 +64,25 @@ class SiteAccessStateTest {
     }
 
     @Test
+    fun onlyExplicitAccountFeedsAreShownForAnActiveSession() {
+        val site = createTestSiteRegistry().require(SiteId.EHENTAI).descriptor
+        val subscription = SiteSectionSpec("watched", "关注", requiresAuth = true, accountList = SiteAccountList.SUBSCRIPTIONS)
+        val state = SiteAccountUiState(
+            siteId = site.id,
+            site = site.copy(sections = listOf(
+                subscription, subscription.copy(id = "public", requiresAuth = false),
+                subscription.copy(id = "directory", isDirectory = true), subscription.copy(id = "legacy", accountList = null),
+            )),
+            authState = AuthState(isAuthenticated = true),
+        )
+        assertEquals(listOf(subscription), state.accountSections)
+        assertTrue(state.copy(isLoading = true).accountSections.isEmpty())
+        assertTrue(state.copy(isSubmitting = true).accountSections.isEmpty())
+        assertTrue(state.copy(authState = AuthState(false)).accountSections.isEmpty())
+        assertTrue(state.copy(authState = AuthState(true, sessionExpired = true)).accountSections.isEmpty())
+    }
+
+    @Test
     fun sharedLoginNeverProbesOrGrantsSiteAccessUntilRequested() = runTest {
         val shared = createTestSiteRegistry()
         val original = shared.require(SiteId.EXHENTAI)
@@ -69,6 +90,9 @@ class SiteAccessStateTest {
         var failure: SiteException? = SiteException.AuthRequired("共享账号，本站暂未放行")
         var calls = 0
         val plugin = object : SitePlugin by original {
+            override val descriptor = original.descriptor.copy(sections = listOf(
+                SiteSectionSpec("watched", "我的关注", requiresAuth = true, accountList = SiteAccountList.SUBSCRIPTIONS),
+            ))
             override val authProvider = object : AuthProvider by original.authProvider {
                 override val requiresAuthGate = true
                 override suspend fun currentAuthState() = identity
@@ -90,6 +114,7 @@ class SiteAccessStateTest {
         )
         advanceUntilIdle()
         assertEquals(0, calls)
+        assertTrue(vm.uiState.value.accountSections.isEmpty())
         assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("待验证"))
         vm.verifySiteAccess()
         vm.verifySiteAccess()
@@ -97,6 +122,7 @@ class SiteAccessStateTest {
         assertEquals(1, calls)
         assertTrue(vm.uiState.value.authState.isAuthenticated)
         assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("未放行"))
+        assertTrue(vm.uiState.value.accountSections.isEmpty())
         failure = SiteException.Network("offline")
         vm.verifySiteAccess()
         advanceUntilIdle()
@@ -109,7 +135,15 @@ class SiteAccessStateTest {
         vm.verifySiteAccess()
         advanceUntilIdle()
         assertTrue(vm.uiState.value.siteAccessStatus.orEmpty().contains("已放行"))
-        identity = AuthState(isAuthenticated = false, epoch = 8)
+        assertEquals("watched", vm.uiState.value.accountSections.single().id)
+        vm.refreshAuthState()
+        advanceUntilIdle()
+        assertEquals("watched", vm.uiState.value.accountSections.single().id)
+        identity = AuthState(isAuthenticated = true, epoch = 8)
+        vm.refreshAuthState()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.accountSections.isEmpty())
+        identity = AuthState(isAuthenticated = false, epoch = 9)
         vm.refreshAuthState()
         advanceUntilIdle()
         vm.verifySiteAccess()

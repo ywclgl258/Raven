@@ -10,6 +10,7 @@
     <string name="browse_site_channel_sign_in">需登录</string>
     <string name="browse_site_personal">我的本站</string>
     <string name="browse_site_favorites">本站收藏</string>
+    <string name="browse_site_favorites_local">保存在 Raven 本机</string>
     <string name="browse_site_downloads">本站下载</string>
     <string name="browse_download_methods">下载</string>
     <string name="browse_native_video_methods">原站视频下载</string>

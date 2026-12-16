@@ -51,6 +51,7 @@ class WordPressPhotoEngine(
     internal val cardParser = WordPressPhotoCardParser(config, routes)
     internal val detailParser = WordPressPhotoDetailParser(config, routes)
 
+    internal val indexes = AlbumIndexes(descriptor.id)
     /** Caches decoded image lists per `(canonicalUrl, contentPage)` to avoid redundant page fetches while reading. */
     internal val contentPageCache = LruCache<String, ExtractedImages>(maxEntries = cacheCapacity)
 

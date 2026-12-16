@@ -46,7 +46,9 @@ internal class GalleryImageFetcher(
         forceReload: Boolean,
         previousPage: GalleryPage? = null,
     ): GalleryPage {
-        val resolvedPage = if (!hintPageUrl.isNullOrBlank()) {
+        // Restored albums need the detail's block sizes to validate a page before caching it.
+        val indexed = detail.item.extra["albumBlockSize"]?.toIntOrNull()?.let { it in 1 until detail.pageCount } == true
+        val resolvedPage = if (!indexed && !hintPageUrl.isNullOrBlank()) {
             val reloadUrl = if (forceReload && previousPage != null) {
                 gallerySource.reloadUrlOnError(SiteException.Network("用户手动重试", siteId = detail.item.siteId), previousPage)
                     ?: hintPageUrl

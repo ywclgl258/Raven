@@ -2,9 +2,15 @@ package com.raven.app.feature.settings
 
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthState
 import com.raven.app.feature.settings.auth.sessionAlternatives
+
+sealed interface SiteAccessCheck {
+    data class Granted(val epoch: Long) : SiteAccessCheck
+    data class Failed(val reason: String) : SiteAccessCheck
+}
 
 data class SiteAccountUiState(
     val siteId: SiteId,
@@ -23,13 +29,24 @@ data class SiteAccountUiState(
     val errorMessage: String? = null,
     val successMessage: String? = null,
     val ageConfirmationFailed: Boolean = false,
-    val accessCheckResult: String? = null,
+    val accessCheckResult: SiteAccessCheck? = null,
 ) {
+    private val needsAccessCheck get() = requiresAuthGate && siteId.accountId != siteId
+    private val accessGranted get() = (accessCheckResult as? SiteAccessCheck.Granted)?.epoch == authState.epoch
+
+    val accountSections: List<SiteSectionSpec>
+        get() {
+            if (isLoading || isSubmitting || !authState.isAuthenticated || authState.sessionExpired) return emptyList()
+            if (needsAccessCheck && !accessGranted) return emptyList()
+            return site?.sections.orEmpty().filter { it.requiresAuth && it.accountList != null && !it.isDirectory }
+        }
+
     val siteAccessStatus: String?
-        get() = when {
-            !requiresAuthGate || siteId.accountId == siteId || isLoading -> null
-            !authState.isAuthenticated -> "未登录共享账号"
-            else -> accessCheckResult ?: "已登录共享账号，本站访问待验证"
+        get() {
+            if (!needsAccessCheck || isLoading) return null
+            if (!authState.isAuthenticated) return "未登录共享账号"
+            if (accessGranted) return "本站已放行"
+            return (accessCheckResult as? SiteAccessCheck.Failed)?.reason ?: "已登录共享账号，本站访问待验证"
         }
 
     val supportsCredentialForm: Boolean
