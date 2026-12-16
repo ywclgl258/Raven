@@ -25,6 +25,8 @@ import org.koin.android.ext.android.getKoin
 
 internal class SiteAuthSession(val activity: SiteAuthActivity) {
     val browserData = ViewModelProvider(activity)[SiteAuthBrowserData::class.java]
+    val webProxy = SiteAuthProxy()
+    var proxyLabel by mutableStateOf("检测网络")
     val lockCoordinator: AppLockSessionCoordinator by activity.inject()
     lateinit var plugin: SitePlugin
     var verificationMode: VerificationMode = VerificationMode.LOGIN
@@ -130,7 +132,7 @@ internal class SiteAuthSession(val activity: SiteAuthActivity) {
                 siteDisplayName = plugin.descriptor.displayName,
                 verificationMode = verificationMode,
                 phase = phase,
-                phaseLabel = phaseLabel(phase),
+                phaseLabel = "${phaseLabel(phase)} · $proxyLabel",
                 statusMessage = statusMessage,
                 statusIsError = statusIsError,
                 pageProgress = pageProgress,

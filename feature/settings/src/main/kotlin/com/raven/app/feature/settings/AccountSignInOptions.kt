@@ -40,12 +40,12 @@ internal fun LazyListScope.accountSignInOptions(
             item(key = "account_webview_cookie_actions") {
                 RavenGroupedSection(
                     title = "安全登录方式",
-                    footer = "导入或官方登录后会先实时验证 ${site.displayName} 的访问权限（如 ExHentai 访问资格），验证通过后才写入加密会话库。",
+                    footer = "验证 ${site.displayName} 访问权限后，登录会话才会加密保存。",
                 ) {
                     if (uiState.supportsWebViewLogin) {
                         RavenGroupedRow(
                             title = "打开官方登录页（隔离 WebView）",
-                            subtitle = "启用防截屏保护与 HTTPS 白名单，退出时自动清除全部临时 WebView Cookie",
+                            subtitle = "跟随系统代理，支持手动完成人机验证。退出后清除临时登录数据。",
                             icon = RavenIcons.Outlined.Lock,
                             iconTint = colors.crimson,
                             showChevron = true,
@@ -56,8 +56,8 @@ internal fun LazyListScope.accountSignInOptions(
                         RavenGroupedDivider(insetWithIcon = true)
                     }
                     RavenGroupedRow(
-                        title = "手动导入 Cookie",
-                        subtitle = "必需字段：${uiState.requiredCookieNames.joinToString(", ")}",
+                        title = "从浏览器导入 Cookie",
+                        subtitle = "选择 cookies.txt、JSON 文件或粘贴 Cookie 请求头",
                         icon = RavenIcons.Outlined.Cookie,
                         showChevron = true,
                         enabled = !uiState.isSubmitting,

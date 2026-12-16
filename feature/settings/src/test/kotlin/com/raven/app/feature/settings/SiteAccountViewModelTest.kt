@@ -5,6 +5,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
+import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.settings.auth.SiteAuthNavigation
 import com.raven.app.feature.settings.auth.SiteAuthPhase
 import com.raven.app.feature.settings.auth.SiteAuthPolicy
@@ -24,6 +25,72 @@ class SiteAccountViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `single session alternative from a browser JSON export is verified without unrelated cookies`() = runTest {
+        val store = InMemorySiteSessionStore()
+        val mode = AuthMode.WebViewCookie(
+            loginUrl = "https://hanime1.me/login",
+            targetUrl = "https://hanime1.me/",
+            allowedHosts = setOf("hanime1.me", "www.hanime1.me", "challenges.cloudflare.com"),
+            requiredCookies = setOf("hanime1_session"),
+            optionalCookies = setOf("PHPSESSID", "laravel_session", "cf_clearance"),
+        )
+        val provider = FakeSiteAuthProvider(SiteId.HANIME1, mode, store)
+        val plugin = stubPlugin(SiteId.HANIME1, "Hanime1", "hanime1.me", authProvider = provider)
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        val json = """
+            {"cookies":[
+                {"domain":".Hanime1.me","name":"laravel_session","value":"a=b==","httpOnly":true},
+                {"domain":"hanime1.me","name":"tracking","value":"ignored"},
+                {"domain":"hanime1.me","name":"PHPSESSID","value":"expired","expirationDate":1.5},
+                {"domain":"hanime1.me","name":"PHPSESSID","value":"wrong-path","path":"/private"},
+                {"domain":"challenges.cloudflare.com","name":"cf_clearance","value":"ignored"},
+                {"domain":"www.hanime1.me.evil.test","name":"hanime1_session","value":"other"}
+            ]}
+        """.trimIndent()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.parseBrowserCookies("PHPSESSID=x", fromFile = true).isEmpty())
+        vm.importManualCookies(json)
+        advanceUntilIdle()
+        assertEquals(mapOf("laravel_session" to "a=b=="), store.getCookies(plugin.id))
+        vm.importManualCookies("[{\"name\":\"private-input\"")
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.errorMessage.orEmpty().contains("private-input"))
+        assertEquals(mapOf("laravel_session" to "a=b=="), store.getCookies(plugin.id))
+    }
+
+    @Test
+    fun `browser export is scoped to account hosts and never treats cookie values as extra fields`() = runTest {
+        val store = InMemorySiteSessionStore()
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(SiteId.EXHENTAI.value),
+            createTestSiteRegistry(sessionStore = store),
+            mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        vm.importManualCookies(
+            """
+                # Netscape HTTP Cookie File
+                #HttpOnly_.exhentai.org	TRUE	/	TRUE	0	ipb_pass_hash	abcdef1234567890
+                .exhentai.org	TRUE	/	TRUE	0	ipb_member_id	42
+                .exhentai.org.evil.test	TRUE	/	TRUE	0	ipb_member_id	99
+                .exhentai.org	TRUE	/	TRUE	100	igneous	expired
+            """.trimIndent(),
+        )
+        advanceUntilIdle()
+        val saved = store.getCookies(SiteId.EXHENTAI.accountId)
+        assertEquals(mapOf("ipb_pass_hash" to "abcdef1234567890", "ipb_member_id" to "42"), saved)
+        vm.importManualCookies(
+            """[{"domain":"evil.test","name":"ipb_member_id","value":"5"},
+                {"domain":".exhentai.org","name":"ipb_pass_hash","value":"abc; ipb_member_id=7"}]""",
+        )
+        advanceUntilIdle()
+        assertNotNull(vm.uiState.value.errorMessage)
+        assertEquals(saved, store.getCookies(SiteId.EXHENTAI.accountId))
+    }
 
     @Test
     fun `first resume reuses initial auth refresh and later resumes reload`() = runTest {

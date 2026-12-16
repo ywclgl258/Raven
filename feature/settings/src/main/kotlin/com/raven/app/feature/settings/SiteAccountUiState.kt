@@ -4,6 +4,7 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthState
+import com.raven.app.feature.settings.auth.sessionAlternatives
 
 data class SiteAccountUiState(
     val siteId: SiteId,
@@ -42,6 +43,9 @@ data class SiteAccountUiState(
 
     val supportsCookieImport: Boolean
         get() = authMode is AuthMode.WebViewCookie || authMode is AuthMode.CookieImport
+
+    internal val sessionAliases: Set<String>
+        get() = sessionAlternatives(requiredCookieNames, optionalCookieNames)
 
     val requiredCookieNames: Set<String>
         get() = when (val mode = authMode) {

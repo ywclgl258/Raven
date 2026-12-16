@@ -4,6 +4,11 @@ import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.sitespi.AuthMode
 import java.util.Locale
 
+/** The installed base declares alternative PHP/Laravel session names as optional cookies. */
+internal fun sessionAlternatives(required: Set<String>, optional: Set<String>): Set<String> =
+    if (required.singleOrNull()?.endsWith("_session") == true) optional.intersect(setOf("PHPSESSID", "laravel_session"))
+    else emptySet()
+
 /**
  * Pure-Kotlin, zero-site-branching security policy & transition evaluator for [AuthMode.WebViewCookie]
  * and [AuthMode.CookieImport] flows.
@@ -31,6 +36,7 @@ class SiteAuthPolicy(
     val normalizedAllowedHosts: Set<String> = normalizeAuthHosts(allowedHosts)
 
     val allowedCookieNames: Set<String> = requiredCookies + optionalCookies
+    internal val identityCookieNames = requiredCookies + sessionAlternatives(requiredCookies, optionalCookies)
 
     private val documentHosts = normalizedAllowedHosts - CHALLENGE_HOST
     private val allowChallenge = CHALLENGE_HOST in normalizedAllowedHosts
@@ -48,7 +54,8 @@ class SiteAuthPolicy(
         it.removePrefix("www.") == loginHost?.removePrefix("www.")
     }
 
-    internal val documentPolicies = authDocumentPolicies(documentHosts, allowChallenge, loginHosts)
+    private val allowHCaptcha = sameHostLogin && allowChallenge
+    internal val documentPolicies = authDocumentPolicies(documentHosts, allowChallenge, loginHosts, allowHCaptcha = allowHCaptcha)
 
     /** Checks whether a URL is on a configured HTTPS login or target origin. */
     fun isAllowedUrl(url: String): Boolean = authHttpsUrl(url)?.host in documentHosts
@@ -68,7 +75,7 @@ class SiteAuthPolicy(
             SiteAuthPhase.LOADING_TARGET, SiteAuthPhase.TARGET_READY, SiteAuthPhase.VERIFYING -> targetHosts
             else -> return false
         }
-        return allowsAuthResource(method, url, hosts, allowChallenge)
+        return allowsAuthResource(method, url, hosts, allowChallenge, allowHCaptcha = allowHCaptcha && phase == SiteAuthPhase.FORUM)
     }
 
     /**
@@ -160,17 +167,17 @@ class SiteAuthPolicy(
         parseAndFilterCookies(rawHeaders, allowedCookieNames)
 
     /**
-     * Verifies all [requiredCookies] exist and meet format invariants (including numeric
+     * Verifies the declared identity rule and format invariants (including numeric
      * `ipb_member_id > 0` and valid `ipb_pass_hash` token shape whenever declared required).
      */
     fun hasRequiredIdentity(cookies: Map<String, String>): Boolean =
-        validateRequiredCookies(cookies, requiredCookies).isEmpty()
+        missingOrInvalidRequiredCookies(cookies).isEmpty()
 
     /**
      * Returns missing or malformed required cookie descriptions (empty list when valid).
      */
     fun missingOrInvalidRequiredCookies(cookies: Map<String, String>): List<String> =
-        validateRequiredCookies(cookies, requiredCookies)
+        validateRequiredCookies(cookies, requiredCookies, optionalCookies)
 
     companion object {
         private val PASS_HASH_REGEX = Regex("^[A-Za-z0-9_-]{16,128}$")
@@ -202,7 +209,14 @@ class SiteAuthPolicy(
         fun validateRequiredCookies(
             cookies: Map<String, String>,
             requiredNames: Set<String>,
+            optionalNames: Set<String> = emptySet(),
         ): List<String> {
+            val alternatives = sessionAlternatives(requiredNames, optionalNames)
+            if (alternatives.isNotEmpty()) {
+                val names = requiredNames + alternatives
+                return if (names.any { !cookies[it].isNullOrBlank() }) emptyList()
+                else listOf("请至少提供一种会话 Cookie：${names.joinToString("、")}")
+            }
             val issues = mutableListOf<String>()
             for (name in requiredNames) {
                 val value = cookies[name]?.trim().orEmpty()
@@ -227,9 +241,9 @@ class SiteAuthPolicy(
             return issues
         }
 
-        private fun isSafeCookieValue(value: String): Boolean =
+        internal fun isSafeCookieValue(value: String): Boolean =
             value.isNotEmpty() &&
                 value.length <= 4096 &&
-                value.none { ch -> ch.code < 0x20 || ch.code == 0x7F || ch == ';' }
+                value.all { it in '!'..'~' && it != ';' }
     }
 }

@@ -88,7 +88,7 @@ internal fun AuthStatus(
             text = if (verificationMode == VerificationMode.CHALLENGE) {
                 "请在下方页面手动完成 $siteDisplayName 的安全验证，通过后点击「保存验证状态」。仅保存非身份 cf_clearance 凭证，退出即清空临时 WebView 数据。"
             } else {
-                "在官方登录页完成后，应用将验证 $siteDisplayName 的访问权限，并在退出时自动清空所有临时 WebView 数据。"
+                "请在下方完成验证并登录。若使用外部浏览器，返回账号页选择「从浏览器导入 Cookie」。"
             },
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkSecondary,

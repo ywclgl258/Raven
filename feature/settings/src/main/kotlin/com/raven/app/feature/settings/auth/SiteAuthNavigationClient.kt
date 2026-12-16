@@ -60,6 +60,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
         if (!isCurrent(view)) return
         challengeHttpStatus = 200
+        if (phase == SiteAuthPhase.FORUM) forumErrorShown = false
         if (verificationMode == VerificationMode.CHALLENGE) {
             challengeAutoSavePending = false
             if (!allowsMainFrameRequest(phase, "GET", url)) {
@@ -116,7 +117,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                 }
             }
             SiteAuthPhase.FORUM -> {
-                if (!activePolicy.acceptsPage(phase, url)) return
+                if (forumErrorShown || !activePolicy.acceptsPage(phase, url)) return
                 if (activePolicy.allowsChallenge && challengeHttpStatus in CHALLENGE_HTTP_CODES) {
                     updateStatus("请先在下方页面完成浏览器安全验证，再继续登录。", isError = false)
                     return
@@ -124,7 +125,7 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
                 val values = collectLoginCookies()
                 if (activePolicy.shouldAutoAdvanceFromForum(url, values)) {
                     copyIdentityToTarget(view, values)
-                } else if (!forumErrorShown) {
+                } else {
                     updateStatus("请在官方页面完成登录，然后点击“验证登录”。", isError = false)
                 }
             }
@@ -160,12 +161,14 @@ internal fun SiteAuthSession.navigationClient(): WebViewClient = object : WebVie
         request: WebResourceRequest,
         error: WebResourceError,
     ) {
+        val url = request.url.toString()
         if (request.isForMainFrame) {
-            handleMainFrameError(
-                view = view,
-                url = request.url.toString(),
-                message = "官方页面暂时无法加载，请检查系统代理或网络后重试。",
-            )
+            handleMainFrameError(view, url, "官方页面暂时无法加载，请检查系统代理或网络后重试。")
+            return
+        }
+        val host = authHttpsUrl(url)?.host ?: return
+        if (isCurrent(view) && (host == CHALLENGE_HOST || host.isHCaptchaHost()) && allowsResource(phase, request.method, url)) {
+            handleMainFrameError(view, view.url.orEmpty(), "人机验证组件加载失败，请检查系统代理能否访问 $host 后重试。")
         }
     }
 

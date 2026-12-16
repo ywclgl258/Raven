@@ -205,18 +205,14 @@ class SiteAccountViewModel(
             return
         }
 
-        val required = current.requiredCookieNames
-        val allowed = required + current.optionalCookieNames
-        val parsed = SiteAuthPolicy.parseAndFilterCookies(listOf(rawText), allowed)
-        val validationIssues = SiteAuthPolicy.validateRequiredCookies(parsed, required)
-        if (validationIssues.isNotEmpty()) {
-            _uiState.update { it.copy(errorMessage = validationIssues.joinToString("；")) }
-            return
-        }
-
         submitAuth(
             current = current,
-            request = { targetPlugin.authProvider.importCookies(parsed) },
+            request = {
+                val parsed = current.parseBrowserCookies(rawText)
+                val issues = SiteAuthPolicy.validateRequiredCookies(parsed, current.requiredCookieNames, current.optionalCookieNames)
+                require(issues.isEmpty()) { issues.joinToString("；") }
+                targetPlugin.authProvider.importCookies(parsed)
+            },
             onFailure = { error ->
                 val fallback = if (error is SiteException.AuthRequired) {
                     "Cookie 校验未通过或账号暂无 ${targetPlugin.descriptor.displayName} 访问权限，未保存任何会话"

@@ -216,7 +216,10 @@ private fun SiteAccountSignInContent(
     }
 
     if (dialog == AccountDialog.COOKIES && uiState.supportsCookieImport) {
-        AccountCookieImport(uiState, onCookieInputChange, onImportCookies, site, onDismiss)
+        AccountCookieImport(uiState, onCookieInputChange, onImportCookies, site) {
+            onCookieInputChange("")
+            onDismiss()
+        }
     }
 
     if (dialog == AccountDialog.LOGOUT) {

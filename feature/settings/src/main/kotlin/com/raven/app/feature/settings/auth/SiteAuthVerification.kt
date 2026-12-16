@@ -152,7 +152,7 @@ internal fun SiteAuthSession.copyIdentityToTarget(web: WebView, values: Map<Stri
     }
     updatePhase(SiteAuthPhase.COPYING_IDENTITY)
     updateStatus("正在同步会话并检查 ${plugin.descriptor.displayName} 访问权限…", isError = false)
-    val requiredIdentity = values.filterKeys { it in activeAuth.requiredCookies }
+    val requiredIdentity = values.filterKeys { it in activePolicy.identityCookieNames }
     if (requiredIdentity.isEmpty()) {
         openTargetSite(web)
         return

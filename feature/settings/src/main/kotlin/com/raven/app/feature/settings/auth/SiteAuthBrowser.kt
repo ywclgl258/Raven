@@ -10,6 +10,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.raven.app.core.common.log.RavenLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -114,8 +115,21 @@ private fun SiteAuthSession.prepareBrowser(web: WebView) {
         }
         lockCoordinator.state.first { it.lockInitialized && !it.isLocked }
         if (browser !== web || activity.isFinishing || activity.isDestroyed) return@launch
-        browserPrepared = true
-        restoreOrStart(web)
+        systemProxyLabels().catch { error ->
+            if (error is CancellationException || error !is RuntimeException) throw error
+            RavenLog.w("SiteAuth", "WebView proxy setup failed (${error.javaClass.simpleName})")
+            if (browser === web) {
+                releaseBrowser(web)
+                showBrowserUnavailable("无法应用系统代理，请检查代理设置后重试。")
+            }
+        }.collect { label ->
+            if (browser !== web || activity.isFinishing || activity.isDestroyed) return@collect
+            proxyLabel = label
+            if (!browserPrepared) {
+                browserPrepared = true
+                restoreOrStart(web)
+            }
+        }
     }
 }
 
@@ -160,6 +174,7 @@ internal fun SiteAuthSession.releaseBrowser(web: WebView, rendererGone: Boolean 
     } catch (error: RuntimeException) {
         RavenLog.w("SiteAuth", "Unable to clear WebView (${error.javaClass.simpleName})")
     } finally {
+        webProxy.release()
         try {
             (web.parent as? ViewGroup)?.removeView(web)
             web.destroy()
