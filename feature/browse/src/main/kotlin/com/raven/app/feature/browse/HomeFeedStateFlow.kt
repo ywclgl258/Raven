@@ -31,7 +31,9 @@ import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
@@ -55,6 +57,43 @@ internal class HomeFeedStateFlow(
         dictionaryRepository: TagDictionaryRepository?,
     ): Flow<HomeUiState> {
         val revision = dictionaryRepository?.observeRevision() ?: flowOf(0L)
+        val translateTagsFlow = settings.map { it.translateTags }.distinctUntilChanged()
+        val localizedFeed = flow {
+            var lastInput: FeedTranslationInput? = null
+            var lastOutput: Triple<List<MediaItem>, List<MediaItem>, List<FeedSection>>? = null
+            combine(feed, translateTagsFlow, revision, ::Triple).collect { (network, translateTags, rev) ->
+                val input = FeedTranslationInput(
+                    loadedKey = network.loadedKey,
+                    rawPrimaryItems = network.rawPrimaryItems,
+                    rawHeroItems = network.rawHeroItems,
+                    rawSections = network.rawSections,
+                    translateTags = translateTags,
+                    revision = rev,
+                )
+                val cached = lastOutput
+                val previous = lastInput
+                val sameContent = previous != null && cached != null &&
+                    previous.loadedKey == input.loadedKey &&
+                    previous.rawPrimaryItems === input.rawPrimaryItems &&
+                    previous.rawHeroItems === input.rawHeroItems &&
+                    previous.rawSections === input.rawSections &&
+                    previous.translateTags == input.translateTags &&
+                    previous.revision == input.revision
+                val translated = if (sameContent) {
+                    cached
+                } else {
+                    Triple(
+                        network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags),
+                        network.rawHeroItems.withLocalizedTags(dictionary, translateTags),
+                        network.visibleSections(translateTags),
+                    ).also {
+                        lastInput = input
+                        lastOutput = it
+                    }
+                }
+                emit(LocalizedFeedSnapshot(network, translated.first, translated.second, translated.third))
+            }
+        }
         val local = siteKey.flatMapLatest { key ->
             val (siteId, language) = key
             val alternate = key.kind?.takeUnless { it == registry.get(siteId)?.descriptor?.primaryKind }
@@ -69,14 +108,13 @@ internal class HomeFeedStateFlow(
                 reading,
                 shelves.observeShelfItemKeys(Shelf.WATCH_LATER_ID),
                 if (key.incognito) flowOf(null) else positions.observe(positionKey),
-                revision,
-            ) { watches, (raw, grouped, updates), watchLater, position, rev ->
-                LocalContext(watches, raw, grouped, watchLater, position, rev, key, updates)
+            ) { watches, (raw, grouped, updates), watchLater, position ->
+                LocalContext(watches, raw, grouped, watchLater, position, key, updates)
             }
         }
-        return combine(combine(settings, sites.visibility, ::Pair), local, feed, tutorial, dismissedKeys) {
-                (current, policy), localData, network, tutorialVisible, dismissed ->
-            build(current, policy, localData, network, tutorialVisible, dismissed)
+        return combine(combine(settings, sites.visibility, ::Pair), local, localizedFeed, tutorial, dismissedKeys) {
+                (current, policy), localData, localized, tutorialVisible, dismissed ->
+            build(current, policy, localData, localized, tutorialVisible, dismissed)
         }
     }
 
@@ -86,22 +124,21 @@ internal class HomeFeedStateFlow(
         return combine(store.observeSeriesFollows(key.siteId), store.observeInboxBySite(key.siteId), ::unreadFollowChapters)
     }
 
-    private fun HomeFeedLoadState.visibleSections(siteId: SiteId, settings: AppSettings): List<FeedSection> {
-        val visible = rawSections.mapNotNull { section ->
+    private fun HomeFeedLoadState.visibleSections(translateTags: Boolean): List<FeedSection> =
+        rawSections.mapNotNull { section ->
             if (section.items.isEmpty() && (!section.isRanked || section.subtitle.isBlank())) null
-            else section.copy(items = section.items.withLocalizedTags(dictionary, settings.translateTags))
+            else section.copy(items = section.items.withLocalizedTags(dictionary, translateTags))
         }
-        return settings.sortSectionsByUsage(siteId, visible) { it.id }
-    }
 
     private fun build(
         settings: AppSettings,
         policy: PrivateLibraryVisibility?,
         cachedLocal: LocalContext,
-        network: HomeFeedLoadState,
+        localized: LocalizedFeedSnapshot,
         tutorialVisible: Boolean,
         dismissedKeys: Set<String>,
     ): HomeUiState {
+        val network = localized.network
         val siteId = sites.resolve(settings.activeSiteId, policy)
         if (siteId.isGlobal) return HomeUiState(isLoading = false, errorMessage = "当前没有可见站点")
         val plugin = registry.get(siteId)
@@ -115,9 +152,9 @@ internal class HomeFeedStateFlow(
         val aligned = network.loadedKey == key && cachedLocal.key == key
         val local = cachedLocal.takeIf { it.key == key } ?: LocalContext()
         val translateTags = settings.translateTags
-        val primary = if (aligned) network.rawPrimaryItems.withLocalizedTags(dictionary, translateTags) else emptyList()
-        val sections = if (aligned) network.visibleSections(siteId, settings) else emptyList()
-        val rawHeroes = if (aligned) network.rawHeroItems.withLocalizedTags(dictionary, translateTags) else emptyList()
+        val primary = if (aligned) localized.primaryItems else emptyList()
+        val sections = if (aligned) settings.sortSectionsByUsage(siteId, localized.sections) { it.id } else emptyList()
+        val rawHeroes = if (aligned) localized.heroItems else emptyList()
         val heroes = if ((kind ?: descriptor?.primaryKind) == MediaKind.VIDEO && rawHeroes.isEmpty()) primary.take(5) else rawHeroes
         val watching = if (descriptor?.primaryKind == MediaKind.AUDIO) {
             local.watchProgress.filter(CompletionPolicy::isWatchResumable).take(12)
@@ -188,9 +225,24 @@ internal class HomeFeedStateFlow(
         val readingHistory: List<ReadingProgress> = emptyList(),
         val watchLaterKeys: Set<String> = emptySet(),
         val browsePosition: BrowsePosition? = null,
-        val dictRevision: Long = 0L,
         val key: HomeFeedKey? = null,
         val updates: List<MediaItem> = emptyList(),
+    )
+
+    private data class FeedTranslationInput(
+        val loadedKey: HomeFeedKey?,
+        val rawPrimaryItems: List<MediaItem>,
+        val rawHeroItems: List<MediaItem>,
+        val rawSections: List<FeedSection>,
+        val translateTags: Boolean,
+        val revision: Long,
+    )
+
+    private data class LocalizedFeedSnapshot(
+        val network: HomeFeedLoadState,
+        val primaryItems: List<MediaItem>,
+        val heroItems: List<MediaItem>,
+        val sections: List<FeedSection>,
     )
 }
 

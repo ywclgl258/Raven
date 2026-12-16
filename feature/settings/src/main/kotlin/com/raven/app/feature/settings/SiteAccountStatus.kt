@@ -139,17 +139,32 @@ private fun AccountFolderRows(
 ) {
     val section = state.folderSection ?: return
     val page = state.folderPage
-    val title = if (page == null) section.title else "收起${section.title}"
-    AccountLinkRow(title, "account_folders") { onFolders(if (page == null) 1 else 0) }
-    if (page == null) return
-    page.folders.forEachIndexed { index, folder ->
-        AccountLinkRow(folder.title, "account_folder_$index") {
-            onOpen(section.copy(category = folder.id).toSiteFeedRoute(state.siteId))
+    val loadingPage = state.folderLoadingPage
+    val errorPage = state.folderErrorPage
+    val expanded = page != null || loadingPage != null || errorPage != null
+    val title = if (expanded) "收起${section.title}" else section.title
+    AccountLinkRow(title, "account_folders") { onFolders(if (expanded) 0 else 1) }
+    if (page != null) {
+        page.folders.forEachIndexed { index, folder ->
+            AccountLinkRow(folder.title, "account_folder_$index") {
+                onOpen(section.copy(category = folder.id).toSiteFeedRoute(state.siteId))
+            }
+        }
+        if (page.folders.isEmpty()) RavenGroupedRow(title = "暂无分组")
+        if (loadingPage == null && page.page > 1) AccountLinkRow("上一页", "account_previous") { onFolders(page.page - 1) }
+        if (loadingPage == null && page.more && errorPage != page.page + 1) {
+            AccountLinkRow("下一页", "account_next") { onFolders(page.page + 1) }
         }
     }
-    if (page.folders.isEmpty()) RavenGroupedRow(title = "暂无分组")
-    if (page.page > 1) AccountLinkRow("上一页", "account_previous") { onFolders(page.page - 1) }
-    if (page.more) AccountLinkRow("下一页", "account_next") { onFolders(page.page + 1) }
+    if (loadingPage != null) {
+        RavenGroupedDivider()
+        RavenGroupedRow(
+            title = "正在加载第 ${loadingPage} 页…",
+            modifier = Modifier.testTag("account_folder_loading"),
+        )
+    } else if (errorPage != null) {
+        AccountLinkRow("第 ${errorPage} 页加载失败，重试", "account_folder_retry") { onFolders(errorPage) }
+    }
 }
 
 @Composable

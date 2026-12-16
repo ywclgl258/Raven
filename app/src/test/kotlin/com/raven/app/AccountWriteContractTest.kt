@@ -20,6 +20,7 @@ import com.raven.app.sites.novel.CopynovelSitePlugin
 import com.raven.app.sites.video.HanimeSitePlugin
 import com.raven.app.sites.video.IwaraSitePlugin
 import com.raven.app.sites.video.R34vSitePlugin
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -271,5 +272,86 @@ class AccountWriteContractTest {
         uid = "43"
         assertTrue(runCatching { review.confirm(0) }.exceptionOrNull() is SiteException.ParseError)
         assertFalse(saved || liked)
+    }
+
+    @Test fun hanimeRejectsFailurePayloadsEvenWhenExternalClientMatchesTarget() = runTest {
+        val plugin = HanimeSitePlugin(http, store)
+        val item = MediaItem(plugin.id, "7", "https://hanime1.me/watch?v=7", MediaKind.VIDEO, "Work")
+        store.saveCookies(plugin.id, mapOf("session" to "fixture"))
+        store.saveSecret(plugin.id, "hanime_user_id", "42")
+        var saved = false
+        var liked = false
+        var serial = 0
+        read = {
+            """<meta name=csrf-token content="nonce${++serial}"><a id=user-modal-trigger href="/user/42"></a>
+                <form id=video-save-form action="/save"><input id=playlist-user-id value=42><input id=playlist-video-id value=7>
+                <input id=save class=playlist-checkbox type=checkbox ${if (saved) "checked" else ""}></form>
+                <form action="/like"><input name=like-foreign-id value=7><input name=like-user-id value=42>
+                <input name=like-status value="${if (liked) "1" else ""}"><input name=unlike-status value="">
+                <input name=likes-count value=10><input name=unlikes-count value=2></form>"""
+        }
+        val writer = requireNotNull(plugin.accountWriter)
+        suspend fun confirmAction(label: String, responseBody: String, flipOnSubmit: Boolean): AccountOutcome {
+            requests.clear()
+            val review = writer.open(item) { true }
+            val index = review.choices.indexOf(label)
+            assertTrue("Missing $label", index >= 0)
+            submit = { req, _ ->
+                if (flipOnSubmit) {
+                    if (req.url.endsWith("/save")) saved = !saved else liked = !liked
+                }
+                responseBody
+            }
+            val outcome = review.confirm(index)
+            assertEquals(1, requests.count { it.method != SiteHttpMethod.GET })
+            assertEquals(AccountOutcome.CHANGED, review.confirm(index))
+            assertEquals(1, requests.count { it.method != SiteHttpMethod.GET })
+            return outcome
+        }
+
+        // Reject explicit failures, conflicting fields, unknown schemas, login HTML, and malformed JSON even if readback matches.
+        for (payload in listOf(
+            """{"success":false}""",
+            """{"success":true,"status":"error"}""",
+            """{"unexpected":"value"}""",
+            """{"message":"ok"}""",
+            """<html>login</html>""",
+            """{broken""",
+        )) {
+            saved = false
+            assertEquals("save rejected for $payload", AccountOutcome.UNVERIFIED, confirmAction("加入稍后再看", payload, flipOnSubmit = true))
+            assertEquals("unsave rejected for $payload", AccountOutcome.UNVERIFIED, confirmAction("移出稍后再看", payload, flipOnSubmit = true))
+            liked = false
+            assertEquals("like rejected for $payload", AccountOutcome.UNVERIFIED, confirmAction("喜欢", payload, flipOnSubmit = true))
+            assertEquals("unlike rejected for $payload", AccountOutcome.UNVERIFIED, confirmAction("取消喜欢", payload, flipOnSubmit = true))
+        }
+
+        // Contradictory readback after accepted submit -> UNVERIFIED
+        saved = false
+        liked = false
+        assertEquals(AccountOutcome.UNVERIFIED, confirmAction("加入稍后再看", """{"success":true}""", flipOnSubmit = false))
+        assertEquals(AccountOutcome.UNVERIFIED, confirmAction("喜欢", """{"status":"ok"}""", flipOnSubmit = false))
+
+        // Post-submit timeout -> UNVERIFIED, 1 write
+        requests.clear()
+        val timeoutReview = writer.open(item) { true }
+        submit = { _, _ -> throw IOException("timeout") }
+        assertEquals(AccountOutcome.UNVERIFIED, timeoutReview.confirm(0))
+        assertEquals(1, requests.count { it.method != SiteHttpMethod.GET })
+
+        // Already at target before submit -> ALREADY_SET, 0 writes
+        requests.clear()
+        val alreadyReview = writer.open(item) { true }
+        saved = true
+        assertEquals(AccountOutcome.ALREADY_SET, alreadyReview.confirm(0))
+        assertEquals(0, requests.count { it.method != SiteHttpMethod.GET })
+
+        // Account change / incognito / revoked permission before send -> Cancelled, 0 writes
+        requests.clear()
+        var permitted = true
+        val gatedReview = writer.open(item) { permitted }
+        permitted = false
+        assertTrue(runCatching { gatedReview.confirm(0) }.exceptionOrNull() is SiteException.Cancelled)
+        assertEquals(0, requests.count { it.method != SiteHttpMethod.GET })
     }
 }

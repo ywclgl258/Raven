@@ -2,7 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.parseSearchTagExclusions
-import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.SitePlugin
@@ -13,7 +13,6 @@ import kotlinx.coroutines.withContext
 
 internal class CrossSiteSearchRequests(
     private val dispatchers: AppDispatchers,
-    private val preferences: PreferencesRepository,
     private val sessionStore: SiteSessionStore?,
 ) {
     private val semaphore = Semaphore(permits = SearchViewModel.MAX_CONCURRENT_CROSS_SITE_SEARCHES)
@@ -22,6 +21,7 @@ internal class CrossSiteSearchRequests(
         plugin: SitePlugin,
         input: SearchInputState,
         epoch: Long,
+        defaultLanguage: ComicLanguage = ComicLanguage.ALL,
         page: Int = 1,
         cursor: String? = null,
         checkAuthentication: Boolean = false,
@@ -34,9 +34,8 @@ internal class CrossSiteSearchRequests(
                 if (sessionStore.browseEpoch(plugin) != epoch) return@withPermit null
                 if (!auth.isAuthenticated) throw SiteException.AuthRequired("需要登录", plugin.id)
             }
-            val settings = preferences.currentSettings()
             val request = buildSearchRequest(
-                plugin, source, parseSearchTagExclusions(input.query), input, settings.languageFor(plugin.id),
+                plugin, source, parseSearchTagExclusions(input.query), input, defaultLanguage,
             ).copy(page = page, cursor = cursor)
             if (!request.hasSearchCriteria(input)) return@withPermit FeedPage(emptyList())
             withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }

@@ -8,6 +8,7 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.AccountFolderPage
+import com.raven.app.core.sitespi.AccountFolders
 import com.raven.app.core.sitespi.AuthMode
 import com.raven.app.core.sitespi.AuthProvider
 import com.raven.app.core.sitespi.AuthState
@@ -53,6 +54,7 @@ class SiteAccountViewModel(
 
     private var firstResume = true
     private var refreshJob: Job? = null
+    private var folderJob: Job? = null
 
     init { refreshAuthState() }
 
@@ -73,22 +75,32 @@ class SiteAccountViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                cancelFolderLoad()
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         authState = AuthState(isAuthenticated = false),
                         accessCheckResult = null,
                         folderPage = null,
+                        folderLoadingPage = null,
+                        folderErrorPage = null,
+                        folderErrorMessage = null,
                         ageConfirmationFailed = it.authMode == AuthMode.AgeConfirmation,
                         errorMessage = it.authErrorMessage(error, "未能读取本站访问状态，请重试"),
                     )
                 }
                 return@launch
             }
+            val sameActiveIdentity = state.isAuthenticated && !state.sessionExpired && _uiState.value.authState.epoch == state.epoch
+            if (!sameActiveIdentity) cancelFolderLoad()
             _uiState.update { current ->
+                val keepFolder = state.isAuthenticated && !state.sessionExpired && current.authState.epoch == state.epoch
                 current.copy(
                     authState = state,
-                    folderPage = current.folderPage.takeIf { state.isAuthenticated && current.authState.epoch == state.epoch },
+                    folderPage = current.folderPage.takeIf { keepFolder },
+                    folderLoadingPage = current.folderLoadingPage.takeIf { keepFolder },
+                    folderErrorPage = current.folderErrorPage.takeIf { keepFolder },
+                    folderErrorMessage = current.folderErrorMessage.takeIf { keepFolder },
                     accessCheckResult = current.accessCheckResult?.takeIf {
                         state.isAuthenticated && it is SiteAccessCheck.Granted && it.epoch == state.epoch
                     },
@@ -105,10 +117,131 @@ class SiteAccountViewModel(
 
     fun verifySiteAccess() = readAccountPage(null)
 
-    fun loadFolders(page: Int) {
-        if (page == 0) _uiState.update { it.copy(folderPage = null) }
-        else if (page > 0 && _uiState.value.accountSections.isNotEmpty()) readAccountPage(page)
+    private fun cancelFolderLoad() {
+        folderJob?.cancel()
+        folderJob = null
     }
+
+    private sealed interface FolderLoadOutcome {
+        data class IdentityChanged(val auth: AuthState) : FolderLoadOutcome
+        data class Loaded(val auth: AuthState, val page: AccountFolderPage) : FolderLoadOutcome
+        data class Failed(val auth: AuthState, val error: Exception) : FolderLoadOutcome
+    }
+
+    fun loadFolders(page: Int) {
+        if (page == 0) {
+            cancelFolderLoad()
+            _uiState.update {
+                it.copy(folderPage = null, folderLoadingPage = null, folderErrorPage = null, folderErrorMessage = null)
+            }
+            return
+        }
+        val target = plugin ?: return
+        val folders = target.accountFolders ?: return
+        val current = _uiState.value
+        if (page < 0 || !current.canStartFolderLoad()) return
+        val expectedEpoch = current.authState.epoch
+        _uiState.update { it.copy(folderLoadingPage = page, folderErrorPage = null, folderErrorMessage = null) }
+        folderJob = viewModelScope.launch {
+            val outcome = fetchFolderOutcome(target, folders, page, expectedEpoch, current.authState)
+            _uiState.update { state -> applyFolderOutcome(state, page, expectedEpoch, outcome) }
+        }
+    }
+
+    private fun SiteAccountUiState.canStartFolderLoad(): Boolean =
+        !isLoading && !isSubmitting && folderLoadingPage == null &&
+            authState.isAuthenticated && !authState.sessionExpired && accountSections.isNotEmpty()
+
+    private suspend fun fetchFolderOutcome(
+        target: SitePlugin,
+        folders: AccountFolders,
+        page: Int,
+        expectedEpoch: Long,
+        fallbackAuth: AuthState,
+    ): FolderLoadOutcome = withContext(dispatchers.io) {
+        val before = target.authProvider.currentAuthState()
+        if (!before.matchesEpoch(expectedEpoch)) return@withContext FolderLoadOutcome.IdentityChanged(before)
+        try {
+            val loaded = folders.list(page)
+            val after = target.authProvider.currentAuthState()
+            if (!after.matchesEpoch(expectedEpoch)) {
+                FolderLoadOutcome.IdentityChanged(after)
+            } else {
+                FolderLoadOutcome.Loaded(after, loaded)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val after = runCatching { target.authProvider.currentAuthState() }.getOrElse { fallbackAuth }
+            FolderLoadOutcome.Failed(after, error)
+        }
+    }
+
+    private fun AuthState.matchesEpoch(expectedEpoch: Long): Boolean =
+        isAuthenticated && !sessionExpired && epoch == expectedEpoch
+
+    private fun applyFolderOutcome(
+        state: SiteAccountUiState,
+        page: Int,
+        expectedEpoch: Long,
+        outcome: FolderLoadOutcome,
+    ): SiteAccountUiState {
+        if (state.isSubmitting || state.folderLoadingPage != page || state.authState.epoch != expectedEpoch) return state
+        return when (outcome) {
+            is FolderLoadOutcome.IdentityChanged -> state.clearFoldersForIdentityChange(outcome.auth)
+            is FolderLoadOutcome.Loaded -> state.copy(
+                authState = outcome.auth,
+                folderPage = outcome.page,
+                folderLoadingPage = null,
+                folderErrorPage = null,
+                folderErrorMessage = null,
+            )
+            is FolderLoadOutcome.Failed -> applyFolderFailure(state, page, expectedEpoch, outcome)
+        }
+    }
+
+    private fun applyFolderFailure(
+        state: SiteAccountUiState,
+        page: Int,
+        expectedEpoch: Long,
+        outcome: FolderLoadOutcome.Failed,
+    ): SiteAccountUiState {
+        if (!outcome.auth.matchesEpoch(expectedEpoch)) {
+            return state.clearFoldersForIdentityChange(outcome.auth)
+        }
+        val error = outcome.error
+        if (error is SiteException.AuthRequired || error is SiteException.Forbidden) {
+            return state.copy(
+                authState = outcome.auth,
+                accessCheckResult = state.accessFailure(error),
+                folderPage = null,
+                folderLoadingPage = null,
+                folderErrorPage = null,
+                folderErrorMessage = null,
+            )
+        }
+        val keepPrevious = error is SiteException.Network || error is SiteException.RateLimited
+        val reason = (error as? SiteException)?.let { state.accessFailure(it).reason } ?: "未能读取原站分组，请稍后重试"
+        return state.copy(
+            authState = outcome.auth,
+            folderPage = state.folderPage.takeIf { keepPrevious },
+            folderLoadingPage = null,
+            folderErrorPage = page,
+            folderErrorMessage = reason,
+        )
+    }
+
+    private fun SiteAccountUiState.clearFoldersForIdentityChange(identity: AuthState): SiteAccountUiState = copy(
+        authState = identity,
+        accessCheckResult = null,
+        folderPage = null,
+        folderLoadingPage = null,
+        folderErrorPage = null,
+        folderErrorMessage = null,
+        usernameInput = identity.username.orEmpty(),
+        passwordInput = "",
+        cookieInput = "",
+    )
 
     private data class AccountResult(
         val auth: AuthState,
@@ -307,9 +440,13 @@ class SiteAccountViewModel(
             ageConfirmationFailed = false,
             accessCheckResult = null,
             folderPage = null,
+            folderLoadingPage = null,
+            folderErrorPage = null,
+            folderErrorMessage = null,
         )
         if (!_uiState.compareAndSet(current, pending)) return
         refreshJob?.cancel()
+        cancelFolderLoad()
         viewModelScope.launch {
             try {
                 val state = withContext(dispatchers.io) { request() }

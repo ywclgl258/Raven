@@ -33,6 +33,9 @@ data class SiteAccountUiState(
     val accessCheckResult: SiteAccessCheck? = null,
     val folderSection: SiteSectionSpec? = null,
     val folderPage: AccountFolderPage? = null,
+    val folderLoadingPage: Int? = null,
+    val folderErrorPage: Int? = null,
+    val folderErrorMessage: String? = null,
 ) {
     private val needsAccessCheck get() = requiresAuthGate && siteId.accountId != siteId
     private val accessGranted get() = (accessCheckResult as? SiteAccessCheck.Granted)?.epoch == authState.epoch

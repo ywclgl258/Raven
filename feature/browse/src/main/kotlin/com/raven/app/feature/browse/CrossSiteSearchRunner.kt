@@ -1,7 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
-import com.raven.app.core.database.repository.PreferencesRepository
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -30,7 +30,6 @@ internal class CrossSiteSearchRunner(
     private val scope: CoroutineScope,
     dispatchers: AppDispatchers,
     private val siteRegistry: SiteRegistry,
-    preferences: PreferencesRepository,
     private val currentGeneration: () -> Long,
     private val sessionStore: SiteSessionStore?,
     private val networkConnected: StateFlow<Boolean>?,
@@ -39,14 +38,16 @@ internal class CrossSiteSearchRunner(
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
 
-    private val requests = CrossSiteSearchRequests(dispatchers, preferences, sessionStore)
+    private val requests = CrossSiteSearchRequests(dispatchers, sessionStore)
     private val perSiteJobs = mutableMapOf<SiteId, Job>()
     private var submittedInput: SearchInputState? = null
+    private var submittedSiteLanguages: Map<SiteId, ComicLanguage> = emptyMap()
 
     /** Drops all buckets and in-flight work (used by `clearQuery` and mode switches). */
     fun reset() {
         cancelAll()
         submittedInput = null
+        submittedSiteLanguages = emptyMap()
         _state.value = CrossSiteResultState()
     }
 
@@ -77,7 +78,11 @@ internal class CrossSiteSearchRunner(
             updateBucket(existing.copy(isLoadingMore = true, errorMessage = null))
             val nextPage = existing.nextPage ?: (existing.currentPage + 1)
             try {
-                val page = requests.page(plugin, input, epoch, nextPage, existing.nextCursor)
+                val page = requests.page(
+                    plugin, input, epoch,
+                    defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
+                    page = nextPage, cursor = existing.nextCursor,
+                )
                     ?: return@launchSite
                 ensureActive()
                 if (!isCurrent(plugin, generation, epoch)) return@launchSite
@@ -106,10 +111,16 @@ internal class CrossSiteSearchRunner(
         }
     }
 
-    fun start(selection: CrossSearchSelection, input: SearchInputState, generation: Long) {
+    fun start(
+        selection: CrossSearchSelection,
+        input: SearchInputState,
+        siteLanguages: Map<SiteId, ComicLanguage>,
+        generation: Long,
+    ) {
         if (generation != currentGeneration()) return
         cancelAll()
         submittedInput = input
+        submittedSiteLanguages = siteLanguages
         val plugins = selection.ids.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
         val initialBuckets = plugins.associate { it.id to initialBucket(it, input.scope) }
         _state.value = CrossSiteResultState(
@@ -140,7 +151,11 @@ internal class CrossSiteSearchRunner(
         val epoch = initial.authEpoch
         launchSite(plugin, generation, epoch) {
             val bucket = try {
-                val page = requests.page(plugin, input, epoch, checkAuthentication = true) ?: return@launchSite
+                val page = requests.page(
+                    plugin, input, epoch,
+                    defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
+                    checkAuthentication = true,
+                ) ?: return@launchSite
                 val items = page.items.distinctBy { it.browseKey }
                 initial.copy(
                     status = if (items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,

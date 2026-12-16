@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,14 +51,28 @@ internal class ReaderQueueController(
                 }
             }
         }
+        scope.launch(dispatchers.main) {
+            state
+                .map { snapshot -> snapshot.albumBlockSize != null && canCompleteOnCurrentState(snapshot, snapshot.currentPage) }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect { onPageChanged(state.value.currentPage) }
+        }
+    }
+
+    private fun canCompleteOnCurrentState(snapshot: ReaderUiState, currentPage: Int): Boolean {
+        val lastPage = snapshot.pageNumbers.lastOrNull() ?: return false
+        val onFinalSheet = lastPage in snapshot.currentSheetPages || currentPage >= lastPage
+        if (!onFinalSheet || snapshot.queueSession == null) return false
+        if (snapshot.albumBlockSize == null) return true
+        return snapshot.activeStripChapter == null &&
+            lastPage in snapshot.currentSheetPages &&
+            snapshot.isCurrentPageRenderReady
     }
 
     fun onPageChanged(currentPage: Int) {
         val snapshot = state.value
-        val lastPage = snapshot.pageNumbers.lastOrNull() ?: return
-        val onFinalSheet = lastPage in snapshot.currentSheetPages || currentPage >= lastPage
-        if (!onFinalSheet) return
-
+        if (!canCompleteOnCurrentState(snapshot, currentPage)) return
         val session = snapshot.queueSession ?: return
         // A partial offline download only exposes the pages that exist on disk. Reaching the last
         // of those must never mark the whole work completed in the library.

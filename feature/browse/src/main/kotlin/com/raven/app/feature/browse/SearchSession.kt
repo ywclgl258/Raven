@@ -47,7 +47,7 @@ internal class SearchSession(
         networkConnected = networkConnected,
     )
     val cross = CrossSiteSearchRunner(
-        scope, dispatchers, registry, preferences, currentGeneration = { generation },
+        scope, dispatchers, registry, currentGeneration = { generation },
         sessionStore = sessionStore, networkConnected = networkConnected,
         onFallback = ::retryCrossSite,
     )
@@ -120,6 +120,7 @@ internal class SearchSession(
                         mode = mode, mediaKind = null, query = executionQuery,
                         sort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
                     ),
+                    siteLanguages = settings.siteLanguages,
                     generation = submittedGeneration,
                 )
             }

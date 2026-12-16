@@ -117,7 +117,7 @@ class AccountWriteAndroidTest {
         label("关注 Artist").performClick()
         assertEquals(0, writes.get())
         label("确认关注 Artist").performClick()
-        label("已在原站重新读取并确认更改。")
+        label("已重新核对，原站当前状态与所选一致。")
         label("重新核对").performClick()
         label("取消关注 Artist").performClick()
         label("关闭").performClick()

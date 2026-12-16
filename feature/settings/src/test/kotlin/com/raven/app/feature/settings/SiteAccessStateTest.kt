@@ -20,8 +20,10 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -210,5 +212,135 @@ class SiteAccessStateTest {
         advanceUntilIdle()
         assertEquals(4, calls)
         assertEquals("未登录共享账号", vm.uiState.value.siteAccessStatus)
+    }
+
+    @Test
+    fun folderPaginationRetriesFailedPageInPlaceAndKeepsSequence() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        store.saveBearerToken(original.id, "fixture", "A")
+        val requestedPages = mutableListOf<Int>()
+        var failPage2 = true
+        var gatePage2: CompletableDeferred<Unit>? = null
+        val plugin = object : SitePlugin by original {
+            override val descriptor = original.descriptor.copy(sections = listOf(
+                SiteSectionSpec("favorites", "收藏", requiresAuth = true, accountList = SiteAccountList.FAVORITES),
+            ))
+            override val authProvider = object : AuthProvider by original.authProvider {
+                override suspend fun currentAuthState() = AuthState(
+                    store.hasSession(id), store.getUsername(id), store.authEpoch(id), sessionExpired = store.sessionExpired(id),
+                )
+            }
+            override val accountFolders = AccountFolders(id, store, "播放列表", MediaKind.VIDEO, { page, _ ->
+                requestedPages += page
+                if (page == 2) gatePage2?.await()
+                if (page == 2 && failPage2) throw SiteException.Network("timeout")
+                AccountFolderPage(listOf(AccountFolder("f-$page", "Playlist Page $page")), page, more = page == 1)
+            }, { _, _, _ -> error("No private prefetch") })
+        }
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+        assertTrue(requestedPages.isEmpty())
+
+        vm.loadFolders(1)
+        advanceUntilIdle()
+        assertEquals(listOf(1), requestedPages)
+        assertEquals("Playlist Page 1", vm.uiState.value.folderPage?.folders?.single()?.title)
+
+        gatePage2 = CompletableDeferred()
+        vm.loadFolders(2)
+        runCurrent()
+        // Concurrent clicks while page 2 is loading must coalesce.
+        vm.loadFolders(2)
+        vm.loadFolders(3)
+        assertEquals(listOf(1, 2), requestedPages)
+        assertEquals(2, vm.uiState.value.folderLoadingPage)
+
+        gatePage2.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.folderPage?.page)
+        assertEquals("Playlist Page 1", vm.uiState.value.folderPage?.folders?.single()?.title)
+        assertEquals(null, vm.uiState.value.folderLoadingPage)
+        assertEquals(2, vm.uiState.value.folderErrorPage)
+
+        failPage2 = false
+        gatePage2 = null
+        vm.loadFolders(2)
+        advanceUntilIdle()
+        assertEquals(listOf(1, 2, 2), requestedPages)
+        assertEquals(2, vm.uiState.value.folderPage?.page)
+        assertEquals("Playlist Page 2", vm.uiState.value.folderPage?.folders?.single()?.title)
+        assertEquals(null, vm.uiState.value.folderErrorPage)
+    }
+
+    @Test
+    fun folderLoadDiscardsLateResponsesOnCollapseIdentityChangeOrRevokedAccess() = runTest {
+        val store = InMemorySiteSessionStore()
+        val original = createTestSiteRegistry().require(SiteId.IWARA)
+        store.saveBearerToken(original.id, "fixture", "A")
+        var gate: CompletableDeferred<Unit>? = null
+        var nextError: SiteException? = null
+        val plugin = object : SitePlugin by original {
+            override val descriptor = original.descriptor.copy(sections = listOf(
+                SiteSectionSpec("favorites", "收藏", requiresAuth = true, accountList = SiteAccountList.FAVORITES),
+            ))
+            override val authProvider = object : AuthProvider by original.authProvider {
+                override suspend fun currentAuthState() = AuthState(
+                    store.hasSession(id), store.getUsername(id), store.authEpoch(id), sessionExpired = store.sessionExpired(id),
+                )
+            }
+            override val accountFolders = AccountFolders(id, store, "播放列表", MediaKind.VIDEO, { page, _ ->
+                gate?.await()
+                nextError?.let { throw it }
+                AccountFolderPage(listOf(AccountFolder("secret-$page", "Secret $page")), page, more = false)
+            }, { _, _, _ -> error("No private prefetch") })
+        }
+        val vm = SiteAccountViewModel(
+            RavenRoute.SiteAccount(plugin.id.value), SiteRegistry(listOf(plugin)), mainDispatcherRule.appDispatchers,
+        )
+        advanceUntilIdle()
+
+        // First-page network error shows retry on page 1
+        nextError = SiteException.Network("offline")
+        vm.loadFolders(1)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.folderPage)
+        assertEquals(1, vm.uiState.value.folderErrorPage)
+
+        // Collapsing while loading discards late response
+        nextError = null
+        gate = CompletableDeferred()
+        vm.loadFolders(1)
+        runCurrent()
+        vm.loadFolders(0)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.folderPage)
+        assertEquals(null, vm.uiState.value.folderErrorPage)
+
+        // Identity switch while loading discards late response
+        gate = CompletableDeferred()
+        vm.loadFolders(1)
+        runCurrent()
+        store.saveBearerToken(plugin.id, "second", "B")
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.folderPage)
+        assertEquals(null, vm.uiState.value.folderErrorPage)
+
+        // Revoked access clears folders and hides account sections
+        vm.refreshAuthState()
+        advanceUntilIdle()
+        gate = null
+        vm.loadFolders(1)
+        advanceUntilIdle()
+        assertEquals("Secret 1", vm.uiState.value.folderPage?.folders?.single()?.title)
+        nextError = SiteException.Forbidden(message = "站点访问已撤销", siteId = plugin.id)
+        vm.loadFolders(2)
+        advanceUntilIdle()
+        assertEquals(null, vm.uiState.value.folderPage)
+        assertEquals(null, vm.uiState.value.folderErrorPage)
     }
 }

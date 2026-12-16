@@ -8,12 +8,15 @@ import com.raven.app.core.sitespi.AccountMutation
 import com.raven.app.core.sitespi.AccountSnapshot
 import com.raven.app.core.sitespi.AccountWriter
 import com.raven.app.core.sitespi.HttpClientAdapter
+import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteSessionStore
 import com.raven.app.core.sitespi.accountFlag
 import com.raven.app.core.sitespi.accountObject
 import com.raven.app.core.sitespi.cookieRequestHeaders
 import com.raven.app.core.sitespi.safeString
 import java.util.UUID
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -66,7 +69,7 @@ internal fun hanimeWriter(http: HttpClientAdapter, store: SiteSessionStore) = Ac
     val csrf = doc.select("meta[name=csrf-token]").singleOrNull()?.attr("content")?.takeIf(String::isNotBlank) ?: invalid()
     val headers = ajaxHeaders(HanimeSitePlugin.BASE_URL, item.url) + ("X-CSRF-TOKEN" to csrf)
     fun change(path: String, fields: Map<String, String>) =
-        AccountMutation(path, headers = headers, form = fields + ("_token" to csrf)) { it.accountObject() != null }
+        AccountMutation(path, headers = headers, form = fields + ("_token" to csrf), accepted = ::isHanimeMutationAccepted)
     val choices = listOfNotNull(doc.watchLater(uid, item.id, ::change), doc.videoLike(uid, item.id, ::change))
     AccountSnapshot("$uid:${item.id}", choices)
 }
@@ -94,4 +97,31 @@ private fun Document.videoLike(uid: String, id: String, change: FormAction): Acc
     if (data["like-status"] !in setOf("", "0", "1") || keys.takeLast(2).any { data.getValue(it).toIntOrNull() == null }) return null
     val request = change("/like", data + ("like-is-positive" to "1"))
     return accountFlag("like", data["like-status"] == "1", "喜欢", "取消喜欢", request)
+}
+
+private val hanimeAcceptedKeys = setOf("success", "ok", "status", "message")
+private val hanimeSuccessStatuses = setOf("ok", "success")
+
+private fun isHanimeMutationAccepted(response: SiteHttpResponse): Boolean {
+    val json = response.accountObject() ?: return false
+    if (json.isEmpty()) return true
+    if (json.keys.any { it !in hanimeAcceptedKeys }) return false
+    json["message"]?.let { message ->
+        if ((message as? JsonPrimitive)?.isString != true) return false
+    }
+    val checks = buildList {
+        json["success"]?.let { value ->
+            val primitive = value as? JsonPrimitive
+            add(primitive != null && !primitive.isString && primitive.booleanOrNull == true)
+        }
+        json["ok"]?.let { value ->
+            val primitive = value as? JsonPrimitive
+            add(primitive != null && !primitive.isString && primitive.booleanOrNull == true)
+        }
+        json["status"]?.let { value ->
+            val primitive = value as? JsonPrimitive
+            add(primitive != null && primitive.isString && primitive.content.lowercase() in hanimeSuccessStatuses)
+        }
+    }
+    return checks.isNotEmpty() && checks.all { it }
 }

@@ -124,4 +124,57 @@ class SiteAccountListsAndroidTest {
         siteId = plugin.id, site = plugin.descriptor, authMode = plugin.authProvider.mode,
         requiresAuthGate = plugin.authProvider.requiresAuthGate, authState = AuthState(true, epoch = 1),
     )
+
+    @Test
+    fun folderPaginationRetriesPageInPlaceAndPreservesOpaqueId() {
+        val iwara = IwaraSitePlugin(http, sessions)
+        val state = mutableStateOf(account(iwara))
+        var opened: RavenRoute.SiteFeed? = null
+        var page2Attempts = 0
+        val navigator = object : SettingsNavigator by TestSettingsNavigator {
+            override fun openSiteFeed(route: RavenRoute.SiteFeed) { opened = route }
+        }
+        compose.setContent {
+            RavenTheme(reduceMotion = true, uiSoundEffectsEnabled = false) {
+                SiteAccountScreenContent(
+                    uiState = state.value, navigator = navigator, onUsernameChange = {}, onPasswordChange = {},
+                    onFolders = { page ->
+                        when (page) {
+                            0 -> state.value = state.value.copy(folderPage = null, folderErrorPage = null, folderErrorMessage = null)
+                            1 -> state.value = state.value.copy(
+                                folderPage = AccountFolderPage(listOf(AccountFolder("opaque-p1", "Page1 Folder")), 1, more = true),
+                                folderErrorPage = null,
+                                folderErrorMessage = null,
+                            )
+                            2 -> {
+                                page2Attempts++
+                                if (page2Attempts == 1) {
+                                    state.value = state.value.copy(folderErrorPage = 2, folderErrorMessage = "网络暂不可用，请稍后重试")
+                                } else {
+                                    state.value = state.value.copy(
+                                        folderPage = AccountFolderPage(listOf(AccountFolder("opaque-p2", "Page2 Folder")), 2, more = false),
+                                        folderErrorPage = null,
+                                        folderErrorMessage = null,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onLogin = {}, onCookieInputChange = {}, onImportCookies = {}, onLogout = {}, onConfirmAge = {},
+                )
+            }
+        }
+
+        clickTag("account_folders")
+        compose.onNodeWithText("Page1 Folder").assertIsDisplayed()
+        clickTag("account_next")
+        compose.onNodeWithText("Page1 Folder").assertIsDisplayed()
+        clickTag("account_folder_retry")
+        compose.onNodeWithText("Page2 Folder").assertIsDisplayed()
+        clickTag("account_folder_0")
+        compose.runOnIdle {
+            val route = requireNotNull(opened)
+            assertEquals("opaque-p2", route.category)
+        }
+    }
 }

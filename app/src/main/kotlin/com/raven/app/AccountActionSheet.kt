@@ -84,7 +84,7 @@ private sealed interface ReviewState {
 }
 
 private val messages = mapOf(
-    AccountOutcome.VERIFIED to "已在原站重新读取并确认更改。",
+    AccountOutcome.VERIFIED to "已重新核对，原站当前状态与所选一致。",
     AccountOutcome.ALREADY_SET to "原站已经是所选状态，无需提交。",
     AccountOutcome.CHANGED to "原站状态有变，请重新核对。",
     AccountOutcome.BUSY to "该站有操作正在提交，请稍后核对。",

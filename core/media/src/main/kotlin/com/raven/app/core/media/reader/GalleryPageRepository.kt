@@ -125,18 +125,19 @@ class GalleryPageRepository(
         maxDecodePixels: Long? = null,
         allowAi: Boolean = true,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
+        val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
+        val maxSrPixels = if (upscaleMode.isEnabled) upscaleOutputPixelBudget(budget, upscaleMode, isLowRamDevice) else 0L
         val cacheKey = if (upscaleMode.isEnabled) {
             srCacheKey(detail, pageIndex, preferOriginal, upscaleMode)
         } else null
         if (forceReload && cacheKey != null) upscale.srCache?.remove(cacheKey)
         val page = if (cacheKey != null) preparedPage ?: detail.pages.firstOrNull { it.index == pageIndex } else null
         if (!forceReload && cacheKey != null && page != null) {
-            upscale.srCache?.get(cacheKey, memoryOnly = !allowAi)?.let {
+            upscale.srCache?.get(cacheKey, memoryOnly = !allowAi, maxPixels = maxSrPixels)?.let {
                 return@withContext RenderedGalleryPage(page, it, true, aiEnhanced = true)
             }
         }
         val original = pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
-        val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
         val decoded = decodeSampledBitmap(original.bytes, budget)
         val ai = if (allowAi && upscaleMode.isEnabled) enhance(decoded, upscaleMode, budget, cacheKey, interactive = false) else null
         if (ai != null) decoded.recycle()
@@ -153,9 +154,11 @@ class GalleryPageRepository(
         maxDecodePixels: Long,
     ): Bitmap? = withContext(dispatchers.io) {
         if (!mode.isEnabled || !aiUpscaleInstalled(mode)) return@withContext null
+        val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
+        val maxSrPixels = upscaleOutputPixelBudget(budget, mode, isLowRamDevice)
         val key = srCacheKey(detail, pageIndex, preferOriginal, mode)
-        val cached = key?.let { upscale.srCache?.get(it) }
-        cached ?: enhance(preview, mode, effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels), key, interactive = true)
+        val cached = key?.let { upscale.srCache?.get(it, maxPixels = maxSrPixels) }
+        cached ?: enhance(preview, mode, budget, key, interactive = true)
     }
 
     private suspend fun enhance(
