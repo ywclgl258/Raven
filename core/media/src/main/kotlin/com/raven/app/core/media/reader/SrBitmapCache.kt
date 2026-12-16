@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.LruCache
+import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,32 +46,53 @@ class SrBitmapCache(context: Context) {
             .joinToString("") { "%02x".format(it) }
     }
 
-    fun get(key: String): Bitmap? {
+    fun get(key: String, memoryOnly: Boolean = false): Bitmap? {
         memory.get(key)?.let { return it }
+        if (memoryOnly) return null
         val file = fileFor(key)
         if (!file.isFile) return null
-        val bitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull() ?: return null
+        val bitmap = try {
+            BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        } catch (error: OutOfMemoryError) {
+            RavenLog.w("SrBitmapCache", "Unable to decode enhanced page", error)
+            return null
+        }
         memory.put(key, bitmap)
         return bitmap
     }
 
-    fun put(key: String, bitmap: Bitmap) {
+    suspend fun remove(key: String) = writeMutex.withLock {
+        memory.remove(key)
+        fileFor(key).delete()
+    }
+
+    suspend fun put(key: String, bitmap: Bitmap, interactive: Boolean) {
         memory.put(key, bitmap)
-        val file = fileFor(key)
+        // Never block the reader on WebP encoding. Offline batches wait for the single writer.
+        if (interactive) {
+            if (!writeMutex.tryLock()) return
+        } else {
+            writeMutex.lock()
+        }
         scope.launch {
-            writeMutex.withLock {
-                runCatching {
-                    diskDir.mkdirs()
-                    file.outputStream().use { out ->
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, out)
-                        } else {
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                        }
-                    }
-                    evictDisk()
-                }
+            try {
+                write(key, bitmap)
+                evictDisk()
+            } catch (error: IOException) {
+                RavenLog.w("SrBitmapCache", "Unable to save enhanced page", error)
+            } finally {
+                writeMutex.unlock()
             }
+        }
+    }
+
+    private fun write(key: String, bitmap: Bitmap) {
+        val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Bitmap.CompressFormat.WEBP_LOSSY
+        } else Bitmap.CompressFormat.JPEG
+        AtomicFiles.replace(fileFor(key)) { tmp ->
+            val saved = tmp.outputStream().use { bitmap.compress(format, 90, it) }
+            if (!saved) throw IOException("Unable to encode enhanced page")
         }
     }
 

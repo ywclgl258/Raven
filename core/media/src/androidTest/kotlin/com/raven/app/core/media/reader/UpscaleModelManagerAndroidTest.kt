@@ -25,9 +25,10 @@ class UpscaleModelManagerAndroidTest {
             }
         }
         assertTrue("state=$state", state is UpscaleModelState.Ready)
-        val ready = manager.readyModel()
-        assertTrue(ready != null)
-        assertTrue(java.io.File(ready!!.paramPath).length() > 0L)
-        assertTrue(java.io.File(ready.binPath).length() > 0L)
+        for (scale in listOf(2, 4)) {
+            val ready = checkNotNull(manager.readyModel(scale))
+            assertTrue(java.io.File(ready.paramPath).length() > 0L)
+            assertTrue(java.io.File(ready.binPath).length() > 0L)
+        }
     }
 }

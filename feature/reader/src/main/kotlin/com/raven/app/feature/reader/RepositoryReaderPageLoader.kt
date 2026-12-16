@@ -39,24 +39,24 @@ class RepositoryReaderPageLoader(
             preparedPage = preparedPage, upscaleMode = upscaleMode, maxDecodePixels = maxDecodePixels,
             allowAi = allowAi,
         )
-        val bmp = rendered.bitmap
-        val bytes = maxOf(bmp.allocationByteCount.toLong(), bmp.byteCount.toLong())
-        return LoadedReaderPage(
-            page = rendered.page,
-            bitmap = bmp,
-            pixelWidth = bmp.width,
-            pixelHeight = bmp.height,
-            byteSize = bytes,
-            fromCache = rendered.fromCache,
-            aiEnhanced = rendered.aiEnhanced,
+        return loadedPage(rendered.page, rendered.bitmap, rendered.fromCache, rendered.aiEnhanced)
+    }
+
+    override suspend fun enhancePreview(
+        detail: GalleryDetail, preview: LoadedReaderPage, preferOriginal: Boolean,
+        mode: ImageUpscaleMode, maxDecodePixels: Long,
+    ): LoadedReaderPage? {
+        val bitmap = repository.enhancePreview(
+            detail, preview.page.index, preferOriginal, preview.bitmap ?: return null, mode, maxDecodePixels,
+        ) ?: return null
+        return loadedPage(preview.page, bitmap, preview.fromCache, aiEnhanced = true)
+    }
+
+    private fun loadedPage(page: GalleryPage, bitmap: Bitmap, fromCache: Boolean, aiEnhanced: Boolean) =
+        LoadedReaderPage(
+            page, bitmap, bitmap.width, bitmap.height,
+            maxOf(bitmap.allocationByteCount, bitmap.byteCount).toLong(), fromCache, aiEnhanced,
         )
-    }
-
-    override fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean = repository.aiUpscaleReady(mode)
-
-    override fun cancelAiEnhancement() {
-        repository.cancelAiEnhancement()
-    }
 
     override suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage =
         repository.resolveReaderPageLink(detail, pageIndex, preferOriginal)

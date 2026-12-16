@@ -25,6 +25,7 @@ import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
+import com.raven.app.core.designsystem.component.RavenUpscalePreferenceRow
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ImageUpscaleMode
@@ -103,9 +104,11 @@ internal fun SettingsListContent.ReaderLoadingRows() {
 
 @Composable
 internal fun SettingsListContent.ReaderUpscaleRows() {
-    ImageUpscaleChipRow(
-        selectedFactor = uiState.settings.readerImageUpscaleScale,
-        onSelectFactor = actions.reader.onChangeReaderImageUpscaleScale,
+    RavenUpscalePreferenceRow(
+        selectedMode = ImageUpscaleMode.fromFactor(uiState.settings.readerImageUpscaleScale),
+        onSelectMode = { actions.reader.onChangeReaderImageUpscaleScale(it.factor) },
+        modifier = Modifier.testTag("settings_reader_upscale_chips"),
+        tagPrefix = "settings_reader_upscale",
     )
     RavenGroupedDivider(insetWithIcon = true)
     AiUpscaleModelRow(upscale)
@@ -158,50 +161,6 @@ private fun ImageLoadConcurrencyRow(
                     selected = selectedThreads == threads,
                     onClick = { onSelectThreads(threads) },
                     modifier = Modifier.testTag("settings_image_concurrency_$threads"),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ImageUpscaleChipRow(
-    selectedFactor: Int,
-    onSelectFactor: (Int) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("settings_reader_upscale_chips"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(
-                imageVector = RavenIcons.Outlined.Memory,
-                contentDescription = null,
-                tint = colors.inkSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("图片阅读超分放大", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
-                Text(
-                    "2x 使用 AI 模型（按需下载，未安装时不放大）。AI 超分会持续占用 GPU 与电量，" +
-                        "阅读时可能卡顿；已下载作品可在「下载中心 → 超分处理」离线预处理。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary,
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ImageUpscaleMode.entries.forEach { mode ->
-                RavenFilterChip(
-                    label = mode.label,
-                    selected = selectedFactor == mode.factor,
-                    onClick = { onSelectFactor(mode.factor) },
-                    modifier = Modifier.testTag("settings_reader_upscale_${mode.factor}"),
                 )
             }
         }

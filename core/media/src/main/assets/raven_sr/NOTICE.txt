@@ -1,18 +1,13 @@
 Raven AI upscaler notices
 
 ncnn (https://github.com/Tencent/ncnn) is Copyright (C) Tencent and licensed
-under the BSD 3-Clause License. The prebuilt Android Vulkan shared library in
-jniLibs is redistributed from the official ncnn release archive.
+under the BSD 3-Clause License. The prebuilt Android Vulkan shared library is
+redistributed from the official ncnn release archive and is no longer bundled
+with the APK: it is downloaded on demand from the Raven model channel and
+installed under the app's private files directory after a SHA-256 check.
 
-AI models are not bundled with the APK. They are downloaded on demand from the
-Raven model channel and stored under the app's private files directory:
-
-- Real-CUGAN: MIT License, Copyright (c) 2022 bilibili
-  https://github.com/bilibili/ailab/tree/main/Real-CUGAN
-- waifu2x: MIT License, Copyright (c) nagadomi / nihui
-  https://github.com/nihui/waifu2x-ncnn-vulkan
-- Android Vulkan pipeline reference: RealSR-NCNN-Android, MIT License,
-  Copyright (c) tumuyan
-  https://github.com/tumuyan/RealSR-NCNN-Android
-
-Verify the SHA-256 of downloaded model packages before use.
+QuickSRNet Small 2x and 4x FP32 weights are not bundled. After confirmation
+the app downloads the original checkpoints directly from Qualcomm's AIMET
+Model Zoo, verifies the pinned SHA-256 digests, and converts the tensors
+locally for ncnn. See the upstream model cards and terms at
+https://github.com/quic/aimet-model-zoo/tree/develop/aimet_zoo_torch/quicksrnet

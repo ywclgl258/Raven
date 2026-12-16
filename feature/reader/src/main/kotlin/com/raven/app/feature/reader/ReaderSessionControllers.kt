@@ -83,6 +83,7 @@ internal class ReaderSessionControllers(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader, state = session.uiState,
         update = session::update, offlineOnly = session.offlineOnly, sharedRatios = { session.sharedAspectRatios },
         autoTrim = autoTrim, viewportDecodeBudget = { session.viewportDecodeBudget },
+        appendedBuffer = { appendedChapters.bufferFor(it) },
         onRatiosUpdated = ::maybeEvaluateAutoWebtoon,
         onAlbumPageReady = { page, offset -> progress.schedule(page, offset) },
     )
@@ -91,7 +92,7 @@ internal class ReaderSessionControllers(
         supportsOriginalImages = session.supportsOriginalImages, state = { session.state },
     )
     val scrubPreviewState = scrubPreview.preview
-    private val appendedChapters = ReaderAppendedChapterCache(
+    private val appendedChapters: ReaderAppendedChapterCache = ReaderAppendedChapterCache(
         scope = scope, dispatchers = dispatchers, pageLoader = pageLoader,
         uiState = { session.state }, update = session::update, memoryBudgetBytes = { pageBuffer.budgetBytes },
         maxConcurrency = { pageBuffer.concurrency }, prefetchAhead = { pageBuffer.prefetchAhead }, autoTrim = autoTrim,

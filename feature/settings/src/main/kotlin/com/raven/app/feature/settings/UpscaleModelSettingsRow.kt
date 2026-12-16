@@ -204,7 +204,7 @@ private fun AiUpscaleModelPackageRow(upscale: UpscaleModelRowState) {
             )
         }
         Text(
-            text = "引擎与模型都不打包进 APK，下载后保存在应用私有目录并校验 SHA-256；未安装时不放大图片。",
+            text = "模型来自 Qualcomm 的 GitHub 发布页。引擎和模型下载后会校验 SHA-256，未安装时显示原图。",
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
         )

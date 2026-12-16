@@ -2,9 +2,10 @@ package com.raven.app.core.media.reader
 
 import android.content.Context
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.media.storage.AtomicFiles
+import com.raven.app.core.media.storage.toDigestHex
 import java.io.File
 import java.security.MessageDigest
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +35,7 @@ data class DownloadedUpscaleModel(
 
 /**
  * On-demand downloader for AI upscale models. Model packages are never bundled with the APK;
- * they are fetched from the Raven model channel, SHA-256 verified and unpacked into filesDir.
+ * they are fetched from the upstream release, SHA-256 verified and unpacked into filesDir.
  */
 class UpscaleModelManager internal constructor(
     private val modelRoot: File,
@@ -54,133 +55,112 @@ class UpscaleModelManager internal constructor(
     private var downloadJob: Job? = null
 
     val state: StateFlow<UpscaleModelState> = _state.asStateFlow()
+    private val entries = catalog?.models.orEmpty()
+    val packageSizeBytes = entries.sumOf { it.sizeBytes }
     val model: UpscaleModelEntry? get() = catalog?.defaultModel()
 
     init {
         refresh()
     }
 
+    @Synchronized
     fun refresh() {
-        val entry = model ?: return
         if (downloadJob?.isActive == true) return
-        val ready = readReady(entry)
-        _state.value = if (ready != null) UpscaleModelState.Ready(ready) else UpscaleModelState.NotDownloaded
-    }
-
-    fun readyModel(): DownloadedUpscaleModel? = model?.let(::readReady)
-
-    fun download() {
-        val entry = model ?: return
-        if (downloadJob?.isActive == true) return
-        if (readReady(entry) != null) {
-            refresh()
-            return
+        val ready = model?.let(::readReady)
+        _state.value = if (ready != null && entries.all { readReady(it) != null }) {
+            UpscaleModelState.Ready(ready)
+        } else {
+            UpscaleModelState.NotDownloaded
         }
-        downloadJob = scope.launch { downloadInternal(entry) }
     }
 
+    fun readyModel(scale: Int = 2): DownloadedUpscaleModel? {
+        if (_state.value !is UpscaleModelState.Ready) return null
+        return entries.firstOrNull { it.scale == scale }?.let(::readReady)
+    }
+
+    @Synchronized
+    fun download() {
+        if (downloadJob?.isActive == true || model == null) return
+        downloadJob = scope.launch { downloadInternal() }
+    }
+
+    @Synchronized
     fun delete() {
         downloadJob?.cancel()
         downloadJob = null
-        model?.let { modelDir(it).deleteRecursively() }
+        if (!modelRoot.deleteRecursively()) RavenLog.w(TAG, "Unable to remove all model files")
         _state.value = UpscaleModelState.NotDownloaded
     }
 
-    private suspend fun downloadInternal(entry: UpscaleModelEntry) {
-        val total = entry.sizeBytes.coerceAtLeast(1L)
-        _state.value = UpscaleModelState.Downloading(0L, total)
-        val tempZip = File(cacheDir, "raven_sr_${entry.id}.zip")
-        val tempDir = File(cacheDir, "raven_sr_${entry.id}_unpack")
-        cacheDir.mkdirs()
+    private suspend fun downloadInternal() {
+        var done = 0L
         try {
-            val urls = listOf(entry.url, entry.fallbackUrl).filter { it.isNotBlank() }
-            check(urls.isNotEmpty()) { "No download URL configured" }
-            var lastError: Throwable? = null
-            for (url in urls) {
-                try {
-                    downloadAndVerify(url, entry, tempZip, total)
-                    lastError = null
-                    break
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Throwable) {
-                    lastError = error
-                    RavenLog.w(TAG, "Model download failed from $url", error)
-                }
+            for (entry in entries) {
+                if (readReady(entry) == null) install(entry, done)
+                done += entry.sizeBytes
             }
-            if (lastError != null) throw lastError
-
-            tempDir.deleteRecursively()
-            tempDir.mkdirs()
-            unzipModel(tempZip, tempDir, entry)
-            val target = modelDir(entry)
-            target.parentFile?.mkdirs()
-            target.deleteRecursively()
-            if (!tempDir.renameTo(target)) {
-                tempDir.copyRecursively(target, overwrite = true)
-            }
-            val ready = readReady(entry)
-            check(ready != null) { "Downloaded model files are missing" }
-            _state.value = UpscaleModelState.Ready(ready)
-            RavenLog.i(TAG, "AI upscale model ready: ${entry.id}")
+            val ready = checkNotNull(model?.let(::readReady))
+            publish(UpscaleModelState.Ready(ready))
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Throwable) {
-            RavenLog.w(TAG, "Unable to install AI upscale model ${entry.id}", error)
-            _state.value = UpscaleModelState.Failed(error.message ?: "模型下载失败")
-        } finally {
-            tempZip.delete()
-            tempDir.deleteRecursively()
+        } catch (error: Exception) {
+            RavenLog.w(TAG, "Unable to install QuickSRNet", error)
+            publish(UpscaleModelState.Failed(error.message ?: "模型下载失败"))
         }
     }
 
-    private suspend fun downloadAndVerify(
-        url: String,
-        entry: UpscaleModelEntry,
-        tempZip: File,
-        totalBytes: Long,
-    ) {
-        val request = Request.Builder().url(url).build()
+    private suspend fun publish(state: UpscaleModelState) {
+        val context = currentCoroutineContext()
+        synchronized(this) {
+            context.ensureActive()
+            _state.value = state
+        }
+    }
+
+    private suspend fun install(entry: UpscaleModelEntry, done: Long) {
+        publish(UpscaleModelState.Downloading(done, packageSizeBytes))
+        cacheDir.mkdirs()
+        val checkpoint = File.createTempFile("quick", ".zip", cacheDir)
+        val staging = File(cacheDir, "${checkpoint.name}.tmp")
+        try {
+            downloadAndVerify(entry, checkpoint, done)
+            check(staging.mkdir())
+            installQuickSrNet(checkpoint, staging, entry)
+            val context = currentCoroutineContext()
+            synchronized(this) {
+                context.ensureActive()
+                AtomicFiles.publishDirectory(staging, modelDir(entry), "无法安装 ${entry.displayName}")
+            }
+        } finally {
+            checkpoint.delete()
+            staging.deleteRecursively()
+        }
+    }
+
+    private suspend fun downloadAndVerify(entry: UpscaleModelEntry, tempZip: File, done: Long) {
+        val request = Request.Builder().url(entry.url).build()
         httpClient.newCall(request).execute().use { response ->
             check(response.isSuccessful) { "HTTP ${response.code}" }
-            val body = response.body
-            val total = body.contentLength().takeIf { it > 0L } ?: totalBytes
             val digest = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
-            body.byteStream().use { input ->
-                tempZip.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        currentCoroutineContext().ensureActive()
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        _state.value = UpscaleModelState.Downloading(downloaded, total)
-                    }
+            val input = response.body.byteStream()
+            tempZip.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    currentCoroutineContext().ensureActive()
+                    check(downloaded + read <= entry.sizeBytes) { "模型文件过大" }
+                    digest.update(buffer, 0, read)
+                    output.write(buffer, 0, read)
+                    downloaded += read
+                    publish(UpscaleModelState.Downloading(done + downloaded, packageSizeBytes))
                 }
             }
-            val actual = digest.digest().joinToString("") { byte -> "%02X".format(byte) }
-            check(actual.equals(entry.sha256, ignoreCase = true)) {
+            val actual = digest.digest().toDigestHex()
+            check(downloaded == entry.sizeBytes && actual.equals(entry.sha256, ignoreCase = true)) {
                 "SHA-256 mismatch: expected ${entry.sha256}, got $actual"
-            }
-        }
-    }
-
-    private fun unzipModel(zipFile: File, targetDir: File, entry: UpscaleModelEntry) {
-        ZipFile(zipFile).use { zip ->
-            listOf(entry.paramName, entry.binName).forEach { name ->
-                val zipEntry = zip.getEntry(name)
-                    ?: zip.entries().asSequence().firstOrNull { it.name.endsWith("/$name") }
-                check(zipEntry != null && !zipEntry.isDirectory && zipEntry.size <= MAX_MODEL_FILE_BYTES) {
-                    "Model package does not contain $name"
-                }
-                val target = File(targetDir, name)
-                zip.getInputStream(zipEntry).use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                }
-                check(target.length() > 0L) { "Extracted $name is empty" }
             }
         }
     }
@@ -197,6 +177,5 @@ class UpscaleModelManager internal constructor(
 
     private companion object {
         const val TAG = "UpscaleModelManager"
-        const val MAX_MODEL_FILE_BYTES: Long = 64L * 1024L * 1024L
     }
 }

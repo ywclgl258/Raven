@@ -9,17 +9,15 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.ImageUpscaleMode
-import java.util.concurrent.Semaphore
-import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/**
- * AI upscaler backed by ncnn Vulkan and an on-demand downloaded model.
- *
- * Returns null whenever the native library, Vulkan GPU, model, or size budget is
- * unavailable, so callers fall back to the classical Rust upscaler.
- */
+/** One cancellable Vulkan job at a time. Failure leaves the decoded preview usable. */
 @Keep
 class NcnnImageUpscalerBridge(
     private val modelManager: UpscaleModelManager,
@@ -44,43 +42,34 @@ class NcnnImageUpscalerBridge(
         return loaded
     }
 
-    private val aiGate = Semaphore(1)
-    private val cancelFlag = AtomicBoolean(false)
+    private val aiGate = Mutex()
 
-    fun cancelActive() {
-        cancelFlag.set(true)
+    @Keep
+    private class Task(private val job: Job) {
+        fun isCancelled(): Boolean = !job.isActive
     }
 
-    fun upscale(source: Bitmap, mode: ImageUpscaleMode, maxOutputPixels: Long): Bitmap? {
-        if (!isReady() || !mode.isEnabled || source.isRecycled) return null
-        val ready = modelManager.readyModel() ?: return null
-        val model = ready.entry
-        if (model.scale != mode.factor) return null
-        val srcW = source.width
-        val srcH = source.height
-        if (srcW <= 0 || srcH <= 0) return null
-        if (srcW.toLong() * srcH > MAX_SOURCE_PIXELS) return null
-
-        try {
-            aiGate.acquire()
-        } catch (interrupted: InterruptedException) {
-            Thread.currentThread().interrupt()
-            return null
-        }
-        try {
-            cancelFlag.set(false)
-            return upscaleLocked(source, model, ready, maxOutputPixels)
-        } finally {
-            aiGate.release()
+    suspend fun upscale(source: Bitmap, mode: ImageUpscaleMode, maxOutputPixels: Long): Bitmap? {
+        if (!mode.isEnabled || source.isRecycled) return null
+        val ready = modelManager.readyModel(mode.factor) ?: return null
+        val size = quickSrInputSize(source.width, source.height, mode.factor, maxOutputPixels) ?: return null
+        if (!isReady()) return null
+        return aiGate.withLock {
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            val result = upscaleLocked(source, ready, size, Task(context.job))
+            context.ensureActive()
+            result
         }
     }
 
     private fun upscaleLocked(
         source: Bitmap,
-        model: UpscaleModelEntry,
         ready: DownloadedUpscaleModel,
-        maxOutputPixels: Long,
+        size: Pair<Int, Int>,
+        task: Task,
     ): Bitmap? {
+        val model = ready.entry
         var softwareCopy: Bitmap? = null
         var scaledCopy: Bitmap? = null
         try {
@@ -89,51 +78,25 @@ class NcnnImageUpscalerBridge(
             } else {
                 source
             }
-            val srcPixels = readable.width.toLong() * readable.height
-            val scaleDown = if (srcPixels > AI_SOURCE_PIXEL_CAP) {
-                sqrt(AI_SOURCE_PIXEL_CAP / srcPixels)
-            } else {
-                1.0
-            }
-            val work = if (scaleDown < 1.0) {
-                val workW = (readable.width * scaleDown).roundToInt().coerceAtLeast(1)
-                val workH = (readable.height * scaleDown).roundToInt().coerceAtLeast(1)
+            val (workW, workH) = size
+            val work = if (workW != readable.width || workH != readable.height) {
                 readable.scale(workW, workH, filter = true).also { scaledCopy = it }
             } else {
                 readable
             }
-            val workW = work.width
-            val workH = work.height
             val dstW = workW * model.scale
             val dstH = workH * model.scale
-            if (dstW.toLong() * dstH > maxOutputPixels) return null
-
             val started = SystemClock.elapsedRealtime()
             val previousPriority = Process.getThreadPriority(Process.myTid())
-            val destination = try {
-                createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
-            } catch (error: Throwable) {
-                RavenLog.w(TAG, "Unable to allocate ${dstW}x$dstH AI bitmap", error)
-                return null
-            }
+            val destination = createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888)
             val success = try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                upscaleBitmapNative(
-                    work,
-                    destination,
-                    ready.paramPath,
-                    ready.binPath,
-                    model.inputName,
-                    model.outputName,
-                    model.prePad,
-                    model.internalCrop,
-                    cancelFlag,
-                    true,
-                )
+                upscaleBitmapNative(work, destination, ready.paramPath, ready.binPath, model.scale, task)
             } finally {
                 Process.setThreadPriority(previousPriority)
             }
             if (!success) {
+                if (!task.isCancelled()) RavenLog.w(TAG, "Inference failed for ${model.id}")
                 destination.recycle()
                 return null
             }
@@ -144,8 +107,10 @@ class NcnnImageUpscalerBridge(
                     "${SystemClock.elapsedRealtime() - started}ms (gpu=$adapterCount)",
             )
             return destination
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Throwable) {
-            RavenLog.w(TAG, "ncnn upscale failed, falling back to classic", error)
+            RavenLog.w(TAG, "QuickSRNet unavailable, keeping preview", error)
             return null
         } finally {
             scaledCopy?.recycle()
@@ -156,7 +121,7 @@ class NcnnImageUpscalerBridge(
     private fun loadLibraries(): Boolean = try {
         loadNcnnEngine()
         System.loadLibrary("raven_sr")
-        adapterCount = runCatching { gpuCount() }.getOrDefault(0)
+        adapterCount = gpuCount()
         true
     } catch (error: UnsatisfiedLinkError) {
         RavenLog.w(TAG, "AI upscaler native libraries unavailable", error)
@@ -183,19 +148,13 @@ class NcnnImageUpscalerBridge(
         dstBitmap: Bitmap,
         paramPath: String,
         binPath: String,
-        inputName: String,
-        outputName: String,
-        prePad: Int,
-        internalCrop: Boolean,
-        cancelFlag: AtomicBoolean,
-        useGpu: Boolean,
+        scale: Int,
+        task: Task,
     ): Boolean
 
     private companion object {
         const val TAG = "NcnnUpscaler"
         const val ADAPTERS_UNRESOLVED: Int = -1
         const val LOAD_RETRY_COOLDOWN_MS: Long = 10_000L
-        const val MAX_SOURCE_PIXELS: Long = 4_000_000L
-        const val AI_SOURCE_PIXEL_CAP: Double = 1_200_000.0
     }
 }

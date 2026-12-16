@@ -14,7 +14,10 @@ internal class UpscaleModelViewModel(
     private val engineInstaller: UpscaleEngineInstaller,
 ) : ViewModel() {
     val state: StateFlow<UpscaleModelState> = manager.state
-    val model: UpscaleModelEntry? get() = manager.model
+    val model: UpscaleModelEntry? = manager.model?.copy(
+        displayName = "QuickSRNet Small 2× + 4×",
+        sizeBytes = manager.packageSizeBytes,
+    )
     val engineState: StateFlow<UpscaleEngineState> = engineInstaller.state
     val engine: UpscaleEngineEntry? get() = engineInstaller.entry
 

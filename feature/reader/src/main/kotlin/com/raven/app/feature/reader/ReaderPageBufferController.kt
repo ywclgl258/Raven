@@ -1,22 +1,25 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.reader.ReaderBuffer
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.ImageUpscaleMode
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Owns the primary page buffer: decode window, memory budget, concurrency, prefetch depth and the
@@ -34,6 +37,7 @@ internal class ReaderPageBufferController(
     private val sharedRatios: () -> MutableMap<Int, Float>,
     private val autoTrim: ReaderAutoTrim,
     private val viewportDecodeBudget: () -> Long = { 0L },
+    private val appendedBuffer: (String) -> ReaderBuffer<LoadedReaderPage>? = { null },
     private val onRatiosUpdated: () -> Unit = {},
     private val onAlbumPageReady: (Int, Int) -> Unit = { _, _ -> },
 ) {
@@ -46,14 +50,8 @@ internal class ReaderPageBufferController(
     private var buffer: ReaderBuffer<LoadedReaderPage>? = null
     private var collectJob: Job? = null
     private var enhanceJob: Job? = null
-    private val aiAttemptedPages = mutableSetOf<Int>()
 
     fun current(): ReaderBuffer<LoadedReaderPage>? = buffer
-
-    /** Aborts in-flight AI work, e.g. when the reader is closing or the gallery switches. */
-    fun onUserInteraction() {
-        pageLoader.cancelAiEnhancement()
-    }
 
     /** Cancels the collector and releases the buffer (dispose / gallery switch). */
     fun close() {
@@ -78,7 +76,6 @@ internal class ReaderPageBufferController(
     ) {
         collectJob?.cancel()
         enhanceJob?.cancel()
-        aiAttemptedPages.clear()
         buffer?.close()
         this.preferOriginal = preferOriginal
         this.upscaleMode = upscaleMode
@@ -141,87 +138,78 @@ internal class ReaderPageBufferController(
         val visible = state.value.currentSheetPages.toSet()
         buffer.updateWindow(page = current, visible = visible)
 
-        if (upscaleMode == ImageUpscaleMode.X2) {
+        if (upscaleMode.isEnabled) {
             enhanceJob = scope.launch(dispatchers.main) {
-                if (!withContext(dispatchers.io) { pageLoader.aiUpscaleReady(upscaleMode) }) return@launch
-                buffer.state
-                    .map { it.anchorPage }
-                    .distinctUntilChanged()
-                    .collectLatest { anchor ->
-                        enhanceFromAnchor(
-                            buffer = buffer,
-                            detail = detail,
-                            pageNumbers = pageNumbers,
-                            anchor = anchor,
-                            sourceRoot = sourceRoot,
-                            preferOriginal = preferOriginal,
-                            preparedPageLinks = preparedPageLinks,
-                        )
-                    }
+                observeEnhancementWindow(buffer, detail, preferOriginal, upscaleMode)
             }
         }
     }
 
-    /**
-     * Enhances the anchor page first, then keeps working through the next [AI_PREFETCH_PAGES]
-     * pages so a flip lands on an already-rendered AI page. Cache hits are instant, and any
-     * user interaction cancels the chain via [collectLatest].
-     */
-    private suspend fun enhanceFromAnchor(
-        buffer: ReaderBuffer<LoadedReaderPage>,
+    private data class Target(
+        val buffer: ReaderBuffer<LoadedReaderPage>,
+        val detail: GalleryDetail,
+        val page: Int,
+        val preview: LoadedReaderPage,
+    )
+
+    private suspend fun observeEnhancementWindow(
+        primary: ReaderBuffer<LoadedReaderPage>,
         detail: GalleryDetail,
-        pageNumbers: List<Int>,
-        anchor: Int,
-        sourceRoot: String,
         preferOriginal: Boolean,
-        preparedPageLinks: Map<Int, GalleryPage>,
+        mode: ImageUpscaleMode,
     ) {
-        val startIndex = pageNumbers.indexOf(anchor)
-        if (startIndex < 0) return
-        val targets = buildList {
-            add(anchor)
-            for (offset in 1..AI_PREFETCH_PAGES) {
-                pageNumbers.getOrNull(startIndex + offset)?.let(::add)
+        val failed = MutableStateFlow<Map<Int, WeakReference<LoadedReaderPage>>>(emptyMap())
+        var previous = primary
+        var anchor = primary.state.value.anchorPage
+        var direction = 1
+        val chapter = state.map { it.activeStripChapter }.distinctUntilChanged()
+        combine(primary.state, chapter, failed) { main, tail, skipped ->
+            val active = if (tail == null) primary else appendedBuffer(tail.mediaId) ?: return@combine emptyList()
+            val snapshot = tail?.bufferState ?: main
+            if (active !== previous) direction = 1
+            else if (anchor != snapshot.anchorPage) direction = snapshot.anchorPage.compareTo(anchor)
+            previous = active
+            anchor = snapshot.anchorPage
+            val visible = snapshot.visiblePages + anchor
+            val ahead = snapshot.pages.keys.asSequence()
+                .filter { it !in visible && it.compareTo(anchor) == direction }
+                .sortedBy { it * direction }
+                .take(if (mode == ImageUpscaleMode.X4) 1 else 2)
+            val order = listOf(anchor) + (visible - anchor) + ahead
+            order.mapNotNull { page ->
+                val preview = snapshot.pages[page] ?: return@mapNotNull null
+                if (preview.bitmap == null || preview.aiEnhanced || skipped[page]?.get() === preview) return@mapNotNull null
+                Target(active, tail?.detail ?: detail, page, preview)
             }
-        }
-        try {
-            for (page in targets) {
-                if (page in aiAttemptedPages) continue
-                if (page == anchor) {
-                    // The anchor must exist before it can be swapped; later pages render on demand.
-                    buffer.state.first { snapshot ->
-                        snapshot.anchorPage == anchor &&
-                            (snapshot.pages.containsKey(anchor) || snapshot.errors.containsKey(anchor))
-                    }
-                    if (buffer.currentPages()[anchor]?.bitmap == null) continue
-                }
-                aiAttemptedPages.add(page)
-                val enhanced = pageLoader.loadRenderedPage(
-                    detail = detail,
-                    pageIndex = page,
-                    preferOriginal = preferOriginal,
-                    forceReload = false,
-                    offlineOnly = offlineOnly,
-                    sourceRoot = sourceRoot,
-                    preparedPage = preparedPageLinks[page],
-                    upscaleMode = ImageUpscaleMode.X2,
-                    maxDecodePixels = viewportDecodeBudget(),
-                    allowAi = true,
-                )
-                if (page == anchor && enhanced.aiEnhanced && buffer.state.value.anchorPage == anchor) {
-                    buffer.replacePage(anchor, enhanced)
-                }
-                currentCoroutineContext().ensureActive()
+        }.runningFold(null, ::nextTarget).distinctUntilChanged().collectLatest { target ->
+            if (target == null) return@collectLatest
+            val enhanced = try {
+                pageLoader.enhancePreview(target.detail, target.preview, preferOriginal, mode, viewportDecodeBudget())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w("ReaderBuffer", "Unable to enhance page ${target.page}", error)
+                null
             }
-        } catch (cancelled: CancellationException) {
-            // The blocking JNI call cannot observe coroutine cancellation; abort it per tile.
-            pageLoader.cancelAiEnhancement()
-            throw cancelled
+            currentCoroutineContext().ensureActive()
+            val latest = target.buffer.state.value
+            if (latest.pages[target.page] !== target.preview) return@collectLatest
+            if (enhanced?.aiEnhanced == true) {
+                target.buffer.replacePage(target.page, enhanced)
+            } else {
+                failed.value = failed.value.filterKeys { it in latest.pages } +
+                    (target.page to WeakReference(target.preview))
+            }
         }
     }
 
-    private companion object {
-        /** Pages after the anchor kept pre-rendered so a flip shows AI output immediately. */
-        const val AI_PREFETCH_PAGES = 10
+    private fun nextTarget(running: Target?, candidates: List<Target>): Target? {
+        val first = candidates.firstOrNull() ?: return null
+        if (running == null || running.buffer !== first.buffer) return first
+        if (running in candidates) return running
+        val latest = first.buffer.state.value
+        // If scrolling overtook an unfinished page, aim ahead instead of chasing every passing anchor.
+        val passed = running.page !in latest.visiblePages && latest.pages[running.page] === running.preview
+        return if (passed && first.page == latest.anchorPage) candidates.last() else first
     }
 }

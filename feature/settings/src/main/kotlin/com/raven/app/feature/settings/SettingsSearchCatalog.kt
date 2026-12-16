@@ -90,7 +90,7 @@ internal enum class SettingsSection(
         rows = { ReaderLoadingRows() },
     ),
     UPSCALE(
-        SettingsGroup.READING, R.string.settings_upscale, "图片阅读超分放大 超分辨率 ai 超分引擎 超分模型 upscale",
+        SettingsGroup.READING, R.string.settings_upscale, "图片阅读超分放大 超分辨率 ai 超分引擎 超分模型 QuickSRNet 2x 4x upscale",
         rows = { ReaderUpscaleRows() },
     ),
     OFFLINE(

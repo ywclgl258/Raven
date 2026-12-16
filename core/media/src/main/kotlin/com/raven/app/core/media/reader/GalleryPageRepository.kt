@@ -2,6 +2,7 @@ package com.raven.app.core.media.reader
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Bitmap
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.DefaultAppDispatchers
 import com.raven.app.core.common.log.RavenLog
@@ -124,45 +125,56 @@ class GalleryPageRepository(
         maxDecodePixels: Long? = null,
         allowAi: Boolean = true,
     ): RenderedGalleryPage = withContext(dispatchers.io) {
-        val cacheKey = if (upscaleMode == ImageUpscaleMode.X2) srCacheKey(detail, pageIndex, preferOriginal) else null
-        if (cacheKey != null) {
-            upscale.srCache?.get(cacheKey)?.let { cached ->
-                val page = detail.pages.firstOrNull { it.index == pageIndex } ?: preparedPage
-                if (page != null) {
-                    return@withContext RenderedGalleryPage(
-                        page = page,
-                        bitmap = cached,
-                        fromCache = true,
-                        aiEnhanced = true,
-                    )
-                }
+        val cacheKey = if (upscaleMode.isEnabled) {
+            srCacheKey(detail, pageIndex, preferOriginal, upscaleMode)
+        } else null
+        if (forceReload && cacheKey != null) upscale.srCache?.remove(cacheKey)
+        val page = if (cacheKey != null) preparedPage ?: detail.pages.firstOrNull { it.index == pageIndex } else null
+        if (!forceReload && cacheKey != null && page != null) {
+            upscale.srCache?.get(cacheKey, memoryOnly = !allowAi)?.let {
+                return@withContext RenderedGalleryPage(page, it, true, aiEnhanced = true)
             }
         }
         val original = pages.loadOriginal(detail, pageIndex, preferOriginal, forceReload, offlineOnly, sourceRoot, preparedPage)
         val budget = effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels)
         val decoded = decodeSampledBitmap(original.bytes, budget)
-        var aiEnhanced = false
-        val finalBitmap = if (upscaleMode.isEnabled) {
-            withContext(dispatchers.default) {
-                val maxOut = upscaleOutputPixelBudget(budget, upscaleMode, isLowRamDevice)
-                val ai = if (allowAi) aiUpscaler?.upscale(decoded, upscaleMode, maxOut) else null
-                aiEnhanced = ai != null
-                if (ai != null && cacheKey != null) upscale.srCache?.put(cacheKey, ai)
-                val upscaled = ai ?: decoded
-                if (upscaled !== decoded && !decoded.isRecycled) decoded.recycle()
-                upscaled
-            }
-        } else decoded
-        RenderedGalleryPage(original.page, finalBitmap, original.fromCache, aiEnhanced = aiEnhanced)
+        val ai = if (allowAi && upscaleMode.isEnabled) enhance(decoded, upscaleMode, budget, cacheKey, interactive = false) else null
+        if (ai != null) decoded.recycle()
+        RenderedGalleryPage(original.page, ai ?: decoded, original.fromCache, aiEnhanced = ai != null)
+    }
+
+    /** The reader owns the visible bitmap. Never recycle it or download the same page again. */
+    suspend fun enhancePreview(
+        detail: GalleryDetail,
+        pageIndex: Int,
+        preferOriginal: Boolean,
+        preview: Bitmap,
+        mode: ImageUpscaleMode,
+        maxDecodePixels: Long,
+    ): Bitmap? = withContext(dispatchers.io) {
+        if (!mode.isEnabled || !aiUpscaleInstalled(mode)) return@withContext null
+        val key = srCacheKey(detail, pageIndex, preferOriginal, mode)
+        val cached = key?.let { upscale.srCache?.get(it) }
+        cached ?: enhance(preview, mode, effectiveDecodePixelBudget(decodePixelBudget, maxDecodePixels), key, interactive = true)
+    }
+
+    private suspend fun enhance(
+        source: Bitmap, mode: ImageUpscaleMode, budget: Long, key: String?, interactive: Boolean,
+    ): Bitmap? {
+        val maxOut = upscaleOutputPixelBudget(budget, mode, isLowRamDevice)
+        val result = withContext(dispatchers.default) { aiUpscaler?.upscale(source, mode, maxOut) }
+        if (result != null && key != null) upscale.srCache?.put(key, result, interactive)
+        return result
     }
 
     private fun srCacheKey(
         detail: GalleryDetail,
         pageIndex: Int,
         preferOriginal: Boolean,
+        mode: ImageUpscaleMode,
     ): String? {
-        val entry = upscale.upscaleModelManager?.model ?: return null
-        if (!aiUpscaleReady(ImageUpscaleMode.X2)) return null
+        if (options.isIncognito(detail.item.siteId)) return null
+        val entry = upscale.upscaleModelManager?.readyModel(mode.factor)?.entry ?: return null
         return upscale.srCache?.key(
             siteId = detail.item.siteId.value,
             mediaId = detail.item.id,
@@ -173,15 +185,11 @@ class GalleryPageRepository(
         )
     }
 
-    internal fun aiUpscaleInstalled(): Boolean =
-        upscale.upscaleEngineInstaller?.installedPath() != null && upscale.upscaleModelManager?.readyModel() != null
+    internal fun aiUpscaleInstalled(mode: ImageUpscaleMode = ImageUpscaleMode.X2): Boolean =
+        mode.isEnabled && upscale.upscaleEngineInstaller?.installedPath() != null &&
+            upscale.upscaleModelManager?.readyModel(mode.factor) != null
 
-    fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean =
-        mode == ImageUpscaleMode.X2 && aiUpscaleInstalled() && aiUpscaler?.isReady() == true
-
-    fun cancelAiEnhancement() {
-        aiUpscaler?.cancelActive()
-    }
+    fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean = aiUpscaleInstalled(mode) && aiUpscaler?.isReady() == true
 
     suspend fun loadOriginalPage(
         detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean = false,

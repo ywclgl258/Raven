@@ -43,7 +43,7 @@ data class OfflineUpscaleProgress(
  * [SrBitmapCache], so later reading hits the cache and never pays the per-page GPU cost.
  *
  * Reuses [GalleryPageRepository.loadRenderedPage] with the exact reader cache key, so a page that
- * is upscaled here is served instantly by the reader.
+ * is upscaled here can be reused by the reader during scrolling.
  */
 class OfflineUpscaleService(
     private val repository: GalleryPageRepository,
@@ -64,16 +64,25 @@ class OfflineUpscaleService(
     fun start(targets: List<UpscaleTarget>): Boolean {
         if (targets.isEmpty()) return false
         job?.cancel()
-        repository.cancelAiEnhancement()
         if (!repository.aiUpscaleInstalled()) {
             _progress.value = OfflineUpscaleProgress(message = MODEL_NOT_READY_MESSAGE)
             return false
         }
         _progress.value = OfflineUpscaleProgress(totalItems = targets.size, isRunning = true)
         job = scope.launch(dispatchers.io) {
-            val ready = repository.aiUpscaleReady(ImageUpscaleMode.X2)
-            currentCoroutineContext().ensureActive()
-            if (ready) run(targets) else _progress.value = OfflineUpscaleProgress(message = MODEL_NOT_READY_MESSAGE)
+            try {
+                val mode = ImageUpscaleMode.fromFactor(preferencesRepository.settings.first().readerImageUpscaleScale)
+                // An explicit offline batch is independent of automatic enhancement while reading.
+                val selected = mode.takeIf { it.isEnabled } ?: ImageUpscaleMode.X2
+                val ready = repository.aiUpscaleReady(selected)
+                currentCoroutineContext().ensureActive()
+                if (ready) run(targets, selected) else _progress.value = OfflineUpscaleProgress(message = MODEL_NOT_READY_MESSAGE)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RavenLog.w(TAG, "Unable to process offline batch", error)
+                _progress.value = _progress.value.copy(isRunning = false, message = "离线超分失败，请重试")
+            }
         }
         return true
     }
@@ -81,70 +90,63 @@ class OfflineUpscaleService(
     fun cancel() {
         job?.cancel()
         job = null
-        repository.cancelAiEnhancement()
         _progress.value = _progress.value.copy(isRunning = false, message = "已取消超分")
     }
 
-    private suspend fun run(targets: List<UpscaleTarget>) {
+    private suspend fun run(targets: List<UpscaleTarget>, mode: ImageUpscaleMode) {
         var processed = 0
         var failed = 0
         var totalPages = 0
-        try {
-            targets.forEachIndexed { index, target ->
-                currentCoroutineContext().ensureActive()
-                val snapshot = repository.loadDetail(
-                    siteId = target.siteId,
-                    mediaId = target.mediaId,
-                    url = target.url,
-                    offlineOnly = true,
-                )
-                val detail = snapshot.detail
-                val pages = snapshot.downloadedPages.ifEmpty { (1..detail.pageCount).toList() }
-                val preferOriginal = resolvePreferOriginal(target.siteId, target.mediaId)
-                totalPages += pages.size
-                _progress.value = _progress.value.copy(
-                    totalPages = totalPages,
-                    currentTitle = target.title,
-                )
-                for (page in pages) {
-                    currentCoroutineContext().ensureActive()
-                    val aiEnhanced = try {
-                        repository.loadRenderedPage(
-                            detail = detail,
-                            pageIndex = page,
-                            preferOriginal = preferOriginal,
-                            forceReload = false,
-                            offlineOnly = true,
-                            sourceRoot = snapshot.sourceRoot,
-                            upscaleMode = ImageUpscaleMode.X2,
-                            allowAi = true,
-                        ).aiEnhanced
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        RavenLog.w(TAG, "Offline upscale failed for ${target.title} page $page", error)
-                        false
-                    }
-                    if (aiEnhanced) processed++ else failed++
-                    _progress.value = _progress.value.copy(
-                        processedPages = processed,
-                        failedPages = failed,
-                        completedItems = if (page == pages.last()) index + 1 else index,
-                    )
-                }
-            }
-            _progress.value = _progress.value.copy(
-                isRunning = false,
-                completedItems = targets.size,
-                processedPages = processed,
-                failedPages = failed,
-                message = if (failed > 0) "超分完成，${failed} 页未能增强" else "超分完成",
+        targets.forEachIndexed { index, target ->
+            currentCoroutineContext().ensureActive()
+            val snapshot = repository.loadDetail(
+                siteId = target.siteId,
+                mediaId = target.mediaId,
+                url = target.url,
+                offlineOnly = true,
             )
-        } catch (cancelled: CancellationException) {
-            repository.cancelAiEnhancement()
-            _progress.value = _progress.value.copy(isRunning = false)
-            throw cancelled
+            val detail = snapshot.detail
+            val pages = snapshot.downloadedPages.ifEmpty { (1..detail.pageCount).toList() }
+            val preferOriginal = resolvePreferOriginal(target.siteId, target.mediaId)
+            totalPages += pages.size
+            _progress.value = _progress.value.copy(
+                totalPages = totalPages,
+                currentTitle = target.title,
+            )
+            for (page in pages) {
+                currentCoroutineContext().ensureActive()
+                val aiEnhanced = try {
+                    repository.loadRenderedPage(
+                        detail = detail,
+                        pageIndex = page,
+                        preferOriginal = preferOriginal,
+                        forceReload = false,
+                        offlineOnly = true,
+                        sourceRoot = snapshot.sourceRoot,
+                        upscaleMode = mode,
+                        allowAi = true,
+                    ).aiEnhanced
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    RavenLog.w(TAG, "Offline upscale failed for ${target.title} page $page", error)
+                    false
+                }
+                if (aiEnhanced) processed++ else failed++
+                _progress.value = _progress.value.copy(
+                    processedPages = processed,
+                    failedPages = failed,
+                    completedItems = if (page == pages.last()) index + 1 else index,
+                )
+            }
         }
+        _progress.value = _progress.value.copy(
+            isRunning = false,
+            completedItems = targets.size,
+            processedPages = processed,
+            failedPages = failed,
+            message = if (failed > 0) "超分完成，${failed} 页未能增强" else "超分完成",
+        )
     }
 
     private suspend fun resolvePreferOriginal(siteId: SiteId, mediaId: String): Boolean {
@@ -158,6 +160,6 @@ class OfflineUpscaleService(
 
     private companion object {
         const val TAG = "OfflineUpscale"
-        const val MODEL_NOT_READY_MESSAGE = "AI 超分模型未就绪，请先在设置中下载模型"
+        const val MODEL_NOT_READY_MESSAGE = "QuickSRNet 未就绪，请在设置中下载引擎和模型"
     }
 }

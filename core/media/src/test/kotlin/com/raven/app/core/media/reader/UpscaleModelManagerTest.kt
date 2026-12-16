@@ -12,6 +12,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,62 +24,67 @@ class UpscaleModelManagerTest {
     val temp = TemporaryFolder()
 
     @Test
-    fun `downloads verifies and unpacks the model package`() = runBlocking {
-        val paramBytes = "param-data".toByteArray()
-        val binBytes = ByteArray(2048) { (it % 251).toByte() }
-        val packageBytes = buildZip(paramBytes, binBytes)
+    fun installsBothScalesAndRejectsTampering() = runBlocking {
         val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody(Buffer().write(packageBytes)))
         server.start()
-
         try {
-            val entry = UpscaleModelEntry(
-                id = "test-model",
-                displayName = "Test",
-                description = "Test model",
-                scale = 2,
-                sizeBytes = packageBytes.size.toLong(),
-                sha256 = sha256Hex(packageBytes),
-                url = server.url("/model.zip").toString(),
-                paramName = "model.param",
-                binName = "model.bin",
-                inputName = "in0",
-                outputName = "out0",
-                prePad = 18,
-                internalCrop = true,
-                license = "MIT",
-            )
-            val manager = UpscaleModelManager(
-                modelRoot = File(temp.root, "models"),
-                cacheDir = File(temp.root, "cache"),
-                catalog = UpscaleModelCatalog(version = 1, defaultModelId = entry.id, models = listOf(entry)),
-                httpClient = OkHttpClient(),
-            )
-            manager.download()
-            val state = withTimeout(10_000L) {
-                manager.state.first { it is UpscaleModelState.Ready || it is UpscaleModelState.Failed }
+            val two = checkpoint(2)
+            val four = checkpoint(4)
+            val entries = listOf(2 to two, 4 to four).map { (scale, bytes) ->
+                UpscaleModelEntry(
+                    id = "quick-$scale", displayName = "QuickSRNet", description = "", scale = scale,
+                    sizeBytes = bytes.size.toLong(), sha256 = sha256Hex(bytes),
+                    url = server.url("/$scale").toString(), paramName = "quick.param", binName = "quick.bin",
+                    inputName = "x0", outputName = "output", prePad = 4, internalCrop = false, license = "",
+                )
             }
-            assertTrue("state=$state", state is UpscaleModelState.Ready)
-            val ready = manager.readyModel()
-            assertTrue(ready != null)
-            assertArrayEquals(paramBytes, File(ready!!.paramPath).readBytes())
-            assertArrayEquals(binBytes, File(ready.binPath).readBytes())
+            val manager = UpscaleModelManager(
+                File(temp.root, "models"), File(temp.root, "cache"),
+                UpscaleModelCatalog(defaultModelId = entries.first().id, models = entries), OkHttpClient(),
+            )
+            assertEquals(UpscaleModelState.NotDownloaded, manager.state.value)
+            assertEquals((two.size + four.size).toLong(), manager.packageSizeBytes)
+            server.enqueue(MockResponse().setBody(Buffer().write(two)))
+            server.enqueue(MockResponse().setBody(Buffer().write(four.clone().also { it[0] = 0 })))
+            manager.download()
+            val failed = withTimeout(10_000L) { manager.state.first { it is UpscaleModelState.Failed } }
+            assertTrue((failed as UpscaleModelState.Failed).message.contains("SHA-256"))
+            assertNull(manager.readyModel(4))
+
+            server.enqueue(MockResponse().setBody(Buffer().write(four)))
+            manager.download()
+            withTimeout(10_000L) { manager.state.first { it is UpscaleModelState.Ready } }
+            assertEquals(3, server.requestCount)
+            for (scale in listOf(2, 4)) {
+                val ready = checkNotNull(manager.readyModel(scale))
+                val graph = File(ready.paramPath).readText()
+                assertTrue(graph.contains("x3 x4 0=${3 * scale * scale} "))
+                assertTrue(graph.endsWith("PixelShuffle up 1 1 x4 output 0=$scale 1=0\n"))
+                val weights = File(ready.binPath).readBytes()
+                assertEquals(if (scale == 2) 91456 else 133072, weights.size)
+                assertArrayEquals(byteArrayOf(0, 0, 0, 0, 1, 1), weights.copyOfRange(0, 6))
+                assertEquals(8, weights.last().toInt())
+            }
+            manager.delete()
+            assertNull(manager.readyModel(2))
+            assertNull(manager.readyModel(4))
         } finally {
             server.shutdown()
         }
     }
 
-    private fun buildZip(param: ByteArray, bin: ByteArray): ByteArray {
-        val buffer = java.io.ByteArrayOutputStream()
-        ZipOutputStream(buffer).use { zip ->
-            zip.putNextEntry(ZipEntry("model.param"))
-            zip.write(param)
-            zip.closeEntry()
-            zip.putNextEntry(ZipEntry("model.bin"))
-            zip.write(bin)
-            zip.closeEntry()
+    private fun checkpoint(scale: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val channels = 3 * scale * scale
+        val sizes = listOf(3456, 128, 36864, 128, 36864, 128, channels * 32 * 36, channels * 4)
+        ZipOutputStream(output).use { zip ->
+            sizes.forEachIndexed { i, size ->
+                zip.putNextEntry(ZipEntry("archive/data/$i"))
+                zip.write(ByteArray(size) { (i + 1).toByte() })
+                zip.closeEntry()
+            }
         }
-        return buffer.toByteArray()
+        return output.toByteArray()
     }
 
     private fun sha256Hex(bytes: ByteArray): String =

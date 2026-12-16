@@ -1,4 +1,4 @@
-package com.raven.app.feature.reader
+package com.raven.app.core.designsystem.component
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,23 +16,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenInlineBanner
-import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.ImageUpscaleMode
 
-/** Shared warning shown wherever AI upscaling can be enabled. */
-internal const val UPSCALE_PERFORMANCE_WARNING: String =
-    "AI 超分会持续占用 GPU 与电量，阅读时可能出现滑动卡顿；已下载作品建议在「下载中心 → 超分处理」离线预处理。"
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ReaderUpscalePreferenceRow(
+fun RavenUpscalePreferenceRow(
     selectedMode: ImageUpscaleMode,
     onSelectMode: (ImageUpscaleMode) -> Unit,
     modifier: Modifier = Modifier,
+    tagPrefix: String = "reader_upscale",
 ) {
     val colors = LocalRavenColors.current
     Column(
@@ -48,7 +42,11 @@ internal fun ReaderUpscalePreferenceRow(
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("图片超分增强（全局）", style = MaterialTheme.typography.titleSmall, color = colors.inkPrimary)
-                Text("AI 模型按需下载后启用，对长边与像素做防 OOM 上限保护", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                Text(
+                    "QuickSRNet 默认关闭。请先在阅读设置中下载引擎和模型。滑动时持续增强当前页和邻页，大图会限制输出尺寸。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                )
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -57,16 +55,21 @@ internal fun ReaderUpscalePreferenceRow(
                     label = mode.label,
                     selected = selectedMode == mode,
                     onClick = { onSelectMode(mode) },
-                    modifier = Modifier.testTag("reader_upscale_${mode.factor}"),
+                    modifier = Modifier.testTag("${tagPrefix}_${mode.factor}"),
                 )
             }
         }
-        if (selectedMode.isEnabled) {
-            RavenInlineBanner(
-                message = UPSCALE_PERFORMANCE_WARNING,
-                tone = RavenStatusTone.WARNING,
-                modifier = Modifier.testTag("reader_upscale_warning"),
-            )
-        }
+        RavenUpscaleWarning(selectedMode, Modifier.testTag("${tagPrefix}_warning"))
     }
+}
+
+@Composable
+fun RavenUpscaleWarning(mode: ImageUpscaleMode, modifier: Modifier = Modifier) {
+    if (!mode.isEnabled) return
+    RavenInlineBanner(
+        message = mode.performanceWarning,
+        tone = RavenStatusTone.WARNING,
+        modifier = modifier,
+        messageMaxLines = 5,
+    )
 }

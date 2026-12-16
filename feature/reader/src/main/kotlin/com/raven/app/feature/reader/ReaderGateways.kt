@@ -62,9 +62,10 @@ interface ReaderPageLoader {
         allowAi: Boolean = true,
     ): LoadedReaderPage
 
-    fun aiUpscaleReady(mode: ImageUpscaleMode): Boolean = false
-
-    fun cancelAiEnhancement() = Unit
+    suspend fun enhancePreview(
+        detail: GalleryDetail, preview: LoadedReaderPage, preferOriginal: Boolean,
+        mode: ImageUpscaleMode, maxDecodePixels: Long,
+    ): LoadedReaderPage? = null
 
     suspend fun resolvePageLink(detail: GalleryDetail, pageIndex: Int, preferOriginal: Boolean): GalleryPage?
 

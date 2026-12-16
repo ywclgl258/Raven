@@ -2,6 +2,7 @@ package com.raven.app.feature.reader
 
 import androidx.compose.runtime.Composable
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
+import com.raven.app.core.designsystem.component.RavenUpscalePreferenceRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenGroupedSliderRow
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
@@ -22,7 +23,7 @@ internal fun ReaderImagePreferences(
     onPreferOriginalChange: (Boolean) -> Unit,
     prefs: ReaderPreferences,
 ) {
-    ReaderUpscalePreferenceRow(selectedMode = uiState.imageUpscaleMode, onSelectMode = onImageUpscaleModeChange)
+    RavenUpscalePreferenceRow(selectedMode = uiState.imageUpscaleMode, onSelectMode = onImageUpscaleModeChange)
     RavenGroupedDivider(insetWithIcon = true)
     if (prefs.mode == ReaderMode.LTR || prefs.mode == ReaderMode.RTL) {
         RavenGroupedDivider(insetWithIcon = true)

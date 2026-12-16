@@ -12,8 +12,8 @@ class ImageUpscaleModelsTest {
     }
 
     @Test
-    fun `fromFactor degrades retired four and eight x factors to off instead of crashing`() {
-        assertEquals(ImageUpscaleMode.OFF, ImageUpscaleMode.fromFactor(4))
+    fun `fromFactor supports four but keeps retired eight disabled`() {
+        assertEquals(ImageUpscaleMode.X4, ImageUpscaleMode.fromFactor(4))
         assertEquals(ImageUpscaleMode.OFF, ImageUpscaleMode.fromFactor(8))
     }
 

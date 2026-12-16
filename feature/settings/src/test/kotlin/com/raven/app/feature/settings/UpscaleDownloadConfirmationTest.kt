@@ -1,11 +1,14 @@
 package com.raven.app.feature.settings
 
 import android.app.Application
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import com.raven.app.core.designsystem.component.RavenUpscalePreferenceRow
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.ImageUpscaleMode
 import com.raven.app.core.media.reader.UpscaleEngineEntry
 import com.raven.app.core.media.reader.UpscaleEngineState
 import com.raven.app.core.media.reader.UpscaleModelEntry
@@ -51,6 +54,29 @@ class UpscaleDownloadConfirmationTest {
         sha256 = "1".repeat(64),
         url = "https://example.invalid/engine.so",
     )
+
+    @Test
+    fun selectingAScaleShowsItsWarningAndOffHidesIt() {
+        val factor = mutableIntStateOf(1)
+        compose.setContent {
+            RavenTheme {
+                RavenUpscalePreferenceRow(
+                    selectedMode = ImageUpscaleMode.fromFactor(factor.intValue),
+                    onSelectMode = { factor.intValue = it.factor },
+                    tagPrefix = "settings_reader_upscale",
+                )
+            }
+        }
+        val warning = compose.onNodeWithTag("settings_reader_upscale_warning")
+        warning.assertDoesNotExist()
+        for (scale in listOf(2, 4)) {
+            compose.onNodeWithTag("settings_reader_upscale_$scale").performClick()
+            assertEquals(scale, factor.intValue)
+            warning.assertIsDisplayed()
+        }
+        compose.onNodeWithTag("settings_reader_upscale_1").performClick()
+        warning.assertDoesNotExist()
+    }
 
     @Test
     fun modelRowDownloadsOnlyAfterTheConfirmationIsTapped() {
