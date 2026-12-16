@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -48,6 +49,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StreamSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
@@ -55,6 +57,7 @@ import org.koin.compose.koinInject
 @Composable
 internal fun AudioLyricsDialog(
     ui: AudioWorkUiState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     onSeek: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -90,7 +93,7 @@ internal fun AudioLyricsDialog(
                     siteId = ui.siteId,
                     subtitleKey = subtitle.url,
                     subtitleFormat = subtitle.format,
-                    positionMs = playback?.positionMs ?: 0L,
+                    playbackProgress = playbackProgress,
                     onSeek = onSeek,
                 )
             }
@@ -127,7 +130,7 @@ private fun AudioLyricsBody(
     siteId: SiteId,
     subtitleKey: String,
     subtitleFormat: String,
-    positionMs: Long,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     onSeek: (Long) -> Unit,
 ) {
     val loader = koinInject<AudioSubtitleLoader>()
@@ -155,8 +158,18 @@ private fun AudioLyricsBody(
             RavenCircularProgress()
         }
         loaded.isEmpty() -> AudioLyricsEmpty("当前音轨没有可用歌词")
-        else -> AudioLyricsList(loaded, positionMs, onSeek)
+        else -> AudioLyricsListWrapper(loaded, playbackProgress, onSeek)
     }
+}
+
+@Composable
+private fun AudioLyricsListWrapper(
+    lines: List<AudioLyricLine>,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
+    onSeek: (Long) -> Unit,
+) {
+    val progress by playbackProgress.collectAsStateWithLifecycle()
+    AudioLyricsList(lines, progress.positionMs, onSeek)
 }
 
 @Composable

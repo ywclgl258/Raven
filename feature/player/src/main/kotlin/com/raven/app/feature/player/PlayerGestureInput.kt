@@ -57,6 +57,8 @@ internal class PlayerDragSession(startMs: Long, downPos: Offset) {
     var seekStartMs = startMs
     var lastSeekTargetMs = seekStartMs
     var verticalStartRatio = 0.5f
+    var seekBoundaryEdge = 0
+    var verticalBoundaryEdge = 0
     var longPressTriggered = false
     var pointerReleased = false
     var gestureCancelled = false

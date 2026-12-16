@@ -32,6 +32,11 @@ internal class DownloadsBatchActions(
     private fun scopePrefix(): String = uiState.value.siteFilter?.let(siteRegistry::displayNameFor)
         ?.let { "「$it」 " }.orEmpty()
 
+    private fun selectedItems(): List<DownloadItem> {
+        val ids = uiState.value.selectedIds
+        return if (ids.isEmpty()) emptyList() else uiState.value.items.filter { it.id in ids }
+    }
+
     fun pauseAll() = changeTransfers(
         targets = scopedItems().filter { it.status.isActiveTransfer() },
         emptyMessage = "当前没有进行中的下载",
@@ -45,6 +50,40 @@ internal class DownloadsBatchActions(
         actionLabel = "继续",
         action = { downloadGateway.resume(it) },
     )
+
+    fun batchPauseSelected() = changeTransfers(
+        targets = selectedItems().filter { it.status.isActiveTransfer() },
+        emptyMessage = "所选项中没有进行中的下载",
+        actionLabel = "暂停",
+        action = { downloadGateway.pause(it) },
+    )
+
+    fun batchResumeSelected() = changeTransfers(
+        targets = selectedItems().filter { it.status == DownloadStatus.PAUSED },
+        emptyMessage = "所选项中没有已暂停的下载",
+        actionLabel = "继续",
+        action = { downloadGateway.resume(it) },
+    )
+
+    fun batchRetrySelected() {
+        val targets = selectedItems().filter { it.status.needsAttention() }
+        val emptyMessage = "所选项中没有可重试的需处理任务"
+        if (targets.isEmpty()) {
+            feedback.show(emptyMessage)
+            return
+        }
+        scope.launch(dispatchers.io) {
+            val retried = targets.count { attempt { downloadGateway.retryFailed(it.id) } }
+            val skipped = targets.size - retried
+            feedback.show(
+                when {
+                    retried > 0 && skipped > 0 -> "已重试 $retried 个选中任务，$skipped 项暂时无法重试"
+                    retried > 0 -> "已重试 $retried 个选中任务"
+                    else -> emptyMessage
+                },
+            )
+        }
+    }
 
     private fun changeTransfers(
         targets: List<DownloadItem>,

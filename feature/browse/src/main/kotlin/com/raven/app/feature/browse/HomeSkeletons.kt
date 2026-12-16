@@ -24,6 +24,7 @@ import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
+import com.raven.app.core.designsystem.theme.RavenSpacing
 
 /** 首页加载骨架屏：影院式与瀑布流两套骨架。 */
 
@@ -34,16 +35,16 @@ internal fun CinemaHomeSkeleton(siteId: SiteId, channels: @Composable () -> Unit
         val columns = computeVideoGridColumns(maxWidth.value.toInt())
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
         ) {
             RavenSkeletonBox(
                 shape = RectangleShape, progress = progress,
                 modifier = Modifier.fillMaxWidth().height(cinemaHeroHeight()),
             )
             channels()
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
                 RavenSkeletonBox(progress = progress, modifier = Modifier.width(120.dp).height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
                     repeat(columns) { RavenVideoCardSkeleton(progress = progress, modifier = Modifier.weight(1f), siteId = siteId) }
                 }
             }
@@ -61,11 +62,14 @@ internal fun GalleryMasonrySkeleton() {
     ) {
         val columns = computeGalleryGridColumns(maxWidth.value.toInt())
         val ratios = listOf(0.70f, 0.85f, 0.65f, 0.78f, 0.72f, 0.82f)
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Item),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
+        ) {
             repeat(2) { rowIdx ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
                 ) {
                     repeat(columns) { colIdx ->
                         RavenGalleryCardSkeleton(

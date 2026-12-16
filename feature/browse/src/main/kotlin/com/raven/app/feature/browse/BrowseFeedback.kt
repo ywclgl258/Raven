@@ -28,6 +28,7 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCompactBanner
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
+import com.raven.app.core.designsystem.component.RavenSnackbarTone
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenTextButtonTone
@@ -99,7 +100,11 @@ internal fun BrowseRefreshFeedback(
         )
         if (result == SnackbarResult.ActionPerformed) retry()
     }
-    RavenSnackbarHost(host, modifier)
+    RavenSnackbarHost(
+        hostState = host,
+        modifier = modifier,
+        toneResolver = { RavenSnackbarTone.ERROR },
+    )
 }
 
 /**

@@ -37,6 +37,7 @@ import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.RavenVideoCardSkeleton
 import com.raven.app.core.designsystem.component.rememberRavenShimmerProgress
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 
@@ -73,17 +74,17 @@ internal fun ExploreVideoGrid(
             state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp,
+                start = RavenSpacing.ScreenHorizontal, end = RavenSpacing.ScreenHorizontal,
                 top = topContentPadding,
-                bottom = 12.dp,
+                bottom = RavenSpacing.PageBottom,
             ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow),
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("browse_video_grid"),
         ) {
-            items(items, key = { it.browseKey }) { item ->
+            items(items, key = { it.browseKey }, contentType = { "video_card" }) { item ->
                 RavenVideoCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -94,7 +95,7 @@ internal fun ExploreVideoGrid(
                 )
             }
 
-            item(key = "video_grid_footer", span = { GridItemSpan(maxLineSpan) }, content = { footer() })
+            item(key = "video_grid_footer", span = { GridItemSpan(maxLineSpan) }, contentType = "footer", content = { footer() })
         }
     }
 }
@@ -134,17 +135,17 @@ internal fun ExploreGalleryGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
             contentPadding = PaddingValues(
-                start = 12.dp, end = 12.dp,
+                start = RavenSpacing.ScreenHorizontal, end = RavenSpacing.ScreenHorizontal,
                 top = topContentPadding,
-                bottom = 12.dp,
+                bottom = RavenSpacing.PageBottom,
             ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 12.dp,
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("browse_gallery_grid"),
         ) {
-            items(items, key = { it.browseKey }) { item ->
+            items(items, key = { it.browseKey }, contentType = { "gallery_card" }) { item ->
                 RavenGalleryCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -158,7 +159,7 @@ internal fun ExploreGalleryGrid(
                 )
             }
 
-            item(key = "gallery_grid_footer", span = StaggeredGridItemSpan.FullLine, content = { footer() })
+            item(key = "gallery_grid_footer", span = StaggeredGridItemSpan.FullLine, contentType = "footer", content = { footer() })
         }
     }
 }
@@ -191,18 +192,18 @@ internal fun ExploreLoadingGrid(isVideo: Boolean, siteId: SiteId?) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RavenSpacing.ScreenHorizontal, vertical = RavenSpacing.Item),
     ) {
         val columns = if (isVideo) {
             computeVideoGridColumns(maxWidth.value.toInt())
         } else {
             computeGalleryGridColumns(maxWidth.value.toInt())
         }
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RavenSpacing.GridRow)) {
             repeat(3) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
                 ) {
                     repeat(columns) {
                         if (isVideo) {

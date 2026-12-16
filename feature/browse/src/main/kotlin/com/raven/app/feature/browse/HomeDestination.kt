@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -23,6 +24,7 @@ import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenButtonTone
 import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
+import com.raven.app.core.designsystem.component.RavenSnackbarTone
 import com.raven.app.core.designsystem.component.RavenTutorialStep
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -86,6 +88,9 @@ internal fun HomeDestination(
         RavenSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
+            toneResolver = { data ->
+                if (data.visuals.message.startsWith("加载失败")) RavenSnackbarTone.ERROR else RavenSnackbarTone.WARNING
+            },
         )
     }
 }
@@ -103,6 +108,7 @@ private fun HomeStreamScope(state: HomeUiState, content: @Composable () -> Unit)
 }
 
 /** Home 信息流与教学动作集合。 */
+@Immutable
 data class HomeFeedActions(
     val onOpenSiteSwitcher: () -> Unit,
     val onRefresh: () -> Unit,

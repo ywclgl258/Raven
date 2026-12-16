@@ -51,9 +51,7 @@ fun LibraryHubScreen(
     val downloadsTopBar = downloadsTopBarState(
         selectedTab = uiState.selectedTab,
         collectState = { downloadsViewModel.uiState.collectAsStateWithLifecycle().value },
-        onToggleSelection = { state ->
-            if (state.selectionMode) downloadsViewModel.clearSelection() else downloadsViewModel.selectAllVisible()
-        },
+        onToggleSelection = { _ -> downloadsViewModel.toggleSelectionMode() },
         onSync = downloadsViewModel::syncFromDisk,
     )
     val favoritesTopBar = favoritesTopBarState(

@@ -144,7 +144,7 @@ private fun DuplicateGroupDetail(
                     color = colors.inkSecondary,
                 )
             }
-            items(group.copies) { copy ->
+            items(group.copies, key = { "${it.source.name}:${it.id}:${it.sourceRoot}" }) { copy ->
                 DuplicateCopyRow(
                     colors = colors,
                     siteLabelProvider = siteLabelProvider,

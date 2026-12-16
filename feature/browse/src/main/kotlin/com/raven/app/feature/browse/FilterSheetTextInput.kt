@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +59,7 @@ internal fun CompactSheetTextField(
     val colors = LocalRavenColors.current
     val state = rememberSyncedTextFieldState(value, onValueChange)
     val latestOnDone by rememberUpdatedState(onDone)
+    var focused by remember { mutableStateOf(false) }
     BasicTextField(
         state = state,
         lineLimits = TextFieldLineLimits.SingleLine,
@@ -70,6 +72,7 @@ internal fun CompactSheetTextField(
         onKeyboardAction = onDone?.let { KeyboardActionHandler { latestOnDone?.invoke() } },
         modifier = modifier
             .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
             .semantics { contentDescription = placeholder },
         decorator = TextFieldDecorator { innerTextField ->
             Box(
@@ -77,7 +80,7 @@ internal fun CompactSheetTextField(
                     .heightIn(min = 48.dp)
                     .clip(RavenShapes.ControlShape)
                     .background(colors.surface2)
-                    .border(0.5.dp, colors.hairline, RavenShapes.ControlShape)
+                    .border(1.dp, if (focused) colors.crimson else colors.controlStroke, RavenShapes.ControlShape)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {

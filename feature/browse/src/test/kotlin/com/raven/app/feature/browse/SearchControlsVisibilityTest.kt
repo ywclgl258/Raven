@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,8 +31,50 @@ class SearchControlsVisibilityTest {
     }
 
     @Test
-    fun `upward scroll away from top leaves controls hidden`() {
-        // The gesture never re-opens the header: at a non-top offset shouldShow stays false.
-        assertFalse(SearchControlsVisibility.shouldShow(forcedVisible = false, atAbsoluteTop = false))
+    fun `upward scroll reveals controls once accumulated drag reaches threshold`() {
+        assertFalse(SearchControlsVisibility.shouldRevealOnUpwardScroll(accumulatedUpwardPx = 12f, thresholdPx = 48f))
+        assertTrue(SearchControlsVisibility.shouldRevealOnUpwardScroll(accumulatedUpwardPx = 48f, thresholdPx = 48f))
+        assertTrue(SearchControlsVisibility.shouldRevealOnUpwardScroll(accumulatedUpwardPx = 96f, thresholdPx = 48f))
+    }
+
+    @Test
+    fun `home position restore index accounts for inline guide card`() {
+        val baseCinema = resolveCinemaRestoreTargetIndex(
+            itemIndex = 4,
+            columns = 2,
+            hasTopBanner = true,
+            showHomeInlineGuide = false,
+            hasContinueWatching = true,
+            hasFeaturedSections = true,
+            sectionCount = 2,
+        )
+        val guidedCinema = resolveCinemaRestoreTargetIndex(
+            itemIndex = 4,
+            columns = 2,
+            hasTopBanner = true,
+            showHomeInlineGuide = true,
+            hasContinueWatching = true,
+            hasFeaturedSections = true,
+            sectionCount = 2,
+        )
+        assertEquals(baseCinema + 1, guidedCinema)
+
+        val baseGallery = resolveGalleryRestoreTargetIndex(
+            itemIndex = 6,
+            hasTopBanner = true,
+            showHomeInlineGuide = false,
+            hasReadingResume = true,
+            hasFeaturedSections = false,
+            sectionCount = 1,
+        )
+        val guidedGallery = resolveGalleryRestoreTargetIndex(
+            itemIndex = 6,
+            hasTopBanner = true,
+            showHomeInlineGuide = true,
+            hasReadingResume = true,
+            hasFeaturedSections = false,
+            sectionCount = 1,
+        )
+        assertEquals(baseGallery + 1, guidedGallery)
     }
 }

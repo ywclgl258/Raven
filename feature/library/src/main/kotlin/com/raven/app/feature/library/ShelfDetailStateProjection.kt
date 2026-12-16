@@ -114,6 +114,13 @@ internal class ShelfDetailStateProjection(
             visibility = policy,
             deleted = ephemeral.deleted,
             message = ephemeral.message,
+            selectionMode = !isNotFound && target is ShelfDetailTarget.Custom && ephemeral.selectionMode,
+            selectedKeys = if (!isNotFound && target is ShelfDetailTarget.Custom && ephemeral.selectionMode) {
+                val visibleKeys = sorted.mapTo(HashSet()) { it.compositeKey }
+                ephemeral.selectedKeys.filterTo(LinkedHashSet()) { it in visibleKeys }
+            } else {
+                emptySet()
+            },
         )
     }
 

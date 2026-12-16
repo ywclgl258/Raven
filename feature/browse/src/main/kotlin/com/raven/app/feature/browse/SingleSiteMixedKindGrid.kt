@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenReselectScrollEffect
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 
@@ -56,9 +57,14 @@ internal fun SingleSiteMixedKindGrid(
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 12.dp,
+            contentPadding = PaddingValues(
+                start = RavenSpacing.ScreenHorizontal,
+                end = RavenSpacing.ScreenHorizontal,
+                top = RavenSpacing.Item,
+                bottom = RavenSpacing.PageBottom,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
             modifier = Modifier.fillMaxSize().testTag("browse_mixed_grid"),
         ) {
             mixedKindCards(
@@ -71,7 +77,7 @@ internal fun SingleSiteMixedKindGrid(
                 badgeText = { it.mixedKindBadge() },
                 aspectRatioCache = aspectRatioCache,
             )
-            item(key = "mixed_grid_footer", span = StaggeredGridItemSpan.FullLine) {
+            item(key = "mixed_grid_footer", span = StaggeredGridItemSpan.FullLine, contentType = "footer") {
                 BrowsePaginationFooter(
                     isLoadingMore = paging.isLoadingMore,
                     errorMessage = paging.paginationError,

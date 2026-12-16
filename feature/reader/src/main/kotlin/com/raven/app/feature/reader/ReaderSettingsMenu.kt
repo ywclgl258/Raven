@@ -45,6 +45,7 @@ internal class ReaderSettingsPage(
     val onClick: (() -> Unit)? = null,
     val enabled: Boolean = true,
     val active: Boolean = false,
+    val livePreview: Boolean = false,
     val content: @Composable () -> Unit = {},
 )
 
@@ -68,14 +69,21 @@ internal fun ReaderSettingsMenu(
             action()
         }
     }
+    val isLivePreview = page?.livePreview == true
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         modifier = modifier,
-        style = RavenBottomSheetStyle(opaque = true, dismissOnBackPress = page == null),
+        style = RavenBottomSheetStyle(
+            opaque = true,
+            dismissOnBackPress = page == null,
+            scrimAlpha = if (isLivePreview) 0.12f else null,
+        ),
     ) {
         BackHandler(enabled = page != null, onBack = back)
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = rememberRavenWindowSize().heightDp.dp * 0.84f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = rememberRavenWindowSize().heightDp.dp * if (isLivePreview) 0.46f else 0.84f),
             verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
         ) {
             ReaderSettingsHeader(page?.title, subtitle, back, onDismiss)

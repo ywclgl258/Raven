@@ -39,6 +39,12 @@ internal fun DownloadsViewModel.resumeAll() = batchActions.resumeAll()
 
 internal fun DownloadsViewModel.retryAllFailed() = batchActions.retryAllFailed()
 
+internal fun DownloadsViewModel.batchPauseSelected() = batchActions.batchPauseSelected()
+
+internal fun DownloadsViewModel.batchResumeSelected() = batchActions.batchResumeSelected()
+
+internal fun DownloadsViewModel.batchRetrySelected() = batchActions.batchRetrySelected()
+
 internal fun DownloadsViewModel.batchSetPinnedKeep(pinned: Boolean) = batchActions.batchSetPinnedKeep(pinned)
 
 internal fun DownloadsViewModel.batchDeleteSelected(includePinned: Boolean = false) = batchActions.batchDeleteSelected(includePinned)

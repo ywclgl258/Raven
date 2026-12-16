@@ -45,8 +45,7 @@ internal fun LazyListScope.shelfDetailEntries(
     uiState: ShelfDetailUiState,
     navigator: LibraryNavigator,
     onResetFilters: () -> Unit,
-    onMoveUp: (SiteId, String) -> Unit,
-    onMoveDown: (SiteId, String) -> Unit,
+    entryActions: ShelfDetailEntryActions,
     controls: ShelfDetailControls,
 ) {
     if (uiState.visibleEntries.isEmpty()) {
@@ -67,6 +66,7 @@ internal fun LazyListScope.shelfDetailEntries(
             )
         }
     } else {
+        val showReorderButtons = !uiState.isSmartShelf && uiState.canManualReorder && controls.reorderMode && !uiState.selectionMode
         itemsIndexed(
             items = uiState.visibleEntries,
             key = { _, entry -> entry.compositeKey },
@@ -76,14 +76,28 @@ internal fun LazyListScope.shelfDetailEntries(
                 canMoveUp = uiState.canManualReorder && index > 0,
                 canMoveDown = uiState.canManualReorder && index < uiState.visibleEntries.lastIndex,
                 onClick = {
-                    navigator.openMedia(
-                        item = entry.mediaItem,
-                        startPage = entry.resumePage,
-                    )
+                    if (uiState.selectionMode) {
+                        entryActions.onToggleSelectEntry(entry)
+                    } else {
+                        navigator.openMedia(
+                            item = entry.mediaItem,
+                            startPage = entry.resumePage,
+                        )
+                    }
                 },
-                onMoveUp = { onMoveUp(entry.siteId, entry.mediaId) },
-                onMoveDown = { onMoveDown(entry.siteId, entry.mediaId) },
+                onMoveUp = { entryActions.onMoveUp(entry.siteId, entry.mediaId) },
+                onMoveDown = { entryActions.onMoveDown(entry.siteId, entry.mediaId) },
                 onMenuClick = { controls.activeEntryMenu = entry },
+                reorderMode = showReorderButtons,
+                selectionMode = uiState.selectionMode,
+                selected = entry.compositeKey in uiState.selectedKeys,
+                onLongClick = {
+                    if (uiState.isSmartShelf) controls.activeEntryMenu = entry
+                    else {
+                        controls.reorderMode = false
+                        entryActions.onToggleSelectEntry(entry)
+                    }
+                },
                 modifier = libraryItemMotion().padding(horizontal = 16.dp),
             )
         }
@@ -95,8 +109,7 @@ internal fun ShelfDetailList(
     uiState: ShelfDetailUiState,
     navigator: LibraryNavigator,
     filterActions: ShelfDetailFilterActions,
-    onMoveUp: (SiteId, String) -> Unit,
-    onMoveDown: (SiteId, String) -> Unit,
+    entryActions: ShelfDetailEntryActions,
     onStartOnlineQueue: () -> Unit,
     onStartOfflineQueue: () -> Unit,
     onClearMessage: () -> Unit,
@@ -107,7 +120,7 @@ internal fun ShelfDetailList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = listTopPadding, bottom = 28.dp),
+        contentPadding = PaddingValues(top = listTopPadding, bottom = if (uiState.selectionMode) 96.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (!uiState.message.isNullOrBlank()) {
@@ -142,7 +155,7 @@ internal fun ShelfDetailList(
         )
 
         shelfDetailEntries(
-            uiState, navigator, filterActions.onResetFilters, onMoveUp, onMoveDown, controls,
+            uiState, navigator, filterActions.onResetFilters, entryActions, controls,
         )
     }
 }

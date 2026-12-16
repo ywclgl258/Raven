@@ -411,4 +411,59 @@ class ShelfDetailViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `custom shelf multiselect supports batch completion and batch removal`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("shelf_multiselect"))
+        val shelf = harness.shelfRepository.createShelf(name = "多选测试")
+        harness.shelfRepository.addItems(
+            shelf.id,
+            listOf(
+                ShelfItem(shelf.id, SiteId.EVERIA, "m1", "https://e/1", MediaKind.PHOTO, "Item 1", ""),
+                ShelfItem(shelf.id, SiteId.NHENTAI, "m2", "https://n/2", MediaKind.COMIC, "Item 2", ""),
+            ),
+        )
+        val vm = ShelfDetailViewModel(
+            target = ShelfDetailTarget.Custom(shelf.id),
+            shelfRepository = harness.shelfRepository,
+            historyRepository = harness.historyRepository,
+            downloadGateway = harness.downloadGateway,
+            playbackQueueStore = harness.playbackQueueStore,
+            siteRegistry = harness.siteRegistry,
+            dispatchers = harness.dispatchers,
+            clockMs = harness.clock,
+        )
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+
+            vm.toggleSelectionMode()
+            advanceUntilIdle()
+            val toggled = expectMostRecentItem()
+            assertTrue(toggled.selectionMode)
+            assertTrue(toggled.selectedKeys.isEmpty())
+
+            vm.selectAllVisible()
+            advanceUntilIdle()
+            assertEquals(2, expectMostRecentItem().selectedKeys.size)
+
+            vm.markSelectedCompleted(true)
+            advanceUntilIdle()
+            val afterMark = expectMostRecentItem()
+            assertFalse(afterMark.selectionMode)
+            assertTrue(afterMark.visibleEntries.all { it.completed })
+
+            vm.toggleSelectEntry(afterMark.visibleEntries.first())
+            advanceUntilIdle()
+            assertEquals(1, expectMostRecentItem().selectedKeys.size)
+
+            vm.removeSelected()
+            advanceUntilIdle()
+            val afterRemove = expectMostRecentItem()
+            assertFalse(afterRemove.selectionMode)
+            assertEquals(1, afterRemove.visibleEntries.size)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFilterChipRow
@@ -44,6 +45,7 @@ internal fun ColumnScope.SearchCollapsibleControls(
         Column(modifier = Modifier.fillMaxWidth()) {
             SearchQueryField(queryActions, uiState)
             SearchScopeControls(uiState, overlays::open)
+            SearchActiveFilterSummary(uiState, queryActions)
             if (uiState.mode == SearchMode.SINGLE_SITE) {
                 BrowseMediaKindSelector(uiState.mediaKinds, uiState.effectiveMediaKind, queryActions.onSelectMediaKind)
             }
@@ -79,13 +81,24 @@ internal fun rememberSearchScrollConnection(
     controlsVisible: MutableState<Boolean>,
 ): NestedScrollConnection {
     val currentHasResults by rememberUpdatedState(hasActiveResults)
-    val autoHideScrollConnection = remember(controlsVisible) {
+    val thresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val autoHideScrollConnection = remember(controlsVisible, thresholdPx) {
+        var accumulatedUpwardPx = 0f
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!currentHasResults) return Offset.Zero
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (consumed.y < 0f && controlsVisible.value) {
-                    controlsVisible.value = false
+                if (!currentHasResults || source != NestedScrollSource.UserInput) return Offset.Zero
+                when {
+                    consumed.y < 0f -> {
+                        accumulatedUpwardPx = 0f
+                        if (controlsVisible.value) controlsVisible.value = false
+                    }
+                    consumed.y > 0f && !controlsVisible.value -> {
+                        accumulatedUpwardPx += consumed.y
+                        if (SearchControlsVisibility.shouldRevealOnUpwardScroll(accumulatedUpwardPx, thresholdPx)) {
+                            controlsVisible.value = true
+                            accumulatedUpwardPx = 0f
+                        }
+                    }
                 }
                 return Offset.Zero
             }

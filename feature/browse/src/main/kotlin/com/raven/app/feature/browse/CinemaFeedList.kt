@@ -151,13 +151,13 @@ internal fun LazyListScope.cinemaNotices(
         }
     }
     if (candidates.isNotEmpty()) {
-        item(key = "cinema_top_banner") {
+        item(key = "cinema_top_banner", contentType = "banner") {
             RavenTopBannerSlot(items = candidates)
         }
     }
     if (uiState.showHomeInlineGuide) {
-        item(key = "cinema_home_inline_tutorial") {
-            HomeTutorial(uiState, actions, Modifier.padding(horizontal = 16.dp))
+        item(key = "cinema_home_inline_tutorial", contentType = "tutorial") {
+            HomeTutorial(uiState, actions, Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal))
         }
     }
 }

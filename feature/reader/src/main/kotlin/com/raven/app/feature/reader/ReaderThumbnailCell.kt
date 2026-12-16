@@ -59,7 +59,7 @@ internal fun BoxScope.ReaderThumbBadges(pageNumber: Int, isCurrent: Boolean, isB
         Text(
             text = pageNumber.toString(),
             style = RavenTabularSmallStrongTextStyle,
-            color = colors.inkPrimary,
+            color = if (isCurrent) colors.onCrimsonFill else colors.inkPrimary,
         )
     }
 

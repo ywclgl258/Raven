@@ -3,10 +3,6 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenDropdownMenu
+import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenVideoCard
@@ -36,6 +34,7 @@ internal fun FavoriteMediaWaterfallCard(
     onLongClick: () -> Unit,
     onAddToShelf: () -> Unit,
     onRemove: () -> Unit,
+    onOrganize: () -> Unit = {},
 ) {
     Box(
         modifier = Modifier
@@ -69,6 +68,7 @@ internal fun FavoriteMediaWaterfallCard(
         } else {
             FavoriteCoverMenuButton(
                 fav = fav,
+                onOrganize = onOrganize,
                 onAddToShelf = onAddToShelf,
                 onRemove = onRemove,
                 modifier = Modifier.align(Alignment.TopEnd),
@@ -80,6 +80,7 @@ internal fun FavoriteMediaWaterfallCard(
 @Composable
 private fun FavoriteCoverMenuButton(
     fav: FavoriteItem,
+    onOrganize: () -> Unit,
     onAddToShelf: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
@@ -101,6 +102,7 @@ private fun FavoriteCoverMenuButton(
             fav = fav,
             expanded = menuExpanded,
             onDismiss = { menuExpanded = false },
+            onOrganize = onOrganize,
             onAddToShelf = onAddToShelf,
             onRemove = onRemove,
         )
@@ -112,27 +114,36 @@ private fun FavoriteCoverDropdownMenu(
     fav: FavoriteItem,
     expanded: Boolean,
     onDismiss: () -> Unit,
+    onOrganize: () -> Unit,
     onAddToShelf: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    DropdownMenu(
+    RavenDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = colors.surface2,
     ) {
-        DropdownMenuItem(
-            text = { Text("加入片单", color = colors.inkPrimary) },
-            leadingIcon = { Icon(RavenIcons.Outlined.BookmarkAdd, contentDescription = null, tint = colors.inkPrimary) },
+        RavenDropdownMenuItem(
+            text = "整理到文件夹",
+            leadingIcon = RavenIcons.Outlined.Folder,
+            onClick = {
+                onDismiss()
+                onOrganize()
+            },
+            modifier = Modifier.testTag("favorites_waterfall_organize_${fav.compositeKey}"),
+        )
+        RavenDropdownMenuItem(
+            text = "加入片单",
+            leadingIcon = RavenIcons.Outlined.BookmarkAdd,
             onClick = {
                 onDismiss()
                 onAddToShelf()
             },
             modifier = Modifier.testTag("favorites_waterfall_shelf_${fav.compositeKey}"),
         )
-        DropdownMenuItem(
-            text = { Text("取消收藏", color = colors.error) },
-            leadingIcon = { Icon(RavenIcons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error) },
+        RavenDropdownMenuItem(
+            text = "取消收藏",
+            leadingIcon = RavenIcons.Outlined.DeleteOutline,
+            destructive = true,
             onClick = {
                 onDismiss()
                 onRemove()

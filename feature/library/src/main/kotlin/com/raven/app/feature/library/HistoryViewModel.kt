@@ -40,6 +40,17 @@ class HistoryViewModel(
         controls.update { it.copy(siteFilter = siteId) }
     }
 
+    fun resetFilters() {
+        controls.update {
+            it.copy(
+                searchQuery = "",
+                mediaFilter = LibraryMediaFilter.ALL,
+                completionFilter = ShelfCompletionFilter.ALL,
+                siteFilter = null,
+            )
+        }
+    }
+
     fun toggleSelectionMode(enabled: Boolean = !controls.value.selectionMode) {
         controls.update {
             it.copy(

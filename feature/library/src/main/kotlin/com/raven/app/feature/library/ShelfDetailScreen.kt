@@ -1,5 +1,6 @@
 package com.raven.app.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
@@ -66,6 +67,12 @@ fun ShelfDetailScreen(
             onMoveDown = viewModel::moveItemDown,
             onToggleCompleted = viewModel::toggleItemCompleted,
             onRemoveItem = viewModel::removeItem,
+            onToggleSelectionMode = { viewModel.toggleSelectionMode() },
+            onToggleSelectEntry = viewModel::toggleSelectEntry,
+            onSelectAllVisible = viewModel::selectAllVisible,
+            onClearSelection = viewModel::clearSelection,
+            onRemoveSelected = viewModel::removeSelected,
+            onMarkSelectedCompleted = viewModel::markSelectedCompleted,
         ),
         queueActions = ShelfDetailQueueActions(
             onStartOnlineQueue = { viewModel.startSequentialOnline() },
@@ -124,11 +131,15 @@ internal fun ShelfDetailScreenBody(
             ShelfViewSort.entries
         }
     }
+    BackHandler(enabled = uiState.selectionMode, onBack = entryActions.onClearSelection)
+    LaunchedEffect(uiState.canManualReorder, uiState.selectionMode) {
+        if (!uiState.canManualReorder || uiState.selectionMode) controls.reorderMode = false
+    }
 
     ShelfDetailContent(
         uiState = uiState, navigator = navigator, screenTestTag = screenTestTag,
         onSearchQueryChange = onSearchQueryChange, filterActions = filterActions,
-        onMoveUp = entryActions.onMoveUp, onMoveDown = entryActions.onMoveDown,
+        entryActions = entryActions,
         onStartOnlineQueue = queueActions.onStartOnlineQueue, onStartOfflineQueue = queueActions.onStartOfflineQueue,
         onClearMessage = onClearMessage, modifier = modifier, scrollState = scrollState, controls = controls,
     )

@@ -1,11 +1,14 @@
 package com.raven.app.feature.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -16,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -24,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -131,32 +137,38 @@ private fun ReaderPageJumpField(
 ) {
     val colors = LocalRavenColors.current
     var editing by remember { mutableStateOf(false) }
+    var hasBeenFocused by remember(editing) { mutableStateOf(false) }
     var text by remember(currentPage) { mutableStateOf(currentPage.toString()) }
+    val focusRequester = remember { FocusRequester() }
     val valid = resolvePageJump(text, pages, totalPages) != null
+    val cancel = { editing = false; text = currentPage.toString() }
     val commit = {
         val target = resolvePageJump(text, pages, totalPages)
         editing = false
-        if (target != null && target != currentPage) {
-            onJumpToPage(target)
-        } else {
-            text = currentPage.toString()
-        }
+        if (target != null && target != currentPage) onJumpToPage(target) else text = currentPage.toString()
     }
+    BackHandler(enabled = editing, onBack = cancel)
+    LaunchedEffect(editing) { if (editing) focusRequester.requestFocus() }
     if (!editing) {
-        Text(
-            text = currentPage.toString(),
-            style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.inkPrimary,
+        Box(
             modifier = Modifier
-                .widthIn(min = 28.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clickable { editing = true }
                 .semantics { contentDescription = "当前第 $currentPage 页，点击输入页码跳转" }
                 .testTag("reader_page_jump_field"),
-            textAlign = TextAlign.End,
-            maxLines = 1,
-        )
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text(
+                text = currentPage.toString(),
+                style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.inkPrimary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
+        }
         return
     }
+    val borderColor = if (!valid && text.isNotEmpty()) colors.error else colors.controlStroke
     BasicTextField(
         value = text,
         onValueChange = { raw -> text = raw.filter(Char::isDigit).take(6) },
@@ -167,9 +179,13 @@ private fun ReaderPageJumpField(
         keyboardActions = KeyboardActions(onDone = { commit() }),
         modifier = Modifier
             .width(56.dp)
+            .focusRequester(focusRequester)
             .background(colors.surface2, RavenShapes.ControlShape)
+            .border(1.dp, borderColor, RavenShapes.ControlShape)
             .padding(horizontal = 6.dp, vertical = 4.dp)
-            .onFocusChanged { if (!it.isFocused) commit() }
+            .onFocusChanged { state ->
+                if (state.isFocused) hasBeenFocused = true else if (hasBeenFocused) commit()
+            }
             .testTag("reader_page_jump_input"),
         decorationBox = { inner ->
             Box(contentAlignment = Alignment.Center) {

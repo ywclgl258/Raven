@@ -31,6 +31,7 @@ internal class DownloadsViewActions(
 /** 多选模式与批量选择。 */
 @Stable
 internal class DownloadsSelectionActions(
+    val toggleSelectionMode: () -> Unit,
     val enterSelection: (String) -> Unit,
     val toggleSelection: (String) -> Unit,
     val selectRange: (Collection<String>) -> Unit,
@@ -72,8 +73,12 @@ internal class DownloadsBulkActions(
     val pauseAll: () -> Unit,
     val resumeAll: () -> Unit,
     val retryAllFailed: () -> Unit,
+    val batchPauseSelected: () -> Unit = {},
+    val batchResumeSelected: () -> Unit = {},
+    val batchRetrySelected: () -> Unit = {},
     val cancelBatchEnqueue: () -> Unit,
     val dismissBatchErrors: () -> Unit,
+    val openStorageHealth: () -> Unit = {},
 )
 
 /** 分组管理与批量分组。 */
@@ -128,6 +133,7 @@ internal fun downloadsScreenActions(
         toggleSection = viewModel::toggleSection,
     ),
     selection = DownloadsSelectionActions(
+        toggleSelectionMode = { viewModel.toggleSelectionMode() },
         enterSelection = viewModel::enterSelection,
         toggleSelection = viewModel::toggleSelection,
         selectRange = viewModel::selectRange,
@@ -162,8 +168,12 @@ internal fun downloadsScreenActions(
         pauseAll = viewModel::pauseAll,
         resumeAll = viewModel::resumeAll,
         retryAllFailed = viewModel::retryAllFailed,
+        batchPauseSelected = viewModel::batchPauseSelected,
+        batchResumeSelected = viewModel::batchResumeSelected,
+        batchRetrySelected = viewModel::batchRetrySelected,
         cancelBatchEnqueue = viewModel::cancelBatchEnqueue,
         dismissBatchErrors = viewModel::dismissBatchErrors,
+        openStorageHealth = navigator::openStorageHealth,
     ),
     groups = DownloadsGroupingActions(
         createGroup = viewModel::createGroup,

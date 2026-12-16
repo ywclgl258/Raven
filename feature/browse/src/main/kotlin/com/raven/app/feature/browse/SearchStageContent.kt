@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imeNestedScroll
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -30,7 +29,6 @@ internal fun ColumnScope.SearchStageContent(
         modifier = Modifier
             .weight(1f)
             .fillMaxWidth()
-            .imePadding()
             .imeNestedScroll()
             .nestedScroll(layout.autoHideScrollConnection),
     ) {

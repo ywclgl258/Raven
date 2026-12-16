@@ -58,6 +58,8 @@ internal fun BoxScope.PlayerErrorOverlay(
     onOpenExternalPlayers: () -> Unit,
     activeError: String?,
     onOpenSiteChallenge: () -> Unit = {},
+    canSwitchQuality: Boolean = false,
+    onOpenQualitySheet: () -> Unit = {},
 ) {
     val motionReduced = LocalMotionReduced.current
     // 6. Error overlay inside video viewport
@@ -82,6 +84,8 @@ internal fun BoxScope.PlayerErrorOverlay(
                 challengeRequired = uiState.local.challengeRequired,
                 supportsChallengeVerification = uiState.local.supportsChallengeVerification,
                 onOpenSiteChallenge = onOpenSiteChallenge,
+                canSwitchQuality = canSwitchQuality,
+                onOpenQualitySheet = onOpenQualitySheet,
             )
         }
     }

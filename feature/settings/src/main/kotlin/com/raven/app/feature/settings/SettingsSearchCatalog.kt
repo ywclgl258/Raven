@@ -18,7 +18,7 @@ internal enum class SettingsSection(
         rows = { StartupRows() },
     ),
     THEME(
-        SettingsGroup.GENERAL, R.string.settings_theme, "深色 浅色 跟随系统 动态配色 动态取色 theme dynamic",
+        SettingsGroup.GENERAL, R.string.settings_theme, "深色 浅色 夜间 暗黑 黑夜 日间 跟随系统 动态配色 动态取色 theme dynamic dark light",
         rows = {
             ThemeAppearanceSettings(
                 mode = uiState.settings.themeMode,
@@ -30,7 +30,7 @@ internal enum class SettingsSection(
     ),
     INTERACTION(
         SettingsGroup.GENERAL, R.string.settings_interaction,
-        "减少透明效果 降低透明度 磨砂 减弱动效 动画 交互短音效 触感反馈 震动 振动 motion haptic",
+        "减少透明效果 降低透明度 磨砂 减弱动效 动画 交互短音效 音效 触感反馈 震动 振动 震感 motion haptic blur",
         rows = { GeneralExperienceSwitches(uiState, actions) },
     ),
     TAGS(
@@ -44,7 +44,7 @@ internal enum class SettingsSection(
     ),
     LOCK(
         SettingsGroup.PRIVACY, R.string.settings_lock,
-        "启动时验证 pin 应用启动 设置应用锁 修改或清除解锁 密码 生物识别 指纹 lock",
+        "启动时验证 pin 应用启动 设置应用锁 应用锁 锁屏 修改或清除解锁 密码 生物识别 指纹 lock",
         ownerKeywords = "访客 伪装 decoy 后台自动锁定超时", footer = R.string.settings_lock_footer,
         rows = {
             SettingsAppLockRows(uiState, actions, onOpenSheet)
@@ -57,17 +57,17 @@ internal enum class SettingsSection(
     ),
     ACCOUNTS(
         SettingsGroup.SITES, R.string.settings_access,
-        "管理站点账号 账户 登录 注销 cookie 站点安全验证会话 年龄验证 本站年龄确认 自动恢复 cloudflare account",
+        "管理站点账号 账户 账号 站点 登录态 登录 注销 过期 cookie 站点安全验证会话 年龄验证 本站年龄确认 自动恢复 cloudflare account",
         footer = R.string.settings_access_footer,
         rows = { SiteAccessRows() },
     ),
     NETWORK(
         SettingsGroup.SITES, R.string.settings_diagnostics,
-        "网络诊断与镜像状态 代理 连通性 路由 mirror diagnostics dns tls",
+        "网络诊断与镜像状态 代理 连通性 路由 镜像 测速 mirror diagnostics dns tls proxy",
         rows = { NetworkDiagnosticsRow() },
     ),
     QUALITY(
-        SettingsGroup.PLAYBACK, R.string.settings_quality, "默认清晰度 分辨率 全局默认倍速 速度 画质",
+        SettingsGroup.PLAYBACK, R.string.settings_quality, "默认清晰度 分辨率 画质 全局默认倍速 速度 默认画质 播放器",
         rows = { PlaybackQualityRows() },
     ),
     BEHAVIOR(
@@ -105,14 +105,14 @@ internal enum class SettingsSection(
     ),
     STORAGE(
         SettingsGroup.STORAGE, R.string.settings_tools,
-        "存储位置管理 存储空间体检 存储健康 迁移 路径 目录 重复漫画检查 去重 storage",
+        "存储位置管理 存储空间体检 存储健康 存储空间 磁盘健康 迁移 路径 目录 重复漫画检查 去重 storage",
         rows = {
             StorageToolRows(uiState, navigator::openStorageMigration, navigator::openStorageHealth, navigator::openDuplicateScanner)
         },
     ),
     CACHE(
         SettingsGroup.STORAGE, R.string.settings_cache,
-        "清除缓存 阅读缓存占用 流媒体与 seek 缓存 封面与缩略图缓存 图片缓存 全部临时缓存 cache",
+        "清除缓存 阅读缓存占用 流媒体与 seek 缓存 封面与缩略图缓存 图片缓存 全部临时缓存 释放空间 cache",
         rows = { CacheCleanupRows() },
     ),
     SUBSCRIPTIONS(
@@ -151,6 +151,7 @@ internal fun filterSettingsSections(
     query: String,
     isDecoy: Boolean,
     text: (Int) -> String,
+    extraKeywordsBySection: Map<SettingsSection, String> = emptyMap(),
 ): List<SettingsSection> {
     val visible = SettingsSection.entries.filterNot { isDecoy && it.ownerOnly }
     if (query.isBlank()) return visible
@@ -159,7 +160,8 @@ internal fun filterSettingsSections(
         val category = text(group.title(isDecoy)).lowercase()
         val index = sections.associateWith { section ->
             val extras = if (isDecoy) "" else section.ownerKeywords
-            "${text(section.title)} ${section.keywords} $extras".lowercase()
+            val dynamic = extraKeywordsBySection[section].orEmpty()
+            "${text(section.title)} ${section.keywords} $extras $dynamic".lowercase()
         }
         // 分类名可限定搜索范围。小节能直接命中时，避免把同类的其他设置一起带出。
         index.filterValues { words -> tokens.all { it in words } }.keys.ifEmpty {

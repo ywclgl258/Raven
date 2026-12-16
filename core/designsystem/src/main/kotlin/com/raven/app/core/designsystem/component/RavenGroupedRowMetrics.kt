@@ -24,18 +24,26 @@ internal fun resolveGroupedRowValueMaxWidthDp(availableWidthDp: Float, fontScale
     (BASE_VALUE_MAX_WIDTH_DP * fontScale.coerceAtLeast(1f))
         .coerceAtMost(availableWidthDp.coerceAtLeast(0f) * MAX_VALUE_WIDTH_FRACTION)
 
+private const val TRAILING_RESERVE_DP: Float = 112f
+
 internal fun shouldStackGroupedRowValue(
     value: String,
     availableWidthDp: Float,
     fontScale: Float,
+    hasTrailingContent: Boolean = false,
 ): Boolean {
     if (value.isBlank()) return false
     val safeFontScale = fontScale.coerceAtLeast(1f)
     if (availableWidthDp <= COMPACT_ROW_MAX_WIDTH_DP && safeFontScale >= COMPACT_ROW_MIN_FONT_SCALE) {
         return true
     }
+    if (hasTrailingContent && (availableWidthDp <= COMPACT_ROW_MAX_WIDTH_DP || safeFontScale >= 1.25f)) {
+        return true
+    }
+    val maxWidthDp = resolveGroupedRowValueMaxWidthDp(availableWidthDp, safeFontScale)
+    val effectiveMaxDp = if (hasTrailingContent) (maxWidthDp - TRAILING_RESERVE_DP).coerceAtLeast(0f) else maxWidthDp
     val estimatedWidthDp = value.length * ESTIMATED_CHAR_WIDTH_DP * safeFontScale
-    return estimatedWidthDp > resolveGroupedRowValueMaxWidthDp(availableWidthDp, safeFontScale)
+    return estimatedWidthDp > effectiveMaxDp
 }
 
 internal fun resolveGroupedRowMetrics(availableWidthDp: Float, fontScale: Float): RavenGroupedRowMetrics {

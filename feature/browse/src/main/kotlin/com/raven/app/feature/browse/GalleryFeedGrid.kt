@@ -34,6 +34,7 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
     items(
         items = uiState.primaryItems,
         key = { it.browseKey },
+        contentType = { "gallery_card" },
     ) { item ->
         RavenGalleryCard(
             item = item,
@@ -51,6 +52,7 @@ internal fun LazyStaggeredGridScope.galleryFeedCards(
     item(
         key = "gallery_pagination_footer",
         span = StaggeredGridItemSpan.FullLine,
+        contentType = "footer",
     ) {
         BrowsePaginationFooter(
             isLoadingMore = uiState.isLoadingMore,
@@ -153,6 +155,7 @@ internal fun LazyStaggeredGridScope.galleryTopBanner(
         item(
             key = "gallery_top_banner",
             span = StaggeredGridItemSpan.FullLine,
+            contentType = "banner",
         ) {
             RavenTopBannerSlot(items = candidates)
         }
@@ -161,6 +164,7 @@ internal fun LazyStaggeredGridScope.galleryTopBanner(
         item(
             key = "gallery_home_inline_tutorial",
             span = StaggeredGridItemSpan.FullLine,
+            contentType = "tutorial",
         ) {
             HomeTutorial(uiState, actions)
         }

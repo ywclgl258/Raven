@@ -10,6 +10,7 @@ internal class FavoritesFilterActions(
     val updateSearchQuery: (String) -> Unit,
     val selectGroupMode: (FavoriteGroupMode) -> Unit,
     val toggleSection: (String) -> Unit,
+    val resetFilters: () -> Unit = {},
 )
 
 /** 多选模式与批量选择。 */
@@ -69,6 +70,7 @@ internal fun favoritesScreenActions(viewModel: FavoritesViewModel): FavoritesScr
             updateSearchQuery = viewModel::updateSearchQuery,
             selectGroupMode = viewModel::selectGroupMode,
             toggleSection = viewModel::toggleSection,
+            resetFilters = viewModel::resetFilters,
         ),
         selection = FavoritesSelectionActions(
             toggleSelectionMode = { viewModel.toggleSelectionMode() },

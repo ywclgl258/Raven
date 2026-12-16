@@ -10,8 +10,10 @@ import com.raven.app.core.designsystem.component.resolveTopBarAmbientAlpha
 import com.raven.app.core.designsystem.component.resolveTopBarFrostedFraction
 import com.raven.app.core.designsystem.component.shouldCollapsedTopBarOwnTitleSemantics
 import com.raven.app.core.designsystem.theme.RavenColors
+import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
+import com.raven.app.core.designsystem.theme.resolveOpticalBackdropAlphas
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,8 +29,16 @@ class RavenTopChromeMotionTest {
         val tint = RavenColors.Crimson
         assertNotNull(ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false))
         assertNull(ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = true))
+        assertNull(ambientHeroGlowBrush(size, tint, 0.14f, reduceTransparency = false, motionReduced = true))
         assertNull(ambientHeroGlowBrush(size, null, 0.14f, reduceTransparency = false))
         assertNull(ambientHeroGlowBrush(size, tint, Float.NaN, reduceTransparency = false))
+
+        val thin = RavenMotion.materialSpec(RavenMaterialTier.THIN)
+        val (darkTop, darkBottom) = resolveOpticalBackdropAlphas(thin, darkTheme = true, noBlurLook = false)
+        assertEquals(thin.topAlpha, darkTop, 0.0001f)
+        assertEquals(thin.bottomAlpha, darkBottom, 0.0001f)
+        val (lightTop, lightBottom) = resolveOpticalBackdropAlphas(thin, darkTheme = false, noBlurLook = false)
+        assertTrue(lightTop >= 0.92f && lightBottom >= 0.92f)
     }
 
     @Test

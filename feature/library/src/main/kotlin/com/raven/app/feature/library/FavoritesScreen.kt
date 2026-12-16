@@ -89,12 +89,13 @@ fun FavoritesScreen(
         val onSearchExpandedChange: (Boolean) -> Unit = { searchExpanded = it }
         val onAddToShelf: (FavoriteItem) -> Unit = { shelfPickerTargets = listOf(it) }
         val onOrganize: (FavoriteItem) -> Unit = { organizeTargets = listOf(it) }
+        val onOpenSearch: () -> Unit = { navigator.openSearch() }
         if (activeLayout == LibraryCollectionLayout.WATERFALL) {
             FavoritesWaterfallContent(uiState, actions, onFavoriteClick, gridState, contentTopPadding,
-                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
+                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize, onOpenSearch)
         } else {
             FavoritesListContent(uiState, actions, onFavoriteClick, listState, contentTopPadding,
-                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize)
+                embedded, effectiveSearchExpanded, onSearchExpandedChange, onAddToShelf, onOrganize, onOpenSearch)
         }
         if (!embedded) {
             FavoritesTopBar(uiState, actions, effectiveSearchExpanded, scrollFraction, activeLayout,
@@ -106,7 +107,7 @@ fun FavoritesScreen(
                 onAddToShelf = { shelfPickerTargets = it }, onRemove = { showBulkRemoveConfirm = true })
         }
         key(uiState.visibility) {
-            LibraryActionFeedbackHost(viewModel.actionFeedback, uiState.selectionMode, scrollFraction > 0f)
+            LibraryActionFeedbackEventHost(viewModel.feedbackEvents, uiState.selectionMode, scrollFraction > 0f)
         }
     }
     FavoritesOverlays(uiState, actions, shelfPickerTargets, showBulkRemoveConfirm, showClearConfirm, organizeTargets, showFolderManager,

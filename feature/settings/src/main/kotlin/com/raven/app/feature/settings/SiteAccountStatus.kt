@@ -58,10 +58,13 @@ internal fun LazyListScope.accountStatus(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = site.displayName,
                         style = MaterialTheme.typography.titleLarge,
@@ -95,7 +98,11 @@ internal fun LazyListScope.accountStatus(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Suppress("DEPRECATION")
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RavenStatusPill(text = authModeLabel)
                 if (uiState.authState.isAuthenticated && !uiState.authState.username.isNullOrBlank()) {
                     RavenStatusPill(

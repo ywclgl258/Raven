@@ -165,6 +165,7 @@ class RavenShellIntegrationTest {
 
         assertFalse(shouldShowAudioMiniBar(immersive = true, isAudioWork = false))
         assertFalse(shouldShowAudioMiniBar(immersive = false, isAudioWork = true))
+        assertFalse(shouldShowAudioMiniBar(immersive = false, isAudioWork = false, imeVisible = true))
         assertTrue(shouldShowAudioMiniBar(immersive = false, isAudioWork = false))
     }
 

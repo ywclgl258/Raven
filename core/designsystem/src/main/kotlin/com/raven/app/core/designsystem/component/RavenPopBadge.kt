@@ -47,7 +47,7 @@ fun RavenPopBadge(
     val colors = LocalRavenColors.current
     val motionReduced = LocalMotionReduced.current
     val resolvedContainer = if (containerColor == Color.Unspecified) colors.crimsonFill else containerColor
-    val resolvedContent = if (contentColor == Color.Unspecified) colors.inkPrimary else contentColor
+    val resolvedContent = if (contentColor == Color.Unspecified) colors.onCrimsonFill else contentColor
     val popScale = remember { Animatable(1f) }
     var lastCount by remember { mutableIntStateOf(count) }
 

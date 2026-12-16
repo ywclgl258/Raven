@@ -960,6 +960,13 @@ class SearchViewModelTest {
                 advanceUntilIdle()
                 val crossFiltered = expectMostRecentItem()
                 assertEquals(setOf("in-range", "nh-in-range"), crossFiltered.crossSiteMediaItems.map { it.id }.toSet())
+
+                vm.resetAllFilters(autoSubmit = true)
+                advanceUntilIdle()
+                val resetCross = expectMostRecentItem()
+                assertEquals(FeedSort.RELEVANCE, resetCross.sort)
+                assertTrue(resetCross.advancedFilters.isEmpty)
+                assertEquals(ComicLanguage.ALL, resetCross.comicLanguage)
                 cancelAndIgnoreRemainingEvents()
             }
         }

@@ -26,6 +26,7 @@ internal fun StripReaderFrame(
                 key = Unit, transform = content.transform,
                 geometry = ReaderCanvasGestureGeometry(ReaderFit.WIDTH, 0),
                 onTap = { actions.onSingleTap() }, anchorDoubleTap = true,
+                onVerticalOverflow = { delta -> content.listState.dispatchRawDelta(delta) },
             ),
     ) {
         StripReaderListings(

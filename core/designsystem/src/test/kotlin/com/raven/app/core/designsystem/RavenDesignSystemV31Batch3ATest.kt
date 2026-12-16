@@ -115,7 +115,7 @@ class RavenDesignSystemV31Batch3ATest {
 
         val highBrand = resolveRavenButtonPalette(RavenButtonEmphasis.High, RavenButtonTone.Brand, colors = colors)
         assertEquals(colors.crimsonFill, highBrand.containerColor)
-        assertEquals(colors.inkPrimary, highBrand.contentColor)
+        assertEquals(colors.onCrimsonFill, highBrand.contentColor)
         assertNull(highBrand.borderColor)
 
         val highInverse = resolveRavenButtonPalette(RavenButtonEmphasis.High, RavenButtonTone.Inverse, colors = colors)
@@ -124,7 +124,7 @@ class RavenDesignSystemV31Batch3ATest {
 
         val highDanger = resolveRavenButtonPalette(RavenButtonEmphasis.High, RavenButtonTone.Danger, colors = colors)
         assertEquals(colors.errorFill, highDanger.containerColor)
-        assertEquals(colors.inkPrimary, highDanger.contentColor)
+        assertEquals(colors.onErrorFill, highDanger.contentColor)
 
         val mediumBrand = resolveRavenButtonPalette(RavenButtonEmphasis.Medium, RavenButtonTone.Brand, colors = colors)
         assertEquals(colors.crimsonText, mediumBrand.contentColor)
@@ -172,13 +172,16 @@ class RavenDesignSystemV31Batch3ATest {
         assertEquals(colors.crimson, toggled.borderColor)
         assertEquals(colors.surface3, toggled.containerColor)
 
-        // AA contrast check on all valid combinations over dark Obsidian canvas.
-        for (emphasis in RavenButtonEmphasis.entries) {
-            for (tone in RavenButtonTone.entries) {
-                val p = resolveRavenButtonPalette(emphasis, tone, RavenContainerSurface.Canvas, colors)
-                val bg = compositeOver(p.containerColor, colors.canvas)
-                val ratio = computeWcagContrastRatio(p.contentColor, bg)
-                assertTrue("Expected AA >= 4.5 for $emphasis+$tone, got $ratio", ratio >= 4.5f)
+        // AA contrast check on all valid combinations across both dark and light themes.
+        for ((darkTheme, scheme) in listOf(true to RavenDarkColorScheme, false to RavenLightColorScheme)) {
+            val themeColors = scheme.toRavenColors(darkTheme)
+            for (emphasis in RavenButtonEmphasis.entries) {
+                for (tone in RavenButtonTone.entries) {
+                    val p = resolveRavenButtonPalette(emphasis, tone, RavenContainerSurface.Canvas, themeColors)
+                    val bg = compositeOver(p.containerColor, themeColors.canvas)
+                    val ratio = computeWcagContrastRatio(p.contentColor, bg)
+                    assertTrue("Expected AA >= 4.5 for dark=$darkTheme $emphasis+$tone, got $ratio", ratio >= 4.5f)
+                }
             }
         }
     }

@@ -17,4 +17,6 @@ data class RavenBottomSheetStyle(
     val opaque: Boolean = false,
     /** Opt-in API 31+ cross-window backdrop blur; off by default (costly on draggable sheets). */
     val enableWindowBlur: Boolean = false,
+    /** Optional custom scrim alpha overriding [resolveSheetScrimAlpha] (e.g., live-preview sheets). */
+    val scrimAlpha: Float? = null,
 )

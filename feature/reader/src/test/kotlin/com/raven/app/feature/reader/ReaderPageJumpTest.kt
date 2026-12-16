@@ -1,5 +1,9 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
+import com.raven.app.core.media.reader.PanOffset
+import com.raven.app.core.model.ReaderMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -52,5 +56,33 @@ class ReaderPageJumpTest {
     fun `validity check mirrors resolve`() {
         assertTrue(isPageJumpInputValid("5", contiguous, pageCount = 10))
         assertFalse(isPageJumpInputValid("99", contiguous, pageCount = 10))
+    }
+
+    @Test
+    fun `slider rtl applies to both RTL mode and spread RTL`() {
+        assertTrue(isReaderSliderRtl(ReaderMode.RTL, spreadRtl = false))
+        assertTrue(isReaderSliderRtl(ReaderMode.SPREAD, spreadRtl = true))
+        assertFalse(isReaderSliderRtl(ReaderMode.SPREAD, spreadRtl = false))
+        assertFalse(isReaderSliderRtl(ReaderMode.LTR, spreadRtl = true))
+    }
+
+    @Test
+    fun `anchored pinch pan preserves gesture centroid and horizontal edge turn respects RTL`() {
+        val pan = computeAnchoredPinchPan(
+            currentPan = PanOffset.ZERO,
+            currentZoom = 1f,
+            nextZoom = 2f,
+            centroid = Offset(200f, 300f),
+            panChange = Offset.Zero,
+            viewportSize = IntSize(1000, 1000),
+        )
+        assertEquals(300f, pan.x, 0.01f)
+        assertEquals(200f, pan.y, 0.01f)
+
+        assertEquals(0, resolveHorizontalEdgeTurnDirection(-50f, thresholdPx = 100f, isRtl = false))
+        assertEquals(1, resolveHorizontalEdgeTurnDirection(-120f, thresholdPx = 100f, isRtl = false))
+        assertEquals(-1, resolveHorizontalEdgeTurnDirection(120f, thresholdPx = 100f, isRtl = false))
+        assertEquals(-1, resolveHorizontalEdgeTurnDirection(-120f, thresholdPx = 100f, isRtl = true))
+        assertEquals(1, resolveHorizontalEdgeTurnDirection(120f, thresholdPx = 100f, isRtl = true))
     }
 }

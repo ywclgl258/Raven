@@ -162,6 +162,7 @@ internal class RavenInteractiveLightNode(
                     } else {
                         RavenMotion.interactiveSpringSpec()
                     },
+                    initialVelocity = glowIntensity.velocity,
                 )
             }
         }
@@ -222,9 +223,10 @@ internal class RavenInteractiveLightNode(
             )
         }
         if (clampedRimAlpha > 0f) {
+            val rimBase = currentValueOf(LocalRavenColors).lightRimTop
             drawOutline(
                 outline = outline,
-                color = Color.White.copy(alpha = clampedRimAlpha),
+                color = rimBase.copy(alpha = clampedRimAlpha),
                 style = Stroke(width = 1.dp.toPx()),
             )
         }

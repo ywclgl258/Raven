@@ -122,7 +122,7 @@ private fun RavenStandardNavigationSuite(
                 icon = { RavenNavDestinationIcon(destination, selected, layoutType, indicatorBorder) },
                 label = { RavenNavDestinationLabel(destination.label, selected) },
                 badge = if (badgeCount > 0) {
-                    { RavenPopBadge(count = badgeCount, containerColor = colors.crimsonFill, contentColor = colors.inkPrimary) }
+                    { RavenPopBadge(count = badgeCount, containerColor = colors.crimsonFill, contentColor = colors.onCrimsonFill) }
                 } else {
                     null
                 },

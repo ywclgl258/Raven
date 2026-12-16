@@ -1,9 +1,11 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,8 +16,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.request.CachePolicy
 import com.raven.app.core.designsystem.component.LocalRavenImageRequestDecorator
@@ -43,11 +47,8 @@ fun SiteFeedScreen(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
 
-    SiteFeedScreenContent(
-        uiState = uiState,
-        plugin = viewModel.plugin,
-        navigator = navigator,
-        actions = SiteFeedActions(
+    val actions = remember(viewModel) {
+        SiteFeedActions(
             onSelectSection = viewModel::selectSection,
             onSelectSort = viewModel::selectSort,
             onSelectLanguage = viewModel::selectLanguage,
@@ -55,8 +56,10 @@ fun SiteFeedScreen(
             onRefresh = viewModel::refresh,
             onLoadNextPage = viewModel::loadNextPage,
             onSaveBrowsePosition = viewModel::saveBrowsePosition,
-        ),
-        cards = BrowseCardBundle(
+        )
+    }
+    val cards = remember(viewModel, favoriteKeys, downloadStates, shelves, inspectedShelfIds) {
+        BrowseCardBundle(
             favoriteKeys = favoriteKeys,
             downloadStates = downloadStates,
             shelves = shelves,
@@ -67,7 +70,15 @@ fun SiteFeedScreen(
             onInspectShelfTarget = viewModel::inspectShelfTarget,
             onToggleShelfMembership = viewModel::setShelfMembership,
             onCreateShelfAndAdd = viewModel::createShelfAndAdd,
-        ),
+        )
+    }
+
+    SiteFeedScreenContent(
+        uiState = uiState,
+        plugin = viewModel.plugin,
+        navigator = navigator,
+        actions = actions,
+        cards = cards,
         actionMessage = actionMessage,
         onDismissActionMessage = viewModel::clearActionMessage,
         modifier = modifier,
@@ -89,26 +100,35 @@ fun SiteFeedScreenContent(
     val colors = LocalRavenColors.current
     val actionTargetItem = remember(uiState.site?.id) { mutableStateOf<MediaItem?>(null) }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(colors.canvas)
             .testTag("browse_site_feed_screen"),
     ) {
-        if (actionMessage != null) {
-            BrowseActionMessageBanner(
-                message = actionMessage,
-                onDismiss = onDismissActionMessage,
-            )
+        Column(modifier = Modifier.fillMaxSize()) {
+            val showFilter = remember(uiState.site?.id, uiState.isIncognito) { mutableStateOf(false) }
+            SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe) { showFilter.value = true }
+
+            SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage, actions.onSelectSection)
+
+            val saveRegistry = LocalSaveableStateRegistry.current.takeUnless { uiState.isIncognito || uiState.privateFeedEpoch != null }
+            CompositionLocalProvider(LocalSaveableStateRegistry provides saveRegistry) {
+                SiteFeedSection(uiState, plugin, navigator, actions, actionTargetItem, showFilter)
+            }
         }
-        val showFilter = remember(uiState.site?.id, uiState.isIncognito) { mutableStateOf(false) }
-        SiteFeedTopBar(uiState, navigator, actions.onToggleSubscribe) { showFilter.value = true }
-
-        SiteFeedFilters(uiState, actions.onSelectSort, actions.onSelectLanguage, actions.onSelectSection)
-
-        val saveRegistry = LocalSaveableStateRegistry.current.takeUnless { uiState.isIncognito || uiState.privateFeedEpoch != null }
-        CompositionLocalProvider(LocalSaveableStateRegistry provides saveRegistry) {
-            SiteFeedSection(uiState, plugin, navigator, actions, actionTargetItem, showFilter)
+        if (actionMessage != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .zIndex(2f),
+            ) {
+                BrowseActionMessageBanner(
+                    message = actionMessage,
+                    onDismiss = onDismissActionMessage,
+                )
+            }
         }
     }
     SiteFeedCardActions(uiState, plugin, navigator, cards, actionTargetItem)

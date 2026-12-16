@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.runtime.Immutable
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.model.MediaItem
 
@@ -7,6 +8,7 @@ import com.raven.app.core.model.MediaItem
  * 卡片状态与操作的公开承载类型：收藏键、下载态、片库选择与卡片动作。
  * Home / SiteFeed 等公开屏幕入口用它收口参数，内部再映射为共享的 [BrowseCardActions]。
  */
+@Immutable
 data class BrowseCardBundle(
     val favoriteKeys: Set<String> = emptySet(),
     val downloadStates: Map<String, MediaCardDownloadState> = emptyMap(),

@@ -18,10 +18,11 @@ internal fun StorageCacheRows(
     onClearImageCache: () -> Unit,
     cacheSummaryText: String,
 ) {
+    val mediaCacheSize = RavenFormatters.formatByteSize(uiState.mediaCache.streamBytes + uiState.mediaCache.seekBytes)
+    val imageCacheSize = RavenFormatters.formatByteSize(uiState.mediaCache.imageBytes)
     RavenGroupedRow(
         title = "阅读缓存占用",
-        subtitle = "临时浏览图页缓存（不影响已永久下载的漫画与写真）",
-        value = cacheSummaryText,
+        subtitle = "当前 $cacheSummaryText · 临时浏览图页缓存（不影响已永久下载的漫画与写真）",
         icon = RavenIcons.Outlined.CleaningServices,
         enabled = !uiState.readingCache.isClearing,
         trailingContent = {
@@ -40,8 +41,7 @@ internal fun StorageCacheRows(
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedRow(
         title = "流媒体与 Seek 缓存",
-        subtitle = "视频分段 + 快进回看缓存，可随时安全释放",
-        value = RavenFormatters.formatByteSize(uiState.mediaCache.streamBytes + uiState.mediaCache.seekBytes),
+        subtitle = "当前 $mediaCacheSize · 视频分段 + 快进回看缓存，可随时安全释放",
         icon = RavenIcons.Outlined.Cached,
         enabled = !uiState.mediaCache.isClearing,
         trailingContent = {
@@ -59,8 +59,7 @@ internal fun StorageCacheRows(
     RavenGroupedDivider(insetWithIcon = true)
     RavenGroupedRow(
         title = "封面与缩略图缓存",
-        subtitle = "Coil 站点分区磁盘图片缓存（最高 64 MiB）",
-        value = RavenFormatters.formatByteSize(uiState.mediaCache.imageBytes),
+        subtitle = "当前 $imageCacheSize · Coil 站点分区磁盘图片缓存（最高 64 MiB）",
         icon = RavenIcons.Outlined.CleaningServices,
         enabled = !uiState.mediaCache.isClearing,
         trailingContent = {
@@ -79,10 +78,10 @@ internal fun StorageCacheRows(
 
 @Composable
 internal fun TotalCacheRow(uiState: SettingsUiState, onRequestClear: () -> Unit) {
+    val totalCacheSize = RavenFormatters.formatByteSize(uiState.totalCacheBytes)
     RavenGroupedRow(
         title = "统一缓存仪表盘",
-        subtitle = "全部临时缓存合计（绝不删除离线下载或收藏数据）",
-        value = RavenFormatters.formatByteSize(uiState.totalCacheBytes),
+        subtitle = "当前合计 $totalCacheSize · 绝不删除离线下载或收藏数据",
         icon = RavenIcons.Outlined.DeleteSweep,
         enabled = !uiState.readingCache.isClearing && !uiState.mediaCache.isClearing,
         trailingContent = {

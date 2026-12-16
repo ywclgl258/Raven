@@ -151,6 +151,79 @@ class ShelfDetailViewModel(
         }
     }
 
+    fun toggleSelectionMode(enabled: Boolean = !ephemeralState.value.selectionMode) {
+        if (target !is ShelfDetailTarget.Custom) return
+        ephemeralState.update {
+            it.copy(selectionMode = enabled, selectedKeys = if (enabled) it.selectedKeys else emptySet())
+        }
+    }
+
+    fun toggleSelectEntry(entry: ShelfEntryUi) {
+        if (target !is ShelfDetailTarget.Custom) return
+        ephemeralState.update { current ->
+            val key = entry.compositeKey
+            val next = if (key in current.selectedKeys) current.selectedKeys - key else current.selectedKeys + key
+            current.copy(selectionMode = true, selectedKeys = next)
+        }
+    }
+
+    fun selectAllVisible() {
+        if (target !is ShelfDetailTarget.Custom) return
+        val visible = uiState.value.visibleEntries.mapTo(linkedSetOf()) { it.compositeKey }
+        ephemeralState.update { it.copy(selectionMode = true, selectedKeys = visible) }
+    }
+
+    fun clearSelection() {
+        ephemeralState.update { it.copy(selectionMode = false, selectedKeys = emptySet()) }
+    }
+
+    fun removeSelected() {
+        val customTarget = target as? ShelfDetailTarget.Custom ?: return
+        val selected = uiState.value.visibleEntries.filter { it.compositeKey in uiState.value.selectedKeys }
+        if (selected.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            val removed = selected.count { entry ->
+                libraryActionResult { shelfRepository.removeItem(customTarget.shelfId, entry.siteId, entry.mediaId) }.isSuccess
+            }
+            ephemeralState.update {
+                it.copy(
+                    selectionMode = false,
+                    selectedKeys = emptySet(),
+                    message = if (removed > 0) "已从片单中移出 $removed 项作品" else "移出片单失败，请重试",
+                )
+            }
+        }
+    }
+
+    fun markSelectedCompleted(completed: Boolean) {
+        val customTarget = target as? ShelfDetailTarget.Custom ?: return
+        val selected = uiState.value.visibleEntries.filter { it.compositeKey in uiState.value.selectedKeys }
+        if (selected.isEmpty()) return
+        viewModelScope.launch(dispatchers.io) {
+            val updated = selected.count { entry ->
+                libraryActionResult {
+                    shelfRepository.setItemCompleted(
+                        shelfId = customTarget.shelfId,
+                        siteId = entry.siteId,
+                        mediaId = entry.mediaId,
+                        completed = completed,
+                    )
+                }.isSuccess
+            }
+            ephemeralState.update {
+                it.copy(
+                    selectionMode = false,
+                    selectedKeys = emptySet(),
+                    message = if (updated > 0) {
+                        if (completed) "已将 $updated 项标为已看" else "已将 $updated 项标为未看"
+                    } else {
+                        "批量更新状态失败，请重试"
+                    },
+                )
+            }
+        }
+    }
+
     fun updateCustomShelfMetadata(
         name: String,
         note: String,

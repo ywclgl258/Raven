@@ -3,7 +3,10 @@ package com.raven.app.feature.settings
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.model.ThemeMode
+import com.raven.app.core.sitespi.AuthMode
 
 internal enum class SettingsSheetKind {
     NONE,
@@ -39,7 +42,44 @@ internal enum class SettingsGroup(
 
     @StringRes
     fun hint(isDecoy: Boolean) = if (this == SYNC && isDecoy) R.string.settings_lan_hint else summary
+
+    fun statusValue(uiState: SettingsUiState): String? {
+        val s = uiState.settings
+        val isDecoy = uiState.isDecoySession
+        return when (this) {
+            GENERAL -> when (s.themeMode) {
+                ThemeMode.SYSTEM -> "跟随系统"
+                ThemeMode.LIGHT -> "浅色"
+                ThemeMode.DARK -> "深色"
+            }
+            PRIVACY -> when {
+                isDecoy -> if (s.incognitoMode) "无痕中" else null
+                s.incognitoMode -> "无痕中"
+                uiState.hasAppPin -> "已加锁"
+                else -> "未加锁"
+            }
+            SITES -> {
+                val expired = uiState.authSites.count { it.authMode != AuthMode.AgeConfirmation && it.authState.sessionExpired }
+                val total = uiState.authSites.size
+                val verified = uiState.authSites.count { it.authState.isAuthenticated }
+                when {
+                    expired > 0 -> "$expired 站过期"
+                    total > 0 -> "$verified/$total"
+                    else -> null
+                }
+            }
+            PLAYBACK -> "${s.preferredQuality} · ${formatSpeedShort(s.defaultPlaybackSpeed)}"
+            READING -> if (s.readerImageUpscaleScale > 1) "${s.readerImageUpscaleScale}× 超分" else "预加载 ${s.readerPrefetchPages} 页"
+            STORAGE -> RavenFormatters.formatByteSize(uiState.totalCacheBytes)
+            NOTIFICATIONS -> if (s.backgroundSubscriptionSync) "后台已开" else "已关闭"
+            SYNC -> null
+            ABOUT -> if (uiState.updateState is UpdateUiState.Available) "有新版本" else "v${uiState.appInfo.versionName}"
+        }
+    }
 }
+
+private fun formatSpeedShort(speed: Float): String =
+    if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "${speed}×"
 
 internal val settingsDirectory = listOf(
     listOf(SettingsGroup.GENERAL, SettingsGroup.PRIVACY, SettingsGroup.SITES),
@@ -56,4 +96,5 @@ internal class SettingsListContent(
     val onExpandAccounts: (Boolean) -> Unit,
     val upscale: UpscaleModelRowState,
     val snackbarHost: SnackbarHostState,
+    val searchQuery: String = "",
 )

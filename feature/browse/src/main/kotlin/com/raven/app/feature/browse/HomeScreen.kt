@@ -40,47 +40,57 @@ fun HomeScreen(
     val showSiteSwitcher = rememberSaveable { mutableStateOf(false) }
     val actionTargetItem = remember(uiState.homeSession, uiState.mediaKind) { mutableStateOf<MediaItem?>(null) }
 
+    val switcher = remember(viewModel, onToggleSafeCoverMode) {
+        SiteSwitcherActions(
+            onSelectSite = viewModel::selectSite,
+            onTogglePinSite = viewModel::togglePinnedSite,
+            onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
+            onDynamicSiteSortingChange = viewModel::setDynamicSiteSorting,
+            onReorderPinnedSites = viewModel::reorderPinnedSites,
+            onToggleSafeCoverMode = onToggleSafeCoverMode,
+        )
+    }
+    val cards = remember(viewModel, favoriteKeys, downloadStates, shelves, inspectedShelfIds) {
+        BrowseCardBundle(
+            favoriteKeys = favoriteKeys,
+            downloadStates = downloadStates,
+            shelves = shelves,
+            selectedShelfIds = inspectedShelfIds,
+            onToggleWatchLater = viewModel::toggleWatchLater,
+            onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadMedia = viewModel::downloadMedia,
+            onInspectShelfTarget = viewModel::inspectShelfTarget,
+            onToggleShelfMembership = viewModel::setShelfMembership,
+            onCreateShelfAndAdd = viewModel::createShelfAndAdd,
+        )
+    }
+    val feed = remember(viewModel, showSiteSwitcher, actionTargetItem) {
+        HomeFeedActions(
+            onOpenSiteSwitcher = {
+                viewModel.dismissSiteSwitchTutorial()
+                showSiteSwitcher.value = true
+            },
+            onRefresh = viewModel::refresh,
+            onLoadNextPage = viewModel::loadNextPage,
+            onDismissTutorial = viewModel::dismissSiteSwitchTutorial,
+            onDismissRestoredPosition = { viewModel.dismissRestoredPosition() },
+            onItemLongClick = { actionTargetItem.value = it },
+            onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf) },
+            onSelectLanguage = { language -> viewModel.selectComicLanguage(language) },
+            onSelectMediaKind = viewModel::selectMediaKind,
+            onToggleWatchLater = viewModel::toggleWatchLater,
+            onCompleteHomeTutorial = viewModel::completeHomeTutorial,
+            onSkipAllTutorials = viewModel::skipAllTutorials,
+        )
+    }
+
     CompositionLocalProvider(LocalSiteQuickPrefsProvider provides { siteQuickPrefsModel(navigator, siteId) }) {
         HomeScreenContent(
             uiState = uiState,
             navigator = navigator,
-            switcher = SiteSwitcherActions(
-                onSelectSite = viewModel::selectSite,
-                onTogglePinSite = viewModel::togglePinnedSite,
-                onSelectStartupDefaultSite = viewModel::setStartupDefaultSiteId,
-                onDynamicSiteSortingChange = viewModel::setDynamicSiteSorting,
-                onReorderPinnedSites = viewModel::reorderPinnedSites,
-                onToggleSafeCoverMode = onToggleSafeCoverMode,
-            ),
-            cards = BrowseCardBundle(
-                favoriteKeys = favoriteKeys,
-                downloadStates = downloadStates,
-                shelves = shelves,
-                selectedShelfIds = inspectedShelfIds,
-                onToggleWatchLater = viewModel::toggleWatchLater,
-                onToggleFavorite = viewModel::toggleFavorite,
-                onDownloadMedia = viewModel::downloadMedia,
-                onInspectShelfTarget = viewModel::inspectShelfTarget,
-                onToggleShelfMembership = viewModel::setShelfMembership,
-                onCreateShelfAndAdd = viewModel::createShelfAndAdd,
-            ),
-            feed = HomeFeedActions(
-                onOpenSiteSwitcher = {
-                    viewModel.dismissSiteSwitchTutorial()
-                    showSiteSwitcher.value = true
-                },
-                onRefresh = viewModel::refresh,
-                onLoadNextPage = viewModel::loadNextPage,
-                onDismissTutorial = viewModel::dismissSiteSwitchTutorial,
-                onDismissRestoredPosition = { viewModel.dismissRestoredPosition(uiState) },
-                onItemLongClick = { actionTargetItem.value = it },
-                onSaveBrowsePosition = { work, page, shelf -> viewModel.saveBrowsePosition(work, page, shelf, uiState) },
-                onSelectLanguage = { language -> viewModel.selectComicLanguage(language, siteId) },
-                onSelectMediaKind = viewModel::selectMediaKind,
-                onToggleWatchLater = viewModel::toggleWatchLater,
-                onCompleteHomeTutorial = viewModel::completeHomeTutorial,
-                onSkipAllTutorials = viewModel::skipAllTutorials,
-            ),
+            switcher = switcher,
+            cards = cards,
+            feed = feed,
             showSiteSwitcher = showSiteSwitcher,
             actionTargetItem = actionTargetItem,
             actionMessage = actionMessage,

@@ -122,7 +122,12 @@ data class DownloadsUiState(
     val integrityState: IntegrityAuditDialogState? = null,
     val isSyncingDisk: Boolean = false,
     val upscaleProgress: OfflineUpscaleProgress = OfflineUpscaleProgress(),
+    val availableStorageBytes: Long? = null,
+    val hasStorageError: Boolean = false,
 ) {
+    val isLowStorage: Boolean
+        get() = (availableStorageBytes != null && availableStorageBytes < LOW_STORAGE_THRESHOLD_BYTES) || hasStorageError
+
     val activeExtraFilterCount: Int
         get() {
             var count = 0
@@ -138,6 +143,10 @@ data class DownloadsUiState(
         DownloadStatusTab.IN_PROGRESS -> inProgressCount
         DownloadStatusTab.COMPLETED -> completedCount
         DownloadStatusTab.ATTENTION -> attentionCount
+    }
+
+    companion object {
+        const val LOW_STORAGE_THRESHOLD_BYTES: Long = 2L * 1024 * 1024 * 1024
     }
 }
 

@@ -20,6 +20,7 @@ import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedSwitchRow
 import com.raven.app.core.designsystem.component.RavenRadioButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.isRavenDynamicColorSupported
 import com.raven.app.core.model.ThemeMode
 
@@ -30,6 +31,7 @@ internal fun ThemeAppearanceSettings(
     onSelectMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
 ) {
+    val colors = LocalRavenColors.current
     Column(Modifier.selectableGroup()) {
         themeModeLabels.forEach { (option, label) ->
             val selected = mode == option
@@ -43,7 +45,7 @@ internal fun ThemeAppearanceSettings(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 RavenRadioButton(selected = selected, onClick = null)
-                Text(text = label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(text = label, style = MaterialTheme.typography.bodyLarge, color = colors.inkPrimary)
             }
         }
     }

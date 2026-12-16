@@ -32,29 +32,32 @@ internal fun SpreadReaderViewport(
 ) {
     val sheets = navigator.sheets
     val colorFilter = rememberReaderColorFilter(uiState.preferences)
-    val initialSheet = remember {
-        navigator.sheetIndex(uiState.currentPage).coerceIn(0, (sheets.size - 1).coerceAtLeast(0))
-    }
-    val pagerState = rememberPagerState(initialPage = initialSheet) { sheets.size }
     val isZoomedState = remember { mutableStateOf(false) }
     var isZoomed by isZoomedState
-    SpreadReaderEffects(
-            navigator, uiState, events, onSheetChanged, onZoomedChanged, pagerState, sheets,
-            isZoomedState,
-        )
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     val bookPostureSplit = rememberBookPostureSplit(viewportWidthPx)
     val surface = rememberReaderSurfacePalette(uiState)
 
-    HorizontalPager(
-        state = pagerState,
-        userScrollEnabled = !isZoomed,
-        beyondViewportPageCount = 1,
-        key = { idx -> sheets[idx].joinToString("-") },
-        modifier = Modifier
-            .fillMaxSize()
-            .onSizeChanged { viewportWidthPx = it.width },
-    ) { idx ->
+    key(uiState.spreadRtl) {
+        val initialSheet = remember {
+            navigator.sheetIndex(uiState.currentPage).coerceIn(0, (sheets.size - 1).coerceAtLeast(0))
+        }
+        val pagerState = rememberPagerState(initialPage = initialSheet) { sheets.size }
+        SpreadReaderEffects(
+            navigator, uiState, events, onSheetChanged, onZoomedChanged, pagerState, sheets,
+            isZoomedState,
+        )
+
+        HorizontalPager(
+            state = pagerState,
+            reverseLayout = uiState.spreadRtl,
+            userScrollEnabled = !isZoomed,
+            beyondViewportPageCount = 1,
+            key = { idx -> sheets[idx].joinToString("-") },
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { viewportWidthPx = it.width },
+        ) { idx ->
         val sheet = sheets[idx]
         SpreadSheetCanvas(
             sheet = ReaderSpreadSheet(
@@ -90,5 +93,6 @@ internal fun SpreadReaderViewport(
                 keyboardZoomSteps = keyboardZoomSteps.takeIf { pagerState.currentPage == idx },
             ),
         )
+        }
     }
 }

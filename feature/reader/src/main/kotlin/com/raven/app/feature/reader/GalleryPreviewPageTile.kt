@@ -49,7 +49,7 @@ internal fun BoxScope.PreviewPageBadges(pageNumber: Int, isCurrentPage: Boolean,
         Text(
             text = pageNumber.toString(),
             style = RavenTabularSmallStrongTextStyle,
-            color = colors.inkPrimary,
+            color = if (isCurrentPage) colors.onCrimsonFill else colors.inkPrimary,
         )
     }
 

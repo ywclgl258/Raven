@@ -67,6 +67,8 @@ internal fun PagedReaderCanvas(
                         customActions = viewport.tapZoneActions,
                     )
                 },
+                isRtl = viewport.isRtl,
+                onHorizontalEdgeTurn = { dir -> if (dir > 0) actions.onNextPage() else actions.onPreviousPage() },
             ),
         contentAlignment = Alignment.Center,
     ) {

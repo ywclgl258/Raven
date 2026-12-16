@@ -32,14 +32,21 @@ internal fun LazyListScope.historyEntries(
 ) {
     if (uiState.entries.isEmpty()) {
         item(key = "hist_empty") {
+            val isEmptyHistory = uiState.totalCount == 0
             RavenEmptyState(
-                title = if (uiState.totalCount == 0) "暂无观看与阅读历史" else "没有匹配的历史记录",
-                message = if (uiState.totalCount == 0) {
+                title = if (isEmptyHistory) "暂无观看与阅读历史" else "没有匹配的历史记录",
+                message = if (isEmptyHistory) {
                     "播放视频或阅读漫画写真时会自动记录进度，方便随时继续。"
                 } else {
                     "尝试更换关键词或清除筛选条件。"
                 },
                 icon = RavenIcons.Outlined.History,
+                actionLabel = if (isEmptyHistory) "去搜索作品" else "清除筛选",
+                onActionClick = if (isEmptyHistory) {
+                    { navigator.openSearch() }
+                } else {
+                    actions.filters.resetFilters
+                },
             )
         }
     } else {

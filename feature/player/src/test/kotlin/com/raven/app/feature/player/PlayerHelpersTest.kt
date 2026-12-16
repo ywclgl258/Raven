@@ -77,4 +77,13 @@ class PlayerHelpersTest {
         assertEquals("-10s", formatSignedSecondsDelta(-10_000L))
         assertEquals("0s", formatSignedSecondsDelta(0L))
     }
+
+    @Test
+    fun fineScrubMultiplierStepsAtFortyEightAndNinetySixDp() {
+        assertEquals(1.0f, resolveFineScrubMultiplier(0f), 0.001f)
+        assertEquals(1.0f, resolveFineScrubMultiplier(47.9f), 0.001f)
+        assertEquals(0.5f, resolveFineScrubMultiplier(48f), 0.001f)
+        assertEquals(0.5f, resolveFineScrubMultiplier(95.9f), 0.001f)
+        assertEquals(0.25f, resolveFineScrubMultiplier(96f), 0.001f)
+    }
 }

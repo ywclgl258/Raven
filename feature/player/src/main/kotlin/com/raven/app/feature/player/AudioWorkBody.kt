@@ -23,6 +23,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun AudioWorkBody(
@@ -30,6 +31,7 @@ internal fun AudioWorkBody(
     onOpenSearch: (String) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     ui: AudioWorkUiState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     layout: RavenWorkDetailLayout,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
@@ -51,6 +53,7 @@ internal fun AudioWorkBody(
                 )
                 AudioPlaybackPanel(
                     ui = ui,
+                    playbackProgress = playbackProgress,
                     onPrimaryPlayPause = actions.transport.playPrimaryAction,
                     onSeekTo = actions.transport.seekTo,
                     onSeekBy = actions.transport.seekBy,

@@ -95,7 +95,7 @@ internal fun LibraryTextInputField(
     val borderColor = when {
         isError -> colors.error
         focused -> colors.crimson.copy(alpha = 0.78f)
-        else -> colors.hairline
+        else -> colors.controlStroke
     }
 
     Column(
@@ -116,7 +116,7 @@ internal fun LibraryTextInputField(
                 .clip(RavenShapes.ControlShape)
                 .background(if (enabled) colors.surface2 else colors.surface1)
                 .border(
-                    width = if (focused || isError) 1.dp else 0.5.dp,
+                    width = 1.dp,
                     color = borderColor,
                     shape = RavenShapes.ControlShape,
                 )

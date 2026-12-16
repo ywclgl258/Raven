@@ -8,6 +8,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import com.raven.app.core.designsystem.state.shouldTreatScrubberGestureAsSeek
+import com.raven.app.core.designsystem.theme.RavenFeedbackController
+import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import kotlin.math.hypot
 
 internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
@@ -21,6 +23,7 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
     widthPx: Float,
     heightPx: Float,
     tapMemory: PlayerTapMemory,
+    feedback: RavenFeedbackController,
 ) {
     // Phase 1: classify tap vs long-press vs horizontal/vertical drag
     while (!drag.pointerReleased && drag.dragMode == ActiveDragMode.NONE && !drag.longPressTriggered) {
@@ -83,6 +86,11 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
                             surfaceWidthPx = widthPx,
                             sensitivitySeconds = input.value.state.sensitivitySeconds,
                         )
+                        drag.seekBoundaryEdge = when {
+                            drag.lastSeekTargetMs <= 0L -> -1
+                            drag.lastSeekTargetMs >= input.value.state.durationMs -> 1
+                            else -> 0
+                        }
                         input.value.drags.onSeekDragPreview(drag.lastSeekTargetMs, drag.lastSeekTargetMs - drag.seekStartMs)
                         ActiveDragMode.HORIZONTAL_SEEK
                     } else {
@@ -99,6 +107,11 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
                         minRatio = 0.01f,
                         maxRatio = 1f,
                     )
+                    drag.verticalBoundaryEdge = when {
+                        next <= 0.01f -> -1
+                        next >= 1f -> 1
+                        else -> 0
+                    }
                     input.value.drags.onBrightnessChange(next)
                     ActiveDragMode.LEFT_BRIGHTNESS
                 }
@@ -112,11 +125,17 @@ internal suspend fun AwaitPointerEventScope.classifyPlayerGesture(
                         minRatio = 0f,
                         maxRatio = 1f,
                     )
+                    drag.verticalBoundaryEdge = when {
+                        next <= 0f -> -1
+                        next >= 1f -> 1
+                        else -> 0
+                    }
                     input.value.drags.onVolumeChange(next)
                     ActiveDragMode.RIGHT_VOLUME
                 }
             }
             if (drag.dragMode != ActiveDragMode.NONE) {
+                feedback.perform(RavenFeedbackEffect.TAP)
                 change.consume()
             } else {
                 drag.gestureCancelled = true

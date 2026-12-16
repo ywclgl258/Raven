@@ -118,7 +118,7 @@ internal fun RavenExtendedNavigationRail(
                                 RavenPopBadge(
                                     count = badgeCount,
                                     containerColor = colors.crimsonFill,
-                                    contentColor = colors.inkPrimary,
+                                    contentColor = colors.onCrimsonFill,
                                 )
                             }
                         },

@@ -23,9 +23,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class DownloadsViewModel(
     internal val downloadGateway: LibraryDownloadGateway,
@@ -49,9 +51,11 @@ class DownloadsViewModel(
         viewModelScope, dispatchers, mediaTagCacheRepository, tagOverrideRepository, authorOverrideRepository, feedback,
     )
     internal val metadataEditor = metadataActions.state
+    private val availableSpaceBytes = MutableStateFlow<Long?>(null)
     private val stableDownloads = downloadGateway.downloads
         .map { items -> items.map { it.withoutLiveProgress() } }
         .distinctUntilChanged()
+        .onEach { refreshAvailableSpace() }
 
     private val liveProgress = downloadGateway.downloads
         .map { items -> items.associate { it.id to it.toProgressSnapshot() } }
@@ -86,13 +90,28 @@ class DownloadsViewModel(
         baseState,
         liveProgress,
         offlineUpscale?.progress ?: MutableStateFlow(OfflineUpscaleProgress()),
-    ) { base, progress, upscale ->
-        base.withLiveProgress(progress).copy(upscaleProgress = upscale)
+        availableSpaceBytes,
+    ) { base, progress, upscale, availBytes ->
+        base.withLiveProgress(progress).copy(
+            upscaleProgress = upscale,
+            availableStorageBytes = availBytes,
+        )
     }.flowOn(dispatchers.default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = DownloadsUiState(),
     )
+
+    init {
+        refreshAvailableSpace()
+    }
+
+    fun refreshAvailableSpace() {
+        viewModelScope.launch {
+            val bytes = withContext(dispatchers.io) { downloadGateway.availableDownloadSpaceBytes() }
+            if (bytes != null) availableSpaceBytes.value = bytes
+        }
+    }
 
     internal val batchActions = DownloadsBatchActions(
         viewModelScope, dispatchers, downloadGateway, siteRegistry, controls, uiState, feedback,

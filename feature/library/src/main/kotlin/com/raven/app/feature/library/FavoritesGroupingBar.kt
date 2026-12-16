@@ -52,7 +52,7 @@ internal fun FavoritesGroupingBar(
 
 private fun FavoriteGroupMode.icon() = when (this) {
     FavoriteGroupMode.FOLDER -> RavenIcons.Outlined.Folder
-    FavoriteGroupMode.TAG -> RavenIcons.Outlined.Translate
+    FavoriteGroupMode.TAG -> RavenIcons.Outlined.Tag
     FavoriteGroupMode.AUTHOR -> RavenIcons.Outlined.Person
     FavoriteGroupMode.SITE -> RavenIcons.Outlined.Public
     FavoriteGroupMode.KIND -> RavenIcons.Outlined.Category

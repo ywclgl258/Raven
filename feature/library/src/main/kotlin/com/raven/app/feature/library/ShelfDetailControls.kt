@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 internal class ShelfDetailControls(
     showFilters: MutableState<Boolean>,
     searchExpanded: MutableState<Boolean>,
+    reorderMode: MutableState<Boolean>,
     showSortSheet: MutableState<Boolean>,
     showOfflinePrepSheet: MutableState<Boolean>,
     showEditSheet: MutableState<Boolean>,
@@ -21,6 +22,7 @@ internal class ShelfDetailControls(
 ) {
     var showFilters by showFilters
     var searchExpanded by searchExpanded
+    var reorderMode by reorderMode
     var showSortSheet by showSortSheet
     var showOfflinePrepSheet by showOfflinePrepSheet
     var showEditSheet by showEditSheet
@@ -32,13 +34,14 @@ internal class ShelfDetailControls(
 internal fun rememberShelfDetailControls(): ShelfDetailControls {
     val showFiltersState = rememberSaveable { mutableStateOf(false) }
     val searchExpandedState = rememberSaveable { mutableStateOf(false) }
+    val reorderModeState = rememberSaveable { mutableStateOf(false) }
     val showSortSheetState = rememberSaveable { mutableStateOf(false) }
     val showOfflinePrepSheetState = rememberSaveable { mutableStateOf(false) }
     val showEditSheetState = rememberSaveable { mutableStateOf(false) }
     val showDeleteConfirmState = rememberSaveable { mutableStateOf(false) }
     val activeEntryMenuState = remember { mutableStateOf<ShelfEntryUi?>(null) }
     val controls = ShelfDetailControls(
-        showFiltersState, searchExpandedState, showSortSheetState, showOfflinePrepSheetState,
+        showFiltersState, searchExpandedState, reorderModeState, showSortSheetState, showOfflinePrepSheetState,
         showEditSheetState, showDeleteConfirmState, activeEntryMenuState,
     )
     return controls

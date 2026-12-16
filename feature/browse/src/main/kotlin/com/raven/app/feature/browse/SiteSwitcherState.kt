@@ -1,5 +1,6 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.runtime.Immutable
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteId
 
@@ -17,6 +18,7 @@ data class SiteSwitcherState(
 )
 
 /** 站点切换器动作：选站、置顶、启动默认站、排序与封面模式。 */
+@Immutable
 data class SiteSwitcherActions(
     val onSelectSite: (SiteId) -> Unit = {},
     val onTogglePinSite: (SiteId) -> Unit = {},

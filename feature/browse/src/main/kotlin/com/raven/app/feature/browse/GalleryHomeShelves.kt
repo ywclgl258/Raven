@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.offset
 import com.raven.app.core.designsystem.component.RavenFilterChip
 import com.raven.app.core.designsystem.component.RavenGalleryCard
 import com.raven.app.core.designsystem.component.RavenHorizontalShelf
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.FeedSection
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.toSiteFeedRoute
@@ -54,7 +55,7 @@ internal fun LazyStaggeredGridScope.gallerySectionShelves(
 internal fun HomeUiState.galleryProgress(item: MediaItem): Float? =
     if (item.kind.isAudio) watchProgressMap[item.id] else readingProgressMap[item.id]
 
-internal val GalleryGridInset = 12.dp
+internal val GalleryGridInset = RavenSpacing.ScreenHorizontal
 
 /** A full-line shelf owns its 16 dp content padding. Let its scroll viewport reach both screen edges. */
 internal fun LazyStaggeredGridScope.galleryShelf(key: String, contentType: String, content: @Composable () -> Unit) {

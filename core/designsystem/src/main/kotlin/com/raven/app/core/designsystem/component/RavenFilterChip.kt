@@ -5,6 +5,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -83,6 +84,7 @@ internal fun RavenFilterChipImpl(
     val reduceTransparency = LocalReduceTransparency.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val usesSharedHighlight = highlightState != null && highlightKey != null && !motionReduced
     val colorSpec = if (motionReduced) {
         snap<Color>()
@@ -99,7 +101,7 @@ internal fun RavenFilterChipImpl(
         colorSpec,
         label = "ravenChipContentColor",
     )
-    val borderColor by animateColorAsState(
+    val borderColorState = animateColorAsState(
         resolveFilterChipBorderColor(colors, enabled, selected),
         colorSpec,
         label = "ravenChipBorderColor",
@@ -109,7 +111,7 @@ internal fun RavenFilterChipImpl(
         onClick()
     }
     val chipRimModifier = Modifier.filterChipRimModifier(
-        colors, enabled, selected, usesSharedHighlight, reduceTransparency, borderColor,
+        colors, enabled, selected, usesSharedHighlight, reduceTransparency, borderColorState,
     )
     FilterChipContent(
         modifier = modifier
@@ -118,6 +120,7 @@ internal fun RavenFilterChipImpl(
             .then(clickModifier),
         label = label,
         selected = selected,
+        isFocused = isFocused,
         contentColor = contentColor,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
@@ -136,6 +139,7 @@ private fun FilterChipContent(
     modifier: Modifier,
     label: String,
     selected: Boolean,
+    isFocused: Boolean,
     contentColor: Color,
     leadingIcon: ImageVector?,
     trailingIcon: ImageVector?,
@@ -154,6 +158,7 @@ private fun FilterChipContent(
         Row(
             modifier = Modifier
                 .heightIn(min = 34.dp)
+                .ravenFocusRing(focused = isFocused && enabled, shape = RavenShapes.PillShape, enabled = enabled)
                 .ravenHighlightTarget(
                     state = if (usesSharedHighlight) highlightState else null,
                     key = if (usesSharedHighlight) highlightKey else null,
@@ -209,12 +214,21 @@ private fun FilterChipDismissButton(
     onDismiss: () -> Unit,
 ) {
     val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     Box(
         modifier = Modifier
+            .ravenTouchTarget(minSize = 48.dp)
             .size(32.dp)
+            .ravenFocusRing(focused = isFocused && enabled, shape = CircleShape, enabled = enabled)
             .clip(CircleShape)
             .semantics { contentDescription = "移除 $label" }
-            .clickable(enabled = enabled, role = Role.Button) {
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+            ) {
                 feedback.perform(RavenFeedbackEffect.TAP)
                 onDismiss()
             },

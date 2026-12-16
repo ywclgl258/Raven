@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
 import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.FavoriteItem
 
 @Composable
@@ -34,6 +35,7 @@ internal fun FavoritesWaterfallContent(
     onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
     onOrganize: (FavoriteItem) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -46,13 +48,13 @@ internal fun FavoritesWaterfallContent(
                 .libraryStaggeredDragSelect(gridState, orderedKeys, onSelectKeys = actions.selection.selectRange)
                 .testTag("favorites_waterfall_grid"),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = RavenSpacing.ScreenHorizontal,
+                end = RavenSpacing.ScreenHorizontal,
                 top = contentTopPadding,
                 bottom = if (uiState.selectionMode) 96.dp else 24.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 10.dp,
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
         ) {
             item(key = "fav_grouping_bar", span = StaggeredGridItemSpan.FullLine) {
                 FavoritesGroupingBar(uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange, 0.dp)
@@ -60,7 +62,11 @@ internal fun FavoritesWaterfallContent(
 
             if (uiState.items.isEmpty()) {
                 item(key = "fav_empty", span = StaggeredGridItemSpan.FullLine) {
-                    FavoritesEmptyState(uiState)
+                    FavoritesEmptyState(
+                        uiState = uiState,
+                        onSearch = onOpenSearch,
+                        onResetFilters = actions.filters.resetFilters,
+                    )
                 }
             } else {
                 uiState.sections.forEach { section ->
@@ -72,7 +78,15 @@ internal fun FavoritesWaterfallContent(
                             items = section.items,
                             key = { favoriteItemKey(section, it, uiState.groupMode) },
                         ) { fav ->
-                            FavoriteWaterfallItem(fav, uiState, onFavoriteClick, actions.selection.toggleSelectItem, onAddToShelf, actions.item.removeFavorite)
+                            FavoriteWaterfallItem(
+                                fav = fav,
+                                uiState = uiState,
+                                onClick = onFavoriteClick,
+                                onLongClick = actions.selection.toggleSelectItem,
+                                onAddToShelf = onAddToShelf,
+                                onRemove = actions.item.removeFavorite,
+                                onOrganize = onOrganize,
+                            )
                         }
                     }
                 }
@@ -97,6 +111,7 @@ private fun FavoriteWaterfallItem(
     onLongClick: (FavoriteItem) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
     onRemove: (FavoriteItem) -> Unit,
+    onOrganize: (FavoriteItem) -> Unit,
 ) {
     val selected = fav.compositeKey in uiState.selectedKeys
     val siteLabel = uiState.siteLabels[fav.siteId] ?: fav.siteId.value
@@ -113,6 +128,7 @@ private fun FavoriteWaterfallItem(
             onLongClick = { onLongClick(fav) },
             onAddToShelf = { onAddToShelf(fav) },
             onRemove = { onRemove(fav) },
+            onOrganize = { onOrganize(fav) },
         )
     } else {
         FavoriteShortWaterfallCard(
@@ -127,14 +143,21 @@ private fun FavoriteWaterfallItem(
 }
 
 @Composable
-internal fun FavoritesEmptyState(uiState: FavoritesUiState) {
+internal fun FavoritesEmptyState(
+    uiState: FavoritesUiState,
+    onSearch: () -> Unit = {},
+    onResetFilters: () -> Unit = {},
+) {
+    val isEmptyCollection = uiState.totalCount == 0
     RavenEmptyState(
-        title = if (uiState.totalCount == 0) "暂无收藏内容" else "没有匹配的收藏",
-        message = if (uiState.totalCount == 0) {
+        title = if (isEmptyCollection) "暂无收藏内容" else "没有匹配的收藏",
+        message = if (isEmptyCollection) {
             "在作品页点收藏，就能在这里按站点、标签或作者查找。"
         } else {
             "尝试清除搜索关键词，或切换分组方式。"
         },
         icon = RavenIcons.Outlined.FavoriteBorder,
+        actionLabel = if (isEmptyCollection) "去搜索作品" else "清除筛选",
+        onActionClick = if (isEmptyCollection) onSearch else onResetFilters,
     )
 }

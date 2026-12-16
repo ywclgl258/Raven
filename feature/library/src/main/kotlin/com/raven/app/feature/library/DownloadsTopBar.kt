@@ -63,13 +63,7 @@ internal fun BoxScope.DownloadsTopBar(
                     )
                     if (uiState.items.isNotEmpty()) {
                         RavenIconButton(
-                            onClick = {
-                                if (uiState.selectionMode) {
-                                    actions.selection.clearSelection()
-                                } else {
-                                    actions.selection.selectAllVisible()
-                                }
-                            },
+                            onClick = actions.selection.toggleSelectionMode,
                             modifier = Modifier.testTag("downloads_multi_select_button"),
                             contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
                         ) {

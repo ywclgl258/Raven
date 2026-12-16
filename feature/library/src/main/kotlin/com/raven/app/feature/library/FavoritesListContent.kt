@@ -31,6 +31,7 @@ internal fun FavoritesListContent(
     onSearchExpandedChange: (Boolean) -> Unit,
     onAddToShelf: (FavoriteItem) -> Unit,
     onOrganize: (FavoriteItem) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     val orderedKeys = remember(uiState.items) { uiState.items.map { it.compositeKey } }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -46,7 +47,13 @@ internal fun FavoritesListContent(
                 FavoritesGroupingBar(uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange, 16.dp)
             }
             if (uiState.items.isEmpty()) {
-                item(key = "fav_empty") { FavoritesEmptyState(uiState) }
+                item(key = "fav_empty") {
+                    FavoritesEmptyState(
+                        uiState = uiState,
+                        onSearch = onOpenSearch,
+                        onResetFilters = actions.filters.resetFilters,
+                    )
+                }
             } else {
                 uiState.sections.forEach { section ->
                     item(key = "hdr_${section.key}") {

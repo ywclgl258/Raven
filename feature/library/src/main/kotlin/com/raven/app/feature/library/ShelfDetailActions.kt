@@ -17,12 +17,18 @@ internal data class ShelfDetailFilterActions(
     val onResetFilters: () -> Unit,
 )
 
-/** 条目级操作：手动排序、标记完成与移出片单。 */
+/** 条目级操作：手动排序、标记完成、多选与移出片单。 */
 internal data class ShelfDetailEntryActions(
     val onMoveUp: (SiteId, String) -> Unit,
     val onMoveDown: (SiteId, String) -> Unit,
     val onToggleCompleted: (ShelfEntryUi) -> Unit,
     val onRemoveItem: (SiteId, String) -> Unit,
+    val onToggleSelectionMode: () -> Unit = {},
+    val onToggleSelectEntry: (ShelfEntryUi) -> Unit = {},
+    val onSelectAllVisible: () -> Unit = {},
+    val onClearSelection: () -> Unit = {},
+    val onRemoveSelected: () -> Unit = {},
+    val onMarkSelectedCompleted: (Boolean) -> Unit = {},
 )
 
 /** 队列播放与批量下载入口。 */

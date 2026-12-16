@@ -10,6 +10,7 @@ internal class HistoryFilterActions(
     val selectMediaFilter: (LibraryMediaFilter) -> Unit,
     val selectCompletionFilter: (ShelfCompletionFilter) -> Unit,
     val selectSiteFilter: (SiteId?) -> Unit,
+    val resetFilters: () -> Unit = {},
 )
 
 /** 多选模式与批量选择。 */
@@ -53,6 +54,7 @@ internal fun historyScreenActions(viewModel: HistoryViewModel): HistoryScreenAct
             selectMediaFilter = viewModel::selectMediaFilter,
             selectCompletionFilter = viewModel::selectCompletionFilter,
             selectSiteFilter = viewModel::selectSiteFilter,
+            resetFilters = viewModel::resetFilters,
         ),
         selection = HistorySelectionActions(
             toggleSelectionMode = { viewModel.toggleSelectionMode() },

@@ -33,6 +33,7 @@ internal fun PlayerKeyboardControls(
             KeyEvent.KEYCODE_SPACE -> if (firstPress) {
                 onTogglePlayPause()
                 overlay.controlsVisible = true
+                overlay.markControlsInteraction()
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> if (pressed) onSeekByConfiguredStep(false)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (pressed) onSeekByConfiguredStep(true)
@@ -46,6 +47,7 @@ internal fun PlayerKeyboardControls(
                 val delta = if (event.keyCode == KeyEvent.KEYCODE_LEFT_BRACKET) -0.25f else 0.25f
                 onSetSessionSpeed(currentEffectiveSpeed() + delta)
                 overlay.controlsVisible = true
+                overlay.markControlsInteraction()
             }
             else -> return@rememberUpdatedState false
         }

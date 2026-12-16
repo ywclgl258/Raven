@@ -1,10 +1,12 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteDescriptor
 
+@Immutable
 internal class BrowseCardActions(
     val onToggleWatchLater: (MediaItem) -> Unit,
     val favoriteKeys: Set<String>,

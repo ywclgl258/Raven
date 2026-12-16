@@ -79,10 +79,16 @@ internal fun GalleryMasonryHome(
     val onRestore = rememberHomePositionRestore(uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) gridState.scrollToItem(it) else gridState.animateScrollToItem(it) },
     ) { index, _ ->
-        val hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null
         val hasReadingResume = if (uiState.isAudioHome) uiState.continueWatching.isNotEmpty()
             else uiState.resumeReading != null || uiState.continueReading.size > 1
-        index + listOf(hasTopBanner, hasReadingResume, uiState.featuredSections.isNotEmpty()).count { it } + sectionPreviews.size
+        resolveGalleryRestoreTargetIndex(
+            itemIndex = index,
+            hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null,
+            showHomeInlineGuide = uiState.showHomeInlineGuide,
+            hasReadingResume = hasReadingResume,
+            hasFeaturedSections = uiState.featuredSections.isNotEmpty(),
+            sectionCount = sectionPreviews.size,
+        )
     }
     val chrome = rememberGalleryChrome(uiState, activeSite)
 
@@ -215,4 +221,22 @@ internal fun BoxScope.GalleryTopBar(
             }
         }
     }
+}
+
+/** Computes the LazyStaggeredGrid item index for restoring a masonry item, accounting for inline guide cards. */
+internal fun resolveGalleryRestoreTargetIndex(
+    itemIndex: Int,
+    hasTopBanner: Boolean,
+    showHomeInlineGuide: Boolean,
+    hasReadingResume: Boolean,
+    hasFeaturedSections: Boolean,
+    sectionCount: Int,
+): Int {
+    val headers = listOf(
+        hasTopBanner,
+        showHomeInlineGuide,
+        hasReadingResume,
+        hasFeaturedSections,
+    ).count { it }
+    return itemIndex + headers + sectionCount
 }

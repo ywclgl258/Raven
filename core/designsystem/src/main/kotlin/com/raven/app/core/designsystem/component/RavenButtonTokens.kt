@@ -94,9 +94,9 @@ internal fun liftContainerBy6Percent(base: Color, liftTint: Color): Color =
  * Resolves the Raven Design System v3.1 2-axis button palette (`emphasis × tone`):
  *
  * Valid combinations:
- * - `High + Brand`: filled `crimsonFill` + `inkPrimary` (4.78:1 AA)
+ * - `High + Brand`: filled `crimsonFill` + `onCrimsonFill` (>= 4.5:1 AA)
  * - `High + Inverse`: high-contrast cinema CTA `primaryCtaContainer` + `primaryCtaInk`
- * - `High + Danger`: filled destructive `errorFill` + `inkPrimary` (4.75:1 AA)
+ * - `High + Danger`: filled destructive `errorFill` + `onErrorFill` (>= 4.5:1 AA)
  * - `Medium + Brand`: crimson-tinted surface + `crimsonText` + subtle crimson border
  * - `Medium + Neutral`: surface-derived via [resolveMediumNeutralContainer] + `inkPrimary` + `controlStroke`
  * - `Medium + Danger`: surface-derived container + `error` ink + error border
@@ -127,9 +127,9 @@ private fun resolveHighButtonPalette(
 ): RavenButtonPalette = when (tone) {
     RavenButtonTone.Brand -> RavenButtonPalette(
         containerColor = colors.crimsonFill,
-        contentColor = colors.inkPrimary,
+        contentColor = colors.onCrimsonFill,
         borderColor = null,
-        hoverContainerColor = liftContainerBy6Percent(colors.crimsonFill, colors.inkPrimary),
+        hoverContainerColor = liftContainerBy6Percent(colors.crimsonFill, colors.onCrimsonFill),
         disabledContainerColor = colors.surface2,
         disabledContentColor = colors.inkQuaternary,
         fontWeight = FontWeight.SemiBold,
@@ -145,9 +145,9 @@ private fun resolveHighButtonPalette(
     )
     RavenButtonTone.Danger -> RavenButtonPalette(
         containerColor = colors.errorFill,
-        contentColor = colors.inkPrimary,
+        contentColor = colors.onErrorFill,
         borderColor = null,
-        hoverContainerColor = liftContainerBy6Percent(colors.errorFill, colors.inkPrimary),
+        hoverContainerColor = liftContainerBy6Percent(colors.errorFill, colors.onErrorFill),
         disabledContainerColor = colors.surface2,
         disabledContentColor = colors.inkQuaternary,
         fontWeight = FontWeight.SemiBold,

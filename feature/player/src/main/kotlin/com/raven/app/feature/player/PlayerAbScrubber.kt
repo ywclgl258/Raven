@@ -59,6 +59,7 @@ internal fun PlayerAbScrubber(
     timeBookmarks: List<TimeBookmark> = emptyList(),
     skipRule: SeriesSkipRule? = null,
     isScrubbing: Boolean = false,
+    onScrubSpeedChange: (Float) -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val playedFraction = fractionOf(positionMs, durationMs)
@@ -69,7 +70,7 @@ internal fun PlayerAbScrubber(
     Box(
         modifier = modifier.scrubberInput(
             durationMs, onScrubStart, onScrubMove, onScrubEnd, onScrubCancel,
-            timeBookmarks, playedFraction,
+            timeBookmarks, playedFraction, onScrubSpeedChange,
         ),
         contentAlignment = Alignment.Center,
     ) {

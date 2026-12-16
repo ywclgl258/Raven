@@ -41,10 +41,10 @@ internal fun novelSettingsPages(
     onSelectFontFamily: (NovelFontFamily) -> Unit,
     onSelectPageAnimation: (NovelPageAnimation) -> Unit,
 ) = listOf(
-    ReaderSettingsPage(ReaderSection.TYPOGRAPHY, "排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune) {
+    ReaderSettingsPage(ReaderSection.TYPOGRAPHY, "排版", "字体、字号、行距与边距", RavenIcons.Outlined.Tune, livePreview = true) {
         NovelTypographyTab(typography, display.fontFamily, onSelectFontFamily, onUpdateTypography)
     },
-    ReaderSettingsPage(ReaderSection.THEME, "主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette) {
+    ReaderSettingsPage(ReaderSection.THEME, "主题", "阅读背景与文字配色", RavenIcons.Outlined.Palette, livePreview = true) {
         NovelThemeTab(typography.themeId) { id -> onUpdateTypography { it.copy(themeId = id) } }
     },
     ReaderSettingsPage(ReaderSection.READING, "阅读", "翻页方式与阅读辅助", RavenIcons.Outlined.AutoStories) {

@@ -54,7 +54,7 @@ internal fun ReaderBottomChromeSurface(
                         actions.onScrubPreview, actions.onScrubCommit, scrubState.pages, scrubState.currentPage,
                         scrubState.totalPages, scrubState.maxIdx, scrubState.currentIdx, scrubState.scrubInteractions,
                         scrubState.displayPage, scrubState.isScrubbingState, scrubState.scrubIndexState,
-                        isRtl = uiState.preferences.mode == ReaderMode.RTL,
+                        isRtl = isReaderSliderRtl(uiState.preferences.mode, uiState.spreadRtl),
                         onJumpToPage = actions.onJumpToPage,
                     )
                 }
@@ -62,3 +62,6 @@ internal fun ReaderBottomChromeSurface(
         }
     }
 }
+
+internal fun isReaderSliderRtl(mode: ReaderMode, spreadRtl: Boolean): Boolean =
+    mode == ReaderMode.RTL || (mode == ReaderMode.SPREAD && spreadRtl)

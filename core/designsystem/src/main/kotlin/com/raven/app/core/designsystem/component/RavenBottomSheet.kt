@@ -127,6 +127,7 @@ fun RavenBottomSheet(
             secure = style.secure,
             tier = style.tier, opaque = style.opaque,
             enableWindowBlur = style.enableWindowBlur,
+            scrimAlpha = style.scrimAlpha,
         ) { sheetContent(it, true) }
     }
 }
@@ -143,7 +144,7 @@ private fun RavenAnchoredSheet(
     confirmValueChange: (SheetValue) -> Boolean,
     dismissOnBackPress: Boolean,
     secure: Boolean,
-    tier: RavenMaterialTier, opaque: Boolean, enableWindowBlur: Boolean,
+    tier: RavenMaterialTier, opaque: Boolean, enableWindowBlur: Boolean, scrimAlpha: Float?,
     content: @Composable (Modifier) -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -184,12 +185,9 @@ private fun RavenAnchoredSheet(
         contentColor = colors.inkPrimary,
         tonalElevation = 0.dp,
         // Default sheets skip FLAG_BLUR_BEHIND (jank); the opt-in sheet pairs blur with a lighter scrim.
-        scrimColor = colors.canvas.copy(alpha = resolveSheetScrimAlpha(blurActive = windowBlurActive)),
+        scrimColor = colors.canvas.copy(alpha = scrimAlpha?.coerceIn(0f, 1f) ?: resolveSheetScrimAlpha(windowBlurActive)),
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = dismissOnBackPress,
-            shouldDismissOnClickOutside = dismissOnScrimClick,
-        ),
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = dismissOnBackPress, shouldDismissOnClickOutside = dismissOnScrimClick),
         dragHandle = null,
     ) {
         RavenSecureWindowEffect(secure = secure)
@@ -200,11 +198,7 @@ private fun RavenAnchoredSheet(
         }
         val shortMaxHeight = resolveAnchoredSheetMaxHeight(rememberRavenWindowSize().heightDp)
         val detentModifier = Modifier.anchoredSheetDetent(detent, shortMaxHeight)
-        val sheetBackdropModifier = if (frosted) {
-            Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier)
-        } else {
-            Modifier
-        }
+        val sheetBackdropModifier = if (frosted) Modifier.ravenFrostedBackdropLayer(shape = RavenShapes.SheetShape, tier = tier) else Modifier
         val heightCapModifier = if (shortMaxHeight != null) Modifier.heightIn(max = shortMaxHeight) else Modifier
         Column(modifier = Modifier.fillMaxWidth().then(heightCapModifier).then(sheetBackdropModifier)) {
             RavenSheetDragHandle()

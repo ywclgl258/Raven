@@ -11,6 +11,7 @@ import com.raven.app.core.designsystem.theme.RavenTheme
 import com.raven.app.core.media.playback.AudioPlaybackState
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +63,7 @@ class AudioPlaybackPanelTest {
                 RavenTheme {
                     AudioPlaybackPanel(
                         ui = state(active = false),
+                        playbackProgress = MutableStateFlow(AudioProgressSnapshot()),
                         onPrimaryPlayPause = {},
                         onSeekTo = {},
                         onSeekBy = {},
@@ -91,6 +93,7 @@ class AudioPlaybackPanelTest {
                 RavenTheme {
                     AudioPlaybackPanel(
                         ui = state(active = true),
+                        playbackProgress = MutableStateFlow(AudioProgressSnapshot(30_000L, 120_000L)),
                         onPrimaryPlayPause = {},
                         onSeekTo = {},
                         onSeekBy = {},

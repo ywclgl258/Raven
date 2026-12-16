@@ -65,8 +65,15 @@ internal fun PlayerControlsOverlay(
 
         PlayerWaitingOverlay(waitingLabel)
         PlayerErrorOverlay(
-            uiState, errors.onRetry, errors.onOpenLocalLibrary, errors.onOpenSiteAccount,
-            errors.onOpenExternalPlayers, activeError, errors.onOpenSiteChallenge,
+            uiState = uiState,
+            onRetry = errors.onRetry,
+            onOpenLocalLibrary = errors.onOpenLocalLibrary,
+            onOpenSiteAccount = errors.onOpenSiteAccount,
+            onOpenExternalPlayers = errors.onOpenExternalPlayers,
+            activeError = activeError,
+            onOpenSiteChallenge = errors.onOpenSiteChallenge,
+            canSwitchQuality = uiState.canChooseQuality && !uiState.local.isLocalVideoMissing,
+            onOpenQualitySheet = transport.onOpenQualitySheet,
         )
         PlayerQueueOverlay(
             uiState, queue.onConfirmQueueNext, queue.onEndQueue, queue.onOpenQueue,

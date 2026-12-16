@@ -12,12 +12,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.LocalRavenDarkTheme
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.ambientHeroGlowBrush
+import com.raven.app.core.designsystem.theme.resolveOpticalBackdropAlphas
 
 @Composable
 internal fun RavenAnimatedTopBarSurface(
@@ -30,7 +33,10 @@ internal fun RavenAnimatedTopBarSurface(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val darkTheme = LocalRavenDarkTheme.current
+    val motionReduced = LocalMotionReduced.current
     val reduceTransparency = LocalReduceTransparency.current
+    val noBlurLook = !RavenMotion.supportsNativeBlur(reduceTransparency = reduceTransparency)
     val showFeather = shouldRenderEdgeToEdgeFeather(reduceTransparency)
     val bottomSpecularHairline = rememberTopBarHairline()
     Box(
@@ -38,7 +44,10 @@ internal fun RavenAnimatedTopBarSurface(
             .fillMaxWidth()
             .drawTopBarBackdrop(
                 colors = colors,
+                darkTheme = darkTheme,
+                noBlurLook = noBlurLook,
                 reduceTransparency = reduceTransparency,
+                motionReduced = motionReduced,
                 showStatusFeather = showFeather && applyStatusBarsPadding,
                 ambientTint = ambientTint,
                 ambientGlowAlpha = ambientGlowAlpha,
@@ -64,7 +73,10 @@ internal fun RavenAnimatedTopBarSurface(
 
 private fun Modifier.drawTopBarBackdrop(
     colors: RavenExtendedColors,
+    darkTheme: Boolean,
+    noBlurLook: Boolean,
     reduceTransparency: Boolean,
+    motionReduced: Boolean,
     showStatusFeather: Boolean,
     ambientTint: Color?,
     ambientGlowAlpha: Float,
@@ -74,12 +86,13 @@ private fun Modifier.drawTopBarBackdrop(
     val frostedBrush = if (reduceTransparency) {
         null
     } else {
+        val (topAlpha, bottomAlpha) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
         Brush.verticalGradient(
-            listOf(colors.surface2.copy(alpha = spec.topAlpha), colors.surface1.copy(alpha = spec.bottomAlpha)),
+            listOf(colors.surface2.copy(alpha = topAlpha), colors.surface1.copy(alpha = bottomAlpha)),
         )
     }
     val featherBrush = if (showStatusFeather) topBarStatusFeather(colors.canvas) else null
-    val ambientBrush = ambientHeroGlowBrush(size, ambientTint, ambientGlowAlpha, reduceTransparency)
+    val ambientBrush = ambientHeroGlowBrush(size, ambientTint, ambientGlowAlpha, reduceTransparency, motionReduced)
     onDrawBehind {
         // Read the scroll fraction in the draw phase so scrolling does not recompose the bar.
         val resolvedFraction = readFraction()

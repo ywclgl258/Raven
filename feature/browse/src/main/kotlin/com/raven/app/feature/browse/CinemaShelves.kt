@@ -22,6 +22,7 @@ import com.raven.app.core.designsystem.component.RavenSectionHeader
 import com.raven.app.core.designsystem.component.RavenVideoCard
 import com.raven.app.core.designsystem.component.shelfCoverWidth
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteDescriptor
@@ -33,7 +34,7 @@ internal fun LazyListScope.continueWatchingShelf(
     navigator: BrowseNavigator,
 ) {
     if (uiState.continueWatching.isNotEmpty()) {
-        item(key = "cinema_continue_watching") { PlaybackShelf(actions, uiState, navigator) }
+        item(key = "cinema_continue_watching", contentType = "shelf") { PlaybackShelf(actions, uiState, navigator) }
     }
 }
 
@@ -66,7 +67,7 @@ private fun PlaybackShelf(actions: HomeFeedActions, uiState: HomeUiState, naviga
         onActionClick = navigator::openHistory,
         modifier = Modifier.testTag(if (audio) "home_continue_listening_shelf" else "home_continue_watching_shelf"),
     ) {
-        items(uiState.continueWatching, key = { "cw_${it.compositeKey}" }) { wp ->
+        items(uiState.continueWatching, key = { "cw_${it.compositeKey}" }, contentType = { "continue_watching" }) { wp ->
             val item = MediaItem(
                 siteId = wp.siteId,
                 id = wp.mediaId,
@@ -96,7 +97,7 @@ internal fun LazyListScope.cinemaSectionShelves(
 ) {
     uiState.sections.forEach { section ->
         val seeAll = section.seeAllRequest
-        item(key = "cinema_section_${section.id}") {
+        item(key = "cinema_section_${section.id}", contentType = "shelf") {
             RavenHorizontalShelf(
                 title = section.title,
                 subtitle = section.subtitle.ifBlank { null },
@@ -112,6 +113,7 @@ internal fun LazyListScope.cinemaSectionShelves(
                     itemsIndexed(
                         items = section.items.take(10),
                         key = { idx, item -> "rank_${section.id}_${idx}_${item.browseKey}" },
+                        contentType = { _, _ -> "ranked_card" },
                     ) { index, item ->
                         RavenRankedVideoCard(
                             rank = index + 1,
@@ -126,6 +128,7 @@ internal fun LazyListScope.cinemaSectionShelves(
                     items(
                         items = section.items,
                         key = { "sec_${section.id}_${it.browseKey}" },
+                        contentType = { "video_card" },
                     ) { item ->
                         RavenVideoCard(
                             item = item,
@@ -152,7 +155,7 @@ internal fun LazyListScope.cinemaPrimaryRows(
     primaryRows: List<List<MediaItem>>,
 ) {
     if (primaryRows.isNotEmpty()) {
-        item(key = "cinema_latest_grid_header") {
+        item(key = "cinema_latest_grid_header", contentType = "section_header") {
             RavenSectionHeader(
                 title = if (isAudioSite) "更多音声" else "更多精彩",
                 subtitle = "${activeSite.displayName} · 持续更新",
@@ -162,13 +165,14 @@ internal fun LazyListScope.cinemaPrimaryRows(
         itemsIndexed(
             items = primaryRows,
             key = { rowIdx, row -> "vrow_${rowIdx}_${row.first().browseKey}" },
+            contentType = { _, _ -> "video_row" },
         ) { _, rowItems ->
             val rowMotion = if (LocalMotionReduced.current) Modifier else Modifier.animateItem(fadeInSpec = null)
             Row(
                 modifier = rowMotion
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = RavenSpacing.ScreenHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             ) {
                 rowItems.forEach { item ->
                     RavenVideoCard(
@@ -186,7 +190,7 @@ internal fun LazyListScope.cinemaPrimaryRows(
             }
         }
 
-        item(key = "cinema_pagination_footer") {
+        item(key = "cinema_pagination_footer", contentType = "footer") {
             BrowsePaginationFooter(
                 isLoadingMore = uiState.isLoadingMore,
                 errorMessage = uiState.paginationErrorMessage,

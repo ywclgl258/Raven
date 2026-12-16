@@ -126,7 +126,9 @@ data class RavenExtendedColors(
     val interactiveGlow: Color = RavenColors.InteractiveGlow,
     val accentGlow: Color = RavenColors.AccentGlow,
     val crimsonFill: Color = RavenColors.CrimsonFill,
+    val onCrimsonFill: Color = RavenColors.InkPrimary,
     val errorFill: Color = RavenColors.ErrorFill,
+    val onErrorFill: Color = RavenColors.InkPrimary,
     /** Foreground for enabled selection marks and thumbs on [crimson]. */
     val onCrimson: Color = RavenColors.Canvas,
 )

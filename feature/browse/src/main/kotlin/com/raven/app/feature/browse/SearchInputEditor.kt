@@ -138,6 +138,36 @@ internal class SearchInputEditor(
         if (autoSubmit && input.value.query.isNotBlank()) session.submit()
     }
 
+    fun resetAllFilters(autoSubmit: Boolean, currentSiteId: SiteId? = null) {
+        val current = input.value
+        val siteId = sites.selectedSiteId(currentSiteId)
+        val plugin = siteId?.let(registry::get)
+        val declaredScopes = plugin?.searchSource?.supportedScopes.orEmpty()
+        val defaultScope = SearchScope.entries.firstOrNull { it in declaredScopes } ?: SearchScope.ALL
+        val defaultSort = if (current.mode == SearchMode.SINGLE_SITE && plugin != null) {
+            nativeSearchSorts(plugin, defaultScope).firstOrNull() ?: FeedSort.DEFAULT
+        } else {
+            FeedSort.RELEVANCE
+        }
+        val wasSingleSearched = current.mode == SearchMode.SINGLE_SITE && session.single.current().hasSearched
+        val wasCrossSearched = current.mode == SearchMode.CROSS_SITE && session.cross.state.value.hasSearched
+        input.update {
+            it.copy(
+                sort = defaultSort,
+                scope = defaultScope,
+                advancedFilters = AdvancedSearchFilters(),
+                languageOverride = ComicLanguage.ALL,
+            )
+        }
+        if (!autoSubmit) return
+        if (current.query.isNotBlank() && (wasSingleSearched || wasCrossSearched)) {
+            session.submit()
+        } else if (wasSingleSearched && current.query.isBlank()) {
+            session.single.reset(siteId)
+            input.update { it.copy(submittedQuery = "") }
+        }
+    }
+
     fun setDateRange(publishedFrom: String?, publishedTo: String?) {
         val cleanFrom = publishedFrom?.trim()?.takeIf { it.isNotEmpty() }
         val cleanTo = publishedTo?.trim()?.takeIf { it.isNotEmpty() }

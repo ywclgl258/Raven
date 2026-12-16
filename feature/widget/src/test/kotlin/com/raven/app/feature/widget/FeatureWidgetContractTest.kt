@@ -114,4 +114,20 @@ class FeatureWidgetContractTest {
         listOf("widget_label", "widget_description", "widget_title", "widget_continue", "widget_downloads", "widget_search")
             .forEach { expected -> assertTrue("Missing $expected", expected in names) }
     }
+
+    @Test
+    fun `horizontal widget layout triggers cleanly on wide short sizes and vector drawables exist`() {
+        assertFalse(isHorizontalWidgetLayout(180.dp, 110.dp))
+        assertFalse(isHorizontalWidgetLayout(249.dp, 110.dp))
+        assertFalse(isHorizontalWidgetLayout(260.dp, 140.dp))
+        assertTrue(isHorizontalWidgetLayout(250.dp, 139.dp))
+
+        listOf(
+            "src/main/res/drawable/ic_widget_continue.xml",
+            "src/main/res/drawable/ic_widget_downloads.xml",
+            "src/main/res/drawable/ic_widget_search.xml",
+        ).forEach { path ->
+            assertTrue("Missing drawable $path", moduleFile(path).isFile)
+        }
+    }
 }

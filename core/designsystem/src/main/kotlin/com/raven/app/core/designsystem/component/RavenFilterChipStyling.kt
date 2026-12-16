@@ -1,18 +1,20 @@
 package com.raven.app.core.designsystem.component
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.RavenExtendedColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 
 internal fun resolveFilterChipContainerColor(
     colors: RavenExtendedColors,
@@ -81,17 +83,26 @@ internal fun Modifier.filterChipRimModifier(
     selected: Boolean,
     usesSharedHighlight: Boolean,
     reduceTransparency: Boolean,
-    borderColor: Color,
-): Modifier = when {
-    selected && !usesSharedHighlight && !reduceTransparency -> border(
-        width = 0.5.dp,
-        brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
-        shape = RavenShapes.PillShape,
-    )
-    !selected && enabled && !reduceTransparency -> border(
-        width = 0.5.dp,
-        brush = Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline)),
-        shape = RavenShapes.PillShape,
-    )
-    else -> border(0.5.dp, borderColor, RavenShapes.PillShape)
+    borderColorState: State<Color>,
+): Modifier = drawWithCache {
+    val corner = CornerRadius(size.height * 0.5f, size.height * 0.5f)
+    val strokePx = 0.5.dp.toPx()
+    val staticBrush = when {
+        selected && !usesSharedHighlight && !reduceTransparency ->
+            Brush.verticalGradient(listOf(colors.lightRimTop, Color.Transparent))
+        !selected && enabled && !reduceTransparency ->
+            Brush.verticalGradient(listOf(colors.lightRimTop, colors.hairline))
+        else -> null
+    }
+    onDrawWithContent {
+        drawContent()
+        if (staticBrush != null) {
+            drawRoundRect(brush = staticBrush, cornerRadius = corner, style = Stroke(strokePx))
+        } else {
+            val c = borderColorState.value
+            if (c != Color.Transparent) {
+                drawRoundRect(color = c, cornerRadius = corner, style = Stroke(strokePx))
+            }
+        }
+    }
 }

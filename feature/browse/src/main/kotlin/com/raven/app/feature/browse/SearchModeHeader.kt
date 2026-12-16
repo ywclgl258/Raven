@@ -40,7 +40,7 @@ internal fun SearchModeHeader(
         onSelectMode(it)
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val buttons = 1 + listOfNotNull(onToggleSafeCoverMode, onNavigateBack).size
+        val buttons = 1 + listOfNotNull(onToggleSafeCoverMode, onNavigateBack, onEditControls).size
         val tabWidth = 168.dp * LocalDensity.current.fontScale
         val stacked = maxWidth < tabWidth + 32.dp + 48.dp * buttons
         Column {
@@ -52,12 +52,19 @@ internal fun SearchModeHeader(
                 }),
                 actions = {
                     if (onToggleSafeCoverMode != null) BossKeyTopBarButton(safeCoverMode, onToggleSafeCoverMode)
-                    val edit = onEditControls != null
+                    if (onEditControls != null) {
+                        RavenIconButton(
+                            icon = RavenIcons.Outlined.Search,
+                            contentDescription = stringResource(R.string.browse_search_edit),
+                            onClick = onEditControls,
+                            modifier = Modifier.testTag("search_edit_button"),
+                        )
+                    }
                     RavenIconButton(
-                        icon = if (edit) RavenIcons.Outlined.Search else RavenIcons.Outlined.Link,
-                        contentDescription = stringResource(if (edit) R.string.browse_search_edit else R.string.browse_search_link),
-                        onClick = onEditControls ?: onOpenLink,
-                        modifier = Modifier.testTag(if (edit) "search_edit_button" else "search_open_link_button"),
+                        icon = RavenIcons.Outlined.Link,
+                        contentDescription = stringResource(R.string.browse_search_link),
+                        onClick = onOpenLink,
+                        modifier = Modifier.testTag("search_open_link_button"),
                     )
                 },
                 style = RavenTopBarStyle(applyStatusBarsPadding = false, showBottomHairline = false),

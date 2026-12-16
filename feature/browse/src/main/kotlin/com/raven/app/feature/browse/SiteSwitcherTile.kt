@@ -63,13 +63,9 @@ internal fun SiteSwitcherTile(
     val interactionSource = remember { MutableInteractionSource() }
     val colorSpec = RavenMotion.chipColorTween(motionReduced)
 
+    val onElevatedSurface = isDropTarget || (tiles.startupSiteMode && isStartupDefault) || isSelected
     val containerColor by animateColorAsState(
-        targetValue = when {
-            isDropTarget -> colors.surface3
-            tiles.startupSiteMode && isStartupDefault -> colors.surface3
-            isSelected -> colors.surface3
-            else -> colors.surface1
-        },
+        targetValue = if (onElevatedSurface) colors.surface3 else colors.surface1,
         animationSpec = colorSpec,
         label = "siteTileContainer",
     )
@@ -113,7 +109,7 @@ internal fun SiteSwitcherTile(
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         SiteTileTitle(site, isSelected, isUnhealthy, isPinned, tiles.editPinsMode, site.id in tiles.authenticated)
-        SiteTileSubtitle(site, isUnhealthy, isStartupDefault)
+        SiteTileSubtitle(site, isUnhealthy, isStartupDefault, onSurface3 = onElevatedSurface)
     }
 }
 
@@ -165,7 +161,12 @@ private fun SiteTileTitle(
 }
 
 @Composable
-private fun SiteTileSubtitle(site: SiteDescriptor, isUnhealthy: Boolean, isStartupDefault: Boolean) {
+private fun SiteTileSubtitle(
+    site: SiteDescriptor,
+    isUnhealthy: Boolean,
+    isStartupDefault: Boolean,
+    onSurface3: Boolean,
+) {
     val colors = LocalRavenColors.current
     val accessNote = site.accessNote
     val secondaryLine = when {
@@ -182,10 +183,10 @@ private fun SiteTileSubtitle(site: SiteDescriptor, isUnhealthy: Boolean, isStart
             if (secondaryLine.isNotBlank()) {
                 Text(
                     text = secondaryLine,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = when {
                         isUnhealthy -> colors.warning
-                        !accessNote.isNullOrBlank() -> colors.inkSecondary
+                        onSurface3 || !accessNote.isNullOrBlank() -> colors.inkSecondary
                         else -> colors.inkTertiary
                     },
                     maxLines = 1,

@@ -63,13 +63,17 @@ internal fun ShelfEntryRow(
     onMoveDown: () -> Unit,
     onMenuClick: () -> Unit,
     modifier: Modifier = Modifier,
+    reorderMode: Boolean = false,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onLongClick: () -> Unit = onMenuClick,
 ) {
     val colors = LocalRavenColors.current
 
     RavenCompactMediaRow(
         item = entry.mediaItem,
         onClick = onClick,
-        onLongClick = onMenuClick,
+        onLongClick = onLongClick,
         subtitle = buildList {
             add(entry.siteLabel)
             add(entry.kind.displayLabel())
@@ -94,19 +98,25 @@ internal fun ShelfEntryRow(
             }
         },
         trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ShelfMoveButtons(canMoveUp, canMoveDown, onMoveUp, onMoveDown)
-                RavenIconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(48.dp),
-                    contentDescription = "更多操作",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.MoreVert,
-                        contentDescription = null,
-                        tint = colors.inkSecondary,
-                        modifier = Modifier.size(20.dp),
-                    )
+            if (selectionMode) {
+                SelectCheckBadge(selected = selected)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (reorderMode) {
+                        ShelfMoveButtons(canMoveUp, canMoveDown, onMoveUp, onMoveDown)
+                    }
+                    RavenIconButton(
+                        onClick = onMenuClick,
+                        modifier = Modifier.size(48.dp),
+                        contentDescription = "更多操作",
+                    ) {
+                        Icon(
+                            imageVector = RavenIcons.Outlined.MoreVert,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         },

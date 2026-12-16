@@ -4,10 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -21,6 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.model.NovelAnnotation
 import com.raven.app.core.database.model.NovelReadingDirection
@@ -33,6 +39,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NovelPagedContentView(
     content: NovelChapterContent,
@@ -47,9 +54,15 @@ internal fun NovelPagedContentView(
     val scope = rememberCoroutineScope()
     val motionReduced = LocalMotionReduced.current
     val effectiveAnimation = if (motionReduced) NovelPageAnimation.NONE else pager.pageAnimation
+    val stableInsets = WindowInsets.statusBarsIgnoringVisibility
+        .union(WindowInsets.navigationBarsIgnoringVisibility)
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
+    val topPadding = stableInsets.calculateTopPadding() + 16.dp
+    val bottomPadding = stableInsets.calculateBottomPadding() + 28.dp
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val availWidth = (maxWidth.value - typography.horizontalMarginDp * 2f).coerceAtLeast(120f)
-        val availHeight = (maxHeight.value - 92f).coerceAtLeast(180f)
+        val availHeight = (maxHeight.value - topPadding.value - bottomPadding.value).coerceAtLeast(180f)
         val charsPerLine = (availWidth / (typography.fontSizeSp * 1.04f)).toInt().coerceAtLeast(10)
         val lineHeightDp = typography.fontSizeSp * typography.lineHeight
         val linesPerPage = (availHeight / lineHeightDp).toInt().coerceAtLeast(4)
@@ -85,6 +98,8 @@ internal fun NovelPagedContentView(
                 annotations = annotationState.annotations,
                 annotationTarget = annotationState.annotationTarget,
                 onLongPressParagraph = actions.onLongPressParagraph,
+                topPadding = topPadding,
+                bottomPadding = bottomPadding,
             )
         }
     }
@@ -110,12 +125,14 @@ private fun NovelPagePager(
     annotations: List<NovelAnnotation>,
     annotationTarget: NovelSelection?,
     onLongPressParagraph: ((NovelSelection) -> Unit)?,
+    topPadding: Dp,
+    bottomPadding: Dp,
 ) {
     if (pageAnimation == NovelPageAnimation.SLIDE) {
         HorizontalPager(state = pagerState, reverseLayout = rtl, modifier = Modifier.fillMaxSize()) { pageIdx ->
             NovelSinglePageBody(
                 pages[pageIdx], pageIdx == 0, content, typography, palette, onOpenImage, fontFamily,
-                annotations, annotationTarget, onLongPressParagraph,
+                annotations, annotationTarget, onLongPressParagraph, topPadding, bottomPadding,
             )
         }
         return
@@ -132,7 +149,7 @@ private fun NovelPagePager(
         ) {
             NovelSinglePageBody(
                 pages[pageIdx], pageIdx == 0, content, typography, palette, onOpenImage, fontFamily,
-                annotations, annotationTarget, onLongPressParagraph,
+                annotations, annotationTarget, onLongPressParagraph, topPadding, bottomPadding,
             )
         }
     }
@@ -193,13 +210,18 @@ private fun NovelSinglePageBody(
     annotations: List<NovelAnnotation> = emptyList(),
     annotationTarget: NovelSelection? = null,
     onLongPressParagraph: ((NovelSelection) -> Unit)? = null,
+    topPadding: Dp = 20.dp,
+    bottomPadding: Dp = 28.dp,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = typography.horizontalMarginDp.dp, vertical = 20.dp),
+            .padding(
+                start = typography.horizontalMarginDp.dp,
+                end = typography.horizontalMarginDp.dp,
+                top = topPadding,
+                bottom = bottomPadding,
+            ),
         verticalArrangement = Arrangement.spacedBy(typography.paragraphSpacingDp.dp),
     ) {
         if (isFirstPage) {

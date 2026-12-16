@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,27 +21,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenButtonSize
-import com.raven.app.core.designsystem.component.RavenCompactBanner
-import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenSlider
-import com.raven.app.core.designsystem.component.RavenStatusTone
-import com.raven.app.core.designsystem.component.RavenTextButton
-import com.raven.app.core.designsystem.component.RavenTextButtonTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -52,6 +40,7 @@ import com.raven.app.core.designsystem.theme.RavenMaterialTier
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.media.playback.AudioRepeatMode
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 极简悬浮播放条：折叠态仅展示「播放/暂停 + 进度 + 下一轨 + 展开」；
@@ -60,6 +49,7 @@ import com.raven.app.core.media.playback.AudioRepeatMode
 @Composable
 internal fun AudioPlaybackPanel(
     ui: AudioWorkUiState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     onPrimaryPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
@@ -114,14 +104,14 @@ internal fun AudioPlaybackPanel(
             ) { isExpanded ->
                 if (isExpanded) {
                     AudioExpandedControls(
-                        ui, panel,
+                        ui, panel, playbackProgress,
                         onCollapse = { expanded = false },
                         onPrimaryPlayPause, onSeekTo, onSeekBy, onPrevTrack, onNextTrack,
                         onCycleRepeatMode, onToggleShuffle, onOpenSpeedSheet, onOpenSleepTimerSheet,
                         onOpenPlaylist, footer,
                     )
                 } else {
-                    AudioCompactControlRow(panel, onPrimaryPlayPause, onSeekTo, onNextTrack) {
+                    AudioCompactControlRow(panel, playbackProgress, onPrimaryPlayPause, onSeekTo, onNextTrack) {
                         expanded = true
                     }
                 }
@@ -138,8 +128,6 @@ private data class AudioPanelDerivedState(
     val hasStreams: Boolean,
     val errorText: String?,
     val statusLine: String?,
-    val positionMs: Long,
-    val durationMs: Long,
     val canSeekBack: Boolean,
     val canSeekForward: Boolean,
     val canPrev: Boolean,
@@ -154,11 +142,6 @@ private fun resolveAudioPanelState(ui: AudioWorkUiState): AudioPanelDerivedState
     val previewIndex = ui.previewTrackIndex
     val currentTrack = tracks.getOrNull(previewIndex)
     val durationMs = if (active) playback.durationMs else 0L
-    val positionMs = when {
-        active -> playback.positionMs
-        ui.savedResume != null -> ui.savedResume.positionMs
-        else -> 0L
-    }
     val statusLine = currentTrack?.let { track ->
         val statusPrefix = when {
             active && playback.isBuffering -> "缓冲中 · "
@@ -168,9 +151,7 @@ private fun resolveAudioPanelState(ui: AudioWorkUiState): AudioPanelDerivedState
         }
         "$statusPrefix${previewIndex + 1}/${tracks.size} · ${track.title}"
     }
-    val isEnded = active && !playback.isPlaying && !playback.isBuffering &&
-        durationMs > 0L && positionMs >= (durationMs - 500L).coerceAtLeast(0L) &&
-        previewIndex >= tracks.lastIndex.coerceAtLeast(0)
+    val isEnded = active && playback.isEnded
     val repeatAll = ui.repeatMode == AudioRepeatMode.REPEAT_ALL
     return AudioPanelDerivedState(
         active = active,
@@ -180,9 +161,7 @@ private fun resolveAudioPanelState(ui: AudioWorkUiState): AudioPanelDerivedState
         hasStreams = tracks.isNotEmpty(),
         errorText = if (active) playback.errorMessage else ui.loadError,
         statusLine = statusLine,
-        positionMs = positionMs,
-        durationMs = durationMs,
-        canSeekBack = active && (durationMs > 0L || positionMs > 0L),
+        canSeekBack = active && (durationMs > 0L || !playback.isBuffering),
         canSeekForward = active && durationMs > 0L,
         canPrev = active && tracks.size > 1 && (previewIndex > 0 || repeatAll),
         canNext = tracks.size > 1 && (!active || previewIndex < tracks.lastIndex || repeatAll),
@@ -194,6 +173,7 @@ private fun resolveAudioPanelState(ui: AudioWorkUiState): AudioPanelDerivedState
 private fun AudioExpandedControls(
     ui: AudioWorkUiState,
     panel: AudioPanelDerivedState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     onCollapse: () -> Unit,
     onPrimaryPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -209,11 +189,10 @@ private fun AudioExpandedControls(
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         AudioExpandedHeaderRow(ui = ui, panel = panel, onCollapse = onCollapse)
-        AudioTrackSubtitles(ui)
-        AudioProgressBar(
+        AudioTrackSubtitles(ui, playbackProgress)
+        AudioLiveProgressBar(
             active = panel.active,
-            positionMs = panel.positionMs,
-            durationMs = panel.durationMs,
+            playbackProgress = playbackProgress,
             onSeekTo = onSeekTo,
         )
         Spacer(modifier = Modifier.height(6.dp))
@@ -288,6 +267,7 @@ private fun AudioExpandedHeaderRow(
 @Composable
 private fun AudioCompactControlRow(
     panel: AudioPanelDerivedState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     onPrimaryPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onNextTrack: () -> Unit,
@@ -307,10 +287,9 @@ private fun AudioCompactControlRow(
             hasStreams = panel.hasStreams,
             onPrimaryPlayPause = onPrimaryPlayPause,
         )
-        AudioCompactProgress(
+        AudioLiveCompactProgress(
             active = panel.active,
-            positionMs = panel.positionMs,
-            durationMs = panel.durationMs,
+            playbackProgress = playbackProgress,
             onSeekTo = onSeekTo,
             modifier = Modifier.weight(1f),
         )
@@ -332,114 +311,5 @@ private fun AudioCompactControlRow(
                 tint = colors.inkSecondary,
             )
         }
-    }
-}
-
-@Composable
-private fun AudioCompactProgress(
-    active: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    onSeekTo: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRavenColors.current
-    var dragging by remember { mutableStateOf(false) }
-    var dragPosition by remember { mutableFloatStateOf(0f) }
-    RavenSlider(
-        value = when {
-            dragging -> dragPosition
-            durationMs > 0L && active -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            else -> 0f
-        },
-        onValueChange = {
-            dragging = true
-            dragPosition = it
-        },
-        onValueChangeFinished = {
-            if (durationMs > 0L && active) onSeekTo((dragPosition * durationMs).toLong())
-            dragging = false
-        },
-        enabled = active && durationMs > 0L,
-        activeTrackColor = colors.crimson,
-        inactiveTrackColor = colors.surface3,
-        modifier = modifier.semantics { contentDescription = "播放进度" },
-    )
-}
-
-@Composable
-internal fun AudioInlineErrorBanner(
-    message: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    RavenCompactBanner(
-        message = message,
-        tone = RavenStatusTone.ERROR,
-        messageMaxLines = 2,
-        modifier = modifier,
-        trailing = {
-            RavenTextButton(
-                text = "重试",
-                onClick = onRetry,
-                size = RavenButtonSize.Small,
-                tone = RavenTextButtonTone.Neutral,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            )
-        },
-    )
-}
-
-@Composable
-internal fun AudioProgressBar(
-    active: Boolean,
-    positionMs: Long,
-    durationMs: Long,
-    onSeekTo: (Long) -> Unit,
-) {
-    val colors = LocalRavenColors.current
-    var dragging by remember { mutableStateOf(false) }
-    var dragPosition by remember { mutableFloatStateOf(0f) }
-
-    RavenSlider(
-        value = when {
-            dragging -> dragPosition
-            durationMs > 0L && active -> (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            else -> 0f
-        },
-        onValueChange = {
-            dragging = true
-            dragPosition = it
-        },
-        onValueChangeFinished = {
-            if (durationMs > 0L && active) {
-                onSeekTo((dragPosition * durationMs).toLong())
-            }
-            dragging = false
-        },
-        enabled = active && durationMs > 0L,
-        activeTrackColor = colors.crimson,
-        inactiveTrackColor = colors.surface2,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = "播放进度" },
-    )
-    val displayedPositionMs = if (dragging && durationMs > 0L) {
-        (dragPosition * durationMs).toLong().coerceIn(0L, durationMs)
-    } else {
-        positionMs
-    }
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = RavenFormatters.formatDurationMs(displayedPositionMs),
-            style = MaterialTheme.typography.labelSmall.tabular(),
-            color = colors.inkTertiary,
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = if (durationMs > 0L) RavenFormatters.formatDurationMs(durationMs) else "--:--",
-            style = MaterialTheme.typography.labelSmall.tabular(),
-            color = colors.inkTertiary,
-        )
     }
 }

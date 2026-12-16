@@ -32,6 +32,8 @@ class RavenAccessibilitySemanticsTest {
 
         // 4 spec value lengths on 360dp @ 2.0x
         assertFalse(shouldStackGroupedRowValue("1.25x", availableWidthDp = 360f, fontScale = 2.0f))
+        assertTrue(shouldStackGroupedRowValue("1.25x", availableWidthDp = 360f, fontScale = 1.0f, hasTrailingContent = true))
+        assertTrue(shouldStackGroupedRowValue("45 MB", availableWidthDp = 380f, fontScale = 1.3f, hasTrailingContent = true))
         assertTrue(shouldStackGroupedRowValue("1.5 MB / 2.4 GB", availableWidthDp = 360f, fontScale = 2.0f))
         assertTrue(shouldStackGroupedRowValue("2024-01-15 20:30", availableWidthDp = 360f, fontScale = 2.0f))
         assertFalse(shouldStackGroupedRowValue("3 个中文标签", availableWidthDp = 360f, fontScale = 2.0f))

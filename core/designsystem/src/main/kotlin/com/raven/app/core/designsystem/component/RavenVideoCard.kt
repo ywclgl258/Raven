@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalRavenFeedback
+import com.raven.app.core.designsystem.theme.RavenColors
 import com.raven.app.core.designsystem.theme.RavenFeedbackEffect
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
@@ -56,6 +59,7 @@ fun RavenVideoCard(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val durationLabel = remember(item.durationSeconds) { RavenFormatters.formatDuration(item.durationSeconds) }
     val metadataLine = remember(subtitleOverride, item) {
         subtitleOverride?.let { buildBoundedMetadataLine(it) } ?: buildMediaMetadataLine(item)
@@ -64,6 +68,7 @@ fun RavenVideoCard(
     Column(
         modifier = modifier
             .semantics(mergeDescendants = true) {}
+            .ravenFocusRing(focused = isFocused, shape = RavenShapes.CardShape)
             .ravenSpringPress(interactionSource = interactionSource)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -129,17 +134,13 @@ private fun RavenVideoCardPoster(
             .clip(RavenShapes.CardShape)
             .background(colors.surface1),
     ) {
-        // Subtle bottom contrast gradient behind duration pill / progress bar
+        // Subtle bottom contrast gradient behind duration pill / progress bar (cinema dark scrim across themes)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
                 .align(Alignment.BottomCenter)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, colors.canvas.copy(alpha = 0.72f)),
-                    ),
-                ),
+                .background(brush = PosterBottomScrimBrush),
         )
 
         if (!badgeText.isNullOrBlank()) {
@@ -222,6 +223,10 @@ private fun splitMetadataSegments(raw: String): List<String> {
 }
 
 /** A middle dot breaks a segment when whitespace touches it on either side (or it ends the line). */
+private val PosterBottomScrimBrush: Brush = Brush.verticalGradient(
+    colors = listOf(Color.Transparent, RavenColors.Canvas.copy(alpha = 0.72f)),
+)
+
 private fun isMetadataSegmentBreak(raw: String, index: Int): Boolean {
     val before = raw.getOrNull(index - 1)
     val after = raw.getOrNull(index + 1)

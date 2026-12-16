@@ -22,6 +22,7 @@ internal fun BoxScope.ShelfDetailTopBar(
     uiState: ShelfDetailUiState,
     navigator: LibraryNavigator,
     onSearchQueryChange: (String) -> Unit,
+    onToggleSelectionMode: () -> Unit,
     effectiveSearchExpanded: Boolean,
     scrollFraction: Float,
     topBarFrostedFraction: Float,
@@ -50,45 +51,92 @@ internal fun BoxScope.ShelfDetailTopBar(
                 RavenBackAction(onClick = navigator::navigateBack)
             },
             actions = {
-                if (uiState.totalItemCount > 0) {
-                    RavenIconButton(
-                        onClick = { controls.showOfflinePrepSheet = true },
-                        modifier = Modifier.testTag("shelf_offline_prep_button"),
-                        contentDescription = "离线准备",
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.Outlined.CloudDownload,
-                            contentDescription = null,
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                    RavenIconButton(
-                        onClick = { controls.showSortSheet = true },
-                        modifier = Modifier.testTag("shelf_sort_button"),
-                        contentDescription = "视图排序",
-                    ) {
-                        Icon(
-                            imageVector = RavenIcons.AutoMirrored.Sort,
-                            contentDescription = null,
-                            tint = colors.inkPrimary,
-                        )
-                    }
-                }
-                RavenIconButton(
-                    onClick = { controls.showEditSheet = true },
-                    modifier = Modifier.testTag("shelf_edit_button"),
-                    contentDescription = "编辑片单",
-                ) {
-                    Icon(
-                        imageVector = RavenIcons.Outlined.Edit,
-                        contentDescription = null,
-                        tint = colors.inkPrimary,
-                    )
-                }
+                ShelfDetailTopBarActions(
+                    uiState = uiState,
+                    controls = controls,
+                    onToggleSelectionMode = onToggleSelectionMode,
+                )
             },
         ),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .onSizeChanged { topBarHeightPx.intValue = it.height },
     )
+}
+
+@Composable
+private fun ShelfDetailTopBarActions(
+    uiState: ShelfDetailUiState,
+    controls: ShelfDetailControls,
+    onToggleSelectionMode: () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    if (uiState.totalItemCount > 0) {
+        if (!uiState.isSmartShelf && uiState.canManualReorder) {
+            RavenIconButton(
+                onClick = {
+                    val next = !controls.reorderMode
+                    controls.reorderMode = next
+                    if (next && uiState.selectionMode) onToggleSelectionMode()
+                },
+                modifier = Modifier.testTag("shelf_reorder_mode_button"),
+                contentDescription = if (controls.reorderMode) "完成排序" else "调整顺序",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.SwapVert,
+                    contentDescription = null,
+                    tint = if (controls.reorderMode) colors.crimson else colors.inkPrimary,
+                )
+            }
+        }
+        if (!uiState.isSmartShelf) {
+            RavenIconButton(
+                onClick = {
+                    if (!uiState.selectionMode) controls.reorderMode = false
+                    onToggleSelectionMode()
+                },
+                modifier = Modifier.testTag("shelf_multi_select_button"),
+                contentDescription = if (uiState.selectionMode) "退出多选" else "批量整理",
+            ) {
+                Icon(
+                    imageVector = RavenIcons.Outlined.Checklist,
+                    contentDescription = null,
+                    tint = if (uiState.selectionMode) colors.crimson else colors.inkPrimary,
+                )
+            }
+        }
+        RavenIconButton(
+            onClick = { controls.showOfflinePrepSheet = true },
+            modifier = Modifier.testTag("shelf_offline_prep_button"),
+            contentDescription = "离线准备",
+        ) {
+            Icon(
+                imageVector = RavenIcons.Outlined.CloudDownload,
+                contentDescription = null,
+                tint = colors.inkPrimary,
+            )
+        }
+        RavenIconButton(
+            onClick = { controls.showSortSheet = true },
+            modifier = Modifier.testTag("shelf_sort_button"),
+            contentDescription = "视图排序",
+        ) {
+            Icon(
+                imageVector = RavenIcons.AutoMirrored.Sort,
+                contentDescription = null,
+                tint = colors.inkPrimary,
+            )
+        }
+    }
+    RavenIconButton(
+        onClick = { controls.showEditSheet = true },
+        modifier = Modifier.testTag("shelf_edit_button"),
+        contentDescription = "编辑片单",
+    ) {
+        Icon(
+            imageVector = RavenIcons.Outlined.Edit,
+            contentDescription = null,
+            tint = colors.inkPrimary,
+        )
+    }
 }

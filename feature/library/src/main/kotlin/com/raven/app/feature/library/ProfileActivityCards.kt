@@ -21,6 +21,7 @@ import com.raven.app.core.designsystem.component.RavenSkeletonBox
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
@@ -64,52 +65,49 @@ internal fun ProfileActivityLinks(uiState: ProfileUiState, navigator: LibraryNav
 internal fun ProfileLoadingPlaceholder(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section),
     ) {
         RavenSkeletonBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(220.dp),
+                .height(112.dp),
             shape = RavenShapes.CardShape,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        RavenSkeletonBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(248.dp),
+            shape = RavenShapes.CardShape,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RavenSkeletonBox(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(72.dp),
-                shape = RavenShapes.CardShape,
+                    .width(128.dp)
+                    .height(20.dp),
+                shape = RavenShapes.PillShape,
             )
-            RavenSkeletonBox(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(72.dp),
-                shape = RavenShapes.CardShape,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            RavenSkeletonBox(
-                modifier = Modifier
-                    .width(216.dp)
-                    .height(132.dp),
-                shape = RavenShapes.CardShape,
-            )
-            RavenSkeletonBox(
-                modifier = Modifier
-                    .width(142.dp)
-                    .height(184.dp),
-                shape = RavenShapes.CardShape,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                RavenSkeletonBox(
+                    modifier = Modifier
+                        .width(216.dp)
+                        .height(132.dp),
+                    shape = RavenShapes.CardShape,
+                )
+                RavenSkeletonBox(
+                    modifier = Modifier
+                        .width(142.dp)
+                        .height(184.dp),
+                    shape = RavenShapes.CardShape,
+                )
+            }
         }
         RavenSkeletonBox(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(112.dp),
+                .height(176.dp),
             shape = RavenShapes.CardShape,
         )
     }

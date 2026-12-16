@@ -3,10 +3,14 @@ package com.raven.app
 import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -25,6 +29,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
+import com.raven.app.core.designsystem.component.LocalRavenSnackbarBottomClearance
 import com.raven.app.core.designsystem.component.RavenAdaptiveScaffold
 import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenTopDestination
@@ -38,8 +43,13 @@ import com.raven.app.core.model.RavenRoute
 internal fun shouldShowIncognitoStrip(isIncognito: Boolean, immersive: Boolean): Boolean =
     isIncognito && !immersive
 
-internal fun shouldShowAudioMiniBar(immersive: Boolean, isAudioWork: Boolean): Boolean =
-    !immersive && !isAudioWork
+internal fun shouldShowAudioMiniBar(
+    immersive: Boolean,
+    isAudioWork: Boolean,
+    imeVisible: Boolean = false,
+): Boolean = !immersive && !isAudioWork && !imeVisible
+
+@OptIn(ExperimentalLayoutApi::class)
 
 @Composable
 internal fun RavenShellScaffold(
@@ -81,6 +91,7 @@ internal fun RavenShellScaffold(
     val showAudioMiniBar = shouldShowAudioMiniBar(
         immersive = isReader,
         isAudioWork = currentDestination?.hasRoute<RavenRoute.AudioWork>() == true,
+        imeVisible = WindowInsets.isImeVisible,
     )
 
     val miniBarHeight = remember { mutableIntStateOf(0) }
@@ -106,15 +117,18 @@ internal fun RavenShellScaffold(
         },
         modifier = modifier.fillMaxSize(),
     ) {
+        val miniBarClearance = with(LocalDensity.current) { miniBarHeight.intValue.toDp() }
         Box(Modifier.fillMaxSize()) {
-            content(lastTransitionKey)
+            CompositionLocalProvider(LocalRavenSnackbarBottomClearance provides miniBarClearance) {
+                content(lastTransitionKey)
+            }
             if (hostSnackbarState != null) {
                 // Keep host snackbars above the floating audio orb instead of behind it.
                 // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
                 RavenSnackbarHost(
                     hostSnackbarState,
                     Modifier.align(Alignment.BottomCenter),
-                    bottomClearance = with(LocalDensity.current) { miniBarHeight.intValue.toDp() },
+                    bottomClearance = miniBarClearance,
                 )
             }
         }

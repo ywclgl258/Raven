@@ -8,10 +8,18 @@ import android.os.BatteryManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -40,6 +51,7 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NovelBottomStatusBar(
     chapterTitle: String,
@@ -49,12 +61,16 @@ internal fun NovelBottomStatusBar(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var clock by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val formatter = remember { SimpleDateFormat("HH:mm", Locale.ROOT) }
+    var clock by remember { mutableStateOf(formatter.format(Date())) }
     var battery by remember { mutableIntStateOf(readDeviceBattery(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            clock = SimpleDateFormat("HH:mm", Locale.ROOT).format(Date())
-            delay(30_000L)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                clock = formatter.format(Date())
+                delay(resolveNovelClockMinuteDelayMs(System.currentTimeMillis()))
+            }
         }
     }
     DisposableEffect(context) {
@@ -68,8 +84,11 @@ internal fun NovelBottomStatusBar(
         runCatching { context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
+    val safeBottomInsets = WindowInsets.navigationBarsIgnoringVisibility
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
     Row(
-        modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = modifier.fillMaxWidth().windowInsetsPadding(safeBottomInsets).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -117,6 +136,9 @@ internal fun NovelTtsFloatingBar(
         RavenIconButton(icon = RavenIcons.Outlined.Close, contentDescription = "停止听书", onClick = onStop)
     }
 }
+
+internal fun resolveNovelClockMinuteDelayMs(nowMs: Long): Long =
+    (60_000L - (nowMs % 60_000L)).coerceIn(250L, 60_000L)
 
 private fun readDeviceBattery(context: Context): Int = runCatching {
     val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1

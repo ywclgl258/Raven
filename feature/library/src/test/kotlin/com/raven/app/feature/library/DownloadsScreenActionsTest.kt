@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import app.cash.turbine.test
+import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
@@ -200,6 +201,55 @@ class DownloadsScreenActionsTest {
             actions.item.dismissIntegritySheet()
             advanceUntilIdle()
             assertEquals(null, expectMostRecentItem().integrityState)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `toggleSelectionMode enters empty selection and batch pause resume retry act on selected`() = runTest {
+        val harness = LibraryTestHarness(mainRule.dispatcher, tempFolder.newFolder("dl_actions_selected_ctrl"))
+        harness.downloadStateRepository.upsertAll(
+            listOf(
+                sampleDownload(id = "dl_active", status = DownloadStatus.DOWNLOADING),
+                sampleDownload(id = "dl_paused", status = DownloadStatus.PAUSED),
+                sampleDownload(
+                    id = "dl_failed",
+                    status = DownloadStatus.FAILED,
+                    errorCategory = DownloadErrorCategory.STORAGE,
+                ),
+            ),
+        )
+        val vm = viewModel(harness)
+        val actions = downloadsScreenActions(vm, RecordingLibraryNavigator())
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            val initial = expectMostRecentItem()
+            assertTrue(initial.hasStorageError)
+            assertTrue(initial.isLowStorage)
+
+            actions.selection.toggleSelectionMode()
+            advanceUntilIdle()
+            val emptySel = expectMostRecentItem()
+            assertTrue(emptySel.selectionMode)
+            assertTrue(emptySel.selectedIds.isEmpty())
+
+            actions.selection.selectAllVisible()
+            advanceUntilIdle()
+            assertEquals(setOf("dl_active", "dl_paused", "dl_failed"), expectMostRecentItem().selectedIds)
+
+            actions.batch.batchPauseSelected()
+            actions.batch.batchResumeSelected()
+            actions.batch.batchRetrySelected()
+            advanceUntilIdle()
+
+            assertTrue("dl_active" in harness.downloadGateway.pausedIds)
+            assertTrue("dl_paused" in harness.downloadGateway.resumedIds)
+            assertTrue("dl_failed" in harness.downloadGateway.retriedIds)
+
+            actions.selection.toggleSelectionMode()
+            advanceUntilIdle()
+            assertFalse(expectMostRecentItem().selectionMode)
             cancelAndIgnoreRemainingEvents()
         }
     }

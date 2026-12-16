@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,7 +130,7 @@ private data class SliderUiState(
     val isFocused: Boolean,
     val tickFractions: List<Float>,
     val dragEmphasisState: State<Float>,
-    val isAnimating: Boolean,
+    val isAnimatingState: State<Boolean>,
     val isRtl: Boolean,
     val dispatchFractionState: State<(Float) -> Unit>,
     val currentOnValueChangeFinishedState: State<(() -> Unit)?>,
@@ -184,7 +185,11 @@ private fun rememberSliderUiState(
         animationSpec = if (motionReduced) snap() else RavenMotion.responsiveSpringSpec(),
         label = "ravenSliderDragEmphasis",
     )
-    val isAnimating = !motionReduced && (activeInteraction || abs(dragEmphasisState.value - dragEmphasisTarget) > 0.002f)
+    val isAnimatingState = remember(motionReduced, activeInteraction, dragEmphasisTarget, dragEmphasisState) {
+        derivedStateOf {
+            !motionReduced && (activeInteraction || abs(dragEmphasisState.value - dragEmphasisTarget) > 0.002f)
+        }
+    }
 
     val dispatchFractionState = rememberUpdatedState<(Float) -> Unit> { rawFraction ->
         val currentSteps = currentStepsState.value
@@ -205,7 +210,7 @@ private fun rememberSliderUiState(
 
     return SliderUiState(
         normalizedFraction, clampedValue, activeInteraction, isFocused, tickFractions,
-        dragEmphasisState, isAnimating, isRtl, dispatchFractionState,
+        dragEmphasisState, isAnimatingState, isRtl, dispatchFractionState,
         currentOnValueChangeFinishedState, currentValueState, currentValueRangeState,
         currentStepsState, keyboardCommitState, drawPalette,
         onInteractingChange = { localInteracting = it },
@@ -215,7 +220,7 @@ private fun rememberSliderUiState(
 @Composable
 private fun SliderTrackCanvas(ui: SliderUiState, enabled: Boolean) {
     val reduceTransparency = LocalReduceTransparency.current
-    Canvas(modifier = Modifier.fillMaxWidth().height(SliderTouchHeight).ravenMotionFrameRate(active = ui.isAnimating)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(SliderTouchHeight).ravenMotionFrameRate(active = ui.isAnimatingState.value)) {
         val emphasis = ui.dragEmphasisState.value.coerceIn(0f, 1f)
         val layout = computeSliderTrackLayout(
             size.width, size.height, SliderHorizontalPad.toPx(),

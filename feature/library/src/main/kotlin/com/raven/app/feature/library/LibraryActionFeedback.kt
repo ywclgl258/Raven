@@ -3,6 +3,7 @@ package com.raven.app.feature.library
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -20,14 +21,38 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 
+internal data class LibraryFeedbackEvent(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+)
+
 internal class LibraryActionFeedback(private val scope: CoroutineScope) {
     // A pane that is no longer visible has no reason to show these results on its next visit.
     private val events = MutableSharedFlow<String>()
     val messages = events.asSharedFlow()
 
+    private val richEvents = MutableSharedFlow<LibraryFeedbackEvent>()
+    val feedbackEvents = richEvents.asSharedFlow()
+
     fun show(message: String) {
         if (message.isBlank()) return
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { events.emit(message) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            richEvents.emit(LibraryFeedbackEvent(message))
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            events.emit(message)
+        }
+    }
+
+    fun show(message: String, actionLabel: String?, onAction: (() -> Unit)?) {
+        if (message.isBlank()) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            richEvents.emit(LibraryFeedbackEvent(message, actionLabel, onAction))
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            events.emit(message)
+        }
     }
 
     fun showFailure(error: Throwable, fallback: String) {
@@ -53,8 +78,45 @@ internal fun BoxScope.LibraryActionFeedbackHost(
             }
         }
     }
+    LibrarySnackbarHost(hostState = host, selectionMode = selectionMode, scrolled = scrolled)
+}
+
+@Composable
+internal fun BoxScope.LibraryActionFeedbackEventHost(
+    feedbackEvents: Flow<LibraryFeedbackEvent>,
+    selectionMode: Boolean,
+    scrolled: Boolean,
+) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val host = remember(feedbackEvents, lifecycle) { SnackbarHostState() }
+    LaunchedEffect(feedbackEvents, lifecycle, host) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            feedbackEvents.collect { event ->
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    val result = host.showSnackbar(
+                        message = event.message,
+                        actionLabel = event.actionLabel,
+                        withDismissAction = true,
+                        duration = if (event.actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        event.onAction?.invoke()
+                    }
+                }
+            }
+        }
+    }
+    LibrarySnackbarHost(hostState = host, selectionMode = selectionMode, scrolled = scrolled)
+}
+
+@Composable
+private fun BoxScope.LibrarySnackbarHost(
+    hostState: SnackbarHostState,
+    selectionMode: Boolean,
+    scrolled: Boolean,
+) {
     RavenSnackbarHost(
-        hostState = host,
+        hostState = hostState,
         modifier = Modifier.align(Alignment.BottomCenter),
         // Keep both the selection toolbar and the scroll-to-top button reachable.
         bottomClearance = when {

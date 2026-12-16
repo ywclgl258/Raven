@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import com.raven.app.core.model.SiteDescriptor
@@ -15,6 +16,7 @@ import com.raven.app.core.model.SiteDescriptor
  */
 
 /** 搜索页的全部动作回调聚合（查询、站点、保存、分页、媒体卡片）。 */
+@Immutable
 internal data class SearchScreenActions(
     val query: SearchQueryActions,
     val sites: SearchSiteActions,
@@ -24,6 +26,7 @@ internal data class SearchScreenActions(
 )
 
 /** 与渲染无关的纯回调：链接解析、搜索教程与返回。 */
+@Immutable
 internal data class SearchScreenCallbacks(
     val onResolveLinkText: (String) -> OpenLinkPreview? = { null },
     val onOpenResolvedLink: (OpenLinkPreview) -> Unit = {},
@@ -33,6 +36,7 @@ internal data class SearchScreenCallbacks(
 )
 
 /** 页面外壳状态：顶部操作提示条与安全封面开关。 */
+@Immutable
 internal data class SearchScreenChrome(
     val safeCoverMode: Boolean,
     val actionMessage: BrowseActionMessage? = null,

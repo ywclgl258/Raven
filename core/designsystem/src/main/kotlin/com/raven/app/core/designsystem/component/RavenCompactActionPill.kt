@@ -95,7 +95,7 @@ internal fun resolveCompactPillColors(
         )
         RavenCompactPillTone.Accent -> RavenCompactPillColors(
             container = colors.crimsonFill,
-            content = colors.inkPrimary,
+            content = colors.onCrimsonFill,
             border = if (reduceTransparency) colors.crimson else colors.lightRimTop,
         )
         RavenCompactPillTone.HighContrast -> RavenCompactPillColors(

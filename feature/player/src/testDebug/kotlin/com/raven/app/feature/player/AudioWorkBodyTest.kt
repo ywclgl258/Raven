@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.theme.RavenTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +39,12 @@ class AudioWorkBodyTest {
                         onOpenSearch = {},
                         onOpenMedia = {},
                         ui = ui,
+                        playbackProgress = MutableStateFlow(
+                            AudioProgressSnapshot(
+                                positionMs = ui.playback?.positionMs ?: 0L,
+                                durationMs = ui.playback?.durationMs ?: 0L,
+                            ),
+                        ),
                         layout = layout,
                         onOpenSheet = {},
                         canDownloadAudio = true,

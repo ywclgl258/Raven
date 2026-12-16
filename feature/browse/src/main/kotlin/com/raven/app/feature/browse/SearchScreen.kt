@@ -1,7 +1,9 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.common.TagSuggestion
@@ -43,24 +45,39 @@ fun SearchScreen(
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
 
-    SearchScreenContent(
-        uiState = uiState,
-        actions = buildSearchScreenActions(
+    val actions = remember(
+        viewModel,
+        uiState.mode,
+        historySiteId,
+        favoriteKeys,
+        downloadStates,
+        shelves,
+        inspectedShelfIds,
+    ) {
+        buildSearchScreenActions(
             viewModel = viewModel,
-            uiState = uiState,
+            mode = uiState.mode,
             historySiteId = historySiteId,
             favoriteKeys = favoriteKeys,
             downloadStates = downloadStates,
             shelves = shelves,
             selectedShelfIds = inspectedShelfIds,
-        ),
-        callbacks = SearchScreenCallbacks(
+        )
+    }
+    val callbacks = remember(viewModel, navigator, onNavigateBack) {
+        SearchScreenCallbacks(
             onResolveLinkText = viewModel::resolveOpenLinkPreview,
             onOpenResolvedLink = { navigator.openResolvedLink(it) },
             onCompleteSearchTutorial = viewModel::completeSearchTutorial,
             onSkipAllTutorials = viewModel::skipAllTutorials,
             onNavigateBack = onNavigateBack,
-        ),
+        )
+    }
+
+    SearchScreenContent(
+        uiState = uiState,
+        actions = actions,
+        callbacks = callbacks,
         chrome = SearchScreenChrome(
             safeCoverMode = safeCoverMode,
             actionMessage = actionMessage,
@@ -76,7 +93,7 @@ fun SearchScreen(
 /** 把 ViewModel 的回调打包成搜索页的动作对象，避免在纵向传递链上逐个透传数十个 lambda。 */
 private fun buildSearchScreenActions(
     viewModel: SearchViewModel,
-    uiState: SearchUiState,
+    mode: SearchMode,
     historySiteId: SiteId?,
     favoriteKeys: Set<String>,
     downloadStates: Map<String, MediaCardDownloadState>,
@@ -95,6 +112,7 @@ private fun buildSearchScreenActions(
         onApplyAdvancedFilters = { filters, lang -> viewModel.applyAdvancedFilters(filters, lang, autoSubmit = true) },
         onApplyDateRange = viewModel::setDateRange,
         onResetAdvancedFilters = { viewModel.clearAdvancedFilters(autoSubmit = false) },
+        onResetAllFilters = { viewModel.resetAllFilters(autoSubmit = true) },
     ),
     sites = SearchSiteActions(
         onSelectActiveSite = viewModel::selectActiveSite,
@@ -112,7 +130,7 @@ private fun buildSearchScreenActions(
         onRemoveHistory = viewModel::removeHistoryEntry,
         onClearHistory = { historySiteId?.let(viewModel::clearSiteHistory) },
         onSaveSearch = viewModel::saveCurrentSearch,
-        onApplySavedSearch = { viewModel.applySavedSearch(it, fromMode = uiState.mode) },
+        onApplySavedSearch = { viewModel.applySavedSearch(it, fromMode = mode) },
         onDeleteSavedSearch = viewModel::deleteSavedSearch,
         onDismissSavedNotice = viewModel::dismissSavedSearchNotice,
     ),
@@ -156,6 +174,7 @@ internal fun SearchScreenContent(
     )
 }
 
+@Immutable
 internal class SearchQueryActions(
     val onSetMode: (SearchMode) -> Unit,
     val onQueryChange: (String) -> Unit,
@@ -168,8 +187,10 @@ internal class SearchQueryActions(
     val onApplyAdvancedFilters: (AdvancedSearchFilters, ComicLanguage) -> Unit,
     val onApplyDateRange: (String?, String?) -> Unit,
     val onResetAdvancedFilters: () -> Unit,
+    val onResetAllFilters: () -> Unit = {},
 )
 
+@Immutable
 internal class SearchSiteActions(
     val onSelectActiveSite: (SiteId) -> Unit,
     val onTogglePinSite: (SiteId) -> Unit,
@@ -182,6 +203,7 @@ internal class SearchSiteActions(
     val onToggleCrossSiteFilter: (SiteId) -> Unit,
 )
 
+@Immutable
 internal class SavedSearchActions(
     val onSelectHistory: (SearchHistoryEntry) -> Unit,
     val onRemoveHistory: (SearchHistoryEntry) -> Unit,
@@ -192,6 +214,7 @@ internal class SavedSearchActions(
     val onDismissSavedNotice: () -> Unit,
 )
 
+@Immutable
 internal class SearchPaginationActions(
     val onRetryCrossSite: (SiteId) -> Unit,
     val onLoadMoreCrossSite: (SiteId) -> Unit,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ internal fun PlayerSeekPreview(
     scrubPositionMs: Long,
     isScrubbing: Boolean,
     snappedBookmark: TimeBookmark?,
+    scrubSpeedMultiplier: Float = 1f,
 ) {
     val motionReduced = LocalMotionReduced.current
     AnimatedVisibility(
@@ -48,7 +50,12 @@ internal fun PlayerSeekPreview(
         ) {
             val baseTimestamp = RavenFormatters.formatDurationMs(scrubPositionMs)
             val bookmarkNote = snappedBookmark?.label?.trim()?.takeIf { it.isNotEmpty() }
-            val caption = if (bookmarkNote != null) "$baseTimestamp · $bookmarkNote" else baseTimestamp
+            val fineHint = when {
+                scrubSpeedMultiplier <= 0.3f -> "0.25× 精调"
+                scrubSpeedMultiplier <= 0.6f -> "0.5× 精调"
+                else -> null
+            }
+            val caption = listOfNotNull(baseTimestamp, bookmarkNote, fineHint).joinToString(" · ")
             val frame = previewFrame
             if (frame == null) {
                 SeekPreviewTimestampCapsule(caption)
@@ -79,6 +86,7 @@ internal fun PlayerBottomBar(
     val durationMs = uiState.effectiveDurationMs
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPositionMs by remember { mutableLongStateOf(0L) }
+    var scrubSpeedMultiplier by remember { mutableFloatStateOf(1f) }
 
     val displayedPositionMs = if (isScrubbing) scrubPositionMs else uiState.positionMs
     val snappedBookmark = if (isScrubbing) {
@@ -91,7 +99,7 @@ internal fun PlayerBottomBar(
         modifier = modifier.seekBarBackground(uiState.local.isFullscreen),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark)
+        PlayerSeekPreview(previewFrame, scrubPositionMs, isScrubbing, snappedBookmark, scrubSpeedMultiplier)
 
         PlayerAbScrubber(
             positionMs = displayedPositionMs,
@@ -111,10 +119,12 @@ internal fun PlayerBottomBar(
             },
             onScrubEnd = { targetMs ->
                 isScrubbing = false
+                scrubSpeedMultiplier = 1f
                 onScrubCommit(targetMs)
             },
             onScrubCancel = {
                 isScrubbing = false
+                scrubSpeedMultiplier = 1f
                 onScrubCancel()
             },
             modifier = Modifier
@@ -122,6 +132,7 @@ internal fun PlayerBottomBar(
                 .padding(horizontal = 6.dp),
             timeBookmarks = uiState.timeBookmarks,
             skipRule = uiState.local.activeSkipRule,
+            onScrubSpeedChange = { scrubSpeedMultiplier = it },
         )
 
         PlayerTimelineActions(

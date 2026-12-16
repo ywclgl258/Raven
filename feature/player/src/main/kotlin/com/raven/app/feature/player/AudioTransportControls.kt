@@ -77,7 +77,7 @@ private fun AudioPlayPauseControl(
         },
         iconTint = when {
             !enabled -> colors.inkTertiary
-            isPlaying -> colors.inkPrimary
+            isPlaying -> colors.onCrimsonFill
             else -> colors.primaryCtaInk
         },
         enabled = enabled,
@@ -113,7 +113,11 @@ internal fun AudioCompactPlayPauseControl(
             isPlaying -> colors.crimsonFill
             else -> colors.surface2
         },
-        iconTint = if (enabled) colors.inkPrimary else colors.inkTertiary,
+        iconTint = when {
+            !enabled -> colors.inkTertiary
+            isPlaying -> colors.onCrimsonFill
+            else -> colors.inkPrimary
+        },
         enabled = enabled,
         isPlaying = isPlaying,
         isBuffering = isBuffering,

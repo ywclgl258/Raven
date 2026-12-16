@@ -21,4 +21,8 @@ object SearchControlsVisibility {
      */
     fun shouldShow(forcedVisible: Boolean, atAbsoluteTop: Boolean): Boolean =
         forcedVisible || atAbsoluteTop
+
+    /** Reveals collapsed controls once deliberate upward scrolling crosses [thresholdPx]. */
+    fun shouldRevealOnUpwardScroll(accumulatedUpwardPx: Float, thresholdPx: Float): Boolean =
+        thresholdPx > 0f && accumulatedUpwardPx >= thresholdPx
 }

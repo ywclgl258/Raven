@@ -238,4 +238,49 @@ class FavoritesScreenActionsTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `removing favorites supports one-shot undo restoring folder memberships and resetFilters`() = runTest {
+        val harness = harness("fav_undo_and_reset")
+        val vm = viewModel(harness)
+        val actions = favoritesScreenActions(vm)
+        val events = mutableListOf<LibraryFeedbackEvent>()
+        val collectEvents = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.feedbackEvents.collect { events += it }
+        }
+
+        vm.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+
+            actions.folders.createFolder("我的精选")
+            advanceUntilIdle()
+            val folderId = expectMostRecentItem().folders.single().id
+            actions.folders.setFoldersForItems(listOf(videoFavorite), setOf(folderId))
+            advanceUntilIdle()
+            assertTrue(folderId in expectMostRecentItem().foldersByKey[favoriteKey(videoFavorite)].orEmpty())
+
+            actions.item.removeFavorite(videoFavorite)
+            advanceUntilIdle()
+            assertEquals(listOf("c1"), expectMostRecentItem().items.map { it.targetId })
+            val undoEvent = events.last()
+            assertEquals("撤销", undoEvent.actionLabel)
+
+            undoEvent.onAction?.invoke()
+            advanceUntilIdle()
+            val restored = expectMostRecentItem()
+            assertEquals(2, restored.totalCount)
+            assertTrue(folderId in restored.foldersByKey[favoriteKey(videoFavorite)].orEmpty())
+
+            actions.filters.updateSearchQuery("never-matches-anything")
+            advanceUntilIdle()
+            assertEquals(0, expectMostRecentItem().items.size)
+            actions.filters.resetFilters()
+            advanceUntilIdle()
+            assertEquals(2, expectMostRecentItem().items.size)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+        collectEvents.cancel()
+    }
 }

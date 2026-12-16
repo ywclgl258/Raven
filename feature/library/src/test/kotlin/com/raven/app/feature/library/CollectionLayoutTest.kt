@@ -6,13 +6,14 @@ import org.junit.Test
 class CollectionLayoutTest {
 
     @Test
-    fun `collection waterfall adapts between two and four columns`() {
+    fun `collection waterfall adapts through design system grid columns`() {
         assertEquals(2, computeCollectionWaterfallColumns(360))
-        assertEquals(2, computeCollectionWaterfallColumns(599))
+        assertEquals(3, computeCollectionWaterfallColumns(599))
         assertEquals(3, computeCollectionWaterfallColumns(600))
-        assertEquals(3, computeCollectionWaterfallColumns(839))
+        assertEquals(4, computeCollectionWaterfallColumns(839))
         assertEquals(4, computeCollectionWaterfallColumns(840))
-        assertEquals(4, computeCollectionWaterfallColumns(1400))
+        assertEquals(6, computeCollectionWaterfallColumns(1400))
+        assertEquals(8, computeCollectionWaterfallColumns(1600))
     }
 
     @Test

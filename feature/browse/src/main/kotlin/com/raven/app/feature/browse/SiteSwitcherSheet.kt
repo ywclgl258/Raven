@@ -76,7 +76,7 @@ fun SiteSwitcherSheet(
                     mode = if (mode == SiteSwitcherMode.Startup) SiteSwitcherMode.Manage else SiteSwitcherMode.Startup
                 },
                 modifier = if (searchable) Modifier.fillMaxWidth().weight(1f)
-                else Modifier.fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
+                else Modifier.fillMaxWidth().heightIn(max = 560.dp),
             )
         }
     }

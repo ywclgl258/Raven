@@ -73,7 +73,7 @@ private fun RavenSheetHeader(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.inkPrimary,
-                    maxLines = 1,
+                    maxLines = if (subtitle.isNullOrBlank()) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )

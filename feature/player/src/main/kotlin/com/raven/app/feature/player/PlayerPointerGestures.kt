@@ -55,7 +55,7 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
 
     classifyPlayerGesture(
         input, drag, down, downPos, downTime, touchSlop, longPressTimeout, widthPx,
-        heightPx, tapMemory,
+        heightPx, tapMemory, feedback,
     )
 
     // Phase 2A: Long press temporary playback speed with upward lock (-56dp) and
@@ -67,7 +67,7 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
 
     // Phase 2B: Active drag tracking
     if (drag.dragMode != ActiveDragMode.NONE) {
-        trackPlayerDrag(input, drag, down, widthPx, heightPx)
+        trackPlayerDrag(input, drag, down, widthPx, heightPx, feedback)
         return
     }
 

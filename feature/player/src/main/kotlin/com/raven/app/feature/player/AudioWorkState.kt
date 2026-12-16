@@ -238,6 +238,11 @@ internal class ControllerAudioWorkPlaybackPort(
     override fun stop() = controller.stop()
 }
 
+data class AudioProgressSnapshot(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+)
+
 internal data class AudioRuntimeSlice(
     val playback: AudioPlaybackState? = null,
     val repeatMode: AudioRepeatMode = AudioRepeatMode.SEQUENTIAL,

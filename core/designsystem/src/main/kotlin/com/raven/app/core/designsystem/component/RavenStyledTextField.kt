@@ -102,6 +102,14 @@ fun RavenStyledTextField(
     val maskInput = variant == RavenTextFieldVariant.Password && !passwordVisible
     val useTabular = variant == RavenTextFieldVariant.Number || variant == RavenTextFieldVariant.Pin
 
+    val hasSupporting = !(if (isError) config.errorText else config.supportingText).isNullOrEmpty() ||
+        variant == RavenTextFieldVariant.MultiLine || config.maxChars != null
+    val supportingSlot: (@Composable () -> Unit)? = if (hasSupporting) {
+        { StyledFieldSupportingRow(variant, value.length, config, isError) }
+    } else {
+        null
+    }
+
     RavenTextField(
         value = value,
         onValueChange = { next ->
@@ -128,7 +136,7 @@ fun RavenStyledTextField(
                     onClear = { onValueChange("") },
                 )
             },
-            supportingText = { StyledFieldSupportingRow(variant, value.length, config, isError) },
+            supportingText = supportingSlot,
             isError = isError,
             maskInput = maskInput,
             keyboardOptions = keyboardOptionsForVariant(variant),
@@ -210,8 +218,7 @@ private fun StyledFieldSupportingRow(
                 color = if (isError) colors.inkPrimary else colors.inkTertiary,
                 modifier = Modifier
                     .weight(1f)
-                    .graphicsLayer { this.alpha = alpha.value }
-                    .then(if (isError) Modifier.semantics { liveRegion = LiveRegionMode.Assertive } else Modifier),
+                    .graphicsLayer { this.alpha = alpha.value },
             )
         }
         if (showCounter) {

@@ -5,6 +5,8 @@ import com.raven.app.core.model.NovelChapterContent
 import com.raven.app.core.model.NovelContentBlock
 import com.raven.app.core.model.SiteId
 import java.nio.file.Files
+import com.raven.app.core.model.NovelChapterRef
+import com.raven.app.core.model.NovelVolume
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -124,5 +126,34 @@ class NovelReaderSupportTest {
         assertEquals(NovelPageAnimation.NONE, NovelPageAnimation.fromId("none"))
         assertEquals(NovelPageAnimation.SLIDE, NovelPageAnimation.fromId(null))
         assertEquals(NovelPageAnimation.SLIDE, NovelPageAnimation.fromId(""))
+    }
+
+    @Test
+    fun `novel toc target index and clock alignment resolve accurately`() {
+        val v1 = NovelVolume(
+            id = "v1",
+            title = "V1",
+            chapters = listOf(
+                NovelChapterRef(id = "c1", title = "C1", url = "u1"),
+                NovelChapterRef(id = "c2", title = "C2", url = "u2"),
+            ),
+        )
+        val v2 = NovelVolume(
+            id = "v2",
+            title = "V2",
+            chapters = listOf(
+                NovelChapterRef(id = "c3", title = "C3", url = "u3"),
+            ),
+        )
+        val ordered = listOf(0 to v1, 1 to v2)
+        // v1 expanded: header(0), c1(1), c2(2), v2 header(3), c3(4)
+        assertEquals(2, resolveNovelTocTargetIndex(ordered, setOf(0, 1), emptySet(), emptyMap(), "c2", isReversed = false))
+        assertEquals(4, resolveNovelTocTargetIndex(ordered, setOf(0, 1), emptySet(), emptyMap(), "c3", isReversed = false))
+        // When v1 collapsed, falls back to v1 header(0) and v2 header becomes index 1 -> c3 at 2
+        assertEquals(2, resolveNovelTocTargetIndex(ordered, setOf(1), emptySet(), emptyMap(), "c3", isReversed = false))
+
+        assertEquals(60_000L, resolveNovelClockMinuteDelayMs(0L))
+        assertEquals(15_000L, resolveNovelClockMinuteDelayMs(45_000L))
+        assertEquals(250L, resolveNovelClockMinuteDelayMs(59_900L))
     }
 }

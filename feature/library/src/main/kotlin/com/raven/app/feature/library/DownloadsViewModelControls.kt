@@ -68,6 +68,12 @@ internal fun DownloadsViewModel.resetExtraFilters() {
     }
 }
 
+internal fun DownloadsViewModel.toggleSelectionMode(enabled: Boolean = !controls.value.selectionMode) {
+    controls.update {
+        it.copy(selectionMode = enabled, selectedIds = if (enabled) it.selectedIds else emptySet())
+    }
+}
+
 internal fun DownloadsViewModel.enterSelection(id: String) {
     controls.update { it.copy(selectionMode = true, selectedIds = it.selectedIds + id) }
 }

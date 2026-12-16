@@ -71,6 +71,7 @@ internal fun downloadHeaders(
             showInlineSearch = showInlineSearch,
             searchExpanded = searchExpanded,
             onSearchExpandedChange = onSearchExpandedChange,
+            onOpenStorageHealth = actions.batch.openStorageHealth,
         )
     }
 

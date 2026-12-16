@@ -5,6 +5,7 @@ import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.model.AppSettings
 import com.raven.app.core.media.download.BatchEnqueueProgress
 import com.raven.app.core.media.download.DownloadNetworkPolicy
+import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.TagRef
@@ -134,5 +135,6 @@ internal fun DownloadsSources.toUiState(
         integrityState = ctrl.integrityState,
         isCleaningCompleted = ctrl.isCleaningCompleted,
         isSyncingDisk = ctrl.isSyncingDisk,
+        hasStorageError = scopedDownloads.any { it.status == DownloadStatus.FAILED && it.errorCategory == DownloadErrorCategory.STORAGE },
     )
 }

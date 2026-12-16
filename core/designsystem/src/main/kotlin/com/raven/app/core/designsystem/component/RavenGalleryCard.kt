@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ fun RavenGalleryCard(
 ) {
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     var resolvedRatio by remember(item.compositeKey) { mutableStateOf<Float?>(null) }
     val effectiveRatio = RavenFormatters.clampAspectRatio(
         aspectRatio = aspectRatioOverride ?: resolvedRatio ?: item.coverAspectRatio,
@@ -71,6 +73,7 @@ fun RavenGalleryCard(
     Column(
         modifier = modifier
             .semantics(mergeDescendants = true) {}
+            .ravenFocusRing(focused = isFocused, shape = RavenShapes.CardShape)
             .ravenSpringPress(interactionSource = interactionSource)
             .combinedClickable(
                 interactionSource = interactionSource,

@@ -101,7 +101,11 @@ internal fun PlayerGestureBindings(
             longPressBaseSpeed = uiState.playbackPreferences.longPressSpeed,
         ),
         taps = PlayerGestureTapActions(
-            onSingleTap = { overlay.controlsVisible = !overlay.controlsVisible },
+            onSingleTap = {
+                val nextVisible = !overlay.controlsVisible
+                overlay.controlsVisible = nextVisible
+                if (nextVisible) overlay.markControlsInteraction()
+            },
             onLockedTap = {
                 overlay.unlockPillVisible = true
                 overlay.unlockPillTick += 1

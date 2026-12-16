@@ -43,6 +43,8 @@ internal fun PlayerSurfaceErrorOverlay(
     challengeRequired: Boolean = false,
     supportsChallengeVerification: Boolean = false,
     onOpenSiteChallenge: () -> Unit = {},
+    canSwitchQuality: Boolean = false,
+    onOpenQualitySheet: () -> Unit = {},
 ) {
     val colors = LocalRavenColors.current
     val isLocalVideoMissing = onOpenLocalLibrary != null
@@ -90,8 +92,10 @@ internal fun PlayerSurfaceErrorOverlay(
                 isLocalVideoMissing = isLocalVideoMissing,
                 canVerifyChallenge = canVerifyChallenge,
                 hasExternalPlayers = hasExternalPlayers,
+                canSwitchQuality = canSwitchQuality && !isLocalVideoMissing,
                 onRetry = onRetry,
                 onOpenExternalPlayers = onOpenExternalPlayers,
+                onOpenQualitySheet = onOpenQualitySheet,
             )
         }
     }
@@ -107,8 +111,10 @@ private fun PlayerErrorActionButtons(
     isLocalVideoMissing: Boolean,
     canVerifyChallenge: Boolean,
     hasExternalPlayers: Boolean,
+    canSwitchQuality: Boolean,
     onRetry: () -> Unit,
     onOpenExternalPlayers: () -> Unit,
+    onOpenQualitySheet: () -> Unit,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -125,6 +131,15 @@ private fun PlayerErrorActionButtons(
             leadingIcon = if (showRefreshIcon) RavenIcons.Outlined.Refresh else null,
             maxLines = 2,
         )
+        if (canSwitchQuality) {
+            RavenSecondaryButton(
+                text = "切换线路/画质",
+                onClick = onOpenQualitySheet,
+                size = RavenButtonSize.Small,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                maxLines = 1,
+            )
+        }
         if (isLocalVideoMissing || canVerifyChallenge || hasExternalPlayers) {
             val secondaryText = when {
                 isLocalVideoMissing -> stringResource(R.string.player_retry_restored_video)

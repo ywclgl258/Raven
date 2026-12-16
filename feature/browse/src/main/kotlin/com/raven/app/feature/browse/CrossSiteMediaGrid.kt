@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
@@ -67,9 +68,14 @@ internal fun ColumnScope.CrossSiteMediaGrid(
         LazyVerticalStaggeredGrid(
             state = gridState,
             columns = StaggeredGridCells.Fixed(columns),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 12.dp,
+            contentPadding = PaddingValues(
+                start = RavenSpacing.ScreenHorizontal,
+                end = RavenSpacing.ScreenHorizontal,
+                top = RavenSpacing.Item,
+                bottom = RavenSpacing.PageBottom,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("cross_site_results_grid"),
@@ -88,6 +94,7 @@ internal fun ColumnScope.CrossSiteMediaGrid(
                 item(
                     key = "cross_pagination_footer",
                     span = StaggeredGridItemSpan.FullLine,
+                    contentType = "footer",
                 ) {
                     CrossSitePaginationFooter(
                         buckets = footerBuckets,

@@ -2,11 +2,18 @@ package com.raven.app.feature.reader.novel
 
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,6 +34,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NovelScrollContentView(
     content: NovelChapterContent,
@@ -41,11 +49,20 @@ internal fun NovelScrollContentView(
     NovelScrollEffects(listState, content, scroll.initialBlockIndex, scroll.seekPercentEvents, scroll.scrollDeltaEvents, actions.onProgressChanged)
     NovelAutoScrollEffect(listState, scroll.autoScrollEnabled, scroll.autoScrollSpeedDp)
     NovelScrollJumpEffect(listState, annotationState.jumpTarget, actions.onConsumeJump)
+    val stableInsets = WindowInsets.statusBarsIgnoringVisibility
+        .union(WindowInsets.navigationBarsIgnoringVisibility)
+        .union(WindowInsets.displayCutout)
+        .asPaddingValues()
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = typography.horizontalMarginDp.dp, vertical = 72.dp),
+        contentPadding = PaddingValues(
+            start = typography.horizontalMarginDp.dp,
+            end = typography.horizontalMarginDp.dp,
+            top = stableInsets.calculateTopPadding() + 48.dp,
+            bottom = stableInsets.calculateBottomPadding() + 56.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(typography.paragraphSpacingDp.dp),
     ) {
         item(key = "title_${content.chapterId}") {

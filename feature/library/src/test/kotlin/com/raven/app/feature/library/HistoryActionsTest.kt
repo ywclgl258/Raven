@@ -214,4 +214,33 @@ class HistoryActionsTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `resetFilters restores all active search media completion and site filters`() = runTest {
+        val (_, viewModel) = harness("hist_actions_reset")
+        val actions = historyScreenActions(viewModel)
+
+        viewModel.uiState.test {
+            awaitItem()
+            advanceUntilIdle()
+            assertEquals(2, expectMostRecentItem().entries.size)
+
+            actions.filters.updateSearchQuery("none-such-title")
+            actions.filters.selectMediaFilter(LibraryMediaFilter.AUDIO)
+            actions.filters.selectCompletionFilter(ShelfCompletionFilter.COMPLETED)
+            actions.filters.selectSiteFilter(SiteId.R34V)
+            advanceUntilIdle()
+            assertTrue(expectMostRecentItem().entries.isEmpty())
+
+            actions.filters.resetFilters()
+            advanceUntilIdle()
+            val resetState = expectMostRecentItem()
+            assertEquals(2, resetState.entries.size)
+            assertEquals("", resetState.searchQuery)
+            assertEquals(LibraryMediaFilter.ALL, resetState.mediaFilter)
+            assertEquals(ShelfCompletionFilter.ALL, resetState.completionFilter)
+            assertNull(resetState.siteFilter)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

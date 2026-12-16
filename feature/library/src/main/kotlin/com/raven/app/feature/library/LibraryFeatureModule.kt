@@ -41,6 +41,7 @@ val libraryFeatureModule: Module = module {
             offlineCleanup = get(),
             privateLibrary = get(),
             downloadStateRepository = getOrNull(),
+            storageRootManager = getOrNull(),
         )
     }
 

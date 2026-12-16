@@ -61,31 +61,46 @@ private fun playerOverlayTransport(
     onTogglePlayPause = {
         actions.transport.togglePlayPause()
         overlay.controlsVisible = true
+        overlay.markControlsInteraction()
     },
     onScrubStart = {
         overlay.isScrubbing = true
         overlay.controlsVisible = true
+        overlay.markControlsInteraction()
     },
     onScrubPositionChange = { posMs ->
         actions.transport.requestSeekPreviewFrame(posMs)
+        overlay.markControlsInteraction()
     },
     onScrubCommit = { posMs ->
         overlay.isScrubbing = false
         actions.transport.clearSeekPreviewFrame()
         actions.transport.seekTo(posMs)
+        overlay.markControlsInteraction()
     },
     onScrubCancel = {
         overlay.isScrubbing = false
         actions.transport.clearSeekPreviewFrame()
+        overlay.markControlsInteraction()
     },
-    onOpenSpeedSheet = { overlay.activeSheet = PlayerSheet.Speed },
+    onOpenSpeedSheet = {
+        overlay.markControlsInteraction()
+        overlay.activeSheet = PlayerSheet.Speed
+    },
     onOpenQualitySheet = {
+        overlay.markControlsInteraction()
         if (uiState.canChooseQuality) {
             overlay.activeSheet = PlayerSheet.Quality
         }
     },
-    onToggleFullscreen = toggleFullscreenAction,
-    onOpenAbLoopSheet = { overlay.activeSheet = PlayerSheet.AbLoop },
+    onToggleFullscreen = {
+        overlay.markControlsInteraction()
+        toggleFullscreenAction()
+    },
+    onOpenAbLoopSheet = {
+        overlay.markControlsInteraction()
+        overlay.activeSheet = PlayerSheet.AbLoop
+    },
 )
 
 private fun playerOverlayChrome(
@@ -103,14 +118,25 @@ private fun playerOverlayChrome(
             overlay.unlockPillTick += 1
         } else {
             overlay.controlsVisible = true
+            overlay.markControlsInteraction()
         }
     },
     onRequestPip = {
+        overlay.markControlsInteraction()
         navigator.requestPip(actions.transport.pipAspectRatioPair())
     },
-    onOpenSettingsSheet = { overlay.activeSheet = PlayerSheet.Settings },
-    onUnlockTempSpeed = { actions.prompts.unlockTemporarySpeed() },
-    onCycleOrientationLock = { actions.prompts.cycleOrientationLock() },
+    onOpenSettingsSheet = {
+        overlay.markControlsInteraction()
+        overlay.activeSheet = PlayerSheet.Settings
+    },
+    onUnlockTempSpeed = {
+        overlay.markControlsInteraction()
+        actions.prompts.unlockTemporarySpeed()
+    },
+    onCycleOrientationLock = {
+        overlay.markControlsInteraction()
+        actions.prompts.cycleOrientationLock()
+    },
 )
 
 private fun playerOverlayErrors(

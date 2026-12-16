@@ -31,10 +31,10 @@ internal fun readerSettingsPages(uiState: ReaderUiState, actions: ReaderScreenAc
                 onResetToSiteDefault = actions.pagePreferences.resetToSiteDefault,
             )
         },
-        ReaderSettingsPage(ReaderSection.LAYOUT, "排版与画面", "阅读模式、缩放与裁切", RavenIcons.Outlined.Image) {
+        ReaderSettingsPage(ReaderSection.LAYOUT, "排版与画面", "阅读模式、缩放与裁切", RavenIcons.Outlined.Image, livePreview = true) {
             PageLayoutSettings(uiState, actions, prefs)
         },
-        ReaderSettingsPage(ReaderSection.APPEARANCE, "背景与翻页", "背景颜色、翻页动画", RavenIcons.Outlined.Palette) {
+        ReaderSettingsPage(ReaderSection.APPEARANCE, "背景与翻页", "背景颜色、翻页动画", RavenIcons.Outlined.Palette, livePreview = true) {
             ReaderAppearanceSettings(
                 prefs = prefs,
                 onSelectPalette = actions.automationPreferences.setBackgroundPalette,
@@ -51,7 +51,7 @@ internal fun readerSettingsPages(uiState: ReaderUiState, actions: ReaderScreenAc
                 onTapZoneActionsChange = actions.automationPreferences.setTapZoneActions,
             )
         },
-        ReaderSettingsPage(ReaderSection.FILTER, "色彩滤镜", "滤镜类型与强度", RavenIcons.Outlined.Contrast) {
+        ReaderSettingsPage(ReaderSection.FILTER, "色彩滤镜", "滤镜类型与强度", RavenIcons.Outlined.Contrast, livePreview = true) {
             ReaderColorSettings(
                 onSelectColorFilter = actions.pagePreferences.setColorFilter,
                 onColorFilterIntensityChange = actions.pagePreferences.setColorFilterIntensity,
@@ -76,6 +76,7 @@ internal fun readerSettingsPages(uiState: ReaderUiState, actions: ReaderScreenAc
 private fun readerDevicePages(uiState: ReaderUiState, actions: ReaderScreenActions) = listOf(
     ReaderSettingsPage(
         ReaderSection.DISPLAY, stringResource(R.string.reader_display), "屏幕常亮与音量键翻页", RavenIcons.Outlined.Brightness6,
+        livePreview = true,
     ) {
         ReaderDeviceSettings(
             onBrightnessPercentChange = actions.pagePreferences.setBrightnessPercent,

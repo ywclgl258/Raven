@@ -9,6 +9,7 @@ import com.raven.app.core.media.download.DownloadNetworkPolicy
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.download.OfflineAutoCleanup
 import com.raven.app.core.media.reader.GalleryAudit
+import com.raven.app.core.media.storage.StorageRootManager
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
@@ -54,6 +55,7 @@ interface LibraryDownloadGateway {
     suspend fun isOfflineReady(siteId: SiteId, mediaId: String, kind: MediaKind): Boolean
     suspend fun findOfflineHandle(siteId: SiteId, mediaId: String, kind: MediaKind): OfflineMediaHandle?
     suspend fun findOfflineHandles(items: List<MediaItem>): Map<String, OfflineMediaHandle>
+    suspend fun availableDownloadSpaceBytes(): Long? = null
 }
 
 /**
@@ -64,6 +66,7 @@ class DownloadCoordinatorGateway(
     private val offlineCleanup: OfflineAutoCleanup,
     private val privateLibrary: PrivateLibraryAccess? = null,
     private val downloadStateRepository: DownloadStateRepository? = null,
+    private val storageRootManager: StorageRootManager? = null,
 ) : LibraryDownloadGateway {
     override val downloads: Flow<List<DownloadItem>> =
         downloadStateRepository?.observeVisibleAll()
@@ -133,4 +136,7 @@ class DownloadCoordinatorGateway(
 
     override suspend fun findOfflineHandles(items: List<MediaItem>): Map<String, OfflineMediaHandle> =
         coordinator.findOfflineHandles(items)
+
+    override suspend fun availableDownloadSpaceBytes(): Long? =
+        runCatching { storageRootManager?.availableDownloadSpace() }.getOrNull()
 }

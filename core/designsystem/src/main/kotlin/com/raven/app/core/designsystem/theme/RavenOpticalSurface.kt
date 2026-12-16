@@ -124,6 +124,18 @@ fun RavenFrostedBox(
     }
 }
 
+internal fun resolveOpticalBackdropAlphas(
+    spec: RavenMaterialSpec,
+    darkTheme: Boolean,
+    noBlurLook: Boolean = false,
+): Pair<Float, Float> {
+    val rawTop = if (noBlurLook) spec.noBlurTintAlpha else spec.topAlpha
+    val rawBottom = if (noBlurLook) (spec.noBlurTintAlpha + 0.06f).coerceAtMost(1f) else spec.bottomAlpha
+    val topAlpha = if (darkTheme) rawTop else rawTop.coerceAtLeast(0.92f)
+    val bottomAlpha = if (darkTheme) rawBottom else rawBottom.coerceAtLeast(0.92f)
+    return topAlpha to bottomAlpha
+}
+
 private fun Modifier.opticalBackground(
     colors: RavenExtendedColors,
     shape: Shape,
@@ -134,10 +146,7 @@ private fun Modifier.opticalBackground(
 ): Modifier {
     if (!frosted) return background(colors.frostedFallbackScrim, shape)
 
-    val rawTop = if (noBlurLook) spec.noBlurTintAlpha else spec.topAlpha
-    val rawBottom = if (noBlurLook) (spec.noBlurTintAlpha + 0.06f).coerceAtMost(1f) else spec.bottomAlpha
-    val topAlpha = if (darkTheme) rawTop else rawTop.coerceAtLeast(0.92f)
-    val bottomAlpha = if (darkTheme) rawBottom else rawBottom.coerceAtLeast(0.92f)
+    val (topAlpha, bottomAlpha) = resolveOpticalBackdropAlphas(spec, darkTheme, noBlurLook)
     return background(
         brush = Brush.verticalGradient(
             colors = listOf(colors.surface2.copy(alpha = topAlpha), colors.surface1.copy(alpha = bottomAlpha)),

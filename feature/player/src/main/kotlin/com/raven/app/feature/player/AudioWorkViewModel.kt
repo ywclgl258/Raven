@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -176,6 +177,28 @@ class AudioWorkViewModel internal constructor(
                 playbackStreams = streams,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
+
+    /** 仅暴露结构性与元数据变更（位置字段归零），防止播放进度 tick 驱动整页重组。 */
+    val structuralUiState: StateFlow<AudioWorkUiState> =
+        uiState
+            .map { state ->
+                val playback = state.playback ?: return@map state
+                if (playback.positionMs == 0L) state else state.copy(playback = playback.copy(positionMs = 0L))
+            }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), contentState.value)
+
+    /** 高频进度快照流，仅由进度条、实时字幕与同步歌词局部订阅。 */
+    val playbackProgress: StateFlow<AudioProgressSnapshot> =
+        combine(contentState, playbackPort.state) { content, playback ->
+            if (content.matchesPlayback(playback) && playback != null) {
+                AudioProgressSnapshot(positionMs = playback.positionMs, durationMs = playback.durationMs)
+            } else {
+                AudioProgressSnapshot(positionMs = content.savedResume?.positionMs ?: 0L, durationMs = 0L)
+            }
+        }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AudioProgressSnapshot())
 
     init {
         loadContent()

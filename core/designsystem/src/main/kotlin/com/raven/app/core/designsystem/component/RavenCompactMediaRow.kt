@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +58,7 @@ fun RavenCompactMediaRow(
     val colors = LocalRavenColors.current
     val feedback = LocalRavenFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
     val isVideo = item.kind == MediaKind.VIDEO
     val cornerLabel = remember(item.durationSeconds, item.pageCount, isVideo) {
         resolveCompactCornerLabel(item, isVideo)
@@ -67,6 +70,7 @@ fun RavenCompactMediaRow(
             .fillMaxWidth()
             .heightIn(min = 76.dp)
             .semantics(mergeDescendants = true) {}
+            .ravenFocusRing(focused = isFocused, shape = RavenShapes.CardShape)
             .ravenSpringPress(interactionSource = interactionSource)
             .clip(RavenShapes.CardShape)
             .background(colors.surface1)

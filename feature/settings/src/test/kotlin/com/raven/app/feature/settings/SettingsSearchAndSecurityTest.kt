@@ -92,4 +92,24 @@ class SettingsSearchAndSecurityTest {
         assertFalse(cleared)
         assertTrue((globalSecureFlags and secureBit) != 0)
     }
+
+    @Test
+    fun `synonym search dynamic site index and category status summary respect decoy safety`() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        assertTrue(SettingsSection.THEME in filterSettingsSections("夜间", isDecoy = false, ctx::getString))
+        assertTrue(SettingsSection.LOCK in filterSettingsSections("指纹", isDecoy = false, ctx::getString))
+
+        val siteMatched = filterSettingsSections(
+            query = "everia",
+            isDecoy = false,
+            text = ctx::getString,
+            extraKeywordsBySection = mapOf(SettingsSection.ACCOUNTS to "everia nhentai"),
+        )
+        assertEquals(listOf(SettingsSection.ACCOUNTS), siteMatched)
+
+        val hiddenState = SettingsUiState(hasAppPin = true, isDecoySession = true)
+        assertEquals(null, SettingsGroup.PRIVACY.statusValue(hiddenState))
+        val ownerState = SettingsUiState(hasAppPin = true, isDecoySession = false)
+        assertEquals("已加锁", SettingsGroup.PRIVACY.statusValue(ownerState))
+    }
 }

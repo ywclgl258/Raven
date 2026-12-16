@@ -119,6 +119,8 @@ data class ShelfDetailUiState(
     internal val visibility: PrivateLibraryVisibility? = null,
     val deleted: Boolean = false,
     val message: String? = null,
+    val selectionMode: Boolean = false,
+    val selectedKeys: Set<String> = emptySet(),
 ) {
     val canManualReorder: Boolean
         get() = !isSmartShelf &&
@@ -131,4 +133,6 @@ internal data class ShelfEphemeralState(
     val launchFailed: Boolean = false,
     val deleted: Boolean = false,
     val message: String? = null,
+    val selectionMode: Boolean = false,
+    val selectedKeys: Set<String> = emptySet(),
 )

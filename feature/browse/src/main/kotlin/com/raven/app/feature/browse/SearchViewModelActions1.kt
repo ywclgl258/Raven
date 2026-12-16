@@ -51,6 +51,9 @@ internal fun SearchViewModel.applyAdvancedFilters(filters: AdvancedSearchFilters
 
 internal fun SearchViewModel.clearAdvancedFilters(autoSubmit: Boolean = false) = input.clearAdvancedFilters(autoSubmit)
 
+internal fun SearchViewModel.resetAllFilters(autoSubmit: Boolean = true) =
+    input.resetAllFilters(autoSubmit, uiState.value.activeSite?.id)
+
 internal fun SearchViewModel.setDateRange(publishedFrom: String?, publishedTo: String?) = input.setDateRange(publishedFrom, publishedTo)
 
 internal fun SearchViewModel.toggleCrossSiteResultFilter(siteId: SiteId) = input.toggleCrossSiteResultFilter(siteId)

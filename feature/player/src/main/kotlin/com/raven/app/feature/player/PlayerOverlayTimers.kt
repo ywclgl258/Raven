@@ -40,6 +40,7 @@ internal fun PlayerOverlayTimers(
         isInPipMode,
         uiState.local.isLocked,
         allowAutoHide,
+        overlay.controlsInteractionTick,
     ) {
         if (allowAutoHide &&
             overlay.controlsVisible &&
@@ -55,11 +56,13 @@ internal fun PlayerOverlayTimers(
     }
 
     // Auto-fade lock unlock pill after 3s (tapping surface reveals it again)
-    LaunchedEffect(uiState.local.isLocked, overlay.unlockPillTick) {
+    LaunchedEffect(uiState.local.isLocked, overlay.unlockPillTick, touchExplorationEnabled) {
         if (uiState.local.isLocked) {
             overlay.unlockPillVisible = true
-            delay(UNLOCK_PILL_AUTO_HIDE_MS)
-            overlay.unlockPillVisible = false
+            if (!touchExplorationEnabled) {
+                delay(UNLOCK_PILL_AUTO_HIDE_MS)
+                overlay.unlockPillVisible = false
+            }
         } else {
             overlay.unlockPillVisible = true
         }

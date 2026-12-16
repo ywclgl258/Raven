@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.raven.app.core.designsystem.component.RavenDropdownMenu
 import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
 import com.raven.app.core.designsystem.component.RavenIconButton
@@ -33,18 +34,22 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.StreamSubtitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
 @Composable
-internal fun AudioTrackSubtitles(ui: AudioWorkUiState) {
+internal fun AudioTrackSubtitles(
+    ui: AudioWorkUiState,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
+) {
     val playback = ui.playback ?: return
     if (!ui.isLoadedWorkActive) return
     val subtitles = ui.detail?.streams?.getOrNull(playback.currentTrackIndex)?.subtitles.orEmpty()
     if (subtitles.isEmpty()) return
     val loader = koinInject<AudioSubtitleLoader>()
     key(ui.resolvedCompositeKey, playback.currentTrackIndex) {
-        AudioSubtitleRow(ui.siteId, subtitles, playback.positionMs, loader::load)
+        AudioSubtitleRow(ui.siteId, subtitles, playbackProgress, loader::load)
     }
 }
 
@@ -52,7 +57,7 @@ internal fun AudioTrackSubtitles(ui: AudioWorkUiState) {
 internal fun AudioSubtitleRow(
     siteId: SiteId,
     subtitles: List<StreamSubtitle>,
-    positionMs: Long,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
     load: suspend (SiteId, StreamSubtitle) -> String,
 ) {
     var selected by rememberSaveable { mutableIntStateOf(0) }
@@ -75,20 +80,29 @@ internal fun AudioSubtitleRow(
             if (result?.isFailure == true) {
                 AudioInlineErrorBanner("字幕加载失败", onRetry = { attempt++ })
             } else {
-                val caption = result?.getOrNull()?.invoke(positionMs) ?: "正在加载字幕…"
-                key(caption) {
-                    Text(
-                        text = caption,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LocalRavenColors.current.inkPrimary,
-                        modifier = Modifier.heightIn(max = 80.dp).verticalScroll(rememberScrollState()),
-                    )
-                }
+                AudioSubtitleCaption(result = result, playbackProgress = playbackProgress)
             }
         }
         if (subtitles.size > 1) {
             AudioSubtitleMenu(subtitles, source, onSelect = { selected = it })
         }
+    }
+}
+
+@Composable
+private fun AudioSubtitleCaption(
+    result: Result<(Long) -> String>?,
+    playbackProgress: StateFlow<AudioProgressSnapshot>,
+) {
+    val progress by playbackProgress.collectAsStateWithLifecycle()
+    val caption = result?.getOrNull()?.invoke(progress.positionMs) ?: "正在加载字幕…"
+    key(caption) {
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalRavenColors.current.inkPrimary,
+            modifier = Modifier.heightIn(max = 80.dp).verticalScroll(rememberScrollState()),
+        )
     }
 }
 

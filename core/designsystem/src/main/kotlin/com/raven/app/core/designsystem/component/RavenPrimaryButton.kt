@@ -112,10 +112,10 @@ private fun ravenPrimaryButtonColors(
         success -> colors.success to colors.canvas
         !interactive -> colors.surface2 to colors.inkQuaternary
         variant == RavenPrimaryButtonVariant.Cta -> colors.primaryCtaContainer to colors.primaryCtaInk
-        else -> colors.crimsonFill to colors.inkPrimary
+        else -> colors.crimsonFill to colors.onCrimsonFill
     }
     val targetContainer = if (interactive && emphasized) {
-        val liftTint = if (variant == RavenPrimaryButtonVariant.Cta) colors.primaryCtaInk else colors.inkPrimary
+        val liftTint = if (variant == RavenPrimaryButtonVariant.Cta) colors.primaryCtaInk else colors.onCrimsonFill
         liftContainerBy6Percent(baseContainer, liftTint)
     } else {
         baseContainer

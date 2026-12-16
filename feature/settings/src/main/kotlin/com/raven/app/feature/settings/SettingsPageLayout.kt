@@ -29,6 +29,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,6 +50,7 @@ import com.raven.app.core.designsystem.component.rememberRavenListDetailMetrics
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenSpacing
+import java.util.Locale
 import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
@@ -62,8 +67,25 @@ internal fun SettingsPageLayout(
     val context = LocalContext.current
     val isDecoy = content.uiState.isDecoySession
     var query by rememberSaveable { mutableStateOf("") }
-    val matches = remember(query, isDecoy, context) {
-        filterSettingsSections(query, isDecoy, context::getString)
+    val siteKeywords = remember(content.uiState.authSites, content.uiState.allSites) {
+        buildString {
+            content.uiState.authSites.forEach { entry ->
+                append(' ').append(entry.descriptor.displayName)
+                append(' ').append(entry.descriptor.shortName)
+                append(' ').append(entry.descriptor.defaultHost)
+                append(' ').append(entry.descriptor.id.value)
+            }
+            content.uiState.allSites.forEach { site ->
+                append(' ').append(site.displayName)
+                append(' ').append(site.shortName)
+                append(' ').append(site.defaultHost)
+                append(' ').append(site.id.value)
+            }
+        }
+    }
+    val matches = remember(query, isDecoy, context, siteKeywords) {
+        val extra = if (siteKeywords.isBlank()) emptyMap() else mapOf(SettingsSection.ACCOUNTS to siteKeywords)
+        filterSettingsSections(query, isDecoy, context::getString, extra)
     }
     val groups = remember(matches) { matches.map { it.group }.distinct() }
     val changeQuery: (String) -> Unit = {
@@ -150,10 +172,21 @@ private fun SettingsDetailList(
             if (showDirectory) settingsSearchBar(query, onQueryChange)
             if (showDirectory && query.isBlank()) {
                 items(settingsDirectory, key = { it.first().tag }, contentType = { "categories" }) { groups ->
-                    SettingsCategoryCard(groups, isDecoy, onSelect)
+                    SettingsCategoryCard(groups, content.uiState, onSelect)
                 }
             } else {
-                settingsSections(content, sections, showDirectory, onQueryChange)
+                val activeContent = if (query == content.searchQuery) content else SettingsListContent(
+                    uiState = content.uiState,
+                    navigator = content.navigator,
+                    actions = content.actions,
+                    onOpenSheet = content.onOpenSheet,
+                    accountsExpanded = content.accountsExpanded,
+                    onExpandAccounts = content.onExpandAccounts,
+                    upscale = content.upscale,
+                    snackbarHost = content.snackbarHost,
+                    searchQuery = query,
+                )
+                settingsSections(activeContent, sections, showDirectory, query, onQueryChange)
             }
         }
         RavenScrollToTopButton(
@@ -166,15 +199,17 @@ private fun SettingsDetailList(
 @Composable
 private fun SettingsCategoryCard(
     groups: List<SettingsGroup>,
-    isDecoy: Boolean,
+    uiState: SettingsUiState,
     onSelect: (SettingsGroup) -> Unit,
 ) {
+    val isDecoy = uiState.isDecoySession
     RavenGroupedSection {
         groups.forEachIndexed { index, group ->
             if (index > 0) RavenGroupedDivider(insetWithIcon = true)
             RavenGroupedRow(
                 title = stringResource(group.title(isDecoy)),
                 subtitle = stringResource(group.hint(isDecoy)),
+                value = group.statusValue(uiState),
                 icon = group.icon(),
                 showChevron = true,
                 onClick = { onSelect(group) },
@@ -229,6 +264,7 @@ private fun LazyListScope.settingsSections(
     content: SettingsListContent,
     sections: List<SettingsSection>,
     showCategory: Boolean,
+    query: String,
     onQueryChange: (String) -> Unit,
 ) {
     if (sections.isEmpty()) {
@@ -245,13 +281,50 @@ private fun LazyListScope.settingsSections(
         return
     }
     items(sections, key = { it.name }, contentType = { "section" }) { section ->
+        val colors = LocalRavenColors.current
         val heading = stringResource(section.title)
         val title = if (showCategory) {
             val category = stringResource(section.group.title(content.uiState.isDecoySession))
             stringResource(R.string.settings_result_title, category, heading)
         } else heading
-        RavenGroupedSection(title = title, footer = section.footer?.let { stringResource(it) }) {
-            section.rows(content)
+        if (query.isNotBlank()) {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text(
+                    text = highlightSearchMatch(title, query, colors.crimsonText),
+                    style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
+                    color = colors.inkSecondary,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+                )
+                RavenGroupedSection(footer = section.footer?.let { stringResource(it) }) {
+                    section.rows(content)
+                }
+            }
+        } else {
+            RavenGroupedSection(title = title, footer = section.footer?.let { stringResource(it) }) {
+                section.rows(content)
+            }
+        }
+    }
+}
+
+private fun highlightSearchMatch(
+    text: String,
+    query: String,
+    highlightColor: androidx.compose.ui.graphics.Color,
+): AnnotatedString {
+    val terms = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return AnnotatedString(text)
+    val lower = text.lowercase(Locale.ROOT)
+    return buildAnnotatedString {
+        append(text)
+        terms.forEach { term ->
+            var from = 0
+            while (true) {
+                val idx = lower.indexOf(term, from)
+                if (idx < 0) break
+                addStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold), idx, idx + term.length)
+                from = idx + term.length
+            }
         }
     }
 }

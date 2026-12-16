@@ -13,12 +13,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenDropdownMenu
+import com.raven.app.core.designsystem.component.RavenDropdownMenuItem
 import com.raven.app.core.designsystem.component.RavenIconButton
 import com.raven.app.core.designsystem.component.RavenStatusPill
 import com.raven.app.core.designsystem.icon.RavenIcons
@@ -68,41 +74,48 @@ internal fun FavoriteMediaRowTrailing(
     if (selectionMode) {
         SelectCheckBadge(selected = selected)
     } else {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        var menuExpanded by remember { mutableStateOf(false) }
+        Box {
             RavenIconButton(
-                onClick = onOrganize,
+                onClick = { menuExpanded = true },
                 modifier = Modifier.size(48.dp),
-                contentDescription = "整理到文件夹",
+                contentDescription = "更多操作",
             ) {
                 Icon(
-                    imageVector = RavenIcons.Outlined.Folder,
+                    imageVector = RavenIcons.Outlined.MoreVert,
                     contentDescription = null,
                     tint = colors.inkSecondary,
                     modifier = Modifier.size(20.dp),
                 )
             }
-            RavenIconButton(
-                onClick = onAddToShelf,
-                modifier = Modifier.size(48.dp),
-                contentDescription = "加入片单",
+            RavenDropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
             ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.BookmarkAdd,
-                    contentDescription = null,
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(20.dp),
+                RavenDropdownMenuItem(
+                    text = "整理到文件夹",
+                    leadingIcon = RavenIcons.Outlined.Folder,
+                    onClick = {
+                        menuExpanded = false
+                        onOrganize()
+                    },
                 )
-            }
-            RavenIconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(48.dp),
-                contentDescription = "取消收藏",
-            ) {
-                Icon(
-                    imageVector = RavenIcons.Outlined.DeleteOutline,
-                    contentDescription = null,
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(20.dp),
+                RavenDropdownMenuItem(
+                    text = "加入片单",
+                    leadingIcon = RavenIcons.Outlined.BookmarkAdd,
+                    onClick = {
+                        menuExpanded = false
+                        onAddToShelf()
+                    },
+                )
+                RavenDropdownMenuItem(
+                    text = "取消收藏",
+                    leadingIcon = RavenIcons.Outlined.DeleteOutline,
+                    destructive = true,
+                    onClick = {
+                        menuExpanded = false
+                        onRemove()
+                    },
                 )
             }
         }

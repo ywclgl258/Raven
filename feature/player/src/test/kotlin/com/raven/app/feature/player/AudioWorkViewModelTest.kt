@@ -424,4 +424,37 @@ class AudioWorkViewModelTest {
         collectMsg.cancel()
         collectUi.cancel()
     }
+
+    @Test
+    fun structuralUiStateIgnoresProgressTicksWhilePlaybackProgressEmitsAndDurationPreserved() = runTest {
+        val harness = PlayerTestHarness(mainDispatcherRule.dispatcher)
+        val fakeAudio = FakeAudioWorkPlaybackPort()
+        val vm = createVm(harness, fakeAudio)
+        val structuralStates = mutableListOf<AudioWorkUiState>()
+        val progressSnapshots = mutableListOf<AudioProgressSnapshot>()
+        val collectStructural = launch { vm.structuralUiState.collect { structuralStates += it } }
+        val collectProgress = launch { vm.playbackProgress.collect { progressSnapshots += it } }
+        advanceUntilIdle()
+
+        vm.playPrimaryAction()
+        advanceUntilIdle()
+        val baselineCount = structuralStates.size
+
+        fakeAudio.emitProgress(trackIndex = 0, positionMs = 12_000L, durationMs = 180_000L)
+        advanceUntilIdle()
+        fakeAudio.emitProgress(trackIndex = 0, positionMs = 13_000L, durationMs = 180_000L)
+        advanceUntilIdle()
+        fakeAudio.emitProgress(trackIndex = 0, positionMs = 14_000L, durationMs = 180_000L)
+        advanceUntilIdle()
+
+        // Same duration & metadata across position ticks must not re-emit structuralUiState
+        val ticksAfterFirstDuration = structuralStates.drop(baselineCount)
+        assertTrue(ticksAfterFirstDuration.size <= 1)
+        assertEquals(0L, vm.structuralUiState.value.playback?.positionMs)
+        assertEquals(180_000L, vm.structuralUiState.value.playback?.durationMs)
+        assertEquals(AudioProgressSnapshot(positionMs = 14_000L, durationMs = 180_000L), progressSnapshots.last())
+
+        collectStructural.cancel()
+        collectProgress.cancel()
+    }
 }

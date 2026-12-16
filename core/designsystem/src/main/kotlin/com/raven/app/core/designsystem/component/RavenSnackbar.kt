@@ -3,6 +3,8 @@ package com.raven.app.core.designsystem.component
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -21,6 +23,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -116,6 +120,9 @@ internal fun resolveRavenSnackbarColors(
 internal fun resolveSnackbarToneIcon(tone: RavenSnackbarTone): ImageVector =
     SnackbarToneIcons.getValue(tone)()
 
+/** Ambient bottom clearance (e.g. floating audio mini-bar height) respected by [RavenSnackbarHost]. */
+val LocalRavenSnackbarBottomClearance = compositionLocalOf { 0.dp }
+
 /**
  * Unified Dark Obsidian snackbar host for `:app` and `:feature:*` screens, replacing bare Material 3
  * `SnackbarHost` and light system `Toast` capsules.
@@ -135,7 +142,7 @@ fun RavenSnackbarHost(
     } else {
         Modifier
     }
-    val extraBottom = bottomClearance.coerceAtLeast(0.dp)
+    val extraBottom = maxOf(bottomClearance, LocalRavenSnackbarBottomClearance.current).coerceAtLeast(0.dp)
     SnackbarHost(
         hostState = hostState,
         modifier = modifier
@@ -169,27 +176,41 @@ fun RavenSnackbar(
     } else {
         LiveRegionMode.Polite
     }
-    Row(
+    val actionLabel = snackbarData.visuals.actionLabel
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(
         modifier = modifier
             .widthIn(max = 460.dp)
             .fillMaxWidth()
             .clip(RavenShapes.ControlShape)
             .background(palette.container)
-            .drawBehind {
-                drawRect(color = palette.accent, size = Size(3.dp.toPx(), size.height))
-            }
+            .drawBehind { drawRect(color = palette.accent, size = Size(3.dp.toPx(), size.height)) }
             .border(0.5.dp, palette.border, RavenShapes.ControlShape)
             .semantics { liveRegion = liveMode }
             .padding(start = 15.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        val stackAction = !actionLabel.isNullOrBlank() && (fontScale >= 1.5f || maxWidth < 360.dp)
+        if (stackAction) {
+            SnackbarStackedContent(snackbarData, tone, palette, actionLabel.orEmpty())
+        } else {
+            SnackbarInlineContent(snackbarData, tone, palette, actionLabel)
+        }
+    }
+}
+
+@Composable
+private fun SnackbarInlineContent(
+    snackbarData: SnackbarData,
+    tone: RavenSnackbarTone,
+    palette: RavenSnackbarColors,
+    actionLabel: String?,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = resolveSnackbarToneIcon(tone),
-            contentDescription = null,
-            tint = palette.accent,
-            modifier = Modifier.size(18.dp),
-        )
+        Icon(resolveSnackbarToneIcon(tone), contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
         Text(
             text = snackbarData.visuals.message,
             style = MaterialTheme.typography.bodyMedium,
@@ -198,13 +219,8 @@ fun RavenSnackbar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        val actionLabel = snackbarData.visuals.actionLabel
         if (!actionLabel.isNullOrBlank()) {
-            RavenTextButton(
-                text = actionLabel,
-                onClick = { snackbarData.performAction() },
-                tone = RavenTextButtonTone.Accent,
-            )
+            RavenTextButton(text = actionLabel, onClick = { snackbarData.performAction() }, tone = RavenTextButtonTone.Accent)
         }
         if (snackbarData.visuals.withDismissAction) {
             RavenIconButton(
@@ -214,6 +230,44 @@ fun RavenSnackbar(
                 tint = palette.dismissIconTint,
                 iconSize = 18.dp,
             )
+        }
+    }
+}
+
+@Composable
+private fun SnackbarStackedContent(
+    snackbarData: SnackbarData,
+    tone: RavenSnackbarTone,
+    palette: RavenSnackbarColors,
+    actionLabel: String,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(resolveSnackbarToneIcon(tone), contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+            Text(
+                text = snackbarData.visuals.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.messageInk,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (snackbarData.visuals.withDismissAction) {
+                RavenIconButton(
+                    icon = RavenIcons.Outlined.Close,
+                    contentDescription = "关闭提示",
+                    onClick = { snackbarData.dismiss() },
+                    tint = palette.dismissIconTint,
+                    iconSize = 18.dp,
+                )
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            RavenTextButton(text = actionLabel, onClick = { snackbarData.performAction() }, tone = RavenTextButtonTone.Accent)
         }
     }
 }

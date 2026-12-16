@@ -96,6 +96,19 @@ internal fun HeroPage(
 @Composable
 private fun BoxScope.HeroScrims(height: Dp, ambient: HeroAmbientConfig) {
     val colors = LocalRavenColors.current
+    val topScrim = remember(colors.canvas, colors.scrimTop) {
+        Brush.verticalGradient(colors = listOf(colors.canvas.copy(alpha = 0.65f), colors.scrimTop))
+    }
+    val bottomScrim = remember(colors.scrimTop, colors.canvas, colors.scrimBottom) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to colors.scrimTop,
+                0.38f to colors.canvas.copy(alpha = 0.48f),
+                0.72f to colors.canvas.copy(alpha = 0.88f),
+                1.0f to colors.scrimBottom,
+            ),
+        )
+    }
     Box(
         modifier = Modifier
             .heroScrim(140.dp)
@@ -105,26 +118,13 @@ private fun BoxScope.HeroScrims(height: Dp, ambient: HeroAmbientConfig) {
                 alpha = RavenMotion.clampAmbientGlowAlpha(ambient.glowAlpha),
                 pageIndex = ambient.pageIndex,
             )
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(colors.canvas.copy(alpha = 0.65f), colors.scrimTop),
-                ),
-            ),
+            .background(brush = topScrim),
     )
     Box(
         modifier = Modifier
             .heroScrim(height * 0.72f)
             .align(Alignment.BottomCenter)
-            .background(
-                brush = Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.0f to colors.scrimTop,
-                        0.38f to colors.canvas.copy(alpha = 0.48f),
-                        0.72f to colors.canvas.copy(alpha = 0.88f),
-                        1.0f to colors.scrimBottom,
-                    ),
-                ),
-            ),
+            .background(brush = bottomScrim),
     )
 }
 
@@ -164,10 +164,13 @@ private fun PosterHero(
     actions: @Composable () -> Unit,
 ) {
     val colors = LocalRavenColors.current
+    val backdropBrush = remember(ambient.tint, colors.canvas) {
+        Brush.linearGradient(listOf(ambient.tint.copy(alpha = 0.28f), colors.canvas))
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(ambient.tint.copy(alpha = 0.28f), colors.canvas)))
+            .background(backdropBrush)
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 60.dp, bottom = if (hasControls) 52.dp else 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),

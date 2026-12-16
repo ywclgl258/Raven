@@ -79,9 +79,15 @@ internal fun CinemaVideoHome(
         uiState, restoring, snackbarHostState, actions.onLoadNextPage,
         scrollTo = { if (motionReduced) listState.scrollToItem(it) else listState.animateScrollToItem(it) },
     ) { index, columns ->
-        val headers = listOf(showSiteSwitchCard || uiState.restoredPosition != null,
-            uiState.continueWatching.isNotEmpty(), uiState.featuredSections.isNotEmpty()).count { it }
-        2 + headers + uiState.sections.size + index / columns
+        resolveCinemaRestoreTargetIndex(
+            itemIndex = index,
+            columns = columns,
+            hasTopBanner = showSiteSwitchCard || uiState.restoredPosition != null,
+            showHomeInlineGuide = uiState.showHomeInlineGuide,
+            hasContinueWatching = uiState.continueWatching.isNotEmpty(),
+            hasFeaturedSections = uiState.featuredSections.isNotEmpty(),
+            sectionCount = uiState.sections.size,
+        )
     }
     Box(modifier = Modifier.fillMaxSize()) {
         CinemaStream(
@@ -199,4 +205,24 @@ internal fun HomeTopBarActions(
             modifier = Modifier.size(22.dp),
         )
     }
+}
+
+/** Computes the LazyColumn item index for restoring a cinema grid item, accounting for inline guide cards. */
+internal fun resolveCinemaRestoreTargetIndex(
+    itemIndex: Int,
+    columns: Int,
+    hasTopBanner: Boolean,
+    showHomeInlineGuide: Boolean,
+    hasContinueWatching: Boolean,
+    hasFeaturedSections: Boolean,
+    sectionCount: Int,
+): Int {
+    val safeCols = columns.coerceAtLeast(1)
+    val headers = listOf(
+        hasTopBanner,
+        showHomeInlineGuide,
+        hasContinueWatching,
+        hasFeaturedSections,
+    ).count { it }
+    return 2 + headers + sectionCount + itemIndex / safeCols
 }

@@ -72,7 +72,7 @@
     .hero-copy { position: relative; z-index: 1; }
     .version { display: inline-flex; align-items: center; gap: 9px; color: var(--ink-2); font-size: .86rem; }
     .version::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
-    .hero h1 { font: 500 clamp(4.5rem, 10.4vw, 9rem)/.94 var(--display); letter-spacing: -.088em; margin: 10px 0 22px; }
+    .hero h1 { font: 500 clamp(4.5rem, 10.4vw, 9rem)/.94 var(--display); letter-spacing: -.035em; margin: 10px 0 22px; }
     .hero h1 span { display: inline-block; margin-left: .2em; font: 600 clamp(1.5rem, 3.1vw, 3rem)/1.1 var(--body); letter-spacing: 0; }
     .hero-line { font-size: clamp(1.2rem, 1.95vw, 1.62rem); font-weight: 600; line-height: 1.5; }
     .lede { color: var(--ink-2); max-width: 35em; margin: 12px 0 26px; }
@@ -113,7 +113,9 @@
     .stage-points { display: flex; flex-wrap: wrap; gap: 6px 8px; list-style: none; margin-top: 14px; }
     .stage-points li { padding: 5px 10px; border: 1px solid var(--hairline); border-radius: 999px; color: var(--ink-2); font-size: .82rem; }
     .stage-art { grid-row: 1; grid-column: 3; justify-self: end; display: grid; place-items: center; padding: clamp(10px, 1.4vw, 18px); border: 1px solid var(--hairline); border-radius: var(--radius); background: radial-gradient(ellipse at 50% 6%, var(--accent-wash), transparent 62%), var(--surface); }
-    .stage-art img { width: auto; height: clamp(320px, 34vw, 498px); border: 1px solid var(--hairline-strong); border-radius: 12px; }
+    .shot-trigger { display: block; padding: 0; border: 0; background: transparent; cursor: zoom-in; border-radius: 12px; }
+    .shot-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .stage-art img { display: block; width: auto; height: clamp(320px, 34vw, 498px); border: 1px solid var(--hairline-strong); border-radius: 12px; }
     .stage--flip { grid-template-columns: 34px minmax(0, .58fr) minmax(0, 1fr); }
     .stage--flip .stage-copy { grid-column: 3; }
     .stage--flip .stage-art { grid-column: 2; justify-self: start; }
@@ -135,6 +137,11 @@
     .install-guide details > :not(summary) { margin: 6px 0 10px; font-size: .91rem; color: var(--ink-2); }
     .install-guide ol { padding-left: 1.4em; }
     .hash { display: block; word-break: break-all; color: var(--ink); font-size: .82rem; }
+    .hash-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; }
+    .btn-inline { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--control); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: 600 .86rem/1.3 var(--body); cursor: pointer; }
+    .btn-inline:hover { border-color: var(--ink-3); }
+    .copy-status { color: var(--success); font-size: .85rem; }
+    .download-channel-note { margin-top: 8px; font-size: .84rem; color: var(--ink-3); }
 
     summary { cursor: pointer; list-style: none; }
     summary::-webkit-details-marker { display: none; }
@@ -152,11 +159,17 @@
     .release-content ul { padding-left: 1.2em; margin-bottom: 10px; }
     .release-content li + li { margin-top: 4px; }
     .changelog-more { margin-top: 18px; font-size: .93rem; }
+    .changelog-more a { display: inline-flex; align-items: center; min-height: 44px; }
+    .release-archive > summary { display: flex; justify-content: space-between; align-items: center; min-height: 52px; padding: 12px 6px; border-top: 1px solid var(--hairline); color: var(--ink-2); font-weight: 600; }
+    .release-archive > summary:hover { background: var(--surface); color: var(--ink); }
 
     .feedback-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 880px; }
     .field { display: grid; gap: 6px; color: var(--ink-2); font-size: .86rem; }
     .field--wide { grid-column: 1 / -1; }
     .feedback-form input, .feedback-form select, .feedback-form textarea { width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px; border: 1px solid var(--control); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; }
+    .feedback-form input[type="file"] { padding: 8px 10px; color: var(--ink-2); }
+    .feedback-form input[type="file"]::file-selector-button { min-height: 34px; margin-right: 12px; padding: 4px 12px; border: 1px solid var(--control); border-radius: 8px; background: var(--surface-2); color: var(--ink); font: 600 .85rem/1.3 var(--body); cursor: pointer; }
+    .feedback-form :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--error); }
     .feedback-form textarea { min-height: 142px; resize: vertical; }
     .feedback-form input::placeholder, .feedback-form textarea::placeholder { color: var(--ink-3); }
     .feedback-form :is(input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -172,10 +185,17 @@
 
     .footer { display: flex; gap: 16px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--hairline); padding-block: 26px 30px; margin-top: var(--gap); }
     .footer-links { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; color: var(--ink-2); font-size: .88rem; }
-    .footer-links a { text-decoration: none; }
+    .footer-links a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
     .footer-links a:hover { color: var(--ink); text-decoration: underline; }
 
-    .dock { display: none; }
+    .dock { display: none; transition: transform 220ms var(--ease), opacity 220ms var(--ease); }
+    .dock.is-hidden { transform: translateY(110%); opacity: 0; pointer-events: none; }
+
+    .lightbox { margin: auto; padding: 16px; max-width: min(92vw, 560px); max-height: 92vh; border: 1px solid var(--hairline-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+    .lightbox::backdrop { background: rgba(9, 9, 11, .84); backdrop-filter: blur(8px); }
+    .lightbox-head { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+    .lightbox img { display: block; max-width: 100%; max-height: 74vh; width: auto; height: auto; margin-inline: auto; border-radius: 12px; border: 1px solid var(--hairline); }
+    .lightbox figcaption { margin-top: 10px; color: var(--ink-2); font-size: .88rem; text-align: center; }
 
     @media (prefers-reduced-motion: no-preference) {
       .hero-copy > * { animation: rise 600ms var(--ease) backwards; }
@@ -211,8 +231,8 @@
       .stage, .stage--flip, .stage--wide { grid-template-columns: 30px minmax(0, 1fr); gap: 18px; }
       .stage-copy, .stage--flip .stage-copy, .stage--wide .stage-copy { grid-row: 1; grid-column: 2; }
       .stage-idx { grid-row: 1; align-self: stretch; }
-      .stage-art, .stage--flip .stage-art { grid-row: 2; grid-column: 2; justify-self: start; }
-      .stage-art img { width: auto; height: clamp(300px, 50vh, 420px); }
+      .stage-art, .stage--flip .stage-art { grid-row: 2; grid-column: 2; justify-self: center; width: 100%; max-width: 420px; }
+      .stage-art img { max-width: 100%; width: auto; height: auto; max-height: min(62vh, 460px); }
       .stages::before, .stages::after { left: 14px; }
       .stage-idx { align-self: stretch; }
       .section-head { grid-template-columns: 1fr; align-items: start; }
@@ -297,7 +317,7 @@
             <p>按站点浏览分类与排行，也可以指定多个来源一起搜索。切站面板按类型分组，长按即可置顶常用站点。</p>
             <ul class="stage-points"><li>按类型筛选</li><li>按站名或域名搜索</li><li>长按置顶</li></ul>
           </div>
-          <figure class="stage-art"><img src="assets/app-site-switcher.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="站点切换面板：类型分组、站点搜索、编辑常用站点与按使用频率排序开关"></figure>
+          <figure class="stage-art"><button type="button" class="shot-trigger" aria-label="查看大图：站点切换面板"><img src="assets/app-site-switcher.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="站点切换面板：类型分组、站点搜索、编辑常用站点与按使用频率排序开关"></button></figure>
         </li>
         <li class="stage stage--flip">
           <p class="stage-idx">02</p>
@@ -306,7 +326,7 @@
             <p>看番剧时，可在播放器下方切换线路、点选集数。播放器支持画中画、手势调节、倍速与睡眠定时，退出后可接着上次的进度播放。</p>
             <ul class="stage-points"><li>画中画</li><li>手势调节</li><li>倍速与队列</li><li>睡眠定时</li></ul>
           </div>
-          <figure class="stage-art"><img src="assets/app-player.webp" width="720" height="1800" style="aspect-ratio:720/1800" loading="lazy" decoding="async" alt="视频播放器界面：返回、投屏、锁定、画中画与设置入口，中央播放按钮，底部进度条与倍速、清晰度、全屏控制"></figure>
+          <figure class="stage-art"><button type="button" class="shot-trigger" aria-label="查看大图：视频播放器界面"><img src="assets/app-player.webp" width="720" height="1800" style="aspect-ratio:720/1800" loading="lazy" decoding="async" alt="视频播放器界面：返回、投屏、锁定、画中画与设置入口，中央播放按钮，底部进度条与倍速、清晰度、全屏控制"></button></figure>
         </li>
         <li class="stage">
           <p class="stage-idx">03</p>
@@ -315,7 +335,7 @@
             <p>条漫、从左向右、从右向左与双页阅读。连载漫画在条漫模式可预载下一话，继续向下阅读，不必返回目录。</p>
             <ul class="stage-points"><li>条漫连读</li><li>左右翻页</li><li>双页</li><li>预载下一话</li></ul>
           </div>
-          <figure class="stage-art"><img src="assets/app-reader.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="条漫阅读界面：渡鸦图集连续下滑阅读，底部有页码、缩略图、书签和阅读模式控制"></figure>
+          <figure class="stage-art"><button type="button" class="shot-trigger" aria-label="查看大图：条漫阅读界面"><img src="assets/app-reader.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="条漫阅读界面：渡鸦图集连续下滑阅读，底部有页码、缩略图、书签和阅读模式控制"></button></figure>
         </li>
         <li class="stage stage--flip">
           <p class="stage-idx">04</p>
@@ -324,7 +344,7 @@
             <p>收藏、稍后观看与本地内容都在鸦巢里管理。长按作品加入下载队列，本地视频、图片目录和 CBZ / ZIP 漫画包也能直接导入。</p>
             <ul class="stage-points"><li>收藏与稍后观看</li><li>下载队列</li><li>本地导入</li></ul>
           </div>
-          <figure class="stage-art"><img src="assets/app-local-library.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="鸦巢本地库：已导入的渡鸦图集与资料库管理入口"></figure>
+          <figure class="stage-art"><button type="button" class="shot-trigger" aria-label="查看大图：鸦巢本地库"><img src="assets/app-local-library.webp" width="720" height="1460" style="aspect-ratio:720/1460" loading="lazy" decoding="async" alt="鸦巢本地库：已导入的渡鸦图集与资料库管理入口"></button></figure>
         </li>
         <li class="stage stage--wide">
           <p class="stage-idx">05</p>
@@ -349,9 +369,12 @@
           <p class="download-meta">Android 7.0+ · APK 8.42 MiB · <code>com.raven.app</code></p>
           <p class="download-meta">首次打开需联网下载约 2.63 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
-        <div class="actions">
-          <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.14/Raven-v1.1.14-release.apk">GitHub 下载</a>
-          <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.14-release.apk" download>VPS 镜像下载</a>
+        <div>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://github.com/ywclgl258/Raven/releases/download/v1.1.14/Raven-v1.1.14-release.apk">GitHub 下载</a>
+            <a class="btn" href="https://ywclgl258.us.ci/download/Raven-v1.1.14-release.apk" download>VPS 镜像下载</a>
+          </div>
+          <p class="download-channel-note">两个下载通道分发同一份官方签名 APK，SHA-256 摘要完全一致，可随时互相覆盖升级。</p>
         </div>
         <div class="install-guide">
           <details>
@@ -365,7 +388,11 @@
           <details>
             <summary>查看 APK 文件 SHA-256</summary>
             <p>两个下载渠道的安装包摘要相同，可用下方数值核对下载文件。</p>
-            <code class="hash">8303c9fea12a3efdff85dab8fe6c8b31aea07999b2e018ca46b257c5b5178f09</code>
+            <div class="hash-row">
+              <code class="hash" id="apk-sha256">8303c9fea12a3efdff85dab8fe6c8b31aea07999b2e018ca46b257c5b5178f09</code>
+              <button type="button" class="btn-inline" id="copy-sha256">复制 SHA-256</button>
+              <span class="copy-status" id="copy-sha256-status" aria-live="polite"></span>
+            </div>
             <p><a href="https://github.com/ywclgl258/Raven/releases/download/v1.1.14/SHA256SUMS.txt">下载 SHA256SUMS.txt</a></p>
           </details>
         </div>
@@ -450,6 +477,8 @@
             <a href="https://github.com/ywclgl258/Raven/releases/tag/v1.1.9">查看 v1.1.9 发布详情</a>
           </div>
         </details>
+        <details class="release-archive">
+          <summary>查看更早版本记录（v1.1.8 – v1.0.2）</summary>
         <details class="release">
           <summary><span class="version release-version">v1.1.8</span><span class="label">站点插件支持调整详情页、阅读设置和作品评论</span><time datetime="2026-12-15">2026-12-15</time></summary>
           <div class="release-content">
@@ -657,6 +686,7 @@
             </ul>
           </div>
         </details>
+        </details>
       </div>
       <p class="changelog-more"><a href="https://github.com/ywclgl258/Raven/releases">查看全部版本 →</a></p>
     </section>
@@ -666,7 +696,7 @@
         <h2 id="feedback-title">反馈问题</h2>
         <p>应用内可在「设置 → 反馈问题」附带诊断日志。这里也可以直接提交，内容进入同一后台。日志在设备端已打码，只含本应用事件与崩溃栈。</p>
       </div>
-      <form id="feedback-form" class="feedback-form">
+      <form id="feedback-form" class="feedback-form" novalidate>
         <label class="field">类型
           <select name="category">
             <option value="bug">缺陷</option>
@@ -677,10 +707,10 @@
             <option value="other">其他</option>
           </select>
         </label>
-        <label class="field">标题<input name="title" required maxlength="120" placeholder="一句话说明问题"></label>
-        <label class="field field--wide">描述<textarea name="body" required maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
+        <label class="field">标题<input id="fb-title" name="title" required maxlength="120" placeholder="一句话说明问题"></label>
+        <label class="field field--wide">描述<textarea id="fb-body" name="body" required maxlength="8000" placeholder="复现步骤、预期结果和实际结果"></textarea></label>
         <label class="field">联系方式（可选）<input name="contact" maxlength="160" placeholder="邮箱或其他回复方式"></label>
-        <label class="field">可选日志，最大 1.5 MB<input name="log" type="file" accept=".txt,.log,text/plain"></label>
+        <label class="field">可选日志，最大 1.5 MB<input id="fb-file" name="log" type="file" accept=".txt,.log,text/plain"><span id="fb-file-info" class="form-note" aria-live="polite">未选择附件</span></label>
         <div class="feedback-foot">
           <button class="btn btn-primary" type="submit">发送反馈</button>
           <p id="feedback-status" class="status" role="status"></p>
@@ -700,12 +730,101 @@
       <a href="https://github.com/ywclgl258/Raven/issues">GitHub Issues</a>
     </nav>
   </footer>
-  <div class="dock"><a class="btn btn-primary" href="#download">下载 Android 版</a></div>
+  <div class="dock" id="mobile-dock"><a class="btn btn-primary" href="#download">下载 Android 版</a></div>
+  <dialog id="lightbox" class="lightbox" aria-labelledby="lightbox-caption">
+    <div class="lightbox-head">
+      <button type="button" class="btn-inline" id="lightbox-close" aria-label="关闭大图">关闭</button>
+    </div>
+    <img id="lightbox-img" src="" alt="">
+    <figcaption id="lightbox-caption"></figcaption>
+  </dialog>
   <script>
+    const copyShaBtn = document.getElementById("copy-sha256");
+    const shaCode = document.getElementById("apk-sha256");
+    const copyStatus = document.getElementById("copy-sha256-status");
+    if (copyShaBtn && shaCode && copyStatus) {
+      copyShaBtn.addEventListener("click", async () => {
+        const value = shaCode.textContent.trim();
+        let copied = false;
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(value);
+            copied = true;
+          } catch (_) {}
+        }
+        if (!copied) {
+          const area = document.createElement("textarea");
+          area.value = value;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          try {
+            copied = document.execCommand("copy");
+          } catch (_) {}
+          document.body.removeChild(area);
+        }
+        copyStatus.textContent = copied ? "已复制 SHA-256" : "复制失败，请长按上方摘要手动复制";
+      });
+    }
+
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightbox-img");
+    const lightboxCaption = document.getElementById("lightbox-caption");
+    const lightboxClose = document.getElementById("lightbox-close");
+    if (lightbox && lightboxImg && lightboxCaption && lightboxClose && typeof lightbox.showModal === "function") {
+      document.querySelectorAll(".shot-trigger img").forEach((img) => {
+        img.closest("button").addEventListener("click", () => {
+          lightboxImg.src = img.currentSrc || img.src;
+          lightboxImg.alt = img.alt;
+          lightboxCaption.textContent = img.alt;
+          lightbox.showModal();
+          lightboxClose.focus();
+        });
+      });
+      lightboxClose.addEventListener("click", () => lightbox.close());
+      lightbox.addEventListener("click", (event) => {
+        if (event.target === lightbox) lightbox.close();
+      });
+    }
+
+    const dock = document.getElementById("mobile-dock");
+    const downloadSection = document.getElementById("download");
+    const feedbackSection = document.getElementById("feedback");
+    if (dock) {
+      let downloadVisible = false;
+      let formFocused = false;
+      const syncDock = () => dock.classList.toggle("is-hidden", downloadVisible || formFocused);
+      if ("IntersectionObserver" in window && downloadSection) {
+        const io = new IntersectionObserver((entries) => {
+          downloadVisible = entries.some((e) => e.isIntersecting);
+          syncDock();
+        }, { threshold: 0.15 });
+        io.observe(downloadSection);
+      }
+      if (feedbackSection) {
+        feedbackSection.addEventListener("focusin", (e) => {
+          if (e.target.matches("input, textarea, select")) {
+            formFocused = true;
+            syncDock();
+          }
+        });
+        feedbackSection.addEventListener("focusout", () => {
+          setTimeout(() => {
+            formFocused = Boolean(document.activeElement && feedbackSection.contains(document.activeElement) && document.activeElement.matches("input, textarea, select"));
+            syncDock();
+          }, 0);
+        });
+      }
+    }
+
     const form = document.getElementById("feedback-form");
+    const titleInput = document.getElementById("fb-title");
+    const bodyInput = document.getElementById("fb-body");
     const status = document.getElementById("feedback-status");
     const submit = form.querySelector('button[type="submit"]');
-    const logInput = form.querySelector('input[name="log"]');
+    const logInput = document.getElementById("fb-file");
+    const fileInfo = document.getElementById("fb-file-info");
     const maxLogBytes = 1_500_000;
     let sending = false;
     let revision = 0;
@@ -714,18 +833,50 @@
       status.textContent = text;
       if (state) status.dataset.state = state;
       else delete status.dataset.state;
+      if (state === "error") status.setAttribute("role", "alert");
+      else status.setAttribute("role", "status");
     };
 
-    form.addEventListener("input", () => {
+    const clearInvalidStates = () => {
+      [titleInput, bodyInput, logInput].forEach((el) => el?.removeAttribute("aria-invalid"));
+    };
+
+    const validateSelectedFile = (file) => {
+      if (!file) {
+        fileInfo.textContent = "未选择附件";
+        logInput.removeAttribute("aria-invalid");
+        return true;
+      }
+      const mb = (file.size / 1_000_000).toFixed(2);
+      fileInfo.textContent = `${file.name}（${mb} MB）`;
+      if (file.size > maxLogBytes) {
+        logInput.setAttribute("aria-invalid", "true");
+        setStatus("日志超过 1.5 MB，请选择较小的文件。", "error");
+        return false;
+      }
+      logInput.removeAttribute("aria-invalid");
+      return true;
+    };
+
+    logInput.addEventListener("change", () => {
+      const file = logInput.files[0];
+      if (validateSelectedFile(file) && status.dataset.state === "error") {
+        setStatus("", null);
+      }
+    });
+
+    form.addEventListener("input", (e) => {
       revision += 1;
+      e.target?.removeAttribute("aria-invalid");
     });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (sending) return;
+      clearInvalidStates();
       const file = logInput.files[0];
-      if (file && file.size > maxLogBytes) {
-        setStatus("日志超过 1.5 MB，请选择较小的文件。", "error");
+      if (!validateSelectedFile(file)) {
+        logInput.focus();
         return;
       }
       const data = new FormData(form);
@@ -738,13 +889,17 @@
         appVersion: "website",
       };
       if (!payload.title || !payload.body) {
+        if (!payload.title) titleInput.setAttribute("aria-invalid", "true");
+        if (!payload.body) bodyInput.setAttribute("aria-invalid", "true");
         setStatus("请填写标题和描述。", "error");
+        (!payload.title ? titleInput : bodyInput).focus();
         return;
       }
 
       const submitted = revision;
       sending = true;
       submit.disabled = true;
+      form.setAttribute("aria-busy", "true");
       setStatus("正在发送…", "busy");
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 60_000);
@@ -761,6 +916,7 @@
         const receipt = "已收到，编号 " + result.id;
         if (revision === submitted) {
           form.reset();
+          fileInfo.textContent = "未选择附件";
           setStatus(receipt, "ok");
         } else {
           setStatus(receipt + "。发送期间的修改已保留，尚未发送。", "ok");
@@ -769,6 +925,7 @@
         setStatus(error?.name === "AbortError" ? "请求超时，请检查网络后重试。" : "提交失败，请稍后再试。", "error");
       } finally {
         clearTimeout(timer);
+        form.removeAttribute("aria-busy");
         submit.disabled = false;
         sending = false;
       }

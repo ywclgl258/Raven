@@ -41,9 +41,15 @@ internal fun Modifier.readerCanvasGestures(
     geometry: ReaderCanvasGestureGeometry,
     onTap: (Offset) -> Unit,
     anchorDoubleTap: Boolean = true,
+    isRtl: Boolean = false,
+    onVerticalOverflow: ((Float) -> Unit)? = null,
+    onHorizontalEdgeTurn: ((Int) -> Unit)? = null,
 ): Modifier {
     val currentGeometry by rememberUpdatedState(geometry)
     val currentTap by rememberUpdatedState(onTap)
+    val currentIsRtl by rememberUpdatedState(isRtl)
+    val currentVerticalOverflow by rememberUpdatedState(onVerticalOverflow)
+    val currentHorizontalEdgeTurn by rememberUpdatedState(onHorizontalEdgeTurn)
     val scope = rememberCoroutineScope()
     val motionReduced by rememberUpdatedState(LocalMotionReduced.current)
     return onSizeChanged { transform.viewportSize = it }
@@ -73,7 +79,14 @@ internal fun Modifier.readerCanvasGestures(
             )
         }
         .pointerInput(key, transform) {
-            awaitEachGesture { trackReaderTransform(transform) { currentGeometry } }
+            awaitEachGesture {
+                trackReaderTransform(
+                    transform = transform,
+                    isRtl = currentIsRtl,
+                    onVerticalOverflow = { currentVerticalOverflow?.invoke(it) },
+                    onHorizontalEdgeTurn = { currentHorizontalEdgeTurn?.invoke(it) },
+                ) { currentGeometry }
+            }
         }
 }
 

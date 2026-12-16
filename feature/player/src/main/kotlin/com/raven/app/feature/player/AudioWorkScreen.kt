@@ -45,7 +45,7 @@ fun AudioWorkScreen(
     onOpenQueueItem: (MediaItem, String) -> Unit,
     showDownloadOptions: Boolean = false,
 ) {
-    val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val ui by viewModel.structuralUiState.collectAsStateWithLifecycle()
     val queue by viewModel.queue.collectAsStateWithLifecycle(initialValue = null)
     val actions = remember(viewModel) { audioWorkActions(viewModel) }
     AudioQueuePlaybackEffects(
@@ -86,6 +86,7 @@ fun AudioWorkScreen(
             onOpenSearch = onOpenSearch,
             onOpenMedia = onOpenMedia,
             ui = ui,
+            playbackProgress = viewModel.playbackProgress,
             layout = layout,
             onOpenSheet = { activeSheet = it },
             canDownloadAudio = downloadTracks.isNotEmpty(),
@@ -107,7 +108,12 @@ fun AudioWorkScreen(
     )
 
     if (ui.lyricsOpen) {
-        AudioLyricsDialog(ui = ui, onSeek = viewModel::seekTo, onDismiss = viewModel::closeLyrics)
+        AudioLyricsDialog(
+            ui = ui,
+            playbackProgress = viewModel.playbackProgress,
+            onSeek = viewModel::seekTo,
+            onDismiss = viewModel::closeLyrics,
+        )
     }
 }
 

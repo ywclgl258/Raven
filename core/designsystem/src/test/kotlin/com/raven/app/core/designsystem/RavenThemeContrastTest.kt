@@ -45,8 +45,8 @@ class RavenThemeContrastTest {
                 "crimson text on surface1" to (colors.crimsonText to colors.surface1),
                 "crimson text on surface2" to (colors.crimsonText to colors.surface2),
                 "crimson text on surface3" to (colors.crimsonText to colors.surface3),
-                "filled accent" to (colors.inkPrimary to colors.crimsonFill),
-                "filled error" to (colors.inkPrimary to colors.errorFill),
+                "filled accent" to (colors.onCrimsonFill to colors.crimsonFill),
+                "filled error" to (colors.onErrorFill to colors.errorFill),
             )
             pairs.forEach { (role, pair) ->
                 val ratio = computeWcagContrastRatio(pair.first, pair.second)
@@ -55,6 +55,9 @@ class RavenThemeContrastTest {
 
             val outlineContrast = computeWcagContrastRatio(scheme.outline, scheme.surface)
             assertTrue("outline, darkTheme=$darkTheme: $outlineContrast", outlineContrast >= 3f)
+
+            val errorFieldContrast = computeWcagContrastRatio(colors.error, colors.surface2)
+            assertTrue("error border on surface2, darkTheme=$darkTheme: $errorFieldContrast", errorFieldContrast >= 3f)
 
             val controlSurfaces = mapOf(
                 "canvas" to colors.canvas,

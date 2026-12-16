@@ -24,6 +24,11 @@ internal class PlayerOverlayState {
     val doubleTapAccumulator = DoubleTapSkipAccumulator()
     var unlockPillVisible by mutableStateOf(true)
     var unlockPillTick by mutableIntStateOf(0)
+    var controlsInteractionTick by mutableIntStateOf(0)
+
+    fun markControlsInteraction() {
+        controlsInteractionTick += 1
+    }
 }
 
 @Stable

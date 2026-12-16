@@ -19,7 +19,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.MANGA_MIN_CARD_WIDTH_DP
 import com.raven.app.core.designsystem.component.RavenScrollToTopButton
+import com.raven.app.core.designsystem.component.resolveGridColumns
+import com.raven.app.core.designsystem.component.resolveMaxGridColumns
+import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.model.DownloadItem
 
 internal fun LazyStaggeredGridScope.downloadGridSections(
@@ -108,13 +112,13 @@ internal fun DownloadsWaterfallContent(
                 )
                 .testTag("downloads_waterfall_grid"),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
+                start = RavenSpacing.ScreenHorizontal,
+                end = RavenSpacing.ScreenHorizontal,
                 top = contentTopPadding,
                 bottom = if (uiState.selectionMode) 96.dp else 28.dp,
             ),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalItemSpacing = 10.dp,
+            horizontalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
+            verticalItemSpacing = RavenSpacing.GridRow,
         ) {
             downloadHeaders(
                 uiState, actions, showInlineSearch, searchExpanded, onSearchExpandedChange,
@@ -134,10 +138,7 @@ internal fun DownloadsWaterfallContent(
     }
 }
 
-internal fun computeCollectionWaterfallColumns(widthDp: Int): Int = when {
-    widthDp >= 840 -> 4
-    widthDp >= 600 -> 3
-    else -> 2
-}
+internal fun computeCollectionWaterfallColumns(widthDp: Int): Int =
+    resolveGridColumns(widthDp, MANGA_MIN_CARD_WIDTH_DP, resolveMaxGridColumns(widthDp))
 
 internal fun defaultCollectionLayout(): LibraryCollectionLayout = LibraryCollectionLayout.WATERFALL
