@@ -293,13 +293,13 @@ RavenApplication, MainActivity, HomeScreenKt,
 
 | 站点 | 判定 | 依据 |
 |---|---|---|
-| **CosersLove**（第 38 站，写真） | **强制 AVIF** | `CosersloveParsers.kt:32` 的正则只认 `(?:md|lg|xl)\.avif`；实测图床 `md.avif` / `lg.avif` 返回 200 `image/avif`，而 `md.webp` / `md.jpg` / `md.png` 全部 404 |
+| **CosersLove**（第 32 站，写真） | **强制 AVIF** | `CosersloveParsers.kt:32` 的正则只认 `(?:md|lg|xl)\.avif`；实测图床 `md.avif` / `lg.avif` 返回 200 `image/avif`，而 `md.webp` / `md.jpg` / `md.png` 全部 404 |
 | Jmcomic（JMComic） | 否 | 实测 `cdn-msp.18comic.ink/media/photos/420001/00001.webp` → 200 `image/webp`；同路径 `.avif` → 404；封面 `.jpg` → 200 |
 | WNACG | 否 | 图片域名 `img*.wnimg1.ru` 走 `.jpg` |
-| 其余 35 站 | 否（**未经逐一穷尽验证**） | `GalleryImageExtraction.kt:12`、`JmcomicChapterParser.kt:144`、`JmcomicHtmlSupport.kt:134`、`WnacgSitePlugin.kt:92` 里的 `avif` 只是**白名单正则里的一项**，用于"不误杀未知扩展名"，不代表站点在用 |
+| 其余 32 站 | 否（**未经逐一穷尽验证**） | `GalleryImageExtraction.kt:12`、`JmcomicChapterParser.kt:144`、`JmcomicHtmlSupport.kt:134`、`WnacgSitePlugin.kt:92` 里的 `avif` 只是**白名单正则里的一项**，用于"不误杀未知扩展名"，不代表站点在用 |
 
-站点口径核对：38 个在线站 = 12 视频 + 6 漫画 + 6 连载漫画 + 10 写真 + 1 音声 + 3 轻小说
-（`core/model/.../SiteModels.kt:117-139`），"其余 35 站" = 38 − CosersLove − Jmcomic − WNACG，口径一致。
+站点口径核对：35 个在线站 = 10 视频 + 6 漫画 + 6 连载漫画 + 10 写真 + 1 音声 + 2 轻小说
+（`core/model/.../SiteManifest.kt`；2026-12-13 修订：原记 38 站 / 12 视频 / 3 轻小说，系清单迁移至 `SiteManifest` 派生前的历史快照），"其余 32 站" = 35 − CosersLove − Jmcomic − WNACG，口径一致。
 
 实测 `docs/verification/coserslove/album-7efee96a-images.json`（`imageCount: 148`、10 页）：
 脚本递归统计全部 URL 字符串共 **444 条，扩展名 100% 为 `.avif`，零非 AVIF**，与上表一致。
@@ -322,7 +322,7 @@ RavenApplication, MainActivity, HomeScreenKt,
   4kup / galleryepic / foamgirl / cosplaytele 页面 `srcset` 属性数为 0。
   （`4khd` 只返回 114 字节占位响应，未取到真实页面，因此**不能算作"无 srcset"的证据**。）
 - 探测覆盖有限：`everia`（SSL 握手失败）与 `4kup/photos/`（读取超时）未能取样，
-  且未覆盖全部 38 站与全部图床域名。
+  且未覆盖全部 35 站与全部图床域名。
 
 因此：**"AVIF 只被 CosersLove 使用"目前是"未发现反例"，不是"已证明无反例"。**
 若最终决定移除 libavif，应同时从 `ACCEPT_IMAGE` 里去掉 `image/avif`，
@@ -461,7 +461,7 @@ RavenApplication, MainActivity, HomeScreenKt,
 - `libraven_sr.so`（370,552 B，ncnn JNI 桥）仍在包内：它是 AI 超分链路的必需 JNI 桥，不能随自研算法一起删。
 - 阶段 B 的 dex 方法引用实测 63,304（较基线 63,302 **增加 2**）：删除的 JNI 桥被新增的两段式确认 UI 与测试代码抵消，
   仍远低于 65,536 上限，也低于 `audit-apk-size.ps1` 的 64,000 闸门。
-- **AVIF 站点排查未穷尽**：实测覆盖 5 个写真站的真实图片请求与 `srcset`，未覆盖全部 38 站全部图床；
+- **AVIF 站点排查未穷尽**：实测覆盖 5 个写真站的真实图片请求与 `srcset`，未覆盖全部 35 站全部图床；
   `everia` SSL 失败、`4kup/photos/` 超时未取样。
 - **`classes.dex` 的布局归因未证实**：只实测出 15 个类的构成，R8 的具体主 dex 选择规则未在仓库内找到显式配置。
 - 未评估 BouncyCastle 替换的实际收益与工作量（第 4.6 节列为候选，未展开）。
