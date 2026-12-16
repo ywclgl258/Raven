@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenCompactTagPill
@@ -38,6 +39,7 @@ internal fun AudioWorkCover(
         url = coverUrl,
         siteId = siteId,
         title = title,
+        contentScale = ContentScale.Fit,
         onClick = onToggle,
         clickLabel = if (isPlaying) "暂停" else "播放",
         modifier = modifier,
@@ -73,13 +75,16 @@ internal fun AudioWorkOverview(
     val title = item?.title?.takeIf(String::isNotBlank) ?: ui.route.title.ifBlank { "音声作品" }
     val tags = remember(ui.detail) { collectAudioDisplayTags(ui) }
     val transport = actions.transport
+    val coverUrl = item?.coverUrl?.takeIf(String::isNotBlank) ?: ui.route.coverUrl
     RavenWorkOverview(
         title = title,
+        hasCover = coverUrl.isNotBlank(),
+        coverAspectRatio = item?.coverAspectRatio ?: 1.25f,
         layout = ui.workLayout,
         description = ui.detail?.description.orEmpty(),
         cover = {
             AudioWorkCover(
-                coverUrl = item?.coverUrl?.takeIf(String::isNotBlank) ?: ui.route.coverUrl,
+                coverUrl = coverUrl,
                 siteId = ui.siteId,
                 title = title,
                 isPlaying = ui.isLoadedWorkActive && ui.playback?.isPlaying == true,

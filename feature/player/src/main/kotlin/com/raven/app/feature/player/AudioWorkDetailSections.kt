@@ -24,7 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
-import com.raven.app.core.designsystem.component.RavenCompactTagPill
+import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenImage
 import com.raven.app.core.designsystem.component.RavenSectionHeader
@@ -62,7 +62,7 @@ internal fun ExpandableTagChips(
         horizontalPadding = 0.dp,
         key = { "${it.namespace}:${it.slug}:${it.label}" },
     ) { tag ->
-        RavenCompactTagPill(label = tag.label, onClick = { onTagClick(tag) })
+        RavenDetailTag(tag) { onTagClick(tag) }
     }
 }
 

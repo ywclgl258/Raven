@@ -8,10 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,37 +25,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
+import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenGroupedDivider
 import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenImage
-import com.raven.app.core.designsystem.component.RavenTag
+import com.raven.app.core.designsystem.component.RavenWorkSummary
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.tabular
+import com.raven.app.core.model.TagRef
 
 /** 概览头部：封面 + 标题 + 社团 + 系列。 */
 @Composable
 internal fun DlsiteHero(detail: DlsiteWorkDetail, fallbackCoverUrl: String) {
     val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        val coverUrl = detail.coverUrl ?: fallbackCoverUrl.takeIf { it.isNotBlank() }
-        if (coverUrl != null) {
-            RavenImage(
-                url = coverUrl,
-                contentDescription = detail.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(104.dp)
-                    .clip(RavenShapes.CardShape)
-                    .border(0.5.dp, colors.hairline, RavenShapes.CardShape),
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val coverUrl = detail.coverUrl?.takeIf(String::isNotBlank) ?: fallbackCoverUrl
+    val cover = @Composable {
+        RavenImage(
+            url = coverUrl,
+            contentDescription = detail.title,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().ravenCardSurface(),
+        )
+    }
+    RavenWorkSummary(cover.takeIf { coverUrl.isNotBlank() }, coverAspectRatio = 1.25f) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 text = detail.title,
                 style = MaterialTheme.typography.titleMedium,
@@ -189,7 +185,7 @@ internal fun DlsiteGenres(genres: List<String>) {
             horizontalPadding = 0.dp,
             key = { it },
         ) { genre ->
-            RavenTag(label = genre)
+            RavenDetailTag(TagRef(genre))
         }
     }
 }

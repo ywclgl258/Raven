@@ -44,6 +44,8 @@ internal fun GalleryHeroHeader(
         title = item.title,
         description = detail.description,
         layout = workLayout,
+        hasCover = item.coverUrl.isNotBlank(),
+        coverAspectRatio = item.coverAspectRatio,
         modifier = Modifier.padding(horizontal = RavenSpacing.ScreenHorizontal),
         cover = { GalleryCover(uiState, detail, actions.onOpenReader, actions.onRead) },
         creators = {

@@ -1,26 +1,38 @@
 package com.raven.app.core.designsystem
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenDetailDescription
+import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenDetailTitle
 import com.raven.app.core.designsystem.component.RavenMetadataPill
 import com.raven.app.core.designsystem.component.RavenMetadataRow
 import com.raven.app.core.designsystem.component.RavenWorkOverview
 import com.raven.app.core.designsystem.component.ravenWorkSections
+import com.raven.app.core.designsystem.component.tagMarker
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenTheme
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
 import org.junit.Assert.assertEquals
@@ -39,14 +51,54 @@ class RavenWorkOverviewTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun phonePosterOccupiesMostOfTheWidthAboveTitle() {
+        compose.setContent {
+            RavenTheme {
+                RavenWorkOverview(
+                    title = "作品", description = "", modifier = Modifier.width(320.dp).testTag("overview"),
+                    cover = { Box(Modifier.fillMaxSize().testTag("poster")) },
+                    metadata = {}, primaryAction = {}, actions = {},
+                )
+            }
+        }
+        val poster = compose.onNodeWithTag("poster").fetchSemanticsNode().boundsInRoot
+        val overview = compose.onNodeWithTag("overview").fetchSemanticsNode().boundsInRoot
+        assertTrue(poster.width >= overview.width * 0.6f)
+        assertTrue(poster.bottom <= compose.onNodeWithText("作品").fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
+    fun detailTagsKeepTheirColorAndActionsWhenTranslated() {
+        val colors = RavenExtendedColors()
+        val tag = TagRef("adventure", "冒险")
+        assertEquals(colors.tagMarker(tag), colors.tagMarker(tag.copy(label = "Adventure")))
+        assertTrue(colors.tagMarker(tag.copy(namespace = "character")) != colors.tagMarker(tag.copy(namespace = "category")))
+        var clicks = 0
+        var holds = 0
+        compose.setContent {
+            RavenTheme {
+                Column {
+                    RavenDetailTag(tag, selected = true, onLongClick = { holds++ }) { clicks++ }
+                    RavenDetailTag(TagRef("文集"))
+                }
+            }
+        }
+        val action = compose.onNodeWithText("冒险").assertIsSelected().assertHeightIsAtLeast(48.dp)
+        action.performClick().performTouchInput { longClick() }
+        compose.onNodeWithText("文集").assertHasNoClickAction()
+        assertEquals(1, clicks)
+        assertEquals(1, holds)
+    }
+
+    @Test
     fun declaredSectionsReorderVisibleContentAndRetainRequiredControls() {
-        val layout = WorkLayout(detail = listOf(WorkSection.TAGS, WorkSection.DESCRIPTION, WorkSection.RELATED))
+        val layout = WorkLayout(detail = listOf(WorkSection.DESCRIPTION, WorkSection.TAGS, WorkSection.RELATED))
         compose.setContent {
             RavenTheme {
                 LazyColumn {
                     item {
                         RavenWorkOverview(
-                            title = "作品", description = "简介正文", layout = layout, cover = {},
+                            title = "作品", description = "简介正文", layout = layout, cover = {}, hasCover = false,
                             metadata = {}, primaryAction = { Text("开始阅读") }, actions = {}, tags = { Text("作品标签") },
                         )
                     }
@@ -62,7 +114,7 @@ class RavenWorkOverviewTest {
         fun top(label: String) = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
         compose.onNodeWithText("开始阅读").assertIsDisplayed()
         compose.onNodeWithText("评论内容").assertDoesNotExist()
-        assertTrue(top("作品标签") < top("简介正文"))
+        assertTrue(top("简介正文") < top("作品标签"))
         assertTrue(top("选章") < top("推荐作品"))
     }
 

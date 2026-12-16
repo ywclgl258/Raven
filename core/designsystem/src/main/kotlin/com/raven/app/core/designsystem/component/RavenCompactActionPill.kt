@@ -112,7 +112,6 @@ internal fun resolveCompactPillColors(
  * reader HUD triggers, and dense action rows. Pass [selected] for a selectable option and omit it
  * for a plain action.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RavenCompactActionPill(
     text: String,
@@ -127,9 +126,7 @@ fun RavenCompactActionPill(
     tone: RavenCompactPillTone = RavenCompactPillTone.Neutral,
 ) {
     val colors = LocalRavenColors.current
-    val feedback = LocalRavenFeedback.current
     val reduceTransparency = LocalReduceTransparency.current
-    val interactionSource = remember { MutableInteractionSource() }
     val isSelected = selected == true
     val palette = resolveCompactPillColors(
         colors = colors,
@@ -139,6 +136,24 @@ fun RavenCompactActionPill(
         enabled = enabled,
         reduceTransparency = reduceTransparency,
     )
+    CompactActionTarget(modifier, selected, emphasized, enabled, onClick, onLongClick) {
+        RavenCompactPillVisualRow(text, palette, leadingIcon, trailingIcon, bold = isSelected || emphasized)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun CompactActionTarget(
+    modifier: Modifier,
+    selected: Boolean?,
+    emphasized: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    content: @Composable () -> Unit,
+) {
+    val feedback = LocalRavenFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .minimumInteractiveComponentSize()
@@ -153,14 +168,14 @@ fun RavenCompactActionPill(
                 role = Role.Button,
                 onLongClick = onLongClick?.let { action -> { feedback.perform(RavenFeedbackEffect.TAP); action() } },
                 onClick = {
-                    feedback.perform(if (isSelected || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
+                    feedback.perform(if (selected == true || emphasized) RavenFeedbackEffect.TAP else RavenFeedbackEffect.TAB_SWITCH)
                     onClick()
                 },
             )
             .semantics { selected?.let { this.selected = it } },
         contentAlignment = Alignment.Center,
     ) {
-        RavenCompactPillVisualRow(text, palette, leadingIcon, trailingIcon, bold = isSelected || emphasized)
+        content()
     }
 }
 

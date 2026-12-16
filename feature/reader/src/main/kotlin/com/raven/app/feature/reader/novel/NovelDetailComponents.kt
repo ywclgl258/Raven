@@ -22,7 +22,7 @@ import com.raven.app.core.designsystem.component.RavenBottomSheet
 import com.raven.app.core.designsystem.component.RavenButtonSize
 import com.raven.app.core.designsystem.component.RavenCircularProgress
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
-import com.raven.app.core.designsystem.component.RavenCompactTagPill
+import com.raven.app.core.designsystem.component.RavenDetailTag
 import com.raven.app.core.designsystem.component.RavenDetailActionBar
 import com.raven.app.core.designsystem.component.RavenDetailActionItem
 import com.raven.app.core.designsystem.component.RavenDetailAuthors
@@ -31,7 +31,6 @@ import com.raven.app.core.designsystem.component.RavenGroupedRow
 import com.raven.app.core.designsystem.component.RavenGroupedSection
 import com.raven.app.core.designsystem.component.RavenMetadataPill
 import com.raven.app.core.designsystem.component.RavenMetadataRow
-import com.raven.app.core.designsystem.component.RavenTag
 import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.component.RavenWorkCover
 import com.raven.app.core.designsystem.component.RavenWorkOverview
@@ -57,6 +56,8 @@ internal fun NovelDetailOverview(
         title = item.title,
         description = detail.description,
         layout = actions.workLayout,
+        hasCover = item.coverUrl.isNotBlank(),
+        coverAspectRatio = item.coverAspectRatio,
         cover = {
             RavenWorkCover(
                 url = item.coverUrl,
@@ -100,11 +101,8 @@ private fun NovelFacts(detail: NovelDetail) {
 @Composable
 private fun NovelTags(tags: List<TagRef>, onClick: ((TagRef) -> Unit)?) {
     RavenCollapsibleTagSection(tags = tags, horizontalPadding = 0.dp) { tag ->
-        if (onClick != null && tag.slug.isNotBlank()) {
-            RavenCompactTagPill(tag.label, onClick = { onClick(tag) })
-        } else {
-            RavenTag(tag.label)
-        }
+        val open = if (onClick != null && tag.slug.isNotBlank()) ({ onClick(tag) }) else null
+        RavenDetailTag(tag, onClick = open)
     }
 }
 

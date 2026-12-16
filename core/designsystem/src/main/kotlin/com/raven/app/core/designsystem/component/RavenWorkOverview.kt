@@ -53,6 +53,7 @@ import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenSpacing
 import com.raven.app.core.designsystem.theme.ravenCardSurface
 import com.raven.app.core.designsystem.theme.ravenSpringPress
+import com.raven.app.core.designsystem.theme.rememberRavenWindowSize
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.WorkLayout
@@ -60,7 +61,7 @@ import com.raven.app.core.model.WorkSection
 
 private const val WorkCoverRatio = 0.75f
 
-internal fun stackWorkCover(width: Dp, fontScale: Float) = width < 280.dp || fontScale >= 1.5f
+internal fun stackWorkCover(width: Dp, fontScale: Float) = width < 520.dp || fontScale >= 1.5f
 
 /** Common reading/listening order, independent of the source and its catalog. */
 @Composable
@@ -74,11 +75,13 @@ fun RavenWorkOverview(
     modifier: Modifier = Modifier,
     creators: @Composable () -> Unit = {},
     layout: WorkLayout = WorkLayout.Default,
+    coverAspectRatio: Float? = null,
+    hasCover: Boolean = true,
     tags: @Composable () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Section)) {
         Column(verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item)) {
-            WorkSummary(cover) {
+            RavenWorkSummary(cover.takeIf { hasCover }, coverAspectRatio) {
                 RavenDetailTitle(title)
                 creators()
                 metadata()
@@ -86,7 +89,7 @@ fun RavenWorkOverview(
             primaryAction()
             actions()
         }
-        layout.sections(WorkSection.DESCRIPTION, WorkSection.TAGS).forEach { section ->
+        layout.sections(WorkSection.TAGS, WorkSection.DESCRIPTION).forEach { section ->
             key(section) {
                 if (section == WorkSection.TAGS) tags()
                 else if (description.isNotBlank()) {
@@ -98,18 +101,30 @@ fun RavenWorkOverview(
 }
 
 @Composable
-private fun WorkSummary(cover: @Composable () -> Unit, info: @Composable () -> Unit) {
+fun RavenWorkSummary(
+    cover: (@Composable () -> Unit)?,
+    coverAspectRatio: Float? = null,
+    info: @Composable () -> Unit,
+) {
+    val viewport = rememberRavenWindowSize()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stack = stackWorkCover(maxWidth, LocalDensity.current.fontScale)
-        val coverWidth = (maxWidth * if (stack) 0.48f else 0.34f).coerceAtMost(148.dp)
-        val poster = @Composable { Box(Modifier.width(coverWidth)) { cover() } }
+        val ratio = coverAspectRatio?.takeIf { it.isFinite() && it > 0f }?.coerceIn(0.65f, 2f) ?: WorkCoverRatio
+        val heightLimit = (viewport.heightDp.dp * 0.48f).coerceIn(256.dp, 360.dp)
+        val width = if (stack) maxWidth * (ratio * 0.96f).coerceIn(0.68f, 1f) else maxWidth * 0.43f
+        val poster = @Composable {
+            Box(Modifier.width(minOf(width, heightLimit * ratio, 460.dp)).aspectRatio(ratio)) { cover?.invoke() }
+        }
         val text = @Composable {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(RavenSpacing.Inline)) {
                 info()
             }
         }
-        if (stack) {
+        if (cover == null) {
+            text()
+        } else if (stack) {
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
             ) {
@@ -148,7 +163,7 @@ fun RavenWorkCover(
             onClick()
         }
     Box(
-        modifier.fillMaxWidth().aspectRatio(WorkCoverRatio)
+        modifier.fillMaxSize()
             .semantics { contentDescription = title }
             .then(tap).ravenCardSurface(),
     ) {
@@ -267,8 +282,8 @@ private fun WorkSummarySkeleton(modifier: Modifier) {
         modifier.padding(horizontal = RavenSpacing.ScreenHorizontal).padding(top = RavenSpacing.GridRow),
         verticalArrangement = Arrangement.spacedBy(RavenSpacing.Item),
     ) {
-        WorkSummary(cover = {
-            RavenSkeletonBox(Modifier.fillMaxWidth().aspectRatio(WorkCoverRatio), RavenShapes.CardShape, progress = progress)
+        RavenWorkSummary(cover = {
+            RavenSkeletonBox(Modifier.fillMaxSize(), RavenShapes.CardShape, progress = progress)
         }) {
             RavenSkeletonBox(Modifier.fillMaxWidth().height(28.dp), progress = progress)
             RavenSkeletonBox(Modifier.fillMaxWidth(0.58f).height(20.dp), progress = progress)

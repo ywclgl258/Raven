@@ -37,12 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.theme.LocalReduceTransparency
+import com.raven.app.core.designsystem.theme.LocalSafeCoverMode
 import com.raven.app.core.designsystem.theme.RavenLayout
 import com.raven.app.core.designsystem.theme.RavenMotion
 import com.raven.app.core.designsystem.theme.RavenSpacing
@@ -79,7 +81,7 @@ fun RavenWorkDetailScaffold(
         val wide = maxWidth >= RavenLayout.BREAKPOINT_LG_DP.dp && maxHeight >= RavenLayout.HEIGHT_SHORT_MAX_DP.dp
         val leadingWidth = if (wide) (maxWidth * 0.4f).coerceIn(336.dp, 420.dp) else 0.dp
         val headerWidth = (if (wide) leadingWidth else maxWidth) - RavenSpacing.ScreenHorizontal * 2
-        val threshold = if (stackWorkCover(headerWidth, density.fontScale)) 300.dp else 96.dp
+        val threshold = if (item?.coverUrl.isNullOrBlank() || !stackWorkCover(headerWidth, density.fontScale)) 96.dp else 300.dp
         val thresholdPx = with(density) { threshold.toPx() }
         val fraction = rememberRavenTopBarScrollFraction(listState, threshold)
         val scroll = remember(wide, fraction, overviewScroll, thresholdPx) {
@@ -88,7 +90,7 @@ fun RavenWorkDetailScaffold(
         val layout = remember(maxWidth, leadingWidth, listState, overviewScroll) {
             RavenWorkDetailLayout(listState, maxWidth - leadingWidth, leadingWidth, overviewScroll)
         }
-        if (tint != null) WorkAmbientBand(tint, statusBar + 56.dp, scroll)
+        if (tint != null && item != null) WorkAmbientBand(item, tint, statusBar + 56.dp, leadingWidth, scroll)
         Column(Modifier.fillMaxSize()) {
             RavenCollapsingLargeTitleTopBar(
                 title = item?.title.orEmpty(),
@@ -105,7 +107,7 @@ fun RavenWorkDetailScaffold(
 
 @Composable
 private fun rememberWorkTint(item: MediaItem?): Color? {
-    if (item == null) return null
+    if (item == null || item.coverUrl.isBlank() || LocalSafeCoverMode.current) return null
     val reduced = LocalMotionReduced.current || LocalReduceTransparency.current
     val colors = LocalRavenColors.current
     val tint = rememberRavenCoverTint(item.coverUrl, item.siteId, enabled = !reduced, scopeKey = item.compositeKey)
@@ -123,20 +125,39 @@ internal fun workAmbientAlpha(scrollFraction: Float): Float =
     if (scrollFraction.isFinite()) (1f - scrollFraction).coerceIn(0f, 1f) else 1f
 
 @Composable
-private fun WorkAmbientBand(tint: Color, topInset: Dp, scroll: () -> Float) {
-    Box(
-        Modifier.fillMaxWidth().height(topInset + 280.dp).drawWithCache {
-            val gradient = Brush.verticalGradient(
-                0f to tint.copy(alpha = RavenMotion.AMBIENT_GLOW_MAX_ALPHA),
-                0.5f to tint.copy(alpha = 0.09f),
-                1f to Color.Transparent,
-            )
-            onDrawBehind {
-                val alpha = workAmbientAlpha(scroll())
-                if (alpha > 0f) drawRect(gradient, alpha = alpha)
-            }
-        },
-    )
+private fun WorkAmbientBand(item: MediaItem, tint: Color, topInset: Dp, leadingWidth: Dp, scroll: () -> Float) {
+    val canvas = LocalRavenColors.current.canvas
+    Box(Modifier.fillMaxWidth().height(topInset + 420.dp).graphicsLayer { alpha = workAmbientAlpha(scroll()) }) {
+        RavenImage(
+            url = item.coverUrl,
+            siteId = item.siteId,
+            showErrorIcon = false,
+            modifier = Modifier.fillMaxSize().drawWithCache {
+                val shade = Brush.verticalGradient(
+                    0f to canvas.copy(alpha = 0.86f),
+                    0.38f to canvas.copy(alpha = 0.76f),
+                    0.72f to canvas.copy(alpha = 0.92f),
+                    1f to canvas,
+                )
+                val glow = Brush.verticalGradient(
+                    0f to tint.copy(alpha = 0.08f),
+                    0.48f to tint.copy(alpha = RavenMotion.AMBIENT_GLOW_MAX_ALPHA),
+                    1f to tint.copy(alpha = 0f),
+                )
+                val bodyShade = if (leadingWidth == 0.dp) null else Brush.horizontalGradient(
+                    colors = listOf(canvas.copy(alpha = 0f), canvas.copy(alpha = 0.82f)),
+                    startX = leadingWidth.toPx() * 0.66f,
+                    endX = leadingWidth.toPx() * 1.2f,
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(shade)
+                    drawRect(glow)
+                    if (bodyShade != null) drawRect(bodyShade)
+                }
+            },
+        )
+    }
 }
 
 @Composable

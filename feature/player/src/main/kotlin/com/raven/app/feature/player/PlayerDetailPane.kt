@@ -147,8 +147,8 @@ internal fun PlayerDetailPane(
 
         ravenWorkSections(
             uiState.local.workLayout,
-            WorkSection.DESCRIPTION to { playerDetailDescription(uiState, actions.metadata.onSeekTo, maxDurationForLinks) },
             WorkSection.TAGS to { playerDetailTags(actions.metadata.onTagClick, actions.metadata.onTagLongClick, colors, combinedTags) },
+            WorkSection.DESCRIPTION to { playerDetailDescription(uiState, actions.metadata.onSeekTo, maxDurationForLinks) },
         )
 
         playerDetailBookmarks(
