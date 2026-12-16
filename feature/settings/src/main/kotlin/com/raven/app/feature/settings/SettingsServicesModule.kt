@@ -34,6 +34,7 @@ fun AssetManager.siteConfigPublicKey(asset: String = "mirror-signing-public.der"
 
 internal val settingsServicesModule: Module = module {
     includes(storageSettingsModule)
+    single { StartupUpdateController(get<ApplicationScope>(), get()) }
     single<ChallengeHtmlTransport> {
         WebViewChallengeHtmlTransport(context = androidContext(), sessionStore = get())
     }

@@ -102,7 +102,7 @@
     <string name="settings_memory_hint">超过上限时自动释放图片缓存</string>
     <string name="settings_threads_hint">按站点限制自动调整请求间隔</string>
 
-    <string name="settings_update_hint">启动时检查新版本，间隔至少 12 小时</string>
+    <string name="settings_update_hint">启动时检查新版本并弹窗提醒，检查间隔至少 12 小时</string>
 
     <string name="settings_lan_sync_hint">在同一 Wi-Fi 下加密同步收藏、进度和片单</string>
 </resources>

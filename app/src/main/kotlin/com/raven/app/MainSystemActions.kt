@@ -8,8 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.raven.app.feature.settings.AppLockSessionState
 import com.raven.app.feature.settings.RavenUpdateInstaller
 import java.io.File
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 internal class MainSystemActions(
     private val activity: MainActivity,
@@ -30,8 +28,7 @@ internal class MainSystemActions(
 
     fun resumePendingInstall() {
         val apk = pendingInstallApk ?: return
-        val lock = lockState()
-        if (lock.lockInitialized && !lock.isLocked && RavenUpdateInstaller.canRequestPackageInstalls(activity)) {
+        if (lockState().allowsOwnerAccess && RavenUpdateInstaller.canRequestPackageInstalls(activity)) {
             pendingInstallApk = null
             if (apk.isFile) startApkInstaller(apk)
         }

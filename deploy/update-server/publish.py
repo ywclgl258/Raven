@@ -694,6 +694,32 @@ def _manifest(identity: ApkIdentity, *, release_id: int, file_name: str, base_ur
     }
 
 
+def _release_notes_history(manifest: dict, previous: dict | None) -> list[dict]:
+    """Carry public notes forward independently of APK retention and the private ledger."""
+    if not previous:
+        return []
+    rows = previous.get("history")
+    candidates = [previous, *(rows if isinstance(rows, list) else [])]
+    seen = {manifest["tag_name"]}
+    result = []
+    # Reserve space for the history key, array delimiters and indentation in atomic_json.
+    remaining = MAX_MANIFEST_BYTES - len(json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")) - 64
+    for row in candidates:
+        if not isinstance(row, dict) or row.get("draft") or row.get("prerelease"):
+            continue
+        tag = row.get("tag_name")
+        if not isinstance(tag, str) or not re.fullmatch(r"v\d+\.\d+(?:\.\d+)?", tag) or tag in seen:
+            continue
+        body = row.get("body")
+        entry = {"tag_name": tag, "body": body[:MAX_RELEASE_NOTES_CHARS] if isinstance(body, str) else ""}
+        remaining -= len(json.dumps(entry, ensure_ascii=False, indent=2).encode("utf-8")) + 20
+        if remaining < 0:
+            break
+        result.append(entry)
+        seen.add(tag)
+    return result
+
+
 class _WebsiteAssets(HTMLParser):
     def __init__(self, origin: SplitResult) -> None:
         super().__init__()
@@ -949,6 +975,7 @@ def publish(
                     atomic_write_text(site_index, site_html)
 
             manifest = _manifest(identity, release_id=release_id, file_name=file_name, base_url=base_url, notes=notes)
+            manifest["history"] = _release_notes_history(manifest, previous)
             # Only finalized releases enter the retention ledger. The update pointer changes after
             # both APKs and the website are ready. An interrupted joint release can resume under the lock.
             if manifest_path.is_symlink():

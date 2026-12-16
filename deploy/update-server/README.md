@@ -42,6 +42,8 @@ export ANDROID_HOME=/opt/android-sdk    # 写入发布机的 profile，供 syste
 2. `public/raven/releases/latest` —— GitHub Release 兼容清单，客户端只读这一个指针；
 3. `<web_root>/../.raven-update-state/publish-history.json` —— 保留窗口账本，用于决定哪些旧资产还能删。
 
+`latest` 的 `history` 数组只保留此前正式版的 `tag_name` 和 `body`，按发布时间倒序排列。发布器从上一份线上清单接续记录，同版本重试不会重复追加。清单接近 512 KiB 时优先保留最近的说明，旧 APK 的清理不影响说明。建议每项新增功能、优化和修复各写一行，首句概括变化，后续句子补充细节。客户端可以从 GitHub 补齐早于首份历史清单的版本。
+
 `publish.py` 先生成私有 APK 副本，用同一副本验签、计算 SHA-256 和落盘。在发布锁内，更新清单 `latest`
 等资产就绪后原子替换。旧清单仍在线时，其 APK 继续可下载。只有已切换清单的版本占用保留窗口。
 

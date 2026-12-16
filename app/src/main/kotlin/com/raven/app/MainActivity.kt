@@ -34,6 +34,7 @@ import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.feature.player.PlayerLaunchArgs
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.LauncherAppearance
+import com.raven.app.feature.settings.StartupUpdateController
 import com.raven.app.feature.settings.auth.GalleryUnlockActivity
 import com.raven.app.feature.settings.auth.SiteAuthActivity
 import java.io.File
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity(), MainActivityHostActions {
     internal val preferencesRepository: PreferencesRepository by inject()
     internal val subscriptionRepository: SubscriptionRepository by inject()
     internal val appLockCoordinator: AppLockSessionCoordinator by inject()
+    internal val startupUpdates: StartupUpdateController by inject()
     internal val privateLibrary: PrivateLibraryAccess by inject()
     internal val galleryPageRepository: GalleryPageRepository by inject()
     private val launcherAppearance: LauncherAppearance by inject()

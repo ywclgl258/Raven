@@ -644,6 +644,8 @@ stateDiagram-v2
 - **端到端校验与安装流水线**：
   1. **防误触与节流**：Debug 构建直接返回 `UpdateCheckOutcome.DebugBuildSkipped`；自动检查执行 **12 小时节流**（`AUTO_CHECK_INTERVAL_MS`），状态通过临时文件原子重命名持久到 `cacheDir/updates/updater-state.json`。
   2. **版本与 ABI 选包**：`isRemoteVersionNewer()` 按语义化版本比较（同版本号正式版 > 预发布版）；`selectReleaseAsset()` 剔除 `debug` 与非 `.apk` 资产，按设备 `Build.SUPPORTED_ABIS` 优先级与旧签名 `-compat` 兼容标识（`needsCompatibilityPackage()`）选择最匹配资产。
+     - 冷启动在首帧后检查，解锁进入主界面后才显示「新版本已准备好」。弹窗按版本倒序列出本机版本之后、目标版本及以前的正式版要点，可切换摘要和详情。历史说明来自分页读取的 GitHub Releases 或备用清单的 `history`。历史加载不完整时允许重试，历史记录不参与选包。
+     - 仅在用户点击「下载并安装」或「立即安装」后准备安装。缓存包也需重新校验。下载可以取消，失败可在原弹窗重试。安装器只在应用回到前台且处于主用户解锁状态后拉起一次。
   3. **字节与 SHA-256 校验**：下载前检查可用空间，并独立限制 APK 体积为 512 MiB。流式写入临时文件时按清单大小限制读取，下载完成后核对精确长度和公告摘要。
   4. **安装包签名谱系核验（`AndroidApkSignatureVerifier.verify`）**：
      - 校验候选 APK `packageName == appInfo.packageName`。

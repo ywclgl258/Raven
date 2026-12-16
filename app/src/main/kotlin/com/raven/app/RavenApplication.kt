@@ -22,7 +22,7 @@ import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.feature.settings.AppLockSessionCoordinator
 import com.raven.app.feature.settings.EhTagTranslationSyncer
 import com.raven.app.feature.settings.PrivateSpaceCoordinator
-import com.raven.app.feature.settings.RavenUpdater
+import com.raven.app.feature.settings.StartupUpdateController
 import com.raven.app.feature.settings.RemoteMirrorConfigSyncer
 import com.raven.app.feature.settings.SiteCatalogSyncer
 import com.raven.app.feature.settings.syncIfDue
@@ -148,7 +148,7 @@ class RavenApplication : Application(), SingletonImageLoader.Factory {
             launch {
                 firstFrame.await()
                 suspendRunCatching {
-                    runStartupUpdateCheck(koin.get<RavenUpdater>(), preferencesRepository)
+                    koin.get<StartupUpdateController>().check(preferencesRepository.currentSettings().autoUpdateCheck)
                 }.onFailure { RavenLog.w(TAG, "Startup update check failed", it) }
             }
             launch {
