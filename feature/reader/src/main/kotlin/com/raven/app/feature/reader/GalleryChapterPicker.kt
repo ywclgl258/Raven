@@ -1,13 +1,23 @@
 package com.raven.app.feature.reader
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,13 +28,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.hintText
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.raven.app.core.designsystem.component.RavenFilterChip
-import com.raven.app.core.designsystem.component.RavenTextField
-import com.raven.app.core.designsystem.component.RavenTextFieldOptions
+import com.raven.app.core.designsystem.component.RavenButtonSize
+import com.raven.app.core.designsystem.component.RavenIconButton
+import com.raven.app.core.designsystem.component.RavenTextButton
+import com.raven.app.core.designsystem.icon.RavenIcons
+import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
+import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 
 /** 当前选中章节的匹配标识：详情页与阅读器共用同一套提示字段。 */
@@ -49,10 +74,8 @@ internal fun GalleryChapterPickerSection(
     onLongSelect: ((MediaItem) -> Unit)? = null,
     onOpenNextUnread: ((MediaItem) -> Unit)? = null,
 ) {
-    val ascendingState = rememberSaveable { mutableStateOf(true) }
-    var ascending by ascendingState
-    val filterState = rememberSaveable { mutableStateOf(ChapterFilter.ALL) }
-    var filter by filterState
+    var ascending by rememberSaveable { mutableStateOf(true) }
+    var filter by rememberSaveable { mutableStateOf(ChapterFilter.ALL) }
     val filtered = remember(chapters, filter, readState) {
         filterChapters(chapters, filter, readState)
     }
@@ -69,17 +92,15 @@ internal fun GalleryChapterPickerSection(
     LaunchedEffect(currentIndex, ordered.size) {
         if (ordered.isNotEmpty()) gridState.scrollToItem(currentIndex)
     }
-    val completedCount = chapters.count { readState.isCompleted(it.id) }
-
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ChapterPickerHeader(
-            chapters, loading, title, readState, onOpenNextUnread, completedCount,
-            ascendingState, filterState, ordered.size,
+            chapters, loading, title, readState, onOpenNextUnread,
+            ascending = ascending, onToggleAscending = { ascending = !ascending },
+            filter = filter, onFilter = { filter = it }, visibleCount = ordered.size, onSelect = onSelect,
         )
-        if (chapters.size > 24) ChapterPositionControls(chapters, readState, onSelect)
 
         ChapterPickerContent(
             chapters, loading, error, current.currentChapterId, current.currentChapterUrl, current.currentChapterHints,
@@ -89,42 +110,97 @@ internal fun GalleryChapterPickerSection(
     }
 }
 
-/** Use source order for positions. Titles can repeat, and filters may hide the requested chapter. */
+/** 按原始目录定位，筛选、倒序和重名章节都不改变序号。 */
 @Composable
-private fun ChapterPositionControls(
-    chapters: List<MediaItem>,
-    readState: ChapterPickerReadState,
-    onSelect: (MediaItem) -> Unit,
-) {
-    val last = remember(chapters, readState.progressByMediaId) {
-        chapters.mapNotNull { chapter ->
-            readState.progressByMediaId[chapter.id]?.takeIf { it.siteId == chapter.siteId }?.let { chapter to it.updatedAt }
-        }.maxByOrNull { it.second }?.first
-    }
-    var position by rememberSaveable(chapters.first().id) { mutableStateOf("") }
+internal fun ChapterJumpBar(chapters: List<MediaItem>, onSelect: (MediaItem) -> Unit, onDismiss: () -> Unit) {
+    val input = rememberTextFieldState()
+    val position = input.text.toString()
     val target = position.toIntOrNull()?.let { chapters.getOrNull(it - 1) }
-    val jump = { target?.let(onSelect) ?: Unit }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        RavenTextField(
-            value = position,
-            onValueChange = { value -> if (value.all(Char::isDigit)) position = value },
-            modifier = Modifier.weight(1f).testTag("chapter_position"),
-            options = RavenTextFieldOptions(
-                label = { Text("目录序号") },
-                placeholder = { Text("1–${chapters.size}") },
-                singleLine = true,
-                isError = position.isNotEmpty() && target == null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { jump() }),
-            ),
-        )
-        RavenFilterChip("跳到章号", false, jump, Modifier.testTag("chapter_jump"), enabled = target != null)
-        if (last != null) {
-            RavenFilterChip("上次读到", false, { onSelect(last) }, Modifier.testTag("chapter_last_read"))
+    val invalid = position.isNotEmpty() && target == null
+    val hint = stringResource(R.string.gallery_chapter_jump_hint, chapters.size)
+    val colors = LocalRavenColors.current
+    val focus = remember { FocusRequester() }
+    val read: () -> Unit = {
+        if (target != null) {
+            onDismiss()
+            onSelect(target)
         }
+    }
+    BackHandler(onBack = onDismiss)
+    LaunchedEffect(focus) { focus.requestFocus() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f).background(colors.surface2, RavenShapes.PillShape)
+                .border(1.dp, if (invalid) colors.errorFill else colors.controlStroke, RavenShapes.PillShape),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                state = input,
+                modifier = Modifier.weight(1f).focusRequester(focus).testTag("chapter_position").semantics {
+                    hintText = hint
+                    if (invalid) error(hint)
+                },
+                inputTransformation = InputTransformation { if (!asCharSequence().all(Char::isDigit)) revertAllChanges() },
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = MaterialTheme.typography.titleMedium.tabular().copy(color = colors.inkPrimary),
+                cursorBrush = SolidColor(colors.crimson),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
+                onKeyboardAction = { read() },
+                decorator = { edit ->
+                    ChapterPositionContent(position, target?.title, chapters.size, hint, edit)
+                },
+            )
+            RavenTextButton(
+                text = stringResource(R.string.gallery_chapter_read),
+                onClick = read,
+                enabled = target != null,
+                size = RavenButtonSize.Small,
+                trailingIcon = RavenIcons.AutoMirrored.ArrowForward,
+                modifier = Modifier.testTag("chapter_jump"),
+            )
+        }
+        RavenIconButton(
+            icon = RavenIcons.Outlined.Close,
+            contentDescription = stringResource(R.string.gallery_chapter_cancel_jump),
+            onClick = onDismiss,
+            tint = colors.inkSecondary,
+            modifier = Modifier.testTag("chapter_jump_cancel"),
+        )
+    }
+}
+
+@Composable
+private fun ChapterPositionContent(
+    position: String,
+    title: String?,
+    count: Int,
+    hint: String,
+    edit: @Composable () -> Unit,
+) {
+    val colors = LocalRavenColors.current
+    val empty = position.isEmpty()
+    val label = when {
+        empty -> hint
+        title == null -> "1–$count"
+        else -> title.ifBlank { stringResource(R.string.gallery_chapter_untitled, position) }
+    }
+    val numberWidth = 52.dp
+    Box(
+        modifier = Modifier.heightIn(min = 48.dp).padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(Modifier.widthIn(max = numberWidth)) { edit() }
+        Text(
+            text = label,
+            modifier = if (empty) {
+                Modifier.padding(start = 4.dp).clearAndSetSemantics {}
+            } else {
+                Modifier.padding(start = numberWidth + 8.dp).semantics { liveRegion = LiveRegionMode.Polite }
+            },
+            color = if (!empty && title == null) colors.error else colors.inkSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

@@ -15,6 +15,11 @@
     <string name="reader_page_slider">页码</string>
     <string name="reader_page_slider_position">第 %1$d 页，共 %2$d 页</string>
     <string name="gallery_last_read_position">上次位置 · 第 %1$d 页</string>
+    <string name="gallery_chapter_jump">跳章</string>
+    <string name="gallery_chapter_jump_hint">输入序号（1–%1$d）</string>
+    <string name="gallery_chapter_read">阅读</string>
+    <string name="gallery_chapter_untitled">目录第 %1$s 项</string>
+    <string name="gallery_chapter_cancel_jump">取消跳章</string>
     <string name="novel_catalog">目录</string>
     <string name="novel_more">更多</string>
     <string name="novel_more_actions">更多操作</string>

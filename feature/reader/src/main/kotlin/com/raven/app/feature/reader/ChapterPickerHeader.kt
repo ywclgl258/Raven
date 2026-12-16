@@ -1,24 +1,39 @@
 package com.raven.app.feature.reader
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.designsystem.component.RavenCompactActionPill
 import com.raven.app.core.designsystem.component.RavenFilterChip
+import com.raven.app.core.designsystem.component.ravenHorizontalEdgeFade
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.MediaItem
 
@@ -29,42 +44,57 @@ internal fun ChapterPickerHeader(
     title: String,
     readState: ChapterPickerReadState,
     onOpenNextUnread: ((MediaItem) -> Unit)?,
-    completedCount: Int,
-    ascendingState: MutableState<Boolean>,
-    filterState: MutableState<ChapterFilter>,
+    ascending: Boolean,
+    onToggleAscending: () -> Unit,
+    filter: ChapterFilter,
+    onFilter: (ChapterFilter) -> Unit,
     visibleCount: Int,
+    onSelect: (MediaItem) -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    var ascending by ascendingState
-    var filter by filterState
+    val canJump = chapters.size > 24
+    var jumping by rememberSaveable(chapters.firstOrNull()?.id, canJump) { mutableStateOf(false) }
+    val filterScroll = rememberScrollState()
+    val completedCount = remember(chapters, readState.progressByMediaId) {
+        chapters.count { readState.isCompleted(it.id) }
+    }
+    val summary = when {
+        loading -> "章节载入中…"
+        chapters.isEmpty() -> "暂无章节"
+        else -> chapterSummary(filter, visibleCount, chapters.size, completedCount)
+    }
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         ChapterPickerTitleRow(
-            title, loading, chapters, readState, completedCount,
-            onOpenNextUnread, ascending, onToggleAscending = { ascending = !ascending },
+            title, summary, readState, onOpenNextUnread?.takeIf { chapters.isNotEmpty() },
+            ascending, onToggleAscending,
         )
-        ChapterFilterChips(
-            filter = filter,
-            readState = readState,
-            visibleCount = visibleCount,
-            totalCount = chapters.size,
-            onSelect = { filter = it },
-        )
+        if (canJump && jumping) {
+            ChapterJumpBar(chapters, onSelect, onDismiss = { jumping = false })
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChapterFilters(
+                    filter, onFilter, compact = canJump,
+                    modifier = Modifier.weight(1f).ravenHorizontalEdgeFade(filterScroll, 12.dp).horizontalScroll(filterScroll),
+                )
+                if (canJump) ChapterShortcuts(chapters, readState, onSelect, onJump = { jumping = true })
+            }
+        }
     }
 }
 
-/** Title/subtitle plus the next-unread and sort chips; extracted to keep the header composable small. */
+private fun chapterSummary(filter: ChapterFilter, visible: Int, total: Int, completed: Int): String = when {
+    filter != ChapterFilter.ALL -> "${filter.label} $visible / $total 章"
+    completed > 0 -> "共 $total 章 · 已读 $completed 章"
+    else -> "共 $total 章"
+}
+
 @Composable
 private fun ChapterPickerTitleRow(
     title: String,
-    loading: Boolean,
-    chapters: List<MediaItem>,
+    summary: String,
     readState: ChapterPickerReadState,
-    completedCount: Int,
     onOpenNextUnread: ((MediaItem) -> Unit)?,
     ascending: Boolean,
     onToggleAscending: () -> Unit,
@@ -85,77 +115,94 @@ private fun ChapterPickerTitleRow(
                 color = colors.inkPrimary,
             )
             Text(
-                text = when {
-                    loading -> "章节载入中…"
-                    chapters.isEmpty() -> "暂无章节"
-                    completedCount > 0 -> "共 ${chapters.size} 章 · 已读 $completedCount 章"
-                    else -> "共 ${chapters.size} 章"
-                },
+                text = summary,
                 style = MaterialTheme.typography.labelMedium.tabular(),
                 color = colors.inkSecondary,
             )
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onOpenNextUnread != null && chapters.isNotEmpty()) {
-                RavenFilterChip(
-                    label = readState.nextUnreadChapter?.let { "下一未读" }
-                        ?: readState.nextUnreadBoundaryLabel
-                        ?: "下一未读",
-                    selected = false,
-                    leadingIcon = RavenIcons.Filled.PlayArrow,
-                    enabled = readState.nextUnreadChapter != null,
-                    onClick = {
-                        readState.nextUnreadChapter?.let { chapter ->
-                            onOpenNextUnread.invoke(chapter)
-                        }
-                    },
-                    modifier = Modifier.testTag("gallery_chapter_next_unread"),
-                )
-            }
+        if (onOpenNextUnread != null) {
+            val next = readState.nextUnreadChapter
             RavenFilterChip(
-                label = if (ascending) "正序" else "倒序",
+                label = readState.nextUnreadBoundaryLabel?.takeIf { next == null } ?: "下一未读",
                 selected = false,
-                leadingIcon = RavenIcons.AutoMirrored.Sort,
-                onClick = onToggleAscending,
-                modifier = Modifier.testTag("chapter_sort_chip"),
+                leadingIcon = RavenIcons.Filled.PlayArrow,
+                enabled = next != null,
+                onClick = { next?.let(onOpenNextUnread) },
+                modifier = Modifier.testTag("gallery_chapter_next_unread"),
+            )
+        }
+        RavenFilterChip(
+            label = if (ascending) "正序" else "倒序",
+            selected = false,
+            leadingIcon = RavenIcons.AutoMirrored.Sort,
+            onClick = onToggleAscending,
+            modifier = Modifier.testTag("chapter_sort_chip"),
+        )
+    }
+}
+
+@Composable
+private fun ChapterFilters(
+    filter: ChapterFilter,
+    onFilter: (ChapterFilter) -> Unit,
+    compact: Boolean,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 6.dp),
+    ) {
+        ChapterFilter.entries.forEach { option ->
+            val tag = Modifier.testTag("chapter_filter_${option.name.lowercase()}")
+            val select = { onFilter(option) }
+            if (compact) ChapterFilterTab(option.label, filter == option, select, tag)
+            else RavenFilterChip(option.label, filter == option, select, tag)
+        }
+    }
+}
+
+@Composable
+private fun ChapterFilterTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = LocalRavenColors.current
+    Box(
+        modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .selectable(selected, role = Role.Tab, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) colors.inkPrimary else colors.inkSecondary,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+        )
+        if (selected) {
+            Spacer(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                    .size(16.dp, 3.dp).background(colors.crimson, RavenShapes.PillShape),
             )
         }
     }
 }
 
-/** 全部 / 未读 / 已读 / 已下载 chips with per-filter counts; empty categories stay tappable. */
 @Composable
-private fun ChapterFilterChips(
-    filter: ChapterFilter,
+private fun ChapterShortcuts(
+    chapters: List<MediaItem>,
     readState: ChapterPickerReadState,
-    visibleCount: Int,
-    totalCount: Int,
-    onSelect: (ChapterFilter) -> Unit,
+    onSelect: (MediaItem) -> Unit,
+    onJump: () -> Unit,
 ) {
-    val colors = LocalRavenColors.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ChapterFilter.entries.forEach { option ->
-            RavenFilterChip(
-                label = option.label,
-                selected = option == filter,
-                onClick = { onSelect(option) },
-                modifier = Modifier.testTag("chapter_filter_${option.name.lowercase()}"),
-            )
-        }
-        if (filter != ChapterFilter.ALL) {
-            Text(
-                text = "$visibleCount / $totalCount",
-                style = MaterialTheme.typography.labelSmall.tabular(),
-                color = colors.inkTertiary,
-            )
-        }
+    val last = remember(chapters, readState.progressByMediaId) {
+        chapters.asSequence().mapNotNull { chapter ->
+            val progress = readState.progressByMediaId[chapter.id] ?: return@mapNotNull null
+            if (progress.siteId == chapter.siteId) chapter to progress.updatedAt else null
+        }.maxByOrNull { it.second }?.first
     }
+    if (last != null) {
+        RavenCompactActionPill("上次读到", { onSelect(last) }, Modifier.testTag("chapter_last_read"))
+    }
+    RavenCompactActionPill(
+        text = stringResource(R.string.gallery_chapter_jump),
+        onClick = onJump,
+        modifier = Modifier.testTag("chapter_jump_open"),
+    )
 }
 

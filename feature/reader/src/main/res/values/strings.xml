@@ -15,6 +15,11 @@
     <string name="reader_page_slider">Page number</string>
     <string name="reader_page_slider_position">Page %1$d of %2$d</string>
     <string name="gallery_last_read_position">Last read · Page %1$d</string>
+    <string name="gallery_chapter_jump">Jump</string>
+    <string name="gallery_chapter_jump_hint">Position (1–%1$d)</string>
+    <string name="gallery_chapter_read">Read</string>
+    <string name="gallery_chapter_untitled">Entry %1$s</string>
+    <string name="gallery_chapter_cancel_jump">Cancel chapter jump</string>
     <string name="novel_catalog">Chapters</string>
     <string name="novel_more">More</string>
     <string name="novel_more_actions">More actions</string>
