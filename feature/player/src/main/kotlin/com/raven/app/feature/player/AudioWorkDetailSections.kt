@@ -44,7 +44,7 @@ import com.raven.app.core.model.TagRef
 /** Display-only normalization: language names stay intact, tags lose `#` and use Simplified Chinese. */
 internal fun audioTagDisplayLabel(tag: TagRef): String {
     val raw = tag.label.ifBlank { tag.slug }
-    return if (tag.namespace == "language") raw else TagDisplayText.display(raw)
+    return TagDisplayText.display(raw, tag.namespace)
 }
 
 internal fun collectAudioDisplayTags(ui: AudioWorkUiState): List<TagRef> {

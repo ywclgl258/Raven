@@ -74,12 +74,14 @@ class ExploreRecommendationRankingTest {
     @Test
     fun `matched tags strip hashtags and normalize traditional labels`() {
         val raw = TagRef(slug = "inner", label = "#內射")
-        val likes = listOf(like.copy(tags = listOf(raw)))
-        val candidate = sampleMediaItem(other, "3", tags = listOf(raw))
+        val creator = TagRef(slug = "artist", label = "星愛", namespace = "author")
+        val likes = listOf(like.copy(tags = listOf(raw, creator)))
+        val candidate = sampleMediaItem(other, "3", tags = listOf(raw, creator))
         val cards = rank(likes, listOf(candidate))
 
-        assertEquals(listOf("内射"), cards.single().matchedTags)
+        assertEquals(setOf("内射", "星愛"), cards.single().matchedTags.toSet())
         assertTrue(cards.single().reason.contains("内射"))
+        assertTrue(cards.single().reason.contains("星愛"))
     }
 
     private fun rank(

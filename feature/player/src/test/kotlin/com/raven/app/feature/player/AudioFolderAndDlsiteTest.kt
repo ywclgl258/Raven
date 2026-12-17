@@ -75,6 +75,7 @@ class AudioFolderAndDlsiteTest {
         assertEquals("同性爱者", audioTagDisplayLabel(TagRef(slug = "同性愛者", label = "#同性愛者", namespace = "tag")))
         assertEquals("男无", audioTagDisplayLabel(TagRef(slug = "男無", label = "男無", namespace = "tag")))
         assertEquals("日本語", audioTagDisplayLabel(TagRef(slug = "\$lang:JPN\$", label = "日本語", namespace = "language")))
+        assertEquals("星愛", audioTagDisplayLabel(TagRef(slug = "star", label = "星愛", namespace = "character")))
         assertEquals("无", audioTagDisplayLabel(TagRef(slug = "#無", label = "")))
     }
 

@@ -1215,6 +1215,11 @@ class SubscriptionsViewModelTest {
         assertEquals("同性爱者", subscriptionDisplayLabel(tag))
         assertEquals("作者名稱", subscriptionDisplayLabel(author))
         assertEquals("同性愛者", tag.slug)
+
+        val blank = TagSubscription(SiteId.ASMR100, "#同性愛者", "", "", SearchScope.TAG)
+        val fallback = deriveSubscriptionGroups(listOf(blank), emptyList(), setOf(SiteId.ASMR100)).single()
+        assertEquals("同性爱者", fallback.label)
+        assertEquals("#同性愛者", blank.slug)
     }
 
     @Test

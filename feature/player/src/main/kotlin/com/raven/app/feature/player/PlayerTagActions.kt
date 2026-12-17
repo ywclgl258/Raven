@@ -30,7 +30,7 @@ internal class PlayerTagActions(
         if (slug.isEmpty()) return
         val translated = dictionary.translate(tag.slug, tag.namespace)
             ?: dictionary.translate(tag.label, tag.namespace)
-        val label = TagDisplayText.display(translated ?: tag.label.ifBlank { slug })
+        val label = TagDisplayText.display(translated ?: tag.label.ifBlank { slug }, tag.namespace)
         scope().launch {
             val subscribed = repository.toggleSubscription(
                 TagSubscription(

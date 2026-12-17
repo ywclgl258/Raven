@@ -64,7 +64,7 @@ internal fun buildRecommendationUiState(
         } else null
         WeightedTagDisplay(
             tag = tag,
-            displayLabel = TagDisplayText.display(translated ?: raw),
+            displayLabel = TagDisplayText.display(translated ?: raw, tag.namespace),
             normalizedWeight = entry.normalizedWeight,
             likeCount = entry.likeCount,
             preference = adjustments[LikeRecommendationEngine.canonicalTagKey(tag)] ?: LibraryTagPreference.DEFAULT,
@@ -100,8 +100,10 @@ internal fun rankRecommendationCards(
     val matches = LikeRecommendationEngine.rankSmartRecommendations(
         likes = likes, tagWeights = weights, candidates = candidates, cachedTagsByKey = cachedTagsByKey, limit = CARD_LIMIT,
     ).map { rec ->
+        val namespacesByLabel = weights.associate { it.tag.label.ifBlank { it.tag.slug } to it.tag.namespace }
         val tags = rec.matchedTags.map { raw ->
-            TagDisplayText.display(if (translateTags) dictionary.translate(raw, "") ?: raw else raw)
+            val translated = if (translateTags) dictionary.translate(raw, "") ?: raw else raw
+            TagDisplayText.display(translated, namespacesByLabel[raw])
         }
         SmartRecommendationCard(
             item = rec.item, siteLabel = siteLabel(rec.item.siteId), matchedTags = tags, score = rec.score,

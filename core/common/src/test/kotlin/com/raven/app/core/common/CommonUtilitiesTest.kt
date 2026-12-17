@@ -163,4 +163,13 @@ class CommonUtilitiesTest {
         assertEquals(listOf(1, 3, 5, 6, 7, 8), PageSelectionParser.parse("1, 3，5-8", totalPages = 10))
         assertEquals(listOf(2, 3, 4), PageSelectionParser.parse("4 2–4", totalPages = 5))
     }
+
+    @Test
+    fun `tag display text normalizes tags but preserves creator and language namespaces`() {
+        assertEquals("内射", TagDisplayText.display("#內射"))
+        assertEquals("内射", TagDisplayText.display("#內射", "tag"))
+        assertEquals("#作者愛", TagDisplayText.display("#作者愛", "author"))
+        assertEquals("星愛", TagDisplayText.display("星愛", "character"))
+        assertEquals("日本語", TagDisplayText.display("日本語", "language"))
+    }
 }

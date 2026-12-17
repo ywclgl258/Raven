@@ -143,6 +143,54 @@ class SiteSubScreensViewModelTest {
         }
 
     @Test
+    fun `tag feed fallbacks respect translateTags and keep author names verbatim`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            harness.preferencesRepository.sites.setTranslateTags(false)
+            val plugin = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = SiteId.R34V,
+                    displayName = "Rule34Video",
+                    shortName = "R34V",
+                    primaryKind = MediaKind.VIDEO,
+                    defaultHost = "rule34video.com",
+                    searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+                ),
+                feedHandler = { FeedPage(items = emptyList(), hasMore = false) },
+                searchHandler = { FeedPage(items = emptyList(), hasMore = false) },
+            )
+            fun viewModel(route: RavenRoute.SiteFeed) = SiteFeedViewModel(
+                route = route,
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                preferencesRepository = harness.preferencesRepository,
+                historyRepository = harness.historyRepository,
+                shelfRepository = harness.shelfRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                dispatchers = harness.dispatchers,
+            )
+            val tagVm = viewModel(
+                RavenRoute.SiteFeed(siteId = SiteId.R34V.value, query = "blonde", scope = SearchScope.TAG.name),
+            )
+            val authorVm = viewModel(
+                RavenRoute.SiteFeed(
+                    siteId = SiteId.R34V.value,
+                    query = "writer",
+                    scope = SearchScope.AUTHOR.name,
+                    title = "# 作者愛",
+                ),
+            )
+
+            tagVm.toggleSubscription()
+            authorVm.toggleSubscription()
+            advanceUntilIdle()
+
+            val stored = harness.subscriptionRepository.observeAllSubscriptions().first().associateBy { it.scope }
+            assertEquals("blonde", stored[SearchScope.TAG]?.label)
+            assertEquals("# 作者愛", stored[SearchScope.AUTHOR]?.label)
+            assertEquals("writer", stored[SearchScope.AUTHOR]?.slug)
+        }
+
+    @Test
     fun `refresh cancels the old append and blocks pagination until new results publish`() = runTest(mainDispatcherRule.dispatcher) {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val appendStarted = CompletableDeferred<Unit>()

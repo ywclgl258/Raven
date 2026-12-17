@@ -37,7 +37,10 @@ class ExploreTastePreferencesTest {
                 kind = MediaKind.COMIC,
                 title = "Liked",
                 url = "",
-                tags = listOf(TagRef(slug = "inner", label = "#內射")),
+                tags = listOf(
+                    TagRef(slug = "inner", label = "#內射"),
+                    TagRef(slug = "artist", label = "星愛", namespace = "author"),
+                ),
             ),
         )
         val state = buildRecommendationUiState(
@@ -50,7 +53,9 @@ class ExploreTastePreferencesTest {
             nowMs = 1L,
         )
 
-        assertEquals("内射", state.likedTagWeights.single().displayLabel)
+        val labels = state.likedTagWeights.associate { it.tag.slug to it.displayLabel }
+        assertEquals("内射", labels["inner"])
+        assertEquals("星愛", labels["artist"])
     }
 
     private fun weight(slug: String, weight: Double) = LikedTagWeight(

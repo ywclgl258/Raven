@@ -42,7 +42,8 @@ internal fun deriveSubscriptionGroups(
         SubscriptionGroup(
             key = "${scope.name}:$slug",
             slug = slug,
-            label = sortedRows.firstOrNull { it.label.isNotBlank() }?.let(::subscriptionDisplayLabel) ?: slug,
+            label = sortedRows.firstOrNull { it.label.isNotBlank() }?.let(::subscriptionDisplayLabel)
+                ?: if (scope == SearchScope.TAG) TagDisplayText.display(slug) else slug,
             scope = scope,
             coverage = coverage,
             subscriptions = sortedRows,

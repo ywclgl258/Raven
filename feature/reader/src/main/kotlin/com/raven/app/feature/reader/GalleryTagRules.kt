@@ -16,10 +16,10 @@ internal fun tagSubscriptionSlug(tag: TagRef): String =
 /** Display label honouring the user's Chinese tag-translation preference. */
 internal fun tagDisplayLabel(tag: TagRef, translateTags: Boolean, dictionary: TagDictionary): String {
     val raw = tag.label.ifBlank { tag.slug }
-    if (!translateTags) return TagDisplayText.display(raw)
+    if (!translateTags) return TagDisplayText.display(raw, tag.namespace)
     val translated = dictionary.translate(tag.slug, tag.namespace)
         ?: dictionary.translate(raw, tag.namespace)
-    return TagDisplayText.display(translated ?: raw)
+    return TagDisplayText.display(translated ?: raw, tag.namespace)
 }
 
 /** Favorites store tags/works under a coarse [FavoriteKind], not the raw [MediaKind]. */

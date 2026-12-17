@@ -165,10 +165,14 @@ class SiteFeedViewModel(
         if (!canSubscribe) return
         val fallbackUrl = plugin?.descriptor?.baseUrl.orEmpty()
         viewModelScope.launch {
-            val fallbackLabel = tagDictionary.displayLabel(slug, slug)
-            val rawTitle = route.title?.takeIf { it.isNotBlank() } ?: fallbackLabel
+            val translateTags = preferencesRepository.currentSettings().translateTags
+            val routeTitle = route.title?.takeIf { it.isNotBlank() }
+            val rawTitle = routeTitle ?: if (scope == SearchScope.TAG && translateTags) {
+                tagDictionary.displayLabel(slug, slug)
+            } else {
+                slug
+            }
             val label = if (scope == SearchScope.TAG) {
-                val translateTags = preferencesRepository.currentSettings().translateTags
                 val translated = if (translateTags) tagDictionary.displayLabel(rawTitle, rawTitle) else rawTitle
                 TagDisplayText.display(translated)
             } else {

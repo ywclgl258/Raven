@@ -237,7 +237,7 @@ private fun mapPlayerTags(
     }
     PlayerTagDisplay(
         tag = tag,
-        displayLabel = playerRelationLabel(tag, TagDisplayText.display(translated ?: tag.label.ifBlank { tag.slug })),
+        displayLabel = playerRelationLabel(tag, TagDisplayText.display(translated ?: tag.label.ifBlank { tag.slug }, tag.namespace)),
         translatedLabel = translated,
         isSubscribed = slug in personal.subscribedTagSlugs,
     )
