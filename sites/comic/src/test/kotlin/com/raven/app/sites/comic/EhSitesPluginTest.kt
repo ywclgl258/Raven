@@ -318,6 +318,8 @@ class EhSitesPluginTest {
         assertEquals("https://e-hentai.org/archiver.php?gid=2001001&token=$galleryToken", detail.archiveDownloadUrl)
         assertEquals("https://ehgt.org/cover/2001001.jpg", detail.item.coverUrl)
         assertTrue(detail.tags.any { it.slug == "female:big breasts" && it.namespace == "female" })
+        assertEquals("2", detail.categories.single().slug)
+        assertEquals("同人志", detail.categories.single().label)
         assertTrue(detail.authors.any { it.name == "TestUploader" && it.role == "uploader" })
         assertTrue(detail.authors.any { it.name == "demo artist" && it.role == "artist" })
         assertTrue(detail.characters.any { it.label == "alice" })

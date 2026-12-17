@@ -1,6 +1,7 @@
 package com.raven.app.feature.reader
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.FavoriteKind
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.MediaKind
@@ -15,10 +16,10 @@ internal fun tagSubscriptionSlug(tag: TagRef): String =
 /** Display label honouring the user's Chinese tag-translation preference. */
 internal fun tagDisplayLabel(tag: TagRef, translateTags: Boolean, dictionary: TagDictionary): String {
     val raw = tag.label.ifBlank { tag.slug }
-    if (!translateTags) return raw
+    if (!translateTags) return TagDisplayText.display(raw)
     val translated = dictionary.translate(tag.slug, tag.namespace)
         ?: dictionary.translate(raw, tag.namespace)
-    return translated ?: raw
+    return TagDisplayText.display(translated ?: raw)
 }
 
 /** Favorites store tags/works under a coarse [FavoriteKind], not the raw [MediaKind]. */

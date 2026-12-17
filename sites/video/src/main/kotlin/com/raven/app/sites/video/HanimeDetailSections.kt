@@ -16,12 +16,13 @@ private val trailingCount = Regex("""(?:\($COUNT\)|（$COUNT）)$""")
 internal class HanimeDetailSections(private val doc: Document, private val baseUrl: String) {
     fun tags(): List<TagRef> = doc.select("div.single-video-tag > a")
         .map(::tagName)
-        .filter { it.isNotBlank() }
+        .filter { it.isNotBlank() && !it.equals("add", ignoreCase = true) && !it.equals("remove", ignoreCase = true) }
         .distinct()
         .map { tag ->
             TagRef(
                 slug = tag,
-                label = tag,
+                // Hanime1 embeds a leading "# " marker on some tag values; keep slug/URL raw.
+                label = tag.removePrefix("#").trim().ifEmpty { tag },
                 url = "${baseUrl.trimEnd('/')}/search?tags[]=${HtmlUrlCleaner.encodeQueryParam(tag)}",
             )
         }

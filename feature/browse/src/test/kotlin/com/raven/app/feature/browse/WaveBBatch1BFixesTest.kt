@@ -8,6 +8,7 @@ import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SavedSearch
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
@@ -441,6 +442,62 @@ class WaveBBatch1BFixesTest {
             defaultLanguage = ComicLanguage.ALL,
         )
         assertEquals(listOf("chinese-only"), neutralNonEh.map { it.slug })
+
+        val markerWorks = listOf(
+            sampleMediaItem(
+                nonEhSite,
+                "2",
+                MediaKind.COMIC,
+                tags = listOf(TagRef(slug = "# 內射", label = "# 內射")),
+            ),
+        )
+        val markerTrending = buildTrendingTags(
+            siteId = nonEhSite,
+            works = markerWorks,
+            cachedTagsByKey = emptyMap(),
+            translateTags = true,
+            tagDictionary = harness.runtimeDictionary,
+            defaultLanguage = ComicLanguage.ALL,
+        )
+        assertEquals("# 內射", markerTrending.single().slug)
+        assertEquals("内射", markerTrending.single().localizedName)
+
+        val authorRequests = SiteFeedRequests(
+            route = RavenRoute.SiteFeed(siteId = nonEhSite.value, scope = SearchScope.AUTHOR.name, title = "tentacles"),
+            plugin = null,
+            siteId = nonEhSite,
+            scope = SearchScope.AUTHOR,
+            querySlug = "tentacles",
+            tagDictionary = harness.runtimeDictionary,
+        )
+        assertEquals(
+            "tentacles",
+            authorRequests.displayTitle(
+                explicitTitle = "tentacles",
+                serverTitle = null,
+                sectionTitle = null,
+                translateTags = true,
+                siteName = nonEhSite.value,
+            ),
+        )
+        val tagRequests = SiteFeedRequests(
+            route = RavenRoute.SiteFeed(siteId = nonEhSite.value, scope = SearchScope.TAG.name, title = "tentacles"),
+            plugin = null,
+            siteId = nonEhSite,
+            scope = SearchScope.TAG,
+            querySlug = "tentacles",
+            tagDictionary = harness.runtimeDictionary,
+        )
+        assertEquals(
+            "触手",
+            tagRequests.displayTitle(
+                explicitTitle = "tentacles",
+                serverTitle = null,
+                sectionTitle = null,
+                translateTags = true,
+                siteName = nonEhSite.value,
+            ),
+        )
 
         for (ehSite in listOf(SiteId.EHENTAI, SiteId.EXHENTAI)) {
             val ehWorks = listOf(

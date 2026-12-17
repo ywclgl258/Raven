@@ -110,4 +110,28 @@ class TagDictionaryTest {
         assertEquals("牛头人", dict.translate("netorare"))
         assertNull(dict.translate("custom_tag"))
     }
+
+    @Test
+    fun `community creator namespaces stay out of bare fallback while generic namespaces still translate`() {
+        val dict = testDictionary()
+        dict.updateDynamicLayers(
+            communityNamespaced = mapOf(
+                "group:1" to "1",
+                "artist:2" to "2",
+                "circle:3" to "3",
+                "studio:4" to "4",
+                "female:big breasts" to "巨乳改",
+                "tag:sole female" to "单女主",
+            ),
+        )
+
+        assertEquals("1", dict.translate("group:1"))
+        assertNull(dict.translate("1", namespace = "category"))
+        assertNull(dict.translate("2"))
+        assertNull(dict.translate("3"))
+        assertNull(dict.translate("4"))
+        assertEquals("巨乳改", dict.translate("big breasts", namespace = "tag"))
+        assertEquals("单女主", dict.translate("sole female", namespace = "tag"))
+        assertEquals(setOf("big breasts", "巨乳改"), dict.expandSynonyms("巨乳改"))
+    }
 }

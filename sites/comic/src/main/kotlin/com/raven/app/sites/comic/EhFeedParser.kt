@@ -167,7 +167,8 @@ private fun parseListingTags(row: Element, categoryText: String): List<TagRef> {
     if (categoryText.isNotEmpty()) {
         val catSlug = categoryText.lowercase()
         if (seen.add("category:$catSlug")) {
-            result.add(TagRef(slug = catSlug, label = categoryText, namespace = "category"))
+            val catLabel = EhSharedEngine.CATEGORIES[EhSharedEngine.resolveCategoryKey(categoryText).orEmpty()] ?: categoryText
+            result.add(TagRef(slug = catSlug, label = catLabel, namespace = "category"))
         }
     }
     return result

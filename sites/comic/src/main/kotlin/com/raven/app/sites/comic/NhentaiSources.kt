@@ -197,7 +197,7 @@ internal fun nhentaiLinkResolver(plugin: NhentaiSitePlugin): LinkResolver = obje
         }
         parsed.queryParameter("q")?.takeIf { it.isNotBlank() }?.let { q ->
             return ResolvedLink.Feed(
-                FeedRequest(siteId = SiteId.NHENTAI, query = q, scope = SearchScope.ALL),
+                FeedRequest(siteId = SiteId.NHENTAI, query = q, scope = nhentaiQueryScope(q)),
             )
         }
         val segments = parsed.pathSegments
@@ -223,6 +223,31 @@ internal fun nhentaiLinkResolver(plugin: NhentaiSitePlugin): LinkResolver = obje
         }
         return null
     }
+}
+
+/** Infers the search scope from a single nhentai `q=` filter; compound searches stay unrestricted. */
+internal fun nhentaiQueryScope(query: String): SearchScope {
+    val trimmed = query.trim()
+    val colon = trimmed.indexOf(':')
+    if (colon <= 0) return SearchScope.ALL
+    val ns = trimmed.substring(0, colon).trim().lowercase()
+    val value = trimmed.substring(colon + 1).trim()
+    if (!isSingleNhentaiFilterValue(value)) return SearchScope.ALL
+    return when (ns) {
+        "character" -> SearchScope.CHARACTER
+        "artist" -> SearchScope.AUTHOR
+        "tag", "parody", "group", "language", "category" -> SearchScope.TAG
+        else -> SearchScope.ALL
+    }
+}
+
+private fun isSingleNhentaiFilterValue(value: String): Boolean {
+    if (value.isEmpty()) return false
+    val quoted = value.startsWith('"') || value.endsWith('"')
+    if (!quoted) return value.none { it.isWhitespace() }
+    if (value.length < 3 || !value.startsWith('"') || !value.endsWith('"')) return false
+    val inner = value.substring(1, value.length - 1)
+    return inner.isNotBlank() && '"' !in inner
 }
 
 private fun NhentaiSitePlugin.extractGalleryId(raw: String): String? {

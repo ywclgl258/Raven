@@ -6,6 +6,7 @@ import com.raven.app.core.sitespi.ResolvedLink
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HanimeDetailTagsTest {
@@ -52,6 +53,21 @@ class HanimeDetailTagsTest {
         http.onGet(searchUrl, body = "<html><h1>Search</h1></html>")
         plugin.searchSource.search(request)
         assertEquals(searchUrl, http.requests.single().url)
+    }
+
+    @Test
+    fun `site action links are filtered and leading hash markers are stripped from labels only`() {
+        val tags = parseTags(
+            """
+            <a href="?tags[]=add">add</a>
+            <a href="?tags[]=remove">Remove</a>
+            <a href="?tags[]=%23+%E7%BB%9D%E5%8C%BA%E9%9B%B6"># 绝区零 (12)</a>
+            <a href="?tags[]=%23+%E7%BB%9D%E5%8C%BA%E9%9B%B6">重复标签</a>
+            """,
+        )
+        assertEquals(listOf("绝区零"), tags.map { it.label })
+        assertEquals(listOf("# 绝区零"), tags.map { it.slug })
+        assertTrue(tags.single().url.endsWith("/search?tags[]=%23+%E7%BB%9D%E5%8C%BA%E9%9B%B6"))
     }
 
     private fun parseTags(anchors: String) = HanimeSitePlugin.parseDetail(

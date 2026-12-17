@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -160,4 +161,73 @@ class TagDictionaryViewModelTest {
                 server.shutdown()
             }
         }
+
+    @Test
+    fun `invalid replacement keeps existing custom entry and oversized slug rename keeps persisted row`() = runTest {
+        val dict = TagDictionary(mapOf("anime" to "动漫"))
+        val db = FakeDatabaseBundle(runtimeDictionary = dict)
+        val syncer = EhTagTranslationSyncer(
+            apiClient = OkHttpClient(),
+            tagDictionaryRepository = db.tagDictionaryRepository,
+            preferencesRepository = db.preferencesRepository,
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+        val vm = TagDictionaryViewModel(
+            tagDictionaryRepository = db.tagDictionaryRepository,
+            preferencesRepository = db.preferencesRepository,
+            syncer = syncer,
+            dispatchers = mainDispatcherRule.appDispatchers,
+        )
+
+        vm.uiState.test {
+            advanceUntilIdle()
+            expectMostRecentItem()
+
+            vm.saveCustomTranslation(rawSlug = "big breasts", chineseName = "大胸", namespace = "")
+            advanceUntilIdle()
+            val saved = expectMostRecentItem()
+            assertEquals(1, saved.stats.customCount)
+            val existing = saved.customEntries.single()
+            assertEquals("大胸", dict.translate("big breasts"))
+
+            // Invalid replacement must report an error without deleting the existing entry.
+            vm.saveCustomTranslation(rawSlug = "---", chineseName = "无效译名", originalEntry = existing)
+            advanceUntilIdle()
+            val afterInvalid = expectMostRecentItem()
+            assertTrue(afterInvalid.feedbackIsError)
+            assertEquals(1, afterInvalid.stats.customCount)
+            assertEquals("大胸", dict.translate("big breasts"))
+
+            // Renaming the raw slug persists the new entry first, then removes the previous key.
+            vm.saveCustomTranslation(
+                rawSlug = "large breasts",
+                chineseName = "大胸改",
+                namespace = "",
+                originalEntry = existing,
+            )
+            advanceUntilIdle()
+            val afterRename = expectMostRecentItem()
+            assertEquals(1, afterRename.stats.customCount)
+            assertEquals("large breasts", afterRename.customEntries.single().rawSlug)
+            assertEquals("大胸改", dict.translate("large breasts"))
+            assertNull(dict.translate("big breasts"))
+
+            // Appending past the backup slug limit clamps to the same persisted key: never delete it.
+            val maxSlug = "a".repeat(200)
+            vm.saveCustomTranslation(rawSlug = maxSlug, chineseName = "边界词条", namespace = "")
+            advanceUntilIdle()
+            val longEntry = expectMostRecentItem().customEntries.first { it.rawSlug == maxSlug }
+            vm.saveCustomTranslation(
+                rawSlug = maxSlug + " extra",
+                chineseName = "边界词条改",
+                namespace = "",
+                originalEntry = longEntry,
+            )
+            advanceUntilIdle()
+            val afterLongRename = expectMostRecentItem()
+            assertEquals(2, afterLongRename.stats.customCount)
+            assertEquals("边界词条改", dict.translate(maxSlug))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

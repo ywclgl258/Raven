@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
@@ -84,11 +85,13 @@ internal fun buildTrendingTags(
             val slug = slugs[key] ?: key
             val rawLabel = labels[key] ?: slug
             val localized = if (translateTags) {
-                tagDictionary.translate(key, ns)
-                    ?: tagDictionary.translate(rawLabel, ns)
-                    ?: rawLabel
+                TagDisplayText.display(
+                    tagDictionary.translate(key, ns)
+                        ?: tagDictionary.translate(rawLabel, ns)
+                        ?: rawLabel,
+                )
             } else {
-                slug
+                TagDisplayText.display(slug)
             }
             SearchTrendingTag(
                 slug = slug,

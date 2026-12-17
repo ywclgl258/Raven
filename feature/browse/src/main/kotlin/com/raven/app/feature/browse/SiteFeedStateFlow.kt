@@ -89,7 +89,9 @@ internal class SiteFeedStateFlow(
             descriptor?.takeUnless { title == it.displayName || title == it.shortName }?.let { add(it.shortName) }
             if (querySlug != null && scope != SearchScope.ALL) add(scope.displayLabel())
             matchedSection?.takeIf { it.accountList != null }?.groupTitle?.let { add(it) }
-            net.serverTitle?.takeIf { it.isNotBlank() && it != title && it != matchedSection?.title }?.let { add(it) }
+            net.serverTitle?.takeIf {
+                it.isNotBlank() && it != title && it != matchedSection?.title && it != querySlug
+            }?.let { add(it) }
         }.joinToString(" · ").ifBlank { null }
         return SiteFeedUiState(
             site = descriptor,

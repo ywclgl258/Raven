@@ -6,6 +6,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.repository.PreferencesRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
+import com.raven.app.core.model.RavenBackupPayload
 import com.raven.app.core.model.TagTranslationEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -176,27 +177,32 @@ class TagDictionaryViewModel(
             controls.update { it.copy(feedbackMessage = "请填写英文标签与中文译名", feedbackIsError = true) }
             return
         }
+        val (embeddedNs, barePart) = TagDictionary.splitNamespace(trimmedSlug)
+        val normalizedSlug = TagDictionary.normalizeBareSlug(barePart)
+        if (normalizedSlug.isEmpty()) {
+            controls.update { it.copy(feedbackMessage = "译名格式无效，请检查英文标签", feedbackIsError = true) }
+            return
+        }
+        val normalizedNs = TagDictionary.normalizeNamespace(trimmedNs).ifEmpty { embeddedNs }
+        // Compare against the exact keys the repository will persist after its backup-bound clamping.
+        val persistedSlug = normalizedSlug.take(RavenBackupPayload.MAX_TAG_SLUG_LENGTH)
+        val persistedNs = normalizedNs.take(RavenBackupPayload.MAX_TAG_NAMESPACE_LENGTH)
+        val previous = originalEntry
         viewModelScope.launch {
             val saved = withContext(dispatchers.io) {
-                val (embeddedNs, barePart) = TagDictionary.splitNamespace(trimmedSlug)
-                val normalizedSlug = TagDictionary.normalizeBareSlug(barePart)
-                val normalizedNs = TagDictionary.normalizeNamespace(trimmedNs).ifEmpty { embeddedNs }
-                if (
-                    originalEntry != null &&
-                    (originalEntry.rawSlug != normalizedSlug || originalEntry.namespace != normalizedNs)
-                ) {
-                    tagDictionaryRepository.deleteCustomTranslation(
-                        rawSlug = originalEntry.rawSlug,
-                        namespace = originalEntry.namespace,
-                    )
-                }
+                // Persist the replacement first: a rejected write must never drop the previous entry.
                 val ok = tagDictionaryRepository.upsertCustomTranslation(
                     rawSlug = trimmedSlug,
                     chineseName = trimmedZh,
                     namespace = trimmedNs,
                 )
-                if (ok) {
-                    tagDictionaryRepository.hydrateRuntimeDictionary()
+                val keyChanged = previous != null &&
+                    (previous.rawSlug != persistedSlug || previous.namespace != persistedNs)
+                if (ok && keyChanged) {
+                    tagDictionaryRepository.deleteCustomTranslation(
+                        rawSlug = previous.rawSlug,
+                        namespace = previous.namespace,
+                    )
                 }
                 ok
             }
@@ -225,7 +231,6 @@ class TagDictionaryViewModel(
                     rawSlug = entry.rawSlug,
                     namespace = entry.namespace,
                 )
-                tagDictionaryRepository.hydrateRuntimeDictionary()
             }
             controls.update {
                 it.copy(

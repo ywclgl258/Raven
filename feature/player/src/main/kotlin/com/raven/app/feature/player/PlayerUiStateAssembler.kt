@@ -1,6 +1,7 @@
 package com.raven.app.feature.player
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.domain.SimilarWorkQuery
 import com.raven.app.core.database.domain.SimilarWorkSignals
@@ -236,7 +237,7 @@ private fun mapPlayerTags(
     }
     PlayerTagDisplay(
         tag = tag,
-        displayLabel = playerRelationLabel(tag, translated ?: tag.label.ifBlank { tag.slug }),
+        displayLabel = playerRelationLabel(tag, TagDisplayText.display(translated ?: tag.label.ifBlank { tag.slug })),
         translatedLabel = translated,
         isSubscribed = slug in personal.subscribedTagSlugs,
     )

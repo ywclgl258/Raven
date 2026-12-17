@@ -54,7 +54,7 @@ internal fun EhHtmlParser.ehParseGalleryDetail(body: String, canonicalUrl: Strin
     val categoryLabel = HtmlUrlCleaner.cleanText(doc.selectFirst("#gdc .cn, #gdc .cs")?.text().orEmpty())
     val categories = if (categoryLabel.isNotEmpty()) {
         val catKey = EhSharedEngine.resolveCategoryKey(categoryLabel) ?: categoryLabel.lowercase()
-        listOf(TagRef(slug = catKey, label = categoryLabel, namespace = "category"))
+        listOf(TagRef(slug = catKey, label = EhSharedEngine.CATEGORIES[catKey] ?: categoryLabel, namespace = "category"))
     } else {
         emptyList()
     }

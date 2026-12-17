@@ -62,7 +62,7 @@ internal class PlayerTagActions(
                 namespace = tag.namespace,
             )
             if (saved) {
-                repository.hydrateRuntimeDictionary()
+                // upsertCustomTranslation already rehydrates the custom layer and bumps revision.
                 message("已更新中文译名：$cleanZh")
             }
         }

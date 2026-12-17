@@ -403,6 +403,31 @@ class NhentaiSitePluginTest {
     }
 
     @Test
+    fun `q search links infer tag, character and author scopes for tag feeds`() {
+        val resolver = NhentaiSitePlugin(FakeHttpClientAdapter()).linkResolver
+        val tagFeed = resolver.resolve("https://nhentai.net/search/?q=tag%3A%22sole%20female%22") as ResolvedLink.Feed
+        assertEquals("tag:\"sole female\"", tagFeed.request.query)
+        assertEquals(SearchScope.TAG, tagFeed.request.scope)
+
+        val characterFeed = resolver.resolve("https://nhentai.net/search/?q=character%3A%22heroine%22") as ResolvedLink.Feed
+        assertEquals(SearchScope.CHARACTER, characterFeed.request.scope)
+
+        val artistFeed = resolver.resolve("https://nhentai.net/search/?q=artist%3A%22artist_a%22") as ResolvedLink.Feed
+        assertEquals(SearchScope.AUTHOR, artistFeed.request.scope)
+
+        val plainFeed = resolver.resolve("https://nhentai.net/search/?q=elf") as ResolvedLink.Feed
+        assertEquals(SearchScope.ALL, plainFeed.request.scope)
+
+        val compoundFeed = resolver.resolve(
+            "https://nhentai.net/search/?q=tag%3A%22sole%20female%22%20language%3Aenglish",
+        ) as ResolvedLink.Feed
+        assertEquals(SearchScope.ALL, compoundFeed.request.scope)
+
+        val emptyValueFeed = resolver.resolve("https://nhentai.net/search/?q=tag%3A%22%22") as ResolvedLink.Feed
+        assertEquals(SearchScope.ALL, emptyValueFeed.request.scope)
+    }
+
+    @Test
     fun pageBoundsIncludeEachBoundaryAndExcludeUnknownLengthsOnlyForBoundedQueries() = runTest {
         val http = FakeHttpClientAdapter()
         http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)

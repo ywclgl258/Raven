@@ -39,6 +39,9 @@ internal class TagLayer(
     }
 }
 
+/** Creator namespaces carry artist/circle names, not reusable tag translations. */
+private val CREATOR_NAMESPACES: Set<String> = setOf("artist", "group", "circle", "studio")
+
 internal fun buildCommunityLayer(
     communityBare: Map<String, String>,
     communityNamespaced: Map<String, String>,
@@ -62,7 +65,9 @@ internal fun buildCommunityLayer(
         if (bare.isNotEmpty() && zh.isNotEmpty()) {
             if (ns.isNotEmpty()) {
                 normNs["$ns:$bare"] = zh
-                normBare.putIfAbsent(bare, zh)
+                // Skip creator names so unrelated slugs (e.g. category:1 "Misc") cannot collide
+                // with artist/circle entries such as group:1 "1" during bare fallback lookups.
+                if (ns !in CREATOR_NAMESPACES) normBare.putIfAbsent(bare, zh)
             } else {
                 explicitBare[bare] = zh
                 normBare[bare] = zh
@@ -74,7 +79,7 @@ internal fun buildCommunityLayer(
     return TagLayer(
         bare = normBare,
         namespaced = normNs,
-        reverseZhToEn = buildReverseIndex(normBare, normNs),
+        reverseZhToEn = buildReverseIndex(normBare, normNs, CREATOR_NAMESPACES),
         suggestions = suggestions,
         prefixBuckets = buildPrefixBuckets(suggestions),
         count = explicitBareCount + normNs.size,
@@ -155,6 +160,7 @@ internal fun buildBuiltInSuggestions(original: Map<String, String>): List<Sugges
 internal fun buildReverseIndex(
     bareMap: Map<String, String>,
     namespacedMap: Map<String, String> = emptyMap(),
+    excludedNamespaces: Set<String> = emptySet(),
 ): Map<String, List<String>> {
     if (bareMap.isEmpty() && namespacedMap.isEmpty()) return emptyMap()
     val acc = HashMap<String, LinkedHashSet<String>>()
@@ -165,6 +171,7 @@ internal fun buildReverseIndex(
     }
     bareMap.forEach { (slug, zh) -> add(slug, zh) }
     namespacedMap.forEach { (nsSlug, zh) ->
+        if (nsSlug.substringBefore(':', "") in excludedNamespaces) return@forEach
         val bare = nsSlug.substringAfter(':', nsSlug)
         add(bare, zh)
     }

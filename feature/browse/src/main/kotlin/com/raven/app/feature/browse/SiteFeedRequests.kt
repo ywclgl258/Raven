@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -88,8 +89,12 @@ internal class SiteFeedRequests(
         translateTags: Boolean,
         siteName: String,
     ): String {
-        fun tagLabel(value: String): String =
-            if (translateTags && scope == SearchScope.TAG) tagDictionary.displayLabel(value, value) else value
+        // Only tag feeds translate/localize their title; author and character names stay verbatim.
+        fun tagLabel(value: String): String {
+            if (scope != SearchScope.TAG) return value
+            val translated = if (translateTags) tagDictionary.displayLabel(value, value) else value
+            return TagDisplayText.display(translated)
+        }
         if (!explicitTitle.isNullOrBlank()) return tagLabel(explicitTitle)
         if (!serverTitle.isNullOrBlank()) return serverTitle
         if (!sectionTitle.isNullOrBlank()) return sectionTitle

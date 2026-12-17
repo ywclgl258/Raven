@@ -108,7 +108,7 @@ internal class GalleryTagActionController(
                 namespace = tag.namespace,
             )
             if (saved) {
-                repository.hydrateRuntimeDictionary()
+                // upsertCustomTranslation already rehydrates the custom layer and bumps revision.
                 update { snapshot ->
                     val updatedAction = snapshot.tagAction?.let { action ->
                         if (action.tag.slug == tag.slug && action.tag.namespace == tag.namespace) {

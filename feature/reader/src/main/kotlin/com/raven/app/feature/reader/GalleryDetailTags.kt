@@ -38,7 +38,7 @@ internal fun GalleryTagBlock(
         } else {
             RavenDetailTag(
                 tag = tag,
-                label = listOf(tag.namespace, label).filter(String::isNotBlank).joinToString(" "),
+                label = label,
                 selected = tagSubscriptionSlug(tag).lowercase() in uiState.subscribedTagSlugs,
                 onClick = { onOpenTag(tag) },
                 onLongClick = { onLongPressTag(tag) },
