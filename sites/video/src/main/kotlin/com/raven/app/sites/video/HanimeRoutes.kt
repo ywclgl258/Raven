@@ -51,22 +51,56 @@ private fun collectHanimeParams(
     val category = request.category?.trim().orEmpty()
     val section = request.section?.trim().orEmpty()
 
-    if (query.isNotEmpty()) {
-        when (request.scope) {
-            SearchScope.TAG -> tagValues.add(query)
-            SearchScope.AUTHOR -> params["brands[]"] = query
-            SearchScope.ALL, SearchScope.CHARACTER -> params["query"] = query
-        }
-    }
-    if (category.isNotEmpty()) {
-        params["genre"] = category
-    } else if (section in HanimeSitePlugin.genreKeys) {
-        params["genre"] = section
-    } else if (section.isNotEmpty()) {
-        HanimeSitePlugin.sortKeyMap[section]?.let { params["sort"] = it }
-    }
+    applyQueryScope(query, request.scope, params, tagValues)
+    applySection(section, category, params)
 
     val f = request.advancedFilters
+    applyAdvancedFilters(f, params)
+    f.includeTags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { tagValues.add(it) }
+
+    val mappedSort = sortToHanime(request.sort)
+    val sectionDefaultSort = section.takeIf { it.isNotEmpty() }
+        ?.let { id -> HanimeSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == id }?.defaultSort }
+    val explicitSort = request.sort != FeedSort.DEFAULT &&
+        (sectionDefaultSort == null || request.sort != sectionDefaultSort)
+    if (mappedSort.isNotEmpty() && (explicitSort || params["sort"] == null || section.isEmpty() || section == "recent")) {
+        params["sort"] = mappedSort
+    }
+    if (params["genre"] == null && params["query"] == null && tagValues.isEmpty() && params["sort"] == null) {
+        params["sort"] = "最新上市"
+    }
+}
+
+private fun applyQueryScope(
+    query: String,
+    scope: SearchScope,
+    params: MutableMap<String, String>,
+    tagValues: MutableSet<String>,
+) {
+    if (query.isEmpty()) return
+    when (scope) {
+        SearchScope.TAG -> tagValues.add(query)
+        SearchScope.AUTHOR -> params["brands[]"] = query
+        SearchScope.ALL, SearchScope.CHARACTER -> params["query"] = query
+    }
+}
+
+private fun applySection(
+    section: String,
+    category: String,
+    params: MutableMap<String, String>,
+) {
+    when {
+        category.isNotEmpty() -> params["genre"] = category
+        section in HanimeSitePlugin.genreKeys -> params["genre"] = section
+        section.isNotEmpty() -> HanimeSitePlugin.sortKeyMap[section]?.let { params["sort"] = it }
+    }
+}
+
+private fun applyAdvancedFilters(
+    f: com.raven.app.core.model.AdvancedSearchFilters,
+    params: MutableMap<String, String>,
+) {
     val filterCategory = f.category?.trim().orEmpty()
     if (filterCategory.isNotEmpty() && params["genre"] == null) {
         params["genre"] = filterCategory
@@ -89,20 +123,6 @@ private fun collectHanimeParams(
         minMinutes > 0 && maxMinutes >= minMinutes -> params["duration"] = "$minMinutes - $maxMinutes 分鐘"
         minMinutes > 0 -> params["duration"] = "$minMinutes 分鐘 +"
         maxMinutes > 0 -> params["duration"] = "0 - $maxMinutes 分鐘"
-    }
-
-    f.includeTags.map { it.trim() }.filter { it.isNotEmpty() }.forEach { tagValues.add(it) }
-
-    val mappedSort = sortToHanime(request.sort)
-    val sectionDefaultSort = section.takeIf { it.isNotEmpty() }
-        ?.let { id -> HanimeSitePlugin.DESCRIPTOR.sections.firstOrNull { it.id == id }?.defaultSort }
-    val explicitSort = request.sort != FeedSort.DEFAULT &&
-        (sectionDefaultSort == null || request.sort != sectionDefaultSort)
-    if (mappedSort.isNotEmpty() && (explicitSort || params["sort"] == null || section.isEmpty() || section == "recent")) {
-        params["sort"] = mappedSort
-    }
-    if (params["genre"] == null && params["query"] == null && tagValues.isEmpty() && params["sort"] == null) {
-        params["sort"] = "最新上市"
     }
 }
 

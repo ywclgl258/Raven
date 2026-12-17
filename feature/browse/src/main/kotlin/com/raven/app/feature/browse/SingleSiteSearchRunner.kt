@@ -206,66 +206,19 @@ internal class SingleSiteSearchRunner(
                 }
                 activeSubmittedRequest = baseRequest
 
-                if (plugin.authProvider.requiresAuthGate) {
-                    val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
-                    if (!isCurrent(plugin, generation, epoch)) return@launch
-                    if (!auth.isAuthenticated) {
-                        _state.value = initial.copy(authRequired = true)
-                        return@launch
-                    }
-                }
+                if (!ensureAuthorized(plugin, initial, generation, epoch)) return@launch
 
-                var currentRaw = emptyList<MediaItem>()
-                var currentPageNum = 1
-                var nextPageNum: Int? = 1
-                var nextCursor: String? = null
-                var hasMore = false
-                var isDir = searchSource.isDirectorySearch(baseRequest.scope)
-                var autoSkipped = 0
-
-                while (true) {
-                    val pageToLoad = nextPageNum ?: (currentPageNum + 1)
-                    val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
-                    val page = withContext(dispatchers.io) {
-                        sessionStore.searchAtEpoch(plugin, epoch, searchSource, request)
-                    } ?: return@launch
-                    if (!isCurrent(plugin, generation, epoch)) return@launch
-
-                    val merged = mergeUniqueMediaItems(currentRaw, page.items)
-                    // A plugin-filtered empty page still makes progress when the site offers a later page.
-                    val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
-                    val progressed = merged.size > currentRaw.size || emptyPageHasNext ||
-                        (page.nextCursor != null && page.nextCursor != nextCursor)
-                    val pluginFilteredEmpty = currentRaw.isEmpty() && page.items.isEmpty()
-                    currentRaw = merged
-                    currentPageNum = pageToLoad
-                    nextPageNum = page.nextPage
-                    nextCursor = page.nextCursor
-                    hasMore = page.hasMore && progressed
-                    isDir = resolveDirectoryResults(searchSource, baseRequest.scope, currentRaw)
-
-                    val dateFilteredEmpty = baseRequest.advancedFilters.hasDateFilter && currentRaw.isNotEmpty() &&
-                        currentRaw.none { it.matchesSearchDate(baseRequest.advancedFilters) }
-                    if (
-                        hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES &&
-                        (dateFilteredEmpty || pluginFilteredEmpty || emptyPageHasNext)
-                    ) {
-                        autoSkipped++
-                        continue
-                    }
-                    break
-                }
-
+                val outcome = collectSearchPages(plugin, searchSource, baseRequest, generation, epoch) ?: return@launch
                 ensureActive()
                 if (!isCurrent(plugin, generation, epoch)) return@launch
                 _state.value = initial.copy(
-                    rawItems = currentRaw,
+                    rawItems = outcome.rawItems,
                     fetchedSort = baseRequest.sort,
-                    isDirectoryResults = isDir,
-                    currentPage = currentPageNum,
-                    nextPage = nextPageNum,
-                    nextCursor = nextCursor,
-                    hasMore = hasMore,
+                    isDirectoryResults = outcome.isDirectoryResults,
+                    currentPage = outcome.currentPage,
+                    nextPage = outcome.nextPage,
+                    nextCursor = outcome.nextCursor,
+                    hasMore = outcome.hasMore,
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -278,6 +231,89 @@ internal class SingleSiteSearchRunner(
             }
         }
     }
+
+    /** Returns false when the site requires login and no authenticated state is available. */
+    private suspend fun ensureAuthorized(
+        plugin: SitePlugin,
+        initial: SingleSiteResultState,
+        generation: Long,
+        epoch: Long,
+    ): Boolean {
+        if (!plugin.authProvider.requiresAuthGate) return true
+        val auth = withContext(dispatchers.io) { plugin.authProvider.currentAuthState() }
+        if (!isCurrent(plugin, generation, epoch)) return false
+        if (auth.isAuthenticated) return true
+        _state.value = initial.copy(authRequired = true)
+        return false
+    }
+
+    /** Fetches search pages, auto-skipping filtered-empty pages up to [MAX_AUTO_SKIP_FILTERED_PAGES]. */
+    private suspend fun collectSearchPages(
+        plugin: SitePlugin,
+        searchSource: SearchSource,
+        baseRequest: FeedRequest,
+        generation: Long,
+        epoch: Long,
+    ): SearchPageOutcome? {
+        var currentRaw = emptyList<MediaItem>()
+        var currentPageNum = 1
+        var nextPageNum: Int? = 1
+        var nextCursor: String? = null
+        var hasMore = false
+        var isDir = searchSource.isDirectorySearch(baseRequest.scope)
+        var autoSkipped = 0
+
+        while (true) {
+            val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+            val request = baseRequest.copy(page = pageToLoad, cursor = nextCursor)
+            val page = withContext(dispatchers.io) {
+                sessionStore.searchAtEpoch(plugin, epoch, searchSource, request)
+            } ?: return null
+            if (!isCurrent(plugin, generation, epoch)) return null
+
+            val merged = mergeUniqueMediaItems(currentRaw, page.items)
+            // A plugin-filtered empty page still makes progress when the site offers a later page.
+            val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
+            val progressed = merged.size > currentRaw.size || emptyPageHasNext ||
+                (page.nextCursor != null && page.nextCursor != nextCursor)
+            val pluginFilteredEmpty = currentRaw.isEmpty() && page.items.isEmpty()
+            currentRaw = merged
+            currentPageNum = pageToLoad
+            nextPageNum = page.nextPage
+            nextCursor = page.nextCursor
+            hasMore = page.hasMore && progressed
+            isDir = resolveDirectoryResults(searchSource, baseRequest.scope, currentRaw)
+
+            val dateFilteredEmpty = baseRequest.advancedFilters.hasDateFilter && currentRaw.isNotEmpty() &&
+                currentRaw.none { it.matchesSearchDate(baseRequest.advancedFilters) }
+            if (
+                hasMore && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES &&
+                (dateFilteredEmpty || pluginFilteredEmpty || emptyPageHasNext)
+            ) {
+                autoSkipped++
+                continue
+            }
+            break
+        }
+
+        return SearchPageOutcome(
+            rawItems = currentRaw,
+            currentPage = currentPageNum,
+            nextPage = nextPageNum,
+            nextCursor = nextCursor,
+            hasMore = hasMore,
+            isDirectoryResults = isDir,
+        )
+    }
+
+    private class SearchPageOutcome(
+        val rawItems: List<MediaItem>,
+        val currentPage: Int,
+        val nextPage: Int?,
+        val nextCursor: String?,
+        val hasMore: Boolean,
+        val isDirectoryResults: Boolean,
+    )
 
     private class PaginationContext(
         val siteId: SiteId,

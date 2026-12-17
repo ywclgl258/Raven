@@ -38,73 +38,20 @@ internal suspend fun HitomiSitePlugin.executeFeed(
     }
     val singlePositiveFacet = terms.singleOrNull()?.takeIf { !it.excluded && it.value.contains(':') }?.value
 
-    val pageIds: List<Int>
-    val totalPages: Int?
-    var totalCount: Int? = null
-    var nextCursor: String? = null
-    var hasMore: Boolean
-
-    if (query.isBlank() && languages.size > 1 && !oldest) {
-        val merged = mergeDualLanguageNozomi(request, popular, popularPeriod)
-        pageIds = merged.items
-        nextCursor = merged.nextCursor
-        hasMore = merged.hasMore
-        totalPages = null
-    } else if ((languages.isEmpty() && (query.isBlank() || singlePositiveFacet != null)) ||
-        (query.isBlank() && languages.size == 1) ||
-        (singlePositiveFacet != null && languages.size == 1 && !popular)
-    ) {
-        val facet = when {
-            singlePositiveFacet != null && languages.size <= 1 -> singlePositiveFacet
-            languages.size == 1 -> "language:${languages.single()}"
-            else -> singlePositiveFacet.orEmpty()
-        }
-        val facetLanguage = singlePositiveFacet
-            ?.takeIf { languages.size == 1 && !popular }
-            ?.let { languages.single() }
-        val url = HitomiProtocol.nozomiUrl(facet, popular, popularPeriod, facetLanguage)
-        if (oldest) {
-            val probe = fetchBinary(url = url, offset = 0L, length = 4, allowMissing = true)
-            val totalBytes = probe.totalBytes
-            val totalIds = totalBytes / 4L
-            val computedTotalPages = ((totalIds + HitomiSitePlugin.PAGE_SIZE - 1) / HitomiSitePlugin.PAGE_SIZE).toInt().coerceAtLeast(1)
-            val endByte = totalBytes - (request.page - 1L) * HitomiSitePlugin.PAGE_BYTES
-            pageIds = if (totalBytes <= 0L || endByte <= 0L) {
-                emptyList()
-            } else {
-                val startByte = maxOf(0L, endByte - HitomiSitePlugin.PAGE_BYTES)
-                val sliceLen = (endByte - startByte).toInt()
-                val payload = fetchBinary(url = url, offset = startByte, length = sliceLen, allowMissing = true)
-                HitomiSitePlugin.decodeNozomiIds(payload.bytes).asReversed()
-            }
-            totalPages = computedTotalPages
-            hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
-        } else {
-            val offset = (request.page - 1L) * HitomiSitePlugin.PAGE_BYTES
-            val payload = fetchBinary(
-                url = url,
-                offset = offset,
-                length = HitomiSitePlugin.PAGE_BYTES,
-                allowMissing = true,
-            )
-            pageIds = HitomiSitePlugin.decodeNozomiIds(payload.bytes)
-            val totalIds = payload.totalBytes / 4L
-            val computedTotalPages = ((totalIds + HitomiSitePlugin.PAGE_SIZE - 1) / HitomiSitePlugin.PAGE_SIZE).toInt().coerceAtLeast(1)
-            totalPages = computedTotalPages
-            hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
-        }
-    } else {
-        val result = executeSearch(query, terms, request, popular, oldest, popularPeriod)
-        pageIds = result.ids
-        totalCount = result.totalCount
-        val computedTotalPages = ((result.totalCount + HitomiSitePlugin.PAGE_SIZE - 1) / HitomiSitePlugin.PAGE_SIZE).coerceAtLeast(1)
-        totalPages = computedTotalPages
-        hasMore = request.page < computedTotalPages && pageIds.isNotEmpty()
-    }
+    val resolved = resolveFeedPage(
+        request = request,
+        query = query,
+        terms = terms,
+        languages = languages,
+        singlePositiveFacet = singlePositiveFacet,
+        popular = popular,
+        oldest = oldest,
+        popularPeriod = popularPeriod,
+    )
 
     val routing = fetchRouting(forceRefresh = false)
     val permits = Semaphore(HitomiSitePlugin.CONCURRENT_METADATA_PERMITS)
-    val cards = pageIds.take(previewSize).map { id ->
+    val cards = resolved.pageIds.take(previewSize).map { id ->
         async {
             permits.withPermit {
                 try {
@@ -122,13 +69,98 @@ internal suspend fun HitomiSitePlugin.executeFeed(
 
     FeedPage(
         items = cards,
-        nextPage = if (hasMore) request.page + 1 else null,
-        nextCursor = nextCursor,
-        hasMore = hasMore,
-        totalCount = totalCount,
-        totalPages = totalPages,
+        nextPage = if (resolved.hasMore) request.page + 1 else null,
+        nextCursor = resolved.nextCursor,
+        hasMore = resolved.hasMore,
+        totalCount = resolved.totalCount,
+        totalPages = resolved.totalPages,
         title = feedHeading(request),
     )
+}
+
+private class ResolvedFeedPage(
+    val pageIds: List<Int>,
+    val totalPages: Int?,
+    val totalCount: Int?,
+    val nextCursor: String?,
+    val hasMore: Boolean,
+)
+
+private suspend fun HitomiSitePlugin.resolveFeedPage(
+    request: FeedRequest,
+    query: String,
+    terms: List<HitomiSitePlugin.SearchTerm>,
+    languages: List<String>,
+    singlePositiveFacet: String?,
+    popular: Boolean,
+    oldest: Boolean,
+    popularPeriod: String,
+): ResolvedFeedPage {
+    if (query.isBlank() && languages.size > 1 && !oldest) {
+        val merged = mergeDualLanguageNozomi(request, popular, popularPeriod)
+        return ResolvedFeedPage(merged.items, totalPages = null, totalCount = null, nextCursor = merged.nextCursor, hasMore = merged.hasMore)
+    }
+    val facetSearch = (languages.isEmpty() && (query.isBlank() || singlePositiveFacet != null)) ||
+        (query.isBlank() && languages.size == 1) ||
+        (singlePositiveFacet != null && languages.size == 1 && !popular)
+    if (facetSearch) {
+        val facet = facetFor(singlePositiveFacet, languages)
+        val facetLanguage = singlePositiveFacet?.takeIf { languages.size == 1 && !popular }?.let { languages.single() }
+        val url = HitomiProtocol.nozomiUrl(facet, popular, popularPeriod, facetLanguage)
+        val (pageIds, totalPages) = if (oldest) {
+            fetchOldestNozomiPage(url, request.page)
+        } else {
+            fetchNozomiPage(url, request.page)
+        }
+        return ResolvedFeedPage(pageIds, totalPages, totalCount = null, nextCursor = null, hasMore = request.page < totalPages && pageIds.isNotEmpty())
+    }
+    val result = executeSearch(query, terms, request, popular, oldest, popularPeriod)
+    val totalPages = totalPageCount(result.totalCount.toLong())
+    return ResolvedFeedPage(
+        pageIds = result.ids,
+        totalPages = totalPages,
+        totalCount = result.totalCount,
+        nextCursor = null,
+        hasMore = request.page < totalPages && result.ids.isNotEmpty(),
+    )
+}
+
+private fun facetFor(singlePositiveFacet: String?, languages: List<String>): String = when {
+    singlePositiveFacet != null && languages.size <= 1 -> singlePositiveFacet
+    languages.size == 1 -> "language:${languages.single()}"
+    else -> singlePositiveFacet.orEmpty()
+}
+
+private fun totalPageCount(totalIds: Long): Int =
+    ((totalIds + HitomiSitePlugin.PAGE_SIZE - 1) / HitomiSitePlugin.PAGE_SIZE).toInt().coerceAtLeast(1)
+
+/** Oldest-first page: probe the byte length and read the trailing slice for [page]. */
+private suspend fun HitomiSitePlugin.fetchOldestNozomiPage(url: String, page: Int): Pair<List<Int>, Int> {
+    val probe = fetchBinary(url = url, offset = 0L, length = 4, allowMissing = true)
+    val totalBytes = probe.totalBytes
+    val computedTotalPages = totalPageCount(totalIds = totalBytes / 4L)
+    val endByte = totalBytes - (page - 1L) * HitomiSitePlugin.PAGE_BYTES
+    val pageIds = if (totalBytes <= 0L || endByte <= 0L) {
+        emptyList()
+    } else {
+        val startByte = maxOf(0L, endByte - HitomiSitePlugin.PAGE_BYTES)
+        val sliceLen = (endByte - startByte).toInt()
+        val payload = fetchBinary(url = url, offset = startByte, length = sliceLen, allowMissing = true)
+        HitomiSitePlugin.decodeNozomiIds(payload.bytes).asReversed()
+    }
+    return pageIds to computedTotalPages
+}
+
+private suspend fun HitomiSitePlugin.fetchNozomiPage(url: String, page: Int): Pair<List<Int>, Int> {
+    val offset = (page - 1L) * HitomiSitePlugin.PAGE_BYTES
+    val payload = fetchBinary(
+        url = url,
+        offset = offset,
+        length = HitomiSitePlugin.PAGE_BYTES,
+        allowMissing = true,
+    )
+    val pageIds = HitomiSitePlugin.decodeNozomiIds(payload.bytes)
+    return pageIds to totalPageCount(payload.totalBytes / 4L)
 }
 
 internal suspend fun HitomiSitePlugin.mergeDualLanguageNozomi(
