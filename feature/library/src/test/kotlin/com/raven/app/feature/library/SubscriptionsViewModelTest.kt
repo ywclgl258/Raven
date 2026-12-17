@@ -1202,6 +1202,34 @@ class SubscriptionsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `subscription group labels normalize tag display text and keep name scopes verbatim`() {
+        val tag = TagSubscription(SiteId.ASMR100, "同性愛者", "同性愛者", "", SearchScope.TAG)
+        val author = TagSubscription(SiteId.ASMR100, "writer", "作者名稱", "", SearchScope.AUTHOR)
+        val groups = deriveSubscriptionGroups(listOf(tag, author), emptyList(), setOf(SiteId.ASMR100))
+
+        val byScope = groups.associate { it.scope to it.label }
+        assertEquals("同性爱者", byScope[SearchScope.TAG])
+        assertEquals("作者名稱", byScope[SearchScope.AUTHOR])
+        assertEquals("同性爱者", subscriptionDisplayLabel(tag))
+        assertEquals("作者名稱", subscriptionDisplayLabel(author))
+        assertEquals("同性愛者", tag.slug)
+    }
+
+    @Test
+    fun `inbox source labels normalize historical tag entries and keep other kinds raw`() {
+        val tagEntry = tagInboxEntry(tagSourceId(SiteId.ASMR100, "同性愛者"), SiteId.ASMR100, "item-1")
+            .copy(sourceLabel = "同性愛者")
+        val authorEntry = tagInboxEntry(tagSourceId(SiteId.ASMR100, "writer", SearchScope.AUTHOR), SiteId.ASMR100, "item-2")
+            .copy(sourceLabel = "作者名稱")
+        val savedEntry = tagInboxEntry(tagSourceId(SiteId.ASMR100, "search"), SiteId.ASMR100, "item-3")
+            .copy(sourceKind = InboxSourceKind.SAVED_SEARCH, sourceLabel = "搜尋")
+
+        assertEquals("同性爱者", inboxEntryWithDisplayLabel(tagEntry).sourceLabel)
+        assertEquals("作者名稱", inboxEntryWithDisplayLabel(authorEntry).sourceLabel)
+        assertEquals("搜尋", inboxEntryWithDisplayLabel(savedEntry).sourceLabel)
+    }
 }
 
 private fun tagSourceId(

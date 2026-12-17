@@ -103,6 +103,46 @@ class SiteSubScreensViewModelTest {
         }
 
     @Test
+    fun `tag feed subscription stores normalized label while keeping the raw slug`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val plugin = FakeSitePlugin(
+                descriptor = SiteDescriptor(
+                    id = SiteId.ASMR100,
+                    displayName = "ASMR100",
+                    shortName = "ASMR100",
+                    primaryKind = MediaKind.AUDIO,
+                    defaultHost = "asmr100.example",
+                    searchScopes = listOf(SearchScope.ALL, SearchScope.TAG),
+                ),
+                feedHandler = { FeedPage(items = emptyList(), hasMore = false) },
+                searchHandler = { FeedPage(items = emptyList(), hasMore = false) },
+            )
+            val vm = SiteFeedViewModel(
+                route = RavenRoute.SiteFeed(
+                    siteId = SiteId.ASMR100.value,
+                    query = "# 雙子",
+                    scope = SearchScope.TAG.name,
+                    title = "# 雙子",
+                ),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                preferencesRepository = harness.preferencesRepository,
+                historyRepository = harness.historyRepository,
+                shelfRepository = harness.shelfRepository,
+                subscriptionRepository = harness.subscriptionRepository,
+                dispatchers = harness.dispatchers,
+            )
+
+            vm.toggleSubscription()
+            advanceUntilIdle()
+
+            val stored = harness.subscriptionRepository.observeAllSubscriptions().first().single()
+            assertEquals("# 雙子", stored.slug)
+            assertEquals("双子", stored.label)
+            assertEquals(SearchScope.TAG, stored.scope)
+        }
+
+    @Test
     fun `refresh cancels the old append and blocks pagination until new results publish`() = runTest(mainDispatcherRule.dispatcher) {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val appendStarted = CompletableDeferred<Unit>()

@@ -71,6 +71,17 @@ class ExploreRecommendationRankingTest {
         assertEquals(listOf(match, photo), rank(listOf(like), feed).map { it.item })
     }
 
+    @Test
+    fun `matched tags strip hashtags and normalize traditional labels`() {
+        val raw = TagRef(slug = "inner", label = "#內射")
+        val likes = listOf(like.copy(tags = listOf(raw)))
+        val candidate = sampleMediaItem(other, "3", tags = listOf(raw))
+        val cards = rank(likes, listOf(candidate))
+
+        assertEquals(listOf("内射"), cards.single().matchedTags)
+        assertTrue(cards.single().reason.contains("内射"))
+    }
+
     private fun rank(
         likes: List<LikedMedia>,
         candidates: List<MediaItem>,

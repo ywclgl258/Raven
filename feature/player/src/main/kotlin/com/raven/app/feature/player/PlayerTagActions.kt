@@ -2,6 +2,7 @@ package com.raven.app.feature.player
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.database.repository.TagDictionaryRepository
 import com.raven.app.core.model.SearchScope
@@ -29,7 +30,7 @@ internal class PlayerTagActions(
         if (slug.isEmpty()) return
         val translated = dictionary.translate(tag.slug, tag.namespace)
             ?: dictionary.translate(tag.label, tag.namespace)
-        val label = translated ?: tag.label.ifBlank { slug }
+        val label = TagDisplayText.display(translated ?: tag.label.ifBlank { slug })
         scope().launch {
             val subscribed = repository.toggleSubscription(
                 TagSubscription(

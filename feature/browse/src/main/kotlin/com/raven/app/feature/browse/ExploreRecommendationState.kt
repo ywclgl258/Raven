@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.PrivateLibraryVisibility
 import com.raven.app.core.database.domain.LikeRecommendationEngine
 import com.raven.app.core.database.model.AppSettings
@@ -63,7 +64,7 @@ internal fun buildRecommendationUiState(
         } else null
         WeightedTagDisplay(
             tag = tag,
-            displayLabel = translated ?: raw,
+            displayLabel = TagDisplayText.display(translated ?: raw),
             normalizedWeight = entry.normalizedWeight,
             likeCount = entry.likeCount,
             preference = adjustments[LikeRecommendationEngine.canonicalTagKey(tag)] ?: LibraryTagPreference.DEFAULT,
@@ -99,7 +100,9 @@ internal fun rankRecommendationCards(
     val matches = LikeRecommendationEngine.rankSmartRecommendations(
         likes = likes, tagWeights = weights, candidates = candidates, cachedTagsByKey = cachedTagsByKey, limit = CARD_LIMIT,
     ).map { rec ->
-        val tags = rec.matchedTags.map { raw -> if (translateTags) dictionary.translate(raw, "") ?: raw else raw }
+        val tags = rec.matchedTags.map { raw ->
+            TagDisplayText.display(if (translateTags) dictionary.translate(raw, "") ?: raw else raw)
+        }
         SmartRecommendationCard(
             item = rec.item, siteLabel = siteLabel(rec.item.siteId), matchedTags = tags, score = rec.score,
             reason = if (tags.isEmpty()) rec.reason else "偏好匹配：${tags.joinToString(" · ")}",

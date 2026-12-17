@@ -4,6 +4,7 @@ import com.raven.app.core.model.SiteSectionSpec
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.model.ShelfWithSummary
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -162,9 +163,17 @@ class SiteFeedViewModel(
         val targetId = siteId ?: return
         val slug = querySlug ?: return
         if (!canSubscribe) return
-        val label = route.title?.takeIf { it.isNotBlank() } ?: tagDictionary.displayLabel(slug, slug)
         val fallbackUrl = plugin?.descriptor?.baseUrl.orEmpty()
         viewModelScope.launch {
+            val fallbackLabel = tagDictionary.displayLabel(slug, slug)
+            val rawTitle = route.title?.takeIf { it.isNotBlank() } ?: fallbackLabel
+            val label = if (scope == SearchScope.TAG) {
+                val translateTags = preferencesRepository.currentSettings().translateTags
+                val translated = if (translateTags) tagDictionary.displayLabel(rawTitle, rawTitle) else rawTitle
+                TagDisplayText.display(translated)
+            } else {
+                rawTitle
+            }
             subscriptionRepository.toggleSubscription(
                 TagSubscription(siteId = targetId, slug = slug, label = label, url = fallbackUrl, scope = scope),
             )

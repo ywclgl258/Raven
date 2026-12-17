@@ -1,6 +1,7 @@
 package com.raven.app.feature.library
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.database.repository.SubscriptionRepository
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
@@ -45,8 +46,9 @@ internal class SubscriptionGroupActions(
             controls.update { it.copy(groupSaveError = "标签 Slug 不能为空") }
             return
         }
-        val cleanLabel = label.trim().ifBlank { cleanSlug }
+        val rawLabel = label.trim().ifBlank { cleanSlug }
         val searchScope = existingGroup?.scope ?: SearchScope.TAG
+        val cleanLabel = if (searchScope == SearchScope.TAG) TagDisplayText.display(rawLabel) else rawLabel
         controls.update { it.copy(isSavingGroup = true, groupSaveError = null) }
         scope.launch(dispatchers.io) {
             // Serialize edits while the sheet reports the save as in flight.

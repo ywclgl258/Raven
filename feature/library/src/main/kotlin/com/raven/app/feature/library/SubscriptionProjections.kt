@@ -1,9 +1,24 @@
 package com.raven.app.feature.library
 
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.model.InboxSourceKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagSubscription
 import com.raven.app.core.model.UpdateInboxItem
+
+/** Display label for a subscription row: tag scopes strip `#` and use Simplified Chinese; names stay verbatim. */
+internal fun subscriptionDisplayLabel(sub: TagSubscription): String {
+    val raw = sub.label.ifBlank { sub.slug }
+    return if (sub.scope == SearchScope.TAG) TagDisplayText.display(raw) else raw
+}
+
+/** Historical inbox rows persist raw labels; tag-scope source labels are normalized at display time. */
+internal fun inboxEntryWithDisplayLabel(entry: UpdateInboxItem): UpdateInboxItem {
+    if (entry.sourceKind != InboxSourceKind.TAG_SUBSCRIPTION) return entry
+    val scope = entry.sourceId.split(':').getOrNull(1)
+    return if (scope == SearchScope.TAG.name) entry.copy(sourceLabel = TagDisplayText.display(entry.sourceLabel)) else entry
+}
 
 internal fun deriveSubscriptionGroups(
     subscriptions: List<TagSubscription>,
@@ -27,7 +42,7 @@ internal fun deriveSubscriptionGroups(
         SubscriptionGroup(
             key = "${scope.name}:$slug",
             slug = slug,
-            label = sortedRows.firstOrNull { it.label.isNotBlank() }?.label ?: slug,
+            label = sortedRows.firstOrNull { it.label.isNotBlank() }?.let(::subscriptionDisplayLabel) ?: slug,
             scope = scope,
             coverage = coverage,
             subscriptions = sortedRows,

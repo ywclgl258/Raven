@@ -26,7 +26,8 @@ internal fun SubscriptionsRepoSnapshot.toUiState(
     val visibleSearches = if (policy == null) savedSearches else savedSearches.filter { saved ->
         saved.siteIds.isEmpty() || saved.siteIds.any { policy.allowsSite(it) }
     }
-    val allInbox = if (policy == null) inbox else inbox.filter { policy.allowsMedia(it.item.siteId, it.item.id) }
+    val visibleInbox = if (policy == null) inbox else inbox.filter { policy.allowsMedia(it.item.siteId, it.item.id) }
+    val allInbox = visibleInbox.map(::inboxEntryWithDisplayLabel)
     val sortedSubs = allSubs.sortedWith(compareBy<TagSubscription> { it.siteId.value }.thenBy { it.sortOrder })
     val activeSiteFilter = ctrl.selectedSiteId
     val sortedInbox = allInbox.sortedByDescending { it.discoveredAt }
