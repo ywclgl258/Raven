@@ -7,6 +7,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SiteCapability
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.InMemorySiteSessionStore
 import com.raven.app.core.sitespi.RequestSessionScope
@@ -331,4 +332,30 @@ class IwaraRequestContractTest {
 
         assertNull(plugin.linkResolver.resolve("http://apiq.iwara.tv/videos?page=0"))
     }
+
+    @Test
+    fun `search resolves a mistyped keyword to a real tag before giving up`() = runTest {
+        val http = FakeHttpClientAdapter()
+        val plugin = IwaraSitePlugin(http, InMemorySiteSessionStore())
+        val source = requireNotNull(plugin.searchSource)
+        val searchUrl = "https://apiq.iwara.tv/search?page=0&limit=20&type=videos&query=cosplay"
+        val autocompleteUrl = "https://apiq.iwara.tv/autocomplete/tags?query=cosplay"
+        val tagUrl = "https://apiq.iwara.tv/videos?page=0&limit=20&tags=cosplay&sort=date"
+        http.onGet(searchUrl, body = """{"page":0,"limit":20,"count":0,"results":[]}""")
+        http.onGet(
+            autocompleteUrl,
+            body = """{"count":1,"limit":10,"page":0,"results":[{"id":"cosplay","type":"general"}]}""",
+        )
+        http.onGet(tagUrl, body = """{"page":0,"limit":20,"count":1,"results":[{"id":"v1","title":"Sky"}]}""")
+
+        val page = source.search(
+            FeedRequest(SiteId.IWARA, query = "cosplay", scope = SearchScope.ALL),
+        )
+
+        assertEquals(listOf(searchUrl, autocompleteUrl, tagUrl), http.requests.map { it.url })
+        assertEquals(listOf("v1"), page.items.map { it.id })
+        assertEquals("标签「cosplay」", page.fallbackHint)
+        assertEquals(listOf(searchUrl, autocompleteUrl, tagUrl), http.requests.map { it.url })
+    }
+
 }

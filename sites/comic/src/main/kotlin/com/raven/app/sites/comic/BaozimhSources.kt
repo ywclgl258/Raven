@@ -113,6 +113,7 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
 }
 
 internal fun baozimhSearchSource(plugin: BaozimhSitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
         if (query.isNotEmpty()) {

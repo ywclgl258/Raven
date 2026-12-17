@@ -124,32 +124,50 @@ object SearchQueryRewriter {
 
     /** Removes bracketed modifier groups, quoted phrases and punctuation; DSL/quoted tokens keep their original position. */
     fun stripNoise(query: String): String {
-        val protected = NATIVE_TOKEN.findAll(query).map { it.range } + QUOTED.findAll(query).map { it.range }
-        val placeholder = StringBuilder()
-        val nativeTokens = mutableListOf<String>()
-        var cursor = 0
-        for (range in protected.sortedBy { it.first }) {
-            if (range.first < cursor) continue
-            placeholder.append(query, cursor, range.first)
-            nativeTokens += query.substring(range.first, range.last + 1)
-            placeholder.append(PLACEHOLDER_START).append(nativeTokens.lastIndex).append(PLACEHOLDER_END)
-            cursor = range.last + 1
-        }
-        placeholder.append(query, cursor, query.length)
+        val masked = maskProtected(query)
         // Non-native tokens such as [C104] fill bracket groups so the bracket group regex does not swallow them.
-        var text = placeholder.toString().replace(BRACKET_GROUP, " ").replace(PUNCTUATION, " ")
-        for ((index, token) in nativeTokens.withIndex()) {
+        var text = masked.text.replace(BRACKET_GROUP, " ").replace(PUNCTUATION, " ")
+        for ((index, token) in masked.tokens.withIndex()) {
             text = text.replace(PLACEHOLDER_START + index + PLACEHOLDER_END, token)
         }
         return text.replace(WHITESPACE, " ").trim()
     }
 
-    /** Longest non-stopword token for strict-AND relaxation. */
+    /**
+     * Longest non-stopword token for strict-AND relaxation. Protected phrases and DSL tokens are
+     * masked out first, so a quoted phrase is never split into fragments.
+     */
     fun coreTerm(query: String): String? {
-        val tokens = query.split(WHITESPACE).map { it.trim() }.filter { it.isNotEmpty() }
+        val masked = maskProtected(query)
+        val tokens = masked.text.split(WHITESPACE).map { it.trim() }.filter { it.isNotEmpty() }
         if (tokens.size < 2) return null
-        val core = tokens.filterNot { it.lowercase(Locale.ROOT) in STOPWORDS }
+        val core = tokens
+            .filterNot { it.isProtectedPlaceholder() }
+            .filterNot { it.lowercase(Locale.ROOT) in STOPWORDS }
             .maxByOrNull { it.length } ?: return null
+        if (core.isProtectedPlaceholder()) return null
         return core.takeIf { it != query }
     }
+
+    /** Replaces protected ranges with placeholders so they survive whitespace splitting intact. */
+    private fun maskProtected(query: String): MaskedQuery {
+        val protected = NATIVE_TOKEN.findAll(query).map { it.range } + QUOTED.findAll(query).map { it.range }
+        val builder = StringBuilder()
+        val tokens = mutableListOf<String>()
+        var cursor = 0
+        for (range in protected.sortedBy { it.first }) {
+            if (range.first < cursor) continue
+            builder.append(query, cursor, range.first)
+            tokens += query.substring(range.first, range.last + 1)
+            builder.append(PLACEHOLDER_START).append(tokens.lastIndex).append(PLACEHOLDER_END)
+            cursor = range.last + 1
+        }
+        builder.append(query, cursor, query.length)
+        return MaskedQuery(builder.toString(), tokens)
+    }
+
+    private fun String.isProtectedPlaceholder(): Boolean =
+        startsWith(PLACEHOLDER_START) && endsWith(PLACEHOLDER_END)
+
+    private class MaskedQuery(val text: String, val tokens: List<String>)
 }

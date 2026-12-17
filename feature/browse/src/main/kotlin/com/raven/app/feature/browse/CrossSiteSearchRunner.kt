@@ -41,7 +41,7 @@ internal class CrossSiteSearchRunner(
     private val onFallback: (SiteId) -> Unit,
     tagDictionary: TagDictionary = TagDictionary.default,
 ) {
-    private val fuzzyFallback = AdaptiveSearchFallback(sessionStore, tagDictionary)
+    private val fuzzyFallback = AdaptiveSearchFallback(tagDictionary)
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
 
@@ -232,7 +232,7 @@ internal class CrossSiteSearchRunner(
         }
 
         if (currentItems.isEmpty() && !hasMore) {
-            fallbackBucket(plugin, source, input, defaultLang, initial, epoch)?.let { return it }
+            fallbackBucket(plugin, source, input, defaultLang, initial, epoch, generation)?.let { return it }
         }
 
         return initial.copy(
@@ -257,15 +257,15 @@ internal class CrossSiteSearchRunner(
         defaultLanguage: ComicLanguage,
         initial: CrossSiteBucketState,
         epoch: Long,
+        generation: Long,
     ): CrossSiteBucketState? {
         coroutineContext.ensureActive()
         val baseRequest = buildSearchRequest(plugin, source, parseSearchTagExclusions(input.query), input, defaultLanguage)
         val attempt = fuzzyFallback.resolve(
-            plugin, source, baseRequest.copy(page = 1, cursor = null), source.searchQueryProfile,
-            SearchFallbackMode.CROSS_SITE, epoch,
-        ) ?: return null
+            source, baseRequest.copy(page = 1, cursor = null), source.searchQueryProfile, SearchFallbackMode.CROSS_SITE,
+        ) { fallbackSource, request -> requests.execute(plugin, fallbackSource, request, epoch) } ?: return null
         coroutineContext.ensureActive()
-        if (!isCurrent(plugin, currentGeneration(), epoch)) return null
+        if (!isCurrent(plugin, generation, epoch)) return null
         val effectiveQuery = attempt.effectiveRequest?.query ?: input.query
         return initial.copy(
             status = CrossSiteStatus.SUCCESS,

@@ -4,7 +4,9 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteSessionStore
 import kotlinx.coroutines.sync.Semaphore
@@ -40,5 +42,19 @@ internal class CrossSiteSearchRequests(
             if (!request.hasSearchCriteria(input)) return@withPermit FeedPage(emptyList())
             withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }
         }
+    }
+
+    /**
+     * Issues one already-built request under the same semaphore and IO dispatcher as [page], so the
+     * layer-1 fallback cannot widen the cross-site concurrency budget.
+     */
+    suspend fun execute(
+        plugin: SitePlugin,
+        source: SearchSource,
+        request: FeedRequest,
+        epoch: Long,
+    ): FeedPage? = semaphore.withPermit {
+        if (sessionStore.browseEpoch(plugin) != epoch) return@withPermit null
+        withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }
     }
 }

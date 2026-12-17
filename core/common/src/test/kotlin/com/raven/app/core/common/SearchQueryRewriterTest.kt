@@ -109,11 +109,10 @@ class SearchQueryRewriterTest {
     }
 
     @Test
-    fun `ascii word form drift resolves through dictionary synonyms`() {
-        val profile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
-        val out = SearchQueryRewriter.candidates(request("stocking"), profile, dict)
-        assertTrue(out.any { it.request.query == "stockings" })
-        assertTrue(out.any { it.label == "标签规范词" })
+    fun `core term never splits a protected quoted phrase`() {
+        val profile = SearchQueryProfile(enabled = true, strictAllTermsAnd = true)
+        val out = SearchQueryRewriter.candidates(request("\"big breasts\" 触手"), profile, dict)
+        assertFalse(out.any { it.label == "核心词" && (it.request.query ?: "").contains("\"") })
     }
 
 }

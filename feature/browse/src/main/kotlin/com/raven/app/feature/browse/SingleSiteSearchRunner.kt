@@ -40,7 +40,7 @@ internal class SingleSiteSearchRunner(
     private val tagDictionary: TagDictionary = TagDictionary.default,
 ) {
     private val _state = MutableStateFlow(SingleSiteResultState())
-    private val fallback = AdaptiveSearchFallback(sessionStore, tagDictionary)
+    private val fallback = AdaptiveSearchFallback(tagDictionary)
     val state: StateFlow<SingleSiteResultState> = _state.asStateFlow()
     private var searchJob: Job? = null
     private var paginateJob: Job? = null
@@ -268,9 +268,10 @@ internal class SingleSiteSearchRunner(
         if (outcome.rawItems.isNotEmpty() || outcome.hasMore) return outcome
         val profile = searchSource.searchQueryProfile
         val attempt = fallback.resolve(
-            plugin, searchSource, baseRequest.copy(page = 1, cursor = null), profile,
-            SearchFallbackMode.SINGLE_SITE, epoch,
-        ) ?: return outcome
+            searchSource, baseRequest.copy(page = 1, cursor = null), profile, SearchFallbackMode.SINGLE_SITE,
+        ) { source, request ->
+            withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }
+        } ?: return outcome
         if (!isCurrent(plugin, generation, epoch)) return outcome
         activeSubmittedRequest = attempt.effectiveRequest
         return SearchPageOutcome(

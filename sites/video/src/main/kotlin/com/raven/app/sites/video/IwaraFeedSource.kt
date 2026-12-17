@@ -19,6 +19,7 @@ import com.raven.app.core.sitespi.FeedSource
 import com.raven.app.core.sitespi.HtmlUrlCleaner
 import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeString
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.suspendRunCatching
 import com.raven.app.sites.video.IwaraPayloadParser.obj
@@ -64,7 +65,35 @@ internal class IwaraFeedSource(
         ).copy(primaryFeedRequest = primary)
     }
 
-    override suspend fun search(request: FeedRequest): FeedPage = loadFeed(request)
+    override suspend fun search(request: FeedRequest): FeedPage {
+        val exact = loadFeed(request)
+        if (exact.items.isNotEmpty()) return exact
+        return resolveTagFallback(request) ?: exact
+    }
+
+    /**
+     * Layer-2 fallback: the site tag index is authoritative, so a mistyped keyword is resolved to a
+     * real tag id first. At most one extra request (autocomplete) plus one tag listing request.
+     */
+    private suspend fun resolveTagFallback(request: FeedRequest): FeedPage? {
+        val query = request.query?.trim().orEmpty()
+        if (query.isEmpty() || query.contains(' ')) return null
+        if (request.scope == SearchScope.AUTHOR) return null
+        val tagId = suspendRunCatching {
+            api.fetchObject(
+                "$API_BASE/autocomplete/tags?query=" + HtmlUrlCleaner.encodeQueryParam(query),
+            )
+                .safeArray("results")
+                ?.firstOrNull()
+                ?.let { it as? JsonObject }
+                ?.safeString("id")
+                ?.trim()
+                .orEmpty()
+        }.getOrNull().orEmpty()
+        if (tagId.isEmpty()) return null
+        val page = loadFeed(request.copy(scope = SearchScope.TAG, query = tagId))
+        return page.takeIf { it.items.isNotEmpty() }?.copy(fallbackHint = "标签「$tagId」")
+    }
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.IWARA)

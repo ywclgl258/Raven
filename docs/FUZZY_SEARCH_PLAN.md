@@ -118,14 +118,15 @@ data class SearchQueryProfile(
 
 #### 4.1 Hitomi（`:sites:comic` — 突破 B-Tree 精确词限制）
 现状代码：[HitomiSearch.kt](file:///D:/Raven/sites/comic/src/main/kotlin/com/raven/app/sites/comic/HitomiSearch.kt)、[HitomiFeed.kt](file:///D:/Raven/sites/comic/src/main/kotlin/com/raven/app/sites/comic/HitomiFeed.kt)。
-- **Phase 0 spike 结论（已执行）**：Hitomi 未公开可直接抓取的标签目录端点（`/tags.html`、`/tagindex.html`、`/tags/all.json` 均 404；`/index-all.html` 是画廊索引而非标签表），因此原计划“抓取标签目录做前缀+子串召回”取消，改为**复用内置词典做候选召回**：中文/别名由 `TagDictionary.canonicalEnglishSlugs()` 映射为 Hitomi `tag:<slug>` / `character:<slug>` / `artist:<slug>`（空格转 `_`）直接命中官方 `.nozomi`；ASCII 词形偏差（如 `stocking`）由第 1 层的 `expandSynonyms` 规范词候选覆盖（已实现）。
-- **剩余差距**：站方新标签/未收录标签仍无法靠子串召回命中；若后续拿到稳定的标签目录来源，再按本节原策略补 `tag:` 并集与 cursor 重放（预算 ≤ 3 HTTP）。
+- **Phase 0 spike（已执行，结论保守）**：探测的 `/tags.html`、`/tagindex.html`、`/tags/all.json` 三个猜测路径均返回 404，`/index-all.html` 返回的是画廊索引页而非标签表——**只能说明这些猜测路径不可用，不能据此断言原站不存在公开标签目录**。
+- **已落地的替代方案**：改为复用内置词典做候选召回：中文/别名由 `TagDictionary.canonicalEnglishSlugs()` 映射为 Hitomi `tag:<slug>` / `character:<slug>` / `artist:<slug>`（空格转 `_`）直接命中官方 `.nozomi`；ASCII 词形偏差（如 `stocking`）由第 1 层的 `expandSynonyms` 规范词候选覆盖。两者都零额外 HTTP。
+- **剩余差距**：站方新标签/未收录标签仍无法靠子串召回命中。若后续确认存在稳定的公开标签目录来源，再按本节原策略补 `tag:` 并集与 cursor 重放（预算 ≤ 3 HTTP）。
 - **多词放宽**：正交集 `included.intersect(...)` 归零且词数 ≥ 2 时，保留核心前 2 词重新求交作为降级页（同样确定性选路）。
 
 #### 4.2 E-Hentai / ExHentai（`:sites:comic` — 前缀通配与标签命名空间）
 现状代码：[EhFeedQuery.kt](file:///D:/Raven/sites/comic/src/main/kotlin/com/raven/app/sites/comic/EhFeedQuery.kt)。
-- **Phase 0 spike 结论（已执行）**：实网对比 `f_search=milf`（67,568 B）与 `f_search=milf%`（67,590 B）返回同一结果集，而无意义词返回 5,358 B 空页——EH 原站 `f_search` **本身即支持前缀/子串匹配**，追加 `%` 不带来任何额外召回，只增加一次请求与限流风险。
-- **改造策略（据此调整）**：取消 EH 的 `%` 通配重查；EH/ExHentai 的模糊收益改由第 1 层提供：`ENGLISH_DOMINANT` 画像下的中文→英文标签映射与 ASCII 词形规范候选（已实现），零额外请求。
+- **Phase 0 spike（已执行，结论保守）**：实网对比 `f_search=milf`（响应 67,568 B）与 `f_search=milf%`（响应 67,590 B）体量几乎一致，而无意义词仅返回 5,358 B 的空页——说明追加 `%` 未改变响应规模；但**未逐条比对条目**，因此“EH 原生支持子串匹配”未经证实，不能作为取消重查的唯一依据。
+- **改造策略（据此确定）**：仍**不实现** `%` 通配重查——它没有可验证的额外召回收益，却要付出一次额外请求与限流风险；EH/ExHentai 的模糊收益改由第 1 层提供（`ENGLISH_DOMINANT` 画像下的中文→英文标签映射与 ASCII 词形规范候选），零额外请求。若后续实网逐条比对证明 `%` 有额外召回，再按本节原策略补一次重查（预算 ≤ 3）。
 
 #### 4.3 API / Slug 依赖型站点（`Iwara`、`ASMR100`、`拷贝/热辣`、`CosersLove`）
 - **Iwara**（[IwaraFeedSource.kt](file:///D:/Raven/sites/video/src/main/kotlin/com/raven/app/sites/video/IwaraFeedSource.kt)）：`TAG`/`AUTHOR` 作用域或英文关键词 0 命中时，先调原站 `/autocomplete/tags?query=` 或 `/search?type=user&query=` 解析真实 tag `id` / user `username` 再查询列表；预算 ≤ 2 次 HTTP（联想 1 + 查询 1）。
@@ -186,7 +187,7 @@ data class SearchQueryProfile(
 | Phase 1A（`:core:common` + SPI） | 已完成 | `SearchQueryProfile` 下沉 `:core:common`；`ChineseScriptNormalizer` 扩展 `toTraditional` + 歧义短语表；新增 `SearchQueryRewriter`（简繁 / 词典中→英 / ASCII 词形规范 / 去噪与核心词） |
 | Phase 1B（`:feature:browse`） | 已完成 | 新增 `AdaptiveSearchFallback`；单站/跨站在收集循环收尾后按预算（单站 2 次、跨站 1 次）触发；命中锁定 `activeSubmittedRequest` / `effectiveQuery`；`loadMore` 沿用命中变体，`retry` 复位；UI 展示“已按「X」匹配” |
 | Phase 2 画像声明 | 已完成 | 具备搜索能力的站点已按脚本画像声明（英文标签站 / 繁体站 / 简体站 / 日文站 / 严格 AND 站），未声明者保持零改写 |
-| Phase 2 站点内解析 | 部分完成 | Iwara 联想、ASMR100 索引、GalleryEpic 目录、拷贝作者近似等需逐站实网验证，按站点排期推进；EH 与 Hitomi 两项已按 spike 结论收敛 |
-| Phase 3 验收 | 本地部分已完成 | 全仓 `testDebugUnitTest`、`detekt`、`check-redlines.ps1`、`audit-stats.ps1 -Verify` 全绿；canary 实网对比待站点侧改造落地后执行 |
+| Phase 2 站点内解析 | 部分完成 | Iwara 标签联想（`/autocomplete/tags` 已实网验证）已落地并有单测；ASMR100 索引解析、GalleryEpic 目录匹配、CosersLove 名录兜底、拷贝作者近似需各自实网验证端点后按站点排期推进；EH 与 Hitomi 两项已按 spike 结论收敛 |
+| Phase 3 验收 | 本地部分已完成 | 全仓 `testDebugUnitTest`、`detekt`、`check-redlines.ps1`、`audit-stats.ps1 -Verify` 全绿，`app/site-base.sha256` 已随站点改动同步；canary 实网对比与真机 UI 走查待执行 |
 
 **回退预算落地口径**：第 1 层按 `search()` 调用计（单站 ≤ 2、跨站 ≤ 1，翻页不触发）；第 2 层按单次 `search()` 内新增 HTTP 计（≤ 3），目录/索引类只抓首页或复用会话级缓存。

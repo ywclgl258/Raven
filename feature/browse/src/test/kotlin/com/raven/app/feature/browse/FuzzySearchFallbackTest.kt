@@ -5,6 +5,7 @@ import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.SearchQueryTerms
 import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -238,4 +239,66 @@ class FuzzySearchFallbackTest {
         assertNull(bucket.effectiveQuery)
         assertEquals(listOf("exact"), bucket.items.map { it.id })
     }
+
+    @Test
+    fun `date filtered search never triggers the fuzzy fallback`() = runTest(mainDispatcherRule.dispatcher) {
+        val plugin = FakeSitePlugin(
+            descriptor = descriptor(),
+            searchHandler = { FeedPage(items = emptyList()) },
+            searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT),
+        )
+        val runner = runner(SiteRegistry(listOf(plugin)))
+        runner.start(
+            SiteId.NHENTAI,
+            SearchQueryTerms("触手", emptyList()),
+            SearchInputState(
+                mode = SearchMode.SINGLE_SITE,
+                query = "触手",
+                advancedFilters = AdvancedSearchFilters(publishedFrom = "2026-01-01"),
+            ),
+            ComicLanguage.ALL,
+            0L,
+        )
+        advanceUntilIdle()
+
+        assertEquals(1, plugin.searchRequests.size)
+        assertNull(runner.state.value.fallbackHint)
+    }
+
+    @Test
+    fun `cross site fallback keeps the shared concurrency budget`() = runTest(mainDispatcherRule.dispatcher) {
+        val plugin = FakeSitePlugin(
+            descriptor = descriptor(),
+            searchHandler = { request ->
+                if (request.query == "tentacles") {
+                    FeedPage(items = listOf(sampleMediaItem(SiteId.NHENTAI, "fuzzy", MediaKind.COMIC)))
+                } else {
+                    FeedPage(items = emptyList())
+                }
+            },
+            searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT),
+        )
+        val cross = CrossSiteSearchRunner(
+            scope = kotlinx.coroutines.CoroutineScope(mainDispatcherRule.dispatcher),
+            dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+            siteRegistry = SiteRegistry(listOf(plugin)),
+            currentGeneration = { 0L },
+            sessionStore = null,
+            networkConnected = null,
+            onFallback = {},
+            tagDictionary = dictionary,
+        )
+        cross.start(
+            selection = CrossSearchSelection(listOf(SiteId.NHENTAI)),
+            input = SearchInputState(mode = SearchMode.CROSS_SITE, query = "触手"),
+            siteLanguages = emptyMap(),
+            generation = 0L,
+        )
+        advanceUntilIdle()
+
+        val bucket = cross.state.value.bucketsBySite.getValue(SiteId.NHENTAI)
+        assertEquals(listOf("fuzzy"), bucket.items.map { it.id })
+        assertEquals(2, plugin.searchRequests.size)
+    }
+
 }

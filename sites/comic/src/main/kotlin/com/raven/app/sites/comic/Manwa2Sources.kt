@@ -86,6 +86,7 @@ internal fun manwa2FeedSource(plugin: Manwa2SitePlugin): FeedSource = object : F
 }
 
 internal fun manwa2SearchSource(plugin: Manwa2SitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
         val page = request.page.coerceAtLeast(1)

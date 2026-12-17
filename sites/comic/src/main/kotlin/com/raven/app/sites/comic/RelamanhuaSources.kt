@@ -143,6 +143,7 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
 }
 
 internal fun relamanhuaSearchSource(plugin: RelamanhuaSitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANS)
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
         val page = request.page.coerceAtLeast(1)
