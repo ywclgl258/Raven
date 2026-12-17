@@ -52,13 +52,13 @@ internal class ChallengeSessionStore(
 
     fun get(siteId: SiteId): ChallengeSession? = synchronized(lock) {
         if (cache.containsKey(siteId)) return@synchronized cache[siteId]?.takeIf { it.isValid() }
-        val encoded = storage.getString(SessionVault.challengeStorageKey(siteId))
+        val encoded = storage.getString(VaultKeys.challengeStorageKey(siteId))
         if (encoded == null) {
             cache[siteId] = null
             return@synchronized null
         }
         val decoded = runCatching {
-            val plaintext = open(encoded, SessionVault.challengeAadFor(siteId))
+            val plaintext = open(encoded, VaultKeys.challengeAadFor(siteId))
             json.decodeFromString<Record>(plaintext).toSession()
         }.getOrNull()
         cache[siteId] = decoded
@@ -83,8 +83,8 @@ internal class ChallengeSessionStore(
                 ),
             )
             storage.putString(
-                SessionVault.challengeStorageKey(siteId),
-                seal(payload, SessionVault.challengeAadFor(siteId)),
+                VaultKeys.challengeStorageKey(siteId),
+                seal(payload, VaultKeys.challengeAadFor(siteId)),
             )
             cache[siteId] = session
             bumpEpochLocked(siteId)
@@ -94,7 +94,7 @@ internal class ChallengeSessionStore(
     fun clear(siteId: SiteId) {
         synchronized(lock) {
             cache.remove(siteId)
-            storage.remove(SessionVault.challengeStorageKey(siteId))
+            storage.remove(VaultKeys.challengeStorageKey(siteId))
             bumpEpochLocked(siteId)
         }
     }
@@ -109,7 +109,7 @@ internal class ChallengeSessionStore(
             return@synchronized false
         }
         cache.remove(siteId)
-        storage.remove(SessionVault.challengeStorageKey(siteId))
+        storage.remove(VaultKeys.challengeStorageKey(siteId))
         bumpEpochLocked(siteId)
         true
     }

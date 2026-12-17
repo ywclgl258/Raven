@@ -67,22 +67,7 @@ internal fun SettingsPageLayout(
     val context = LocalContext.current
     val isDecoy = content.uiState.isDecoySession
     var query by rememberSaveable { mutableStateOf("") }
-    val siteKeywords = remember(content.uiState.authSites, content.uiState.allSites) {
-        buildString {
-            content.uiState.authSites.forEach { entry ->
-                append(' ').append(entry.descriptor.displayName)
-                append(' ').append(entry.descriptor.shortName)
-                append(' ').append(entry.descriptor.defaultHost)
-                append(' ').append(entry.descriptor.id.value)
-            }
-            content.uiState.allSites.forEach { site ->
-                append(' ').append(site.displayName)
-                append(' ').append(site.shortName)
-                append(' ').append(site.defaultHost)
-                append(' ').append(site.id.value)
-            }
-        }
-    }
+    val siteKeywords = remember(content.uiState.authSites) { authSiteKeywords(content.uiState.authSites) }
     val matches = remember(query, isDecoy, context, siteKeywords) {
         val extra = if (siteKeywords.isBlank()) emptyMap() else mapOf(SettingsSection.ACCOUNTS to siteKeywords)
         filterSettingsSections(query, isDecoy, context::getString, extra)
@@ -132,6 +117,15 @@ internal fun SettingsPageLayout(
             }
         }
         RavenSnackbarHost(hostState = content.snackbarHost, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private fun authSiteKeywords(authSites: List<AuthSiteAccountItem>): String = buildString {
+    authSites.forEach { entry ->
+        append(' ').append(entry.descriptor.displayName)
+        append(' ').append(entry.descriptor.shortName)
+        append(' ').append(entry.descriptor.defaultHost)
+        append(' ').append(entry.descriptor.id.value)
     }
 }
 

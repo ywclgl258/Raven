@@ -28,7 +28,7 @@ class ChallengeSessionVaultTest {
         assertEquals(0L, vault.authEpoch(site))
         assertEquals(setOf(site), vault.listChallengeSiteIds())
 
-        val storedCiphertext = storage.getString(SessionVault.challengeStorageKey(site))
+        val storedCiphertext = storage.getString(VaultKeys.challengeStorageKey(site))
         assertTrue(!storedCiphertext.isNullOrBlank())
         assertFalse(storedCiphertext!!.contains("cf-token-xyz"))
 
@@ -78,8 +78,8 @@ class ChallengeSessionVaultTest {
         val site = SiteId("legacy-cf")
         val legacyRecord = """{"clearanceCookie":"legacy-token","userAgent":"LegacyUA/1.0","updatedAt":42}"""
         storage.putString(
-            SessionVault.challengeStorageKey(site),
-            vault.seal(legacyRecord, associatedData = SessionVault.challengeAadFor(site)),
+            VaultKeys.challengeStorageKey(site),
+            vault.seal(legacyRecord, associatedData = VaultKeys.challengeAadFor(site)),
         )
 
         assertNull(vault.getChallengeSession(site))

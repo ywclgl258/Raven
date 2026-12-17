@@ -8,7 +8,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
@@ -80,14 +83,34 @@ internal fun Modifier.readerCanvasGestures(
         }
         .pointerInput(key, transform) {
             awaitEachGesture {
-                trackReaderTransform(
+                // Pass null through when no handler is installed: wrapping `null` into a
+                // non-null lambda makes the strip reader treat every edge drag as a page turn.
+                val overflow = currentVerticalOverflow?.let { callback -> { delta: Float -> callback(delta) } }
+                val edgeTurn = currentHorizontalEdgeTurn?.let { callback -> { dir: Int -> callback(dir) } }
+                val turned = trackReaderTransform(
                     transform = transform,
                     isRtl = currentIsRtl,
-                    onVerticalOverflow = { currentVerticalOverflow?.invoke(it) },
-                    onHorizontalEdgeTurn = { currentHorizontalEdgeTurn?.invoke(it) },
+                    onVerticalOverflow = overflow,
+                    onHorizontalEdgeTurn = edgeTurn,
                 ) { currentGeometry }
+                if (turned) consumeRemainingTransformMoves()
             }
         }
+}
+
+/**
+ * After a paged edge turn fires, swallow the rest of the finger's move events until it lifts or
+ * is cancelled so the horizontal pager underneath cannot start a second page turn.
+ */
+internal suspend fun AwaitPointerEventScope.consumeRemainingTransformMoves() {
+    while (true) {
+        val event = awaitPointerEvent()
+        val anyPressed = event.changes.any { it.pressed }
+        event.changes.forEach { change ->
+            if (change.positionChanged() || change.changedToUpIgnoreConsumed()) change.consume()
+        }
+        if (!anyPressed) return
+    }
 }
 
 internal fun handleReaderCanvasTap(

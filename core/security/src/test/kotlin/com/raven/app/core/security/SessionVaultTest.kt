@@ -76,7 +76,7 @@ class SessionVaultTest {
         // 5 auth-capable sites -> 4 encrypted records: EH and EX share the `ehentai` account record.
         val rawDump = storage.snapshotRawEntries().values.joinToString("\n")
         assertEquals(4, storage.snapshotRawEntries().size)
-        assertNull(storage.getString(SessionVault.storageKey(SiteId.EXHENTAI))?.takeIf { it.isNotBlank() })
+        assertNull(storage.getString(VaultKeys.storageKey(SiteId.EXHENTAI))?.takeIf { it.isNotBlank() })
         val sensitiveLiterals = listOf(
             "PHPSESSID",
             "r34-sess-secret-999",
@@ -131,7 +131,7 @@ class SessionVaultTest {
         val vault1 = SessionVault(cipher1, storage)
 
         vault1.saveBearerToken(SiteId.IWARA, "top-secret-jwt", "alice")
-        val storageKey = SessionVault.storageKey(SiteId.IWARA)
+        val storageKey = VaultKeys.storageKey(SiteId.IWARA)
         val originalEncoded = storage.getString(storageKey)!!
         val originalBytes = Base64Codec.decode(originalEncoded)
         assertTrue(originalBytes.size > VaultCipher.MIN_CIPHERTEXT_BYTES)
@@ -150,7 +150,7 @@ class SessionVaultTest {
 
         // 3. Cross-site ciphertext transplantation (AAD mismatch!)
         storage.putString(storageKey, originalEncoded)
-        storage.putString(SessionVault.storageKey(SiteId.R34V), originalEncoded)
+        storage.putString(VaultKeys.storageKey(SiteId.R34V), originalEncoded)
         vault1.evictMemoryCache()
         assertEquals("top-secret-jwt", vault1.getBearerToken(SiteId.IWARA))
         assertThrows(SessionVaultException::class.java) { vault1.getBearerToken(SiteId.R34V) }
@@ -160,7 +160,7 @@ class SessionVaultTest {
         assertThrows(SessionVaultException::class.java) { vaultWrongKey.getBearerToken(SiteId.IWARA) }
 
         // 5. Raw plaintext injected directly into storage is NEVER returned as fallback
-        storage.putString(SessionVault.storageKey(SiteId.HANIME1), """{"bearerToken":"injected"}""")
+        storage.putString(VaultKeys.storageKey(SiteId.HANIME1), """{"bearerToken":"injected"}""")
         vault1.evictMemoryCache()
         assertThrows(SessionVaultException::class.java) { vault1.getBearerToken(SiteId.HANIME1) }
     }
@@ -317,15 +317,15 @@ class SessionVaultTest {
         val exOnlyCipher = cipher
         val legacyPayload = legacy.seal(
             """{"cookies":{"ipb_member_id":"9001"},"secrets":{}}""",
-            associatedData = SessionVault.aadFor(SiteId.EXHENTAI),
+            associatedData = VaultKeys.aadFor(SiteId.EXHENTAI),
         )
-        storage.putString(SessionVault.storageKey(SiteId.EXHENTAI), legacyPayload)
+        storage.putString(VaultKeys.storageKey(SiteId.EXHENTAI), legacyPayload)
 
         // Reading through EH finds the legacy EX record, then writes it under the account key
         // and removes the leftover per-host ciphertext.
         assertEquals("9001", vault.getCookies(SiteId.EHENTAI)["ipb_member_id"])
         vault.saveCookies(SiteId.EHENTAI, mapOf("igneous" to "fresh"))
-        assertNull(storage.getString(SessionVault.storageKey(SiteId.EXHENTAI)))
-        assertNotNull(storage.getString(SessionVault.storageKey(SiteId.EHENTAI)))
+        assertNull(storage.getString(VaultKeys.storageKey(SiteId.EXHENTAI)))
+        assertNotNull(storage.getString(VaultKeys.storageKey(SiteId.EHENTAI)))
     }
 }

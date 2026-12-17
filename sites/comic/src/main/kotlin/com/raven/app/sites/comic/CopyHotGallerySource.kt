@@ -69,7 +69,9 @@ internal class CopyHotGallerySource(private val spec: CopyHotGallerySpec) : Gall
         val images = try {
             if (spec.siteId == SiteId.RELAMANHUA && target?.locked == true) throw RelaRestrictedChapter()
             target?.let { spec.loadChapterImages(pathWord, it.uuid, false) }.orEmpty()
-        } catch (_: RelaRestrictedChapter) {
+        } catch (restricted: RelaRestrictedChapter) {
+            // 受限章节保留预告目录，仅丢弃预览图；下方 images == null 会派生出受限标记。
+            RavenLog.w("Gallery", "${spec.label} 保留章节目录并跳过预览图：" + restricted.message)
             null
         }
         val pages = images.orEmpty().mapIndexed { index, imageUrl ->

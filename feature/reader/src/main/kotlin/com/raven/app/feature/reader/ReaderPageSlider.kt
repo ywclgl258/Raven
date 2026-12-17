@@ -42,10 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenSlider
 import com.raven.app.core.designsystem.theme.LocalRavenColors
+import com.raven.app.core.designsystem.theme.RavenExtendedColors
 import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.RavenTabularTextStyle
 import kotlin.math.roundToInt
@@ -138,10 +140,18 @@ private fun ReaderPageJumpField(
     val colors = LocalRavenColors.current
     var editing by remember { mutableStateOf(false) }
     var hasBeenFocused by remember(editing) { mutableStateOf(false) }
-    var text by remember(currentPage) { mutableStateOf(currentPage.toString()) }
+    var text by remember { mutableStateOf(currentPage.toString()) }
     val focusRequester = remember { FocusRequester() }
     val valid = resolvePageJump(text, pages, totalPages) != null
-    val cancel = { editing = false; text = currentPage.toString() }
+    // Keep the label in sync with external page changes only while idle: an in-progress edit must
+    // never be wiped by a slider drag, swipe or auto-advance.
+    LaunchedEffect(currentPage, editing) {
+        if (!editing) text = currentPage.toString()
+    }
+    val cancel = {
+        editing = false
+        text = currentPage.toString()
+    }
     val commit = {
         val target = resolvePageJump(text, pages, totalPages)
         editing = false
@@ -150,41 +160,80 @@ private fun ReaderPageJumpField(
     BackHandler(enabled = editing, onBack = cancel)
     LaunchedEffect(editing) { if (editing) focusRequester.requestFocus() }
     if (!editing) {
-        Box(
-            modifier = Modifier
-                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable { editing = true }
-                .semantics { contentDescription = "当前第 $currentPage 页，点击输入页码跳转" }
-                .testTag("reader_page_jump_field"),
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            Text(
-                text = currentPage.toString(),
-                style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.inkPrimary,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-            )
-        }
+        ReaderPageJumpTrigger(
+            currentPage = currentPage,
+            colors = colors,
+            onClick = { editing = true },
+        )
         return
     }
+    ReaderPageJumpInput(
+        text = text,
+        onTextChange = { raw -> text = raw.filter(Char::isDigit).take(6) },
+        onCommit = commit,
+        totalPages = totalPages,
+        valid = valid,
+        hasBeenFocused = hasBeenFocused,
+        onHasBeenFocusedChange = { hasBeenFocused = it },
+        focusRequester = focusRequester,
+        colors = colors,
+    )
+}
+
+@Composable
+private fun ReaderPageJumpTrigger(
+    currentPage: Int,
+    colors: RavenExtendedColors,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "当前第 $currentPage 页，点击输入页码跳转" }
+            .testTag("reader_page_jump_field"),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        Text(
+            text = currentPage.toString(),
+            style = RavenTabularTextStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.inkPrimary,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ReaderPageJumpInput(
+    text: String,
+    onTextChange: (String) -> Unit,
+    onCommit: () -> Unit,
+    totalPages: Int,
+    valid: Boolean,
+    hasBeenFocused: Boolean,
+    onHasBeenFocusedChange: (Boolean) -> Unit,
+    focusRequester: FocusRequester,
+    colors: RavenExtendedColors,
+) {
     val borderColor = if (!valid && text.isNotEmpty()) colors.error else colors.controlStroke
     BasicTextField(
         value = text,
-        onValueChange = { raw -> text = raw.filter(Char::isDigit).take(6) },
+        onValueChange = onTextChange,
         singleLine = true,
-        textStyle = RavenTabularTextStyle.copy(color = colors.inkPrimary),
+        textStyle = RavenTabularTextStyle.copy(color = colors.inkPrimary, textDirection = TextDirection.Ltr),
         cursorBrush = SolidColor(colors.crimson),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { commit() }),
+        keyboardActions = KeyboardActions(onDone = { onCommit() }),
         modifier = Modifier
             .width(56.dp)
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .focusRequester(focusRequester)
             .background(colors.surface2, RavenShapes.ControlShape)
             .border(1.dp, borderColor, RavenShapes.ControlShape)
             .padding(horizontal = 6.dp, vertical = 4.dp)
             .onFocusChanged { state ->
-                if (state.isFocused) hasBeenFocused = true else if (hasBeenFocused) commit()
+                if (state.isFocused) onHasBeenFocusedChange(true) else if (hasBeenFocused) onCommit()
             }
             .testTag("reader_page_jump_input"),
         decorationBox = { inner ->
@@ -198,7 +247,7 @@ private fun ReaderPageJumpField(
     )
     if (!valid && text.isNotEmpty()) {
         Text(
-            text = "1–$totalPages",
+            text = "1\u2013$totalPages",
             style = RavenTabularTextStyle,
             color = colors.error,
             modifier = Modifier.widthIn(min = 40.dp),

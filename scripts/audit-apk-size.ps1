@@ -1,9 +1,9 @@
 # Audits the release APK size budget and the per-dex method-reference headroom.
 #
 # Usage:
-#   pwsh -File .scriptsaudit-apk-size.ps1
+#   pwsh -File .\scripts\audit-apk-size.ps1
 #       Audits app/build/outputs/apk/release/app-release.apk: APK byte budget + dex headroom.
-#   pwsh -File .scriptsaudit-apk-size.ps1 -DexDirectory <dir>
+#   pwsh -File .\scripts\audit-apk-size.ps1 -DexDirectory <dir>
 #       Audits the raw classes*.dex files in <dir> (R8 output) for method headroom only.
 #
 # CI:
@@ -54,8 +54,15 @@ function Test-DexHeadroom([string] $label, $header) {
     if ($null -eq $header) { return }
     $percent = [Math]::Round(100.0 * $header.MethodIds / $dexMethodIdLimit, 1)
     Write-Host ("  {0}: method_ids={1} ({2}% of {3}), class_defs={4}" -f $label, $header.MethodIds, $percent, $dexMethodIdLimit, $header.ClassDefs)
-    if ($header.MethodIds -gt $maxMethodIds) {
-        $failures.Add("$label has $($header.MethodIds) method_ids, above the $maxMethodIds budget (limit $dexMethodIdLimit). R8 will cut another dex file.")
+    if ($header.MethodIds -gt $dexMethodIdLimit) {
+        $failures.Add("$label has $($header.MethodIds) method_ids, above the DEX format limit $dexMethodIdLimit.")
+        return
+    }
+    if ($header.MethodIds -le $maxMethodIds) { return }
+    if ($label -eq 'classes.dex') {
+        $failures.Add("Primary dex $label has $($header.MethodIds) method_ids, above the $maxMethodIds budget (limit $dexMethodIdLimit).")
+    } else {
+        Write-Host ("  [WARN] {0} has {1} method_ids, above the {2} budget (limit {3}); minSdk 24 supports native multi-dex, R8 will split the next dex on demand. Not blocking." -f $label, $header.MethodIds, $maxMethodIds, $dexMethodIdLimit) -ForegroundColor Yellow
     }
 }
 

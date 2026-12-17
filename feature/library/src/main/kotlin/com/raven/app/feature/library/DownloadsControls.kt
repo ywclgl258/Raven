@@ -2,7 +2,6 @@ package com.raven.app.feature.library
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,18 +12,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenFormatters
 import com.raven.app.core.designsystem.component.RavenIconButton
-import com.raven.app.core.designsystem.component.RavenStatusPill
+import com.raven.app.core.designsystem.component.RavenInlineBanner
 import com.raven.app.core.designsystem.component.RavenStatusTone
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.designsystem.theme.LocalRavenColors
-import com.raven.app.core.designsystem.theme.RavenShapes
 import com.raven.app.core.designsystem.theme.tabular
 
 @Composable
@@ -144,18 +141,16 @@ private fun DownloadsLowStorageWarningPill(
             "当前存储剩余 ${RavenFormatters.formatByteSize(availableStorageBytes)}，点此管理存储空间"
         else -> "存储空间紧张，点此检查存储健康"
     }
-    Box(
+    // A wrapping banner instead of a one-line pill: narrow screens and large font scales must show
+    // the whole recovery hint ("点此清理缓存或更换目录") instead of truncating it with an ellipsis.
+    RavenInlineBanner(
+        message = label,
+        tone = RavenStatusTone.WARNING,
+        messageMaxLines = Int.MAX_VALUE,
         modifier = Modifier
             .padding(horizontal = horizontalPadding)
             .heightIn(min = 48.dp)
-            .clip(RavenShapes.PillShape)
             .clickable(role = Role.Button, onClick = onOpenStorageHealth)
             .testTag("downloads_low_storage_pill"),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        RavenStatusPill(
-            text = label,
-            tone = RavenStatusTone.WARNING,
-        )
-    }
+    )
 }

@@ -75,14 +75,8 @@ internal fun RavenShellScaffold(
         if (navBackStackEntry == null) RavenTopDestination.HOME else navBackStackEntry?.resolveTopLevelDestination()
 
     var lastTopDestination by lastTopDestinationState
-    var lastTransitionKey by remember { mutableStateOf<String?>(null) }
-    var wasOnTopLevel by remember { mutableStateOf(true) }
-    LaunchedEffect(activeTopDestination, navBackStackEntry?.id) {
-        val isTopLevel = activeTopDestination != null
-        if (activeTopDestination != null) lastTopDestination = activeTopDestination
-        // Only boost refresh rate on push/pop route fades involving non-top-level destinations.
-        if (!isTopLevel || !wasOnTopLevel) lastTransitionKey = navBackStackEntry?.id
-        wasOnTopLevel = isTopLevel
+    val lastTransitionKey = rememberShellTransitionKey(activeTopDestination, navBackStackEntry?.id) {
+        lastTopDestination = it
     }
     val badges = remember(unreadInboxCount) {
         if (unreadInboxCount > 0) mapOf(RavenTopDestination.PROFILE to unreadInboxCount) else emptyMap()
@@ -117,20 +111,53 @@ internal fun RavenShellScaffold(
         },
         modifier = modifier.fillMaxSize(),
     ) {
-        val miniBarClearance = with(LocalDensity.current) { miniBarHeight.intValue.toDp() }
-        Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalRavenSnackbarBottomClearance provides miniBarClearance) {
-                content(lastTransitionKey)
-            }
-            if (hostSnackbarState != null) {
-                // Keep host snackbars above the floating audio orb instead of behind it.
-                // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
-                RavenSnackbarHost(
-                    hostSnackbarState,
-                    Modifier.align(Alignment.BottomCenter),
-                    bottomClearance = miniBarClearance,
-                )
-            }
+        RavenShellContent(
+            content = content,
+            transitionKey = lastTransitionKey,
+            snackbarState = hostSnackbarState,
+            miniBarHeightPx = miniBarHeight.intValue,
+        )
+    }
+}
+
+@Composable
+private fun rememberShellTransitionKey(
+    activeTopDestination: RavenTopDestination?,
+    entryId: String?,
+    onTopLevel: (RavenTopDestination) -> Unit,
+): String? {
+    var lastTransitionKey by remember { mutableStateOf<String?>(null) }
+    var wasOnTopLevel by remember { mutableStateOf(true) }
+    LaunchedEffect(activeTopDestination, entryId) {
+        val isTopLevel = activeTopDestination != null
+        if (activeTopDestination != null) onTopLevel(activeTopDestination)
+        // Only boost refresh rate on push/pop route fades involving non-top-level destinations.
+        if (!isTopLevel || !wasOnTopLevel) lastTransitionKey = entryId
+        wasOnTopLevel = isTopLevel
+    }
+    return lastTransitionKey
+}
+
+@Composable
+private fun RavenShellContent(
+    content: @Composable (String?) -> Unit,
+    transitionKey: String?,
+    snackbarState: SnackbarHostState?,
+    miniBarHeightPx: Int,
+) {
+    val miniBarClearance = with(LocalDensity.current) { miniBarHeightPx.toDp() }
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalRavenSnackbarBottomClearance provides miniBarClearance) {
+            content(transitionKey)
+        }
+        if (snackbarState != null) {
+            // Keep host snackbars above the floating audio orb instead of behind it.
+            // 56dp orb + 18dp edge inset = 74dp, rounded up to 76dp.
+            RavenSnackbarHost(
+                snackbarState,
+                Modifier.align(Alignment.BottomCenter),
+                bottomClearance = miniBarClearance,
+            )
         }
     }
 }

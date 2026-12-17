@@ -2,6 +2,8 @@
 .gradle/
 build/
 **/build/
+# Re-include in-repo source trees whose leaf directory is named "build" (build-logic helpers).
+!**/src/**/build/
 *.hprof
 captures/
 
@@ -39,6 +41,7 @@ reference/copymanga-3.1.1/unpacked/
 __pycache__/
 *.pyc
 deploy/qqbot-bridge/botpy.log
+/botpy.log
 deploy/qqbot-bridge/.state/
 deploy/feedback-server/.venv/
 
@@ -54,5 +57,7 @@ deploy/models/*.zip
 .tmp-ci/
 /tmp/
 .agents/
+.scratch/
+.swarm/
 skills-lock.json
 

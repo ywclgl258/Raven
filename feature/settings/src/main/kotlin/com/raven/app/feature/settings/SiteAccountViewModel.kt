@@ -115,7 +115,7 @@ class SiteAccountViewModel(
         }
     }
 
-    fun verifySiteAccess() = readAccountPage(null)
+    fun verifySiteAccess() = readAccountPage()
 
     private fun cancelFolderLoad() {
         folderJob?.cancel()
@@ -143,8 +143,17 @@ class SiteAccountViewModel(
         val expectedEpoch = current.authState.epoch
         _uiState.update { it.copy(folderLoadingPage = page, folderErrorPage = null, folderErrorMessage = null) }
         folderJob = viewModelScope.launch {
-            val outcome = fetchFolderOutcome(target, folders, page, expectedEpoch, current.authState)
-            _uiState.update { state -> applyFolderOutcome(state, page, expectedEpoch, outcome) }
+            try {
+                val outcome = fetchFolderOutcome(target, folders, page, expectedEpoch, current.authState)
+                _uiState.update { state -> applyFolderOutcome(state, page, expectedEpoch, outcome) }
+            } finally {
+                if (folderJob === coroutineContext[Job]) folderJob = null
+                _uiState.update { state ->
+                    if (state.folderLoadingPage == page && state.authState.epoch == expectedEpoch) {
+                        state.copy(folderLoadingPage = null)
+                    } else state
+                }
+            }
         }
     }
 
@@ -159,7 +168,13 @@ class SiteAccountViewModel(
         expectedEpoch: Long,
         fallbackAuth: AuthState,
     ): FolderLoadOutcome = withContext(dispatchers.io) {
-        val before = target.authProvider.currentAuthState()
+        val before = try {
+            target.authProvider.currentAuthState()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return@withContext FolderLoadOutcome.Failed(fallbackAuth, error)
+        }
         if (!before.matchesEpoch(expectedEpoch)) return@withContext FolderLoadOutcome.IdentityChanged(before)
         try {
             val loaded = folders.list(page)
@@ -172,7 +187,13 @@ class SiteAccountViewModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            val after = runCatching { target.authProvider.currentAuthState() }.getOrElse { fallbackAuth }
+            val after = try {
+                target.authProvider.currentAuthState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                fallbackAuth
+            }
             FolderLoadOutcome.Failed(after, error)
         }
     }
@@ -249,7 +270,7 @@ class SiteAccountViewModel(
         val failure: SiteAccessCheck.Failed? = null,
     )
 
-    private fun readAccountPage(page: Int?) {
+    private fun readAccountPage() {
         val target = plugin ?: return
         val source = target.feedSource ?: return
         val current = _uiState.value
@@ -262,11 +283,8 @@ class SiteAccountViewModel(
                 val identity = target.authProvider.currentAuthState()
                 if (!identity.isAuthenticated || identity.epoch != expected) return@submitAuth AccountResult(identity)
                 try {
-                    val folders = if (page == null) {
-                        source.loadFeed(FeedRequest(siteId, section = section.id, mediaKind = section.mediaKind))
-                        null
-                    } else requireNotNull(target.accountFolders).list(page)
-                    AccountResult(target.authProvider.currentAuthState(), folders)
+                    source.loadFeed(FeedRequest(siteId, section = section.id, mediaKind = section.mediaKind))
+                    AccountResult(target.authProvider.currentAuthState(), folders = null)
                 } catch (error: SiteException) {
                     AccountResult(target.authProvider.currentAuthState(), failure = current.accessFailure(error))
                 }

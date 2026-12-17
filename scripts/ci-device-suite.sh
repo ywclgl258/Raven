@@ -7,6 +7,7 @@ set -euo pipefail
 #   navigation    -> :app smoke class + :core:database instrumentation
 #   runtime       -> every :app instrumentation class (batched) + :core:media instrumentation
 #   security      -> :core:security instrumentation
+#   media         -> :core:media instrumentation
 #   compatibility -> the two :app classes that must stay green on old/new API levels
 suite="${1:-}"
 module=''
@@ -22,6 +23,9 @@ case "$suite" in
         ;;
     security)
         module=security
+        ;;
+    media)
+        module=media
         ;;
     compatibility) ;;
     *) echo "Unknown device suite: $suite" >&2; exit 2 ;;
@@ -138,7 +142,7 @@ app_test_classes() {
     # 仪器化 runner 需要全限定类名，只给简单名会报 ClassNotFoundException。
     find app/src/androidTest/kotlin -name '*.kt' -type f | while read -r file; do
         pkg=$(grep -m1 '^package ' "$file" | cut -d' ' -f2)
-        grep -oE '^class [A-Za-z0-9_]+' "$file" | awk -v pkg="$pkg" '{print pkg "." $2}'
+        grep -oE '^(internal |public |open |final )*class [A-Za-z0-9_]+' "$file" | awk -v pkg="$pkg" '{print pkg "." $NF}'
     done | sort -u
 }
 

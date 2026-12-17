@@ -134,7 +134,7 @@ RavenTheme(
 
 - 任何语义状态（成功 / 警告 / 错误 / 危险）必须同时具备 **颜色 + 形状/图标 + 文字** 中至少 2 项。
 - **危险按钮（`RavenButtonTone.Danger`）强制前缀 `DeleteOutline` 图标**（因 `CrimsonFill` 与 `ErrorFill` ΔEok = 0.022）。
-- **`RavenStatusPill` 强制语义前缀图标（`14dp + 4dp` 间距）**：`NEUTRAL` 无、`ACCENT` `LocalFireDepartment`、`SUCCESS` `CheckCircle`、`WARNING` `WarningAmber`、`ERROR` `ErrorOutline`。
+- **`RavenStatusPill` 默认语义前缀图标（`14dp + 4dp` 间距）**：`NEUTRAL` 无、`SUCCESS` `CheckCircle`、`WARNING` `WarningAmber`、`ERROR` `ErrorOutline`；`ACCENT` 上下文相关，仅当调用方显式传 `icon` 时渲染。
 
 ### 2.3 排版字阶与等宽数字（`RavenTypography.kt` · `RavenTypographyPresets.kt`）
 

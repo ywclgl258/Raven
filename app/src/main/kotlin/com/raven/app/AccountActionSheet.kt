@@ -54,11 +54,16 @@ internal fun AccountActionHost(
     content: @Composable () -> Unit,
 ) {
     val catalog by registry.catalog.collectAsState()
-    var selected by remember(catalog, settings) { mutableStateOf<MediaItem?>(null) }
-    val launch = remember(catalog, settings) {
+    val incognitoMode = settings.incognitoMode
+    val incognitoSiteIds = settings.incognitoSiteIds
+    val incognito: (String?) -> Boolean = { siteId ->
+        incognitoMode || (siteId != null && siteId in incognitoSiteIds)
+    }
+    var selected by remember(catalog, incognitoMode, incognitoSiteIds) { mutableStateOf<MediaItem?>(null) }
+    val launch = remember(catalog, incognitoMode, incognitoSiteIds) {
         val actions: (MediaItem) -> (() -> Unit)? = { item ->
             val plugin = registry.get(item.siteId)
-            if (!settings.isIncognitoForSite(item.siteId) && item.siteId !in catalog.signedOrigins &&
+            if (!incognito(item.siteId.value) && item.siteId !in catalog.signedOrigins &&
                 plugin?.accountWriter?.accepts(item) == true && registry.builtIns.any { it === plugin }
             ) ({ selected = item }) else null
         }

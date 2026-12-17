@@ -8,6 +8,7 @@
       navigation    -> :app 冒烟类 + :core:database 仪器化
       runtime       -> :app 全部仪器化类（分批，每批 <= AppBatchSize）+ :core:media 仪器化
       security      -> :core:security 仪器化
+      media         -> :core:media 仪器化
       compatibility -> 两个必须在旧/新 API 上保持绿的 :app 类
 
     失败类只重试一次；重试通过记为 flaky，再次失败即判失败。
@@ -20,7 +21,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet('navigation', 'runtime', 'security', 'compatibility')]
+    [ValidateSet('navigation', 'runtime', 'security', 'media', 'compatibility')]
     [string] $Suite,
 
     [int] $AppBatchSize = 11,
@@ -58,6 +59,7 @@ $suiteConfig = @{
     navigation    = @{ Module = 'database'; AppMode = 'smoke' }
     runtime       = @{ Module = 'media';    AppMode = 'batched' }
     security      = @{ Module = 'security'; AppMode = 'none' }
+    media         = @{ Module = 'media';    AppMode = 'none' }
     compatibility = @{ Module = '';         AppMode = 'none' }
 }
 $config = $suiteConfig[$Suite]
@@ -89,23 +91,47 @@ function Invoke-AdbText {
 }
 
 # 把 adb 输出落盘并打印，只把退出码作为函数返回值交给调用方判定成败。
+# 420 秒硬超时守卫：adb 卡死（instrumentation 挂起等）时终止进程并返回 124，
+# 让 Invoke-Instrumentation 的 rc=124/137 分支真正可达，触发 Write-HangDiagnostics。
 function Invoke-AdbCapture {
     param(
         [Parameter(ValueFromRemainingArguments = $true)][string[]] $Arguments,
         [string] $OutputPath
     )
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $adb
+    # 含空白的参数用双引号包住（run-as seed 命令整体是一个参数），其余原样拼接。
+    $startInfo.Arguments = ($Arguments | ForEach-Object {
+        if ([string]::IsNullOrEmpty($_) -or $_.Contains(' ')) { '"' + $_ + '"' } else { $_ }
+    }) -join ' '
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $startInfo
+    if (-not $proc.Start()) {
+        throw 'Failed to start adb.'
+    }
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $errTask = $proc.StandardError.ReadToEndAsync()
     try {
-        $text = (& $adb @Arguments 2>&1 | Out-String)
-        $rc = $LASTEXITCODE
+        if (-not $proc.WaitForExit(420000)) {
+            # 超时：终止 adb（PS7 下连子进程树一起杀），返回 124 与 GNU timeout 语义一致。
+            # 部分输出不落盘：挂起诊断由 Write-HangDiagnostics 独立采集。
+            try { $proc.Kill($true) } catch { $proc.Kill() }
+            Set-Content -LiteralPath $OutputPath -Value '' -Encoding utf8
+            return 124
+        }
+        $text = $outTask.Result + $errTask.Result
+        Set-Content -LiteralPath $OutputPath -Value $text -Encoding utf8
+        Write-Host $text
+        return $proc.ExitCode
     }
     finally {
-        $ErrorActionPreference = $previous
+        $proc.Dispose()
     }
-    Set-Content -LiteralPath $OutputPath -Value $text -Encoding utf8
-    Write-Host $text
-    return $rc
 }
 
 function Get-AppTestClasses {
@@ -114,7 +140,7 @@ function Get-AppTestClasses {
         # 仪器化 runner 需要全限定类名，只给简单名会报 ClassNotFoundException。
         $package = (Select-String -Path $_.FullName -Pattern '^package +([A-Za-z0-9_.]+)' |
             Select-Object -First 1).Matches[0].Groups[1].Value
-        Select-String -Path $_.FullName -Pattern '^class +([A-Za-z0-9_]+)' |
+        Select-String -Path $_.FullName -Pattern '^(?:(?:internal|public|open|final)\s+)*class\s+([A-Za-z0-9_]+)' |
             ForEach-Object { "$package.$($_.Matches[0].Groups[1].Value)" }
     } | Sort-Object -Unique
 }

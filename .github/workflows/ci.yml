@@ -131,22 +131,22 @@ jobs:
               continue
             fi
             case "$file" in
-              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml)
+              proguard*|*/proguard*|*.pro|gradle/libs.versions.toml|*build.gradle.kts|settings.gradle.kts|gradle.properties|release.properties|.github/workflows/ci.yml|app/src/*|*/src/main/*.kt|*/src/main/AndroidManifest.xml|core/*/src/main/res/*|feature/*/src/main/res/*|*/src/main/assets/*|scripts/audit-apk-size.ps1|app/site-base.sha256)
                 r8_sensitive="true"
                 ;;
             esac
             case "$file" in
-              app/src/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|.github/workflows/ci.yml)
+              app/src/*|core/designsystem/*|core/model/*|core/common/*|core/site-spi/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|compose_stability.conf|.github/workflows/ci.yml)
                 screenshot_sensitive="true"
                 ;;
             esac
             case "$file" in
-              core/database/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|build-logic/*)
+              core/database/*|core/model/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|build-logic/*|.github/workflows/ci.yml)
                 database_sensitive="true"
                 ;;
             esac
             case "$file" in
-              app/src/*|core/database/*|core/media/*|core/security/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts)
+              app/src/*|sites/*|core/database/*|core/model/*|core/common/*|core/site-spi/*|core/network/*|core/media/*|core/security/*|core/designsystem/*|feature/*|build-logic/*|gradle/libs.versions.toml|settings.gradle.kts|build.gradle.kts|scripts/ci-device-suite.sh|.github/workflows/ci.yml|app/site-base.sha256)
                 device_sensitive="true"
                 ;;
             esac
@@ -222,7 +222,7 @@ jobs:
         run: ./gradlew lintRelease --no-daemon
 
       - name: Assemble Debug APK & Compile AndroidTest Sources
-        run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
+        run: ./gradlew :app:assembleDebug :core:database:compileDebugAndroidTestKotlin :core:media:compileDebugAndroidTestKotlin :core:security:compileDebugAndroidTestKotlin :app:compileDebugAndroidTestKotlin --no-daemon
 
   screenshot-verify:
     name: Compose Screenshot Verification (JVM)
@@ -503,6 +503,7 @@ jobs:
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
           :core:database:assembleDebugAndroidTest :core:security:assembleDebugAndroidTest
+          :core:media:assembleDebugAndroidTest
           --no-daemon --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Enable KVM access for the emulator
@@ -530,6 +531,7 @@ jobs:
             adb shell settings put secure show_first_crash_dialog 0
             bash scripts/ci-device-suite.sh navigation
             bash scripts/ci-device-suite.sh security
+            bash scripts/ci-device-suite.sh media
 
       - name: Upload instrumented test reports
         if: always()
@@ -540,6 +542,7 @@ jobs:
             app/build/reports/androidTests/
             core/database/build/reports/androidTests/
             core/security/build/reports/androidTests/
+            core/media/build/reports/androidTests/
             ${{ runner.temp }}/device-instrumentation/
 
   device-tests:

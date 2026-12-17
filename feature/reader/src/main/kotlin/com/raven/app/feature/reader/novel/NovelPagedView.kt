@@ -141,8 +141,12 @@ private fun NovelPagePager(
     HorizontalPager(state = pagerState, reverseLayout = rtl, modifier = Modifier.fillMaxSize()) { pageIdx ->
         Box(
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                val offset = (pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction
-                translationX = offset * size.width
+                val offset = resolveNovelPageOffset(
+                    currentPage = pagerState.currentPage,
+                    pageIndex = pageIdx,
+                    currentPageOffsetFraction = pagerState.currentPageOffsetFraction,
+                )
+                translationX = resolveNovelPageTranslationX(offset, size.width, rtl)
                 alpha = if (crossfade) (1f - kotlin.math.abs(offset)).coerceIn(0f, 1f)
                 else if (pageIdx == pagerState.currentPage) 1f else 0f
             },
@@ -240,3 +244,17 @@ private fun NovelSinglePageBody(
         }
     }
 }
+
+/**
+ * Visual page offset of [pageIndex] relative to the settled page. In PAGED_RTL the pager lays
+ * pages out right-to-left, so [resolveNovelPageTranslationX] mirrors it; otherwise a fade or
+ * instant swap flies out in the wrong direction.
+ */
+internal fun resolveNovelPageOffset(
+    currentPage: Int,
+    pageIndex: Int,
+    currentPageOffsetFraction: Float,
+): Float = (currentPage - pageIndex) + currentPageOffsetFraction
+
+internal fun resolveNovelPageTranslationX(offset: Float, widthPx: Float, rtl: Boolean): Float =
+    if (rtl) -offset * widthPx else offset * widthPx

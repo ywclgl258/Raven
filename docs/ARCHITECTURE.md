@@ -58,8 +58,9 @@ flowchart TD
     fp[":feature:player"]
     fr[":feature:reader"]
     fs[":feature:settings"]
+    fw[":feature:widget<br/>Glance Home-Screen Widget"]
 
-    sv[":sites:video<br/>12 Video Plugins · Pure JVM"]
+    sv[":sites:video<br/>14 Video Plugins (12 Video + 2 Anime) · Pure JVM"]
     sc[":sites:comic<br/>12 Comic Plugins (6 + 6 Serial) · Pure JVM"]
     sg[":sites:gallery<br/>12 Photo Plugins · Pure JVM"]
     sn[":sites:novel<br/>2 Novel Plugins · Pure JVM"]
@@ -67,7 +68,7 @@ flowchart TD
 
     cm[":core:media<br/>Media3, Audio, Reader Cache, Downloads, Storage"]
     cd[":core:designsystem<br/>Obsidian HIG Cinema Theme & Components"]
-    cdb[":core:database<br/>Room DB v18 + DataStore"]
+    cdb[":core:database<br/>Room DB v19 (35 Tables) + DataStore"]
     cn[":core:network<br/>OkHttp Pool, HostPacer, Cookies, Coil3"]
     csec[":core:security<br/>SessionVault, PrivacyLock, BackupCodec"]
 
@@ -75,14 +76,14 @@ flowchart TD
     com[":core:common<br/>Pure JVM Utils, TagDictionary"]
     mod[":core:model<br/>Pure JVM Domain Models & Exceptions"]
 
-    app --> fb & fl & fp & fr & fs
-    app -.->|verified DEX| base["Pinned site base on VPS"]
+    app --> fb & fl & fp & fr & fs & fw
+    app -.->|verified DEX · SiteBootstrap runtime load| base["Pinned site base on VPS"]
     canary -->|builds| base
     app --> cm & cd & cdb & cn & csec & spi & com & mod
 
     canary --> sv & sc & sg & sa & sn & spi & com & mod
 
-    fb --> cd & cdb & cn & spi & com & mod
+    fb & fw --> cd & cdb & cn & spi & com & mod
     fl --> cm & cd & cdb & cn & spi & com & mod
     fp --> cm & cd & cdb & cn & spi & com & mod
     fr --> cm & cd & cdb & cn & spi & com & mod
@@ -104,7 +105,7 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 
 | # | Module | Type | Package / Namespace | Responsibility | Ownership & Mutation Boundary |
 |---|---|---|---|---|---|
-| 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (34 serializable types), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
+| 1 | `:core:model` | Pure JVM | `com.raven.app.core.model` | All `@Serializable` domain, feed, personal, backup models, `SiteCapability` (incl. `LISTING_TAGS`, `SERVER_EXCLUDE_TAGS`), `RavenRoute` (36 serializable types), `SiteException` | **LOCKED by Foundation Lead** — additive changes only with coordinator approval |
 | 2 | `:core:common` | Pure JVM | `com.raven.app.core.common` | `AppDispatchers`, `NaturalSortComparator`, `UrlSanitizer`, `TagDictionary`, `TimestampParser`, `PageSelectionParser` | **LOCKED by Foundation Lead** |
 | 3 | `:core:site-spi` | Pure JVM | `com.raven.app.core.sitespi` | Composable `SitePlugin` SPI, `SitePacingPolicy`, `HttpClientAdapter`, `SiteRegistry` with immutable catalog snapshots, pure-Kotlin `SiteKit` utilities | **LOCKED by Foundation Lead** |
 | 4 | `:core:security` | Android Lib | `com.raven.app.core.security` | `SessionVault`, `PrivacyLockStore`, `WebDavCredentialStore`, `LanSyncCrypto`, `BackupCodec` (`RVNBK02` export and legacy restore) | Core Infra Builder |
@@ -112,7 +113,7 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 6 | `:core:database` | Android Lib + KSP + Room | `com.raven.app.core.database` | `RavenDatabase`, 35 Room entities (schema v19), FTS4 library index, 22 repositories, `PrivateLibraryAccess`, and `SettingsDataStore` with incognito write guards | Core Infra Builder |
 | 7 | `:core:designsystem` | Android Lib + Compose | `com.raven.app.core.designsystem` | Raven Obsidian × Apple HIG × Netflix Cinema tokens (incl. AA `CrimsonFill`/`ErrorFill`/`InkTertiary`), V2 adaptive shell (`>= 1200dp` permanent Drawer + incognito `consumeWindowInsets`), `LocalSafeCoverMode` (Boss Key), `RavenFloatingToolbar`, `Modifier.ravenDragMultiSelect`, `extractAmbientCoverColor`, sheets & HUD | Design System Builder |
 | 8 | `:core:media` | Android Lib | `com.raven.app.core.media` | Media3 `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `StreamSelection`, 4-tier caches, `UnwrappingMediaDataSource`, `GalleryPageRepository` (with in-memory incognito cache), `ImageUnscrambler` rendering, `DownloadCoordinator`, `OfflineAutoCleanup` (`pinnedKeep` + `sourceRoot` + series retention), `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner` | Media & Download Builder |
-| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 12 video plugins with JVM fixture tests | Video Sites Builder |
+| 9 | `:sites:video` | Pure JVM | `com.raven.app.sites.video` | 14 video plugins (12 video + 2 anime/serial) with JVM fixture tests | Video Sites Builder |
 | 10 | `:sites:comic` | Pure JVM | `com.raven.app.sites.comic` | 12 comic plugins: 6 standard (`ehentai`, `exhentai`, `nhentai`, `hitomi`, `wnacg`, `jmcomic`) + 6 serial (`mangacopy`, `relamanhua`, `manwa2`, `baozimh`, `hipmh`, `guazimanhua`) + JVM fixture tests | Comic Sites Builder |
 | 11 | `:sites:gallery` | Pure JVM | `com.raven.app.sites.gallery` | 12 photo and gallery plugins, shared `WordPressPhotoEngine`, and JVM fixture tests | Photo/Gallery Sites Builder |
 | 12 | `:sites:audio` | Pure JVM | `com.raven.app.sites.audio` | 1 audio/ASMR plugin: `asmr100` (`MediaKind.AUDIO`) + JVM fixture tests | Audio Sites Builder |
@@ -121,9 +122,10 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 | 15 | `:feature:player` | Android Lib + Compose | `com.raven.app.feature.player` | Video Detail & Media3 Player UI, Audio Work Screen (`AudioWork`), Queue sheet, Tabletop foldable control deck (`PlayerTabletopControlDeck`), Visual Gestures HUD, `LoudnessEnhancer` volume boost, subtitle styling, intro/outro skip rules, PiP Host | Player Feature Builder |
 | 16 | `:feature:reader` | Android Lib + Compose | `com.raven.app.feature.reader` | Gallery Detail (widescreen `>=840dp` dual-pane, embedded videos, shelf picker, recommendations) & 4-mode Reader (`STRIP`/`LTR`/`RTL`/`SPREAD`), Book Posture hinge avoidance, 4 tap-zone presets, strip gap, smart edge background, auto-webtoon detection, wide-page split, CBZ/Image Export | Reader Feature Builder |
 | 17 | `:feature:settings` | Android Lib + Compose | `com.raven.app.feature.settings` | Settings, site accounts, storage migration, encrypted backup and WebDAV, LAN sync v2, privacy lock and updater | Settings Feature Builder |
-| 18 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (32 destinations), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
-| 19 | `:tools:site-canary` | Pure JVM CLI | `com.raven.app.tools.sitecanary` | Standalone CLI site availability & protocol health canary (`CanaryRunner`, `CanaryHttpClient`); excluded from release APK | Tooling / Ops |
-| 20 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
+| 18 | `:feature:widget` | Android Lib + Compose / Glance | `com.raven.app.feature.widget` | Glance home-screen widget (`RavenWidget`, `RavenWidgetProvider`) with quick-entry tiles | Widget Feature Builder |
+| 19 | `:app` | Android App + Compose | `com.raven.app` | `RavenApplication` (Koin root + `RavenBackgroundMaintenanceWorker`), `MainActivity`, `PlayerActivity` (PiP), Type-Safe `NavHost` (34 destinations), `AudioMiniBar`, `network_security_config.xml` + `isrg_root_x1.pem` | App Integration Builder |
+| 20 | `:tools:site-canary` | Pure JVM CLI | `com.raven.app.tools.sitecanary` | Standalone CLI site availability & protocol health canary (`CanaryRunner`, `CanaryHttpClient`); excluded from release APK | Tooling / Ops |
+| 21 | `build-logic` | Included Build | — | Shared Gradle convention plugins for AGP built-in Kotlin, Android API 37.1 for compilation, `minSdk = 24`, and JVM target 17 | Build System |
 
 ### 2.3 Hard Architectural Invariants for Parallel Builders
 1. **Zero global mutable site state**: The app-scoped `SiteRegistry` publishes immutable `SiteCatalog` snapshots after verification. The active site belongs to user preferences. Every model, Room entity, DAO query, ViewModel state, and Navigation route takes an explicit `SiteId`.
@@ -132,7 +134,7 @@ All five `:sites:*` modules (`:sites:video`, `:sites:comic`, `:sites:gallery`, `
 4. **Zero `Thread.sleep` in OkHttp interceptors**: Rate pacing (`HostPacer`) MUST run in the `suspend` layer via `Mutex + delay` before dispatching OkHttp calls.
 5. **Zero per-request `OkHttpClient.newBuilder().build()`**: Reuse pre-built clients sharing one `ConnectionPool`, `Dispatcher`, `Ipv4FirstDns`, and `SystemProxySelector`.
 6. **Zero `AlertDialog` chaining or `revision++` force-recomposition**: All UI state flows reactively from Room/DataStore through `StateFlow<UiState>` ViewModels (`repeatOnLifecycle(STARTED)` for active pollers/timers); complex forms use single-page `ModalBottomSheet` or dedicated sub-routes.
-7. **Zero credential leakage**: Cookies and Bearer tokens are encrypted in `SessionVault` for ALL 5 auth-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`) and are NEVER attached to media CDN or update-server requests.
+7. **Zero credential leakage**: Cookies and Bearer tokens are encrypted in `SessionVault` for the 9 account-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`, `mangacopy`, `relamanhua`, `asmr100`, `copynovel`), plus `cospie` age-confirmation gating, and are NEVER attached to media CDN or update-server requests.
 
 ---
 
@@ -149,12 +151,12 @@ Each module exposes a single top-level `val <moduleName>Module: Module` inside i
 | `:core:network` | `coreNetworkModule` | `AppDispatchers`, `ApplicationScope`, `Ipv4FirstDns`, `SystemProxySelector`, `HostPacer`, `SiteCookieJar`, `RavenOkHttpPool` (`page`, `api`, `image`, `media`, `probe`, `lan` qualifiers + isolated `externalApiClient`/`externalDownloadClient`), `HttpClientAdapter` (`SiteHttpClient`), `ImageLoader` (Coil3), `NetworkDiagnostics` |
 | `:core:database` | `coreDatabaseModule` | `RavenDatabase` (v19, 35 entities), Room DAOs incl. `LibraryFtsDao`/`LibraryQueryDao`/`PrivateLibraryDao`/`SeriesSkipRuleDao`/`FeedEventDao`, `SettingsDataStore`, `PrivateLibraryAccess`, 22 domain repositories (`HistoryRepository`, `FavoriteRepository`, `ShelfRepository`, `BookmarkRepository`, `SubscriptionRepository`, `BlockedTermsRepository`, `SearchHistoryRepository`, `DownloadStateRepository`, `BrowsePositionRepository`, `PreferencesRepository`, `TagDictionaryRepository`, `MediaTagCacheRepository`, `LikeRepository`, `SeriesSkipRuleRepository`, `LibrarySearchRepository`, `BackupDataRepository`) |
 | `:core:media` | `coreMediaModule` | `DownloadCaches`, `PlayerSessionController`, `AudioPlaybackController`, `LanCastManager`, `GalleryPageRepository`, `DownloadCoordinator`, `OfflineAutoCleanup`, `StorageRootManager`, `LocalLibraryImporter`, `DuplicateScanner`, WorkManager workers (`workerOf(...)`) |
-| `:sites:video` | `videoSitesModule` | 12 video `SitePlugin` singletons bound with `bind<SitePlugin>()` |
+| `:sites:video` | `videoSitesModule` | 14 video `SitePlugin` singletons (12 video + 2 anime) bound with `bind<SitePlugin>()` |
 | `:sites:comic` | `comicSitesModule` | 12 comic `SitePlugin` singletons (6 standard + 6 serial) bound with `bind<SitePlugin>()` |
 | `:sites:gallery` | `gallerySitesModule` | 12 gallery `SitePlugin` singletons bound with `bind<SitePlugin>()` |
 | `:sites:audio` | `audioSitesModule` | 1 audio/ASMR `SitePlugin` singleton (`asmr100`) bound with `bind<SitePlugin>()` |
-| `:sites:novel` | `novelSitesModule` | 2 novel site plugins |
-| `:feature:*` | `browseFeatureModule`, `libraryFeatureModule`, `playerFeatureModule`, `readerFeatureModule`, `settingsFeatureModule` | Feature ViewModels (`viewModelOf(...)`) and feature-scoped UseCases |
+| `:sites:novel` | `novelSitesModule` | 2 novel `SitePlugin` singletons (`linovelib`, `copynovel`) bound with `bind<SitePlugin>()` |
+| `:feature:*` | `browseFeatureModule`, `libraryFeatureModule`, `playerFeatureModule`, `readerFeatureModule`, `settingsFeatureModule` | Feature ViewModels (`viewModelOf(...)`) and feature-scoped UseCases (`:feature:widget` uses Glance entry points, no Koin module) |
 | `:app` | `appModule` | `SiteRegistry(emptyList())`, `SiteBootstrap`, `AppNavigationCoordinator`, `AppUpdater` |
 
 ### 3.2 Plugin Multi-Binding Pattern (Zero Hardcoded Switch)
@@ -264,7 +266,7 @@ Raven eliminates R34V's 4-Activity stacking leaks with a **clean 3-Activity boun
 
 ### 5.2 Type-Safe Navigation Compose Routes
 
-`RavenRoute.kt` in `:core:model` declares 34 serializable classes and objects. The app registers 32 destinations. `ReaderParent` supplies a route argument and `VideoLookup` carries an internal navigation request. `VideoDetail` is a registered back-stack entry that relaunches `PlayerActivity` when the user returns to the video. [Route declarations](../core/model/src/main/kotlin/com/raven/app/core/model/RavenRoute.kt) · [Video detail return](../app/src/main/kotlin/com/raven/app/MediaDestinations.kt)
+`RavenRoute.kt` in `:core:model` declares 36 serializable classes and objects. The app registers 34 destinations. `ReaderParent` supplies a route argument and `VideoLookup` carries an internal navigation request. `VideoDetail` is a registered back-stack entry that relaunches `PlayerActivity` when the user returns to the video. [Route declarations](../core/model/src/main/kotlin/com/raven/app/core/model/RavenRoute.kt) · [Video detail return](../app/src/main/kotlin/com/raven/app/MediaDestinations.kt)
 
 Selected route arguments:
 
@@ -392,14 +394,16 @@ Replaces R34V's monolithic single-key `SharedPreferences` JSON blob (`personal_l
 | `media_tag_overrides` | `(site_id, media_id)` | — | User per-work tag overrides replacing site tag cache for grouping/filtering/search (v15) |
 | `library_search_fts` | `rowid` | FTS4 (`unicode61`, `prefix='2,3,4'`, `notindexed` incl. `sync_key`) | Local full-text search across 14 library source tables with transaction-safe triggers |
 | `feed_events` | `id` (autoincrement) | `(site_id, media_id)`, `(occurred_at)` | Device-local recommendation event log (`IMPRESSION` / `PASS` / `SKIP` / `BLOCK`) for feed dedup and negative feedback; batched writes, 30-day/50k-row rolling cleanup with blocked rows exempt (own 2k budget), never part of the encrypted backup |
+| `novel_annotations` | `id` (autoincrement) | `(site_id, media_id, chapter_id)`, `(created_at DESC)` | Per-work novel annotations (bookmarks/notes/highlights) with block/offset span and excerpt (v18) |
+| `reading_sessions` | `id` (autoincrement) | `(media_kind ASC, started_at DESC)`, `(site_id ASC, media_id ASC, started_at DESC)` | Reading-time intervals per work (`media_kind`, `started_at`, `duration_ms`, `pages_read`) for stats (v18) |
 
 All DAOs expose `Flow<List<T>>` / `Flow<T?>` so Compose screens react atomically with zero `revision++` hacks.
 
-`RavenDatabase.build()` registers a migration for each schema step from v1 through v18. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides; v16 adds persistent subtitle offset plus per-book novel typography; v17 aligns download-catalog and favorites indexes with their ORDER BY clauses; v18 adds novel annotations, reading-time sessions, and reader background palette/page animation/tap-zone actions. Exported schemas `1.json` … `18.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v18-与迁移链)
+`RavenDatabase.build()` registers a migration for each schema step from v1 through v19. Schema v12 tracks the first successful saved search for each site and updates the audio-progress search index. Schema v13 records the selected video download source so retry can recover it from Room. Schema v14 adds favorites folders plus author-tag overrides; v15 adds per-work tag overrides; v16 adds persistent subtitle offset plus per-book novel typography; v17 aligns download-catalog and favorites indexes with their ORDER BY clauses; v18 adds novel annotations (`novel_annotations`), reading-time sessions (`reading_sessions`), and reader background palette/page animation/tap-zone actions; v19 adds the device-local feed interaction log (`feed_events`). Exported schemas `1.json` … `19.json` are present under `core/database/schemas/com.raven.app.core.database.RavenDatabase/`. [Migration history](DATA_MEDIA_SECURITY.md#14-当前-schema-v18-与迁移链)
 
 ### 6.2 Preferences DataStore (`raven_settings.preferences_pb`)
 
-The current source declares **62 fixed keys**, including **43** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
+The current source declares **71 fixed keys**, including **44** in `PORTABLE_BACKUP_KEYS`, and **2 dynamic per-site key families** (`site_language_<siteId>` and `site_explore_filter_<siteId>`).
 
 | Key | Type | Default | Description |
 |---|---|---|---|
@@ -475,7 +479,7 @@ WebDAV `endpointUrl`, username, password, backup passphrase, remote filename, an
 ## 7. Security & Backup Compatibility Strategy
 
 ### 7.1 Credential & Transport Security (`:core:security` + `:core:network`)
-- **Unified `SessionVault`**: Encrypts cookies and Bearer tokens for **all** auth-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`) using `AndroidKeyStore` AES-256-GCM (12-byte random IV + 128-bit auth tag). **Zero plaintext fallback.**
+- **Unified `SessionVault`**: Encrypts cookies and Bearer tokens for **all** auth-capable sites (`r34v`, `hanime1`, `iwara`, `ehentai`, `exhentai`, `mangacopy`, `relamanhua`, `asmr100`, `copynovel`) using `AndroidKeyStore` AES-256-GCM (12-byte random IV + 128-bit auth tag). **Zero plaintext fallback.**
 - **Cookie & Token Isolation**: `SiteCookieJar` partitions cookies strictly by `SiteDescriptor.matchesHost(host)` and encodes host-only cookies explicitly (`h\u0001<host>\u0001<raw>` vs `d\u0001<raw>`). Media CDNs and update hosts never receive cookies or Bearer tokens.
 - **TLS & Proxy Invariants**:
   - `network_security_config.xml`: `cleartextTrafficPermitted="false"` in Release, trusts `system` + bundled `res/raw/isrg_root_x1.pem` (API 24 compatibility), never trusts user-installed CAs.
@@ -513,7 +517,7 @@ New exports and WebDAV uploads require a passphrase of at least 12 characters. U
 
 ## 8. 15 Non-Negotiable Site Protocol Invariants (Migration Checklist)
 
-Every site builder in `:sites:video`, `:sites:comic`, `:sites:gallery`, and `:sites:audio` must preserve these verified invariants:
+Every site builder in `:sites:video`, `:sites:comic`, `:sites:gallery`, `:sites:audio`, and `:sites:novel` must preserve these verified invariants:
 
 1. **Global DNS**: `Ipv4FirstDns` prioritizes IPv4 ahead of IPv6.
 2. **Global Proxy**: `SystemProxySelector` uses first proxy without silent `DIRECT` fallback; network/proxy events increment `routeEpoch` and flush pools.

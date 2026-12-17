@@ -103,4 +103,53 @@ class SrBitmapCacheAndroidTest {
         corruptFile.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
         assertNull(SrBitmapCache(context).get(corruptKey, memoryOnly = false, maxPixels = 16_000_000L))
     }
+
+    @Test
+    fun concurrentLargeAndSmallWritesKeepTheLargeBitmapInMemoryAndOnDisk() = runBlocking {
+        val key = testKey("concurrent")
+        val large = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        val small = Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+        val first = Thread { runBlocking { cache.put(key, large, interactive = false) } }
+        val second = Thread { runBlocking { cache.put(key, small, interactive = false) } }
+        first.start(); second.start(); first.join(); second.join()
+        cache.awaitPendingWrites()
+
+        val memory = cache.get(key, memoryOnly = true, maxPixels = 16_000_000L)
+        assertEquals(1200, memory?.width)
+        val disk = SrBitmapCache(context).get(key, memoryOnly = false, maxPixels = 16_000_000L)
+        assertEquals(1200, disk?.width)
+        assertEquals(1600, disk?.height)
+    }
+
+    @Test
+    fun removeWinsOverALateCompressionQueuedBeforeIt() = runBlocking {
+        val key = testKey("late-write")
+        val bitmap = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        cache.put(key, bitmap, interactive = false)
+        cache.awaitPendingWrites()
+        assertTrue(cache.fileFor(key).isFile)
+
+        // A remove immediately after the put bumps the per-key generation; a writer that had not yet
+        // acquired the single writer slot must drop its compressed copy instead of reviving the file.
+        val late = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888)
+        cache.put(key, late, interactive = false)
+        cache.remove(key)
+        cache.awaitPendingWrites()
+        assertFalse(cache.fileFor(key).exists())
+        assertNull(cache.get(key, memoryOnly = true))
+    }
+
+    @Test
+    fun recycledOrOddBitmapNeverThrowsFromTheAsyncWriter() = runBlocking {
+        val key = testKey("recycled")
+        val recycled = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { recycle() }
+        cache.put(key, recycled, interactive = false)
+        cache.awaitPendingWrites()
+        assertFalse(cache.fileFor(key).exists())
+        // The cache scope must still accept subsequent healthy writes after the skipped one.
+        val healthy = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.YELLOW) }
+        cache.put(key, healthy, interactive = false)
+        cache.awaitPendingWrites()
+        assertTrue(cache.fileFor(key).isFile)
+    }
 }

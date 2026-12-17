@@ -194,6 +194,7 @@
     .lightbox { margin: auto; padding: 16px; max-width: min(92vw, 560px); max-height: 92vh; border: 1px solid var(--hairline-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
     .lightbox::backdrop { background: rgba(9, 9, 11, .84); backdrop-filter: blur(8px); }
     .lightbox-head { display: flex; justify-content: flex-end; margin-bottom: 10px; }
+    .lightbox figure { margin: 0; }
     .lightbox img { display: block; max-width: 100%; max-height: 74vh; width: auto; height: auto; margin-inline: auto; border-radius: 12px; border: 1px solid var(--hairline); }
     .lightbox figcaption { margin-top: 10px; color: var(--ink-2); font-size: .88rem; text-align: center; }
 
@@ -367,7 +368,7 @@
           <div class="version">v1.1.14 · 正式版</div>
           <h2 id="download-title">下载 Raven</h2>
           <p class="download-meta">Android 7.0+ · APK 8.42 MiB · <code>com.raven.app</code></p>
-          <p class="download-meta">首次打开需联网下载约 2.63 MiB 的站点基础包。校验通过后保存在设备上。</p>
+          <p class="download-meta">首次打开需联网下载约 2.71 MiB 的站点基础包。校验通过后保存在设备上。</p>
         </div>
         <div>
           <div class="actions">
@@ -735,8 +736,10 @@
     <div class="lightbox-head">
       <button type="button" class="btn-inline" id="lightbox-close" aria-label="关闭大图">关闭</button>
     </div>
-    <img id="lightbox-img" src="" alt="">
-    <figcaption id="lightbox-caption"></figcaption>
+    <figure>
+      <img id="lightbox-img" src="" alt="">
+      <figcaption id="lightbox-caption"></figcaption>
+    </figure>
   </dialog>
   <script>
     const copyShaBtn = document.getElementById("copy-sha256");
@@ -773,8 +776,11 @@
     const lightboxCaption = document.getElementById("lightbox-caption");
     const lightboxClose = document.getElementById("lightbox-close");
     if (lightbox && lightboxImg && lightboxCaption && lightboxClose && typeof lightbox.showModal === "function") {
+      let lightboxTrigger = null;
       document.querySelectorAll(".shot-trigger img").forEach((img) => {
-        img.closest("button").addEventListener("click", () => {
+        const trigger = img.closest("button");
+        trigger.addEventListener("click", () => {
+          lightboxTrigger = trigger;
           lightboxImg.src = img.currentSrc || img.src;
           lightboxImg.alt = img.alt;
           lightboxCaption.textContent = img.alt;
@@ -783,6 +789,10 @@
         });
       });
       lightboxClose.addEventListener("click", () => lightbox.close());
+      lightbox.addEventListener("close", () => {
+        if (lightboxTrigger && lightboxTrigger.isConnected) lightboxTrigger.focus();
+        lightboxTrigger = null;
+      });
       lightbox.addEventListener("click", (event) => {
         if (event.target === lightbox) lightbox.close();
       });

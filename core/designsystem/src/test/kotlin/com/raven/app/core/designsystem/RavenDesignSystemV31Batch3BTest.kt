@@ -22,20 +22,20 @@ import org.junit.Test
 class RavenDesignSystemV31Batch3BTest {
 
     @Test
-    fun `status pill default semantic prefix icons enforce colorblind dual channel`() {
+    fun `status pill keeps accent icon opt-in while status tones stay colorblind dual channel`() {
         assertNull(defaultStatusPillIcon(RavenStatusTone.NEUTRAL))
-        assertNotNull(defaultStatusPillIcon(RavenStatusTone.ACCENT))
+        // ACCENT is contextual (account name, filter summary, rank badge): no forced flame.
+        assertNull(defaultStatusPillIcon(RavenStatusTone.ACCENT))
         assertNotNull(defaultStatusPillIcon(RavenStatusTone.SUCCESS))
         assertNotNull(defaultStatusPillIcon(RavenStatusTone.WARNING))
         assertNotNull(defaultStatusPillIcon(RavenStatusTone.ERROR))
 
         val semanticIcons = listOf(
-            RavenStatusTone.ACCENT,
             RavenStatusTone.SUCCESS,
             RavenStatusTone.WARNING,
             RavenStatusTone.ERROR,
         ).mapNotNull(::defaultStatusPillIcon)
-        assertEquals(4, semanticIcons.toSet().size)
+        assertEquals(3, semanticIcons.toSet().size)
     }
 
     @Test

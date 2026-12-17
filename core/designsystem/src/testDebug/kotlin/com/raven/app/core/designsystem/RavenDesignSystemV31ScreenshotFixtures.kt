@@ -177,7 +177,11 @@ internal fun PillsTagsAndChipsFixture() {
         Text("RavenStatusPill (5 Dual-Channel Tones)", style = MaterialTheme.typography.titleMedium, color = colors.inkPrimary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             RavenStatusPill("排队中", tone = RavenStatusTone.NEUTRAL)
-            RavenStatusPill("热门中", tone = RavenStatusTone.ACCENT)
+            RavenStatusPill(
+                "热门中",
+                tone = RavenStatusTone.ACCENT,
+                icon = RavenIcons.Outlined.LocalFireDepartment,
+            )
             RavenStatusPill("已完成", tone = RavenStatusTone.SUCCESS)
             RavenStatusPill("计费暂停", tone = RavenStatusTone.WARNING)
             RavenStatusPill("校验失败", tone = RavenStatusTone.ERROR)

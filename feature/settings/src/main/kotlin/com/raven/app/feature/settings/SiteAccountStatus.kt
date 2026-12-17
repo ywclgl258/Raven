@@ -158,7 +158,9 @@ private fun AccountFolderRows(
             }
         }
         if (page.folders.isEmpty()) RavenGroupedRow(title = "暂无分组")
-        if (loadingPage == null && page.page > 1) AccountLinkRow("上一页", "account_previous") { onFolders(page.page - 1) }
+        if (loadingPage == null && page.page > 1 && errorPage != page.page - 1) {
+            AccountLinkRow("上一页", "account_previous") { onFolders(page.page - 1) }
+        }
         if (loadingPage == null && page.more && errorPage != page.page + 1) {
             AccountLinkRow("下一页", "account_next") { onFolders(page.page + 1) }
         }
@@ -170,7 +172,13 @@ private fun AccountFolderRows(
             modifier = Modifier.testTag("account_folder_loading"),
         )
     } else if (errorPage != null) {
-        AccountLinkRow("第 ${errorPage} 页加载失败，重试", "account_folder_retry") { onFolders(errorPage) }
+        val reason = state.folderErrorMessage?.takeIf { it.isNotBlank() } ?: "未能读取原站分组，请稍后重试"
+        RavenGroupedRow(
+            title = "第 ${errorPage} 页加载失败，重试：$reason",
+            showChevron = true,
+            onClick = { onFolders(errorPage) },
+            modifier = Modifier.testTag("account_folder_retry"),
+        )
     }
 }
 

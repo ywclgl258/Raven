@@ -72,7 +72,7 @@
 
 - 任何语义状态（成功 / 警告 / 错误 / 危险）必须同时具备 **颜色 + 形状/图标 + 文字** 中至少 2 项。
 - **危险按钮必须带 `DeleteOutline` 前缀图标**（`crimsonFill` vs `errorFill` ΔEok = 0.022）。
-- **`RavenStatusPill` 强制前缀图标（14dp + 4dp 间距）**：`NEUTRAL` 无、`ACCENT` `LocalFireDepartment`、`SUCCESS` `CheckCircle`、`WARNING` `WarningAmber`、`ERROR` `ErrorOutline`。
+- **`RavenStatusPill` 默认前缀图标（14dp + 4dp 间距）**：`NEUTRAL` 无、`SUCCESS` `CheckCircle`、`WARNING` `WarningAmber`、`ERROR` `ErrorOutline`；`ACCENT` 上下文相关，仅当调用方显式传 `icon` 时渲染（如需要火焰图标由调用点显式指定）。
 
 ---
 

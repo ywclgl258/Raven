@@ -27,7 +27,7 @@ private const val METADATA_SEPARATOR: String = " · "
  * One semantic capsule for [RavenMetadataRow]: a short label plus an optional status tone.
  *
  * @param tone semantic tone rendered by [RavenStatusPill]; [RavenStatusTone.NEUTRAL] by default.
- * @param icon optional leading glyph; defaults to the tone's dual-channel status icon.
+ * @param icon optional leading glyph; defaults to the tone's dual-channel status icon (`ACCENT` requires an explicit icon).
  * @param tabular enables tabular numerals for numeric labels (view counts, durations).
  */
 @Immutable

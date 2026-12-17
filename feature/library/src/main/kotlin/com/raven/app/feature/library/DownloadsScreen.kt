@@ -5,17 +5,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -45,6 +49,38 @@ fun DownloadsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val metadataEditor by viewModel.metadataEditor.collectAsStateWithLifecycle()
+    DownloadsStorageRefreshEffect(viewModel)
+
+    val controls = rememberDownloadScreenControls(collectionLayout)
+    val actions = remember(viewModel, navigator) { downloadsScreenActions(viewModel, navigator) }
+    val activeLayout = if (embedded) collectionLayout else controls.standaloneLayout
+    val scroll = rememberDownloadsScrollHolders(
+        embedded = embedded,
+        activeLayout = activeLayout,
+        effectiveSearchExpanded = controls.searchExpanded || uiState.searchQuery.isNotEmpty(),
+        onScrollFractionChange = onScrollFractionChange,
+    )
+    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
+
+    DownloadsContent(
+        navigator, modifier, embedded, actions, viewModel.actionFeedback, uiState, activeLayout,
+        scrollState = DownloadsScrollState(
+            listState = scroll.listState,
+            gridState = scroll.gridState,
+            contentTopPadding = scroll.contentTopPadding,
+            effectiveSearchExpanded = scroll.effectiveSearchExpanded,
+            scrollFraction = scroll.scrollFraction,
+            topBarFrostedFraction = scroll.topBarFrostedFraction,
+            topBarHeightPx = scroll.topBarHeightPx,
+        ),
+        controls = controls,
+    )
+    DownloadsOverlayHost(navigator, actions, uiState, controls, metadataEditor)
+}
+
+/** Reloads the free-space reading whenever the downloads screen returns to the foreground. */
+@Composable
+private fun DownloadsStorageRefreshEffect(viewModel: DownloadsViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
@@ -53,12 +89,29 @@ fun DownloadsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+}
 
-    val controls = rememberDownloadScreenControls(collectionLayout)
-    val actions = remember(viewModel, navigator) { downloadsScreenActions(viewModel, navigator) }
-    val effectiveSearchExpanded = controls.searchExpanded || uiState.searchQuery.isNotEmpty()
-    val activeLayout = if (embedded) collectionLayout else controls.standaloneLayout
+private data class DownloadsScrollHolders(
+    val listState: LazyListState,
+    val gridState: LazyStaggeredGridState,
+    val contentTopPadding: Dp,
+    val effectiveSearchExpanded: Boolean,
+    val scrollFraction: Float,
+    val topBarFrostedFraction: Float,
+    val topBarHeightPx: MutableIntState,
+)
 
+/**
+ * Owns the list/grid scroll positions plus the derived top-bar padding and frosted fraction, so the
+ * screen composable stays within the project's per-composable size budget.
+ */
+@Composable
+private fun rememberDownloadsScrollHolders(
+    embedded: Boolean,
+    activeLayout: LibraryCollectionLayout,
+    effectiveSearchExpanded: Boolean,
+    onScrollFractionChange: ((Float) -> Unit)?,
+): DownloadsScrollHolders {
     val listState = rememberLazyListState()
     val gridState = rememberLazyStaggeredGridState()
     val listScrollFraction by rememberRavenTopBarScrollFraction(listState)
@@ -75,37 +128,45 @@ fun DownloadsScreen(
     }
     LibraryReselectScrollEffect(listState, enabled = embedded && activeLayout == LibraryCollectionLayout.LIST)
     LibraryReselectScrollEffect(gridState, enabled = embedded && activeLayout == LibraryCollectionLayout.WATERFALL)
-    BackHandler(enabled = uiState.selectionMode, onBack = viewModel::clearSelection)
 
     val density = LocalDensity.current
     val topBarHeightPx = remember { mutableIntStateOf(0) }
     val fallbackTopPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
-    val contentTopPadding = if (embedded) {
-        4.dp
-    } else if (topBarHeightPx.intValue > 0) {
-        with(density) { topBarHeightPx.intValue.toDp() } + 8.dp
-    } else {
-        fallbackTopPadding
+    val contentTopPadding = when {
+        embedded -> 4.dp
+        topBarHeightPx.intValue > 0 -> with(density) { topBarHeightPx.intValue.toDp() } + 8.dp
+        else -> fallbackTopPadding
     }
-    val topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction
-
-    DownloadsContent(
-        navigator, modifier, embedded, actions, viewModel.actionFeedback, uiState, activeLayout,
-        scrollState = DownloadsScrollState(listState = listState, gridState = gridState, contentTopPadding = contentTopPadding,
-            effectiveSearchExpanded = effectiveSearchExpanded, scrollFraction = scrollFraction, topBarFrostedFraction = topBarFrostedFraction, topBarHeightPx = topBarHeightPx),
-        controls = controls,
+    return DownloadsScrollHolders(
+        listState = listState,
+        gridState = gridState,
+        contentTopPadding = contentTopPadding,
+        effectiveSearchExpanded = effectiveSearchExpanded,
+        scrollFraction = scrollFraction,
+        topBarFrostedFraction = if (effectiveSearchExpanded) maxOf(scrollFraction, 1f) else scrollFraction,
+        topBarHeightPx = topBarHeightPx,
     )
+}
 
-    // At most one overlay layer is composed so bottom sheets and dialogs can never stack.
-    val overlayLayer = resolveDownloadsOverlayLayer(
-        showOrganization = controls.hasOrganizationSheet,
-        showItemMenu = controls.activeMenuTarget != null,
-        showMetadata = metadataEditor != null,
-        showBatch = controls.hasBatchDialog,
-        showItemDialogs = controls.hasItemDialog || uiState.integrityState != null,
-        showClean = controls.showCleanCompletedConfirm,
-    )
-    when (overlayLayer) {
+/** At most one overlay layer is composed so bottom sheets and dialogs can never stack. */
+@Composable
+private fun DownloadsOverlayHost(
+    navigator: LibraryNavigator,
+    actions: DownloadsScreenActions,
+    uiState: DownloadsUiState,
+    controls: DownloadsScreenControls,
+    metadataEditor: DownloadMetadataEditorState?,
+) {
+    when (
+        resolveDownloadsOverlayLayer(
+            showOrganization = controls.hasOrganizationSheet,
+            showItemMenu = controls.activeMenuTarget != null,
+            showMetadata = metadataEditor != null,
+            showBatch = controls.hasBatchDialog,
+            showItemDialogs = controls.hasItemDialog || uiState.integrityState != null,
+            showClean = controls.showCleanCompletedConfirm,
+        )
+    ) {
         DownloadsOverlayLayer.ORGANIZATION -> DownloadOrganizationSheets(actions, uiState, controls)
         DownloadsOverlayLayer.ITEM_MENU -> DownloadMenuSheet(navigator, actions, uiState, controls)
         DownloadsOverlayLayer.METADATA -> metadataEditor?.let { state ->

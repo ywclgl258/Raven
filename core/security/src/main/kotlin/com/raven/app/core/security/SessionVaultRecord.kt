@@ -39,8 +39,8 @@ internal class SessionVaultRecords(
         // id's AAD) while EH/EX share one login. Probe every hostname id of the account, decrypting
         // with the AAD each record was written under.
         for (keyOwner in accountId.accountStorageOwners()) {
-            val encoded = storage.getString(SessionVault.storageKey(keyOwner)) ?: continue
-            val plaintext = open(encoded, SessionVault.aadFor(keyOwner))
+            val encoded = storage.getString(VaultKeys.storageKey(keyOwner)) ?: continue
+            val plaintext = open(encoded, VaultKeys.aadFor(keyOwner))
             val decoded = try {
                 json.decodeFromString<SiteVaultRecord>(plaintext)
             } catch (e: Exception) {
@@ -60,13 +60,13 @@ internal class SessionVaultRecords(
             return
         }
         val payload = json.encodeToString(record)
-        val sealed = seal(payload, SessionVault.aadFor(accountId))
-        storage.putString(SessionVault.storageKey(accountId), sealed)
+        val sealed = seal(payload, VaultKeys.aadFor(accountId))
+        storage.putString(VaultKeys.storageKey(accountId), sealed)
         cache[accountId] = record
         // Drop legacy per-host duplicates (sealed under their own AAD) so a later clearance cannot
         // leave a stale record behind that a future read would resurrect.
         for (owner in accountId.accountStorageOwners()) {
-            if (owner != accountId) storage.remove(SessionVault.storageKey(owner))
+            if (owner != accountId) storage.remove(VaultKeys.storageKey(owner))
         }
     }
 
@@ -74,13 +74,13 @@ internal class SessionVaultRecords(
     fun removeAllDurably(siteId: SiteId) {
         cache.remove(siteId.accountId)
         for (owner in siteId.accountId.accountStorageOwners()) {
-            storage.removeDurably(SessionVault.storageKey(owner))
+            storage.removeDurably(VaultKeys.storageKey(owner))
         }
     }
 
     private fun removeAll(accountId: SiteId) {
         for (owner in accountId.accountStorageOwners()) {
-            storage.remove(SessionVault.storageKey(owner))
+            storage.remove(VaultKeys.storageKey(owner))
         }
     }
 

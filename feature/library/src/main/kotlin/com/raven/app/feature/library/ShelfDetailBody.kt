@@ -101,10 +101,10 @@ private fun BoxScope.ShelfDetailSelectionToolbar(
     uiState: ShelfDetailUiState,
     entryActions: ShelfDetailEntryActions,
 ) {
-    val selectedEntries = uiState.visibleEntries.filter { it.compositeKey in uiState.selectedKeys }
+    val selectedEntries = uiState.selectedEntriesForBatch()
     val allCompleted = selectedEntries.isNotEmpty() && selectedEntries.all { it.completed }
     RavenFloatingToolbar(
-        selectedCount = uiState.selectedKeys.size,
+        selectedCount = selectedEntries.size,
         onClearSelection = entryActions.onClearSelection,
         actions = listOf(
             RavenToolbarAction(
@@ -118,7 +118,7 @@ private fun BoxScope.ShelfDetailSelectionToolbar(
                 id = "toggle_completed",
                 label = if (allCompleted) "标为未看" else "标记已看",
                 icon = RavenIcons.Outlined.CheckCircle,
-                enabled = uiState.selectedKeys.isNotEmpty(),
+                enabled = selectedEntries.isNotEmpty(),
                 onClick = { entryActions.onMarkSelectedCompleted(!allCompleted) },
             ),
             RavenToolbarAction(
@@ -126,7 +126,7 @@ private fun BoxScope.ShelfDetailSelectionToolbar(
                 label = "移出",
                 icon = RavenIcons.Outlined.DeleteOutline,
                 destructive = true,
-                enabled = uiState.selectedKeys.isNotEmpty(),
+                enabled = selectedEntries.isNotEmpty(),
                 onClick = entryActions.onRemoveSelected,
             ),
         ),

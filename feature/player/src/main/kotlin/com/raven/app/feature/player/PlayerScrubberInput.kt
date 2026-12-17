@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,6 +37,33 @@ internal fun resolveFineScrubMultiplier(liftDp: Float): Float = when {
     liftDp >= 48f -> 0.5f
     else -> 1f
 }
+
+/** State accessors shared by the scrubber gesture loop. */
+private class ScrubberSeekSession(
+    val durationProvider: () -> Long,
+    val trackWidthProvider: () -> Float,
+    val fractionProvider: () -> Float,
+    val onFractionUpdate: (Float) -> Unit,
+    val resolveTargetAndSnap: (Float, Long) -> Pair<Long, TimeBookmark?>,
+    val density: Float,
+)
+
+/** Outcome callbacks of a scrubber gesture. */
+private class ScrubberSeekCallbacks(
+    val onStart: (Long) -> Unit,
+    val onMove: (Long) -> Unit,
+    val onEnd: (Long) -> Unit,
+    val onCancel: () -> Unit,
+    val onSpeedChange: (Float) -> Unit,
+)
+
+/** Mutable bookkeeping of an in-flight scrub gesture. */
+private class ScrubberDragState(
+    var seeking: Boolean = false,
+    var multiplier: Float = 1f,
+    var boundaryEdge: Int = 0,
+    var snappedMs: Long? = null,
+)
 
 @Composable
 internal fun Modifier.scrubberInput(
@@ -90,103 +119,125 @@ internal fun Modifier.scrubberInput(
         }
         .pointerInput(feedback) {
             detectScrubberSeekGesture(
-                durationProvider = { durationState },
-                trackWidthProvider = { trackWidthPx },
-                fractionProvider = { dragFraction },
-                onFractionUpdate = { dragFraction = it },
-                resolveTargetAndSnap = ::resolveTargetAndSnap,
-                onStart = {
-                    feedback.perform(RavenFeedbackEffect.TAP)
-                    startCb(it)
-                },
-                onMove = { moveCb(it) },
-                onEnd = { endCb(it) },
-                onCancel = { cancelCb() },
-                onSpeedChange = { speedCb(it) },
+                session = ScrubberSeekSession(
+                    durationProvider = { durationState },
+                    trackWidthProvider = { trackWidthPx },
+                    fractionProvider = { dragFraction },
+                    onFractionUpdate = { dragFraction = it },
+                    resolveTargetAndSnap = ::resolveTargetAndSnap,
+                    density = density,
+                ),
+                callbacks = ScrubberSeekCallbacks(
+                    onStart = {
+                        feedback.perform(RavenFeedbackEffect.TAP)
+                        startCb(it)
+                    },
+                    onMove = { moveCb(it) },
+                    onEnd = { endCb(it) },
+                    onCancel = { cancelCb() },
+                    onSpeedChange = { speedCb(it) },
+                ),
                 feedback = feedback,
             )
         }
 }
 
 private suspend fun PointerInputScope.detectScrubberSeekGesture(
-    durationProvider: () -> Long,
-    trackWidthProvider: () -> Float,
-    fractionProvider: () -> Float,
-    onFractionUpdate: (Float) -> Unit,
-    resolveTargetAndSnap: (Float, Long) -> Pair<Long, TimeBookmark?>,
-    onStart: (Long) -> Unit,
-    onMove: (Long) -> Unit,
-    onEnd: (Long) -> Unit,
-    onCancel: () -> Unit,
-    onSpeedChange: (Float) -> Unit,
+    session: ScrubberSeekSession,
+    callbacks: ScrubberSeekCallbacks,
     feedback: RavenFeedbackController,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val dur = durationProvider()
+        val dur = session.durationProvider()
         if (dur <= 0L) return@awaitEachGesture
         val downPos = down.position
-        var seeking = false
-        var lastMultiplier = 1f
-        var lastBoundaryEdge = 0
-        var lastSnappedBookmarkMs: Long? = null
+        val state = ScrubberDragState()
         try {
             while (true) {
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id }
                 if (change == null) {
-                    if (seeking) onCancel()
+                    if (state.seeking) callbacks.onCancel()
                     break
                 }
                 if (!change.pressed || change.changedToUpIgnoreConsumed()) {
-                    if (seeking) onEnd(resolveTargetAndSnap(fractionProvider(), dur).first)
+                    if (state.seeking) callbacks.onEnd(session.resolveTargetAndSnap(session.fractionProvider(), dur).first)
                     break
                 }
-                if (!seeking) {
-                    val dxDp = (change.position.x - downPos.x).toDp().value
-                    val dyDp = (change.position.y - downPos.y).toDp().value
-                    if (shouldTreatScrubberGestureAsSeek(dxDp, dyDp)) {
-                        seeking = true
-                        val startFrac = (change.position.x / trackWidthProvider()).coerceIn(0f, 1f)
-                        val (targetMs, snapped) = resolveTargetAndSnap(startFrac, dur)
-                        lastBoundaryEdge = resolveFractionBoundaryEdge(startFrac)
-                        lastSnappedBookmarkMs = snapped?.positionMs
-                        onFractionUpdate(startFrac)
-                        onSpeedChange(1f)
-                        onStart(targetMs)
-                        change.consume()
-                    } else if (abs(dyDp) >= RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP && abs(dyDp) > abs(dxDp)) {
-                        break
-                    }
+                val keepGoing = if (state.seeking) {
+                    updateScrubDrag(session, callbacks, feedback, downPos, change, dur, state)
                 } else {
-                    val deltaX = change.position.x - change.previousPosition.x
-                    val liftDp = (downPos.y - change.position.y).toDp().value
-                    val multiplier = resolveFineScrubMultiplier(liftDp)
-                    if (multiplier != lastMultiplier) {
-                        lastMultiplier = multiplier
-                        onSpeedChange(multiplier)
-                        feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
-                    }
-                    change.consume()
-                    val nextFrac = (fractionProvider() + (deltaX * multiplier) / trackWidthProvider()).coerceIn(0f, 1f)
-                    val edge = resolveFractionBoundaryEdge(nextFrac)
-                    if (edge != 0 && edge != lastBoundaryEdge) {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                    }
-                    lastBoundaryEdge = edge
-                    val (targetMs, snapped) = resolveTargetAndSnap(nextFrac, dur)
-                    if (snapped != null && snapped.positionMs != lastSnappedBookmarkMs) {
-                        feedback.perform(RavenFeedbackEffect.TAP)
-                    }
-                    lastSnappedBookmarkMs = snapped?.positionMs
-                    onFractionUpdate(nextFrac)
-                    onMove(targetMs)
+                    startScrubIfPastSlop(session, callbacks, downPos, change, dur, state)
                 }
+                if (!keepGoing) break
             }
         } finally {
-            if (seeking) onSpeedChange(1f)
+            if (state.seeking) callbacks.onSpeedChange(1f)
         }
     }
+}
+
+/** Handles the initial slop check; returns `false` when a vertical motion cancels the gesture. */
+private fun startScrubIfPastSlop(
+    session: ScrubberSeekSession,
+    callbacks: ScrubberSeekCallbacks,
+    downPos: Offset,
+    change: PointerInputChange,
+    dur: Long,
+    state: ScrubberDragState,
+): Boolean {
+    val density = session.density
+    val dxDp = (change.position.x - downPos.x) / density
+    val dyDp = (change.position.y - downPos.y) / density
+    if (!shouldTreatScrubberGestureAsSeek(dxDp, dyDp)) {
+        return !(abs(dyDp) >= RAVEN_SCRUBBER_HORIZONTAL_THRESHOLD_DP && abs(dyDp) > abs(dxDp))
+    }
+    state.seeking = true
+    val startFrac = (change.position.x / session.trackWidthProvider()).coerceIn(0f, 1f)
+    val (targetMs, snapped) = session.resolveTargetAndSnap(startFrac, dur)
+    state.boundaryEdge = resolveFractionBoundaryEdge(startFrac)
+    state.snappedMs = snapped?.positionMs
+    session.onFractionUpdate(startFrac)
+    callbacks.onSpeedChange(1f)
+    callbacks.onStart(targetMs)
+    change.consume()
+    return true
+}
+
+private fun updateScrubDrag(
+    session: ScrubberSeekSession,
+    callbacks: ScrubberSeekCallbacks,
+    feedback: RavenFeedbackController,
+    downPos: Offset,
+    change: PointerInputChange,
+    dur: Long,
+    state: ScrubberDragState,
+): Boolean {
+    val density = session.density
+    val deltaX = change.position.x - change.previousPosition.x
+    val liftDp = (downPos.y - change.position.y) / density
+    val multiplier = resolveFineScrubMultiplier(liftDp)
+    if (multiplier != state.multiplier) {
+        state.multiplier = multiplier
+        callbacks.onSpeedChange(multiplier)
+        feedback.perform(RavenFeedbackEffect.TAB_SWITCH)
+    }
+    change.consume()
+    val nextFrac = (session.fractionProvider() + (deltaX * multiplier) / session.trackWidthProvider()).coerceIn(0f, 1f)
+    val edge = resolveFractionBoundaryEdge(nextFrac)
+    if (edge != 0 && edge != state.boundaryEdge) {
+        feedback.perform(RavenFeedbackEffect.TAP)
+    }
+    state.boundaryEdge = edge
+    val (targetMs, snapped) = session.resolveTargetAndSnap(nextFrac, dur)
+    if (snapped != null && snapped.positionMs != state.snappedMs) {
+        feedback.perform(RavenFeedbackEffect.TAP)
+    }
+    state.snappedMs = snapped?.positionMs
+    session.onFractionUpdate(nextFrac)
+    callbacks.onMove(targetMs)
+    return true
 }
 
 private fun resolveFractionBoundaryEdge(fraction: Float): Int = when {

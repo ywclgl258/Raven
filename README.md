@@ -39,7 +39,7 @@ Raven（渡鸦）是一款基于 **21 模块 Clean Architecture** 构建的原�
 
 ## 支持的 41 个在线站点（+ 本地库）
 
-从 v1.1.1 起，首次打开应用需联网下载约 2.63 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
+从 v1.1.1 起，首次打开应用需联网下载约 2.71 MiB 的站点基础包。APK 固定基础包的 SHA-256，校验通过后缓存在设备上。下载失败可以重试或先打开离线片库。Android 10 及以上还会获取经过双签名验证的独立站点更新包。[发布与维护](deploy/update-server/README.md#11-站点基础包)
 
 | 类别 | 数量 | 站点列表 |
 |---|---:|---|
@@ -101,12 +101,12 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | 分组 | 模块 | 职责 |
 |---|---|---|
 | 应用 | :app | 主入口、3-Activity 壳承载 34 个类型安全的 Compose 导航目的地、资源与清单 |
-| 站点插件 | :sites:video（14 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（12 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 39 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi |
+| 站点插件 | :sites:video（14 个视频站点插件）/ :sites:comic（12 个漫画站点插件）/ :sites:gallery（12 个写真和图集站点插件）/ :sites:audio（1 个音声站点插件）/ :sites:novel（2 个轻小说站点插件） | 合计 41 个 SitePlugin SPI 实现，由 VPS 分发，跨站公共协议与解析工具复用 :core:site-spi |
 | 功能模块 | :feature:browse / :feature:library / :feature:player / :feature:reader / :feature:settings / :feature:widget | 发现、鸦巢下载、播放、阅读、设置与 Glance 桌面小组件 |
 | 核心 | :core:model / :core:common / :core:site-spi / :core:security / :core:network / :core:database / :core:designsystem / :core:media | 领域模型、站点 SPI、加密会话库、OkHttp 连接池、Room 35 表（Schema v19）、设计系统令牌、Media3 播放与下载引擎 |
 | 工具 | :tools:site-canary | 无登录态站点首页、搜索与详情可用性探测 |
 
-核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 2,793 处 JVM `@Test`（541 个文件）与 152 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
+核心依赖包括 Kotlin `2.4.21`、AGP `9.5.3`、Compose BOM `2026.11.01`、Room `2.8.5`、Media3 `1.11.1`、Koin `4.2.2`、Coil 3 `3.6.3`、Glance `1.2.0`、DataStore `1.3.0`。源码含 2,830 处 JVM `@Test`（553 个文件）与 155 处 `androidTest` `@Test`（59 个文件）。JVM 注解统计涵盖各模块的 src/test 与 src/testDebug。Roborazzi 截图基线由各模块的 Gradle 测试源集引入。实际执行、跳过及通过情况以本地或 CI 测试报告为准。构建与发布版本来自 [release.properties](release.properties)。
 
 ---
 
@@ -122,7 +122,7 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 | [docs/SITE_PLUGIN_GUIDE.md](docs/SITE_PLUGIN_GUIDE.md) | 41 站维护与新站接入：组合式 SitePlugin SPI 与可选能力、跨站工具、站点总表、排障与契约测试 |
 | [docs/SIGNING.md](docs/SIGNING.md) | 正式版签名、备份、CI 注入与验签实操 |
 | [docs/SITE_CHANNELS.md](docs/SITE_CHANNELS.md) | 41 站频道与能力速查：各原生站点的「本站频道」、目录索引与支持能力对应说明 |
-| [39 站本地验收记录](docs/RAVEN_39_VALIDATION.md) | 各站路径、回归用例、账号和原站操作的验证边界 |
+| [39 站本地验收记录](docs/archive/RAVEN_39_VALIDATION.md) | 各站路径、回归用例、账号和原站操作的验证边界 |
 | [docs/DATA_MEDIA_SECURITY.md](docs/DATA_MEDIA_SECURITY.md) | 数据、媒体内核、加密备份与更新器 |
 
 ---
@@ -134,7 +134,7 @@ coserslove.com 的 HTML 路由受 Cloudflare 安全验证保护：首次打开�
 - **界面语言**：当前仅中文单语，未接入完整 i18n 资源抽取；部分字符串仍为内联中文。
 - **投屏**：仅支持局域网 DLNA（含暂停、拖动、音量与进度读取），不引入 Google Cast SDK，保持应用零 GMS 依赖。
 - **电视 / Android Auto / Wear**：未提供专用自适应界面与清单声明。
-- **评论互动**：站点均为只读抓取，支持展示评论但不支持发表或回复。
+- **评论互动**：仅拷贝漫画、拷贝轻小说等站点支持在已登录态下发表评论、回复与单话吐槽，其余站点均为只读抓取，仅展示评论。
 - **小说导出**：支持 TXT 导出；EPUB 需要额外容器与 XHTML 生成，暂未实现。
 - **音频均衡器**：仅提供 LoudnessEnhancer 音量增强，不提供多段均衡器。
 - **小说批注**：已支持书内搜索、命中高亮与跳转；划线笔记尚未实现。

@@ -47,6 +47,8 @@
 - Iwara 的邮箱登录与凭据交换按 [gallery-dl 的 Iwara 客户端](https://github.com/mikf/gallery-dl/blob/master/gallery_dl/extractor/iwara.py) 核对，播放列表参考 [LoveIwara](https://github.com/FoxSensei001/LoveIwara/blob/master/lib/app/services/play_list_service.dart)。拷贝接口参考[客户端路由表](../reference/copymanga-3.1.1/routes.csv)。ASMR 状态参考 [Kikoeru](https://github.com/kikoeru-project/kikoeru-express/blob/master/routes/review.js) 及托管站公开前端。
 - 本轮只用合成响应和公开匿名页面检查。真人账号仍需逐站确认登录、列表归属、空页、第二页、分组名称、过期后重新登录与退出。尤其需核对热辣漫画和拷贝轻小说的响应字段、Iwara 访问令牌寿命、ASMR 节点可达性和收藏分组的真实页面结构。
 
+> **历史基线（仅作保留记录）**：以下「2026-12-15 · 实施前的准入记录」及其后各节均为账号功能实施前的评估基线，其中的候选站、待核项与结论可能已过时。现行结论以文档顶部已实施的 9 站 / 24 入口（P0–P2）章节为准。
+
 ## 2026-12-15 · 实施前的准入记录
 
 以下保留实施前的证据与待核项。当前实现及验证范围以上方 P0 至 P2 记录为准。

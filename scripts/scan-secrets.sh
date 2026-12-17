@@ -17,21 +17,21 @@ report() {
 while IFS= read -r file; do
     case "$file" in
         *.example|*.template|*.sample) continue ;;
-        *.jks|*.keystore|*.p12|*.pfx|signing.properties|.env|.env.*|id_rsa|id_rsa.pub)
+        *.jks|*.keystore|*.p12|*.pfx|signing.properties|*/signing.properties|.env|*/.env|.env.*|*/.env.*|id_rsa|*/id_rsa|id_rsa.pub|*/id_rsa.pub)
             report "forbidden credential file committed: $file"
             ;;
     esac
 done < <(git ls-files)
 
 # Text that only looks like a credential (documentation samples, placeholders).
-allow='(?i)(example|placeholder|changeme|change_me|replace[_-]?me|dummy|fake|sample|notreal|synthetic|your[_-]|<[a-z_ -]+>|\*\*\*|redacted)'
+allow='(example|placeholder|changeme|change_me|replace[_-]?me|dummy|fake|sample|notreal|synthetic|your[_-]|<[a-z_ -]+>|\*\*\*|redacted)'
 
 scan() {
     local pattern="$1"
     shift
     while IFS= read -r hit; do
         [ -z "$hit" ] && continue
-        echo "$hit" | grep -Eq "$allow" && continue
+        echo "$hit" | grep -Eiq "$allow" && continue
         report "$hit"
     done < <(git grep -nIiE -e "$pattern" "$@" || true)
 }

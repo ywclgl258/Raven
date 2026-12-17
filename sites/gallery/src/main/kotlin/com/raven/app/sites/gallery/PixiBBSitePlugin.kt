@@ -1,5 +1,6 @@
 package com.raven.app.sites.gallery
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.ExternalPlayerLink
@@ -181,6 +182,8 @@ internal object PixiBBRoutes : AlbumRoutes(
     }
 }
 
+private const val TAG = "PixiBB"
+
 private class PixiBBArchive(private val client: HttpClientAdapter) :
     PagedAlbumSite(client, PixiBBRoutes), VideoSource, DirectorySource {
     override val directorySource: DirectorySource = this
@@ -194,6 +197,7 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
             fetchGalleryDocument(client, descriptor, url)
         } catch (error: SiteException.NotFound) {
             if (page == 1) throw error
+            RavenLog.w(TAG, "PixiBB 模特目录第 $page 页不存在，按无更多数据返回 (" + error.javaClass.simpleName + ")")
             return emptyList()
         }
         if (linkResolver.canonicalize(doc.location()) != url) throw SiteException.ParseError("模特目录页码不符", id)
@@ -205,7 +209,8 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
         val url = linkResolver.requireFeedUrl(request)
         val first = try {
             loadFeed(request).items.firstOrNull()
-        } catch (e: SiteException.NotFound) {
+        } catch (error: SiteException.NotFound) {
+            RavenLog.w(TAG, "PixiBB 模特搜索无结果，返回空目录 (" + error.javaClass.simpleName + ")")
             return emptyList()
         } ?: return emptyList()
         return listOf(DirectoryEntry(id, url.trimEnd('/').substringAfterLast('/'), query, url, request.scope, coverUrl = first.coverUrl))

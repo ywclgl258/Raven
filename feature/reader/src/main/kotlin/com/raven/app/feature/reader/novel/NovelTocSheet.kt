@@ -7,13 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +24,95 @@ import com.raven.app.core.designsystem.component.RavenTextButton
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelVolume
-import kotlinx.coroutines.launch
+
+/** Data snapshot the TOC list and its scroll math need. */
+private class NovelTocListData(
+    val orderedVolumes: List<Pair<Int, NovelVolume>>,
+    val cachedChapterIds: Set<String>,
+    val chapterProgress: Map<String, NovelChapterProgress>,
+    val loadingVolumeIds: Set<String>,
+    val volumeErrors: Map<String, String>,
+    val isReversed: Boolean,
+)
+
+/** Expansion state + locate-current target of the TOC sheet. */
+private class NovelTocExpansionState(
+    val expandedVolumes: Set<Int>,
+    val onToggleExpand: (Int) -> Unit,
+    val onLocateCurrent: () -> Unit,
+)
+
+@Composable
+private fun rememberExpansionState(
+    volumes: List<NovelVolume>,
+    currentChapterId: String?,
+    data: NovelTocListData,
+    listState: LazyListState,
+    onExpandVolume: (Int) -> Unit,
+): NovelTocExpansionState {
+    var expandedVolumes by remember(currentChapterId, volumes.size) {
+        mutableStateOf(setOf(resolveVolumeIndexForChapter(volumes, currentChapterId).coerceAtLeast(0)))
+    }
+    // Locate-current only records the target; the LaunchedEffect scrolls after the expanded list
+    // has recomposed, so the target index reflects the newly opened volume.
+    var pendingTarget by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(pendingTarget) {
+        val target = pendingTarget ?: return@LaunchedEffect
+        pendingTarget = null
+        if (target >= 0) listState.animateScrollToItem((target - 2).coerceAtLeast(0))
+    }
+    return NovelTocExpansionState(
+        expandedVolumes = expandedVolumes,
+        onToggleExpand = { volIdx ->
+            val expanding = volIdx !in expandedVolumes
+            expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
+            if (expanding) onExpandVolume(volIdx)
+        },
+        onLocateCurrent = {
+            val chapterId = currentChapterId ?: return@NovelTocExpansionState
+            val volIdx = resolveVolumeIndexForChapter(volumes, chapterId).coerceAtLeast(0)
+            val nextExpanded = if (volIdx in expandedVolumes) expandedVolumes else expandedVolumes + volIdx
+            if (nextExpanded != expandedVolumes) {
+                expandedVolumes = nextExpanded
+                onExpandVolume(volIdx)
+            }
+            pendingTarget = resolveNovelTocTargetIndex(
+                orderedVolumes = data.orderedVolumes,
+                expandedVolumes = nextExpanded,
+                loadingVolumeIds = data.loadingVolumeIds,
+                volumeErrors = data.volumeErrors,
+                currentChapterId = chapterId,
+                isReversed = data.isReversed,
+            )
+        },
+    )
+}
+
+@Composable
+private fun rememberInitialTocScroll(
+    data: NovelTocListData,
+    expandedVolumes: Set<Int>,
+    currentChapterId: String?,
+    listState: LazyListState,
+) {
+    val initialTarget = remember(data, expandedVolumes, currentChapterId) {
+        resolveNovelTocTargetIndex(
+            orderedVolumes = data.orderedVolumes,
+            expandedVolumes = expandedVolumes,
+            loadingVolumeIds = data.loadingVolumeIds,
+            volumeErrors = data.volumeErrors,
+            currentChapterId = currentChapterId,
+            isReversed = data.isReversed,
+        )
+    }
+    var initialScrollDone by remember(currentChapterId) { mutableStateOf(false) }
+    LaunchedEffect(initialTarget, initialScrollDone) {
+        if (!initialScrollDone && initialTarget != null) {
+            initialScrollDone = true
+            listState.scrollToItem((initialTarget - 2).coerceAtLeast(0))
+        }
+    }
+}
 
 @Composable
 internal fun NovelTocBottomSheet(
@@ -44,94 +132,95 @@ internal fun NovelTocBottomSheet(
         val indexed = volumes.mapIndexed { idx, vol -> idx to vol }
         if (isReversed) indexed.reversed() else indexed
     }
-    var expandedVolumes by remember(currentChapterId, volumes.size) {
-        mutableStateOf(setOf(resolveVolumeIndexForChapter(volumes, currentChapterId).coerceAtLeast(0)))
-    }
+    val data = NovelTocListData(
+        orderedVolumes, cachedChapterIds, chapterProgress, loadingVolumeIds, volumeErrors, isReversed,
+    )
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val targetIndex = remember(orderedVolumes, expandedVolumes, loadingVolumeIds, volumeErrors, currentChapterId, isReversed) {
-        resolveNovelTocTargetIndex(
-            orderedVolumes = orderedVolumes,
-            expandedVolumes = expandedVolumes,
-            loadingVolumeIds = loadingVolumeIds,
-            volumeErrors = volumeErrors,
-            currentChapterId = currentChapterId,
-            isReversed = isReversed,
-        )
-    }
-    LaunchedEffect(currentChapterId, volumes.size) {
-        if (targetIndex != null) {
-            listState.scrollToItem((targetIndex - 2).coerceAtLeast(0))
-        }
-    }
+    val expansion = rememberExpansionState(volumes, currentChapterId, data, listState, onExpandVolume)
+    rememberInitialTocScroll(data, expansion.expandedVolumes, currentChapterId, listState)
 
     RavenBottomSheet(
         onDismissRequest = onDismiss,
         title = "章节目录",
         trailingAction = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (currentChapterId != null) {
-                    RavenTextButton(
-                        text = "定位当前",
-                        onClick = {
-                            val volIdx = resolveVolumeIndexForChapter(volumes, currentChapterId).coerceAtLeast(0)
-                            if (volIdx !in expandedVolumes) {
-                                expandedVolumes = expandedVolumes + volIdx
-                                onExpandVolume(volIdx)
-                            }
-                            val jumpIdx = resolveNovelTocTargetIndex(
-                                orderedVolumes = orderedVolumes,
-                                expandedVolumes = expandedVolumes + volIdx,
-                                loadingVolumeIds = loadingVolumeIds,
-                                volumeErrors = volumeErrors,
-                                currentChapterId = currentChapterId,
-                                isReversed = isReversed,
-                            )
-                            if (jumpIdx != null) {
-                                scope.launch { listState.animateScrollToItem((jumpIdx - 2).coerceAtLeast(0)) }
-                            }
-                        },
-                        leadingIcon = RavenIcons.Outlined.BookmarkAdded,
-                        size = RavenButtonSize.Small,
-                    )
-                }
-                RavenTextButton(
-                    text = if (isReversed) "倒序" else "正序",
-                    onClick = onToggleOrder,
-                    leadingIcon = RavenIcons.Outlined.SwapVert,
-                    size = RavenButtonSize.Small,
-                )
-            }
+            NovelTocTrailingRow(
+                hasCurrent = currentChapterId != null,
+                isReversed = isReversed,
+                onLocateCurrent = expansion.onLocateCurrent,
+                onToggleOrder = onToggleOrder,
+            )
         },
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            novelVolumeCatalogItems(
-                catalog = NovelCatalogData(
-                    orderedVolumes = orderedVolumes,
-                    expandedVolumes = expandedVolumes,
-                    loadingVolumeIds = loadingVolumeIds,
-                    volumeErrors = volumeErrors,
-                    cachedChapterIds = cachedChapterIds,
-                    chapterProgress = chapterProgress,
-                    activeChapterId = currentChapterId,
-                    isReversed = isReversed,
-                ),
-                actions = NovelCatalogActions(
-                    onToggleExpand = { volIdx ->
-                        val expanding = volIdx !in expandedVolumes
-                        expandedVolumes = if (expanding) expandedVolumes + volIdx else expandedVolumes - volIdx
-                        if (expanding) onExpandVolume(volIdx)
-                    },
-                    onRetryVolume = onExpandVolume,
-                    onOpenChapter = onSelectChapter,
-                ),
-                keyPrefix = "toc",
+        NovelTocList(
+            listState = listState,
+            data = data,
+            expandedVolumes = expansion.expandedVolumes,
+            currentChapterId = currentChapterId,
+            onToggleExpand = expansion.onToggleExpand,
+            onRetryVolume = onExpandVolume,
+            onOpenChapter = onSelectChapter,
+        )
+    }
+}
+
+@Composable
+private fun NovelTocTrailingRow(
+    hasCurrent: Boolean,
+    isReversed: Boolean,
+    onLocateCurrent: () -> Unit,
+    onToggleOrder: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (hasCurrent) {
+            RavenTextButton(
+                text = "定位当前",
+                onClick = onLocateCurrent,
+                leadingIcon = RavenIcons.Outlined.BookmarkAdded,
+                size = RavenButtonSize.Small,
             )
         }
+        RavenTextButton(
+            text = if (isReversed) "倒序" else "正序",
+            onClick = onToggleOrder,
+            leadingIcon = RavenIcons.Outlined.SwapVert,
+            size = RavenButtonSize.Small,
+        )
+    }
+}
+
+@Composable
+private fun NovelTocList(
+    listState: LazyListState,
+    data: NovelTocListData,
+    expandedVolumes: Set<Int>,
+    currentChapterId: String?,
+    onToggleExpand: (Int) -> Unit,
+    onRetryVolume: (Int) -> Unit,
+    onOpenChapter: (NovelChapterRef) -> Unit,
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        novelVolumeCatalogItems(
+            catalog = NovelCatalogData(
+                orderedVolumes = data.orderedVolumes,
+                expandedVolumes = expandedVolumes,
+                loadingVolumeIds = data.loadingVolumeIds,
+                volumeErrors = data.volumeErrors,
+                cachedChapterIds = data.cachedChapterIds,
+                chapterProgress = data.chapterProgress,
+                activeChapterId = currentChapterId,
+                isReversed = data.isReversed,
+            ),
+            actions = NovelCatalogActions(
+                onToggleExpand = onToggleExpand,
+                onRetryVolume = onRetryVolume,
+                onOpenChapter = onOpenChapter,
+            ),
+            keyPrefix = "toc",
+        )
     }
 }
 

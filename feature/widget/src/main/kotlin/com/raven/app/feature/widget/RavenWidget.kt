@@ -106,7 +106,7 @@ private fun RavenWidgetContent(shortcuts: List<Pair<Int, Intent>>) {
                 }
             }
         } else {
-            Column(modifier = GlanceModifier.fillMaxSize()) {
+            Column(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
                 shortcuts.forEachIndexed { index, (label, intent) ->
                     if (index > 0) Spacer(modifier = GlanceModifier.height(6.dp))
                     WidgetShortcutTile(
@@ -130,7 +130,7 @@ private fun WidgetShortcutTile(
     surfaceColor: androidx.glance.unit.ColorProvider,
     inkColor: androidx.glance.unit.ColorProvider,
     compactHorizontal: Boolean,
-    modifier: ModifierOrGlance = GlanceModifier,
+    modifier: GlanceModifier = GlanceModifier,
 ) {
     val context = LocalContext.current
     val label = context.getString(labelRes)
@@ -182,8 +182,6 @@ private fun WidgetShortcutTile(
         }
     }
 }
-
-private typealias ModifierOrGlance = GlanceModifier
 
 private fun shortcutIntent(context: Context, uri: String): Intent =
     Intent(Intent.ACTION_VIEW, uri.toUri())

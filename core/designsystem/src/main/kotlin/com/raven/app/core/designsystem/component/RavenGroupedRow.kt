@@ -25,9 +25,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.theme.LocalMotionReduced
 import com.raven.app.core.designsystem.theme.LocalRavenColors
@@ -68,7 +65,6 @@ fun RavenGroupedRow(
         focused = focused && isInteractive,
         focusRingColor = colors.focusRing,
         enabled = enabled,
-        subtitle = subtitle,
         onClick = onClick,
     )
     GroupedRowBody(
@@ -117,15 +113,9 @@ private fun Modifier.groupedRowContainerModifier(
     focused: Boolean,
     focusRingColor: Color,
     enabled: Boolean,
-    subtitle: String?,
     onClick: (() -> Unit)?,
 ): Modifier {
     val feedback = LocalRavenFeedback.current
-    val disabledSemantics = if (!enabled && !subtitle.isNullOrBlank()) {
-        Modifier.semantics { disabled(); stateDescription = subtitle }
-    } else {
-        Modifier
-    }
     val clickModifier = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
@@ -154,7 +144,6 @@ private fun Modifier.groupedRowContainerModifier(
                 )
             }
         }
-        .then(disabledSemantics)
         .then(clickModifier)
 }
 

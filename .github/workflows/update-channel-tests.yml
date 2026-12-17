@@ -7,6 +7,9 @@ on:
       - 'deploy/update-server/**'
       - 'deploy/website/**'
       - 'deploy/release-to-vps.ps1'
+      - 'deploy/feedback-server/**'
+      - 'deploy/qqbot-bridge/**'
+      - '.github/workflows/update-channel-tests.yml'
       - 'release.properties'
   pull_request:
     branches: [ main ]
@@ -14,6 +17,9 @@ on:
       - 'deploy/update-server/**'
       - 'deploy/website/**'
       - 'deploy/release-to-vps.ps1'
+      - 'deploy/feedback-server/**'
+      - 'deploy/qqbot-bridge/**'
+      - '.github/workflows/update-channel-tests.yml'
       - 'release.properties'
   workflow_dispatch:
 
@@ -73,3 +79,33 @@ jobs:
           if [ -n "$(find /tmp/raven-empty-root -type f)" ]; then
             echo "publisher wrote files under the web root despite rejecting"; exit 1
           fi
+
+  deploy-service-tests:
+    name: Feedback & QQBot Bridge Service Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # test_feedback.py imports app/store from the service root (hence PYTHONPATH);
+      # app.py needs flask (deploy/feedback-server/requirements.txt pins 3.1.2, gunicorn
+      # is a runtime-only server dep), and bridge.py needs qq-botpy + python-dotenv.
+      - name: Install service test dependencies
+        run: python3 -m pip install --quiet 'flask==3.1.2' 'qq-botpy' 'python-dotenv'
+
+      - name: Feedback server unit tests
+        env:
+          PYTHONPATH: deploy/feedback-server
+        run: python3 -m unittest discover -s deploy/feedback-server/tests -v
+
+      - name: Feedback admin panel tests (node:test)
+        run: node --test deploy/feedback-server/tests/admin.test.cjs
+
+      - name: QQBot bridge unit tests
+        run: python3 -m unittest discover -s deploy/qqbot-bridge -p "test_*.py" -v

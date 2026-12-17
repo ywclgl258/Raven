@@ -27,6 +27,20 @@ class AudioPlaybackPanelTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private fun noopActions() = AudioPanelActions(
+        onPrimaryPlayPause = {},
+        onSeekTo = {},
+        onSeekBy = {},
+        onPrevTrack = {},
+        onNextTrack = {},
+        onCycleRepeatMode = {},
+        onToggleShuffle = {},
+        onOpenSpeedSheet = {},
+        onOpenSleepTimerSheet = {},
+        onOpenPlaylist = {},
+        onRetryPlayback = {},
+    )
+
     private fun state(active: Boolean): AudioWorkUiState = AudioWorkUiState(
         route = RavenRoute.AudioWork(siteId = "asmr100", mediaId = "RJ000000", url = "https://example.invalid/rj"),
         isLoading = false,
@@ -64,17 +78,7 @@ class AudioPlaybackPanelTest {
                     AudioPlaybackPanel(
                         ui = state(active = false),
                         playbackProgress = MutableStateFlow(AudioProgressSnapshot()),
-                        onPrimaryPlayPause = {},
-                        onSeekTo = {},
-                        onSeekBy = {},
-                        onPrevTrack = {},
-                        onNextTrack = {},
-                        onCycleRepeatMode = {},
-                        onToggleShuffle = {},
-                        onOpenSpeedSheet = {},
-                        onOpenSleepTimerSheet = {},
-                        onOpenPlaylist = {},
-                        onRetryPlayback = {},
+                        actions = noopActions(),
                     )
                 }
             }
@@ -94,17 +98,7 @@ class AudioPlaybackPanelTest {
                     AudioPlaybackPanel(
                         ui = state(active = true),
                         playbackProgress = MutableStateFlow(AudioProgressSnapshot(30_000L, 120_000L)),
-                        onPrimaryPlayPause = {},
-                        onSeekTo = {},
-                        onSeekBy = {},
-                        onPrevTrack = {},
-                        onNextTrack = {},
-                        onCycleRepeatMode = {},
-                        onToggleShuffle = {},
-                        onOpenSpeedSheet = {},
-                        onOpenSleepTimerSheet = {},
-                        onOpenPlaylist = {},
-                        onRetryPlayback = {},
+                        actions = noopActions(),
                         footer = { Text("secondary-actions") },
                     )
                 }

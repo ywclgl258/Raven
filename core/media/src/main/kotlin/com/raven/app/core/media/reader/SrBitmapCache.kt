@@ -10,6 +10,9 @@ import com.raven.app.core.media.storage.AtomicFiles
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +30,9 @@ class SrBitmapCache(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeMutex = Mutex()
     private val extension = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "webp" else "jpg"
+    private val generation = AtomicLong(0L)
+    private val writeGenerations = ConcurrentHashMap<String, Long>()
+    private val memoryLock = Any()
 
     private val memory = object : LruCache<String, Bitmap>(MEMORY_BUDGET_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int =
@@ -51,9 +57,9 @@ class SrBitmapCache(context: Context) {
         memoryOnly: Boolean = false,
         maxPixels: Long = Long.MAX_VALUE,
     ): Bitmap? {
-        memory.get(key)?.let { cached ->
-            if (!cached.isRecycled && maxPixels.allows(cached.pixelCount())) return cached
-        }
+        // LruCache is not thread-safe; every accessor is synchronized on [memoryLock].
+        val cached = synchronized(memoryLock) { memory.get(key) }
+        if (cached != null && !cached.isRecycled && maxPixels.allows(cached.pixelCount())) return cached
         if (memoryOnly) return null
         val file = fileFor(key)
         if (!file.isFile) return null
@@ -90,13 +96,14 @@ class SrBitmapCache(context: Context) {
     }
 
     suspend fun remove(key: String) = writeMutex.withLock {
-        memory.remove(key)
+        nextGeneration(key)
+        synchronized(memoryLock) { memory.remove(key) }
         fileFor(key).delete()
     }
 
     suspend fun put(key: String, bitmap: Bitmap, interactive: Boolean) {
         if (bitmap.isRecycled) return
-        val newPixels = bitmap.pixelCount()
+        val writeGeneration = nextGeneration(key)
         putMemoryIfNotSmaller(key, bitmap)
         // Never block the reader on WebP encoding. Offline batches wait for the single writer.
         if (interactive) {
@@ -106,11 +113,18 @@ class SrBitmapCache(context: Context) {
         }
         scope.launch {
             try {
-                if (diskPixelCount(fileFor(key)) <= newPixels) {
+                if (writeGenerations[key] != writeGeneration || bitmap.isRecycled) return@launch
+                if (diskPixelCount(fileFor(key)) <= bitmap.pixelCount()) {
                     write(key, bitmap)
                     evictDisk()
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: IOException) {
+                RavenLog.w("SrBitmapCache", "Unable to save enhanced page", error)
+            } catch (error: IllegalStateException) {
+                RavenLog.w("SrBitmapCache", "Unable to save enhanced page", error)
+            } catch (error: OutOfMemoryError) {
                 RavenLog.w("SrBitmapCache", "Unable to save enhanced page", error)
             } finally {
                 writeMutex.unlock()
@@ -120,11 +134,20 @@ class SrBitmapCache(context: Context) {
 
     internal suspend fun awaitPendingWrites() = writeMutex.withLock {}
 
+    private fun nextGeneration(key: String): Long {
+        val next = generation.incrementAndGet()
+        writeGenerations[key] = next
+        return next
+    }
+
     private fun putMemoryIfNotSmaller(key: String, bitmap: Bitmap) {
         val newPixels = bitmap.pixelCount()
-        val existing = memory.get(key)
-        if (existing == null || existing.isRecycled || newPixels >= existing.pixelCount()) {
-            memory.put(key, bitmap)
+        // Compare and put under one lock so concurrent puts of different sizes stay ordered.
+        synchronized(memoryLock) {
+            val existing = memory.get(key)
+            if (existing == null || existing.isRecycled || newPixels >= existing.pixelCount()) {
+                memory.put(key, bitmap)
+            }
         }
     }
 
@@ -151,7 +174,9 @@ class SrBitmapCache(context: Context) {
     }
 
     fun clear() {
-        memory.evictAll()
+        generation.incrementAndGet()
+        writeGenerations.clear()
+        synchronized(memoryLock) { memory.evictAll() }
         scope.launch {
             writeMutex.withLock { diskDir.listFiles()?.forEach { it.delete() } }
         }

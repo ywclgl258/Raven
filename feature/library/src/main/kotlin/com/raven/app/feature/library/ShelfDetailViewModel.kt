@@ -71,12 +71,19 @@ class ShelfDetailViewModel(
     )
     private var policySeen = false; private var lastPolicy: PrivateLibraryVisibility? = null
 
+    // Latest projection inputs, reused to trim selections exactly like the projection does.
+    @Volatile private var latestSource: ShelfSourcePayload? = null
+    @Volatile private var latestAux: ShelfAuxState? = null
+    private val batchSubmitInFlight = MutableStateFlow(false)
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<ShelfDetailUiState> = visibility.flatMapLatest { policy ->
         // Seed the empty state only on the first collection or an actual visibility change.
         val policyChanged = !policySeen || policy != lastPolicy
         policySeen = true; lastPolicy = policy
         val content = combine(sourcePayloadFlow, auxFlow, filterState, ephemeralState) { source, aux, filters, ephemeral ->
+            latestSource = source
+            latestAux = aux
             projection.buildUiState(source, aux, filters, ephemeral, policy)
         }
         if (policyChanged) content.onStart { emit(initialState.copy(visibility = policy)) } else content
@@ -91,32 +98,30 @@ class ShelfDetailViewModel(
     )
 
     // Search and view sorting leave the manual shelf order intact.
-    fun updateSearchQuery(query: String) {
-        filterState.update { it.copy(searchQuery = query) }
-    }
+    fun updateSearchQuery(query: String) = updateFilters { it.copy(searchQuery = query) }
 
-    fun selectCompletionFilter(filter: ShelfCompletionFilter) {
-        filterState.update { it.copy(completionFilter = filter) }
-    }
+    fun selectCompletionFilter(filter: ShelfCompletionFilter) = updateFilters { it.copy(completionFilter = filter) }
 
-    fun selectMediaKindFilter(kind: MediaKind?) {
-        filterState.update { it.copy(mediaKindFilter = kind) }
-    }
+    fun selectMediaKindFilter(kind: MediaKind?) = updateFilters { it.copy(mediaKindFilter = kind) }
 
-    fun selectSiteFilter(siteId: SiteId?) {
-        filterState.update { it.copy(siteIdFilter = siteId) }
-    }
+    fun selectSiteFilter(siteId: SiteId?) = updateFilters { it.copy(siteIdFilter = siteId) }
 
-    fun selectAddedWindow(window: ShelfAddedWindow) {
-        filterState.update { it.copy(addedWindow = window) }
-    }
+    fun selectAddedWindow(window: ShelfAddedWindow) = updateFilters { it.copy(addedWindow = window) }
 
-    fun selectViewSort(sort: ShelfViewSort) {
-        filterState.update { it.copy(viewSort = sort) }
-    }
+    fun selectViewSort(sort: ShelfViewSort) = updateFilters { it.copy(viewSort = sort) }
 
-    fun resetFilters() {
-        filterState.update { ShelfDetailFilterState(viewSort = it.viewSort) }
+    fun resetFilters() = updateFilters { ShelfDetailFilterState(viewSort = it.viewSort) }
+
+    /**
+     * Applies a filter change and trims the selected keys to the entries that remain visible, so the
+     * toolbar count always equals the batch target and clearing a filter cannot resurrect hidden rows.
+     */
+    private fun updateFilters(transform: (ShelfDetailFilterState) -> ShelfDetailFilterState) {
+        filterState.update(transform)
+        val pruned = prunedSelectionKeys(
+            projection, filterState.value, ephemeralState.value, latestSource, latestAux, lastPolicy,
+        ) ?: return
+        ephemeralState.update { it.copy(selectedKeys = pruned) }
     }
 
     fun moveItemUp(siteId: SiteId, mediaId: String) = moveItemBy(siteId, mediaId, delta = -1)
@@ -179,9 +184,9 @@ class ShelfDetailViewModel(
 
     fun removeSelected() {
         val customTarget = target as? ShelfDetailTarget.Custom ?: return
-        val selected = uiState.value.visibleEntries.filter { it.compositeKey in uiState.value.selectedKeys }
-        if (selected.isEmpty()) return
-        viewModelScope.launch(dispatchers.io) {
+        val selected = uiState.value.selectedEntriesForBatch()
+        if (selected.isEmpty() || !batchSubmitInFlight.compareAndSet(expect = false, update = true)) return
+        val job = viewModelScope.launch(dispatchers.io) {
             val removed = selected.count { entry ->
                 libraryActionResult { shelfRepository.removeItem(customTarget.shelfId, entry.siteId, entry.mediaId) }.isSuccess
             }
@@ -193,13 +198,14 @@ class ShelfDetailViewModel(
                 )
             }
         }
+        job.invokeOnCompletion { batchSubmitInFlight.value = false }
     }
 
     fun markSelectedCompleted(completed: Boolean) {
         val customTarget = target as? ShelfDetailTarget.Custom ?: return
-        val selected = uiState.value.visibleEntries.filter { it.compositeKey in uiState.value.selectedKeys }
-        if (selected.isEmpty()) return
-        viewModelScope.launch(dispatchers.io) {
+        val selected = uiState.value.selectedEntriesForBatch()
+        if (selected.isEmpty() || !batchSubmitInFlight.compareAndSet(expect = false, update = true)) return
+        val job = viewModelScope.launch(dispatchers.io) {
             val updated = selected.count { entry ->
                 libraryActionResult {
                     shelfRepository.setItemCompleted(
@@ -222,6 +228,7 @@ class ShelfDetailViewModel(
                 )
             }
         }
+        job.invokeOnCompletion { batchSubmitInFlight.value = false }
     }
 
     fun updateCustomShelfMetadata(
@@ -319,5 +326,36 @@ class ShelfDetailViewModel(
 
     fun clearMessage() {
         ephemeralState.update { it.copy(message = null) }
+    }
+}
+
+/**
+ * Single source of truth for batch work: the floating toolbar count reads this list, so the
+ * displayed selection can never drift from what "移出"/"标记已看" will touch.
+ */
+internal fun ShelfDetailUiState.selectedEntriesForBatch(): List<ShelfEntryUi> =
+    visibleEntries.filter { it.compositeKey in selectedKeys }
+
+/**
+ * Returns the selection trimmed to the entries still visible under [filters], or null when nothing
+ * changes. Reuses the projection so trimming can never drift from what the list actually shows.
+ */
+private fun prunedSelectionKeys(
+    projection: ShelfDetailStateProjection,
+    filters: ShelfDetailFilterState,
+    ephemeral: ShelfEphemeralState,
+    source: ShelfSourcePayload?,
+    aux: ShelfAuxState?,
+    policy: PrivateLibraryVisibility?,
+): Set<String>? {
+    if (ephemeral.selectedKeys.isEmpty() || source == null || aux == null) return null
+    val visibleKeys = projection
+        .buildUiState(source, aux, filters, ephemeral, policy)
+        .visibleEntries
+        .mapTo(HashSet()) { it.compositeKey }
+    return if (ephemeral.selectedKeys.all { it in visibleKeys }) {
+        null
+    } else {
+        ephemeral.selectedKeys.filterTo(LinkedHashSet()) { it in visibleKeys }
     }
 }

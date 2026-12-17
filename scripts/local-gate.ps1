@@ -262,19 +262,23 @@ try {
             $steps.Add(@{ Name = 'Docs & source baseline (audit-stats -Verify)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-stats.ps1' @('-Verify') } })
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
+            $steps.Add(@{ Name = 'Static R8 audit (audit-r8)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-r8.ps1' @() } })
             $steps.Add(@{ Name = 'Full 21-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
             $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
+            $steps.Add(@{ Name = 'Verify Baseline Profile'; Action = { Invoke-Gradle @(':app:verifyBaselineProfile', '--no-daemon') } })
         }
         'Release' {
             $steps.Add(@{ Name = 'Docs & source baseline (audit-stats -Verify)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-stats.ps1' @('-Verify') } })
             $steps.Add(@{ Name = 'Static redlines (check-redlines)'; Action = { Invoke-RepoPowerShellScript 'scripts/check-redlines.ps1' @() } })
             $steps.Add(@{ Name = 'Detekt static analysis'; Action = { Invoke-Gradle @('detekt', '--no-daemon') } })
+            $steps.Add(@{ Name = 'Static R8 audit (audit-r8)'; Action = { Invoke-RepoPowerShellScript 'scripts/audit-r8.ps1' @() } })
             $steps.Add(@{ Name = 'Full 21-module JVM unit tests'; Action = { Invoke-Gradle ($fullJvmTestTasks + @('--no-daemon')) } })
             $steps.Add(@{ Name = 'Site canary alert tests'; Action = { & python -m unittest discover -s tools/site-canary/tests } })
             $steps.Add(@{ Name = 'Android Lint (lintDebug)'; Action = { Invoke-Gradle @('lintDebug', '--no-daemon') } })
             $steps.Add(@{ Name = 'Assemble Debug APK'; Action = { Invoke-Gradle @(':app:assembleDebug', '--no-daemon') } })
+            $steps.Add(@{ Name = 'Verify Baseline Profile'; Action = { Invoke-Gradle @(':app:verifyBaselineProfile', '--no-daemon') } })
             $steps.Add(@{ Name = 'Compose screenshot verification (Roborazzi)'; Action = { Invoke-Gradle @('verifyRoborazziDebug', '--no-daemon', '--max-workers=2') } })
             $steps.Add(@{ Name = 'Unsigned R8 release shrink preflight'; Action = { Invoke-UnsignedR8Preflight } })
         }

@@ -43,6 +43,30 @@ import com.raven.app.core.media.playback.AudioRepeatMode
 import kotlinx.coroutines.flow.StateFlow
 
 /**
+ * Callbacks consumed by the audio panel. Grouping them keeps the panel and expanded controls
+ * composables within the parameter budget.
+ */
+internal class AudioPanelActions(
+    val onPrimaryPlayPause: () -> Unit,
+    val onSeekTo: (Long) -> Unit,
+    val onSeekBy: (Long) -> Unit,
+    val onPrevTrack: () -> Unit,
+    val onNextTrack: () -> Unit,
+    val onCycleRepeatMode: () -> Unit,
+    val onToggleShuffle: () -> Unit,
+    val onOpenSpeedSheet: () -> Unit,
+    val onOpenSleepTimerSheet: () -> Unit,
+    val onOpenPlaylist: () -> Unit,
+    val onRetryPlayback: () -> Unit,
+)
+
+/** 展开态控件：折叠回调单独传入，其余动作与状态来自 [actions] / [panel] / [ui]。 */
+private class AudioExpandedActions(
+    val onCollapse: () -> Unit,
+    val panel: AudioPanelActions,
+)
+
+/**
  * 极简悬浮播放条：折叠态仅展示「播放/暂停 + 进度 + 下一轨 + 展开」；
  * 展开态切换为标题状态栏 + 字幕 + 完整进度/传输键/工具胶囊，避免双播放键重复。
  */
@@ -50,17 +74,7 @@ import kotlinx.coroutines.flow.StateFlow
 internal fun AudioPlaybackPanel(
     ui: AudioWorkUiState,
     playbackProgress: StateFlow<AudioProgressSnapshot>,
-    onPrimaryPlayPause: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onSeekBy: (Long) -> Unit,
-    onPrevTrack: () -> Unit,
-    onNextTrack: () -> Unit,
-    onCycleRepeatMode: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onOpenSpeedSheet: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
-    onOpenPlaylist: () -> Unit,
-    onRetryPlayback: () -> Unit,
+    actions: AudioPanelActions,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
 ) {
@@ -90,7 +104,7 @@ internal fun AudioPlaybackPanel(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             if (panel.errorText != null) {
-                AudioInlineErrorBanner(message = panel.errorText, onRetry = onRetryPlayback)
+                AudioInlineErrorBanner(message = panel.errorText, onRetry = actions.onRetryPlayback)
                 Spacer(modifier = Modifier.height(6.dp))
             }
             AnimatedContent(
@@ -104,16 +118,17 @@ internal fun AudioPlaybackPanel(
             ) { isExpanded ->
                 if (isExpanded) {
                     AudioExpandedControls(
-                        ui, panel, playbackProgress,
-                        onCollapse = { expanded = false },
-                        onPrimaryPlayPause, onSeekTo, onSeekBy, onPrevTrack, onNextTrack,
-                        onCycleRepeatMode, onToggleShuffle, onOpenSpeedSheet, onOpenSleepTimerSheet,
-                        onOpenPlaylist, footer,
+                        ui = ui,
+                        panel = panel,
+                        playbackProgress = playbackProgress,
+                        actions = AudioExpandedActions(
+                            onCollapse = { expanded = false },
+                            panel = actions,
+                        ),
+                        footer = footer,
                     )
                 } else {
-                    AudioCompactControlRow(panel, playbackProgress, onPrimaryPlayPause, onSeekTo, onNextTrack) {
-                        expanded = true
-                    }
+                    AudioCompactControlRow(panel, playbackProgress, actions) { expanded = true }
                 }
             }
         }
@@ -174,26 +189,17 @@ private fun AudioExpandedControls(
     ui: AudioWorkUiState,
     panel: AudioPanelDerivedState,
     playbackProgress: StateFlow<AudioProgressSnapshot>,
-    onCollapse: () -> Unit,
-    onPrimaryPlayPause: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onSeekBy: (Long) -> Unit,
-    onPrevTrack: () -> Unit,
-    onNextTrack: () -> Unit,
-    onCycleRepeatMode: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onOpenSpeedSheet: () -> Unit,
-    onOpenSleepTimerSheet: () -> Unit,
-    onOpenPlaylist: () -> Unit,
+    actions: AudioExpandedActions,
     footer: (@Composable () -> Unit)?,
 ) {
+    val panelActions = actions.panel
     Column(modifier = Modifier.fillMaxWidth()) {
-        AudioExpandedHeaderRow(ui = ui, panel = panel, onCollapse = onCollapse)
+        AudioExpandedHeaderRow(ui = ui, panel = panel, onCollapse = actions.onCollapse)
         AudioTrackSubtitles(ui, playbackProgress)
         AudioLiveProgressBar(
             active = panel.active,
             playbackProgress = playbackProgress,
-            onSeekTo = onSeekTo,
+            onSeekTo = panelActions.onSeekTo,
         )
         Spacer(modifier = Modifier.height(6.dp))
         AudioTransportRow(
@@ -204,16 +210,17 @@ private fun AudioExpandedControls(
                 multiTrack = panel.trackCount > 1, canPrev = panel.canPrev, canNext = panel.canNext,
             ),
             seekStepMs = ui.audioSeekStepSeconds * 1_000L,
-            onPrimaryPlayPause = onPrimaryPlayPause, onSeekBy = onSeekBy,
-            onPrev = onPrevTrack, onNext = onNextTrack,
+            onPrimaryPlayPause = panelActions.onPrimaryPlayPause, onSeekBy = panelActions.onSeekBy,
+            onPrev = panelActions.onPrevTrack, onNext = panelActions.onNextTrack,
         )
         Spacer(modifier = Modifier.height(8.dp))
         AudioPanelFooterRow(
             repeatMode = ui.repeatMode, shuffleMode = ui.shuffleMode,
             speed = ui.effectiveSpeed, sleepTimer = ui.sleepTimer, trackCount = panel.trackCount,
-            onCycleRepeatMode = onCycleRepeatMode, onToggleShuffle = onToggleShuffle,
-            onOpenSpeedSheet = onOpenSpeedSheet, onOpenSleepTimerSheet = onOpenSleepTimerSheet,
-            onOpenPlaylist = onOpenPlaylist,
+            onCycleRepeatMode = panelActions.onCycleRepeatMode, onToggleShuffle = panelActions.onToggleShuffle,
+            onOpenSpeedSheet = panelActions.onOpenSpeedSheet,
+            onOpenSleepTimerSheet = panelActions.onOpenSleepTimerSheet,
+            onOpenPlaylist = panelActions.onOpenPlaylist,
         )
         footer?.invoke()
     }
@@ -268,9 +275,7 @@ private fun AudioExpandedHeaderRow(
 private fun AudioCompactControlRow(
     panel: AudioPanelDerivedState,
     playbackProgress: StateFlow<AudioProgressSnapshot>,
-    onPrimaryPlayPause: () -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onNextTrack: () -> Unit,
+    actions: AudioPanelActions,
     onExpand: () -> Unit,
 ) {
     val colors = LocalRavenColors.current
@@ -285,12 +290,12 @@ private fun AudioCompactControlRow(
             isBuffering = panel.isBuffering,
             isEnded = panel.isEnded,
             hasStreams = panel.hasStreams,
-            onPrimaryPlayPause = onPrimaryPlayPause,
+            onPrimaryPlayPause = actions.onPrimaryPlayPause,
         )
         AudioLiveCompactProgress(
             active = panel.active,
             playbackProgress = playbackProgress,
-            onSeekTo = onSeekTo,
+            onSeekTo = actions.onSeekTo,
             modifier = Modifier.weight(1f),
         )
         if (panel.trackCount > 1) {
@@ -298,7 +303,7 @@ private fun AudioCompactControlRow(
                 imageVector = RavenIcons.Filled.SkipNext,
                 label = "下一轨",
                 enabled = panel.canNext,
-                onClick = onNextTrack,
+                onClick = actions.onNextTrack,
             )
         }
         RavenIconButton(

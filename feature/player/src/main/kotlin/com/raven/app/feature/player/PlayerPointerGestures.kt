@@ -52,10 +52,24 @@ internal suspend fun AwaitPointerEventScope.handlePlayerPointer(
     }
 
     val drag = PlayerDragSession(input.value.state.currentPositionMsProvider(), downPos)
-
+    val track = PlayerGestureTrack(
+        input = input,
+        drag = drag,
+        down = down,
+        downPos = downPos,
+        downTime = downTime,
+        tapMemory = tapMemory,
+        feedback = feedback,
+    )
     classifyPlayerGesture(
-        input, drag, down, downPos, downTime, touchSlop, longPressTimeout, widthPx,
-        heightPx, tapMemory, feedback,
+        track = track,
+        bounds = PlayerGestureBounds(
+            widthPx = widthPx,
+            heightPx = heightPx,
+            touchSlop = touchSlop,
+            longPressTimeout = longPressTimeout,
+            density = this.density,
+        ),
     )
 
     // Phase 2A: Long press temporary playback speed with upward lock (-56dp) and

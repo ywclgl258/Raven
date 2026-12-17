@@ -43,13 +43,19 @@ enum class RavenStatusTone {
 }
 
 private val StatusPillDefaultIcons: Map<RavenStatusTone, () -> ImageVector> = mapOf(
-    RavenStatusTone.ACCENT to { RavenIcons.Outlined.LocalFireDepartment },
     RavenStatusTone.SUCCESS to { RavenIcons.Outlined.CheckCircle },
     RavenStatusTone.WARNING to { RavenIcons.Outlined.WarningAmber },
     RavenStatusTone.ERROR to { RavenIcons.Outlined.ErrorOutline },
 )
 
-/** Default semantic prefix icon for colorblind dual-channel [RavenStatusPill] tones. */
+/**
+ * Default semantic prefix icon for colorblind dual-channel [RavenStatusPill] status tones.
+ *
+ * Brand [RavenStatusTone.ACCENT] is contextual (account name, active filter summary, rank badge,
+ * "hot" label …), so it never injects an icon on its own: callers that want a flame or any other
+ * glyph opt in through the `icon` parameter. That also keeps the `pulsing` breathing dot reachable
+ * for ACCENT pills instead of being short-circuited by a forced icon.
+ */
 internal fun defaultStatusPillIcon(tone: RavenStatusTone): ImageVector? =
     StatusPillDefaultIcons[tone]?.invoke()
 

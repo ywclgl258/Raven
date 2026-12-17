@@ -172,7 +172,7 @@ class PendingHostCheckpointAndroidTest {
                 recreated.startPersistence(PendingHostStateStorage(directory, cipher), saved, registry, Dispatchers.IO)
                 recreated.handleIncomingIntent(Intent(Intent.ACTION_MAIN), registry, saved)
                 val recovered = awaitPending { recreated.pendingSharedLink }
-                assertEquals(share, recovered?.rawText)
+                assertEquals(share, recovered.rawText)
             }
         } finally {
             release.countDown()

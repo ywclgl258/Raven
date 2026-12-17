@@ -17,7 +17,7 @@ Android 14 / API 34，独立 Debug 安装，320 dpi。手机窗口 720×1600 px�
 
 ## 33 项逐条核对
 
-以下条目编号与[集成验收总表](../../UI_REMEDIATION_ACCEPTANCE.md)相同。表中“基线”表示复核本分支继承的实现。“消费端”指 player / reader 及其详情页，由各自交付分支独立复验。
+以下条目编号与[集成验收总表](../../archive/UI_REMEDIATION_ACCEPTANCE.md)相同。表中“基线”表示复核本分支继承的实现。“消费端”指 player / reader 及其详情页，由各自交付分支独立复验。
 
 | 项 | 本分支调用、证据与交接 |
 | --- | --- |
