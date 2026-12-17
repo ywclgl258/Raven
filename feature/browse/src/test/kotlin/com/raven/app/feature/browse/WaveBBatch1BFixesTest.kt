@@ -410,12 +410,12 @@ class WaveBBatch1BFixesTest {
         }
 
     @Test
-    fun `trending tags do not backfill English dictionary tags on non-English sites`() {
+    fun `trending tags backfill English dictionary tags only on EH family sites`() {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
-        val siteId = SiteId.NHENTAI
-        val works = listOf(
+        val nonEhSite = SiteId.NHENTAI
+        val nonEhWorks = listOf(
             sampleMediaItem(
-                siteId,
+                nonEhSite,
                 "1",
                 MediaKind.COMIC,
                 tags = listOf(TagRef(slug = "chinese-only", label = "中文标签")),
@@ -423,8 +423,8 @@ class WaveBBatch1BFixesTest {
         )
 
         val nonEnglish = buildTrendingTags(
-            siteId = siteId,
-            works = works,
+            siteId = nonEhSite,
+            works = nonEhWorks,
             cachedTagsByKey = emptyMap(),
             translateTags = false,
             tagDictionary = harness.runtimeDictionary,
@@ -432,16 +432,46 @@ class WaveBBatch1BFixesTest {
         )
         assertEquals(listOf("chinese-only"), nonEnglish.map { it.slug })
 
-        val neutral = buildTrendingTags(
-            siteId = siteId,
-            works = works,
+        val neutralNonEh = buildTrendingTags(
+            siteId = nonEhSite,
+            works = nonEhWorks,
             cachedTagsByKey = emptyMap(),
             translateTags = false,
             tagDictionary = harness.runtimeDictionary,
             defaultLanguage = ComicLanguage.ALL,
         )
-        assertTrue(neutral.size > nonEnglish.size)
-        assertEquals("chinese-only", neutral.first().slug)
+        assertEquals(listOf("chinese-only"), neutralNonEh.map { it.slug })
+
+        for (ehSite in listOf(SiteId.EHENTAI, SiteId.EXHENTAI)) {
+            val ehWorks = listOf(
+                sampleMediaItem(
+                    ehSite,
+                    "1",
+                    MediaKind.COMIC,
+                    tags = listOf(TagRef(slug = "eh-native", label = "EH Native")),
+                ),
+            )
+            val ehNeutral = buildTrendingTags(
+                siteId = ehSite,
+                works = ehWorks,
+                cachedTagsByKey = emptyMap(),
+                translateTags = false,
+                tagDictionary = harness.runtimeDictionary,
+                defaultLanguage = ComicLanguage.ALL,
+            )
+            assertTrue(ehNeutral.size > 1)
+            assertEquals("eh-native", ehNeutral.first().slug)
+
+            val ehChinese = buildTrendingTags(
+                siteId = ehSite,
+                works = ehWorks,
+                cachedTagsByKey = emptyMap(),
+                translateTags = false,
+                tagDictionary = harness.runtimeDictionary,
+                defaultLanguage = ComicLanguage.CHINESE,
+            )
+            assertEquals(listOf("eh-native"), ehChinese.map { it.slug })
+        }
     }
 
     @Test

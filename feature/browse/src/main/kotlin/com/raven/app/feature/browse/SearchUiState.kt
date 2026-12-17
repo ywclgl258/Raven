@@ -39,6 +39,8 @@ data class CrossSiteBucketState(
     internal val connectionIssue: Boolean = false,
     /** Rewritten query locked for paging once the layer-1 fallback matched; null keeps the submitted query. */
     internal val effectiveQuery: String? = null,
+    /** Scope locked for paging when fallback switched a bucket to keyword search; null keeps the site-preferred scope. */
+    internal val effectiveScope: SearchScope? = null,
     /** Label of the rewritten query that produced these items; null for the exact query. */
     val fallbackHint: String? = null,
 )

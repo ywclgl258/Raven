@@ -187,7 +187,7 @@ internal fun NhentaiSitePlugin.formatScopedQuery(defaultPrefix: String, raw: Str
     val colonIdx = cleaned.indexOf(':')
     if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
         val ns = cleaned.substring(0, colonIdx).trim().lowercase()
-        val value = cleaned.substring(colonIdx + 1).trim()
+        val value = normalizeScopedValue(ns, cleaned.substring(colonIdx + 1).trim())
         if (ns in NhentaiSitePlugin.NHENTAI_NAMESPACES) {
             return if (value.any(Char::isWhitespace)) "$ns:\"$value\"" else "$ns:$value"
         }
@@ -195,8 +195,13 @@ internal fun NhentaiSitePlugin.formatScopedQuery(defaultPrefix: String, raw: Str
             return "tag:\"$value\""
         }
     }
-    return "$defaultPrefix:\"$cleaned\""
+    val value = normalizeScopedValue(defaultPrefix, cleaned)
+    return "$defaultPrefix:\"$value\""
 }
+
+/** Tag filters use spaces (`tag:"big breasts"`); artist/character/group names keep underscores. */
+private fun normalizeScopedValue(namespace: String, value: String): String =
+    if (namespace == "tag") value.replace(NhentaiSitePlugin.TAG_SEPARATOR_REGEX, " ").trim() else value
 
 internal fun NhentaiSitePlugin.isSearchApiUrl(url: String): Boolean =
     ComicUrl.parse(url)?.encodedPath?.trimEnd('/')?.endsWith("/api/v2/search") == true

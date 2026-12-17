@@ -341,6 +341,17 @@ class JavAndStreamVideoPluginsTest {
         )
         val phSortedLink = pornhub.linkResolver.resolve("https://www.pornhub.com/video/search?search=anime&o=lg") as ResolvedLink.Feed
         assertEquals(FeedSort.DURATION, phSortedLink.request.sort)
+        // TAG reuses the keyword URL: live Pornhub rejects `&t=tag` with HTTP 404.
+        val phTagUrl = PornhubSitePlugin.resolveFeedUrl(
+            FeedRequest(
+                SiteId.PORNHUB,
+                query = "cosplay",
+                scope = SearchScope.TAG,
+                sort = FeedSort.RATING,
+                page = 2,
+            ),
+        )
+        assertEquals("https://www.pornhub.com/video/search?search=cosplay&o=tr&page=2", phTagUrl)
 
         // rou.video
         val rou = RouvideoSitePlugin(http, rateLimitBackoffMs = 0L)

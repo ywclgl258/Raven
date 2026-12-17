@@ -37,6 +37,8 @@ internal fun resolveFeedUrl(request: FeedRequest, baseUrl: String = PornhubSiteP
             val candidates = resolveAuthorCandidateUrls(request, base)
             if (candidates.isNotEmpty()) return candidates.first()
         }
+        // Pornhub answers `&t=tag` with HTTP 404 on the live site (device-verified 2026-12-17); the
+        // plain keyword search URL is the only working route for TAG queries too.
         val searchUrl = "$base/video/search?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
         return appendPageQuery("$searchUrl$searchOrder$durationParams", page)
     }

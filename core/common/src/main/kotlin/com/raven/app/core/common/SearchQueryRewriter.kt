@@ -46,7 +46,7 @@ object SearchQueryRewriter {
         scriptVariant(query, profile.scriptHint)?.let { offer(it, scriptLabel(profile.scriptHint)) }
         // 2. Chinese -> canonical English tags (tag-shaped scopes only; AUTHOR/CHARACTER untouched).
         if (request.scope in TAG_SCOPES && profile.scriptHint != SearchScriptHint.ZH_HANT) {
-            dictionaryEnglish(query, dictionary, request.scope, profile.scriptHint)?.let { offer(it, "英文标签") }
+            dictionaryEnglish(query, dictionary)?.let { offer(it, "英文标签") }
         }
         // 3. ASCII word-form drift (stocking -> stockings) resolved through the dictionary synonyms.
         if (request.scope in TAG_SCOPES && profile.scriptHint != SearchScriptHint.ZH_HANT) {
@@ -81,11 +81,11 @@ object SearchQueryRewriter {
     }
 
     /** Whole-phrase dictionary hit first, then per-token translation joined with spaces. */
-    private fun dictionaryEnglish(query: String, dictionary: TagDictionary, scope: SearchScope, hint: SearchScriptHint): String? {
+    private fun dictionaryEnglish(query: String, dictionary: TagDictionary): String? {
         val bare = query.trim()
         val whole = dictionary.canonicalEnglishSlugs(bare).firstOrNull()
         if (whole != null && !TagSlugNormalizer.containsCjk(whole)) {
-            return finishTag(whole, scope, hint)
+            return finishTag(whole)
         }
         val tokens = bare.split(WHITESPACE).filter(String::isNotBlank)
         if (tokens.size < 2) return null
@@ -95,7 +95,7 @@ object SearchQueryRewriter {
         }
         if (translated == tokens) return null
         val joined = translated.joinToString(" ")
-        return if (TagSlugNormalizer.containsCjk(joined)) null else finishTag(joined, scope, hint)
+        return if (TagSlugNormalizer.containsCjk(joined)) null else finishTag(joined)
     }
 
     /** Canonical English slug for an ASCII query whose word form differs from the dictionary form. */
@@ -111,15 +111,10 @@ object SearchQueryRewriter {
             .firstOrNull { it.isNotBlank() && it != bare && !TagSlugNormalizer.containsCjk(it) && !it.contains(' ') }
     }
 
-    /** Strip EH namespace for plain tag backends; slugs use underscores on English-dominant sites. */
-    private fun finishTag(slug: String, scope: SearchScope, hint: SearchScriptHint): String {
+    /** Strip EH namespace for plain tag backends; each site adapter normalizes tag separators itself. */
+    private fun finishTag(slug: String): String {
         val bare = if (':' in slug) slug.substringAfter(':') else slug
-        val cleaned = bare.trim().replace(WHITESPACE, " ")
-        return if (hint == SearchScriptHint.ENGLISH_DOMINANT && scope == SearchScope.TAG) {
-            cleaned.replace(' ', '_')
-        } else {
-            cleaned
-        }
+        return bare.trim().replace(WHITESPACE, " ")
     }
 
     /** Removes bracketed modifier groups, quoted phrases and punctuation; DSL/quoted tokens keep their original position. */

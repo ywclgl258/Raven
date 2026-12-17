@@ -1,5 +1,7 @@
 package com.raven.app
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.SiteSectionSpec
@@ -97,6 +99,23 @@ class PublicSitePluginTest {
             .supportedMediaKinds
         assertEquals(kinds, advertised(original))
         assertTrue(advertised(CatalogSite(dual)).isEmpty())
+    }
+
+    @Test fun publicSearchForwardsHostQueryProfile() {
+        val profile = SearchQueryProfile(
+            enabled = true,
+            scriptHint = SearchScriptHint.ZH_HANT,
+            strictAllTermsAnd = true,
+        )
+        val original = object : SitePlugin by host {
+            override val searchSource = object : SearchSource {
+                override val searchQueryProfile = profile
+                override suspend fun search(request: FeedRequest) = FeedPage(emptyList())
+            }
+        }
+        val wrapped = requireNotNull(PublicSitePlugin(original, { false }) { _, _ -> error("Unexpected call") }.searchSource)
+        assertEquals(profile, wrapped.searchQueryProfile)
+        assertFalse(host.searchSource?.searchQueryProfile?.enabled ?: false)
     }
 
     private fun newWorker(host: CosersloveSitePlugin, http: HttpClientAdapter, operation: String): CosersloveSitePlugin {

@@ -42,6 +42,14 @@ class SearchQueryRewriterTest {
     }
 
     @Test
+    fun `tag scope keeps canonical english phrase spacing for site-side tag formatting`() {
+        val profile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
+        val out = SearchQueryRewriter.candidates(request("巨乳", SearchScope.TAG), profile, dict)
+        assertTrue(out.any { it.request.query == "big breasts" && it.label == "英文标签" })
+        assertFalse(out.any { (it.request.query ?: "").contains('_') })
+    }
+
+    @Test
     fun `author scope never uses tag dictionary translation`() {
         val profile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
         val out = SearchQueryRewriter.candidates(request("触手", SearchScope.AUTHOR), profile, dict)

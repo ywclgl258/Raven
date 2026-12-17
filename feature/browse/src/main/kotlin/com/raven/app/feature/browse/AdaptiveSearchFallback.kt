@@ -20,6 +20,13 @@ internal data class SearchFallbackOutcome(
     val fallbackHint: String?,
 )
 
+/** Result of a fallback run; [attempted] is true when at least one rewritten candidate was issued. */
+internal data class SearchFallbackRun(
+    val outcome: SearchFallbackOutcome?,
+    val attempted: Boolean,
+    val failed: Boolean = false,
+)
+
 /** Per-mode attempt budget: one rewritten candidate cross-site, two single-site. */
 internal enum class SearchFallbackMode(val attempts: Int) {
     CROSS_SITE(1),
@@ -49,25 +56,38 @@ internal class AdaptiveSearchFallback(
         return !source.isDirectorySearch(request.scope)
     }
 
-    /** Runs the rewritten candidates in order until one returns items; never throws on empty. */
-    suspend fun resolve(
+    /**
+     * Runs the rewritten candidates in order until one hits; never throws on empty. Cross-site
+     * also accepts an empty continuation page so paging can keep following the matched variant.
+     * [SearchFallbackRun.attempted] distinguishes "no candidate was eligible or available" from
+     * "a candidate ran but found nothing" so callers can decide whether to retry the original query.
+     */
+    suspend fun run(
         source: SearchSource,
         request: FeedRequest,
         profile: SearchQueryProfile,
         mode: SearchFallbackMode,
         execute: SearchFallbackExecutor,
-    ): SearchFallbackOutcome? {
-        if (!isEligible(source, request, profile)) return null
+    ): SearchFallbackRun {
+        if (!isEligible(source, request, profile)) return SearchFallbackRun(outcome = null, attempted = false)
         val candidates = SearchQueryRewriter.candidates(request, profile, tagDictionary)
-        if (candidates.isEmpty()) return null
+        if (candidates.isEmpty()) return SearchFallbackRun(outcome = null, attempted = false)
+        var failed = false
         for (candidate in candidates.take(mode.attempts)) {
             coroutineContext.ensureActive()
-            val page = attempt(source, candidate, execute) ?: return null
-            if (page.items.isNotEmpty()) {
-                return SearchFallbackOutcome(page, candidate.request, candidate.label)
+            val page = attempt(source, candidate, execute)
+            if (page == null) {
+                failed = true
+                continue
+            }
+            if (page.items.isNotEmpty() || (mode == SearchFallbackMode.CROSS_SITE && page.hasMore)) {
+                return SearchFallbackRun(
+                    outcome = SearchFallbackOutcome(page, candidate.request, candidate.label),
+                    attempted = true,
+                )
             }
         }
-        return null
+        return SearchFallbackRun(outcome = null, attempted = true, failed = failed)
     }
 
     private suspend fun attempt(

@@ -402,12 +402,15 @@ class SearchSavedShortcutsTest {
 
         assertTrue(excluded.searchRequests.isEmpty())
         for (plugin in listOf(primary, secondary)) {
-            val request = plugin.searchRequests.single()
-            assertEquals(recipe.query, request.query)
-            assertEquals(recipe.scope, request.scope)
-            assertEquals(recipe.sort, request.sort)
-            assertEquals(recipe.filters, request.advancedFilters)
-            assertEquals(recipe.filters.siteLanguages[plugin.id] ?: ComicLanguage.ALL, request.language)
+            val requests = plugin.searchRequests
+            assertEquals(2, requests.size)
+            assertEquals(listOf(recipe.scope, SearchScope.ALL), requests.map { it.scope })
+            for (request in requests) {
+                assertEquals(recipe.query, request.query)
+                assertEquals(recipe.sort, request.sort)
+                assertEquals(recipe.filters, request.advancedFilters)
+                assertEquals(recipe.filters.siteLanguages[plugin.id] ?: ComicLanguage.ALL, request.language)
+            }
         }
     }
 

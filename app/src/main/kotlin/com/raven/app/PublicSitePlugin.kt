@@ -1,5 +1,6 @@
 package com.raven.app
 
+import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.ComicLanguage
@@ -147,6 +148,7 @@ internal class PublicSitePlugin(
             override val supportsExcludeTags = source?.supportsExcludeTags
                 ?: descriptor.hasCapability(SiteCapability.SERVER_EXCLUDE_TAGS)
             override val isDirectorySearch = source?.isDirectorySearch ?: false
+            override val searchQueryProfile = source?.searchQueryProfile ?: SearchQueryProfile()
             override fun supportsExcludeTags(scope: SearchScope) =
                 source?.supportsExcludeTags(scope) ?: super.supportsExcludeTags(scope)
             override fun isDirectorySearch(scope: SearchScope) =

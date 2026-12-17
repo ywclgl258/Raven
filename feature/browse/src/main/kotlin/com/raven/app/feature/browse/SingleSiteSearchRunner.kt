@@ -267,11 +267,11 @@ internal class SingleSiteSearchRunner(
     ): SearchPageOutcome {
         if (outcome.rawItems.isNotEmpty() || outcome.hasMore) return outcome
         val profile = searchSource.searchQueryProfile
-        val attempt = fallback.resolve(
+        val attempt = fallback.run(
             searchSource, baseRequest.copy(page = 1, cursor = null), profile, SearchFallbackMode.SINGLE_SITE,
         ) { source, request ->
             withContext(dispatchers.io) { sessionStore.searchAtEpoch(plugin, epoch, source, request) }
-        } ?: return outcome
+        }.outcome ?: return outcome
         if (!isCurrent(plugin, generation, epoch)) return outcome
         activeSubmittedRequest = attempt.effectiveRequest
         return SearchPageOutcome(

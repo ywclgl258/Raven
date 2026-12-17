@@ -24,10 +24,10 @@
 
 采用 **两层渐进回退**，确保不牺牲正常精准站点性能与体验：
 
-1. **原查询优先**：任何站点首次请求都先发用户原始 `FeedRequest`；只有主查询正常返回（无网络/认证/解析异常、未被取消）且按统一谓词（见 3.3）判定为“真·零结果”时才触发回退。
+1. **原查询优先**：任何站点首次请求都先发用户原始 `FeedRequest`；只有主查询正常返回（无网络/认证/解析异常、未被取消）且按统一谓词（见 3.3）判定为“真·零结果”时才触发回退。跨站模式按站点能力选择首选作用域：声明 `TAG` 的站点先搜标签，其余站点直接关键词搜索；标签零结果时先按关键词作用域尝试 1 个模糊改写候选，候选落空（或没有可用候选）时再补 1 次原词关键词检索，每次最多 +2 次。
 2. **SPI 声明驱动**：全部站点差异通过 `:core:site-spi` 的 `SearchSource` 能力字段声明（画像类型定义在 `:core:common`，见 3.1），`:feature:browse` 仅根据声明调度，严禁出现 `when (siteId)`。
 3. **请求预算封顶（按真实 HTTP 请求计，防 41 站雪崩）**：
-   - **跨站模式（第 1 层）**：每站最多额外发起 **+1 次** `search()` 回退调用（从候选池按画像挑得分最高的 1 个改写请求），受现有并发信号量（`Semaphore`）与站点 `HostPacer` 节流约束；
+   - **跨站模式（第 1 层）**：每站最多额外发起 **+2 次** `search()` 回退调用（1 次按画像挑得分最高的改写请求 + 改写落空时 1 次原词关键词请求），受现有并发信号量（`Semaphore`）与站点 `HostPacer` 节流约束；
    - **单站模式（第 1 层）**：第 1 页收集结束后零结果时，最多按优先级串联尝试 **+2 次** `search()` 回退调用，命中即停；
    - **第 2 层（插件内）**：每次 `search()` 调用内为第 2 层新增的 HTTP 请求 **≤ 3 次**（含目录/索引预解析页），目录类只抓前 ≤ 2–3 页或只用已载入的内存快照，**严禁全量遍历名录**；解析结果进会话级内存 `LruCache`；
    - **分页加载（`loadNextPage` / `loadMore`）绝不触发任何回退**，避免翻页放大请求数。
@@ -72,7 +72,7 @@ data class SearchQueryProfile(
 2. **中 → 英 / 标签词典规范词转换**
    - 复用 `TagDictionary.canonicalEnglishSlugs(term)` 与 `expandSynonyms(term)`（[TagDictionaryLookup.kt](file:///D:/Raven/core/common/src/main/kotlin/com/raven/app/core/common/TagDictionaryLookup.kt)），`:feature:browse` 已有 `TagDictionary` 注入（`BrowseFeatureModule.kt` 的 `getOrNull<TagDictionary>() ?: TagDictionary.default`）。
    - **仅作用于 `SearchScope.ALL` 与 `SearchScope.TAG`**；`AUTHOR` / `CHARACTER` 作用域绝不把中文人名/角色名翻成英文 tag。
-   - 站点命名空间清洗：普通标签站去掉 EH 命名空间前缀（`female:` / `male:` 等），Hitomi 这类要求下划线的站点把空格转 `_`（`tag:big_breasts`）。
+   - 站点命名空间清洗：普通标签站去掉 EH 命名空间前缀（`female:` / `male:` 等），TAG 作用域保留规范空格短语（如 `big breasts`）；标签分隔符由各站点适配器自行归一化（Hitomi 内部把空格转 `_`；EH 与 nhentai 对含空格标签使用带引号形式 `tag:"big breasts"`），改写器不再全局把空格替换为 `_`。
 3. **多词噪音剥离与放宽**
    - 仅对 `strictAllTermsAnd = true` 且多词的查询生效：清理成对括注（`[无修正]`、`(C104)`、`【汉化】`）、连续标点与多余空白；提取最长核心实词组成精简查询作为最后 1 级候选。
 4. **语法保护硬规则**
@@ -97,7 +97,7 @@ data class SearchQueryProfile(
 新增协作者 `AdaptiveSearchFallback`（独立文件，避免撑破 `SingleSiteSearchRunner.kt` 当前 363 行的 450 行上限），由 `SingleSiteSearchRunner` 与 `CrossSiteSearchRunner` 共用：
 
 - 输入 `(plugin, searchSource, baseRequest, profile, tagDictionary, mode, epoch)`；内部通过 `sessionStore.searchAtEpoch(plugin, epoch, source, candidate)` 发请求，每步 `ensureActive()` 且校验 generation / authEpoch。
-- 按 `mode` 预算（跨站 1 个、单站 2 个）从有序候选队列依次执行，命中即停，返回 `FallbackOutcome(page, effectiveRequest, fallbackHint)`；全部落空返回原始零结果，不报错。
+- 按 `mode` 预算（跨站改写 1 个、单站改写 2 个）从有序候选队列依次执行，命中即停，返回 `FallbackOutcome(page, effectiveRequest, fallbackHint)`；跨站改写候选落空后由调度器再补 1 次原词关键词检索，全部落空返回原始零结果，不报错。
 - **单站**：`SingleSiteSearchRunner` 在 `collectSearchPages` 收尾判定满足 3.3 后调用；命中后 `activeSubmittedRequest = effectiveRequest`，新提交/重置时清空；`SingleSiteResultState`（`SearchRunState.kt:79`）新增 `fallbackHint: String?`。
 - **跨站**：`CrossSiteBucketState`（`SearchUiState.kt:27`）新增 `effectiveInput: SearchInputState? = null` 与 `fallbackHint: String? = null`；`CrossSiteSearchRunner.collectFirstPages` 收尾空桶时调用回退并写回；`loadMore`（`CrossSiteSearchRunner.kt:71,83`）改用 `existing.effectiveInput ?: input`；`retry(siteId)`（`CrossSiteSearchRunner.kt:56`）清空该桶 `effectiveInput`，从原始 `submittedInput` 重来。
 - 提示展示：单站结果状态行 / 跨站桶卡片头显示轻量 `fallbackHint`。
@@ -185,16 +185,16 @@ data class SearchQueryProfile(
 |---|---|---|
 | Phase 0 spike | 已完成 | EH `f_search` 原生支持前缀/子串，`%` 通配重查**取消**；Hitomi 无公开标签目录端点，改为复用内置词典召回 |
 | Phase 1A（`:core:common` + SPI） | 已完成 | `SearchQueryProfile` 下沉 `:core:common`；`ChineseScriptNormalizer` 扩展 `toTraditional` + 歧义短语表；新增 `SearchQueryRewriter`（简繁 / 词典中→英 / ASCII 词形规范 / 去噪与核心词） |
-| Phase 1B（`:feature:browse`） | 已完成 | 新增 `AdaptiveSearchFallback`；单站/跨站在收集循环收尾后按预算（单站 2 次、跨站 1 次）触发；命中锁定 `activeSubmittedRequest` / `effectiveQuery`；`loadMore` 沿用命中变体，`retry` 复位；UI 展示“已按「X」匹配” |
+| Phase 1B（`:feature:browse`） | 已完成 | 新增 `AdaptiveSearchFallback`；单站/跨站在收集循环收尾后按预算（单站改写 2 次、跨站改写 1 次 + 原词关键词 1 次）触发；命中锁定 `activeSubmittedRequest` / `effectiveQuery`；`loadMore` 沿用命中变体，`retry` 复位；UI 展示“已按「X」匹配” |
 | Phase 2 画像声明 | 已完成 | 具备搜索能力的站点已按脚本画像声明（英文标签站 / 繁体站 / 简体站 / 日文站 / 严格 AND 站），未声明者保持零改写 |
 | Phase 2 站点内解析 | 部分完成 | Iwara 标签联想（`/autocomplete/tags` 已实网验证）已落地并有单测；ASMR100 索引解析、GalleryEpic 目录匹配、CosersLove 名录兜底、拷贝作者近似需各自实网验证端点后按站点排期推进；EH 与 Hitomi 两项已按 spike 结论收敛 |
 | Phase 3 验收 | 本地部分已完成 | 全仓 `testDebugUnitTest`、`detekt`、`check-redlines.ps1`、`audit-stats.ps1 -Verify` 全绿，`app/site-base.sha256` 已随站点改动同步；canary 实网对比与真机 UI 走查待执行 |
 
-**回退预算落地口径**：第 1 层按 `search()` 调用计（单站 ≤ 2、跨站 ≤ 1，翻页不触发）；第 2 层按单次 `search()` 内新增 HTTP 计（≤ 3），目录/索引类只抓首页或复用会话级缓存。
+**回退预算落地口径**：第 1 层按 `search()` 调用计（单站改写 ≤ 2、跨站改写 ≤ 1 且落空后原词关键词 ≤ 1，翻页不触发）；第 2 层按单次 `search()` 内新增 HTTP 计（≤ 3），目录/索引类只抓首页或复用会话级缓存。
 
 ### 6.1 实网对比实测结果（canary `fuzzyCompare`）
 
-新增工具：`:tools:site-canary` 的 `FuzzyCompare.kt` + Gradle 任务 `:tools:site-canary:fuzzyCompare`，复用 App 同一 `SearchQueryRewriter`、同一候选顺序与同一预算（每站 1 次额外 `search()`），逐站记录“精确检索 vs 改写检索”的请求数、耗时与命中相关性。
+新增工具：`:tools:site-canary` 的 `FuzzyCompare.kt` + Gradle 任务 `:tools:site-canary:fuzzyCompare`，复用 App 同一 `SearchQueryRewriter`、同一候选顺序与同一预算（每站 1 次额外改写 `search()`，落空再补 1 次原词关键词），逐站记录“精确检索 vs 改写检索”的请求数、耗时与命中相关性。
 
 | 指标 | 中文输入组（`触手`） | 错形输入组（按画像构造） |
 |---|---|---|

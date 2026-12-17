@@ -4,6 +4,7 @@ import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
@@ -61,12 +62,13 @@ internal class CrossSiteSearchRunner(
     fun retry(siteId: SiteId) {
         val input = submittedInput ?: return
         val plugin = siteRegistry.get(siteId) ?: return
-        if (plugin.searchSource == null) return
+        val source = plugin.searchSource ?: return
 
-        val initial = initialBucket(plugin, input.scope)
+        val initial = initialBucket(plugin, source.crossSitePreferredScope())
         val existing = _state.value.bucketsBySite[siteId]?.takeIf { it.authEpoch == initial.authEpoch }
         val loading = existing?.copy(
             status = CrossSiteStatus.LOADING, errorMessage = null, connectionIssue = false, isLoadingMore = false,
+            effectiveQuery = null, effectiveScope = null, fallbackHint = null,
         )
         updateBucket(loading ?: initial)
         loadFirstPage(plugin, input, initial, currentGeneration())
@@ -74,12 +76,16 @@ internal class CrossSiteSearchRunner(
 
     fun loadMore(siteId: SiteId) {
         val existing = _state.value.bucketsBySite[siteId] ?: return
-        // Paging stays on the variant that produced the bucket (layer-1 fallback lock).
+        // Paging stays on the variant that produced the bucket (preferred or fallback scope/query lock).
         val input = submittedInput ?: return
-        val effectiveInput = existing.effectiveQuery?.let { input.copy(query = it) } ?: input
         val canContinue = existing.status == CrossSiteStatus.SUCCESS || existing.status == CrossSiteStatus.EMPTY
         if (!canContinue || !existing.hasMore || existing.isLoadingMore) return
         val plugin = siteRegistry.get(siteId) ?: return
+        val source = plugin.searchSource ?: return
+        val effectiveInput = input.copy(
+            query = existing.effectiveQuery ?: input.query,
+            scope = existing.effectiveScope ?: source.crossSitePreferredScope(),
+        )
         val generation = currentGeneration()
         val epoch = existing.authEpoch
         if (!isCurrent(plugin, generation, epoch)) return
@@ -140,7 +146,9 @@ internal class CrossSiteSearchRunner(
         submittedInput = input
         submittedSiteLanguages = siteLanguages
         val plugins = selection.ids.mapNotNull(siteRegistry::get).filter { it.searchSource != null }
-        val initialBuckets = plugins.associate { it.id to initialBucket(it, input.scope) }
+        val initialBuckets = plugins.associate { plugin ->
+            plugin.id to initialBucket(plugin, plugin.searchSource?.crossSitePreferredScope() ?: input.scope)
+        }
         _state.value = CrossSiteResultState(
             hasSearched = true,
             fetchedSort = input.sort,
@@ -199,6 +207,8 @@ internal class CrossSiteSearchRunner(
         generation: Long,
     ): CrossSiteBucketState? {
         val defaultLang = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL
+        val primaryScope = source.crossSitePreferredScope()
+        val siteInput = input.copy(scope = primaryScope)
         var currentItems = emptyList<MediaItem>()
         var currentPageNum = 1
         var nextPageNum: Int? = 1
@@ -209,7 +219,7 @@ internal class CrossSiteSearchRunner(
         while (true) {
             val pageToLoad = nextPageNum ?: (currentPageNum + 1)
             val page = requests.page(
-                plugin, input, epoch, defaultLanguage = defaultLang,
+                plugin, siteInput, epoch, defaultLanguage = defaultLang,
                 page = pageToLoad, cursor = nextCursor, checkAuthentication = pageToLoad == 1,
             ) ?: return null
             ensureActive()
@@ -237,7 +247,7 @@ internal class CrossSiteSearchRunner(
 
         return initial.copy(
             status = if (currentItems.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-            isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), currentItems),
+            isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(primaryScope), currentItems),
             items = currentItems,
             currentPage = currentPageNum,
             nextPage = nextPageNum,
@@ -247,8 +257,9 @@ internal class CrossSiteSearchRunner(
     }
 
     /**
-     * Layer-1 fallback for one empty bucket: one rewritten attempt at most, locked into
-     * [CrossSiteBucketState.effectiveInput] so "load more" keeps the matched variant.
+     * Empty cross-site bucket recovery: one rewritten keyword candidate when eligible, then one
+     * plain keyword retry with the original query if the rewrite did not hit. The matched scope
+     * and query are locked into the bucket so "load more" keeps the variant.
      */
     private suspend fun fallbackBucket(
         plugin: SitePlugin,
@@ -260,24 +271,70 @@ internal class CrossSiteSearchRunner(
         generation: Long,
     ): CrossSiteBucketState? {
         coroutineContext.ensureActive()
-        val baseRequest = buildSearchRequest(plugin, source, parseSearchTagExclusions(input.query), input, defaultLanguage)
-        val attempt = fuzzyFallback.resolve(
-            source, baseRequest.copy(page = 1, cursor = null), source.searchQueryProfile, SearchFallbackMode.CROSS_SITE,
-        ) { fallbackSource, request -> requests.execute(plugin, fallbackSource, request, epoch) } ?: return null
+        val keywordScope = source.crossSiteKeywordScope()
+        val baseRequest = buildSearchRequest(
+            plugin, source, parseSearchTagExclusions(input.query),
+            input.copy(scope = keywordScope), defaultLanguage,
+        ).copy(page = 1, cursor = null)
+        val profile = source.searchQueryProfile
+        val fallback = fuzzyFallback.run(
+            source, baseRequest, profile, SearchFallbackMode.CROSS_SITE,
+        ) { fallbackSource, request -> requests.execute(plugin, fallbackSource, request, epoch) }
         coroutineContext.ensureActive()
         if (!isCurrent(plugin, generation, epoch)) return null
-        val effectiveQuery = attempt.effectiveRequest?.query ?: input.query
-        return initial.copy(
-            status = CrossSiteStatus.SUCCESS,
-            items = attempt.page.items,
-            currentPage = 1,
-            nextPage = attempt.page.nextPage,
-            nextCursor = attempt.page.nextCursor,
-            hasMore = attempt.page.hasMore,
-            effectiveQuery = effectiveQuery,
-            fallbackHint = attempt.fallbackHint,
-        )
+        val attempt = fallback.outcome
+        if (attempt != null) {
+            return fallbackBucketState(
+                source = source,
+                initial = initial,
+                scope = keywordScope,
+                page = attempt.page,
+                effectiveQuery = attempt.effectiveRequest?.query ?: input.query,
+                fallbackHint = attempt.fallbackHint,
+            )
+        }
+        // A rewritten candidate missed or none existed: retry the original query once as a plain
+        // keyword search after an empty tag search. Meanwhile a failed rewrite request (network or
+        // parse failure) is not retried and keyword-only sites never repeat the identical ALL search.
+        val canRetryOriginal = !fallback.failed && source.crossSitePreferredScope() != keywordScope &&
+            !baseRequest.query.isNullOrBlank()
+        if (canRetryOriginal) {
+            val page = requests.execute(plugin, source, baseRequest, epoch) ?: return null
+            coroutineContext.ensureActive()
+            if (!isCurrent(plugin, generation, epoch)) return null
+            if (page.items.isNotEmpty() || page.hasMore) {
+                return fallbackBucketState(
+                    source = source,
+                    initial = initial,
+                    scope = keywordScope,
+                    page = page,
+                    effectiveQuery = null,
+                    fallbackHint = null,
+                )
+            }
+        }
+        return null
     }
+
+    private fun fallbackBucketState(
+        source: SearchSource,
+        initial: CrossSiteBucketState,
+        scope: SearchScope,
+        page: FeedPage,
+        effectiveQuery: String?,
+        fallbackHint: String?,
+    ): CrossSiteBucketState = initial.copy(
+        status = if (page.items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+        isDirectorySearch = resolveDirectoryResults(source, scope, page.items),
+        items = page.items,
+        currentPage = 1,
+        nextPage = page.nextPage,
+        nextCursor = page.nextCursor,
+        hasMore = page.hasMore,
+        effectiveQuery = effectiveQuery,
+        effectiveScope = scope,
+        fallbackHint = fallbackHint,
+    )
 
     private fun launchSite(
         plugin: SitePlugin,

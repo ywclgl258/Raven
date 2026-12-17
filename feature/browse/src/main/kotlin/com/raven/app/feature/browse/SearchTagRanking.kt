@@ -6,6 +6,9 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 
+/** Built-in dictionary entries follow E-Hentai slug conventions; only these sites use them natively. */
+private val EH_FAMILY_SITES = setOf(SiteId.EHENTAI, SiteId.EXHENTAI)
+
 /**
  * Ranks trending tags from a site's works and cached tags using the tag translation preference.
  */
@@ -53,8 +56,12 @@ internal fun buildTrendingTags(
     }
 
     val observedKeys = counts.keys.toSet()
-    // Built-in English hentai slugs are irrelevant padding for non-English sites.
-    if (counts.size < SearchViewModel.MAX_TRENDING_TAGS && defaultLanguage == ComicLanguage.ALL) {
+    // Built-in EH slugs only serve E-Hentai family sites; other sites must not receive them as padding.
+    if (
+        counts.size < SearchViewModel.MAX_TRENDING_TAGS &&
+        defaultLanguage == ComicLanguage.ALL &&
+        siteId in EH_FAMILY_SITES
+    ) {
         val fallback = tagDictionary.builtInTagEntries(limit = SearchViewModel.MAX_TRENDING_TAGS)
         fallback.forEachIndexed { idx, sug ->
             val weight = (SearchViewModel.MAX_TRENDING_TAGS - idx).coerceAtLeast(1)

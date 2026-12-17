@@ -196,6 +196,27 @@ class NhentaiSitePluginTest {
     }
 
     @Test
+    fun `tag scope normalizes underscore separators while artist scope keeps them`() = runTest {
+        val http = FakeHttpClientAdapter()
+        http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)
+        http.onMatch({ req -> req.url.startsWith("https://nhentai.net/api/v2/search?") }) { req ->
+            FakeHttpClientAdapter.htmlResponse(
+                req.url,
+                """{"num_pages": 1, "result": [${gallerySummaryJson(7003, 9003, "Scoped Result")}]}""",
+            )
+        }
+        val plugin = NhentaiSitePlugin(http)
+
+        plugin.searchSource.search(FeedRequest(SiteId.NHENTAI, query = "big_breasts", scope = SearchScope.TAG))
+        val tagUrl = ComicUrl.requireParse(http.recordedRequests.last { it.url.startsWith("https://nhentai.net/api/v2/search?") }.url)
+        assertEquals("tag:\"big breasts\"", tagUrl.queryParameter("query"))
+
+        plugin.searchSource.search(FeedRequest(SiteId.NHENTAI, query = "artist_a", scope = SearchScope.AUTHOR))
+        val artistUrl = ComicUrl.requireParse(http.recordedRequests.last { it.url.startsWith("https://nhentai.net/api/v2/search?") }.url)
+        assertEquals("artist:\"artist_a\"", artistUrl.queryParameter("query"))
+    }
+
+    @Test
     fun `dual language search sends native exclusions to both streams and resumes from its cursor`() = runTest {
         val http = FakeHttpClientAdapter()
         http.onUrlText("https://nhentai.net/api/v2/cdn", cdnJson)

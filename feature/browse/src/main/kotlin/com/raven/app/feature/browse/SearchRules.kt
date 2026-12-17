@@ -74,6 +74,13 @@ internal fun SearchSource?.resolveSearchScope(requested: SearchScope): SearchSco
     return if (requested in scopes) requested else scopes.minByOrNull { it.ordinal } ?: SearchScope.ALL
 }
 
+/** Cross-site unified strategy: query native tags first when the site declares TAG scope. */
+internal fun SearchSource.crossSitePreferredScope(): SearchScope =
+    if (SearchScope.TAG in supportedScopes) SearchScope.TAG else SearchScope.ALL
+
+/** Keyword-search scope used when a cross-site tag search returns no usable items. */
+internal fun SearchSource.crossSiteKeywordScope(): SearchScope = resolveSearchScope(SearchScope.ALL)
+
 internal fun AdvancedSearchFilters.withExcludeTagSupport(supported: Boolean): AdvancedSearchFilters =
     if (supported || excludeTags.isEmpty()) this else copy(excludeTags = emptyList())
 
