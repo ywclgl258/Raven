@@ -50,24 +50,17 @@ fun LibraryHubScreen(
     else LibraryHubUiState(selectedTab = cachedState.selectedTab)
 
     // 顶栏状态在 Screen 层投影：非当前 Tab 不订阅，避免无谓的列表状态收集。
-    val downloadsTopBar = downloadsTopBarState(
-        selectedTab = uiState.selectedTab,
-        collectState = { downloadsViewModel.uiState.collectAsStateWithLifecycle().value },
-        onToggleSelection = { _ -> downloadsViewModel.toggleSelectionMode() },
-        onSync = downloadsViewModel::syncFromDisk,
-    )
-    val favoritesTopBar = favoritesTopBarState(
-        selectedTab = uiState.selectedTab,
-        collectState = { favoritesViewModel.uiState.collectAsStateWithLifecycle().value },
-        collectVisibility = { favoritesViewModel.visibility.collectAsStateWithLifecycle(favoritesViewModel.currentVisibility()).value },
-        currentVisibility = favoritesViewModel::currentVisibility,
-        onToggleSelectionMode = favoritesViewModel::toggleSelectionMode,
-    )
     val searchViewModel: LibrarySearchViewModel = koinViewModel()
     val searchState by searchViewModel.state.collectAsStateWithLifecycle()
 
     val initialRequestKey = initialTab?.let { "${it.lowercase()}|${siteId?.value.orEmpty()}" }
     var tabChangedByUser by rememberSaveable(initialRequestKey) { mutableStateOf(false) }
+    val topBarStates = rememberLibraryHubTopBarStates(
+        selectedTab = uiState.selectedTab,
+        downloadsViewModel = downloadsViewModel,
+        favoritesViewModel = favoritesViewModel,
+        topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
+    )
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     HubInitialTabEffect(initialTab, initialRequestKey) { viewModel.selectTab(it) }
@@ -75,10 +68,7 @@ fun LibraryHubScreen(
         uiState = uiState,
         navigator = navigator,
         siteId = siteId,
-        topBarStates = LibraryHubTopBarStates(
-            downloadsTopBar = downloadsTopBar, favoritesTopBar = favoritesTopBar,
-            topBarConfig = LibraryHubTopBarConfig(showBackButton, onBack ?: navigator::navigateBack, title, tabChangedByUser),
-        ),
+        topBarStates = topBarStates,
         librarySearchAction = hubLibrarySearchAction(navigator, searchState, searchViewModel),
         onSelectTab = { tab ->
             focusManager.clearFocus(force = true)
@@ -165,5 +155,32 @@ fun LibraryHubScreenContent(
         shelfActions.onDeleteSmartShelf,
         siteId,
         controls,
+    )
+}
+
+@Composable
+private fun rememberLibraryHubTopBarStates(
+    selectedTab: LibraryHubTab,
+    downloadsViewModel: DownloadsViewModel,
+    favoritesViewModel: FavoritesViewModel,
+    topBarConfig: LibraryHubTopBarConfig,
+): LibraryHubTopBarStates {
+    val downloadsTopBar = downloadsTopBarState(
+        selectedTab = selectedTab,
+        collectState = { downloadsViewModel.uiState.collectAsStateWithLifecycle().value },
+        onToggleSelection = { _ -> downloadsViewModel.toggleSelectionMode() },
+        onSync = downloadsViewModel::syncFromDisk,
+    )
+    val favoritesTopBar = favoritesTopBarState(
+        selectedTab = selectedTab,
+        collectState = { favoritesViewModel.uiState.collectAsStateWithLifecycle().value },
+        collectVisibility = { favoritesViewModel.visibility.collectAsStateWithLifecycle(favoritesViewModel.currentVisibility()).value },
+        currentVisibility = favoritesViewModel::currentVisibility,
+        onToggleSelectionMode = favoritesViewModel::toggleSelectionMode,
+    )
+    return LibraryHubTopBarStates(
+        downloadsTopBar = downloadsTopBar,
+        favoritesTopBar = favoritesTopBar,
+        topBarConfig = topBarConfig,
     )
 }

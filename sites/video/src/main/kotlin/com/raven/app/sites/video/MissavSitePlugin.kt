@@ -46,6 +46,8 @@ class MissavSitePlugin @JvmOverloads constructor(
         clockMs = clockMs,
     )
 
+    private val recombeeSearch = MissavRecombeeSearch(http, clockMs)
+
     override val feedSource: FeedSource = object : FeedSource {
         override suspend fun loadHome(language: ComicLanguage): HomeFeed = coroutineScope {
             val newRequest = FeedRequest(
@@ -76,16 +78,50 @@ class MissavSitePlugin @JvmOverloads constructor(
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             VideoSiteSupport.validateFilters(request.advancedFilters, SiteId.MISSAV)
             val url = resolveFeedUrl(request)
-            val (response, html) = VideoSiteSupport.fetchHtmlWithMirror(
-                http = http,
-                router = hostRouter,
-                siteId = SiteId.MISSAV,
-                url = url,
-                rateLimitBackoffMs = rateLimitBackoffMs,
-            )
+            val (response, html) = try {
+                VideoSiteSupport.fetchHtmlWithMirror(
+                    http = http,
+                    router = hostRouter,
+                    siteId = SiteId.MISSAV,
+                    url = url,
+                    rateLimitBackoffMs = rateLimitBackoffMs,
+                )
+            } catch (notFound: SiteException.NotFound) {
+                if (request.scope == SearchScope.TAG && !request.query.isNullOrBlank()) {
+                    return loadFeed(request.copy(scope = SearchScope.ALL))
+                }
+                throw notFound
+            }
             val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, BASE_URL)
             val doc = Jsoup.parse(html, assetOrigin)
             val items = parseCards(doc, assetOrigin, hostRouter.candidateHosts())
+            val query = request.query?.trim().orEmpty()
+            if (items.isEmpty() && query.isNotEmpty() && MissavRecombeeSearch.isRecombeeSearchPage(html)) {
+                val recombeeItems = recombeeSearch.search(
+                    query = query,
+                    page = request.page.coerceAtLeast(1),
+                    html = html,
+                    assetOrigin = assetOrigin,
+                    mirrors = hostRouter.candidateHosts(),
+                )
+                val filtered = VideoSiteSupport.applyLocalFilters(
+                    items = recombeeItems,
+                    filters = request.advancedFilters,
+                    filterDuration = true,
+                    filterRating = false,
+                    filterDateRange = true,
+                )
+                val current = request.page.coerceAtLeast(1)
+                val hasMore = recombeeItems.size >= MissavRecombeeSearch.PAGE_SIZE
+                return FeedPage(
+                    items = filtered,
+                    nextPage = if (hasMore) current + 1 else null,
+                    hasMore = hasMore,
+                    totalPages = null,
+                    title = feedTitle(request),
+                    fromCache = false,
+                )
+            }
             if (items.isEmpty() && !looksEmpty(doc)) {
                 throw SiteException.ParseError("MissAV 未返回可识别的列表，站点可能已改版", siteId = SiteId.MISSAV)
             }

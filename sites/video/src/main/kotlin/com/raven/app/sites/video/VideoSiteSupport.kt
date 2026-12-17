@@ -65,8 +65,9 @@ internal object VideoSiteSupport {
         headers: Map<String, String> = emptyMap(),
         allowCache: Boolean = true,
         rateLimitBackoffMs: Long = 1_000L,
+        recognizesPage: ((String) -> Boolean)? = null,
     ): Pair<SiteHttpResponse, String> = VideoSiteHttp.fetchHtmlWithMirror(
-        http, router, siteId, url, headers, allowCache, rateLimitBackoffMs,
+        http, router, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage,
     )
 
     suspend fun fetchApiText(

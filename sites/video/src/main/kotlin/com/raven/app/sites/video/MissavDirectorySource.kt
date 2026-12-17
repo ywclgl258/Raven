@@ -40,6 +40,7 @@ internal class MissavDirectorySource(
             siteId = SiteId.MISSAV,
             url = url,
             rateLimitBackoffMs = rateLimitBackoffMs,
+            recognizesPage = { body -> body.contains(segment, ignoreCase = true) },
         )
         val assetOrigin = VideoSiteSupport.hostOrigin(response.finalUrl, baseUrl)
         val doc = Jsoup.parse(html, assetOrigin)

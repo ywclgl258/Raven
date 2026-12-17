@@ -458,6 +458,7 @@ class JavAndStreamVideoPluginsTest {
             IwaraSitePlugin::class.java,
             Class.forName("com.raven.app.sites.video.IwaraPayloadParser"),
             MissavSitePlugin::class.java,
+            Class.forName("com.raven.app.sites.video.MissavRecombeeSearch"),
             RouvideoSitePlugin::class.java,
             PornhubSitePlugin::class.java,
             Class.forName("com.raven.app.sites.video.PornhubParser"),
@@ -519,6 +520,139 @@ class JavAndStreamVideoPluginsTest {
         val dir = missav.directorySource.loadDirectory("genres")
         assertEquals(listOf("cosplay", "hd"), dir.map { it.id })
         assertNotNull(missav.linkResolver.resolve("https://missav.ws/dm18/new?page=2"))
+    }
+
+    @Test
+    fun `missav directory ignores passive challenge-platform when links exist while failing over real challenges`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        fakeHttp.onGet(
+            "https://missav.ws/genres",
+            code = 403,
+            headers = mapOf("cf-mitigated" to listOf("challenge")),
+            body = "<html><title>Just a moment...</title><script src=\"/cdn-cgi/challenge-platform/scripts/jsd/main.js\"></script></html>",
+        )
+        fakeHttp.onGet(
+            "https://missav.media/genres",
+            body = """
+                <html><head><title>MissAV</title></head><body>
+                <a href="https://missav.media/genres/%E9%AB%98%E6%B8%85">高清</a>
+                <a href="https://missav.media/genres/%E4%B8%AD%E5%87%BA">中出</a>
+                <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>
+                </body></html>
+            """.trimIndent(),
+        )
+        val missav = MissavSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
+        val genres = missav.directorySource.loadDirectory("genres")
+        assertEquals(listOf("高清", "中出"), genres.map { it.id })
+    }
+
+    @Test
+    fun `missav long search uses Recombee fallback when server returns placeholder card`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        val searchUrl = "https://missav.ws/search/%E5%85%AC%E4%BA%A4%E8%BD%A6%20%E7%97%B4%E6%B1%89%20%E4%B8%AD%E6%96%87%E5%AD%97%E5%B9%95"
+        val searchHtml = """
+            <html>
+            <head>
+                <title>搜尋結果 - MissAV</title>
+                <script type="module" src="https://missav.ws/build/assets/app.test123.js"></script>
+            </head>
+            <body>
+            <div x-data="{ cdnUrl(path) { return `https://cdn.mrstcdn.store${'$'}{path}` } }">
+                <div x-show="! recommendItems.length" class="thumbnail group">
+                    <a href="#">&nbsp;</a>
+                </div>
+                <template x-for="item in recommendItems">
+                    <div class="thumbnail group"><a :href="item.dvd_id"></a></div>
+                </template>
+            </div>
+            <script>
+                window.searchQuery = '公交车 痴汉 中文字幕';
+                window.recombeeClient.send(new recombee.SearchItems(window.user_uuid, window.searchQuery, 24, {}));
+            </script>
+            </body></html>
+        """.trimIndent()
+        fakeHttp.onGet(searchUrl, body = searchHtml)
+        fakeHttp.onGet(
+            "https://missav.ws/build/assets/app.test123.js",
+            body = """window.recombeeClient=new L.ApiClient("missav-db","pub-token-fixture-value",{baseUri:"client-rapi-missav.missav.media"});""",
+        )
+        fakeHttp.onMatching(
+            predicate = { req -> req.url.startsWith("https://client-rapi-missav.missav.media/missav-db/search/users/") },
+            responder = { req ->
+                val bodyText = req.body?.toString(Charsets.UTF_8).orEmpty()
+                assertTrue(bodyText.contains("公交车 痴汉 中文字幕"))
+                assertTrue(req.url.contains("frontend_sign="))
+                SiteHttpResponse(
+                    code = 200,
+                    finalUrl = req.url,
+                    body = """
+                        {
+                          "recommId": "rec-1",
+                          "recomms": [
+                            {
+                              "id": "bf-395-chinese-subtitle",
+                              "values": {
+                                "title": "Original Title",
+                                "title_zh": "公车痴汉测试标题",
+                                "duration": 7029,
+                                "has_chinese_subtitle": true,
+                                "is_uncensored_leak": false
+                              }
+                            }
+                          ]
+                        }
+                    """.trimIndent().toByteArray(Charsets.UTF_8),
+                )
+            },
+        )
+        val missav = MissavSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
+        val page = missav.searchSource.search(
+            FeedRequest(SiteId.MISSAV, query = "公交车 痴汉 中文字幕", scope = SearchScope.ALL),
+        )
+        assertEquals(1, page.items.size)
+        assertEquals("bf-395-chinese-subtitle", page.items[0].id)
+        assertEquals("https://missav.ws/bf-395-chinese-subtitle", page.items[0].url)
+        assertEquals(7029, page.items[0].durationSeconds)
+        assertEquals("中文字幕", page.items[0].extra["badge"])
+        assertEquals("https://cdn.mrstcdn.store/bf-395-chinese-subtitle/cover-t.jpg", page.items[0].coverUrl)
+
+        val emptyHttp = FakeHttpClientAdapter()
+        emptyHttp.onGet(searchUrl, body = searchHtml)
+        emptyHttp.onGet(
+            "https://missav.ws/build/assets/app.test123.js",
+            body = """window.recombeeClient=new L.ApiClient("missav-db","pub-token-fixture-value",{baseUri:"client-rapi-missav.missav.media"});""",
+        )
+        emptyHttp.onMatching(
+            predicate = { req -> req.url.startsWith("https://client-rapi-missav.missav.media/") },
+            responder = { req ->
+                SiteHttpResponse(200, req.url, body = """{"recommId":"rec-empty","recomms":[]}""".toByteArray())
+            },
+        )
+        val emptyPage = MissavSitePlugin(emptyHttp, rateLimitBackoffMs = 0L).searchSource.search(
+            FeedRequest(SiteId.MISSAV, query = "公交车 痴汉 中文字幕", scope = SearchScope.ALL),
+        )
+        assertTrue(emptyPage.items.isEmpty())
+    }
+
+    @Test
+    fun `missav tag search 404 falls back to full-text search`() = runTest {
+        val fakeHttp = FakeHttpClientAdapter()
+        fakeHttp.onGet("https://missav.ws/genres/%E8%87%AA%E5%AE%9A%E4%B9%89%E6%A0%87%E7%AD%BE", code = 404, body = "Not Found")
+        fakeHttp.onGet(
+            "https://missav.ws/search/%E8%87%AA%E5%AE%9A%E4%B9%89%E6%A0%87%E7%AD%BE",
+            body = """
+                <html><body>
+                <div class="thumbnail group">
+                    <a href="/abp-123"><img data-src="https://cdn.mrstcdn.store/abp-123.jpg" alt="ABP-123 Custom Tag Match" /></a>
+                    <span class="absolute">01:00:00</span>
+                    <div class="truncate"><a href="/abp-123">ABP-123 Custom Tag Match</a></div>
+                </div>
+                </body></html>
+            """.trimIndent(),
+        )
+        val missav = MissavSitePlugin(fakeHttp, rateLimitBackoffMs = 0L)
+        val feed = missav.searchSource.search(FeedRequest(SiteId.MISSAV, query = "自定义标签", scope = SearchScope.TAG))
+        assertEquals(listOf("abp-123"), feed.items.map { it.id })
     }
 
     @Test

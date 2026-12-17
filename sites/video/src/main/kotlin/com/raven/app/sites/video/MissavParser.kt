@@ -56,11 +56,13 @@ internal object MissavParser {
     }
 
     fun looksEmpty(doc: Document): Boolean {
-        if (doc.select("div.thumbnail.group").isNotEmpty()) return false
+        if (parseCards(doc).isNotEmpty()) return false
         val text = doc.text()
         return text.contains("沒有找到", ignoreCase = true) ||
             text.contains("没有找到", ignoreCase = true) ||
-            text.contains("No results", ignoreCase = true)
+            text.contains("No results", ignoreCase = true) ||
+            MissavRecombeeSearch.isRecombeeSearchPage(doc.outerHtml()) ||
+            doc.html().contains("window.searchQuery")
     }
 
     fun lastPage(doc: Document): Int? =

@@ -27,6 +27,12 @@ import kotlinx.coroutines.launch
  *
  * [ReaderPreferenceController] applies reader settings to the buffer.
  */
+internal data class ReaderPageBufferCallbacks(
+    val onRatiosUpdated: () -> Unit = {},
+    val onAlbumPageReady: (Int, Int) -> Unit = { _, _ -> },
+    val onOriginalFallback: () -> Unit = {},
+)
+
 internal class ReaderPageBufferController(
     private val scope: CoroutineScope,
     private val dispatchers: AppDispatchers,
@@ -38,9 +44,7 @@ internal class ReaderPageBufferController(
     private val autoTrim: ReaderAutoTrim,
     private val viewportDecodeBudget: () -> Long = { 0L },
     private val appendedBuffer: (String) -> ReaderBuffer<LoadedReaderPage>? = { null },
-    private val onRatiosUpdated: () -> Unit = {},
-    private val onAlbumPageReady: (Int, Int) -> Unit = { _, _ -> },
-    private val onOriginalFallback: () -> Unit = {},
+    private val callbacks: ReaderPageBufferCallbacks = ReaderPageBufferCallbacks(),
 ) {
     var preferOriginal: Boolean = false
     var upscaleMode: ImageUpscaleMode = ImageUpscaleMode.OFF
@@ -113,7 +117,7 @@ internal class ReaderPageBufferController(
                     .also { loaded ->
                         if (loaded.fellBackFromOriginal && !offlineOnly && !notifiedOriginalFallback) {
                             notifiedOriginalFallback = true
-                            onOriginalFallback()
+                            callbacks.onOriginalFallback()
                         }
                         autoTrim.onDecoded(state.value.mediaId, pageNumber, loaded)
                     }
@@ -137,10 +141,10 @@ internal class ReaderPageBufferController(
                 if (previous.albumBlockSize != null && previous.currentPage !in previous.bufferState.pages &&
                     previous.currentPage in bufState.pages
                 ) {
-                    onAlbumPageReady(previous.currentPage, previous.stripScrollOffsetPx)
+                    callbacks.onAlbumPageReady(previous.currentPage, previous.stripScrollOffsetPx)
                 }
                 if (bufState.ratios.isNotEmpty()) {
-                    onRatiosUpdated()
+                    callbacks.onRatiosUpdated()
                 }
             }
         }

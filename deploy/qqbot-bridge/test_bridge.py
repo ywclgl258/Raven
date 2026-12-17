@@ -199,7 +199,6 @@ class OutputBoundTest(unittest.TestCase):
     def test_reply_bound(self):
         with mock.patch.dict(os.environ, BASE_ENV, clear=True):
             config = bridge.load_config()
-        client = bridge.OmpBridge(config, intents=mock.Mock())
         sent = {}
 
         class Message:
@@ -208,9 +207,13 @@ class OutputBoundTest(unittest.TestCase):
             async def reply(self, **kwargs):
                 sent["content"] = kwargs["content"]
 
-        message = Message()
-        long_text = "x" * 5000
-        asyncio.run(client._reply(message, long_text))
+        async def _run():
+            client = bridge.OmpBridge(config, intents=mock.Mock())
+            message = Message()
+            long_text = "x" * 5000
+            await client._reply(message, long_text)
+
+        asyncio.run(_run())
         self.assertLessEqual(len(sent["content"]), bridge.REPLY_LIMIT)
 
 

@@ -660,7 +660,7 @@ class PowerShellValidationTests(unittest.TestCase):
         stale = "v0.0.1"
         hash_value = hashlib.sha256(b"offline APK fixture").hexdigest()
         site = (REPO_ROOT / "deploy/website/index.html").read_text(encoding="utf-8")
-        site, replacements = re.subn(r'(<code class="hash">)[0-9a-fA-F]{64}', rf"\g<1>{hash_value}", site)
+        site, replacements = re.subn(r'(<code\b[^>]*\bclass="hash"[^>]*>)[0-9a-fA-F]{64}', rf"\g<1>{hash_value}", site)
         self.assertEqual(1, replacements)
         cases = [{"name": "current page", "html": site, "error": ""}]
         for old, new, error in (

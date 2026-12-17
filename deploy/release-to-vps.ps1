@@ -187,10 +187,10 @@ function Assert-WebPage([string]$Html, [string]$Label, [string]$Version, [string
     Assert-WebLinks $current @("$githubRelease/tag/$tag") "$Label current changelog"
 
     $check = @([regex]::Matches($download, '(?s)<details\b[^>]*>(.*?)</details>') |
-        Where-Object { $_.Groups[1].Value -cmatch '<code\s+class="hash"\s*>' })
+        Where-Object { $_.Groups[1].Value -cmatch '<code\b[^>]*\bclass="hash"[^>]*>' })
     if ($check.Count -ne 1) { Fail "$Label checksum section was missing or ambiguous" }
     $checksum = $check[0].Groups[1].Value
-    $displayed = Get-WebField $checksum '<code\s+class="hash"\s*>\s*([0-9a-fA-F]{64})\s*</code>' "$Label displayed SHA-256"
+    $displayed = Get-WebField $checksum '<code\b[^>]*\bclass="hash"[^>]*>\s*([0-9a-fA-F]{64})\s*</code>' "$Label displayed SHA-256"
     if ($displayed.ToLowerInvariant() -cne $Sha256) {
         Fail "$Label displays SHA-256 $displayed but the verified APK is $Sha256"
     }

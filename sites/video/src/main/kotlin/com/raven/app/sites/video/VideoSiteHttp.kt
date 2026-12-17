@@ -68,6 +68,7 @@ internal object VideoSiteHttp {
         headers: Map<String, String> = emptyMap(),
         allowCache: Boolean = true,
         rateLimitBackoffMs: Long = 1_000L,
+        recognizesPage: ((String) -> Boolean)? = null,
     ): Pair<SiteHttpResponse, String> {
         val candidates = router.candidateHosts()
         val routeKey = http.currentRouteKey(candidates.map { "https://$it" })
@@ -79,7 +80,7 @@ internal object VideoSiteHttp {
             }
         }
         if (orderedHosts.isEmpty()) {
-            return fetchHtml(http, siteId, url, headers, allowCache, rateLimitBackoffMs)
+            return fetchHtml(http, siteId, url, headers, allowCache, rateLimitBackoffMs, recognizesPage)
         }
 
         var firstError: SiteException? = null
@@ -102,7 +103,12 @@ internal object VideoSiteHttp {
                         if (waitMs > 0L) delay(waitMs)
                         continue
                     }
-                    val text = VideoSiteResponse.ensureSuccess(response, siteId, checkChallenge = true)
+                    val text = VideoSiteResponse.ensureSuccess(
+                        response = response,
+                        siteId = siteId,
+                        checkChallenge = true,
+                        recognizesPage = recognizesPage,
+                    )
                     router.reportHostSuccess(host, routeKey)
                     return response to text
                 } catch (ce: CancellationException) {

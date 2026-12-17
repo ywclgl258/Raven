@@ -16,6 +16,7 @@ import com.raven.app.core.model.LikedTagWeight
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
+import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.hasEpisodes
 
 /**
@@ -82,22 +83,14 @@ internal fun buildPlayerUiState(
     val engineLoopRange = engine.loopRange.takeIfActive(currentEngine, VideoLoopRange.NONE)
     val engineSkipPrompt = local.activeSkipPrompt.takeIfActive(currentEngine, null)
     val engineOffline = currentEngine && engine.isOffline
-    val localDowngradePrompt = local.activeDowngradePrompt
-        .takeIfActive(currentEngine, null)
-        ?.takeIf { !engineOffline && !engine.isLocal && engineCurrentStream?.url == local.downgradePromptStreamUrl }
-    val enginePendingDowngrade = engine.pendingDowngrade
-        ?.takeIf { currentEngine && !engineOffline && !engine.isLocal && engineCurrentStream != null }
-        ?.takeIf { target == null || local.declinedDowngradeStreamKey != "${target.compositeKey}:${engineCurrentStream?.url}" }
-        ?.let { pending ->
-            val currentStream = requireNotNull(engineCurrentStream)
-            ActiveDowngradePrompt(
-                targetStream = pending.stream,
-                currentQualityLabel = currentStream.label.ifBlank { currentStream.quality },
-                targetQualityLabel = pending.stream.label.ifBlank { pending.stream.quality },
-                reasonLabel = pending.reason,
-            )
-        }
-    val engineDowngradePrompt = localDowngradePrompt ?: enginePendingDowngrade
+    val engineDowngradePrompt = resolveActiveDowngradePrompt(
+        target = target,
+        local = local,
+        engine = engine,
+        currentEngine = currentEngine,
+        engineOffline = engineOffline,
+        engineCurrentStream = engineCurrentStream,
+    )
     val combinedNotice = engine.lastNotice.takeIfActive(currentEngine, null) ?: local.localNotice
     return PlayerUiState(
         launchArgs = if (target?.watchLaterEpoch == local.ui.watchLaterOriginEpoch) target else target?.copy(watchLaterOrigin = null),
@@ -261,3 +254,28 @@ private fun downloadSlice(personal: PlayerPersonalBindings): DownloadSlice = Dow
 
 /** Returns [this] only while [active], otherwise the neutral [fallback]. */
 private fun <T> T.takeIfActive(active: Boolean, fallback: T): T = if (active) this else fallback
+
+private fun resolveActiveDowngradePrompt(
+    target: PlayerLaunchArgs?,
+    local: PlayerLocalState,
+    engine: PlayerEngineState,
+    currentEngine: Boolean,
+    engineOffline: Boolean,
+    engineCurrentStream: VideoStream?,
+): ActiveDowngradePrompt? {
+    val localPrompt = local.activeDowngradePrompt
+        .takeIfActive(currentEngine, null)
+        ?.takeIf { !engineOffline && !engine.isLocal && engineCurrentStream?.url == local.downgradePromptStreamUrl }
+    if (localPrompt != null) return localPrompt
+    if (!currentEngine || engineOffline || engine.isLocal || engineCurrentStream == null) return null
+    val pending = engine.pendingDowngrade ?: return null
+    if (target != null && local.declinedDowngradeStreamKey == "${target.compositeKey}:${engineCurrentStream.url}") {
+        return null
+    }
+    return ActiveDowngradePrompt(
+        targetStream = pending.stream,
+        currentQualityLabel = engineCurrentStream.label.ifBlank { engineCurrentStream.quality },
+        targetQualityLabel = pending.stream.label.ifBlank { pending.stream.quality },
+        reasonLabel = pending.reason,
+    )
+}

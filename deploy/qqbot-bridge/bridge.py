@@ -272,6 +272,10 @@ def group_allowed(config: Config, group_openid: str | None, member_openid: str |
 
 class OmpBridge(botpy.Client):
     def __init__(self, config: Config, **kwargs):
+        try:
+            asyncio.get_event_loop()
+        except RuntimeError:
+            asyncio.set_event_loop(asyncio.new_event_loop())
         super().__init__(**kwargs)
         self._config = config
 

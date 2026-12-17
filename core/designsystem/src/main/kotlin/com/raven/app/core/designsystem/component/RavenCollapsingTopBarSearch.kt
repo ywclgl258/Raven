@@ -53,9 +53,7 @@ private fun rememberExpandableSearchState(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val searchFocusRequester = remember { FocusRequester() }
-    var wasExpanded by remember { mutableStateOf(searchExpanded) }
     var userExpandTick by remember { mutableIntStateOf(0) }
-    var lastHandledExpandTick by remember { mutableIntStateOf(0) }
 
     val targetProgress = if (searchExpanded) 1f else 0f
     val expandProgressState = animateFloatAsState(
@@ -92,6 +90,39 @@ private fun rememberExpandableSearchState(
         collapseSearch()
     }
 
+    ExpandableSearchFocusEffect(
+        searchExpanded = searchExpanded,
+        searchQuery = searchQuery,
+        userExpandTick = userExpandTick,
+        searchFocusRequester = searchFocusRequester,
+    )
+
+    val metrics = rememberExpandableSearchBarMetrics(collapseFraction, titleAlpha)
+    return ExpandableSearchUiState(
+        readExpandProgress = readExpandProgress,
+        isAnimating = isAnimating,
+        showRestingRow = showRestingRow,
+        showActiveRow = showActiveRow,
+        searchFocusRequester = searchFocusRequester,
+        expandSearchFromUser = expandSearchFromUser,
+        collapseSearch = collapseSearch,
+        clampedTitleAlpha = metrics.clampedTitleAlpha,
+        barMinHeight = metrics.barMinHeight,
+        resolvedTitleStyle = metrics.resolvedTitleStyle,
+    )
+}
+
+@Composable
+private fun ExpandableSearchFocusEffect(
+    searchExpanded: Boolean,
+    searchQuery: String,
+    userExpandTick: Int,
+    searchFocusRequester: FocusRequester,
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var wasExpanded by remember { mutableStateOf(searchExpanded) }
+    var lastHandledExpandTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(searchExpanded, userExpandTick) {
         if (searchExpanded) {
             val explicitUserExpand = userExpandTick != lastHandledExpandTick
@@ -109,20 +140,6 @@ private fun rememberExpandableSearchState(
             keyboardController?.hide()
         }
     }
-
-    val metrics = rememberExpandableSearchBarMetrics(collapseFraction, titleAlpha)
-    return ExpandableSearchUiState(
-        readExpandProgress = readExpandProgress,
-        isAnimating = isAnimating,
-        showRestingRow = showRestingRow,
-        showActiveRow = showActiveRow,
-        searchFocusRequester = searchFocusRequester,
-        expandSearchFromUser = expandSearchFromUser,
-        collapseSearch = collapseSearch,
-        clampedTitleAlpha = metrics.clampedTitleAlpha,
-        barMinHeight = metrics.barMinHeight,
-        resolvedTitleStyle = metrics.resolvedTitleStyle,
-    )
 }
 
 private data class ExpandableSearchBarMetrics(

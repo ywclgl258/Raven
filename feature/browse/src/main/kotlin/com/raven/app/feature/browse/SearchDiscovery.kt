@@ -44,16 +44,8 @@ internal fun SearchDiscoveryPanel(
     val listState = rememberLazyListState()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val hideIme = { focus.clearFocus(); keyboard?.hide() }
-    val savedWithDismiss = SavedSearchActions(
-        onSelectHistory = { hideIme(); saved.onSelectHistory(it) },
-        onRemoveHistory = saved.onRemoveHistory,
-        onClearHistory = saved.onClearHistory,
-        onSaveSearch = saved.onSaveSearch,
-        onApplySavedSearch = { hideIme(); saved.onApplySavedSearch(it) },
-        onDeleteSavedSearch = saved.onDeleteSavedSearch,
-        onDismissSavedNotice = saved.onDismissSavedNotice,
-    )
+    val hideIme: () -> Unit = { focus.clearFocus(); keyboard?.hide() }
+    val savedWithDismiss = saved.withImeDismiss(hideIme)
     RavenReselectScrollEffect(listState)
     LazyColumn(
         state = listState,
@@ -112,6 +104,16 @@ internal fun SearchDiscoveryPanel(
         }
     }
 }
+
+private fun SavedSearchActions.withImeDismiss(hideIme: () -> Unit): SavedSearchActions = SavedSearchActions(
+    onSelectHistory = { hideIme(); onSelectHistory(it) },
+    onRemoveHistory = onRemoveHistory,
+    onClearHistory = onClearHistory,
+    onSaveSearch = onSaveSearch,
+    onApplySavedSearch = { hideIme(); onApplySavedSearch(it) },
+    onDeleteSavedSearch = onDeleteSavedSearch,
+    onDismissSavedNotice = onDismissSavedNotice,
+)
 
 @Composable
 internal fun ReportSearchListTop(state: LazyListState, onAtTopChange: ((Boolean) -> Unit)?) {
