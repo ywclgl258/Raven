@@ -30,13 +30,22 @@ internal fun extractFeedTotalPages(doc: Document): Int? {
 }
 
 internal fun extractDirectoryTotalPages(doc: Document): Int? {
-    val path = GalleryUrlUtils.parseUri(doc.location())?.rawPath.orEmpty()
+    val uri = GalleryUrlUtils.parseUri(doc.location())
+    val path = uri?.rawPath.orEmpty()
     if (path.startsWith("/en/parody/") || path.startsWith("/en/parodies")) return 1
-    if (path.startsWith("/en/characters")) return maxPageWithPrefix(doc, "/en/characters/")
-    return maxPageWithPrefix(doc, "/en/cosers/")
+    if (path.startsWith("/en/characters")) return maxPageWithPrefix(doc, "/en/characters/", queryKey = null)
+    // A filtered coser grid only paginates within the same `coserName` query; unfiltered pager
+    // links (`/en/cosers/N`) describe a different listing.
+    val coserName = uri?.let { GalleryUrlUtils.queryParameter(it, "coserName") }
+    return maxPageWithPrefix(doc, "/en/cosers/", queryKey = "coserName", currentQuery = coserName)
 }
 
-private fun maxPageWithPrefix(doc: Document, prefix: String): Int? {
+private fun maxPageWithPrefix(
+    doc: Document,
+    prefix: String,
+    queryKey: String? = null,
+    currentQuery: String? = null,
+): Int? {
     val baseUrl = doc.location().ifBlank { GALLERY_EPIC_DESCRIPTOR.baseUrl }
     return doc.select("a[href]").mapNotNull { anchor ->
         val resolved = GalleryUrlUtils.resolveAbsoluteUrl(
@@ -46,6 +55,9 @@ private fun maxPageWithPrefix(doc: Document, prefix: String): Int? {
         val uri = GalleryUrlUtils.parseUri(resolved) ?: return@mapNotNull null
         val host = uri.host?.lowercase() ?: return@mapNotNull null
         if (!GALLERY_EPIC_DESCRIPTOR.matchesHost(host)) return@mapNotNull null
+        if (queryKey != null &&
+            !GalleryUrlUtils.queryParameter(uri, queryKey).equals(currentQuery, ignoreCase = true)
+        ) return@mapNotNull null
         val candidatePath = uri.rawPath.orEmpty()
         if (!candidatePath.startsWith(prefix)) return@mapNotNull null
         candidatePath.removePrefix(prefix).trim('/').toIntOrNull()?.takeIf { it > 0 }

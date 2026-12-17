@@ -30,6 +30,8 @@ internal object CoswivesParsers {
     private val IMAGE_STRING = Regex("\"([^\"]+)\"")
     private val RAW_IMAGES_ARRAY = Regex("""imagesArray\\?"\s*:\s*\[(.*?)\]""", RegexOption.DOT_MATCHES_ALL)
     private val NON_ALNUM = Regex("[^a-z0-9]+")
+    private const val PAGER_BUTTON_SELECTOR =
+        "nav button, .pager button, [class*=pager] button, [class*=pagination] button, [class*=Pagination] button"
 
     fun postId(rawUrl: String, descriptor: SiteDescriptor): String? {
         val absolute = GalleryUrlUtils.resolveAbsoluteUrl(rawUrl, descriptor.baseUrl) ?: return null
@@ -79,8 +81,12 @@ internal object CoswivesParsers {
             )
         }.distinctBy { it.id }
 
+    /** Only buttons inside the pager nav count; unrelated page buttons (e.g. counters) do not. */
     fun totalPages(doc: Document): Int? =
-        doc.select("button").mapNotNull { it.text().trim().toIntOrNull() }.filter { it > 1 }.maxOrNull()
+        doc.select(PAGER_BUTTON_SELECTOR)
+            .mapNotNull { it.text().trim().toIntOrNull() }
+            .filter { it > 1 }
+            .maxOrNull()
 
     fun parseDetail(doc: Document, descriptor: SiteDescriptor): CoswivesDetailData {
         val title = GalleryUrlUtils.cleanHtmlText(doc.selectFirst("h1")?.text().orEmpty())

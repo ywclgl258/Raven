@@ -119,6 +119,9 @@ internal fun buildEveriaConfig(): PhotoSiteConfig = PhotoSiteConfig(
         itemSelectors = listOf("div.rt-holder", "article.blog-entry", "article.post"),
         linkSelectors = listOf("h3.entry-title a[href]", "h2.entry-title a[href]", "a.thumbnail-link[href]"),
         thumbSelectors = listOf("img.rt-img-responsive", "div.thumbnail img", "img"),
+        // Sidebar "recent/featured" widgets repeat the card markup outside the archive column;
+        // scoping to the main column keeps empty searches from returning those fake items.
+        primaryContainerSelector = "#main, main",
         dateSelector = "time",
     ),
     imageSpec = ImageExtractionSpec.DomImages(

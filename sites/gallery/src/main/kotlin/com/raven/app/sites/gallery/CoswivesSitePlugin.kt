@@ -43,7 +43,8 @@ class CoswivesSitePlugin(
     override val supportedScopes = descriptor.searchScopes.toSet()
     override val linkResolver: LinkResolver = this
 
-    override fun supportedSorts(request: FeedRequest): List<FeedSort> = descriptor.feedSorts
+    override fun supportedSorts(request: FeedRequest): List<FeedSort> =
+        if (isSearchLike(request)) listOf(FeedSort.NEWEST) else descriptor.feedSorts
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.NEWEST)
 
     override suspend fun loadHome(language: ComicLanguage): HomeFeed {
@@ -66,7 +67,12 @@ class CoswivesSitePlugin(
         val normalized = request.copy(page = page)
         val url = resolveFeedUrl(normalized)
             ?: throw SiteException.Unsupported("CosWives 不支持该列表路由", id)
-        val (doc, fromCache) = fetchGalleryDocument(http, DESCRIPTOR, url)
+        val (doc, fromCache) = try {
+            fetchGalleryDocument(http, DESCRIPTOR, url)
+        } catch (error: SiteException.NotFound) {
+            if (isSearchLike(normalized)) return FeedPage(items = emptyList(), title = feedTitle(normalized))
+            throw error
+        }
         if (resolve(doc.location()) != resolve(url)) {
             throw SiteException.ParseError("CosWives 返回了其他列表或页码", id)
         }

@@ -10,6 +10,7 @@ import com.raven.app.core.model.GalleryPage
 import com.raven.app.core.model.HomeFeed
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
@@ -72,7 +73,18 @@ internal open class PagedAlbumSite(
 
     override suspend fun search(request: FeedRequest): FeedPage {
         if (request.scope !in supportedScopes) throw SiteException.Unsupported("不支持此搜索范围", id)
-        return if (request.query.isNullOrBlank()) FeedPage(emptyList()) else loadFeed(request)
+        if (request.query.isNullOrBlank()) return FeedPage(emptyList())
+        return try {
+            loadFeed(request)
+        } catch (error: SiteException.NotFound) {
+            // A scoped archive slug that does not exist falls back to the site's keyword search;
+            // a 404 on the keyword search itself simply means "no results".
+            if (request.scope != SearchScope.ALL && SearchScope.ALL in supportedScopes) {
+                loadFeed(request.copy(scope = SearchScope.ALL))
+            } else {
+                FeedPage(items = emptyList(), title = request.query)
+            }
+        }
     }
 
     override val gallerySource: GallerySource = this

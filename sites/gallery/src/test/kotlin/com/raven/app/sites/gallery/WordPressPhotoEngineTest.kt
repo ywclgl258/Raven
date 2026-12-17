@@ -165,8 +165,10 @@ class WordPressPhotoEngineTest {
         val parseErr = runCatching { plugin.searchSource.search(FeedRequest(SiteId.EVERIA, query = "broken")) }.exceptionOrNull()
         assertTrue(parseErr is SiteException.ParseError)
 
-        val notFound = runCatching { plugin.searchSource.search(FeedRequest(SiteId.EVERIA, query = "notfound")) }.exceptionOrNull()
-        assertTrue(notFound is SiteException.NotFound)
+        // A 404 on the keyword search itself is "no results", not a broken listing.
+        val notFound = plugin.searchSource.search(FeedRequest(SiteId.EVERIA, query = "notfound"))
+        assertTrue(notFound.items.isEmpty())
+        assertFalse(notFound.hasMore)
 
         val rateLimit = runCatching { plugin.searchSource.search(FeedRequest(SiteId.EVERIA, query = "ratelimit")) }.exceptionOrNull()
         assertTrue(rateLimit is SiteException.RateLimited)

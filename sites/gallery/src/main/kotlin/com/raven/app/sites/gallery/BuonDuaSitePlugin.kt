@@ -54,7 +54,7 @@ private object BuonDuaRoutes : AlbumRoutes(
         val query = request.query?.trim().orEmpty()
         if (request.scope !in descriptor.searchScopes) return null
         val url = when {
-            request.scope == SearchScope.TAG -> "$base/tag/${gallerySlug(query) ?: return null}"
+            request.scope == SearchScope.TAG -> "$base/tag/${archiveSlug(query) ?: return null}"
             query.isNotBlank() -> "$base/?search=${HtmlUrlCleaner.encodeQueryParam(query)}"
             else -> when (request.section) {
                 null, "hot" -> "$base/hot"
@@ -106,7 +106,12 @@ private object BuonDuaRoutes : AlbumRoutes(
         tags = tags(doc, ".article-tags a[href]"),
     )
 
-    override fun isEmptySearch(doc: Document) = doc.selectFirst(".view-list pre")?.text()?.startsWith("No item", ignoreCase = true) == true
+    override fun isEmptySearch(doc: Document): Boolean {
+        val notice = doc.selectFirst(".view-list pre, #system-message, .alert")?.text().orEmpty()
+        return notice.startsWith("No item", ignoreCase = true) ||
+            notice.contains("no results", ignoreCase = true) ||
+            doc.text().contains("No item found", ignoreCase = true)
+    }
 
     override fun items(doc: Document): List<MediaItem> {
         val links = doc.select("a[href]").groupBy { it.absUrl("href") }

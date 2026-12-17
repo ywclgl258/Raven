@@ -11,11 +11,15 @@ internal fun WordPressPhotoRoutes.resolveWordPressPathLink(
     segments: List<String>,
     queryParams: Map<String, String>,
 ): ResolvedLink? {
-    val page = extractWpPathPage(segments)
+    val page = resolvePathPage(segments, queryParams)
     val searchQuery = queryParams[scheme.searchQueryParam]?.trim()
     if (!searchQuery.isNullOrEmpty()) {
         if (descriptor.searchScopes.isEmpty()) return null
         return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = searchQuery, page = page))
+    }
+    if (segments.size >= 2 && segments[0].equals("search", ignoreCase = true)) {
+        if (descriptor.searchScopes.isEmpty()) return null
+        return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = segments[1], page = page))
     }
     if (segments.size >= 2 && segments[0].equals("category", ignoreCase = true)) {
         return ResolvedLink.Feed(FeedRequest(siteId = siteId, category = segments[1], page = page))
@@ -58,10 +62,19 @@ internal fun WordPressPhotoRoutes.resolveQueryParamPathLink(
     segments: List<String>,
     queryParams: Map<String, String>,
 ): ResolvedLink? {
-    val queryPage = queryParams[scheme.pageQueryParam]?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+    val queryPage = maxOf(
+        queryParams[scheme.pageQueryParam]?.toIntOrNull()?.takeIf { it > 0 } ?: 1,
+        queryParams["paged"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1,
+        extractWpPathPage(segments),
+    )
+    // `/?s=<q>` and `/search/<q>/` are the same search listing after WordPress normalisation.
+    val searchParam = queryParams["s"]?.trim()
+    if (!searchParam.isNullOrEmpty()) {
+        if (descriptor.searchScopes.isEmpty()) return null
+        return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = searchParam, page = queryPage))
+    }
     if (segments.size >= 2 && segments[0].equals("search", ignoreCase = true)) {
-        val page = extractWpPathPage(segments)
-        return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = segments[1], page = page))
+        return ResolvedLink.Feed(FeedRequest(siteId = siteId, query = segments[1], page = queryPage))
     }
     if (segments.size >= 2 && segments[0].equals("pages", ignoreCase = true)) {
         val slug = segments[1]
@@ -97,6 +110,9 @@ private fun stripWpPageSuffix(segments: List<String>): List<String> {
 
 private fun List<String>.equalsIgnoreCase(other: List<String>): Boolean =
     size == other.size && indices.all { this[it].equals(other[it], ignoreCase = true) }
+
+private fun resolvePathPage(segments: List<String>, queryParams: Map<String, String>): Int =
+    maxOf(extractWpPathPage(segments), queryParams["paged"]?.toIntOrNull()?.takeIf { it > 0 } ?: 1)
 
 private fun extractWpPathPage(segments: List<String>): Int {
     val pageIdx = segments.indexOfFirst { it.equals("page", ignoreCase = true) }

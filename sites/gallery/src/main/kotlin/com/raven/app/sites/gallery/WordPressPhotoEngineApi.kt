@@ -107,11 +107,21 @@ internal suspend fun WordPressPhotoEngine.loadDirectoryEntries(
     page: Int,
     query: String?,
 ): List<DirectoryEntry> {
-    val url = dirConfig.urlBuilder(descriptor.baseUrl, section, page.coerceAtLeast(1), query)
+    val requestedPage = page.coerceAtLeast(1)
+    val url = dirConfig.urlBuilder(descriptor.baseUrl, section, requestedPage, query)
         ?: return emptyList()
-    val (doc, _) = this.fetchDocument(url)
-    val entries = dirConfig.parser(doc, descriptor)
-    if (entries.isEmpty() && !looksEmpty(doc)) {
+    val (doc, _) = try {
+        this.fetchDocument(url)
+    } catch (error: SiteException.NotFound) {
+        // Index pages past the last page are simply the end of the directory.
+        if (requestedPage > 1) return emptyList()
+        throw error
+    }
+    val parsed = dirConfig.parser(doc, descriptor)
+    // The characters index has no server-side name filter, so its search box matches locally.
+    val nameFilter = query?.trim()?.takeIf { it.isNotEmpty() && section.startsWith("characters", ignoreCase = true) }
+    val entries = if (nameFilter == null) parsed else parsed.filter { it.title.contains(nameFilter, ignoreCase = true) }
+    if (entries.isEmpty() && nameFilter == null && !looksEmpty(doc)) {
         RavenLog.w(PHOTO_ENGINE_LOG_TAG, "${descriptor.id.value} directory empty section=$section url=${LogRedactor.redactUrl(url)}")
         throw SiteException.ParseError(
             message = "${descriptor.displayName} 目录未返回可识别条目",

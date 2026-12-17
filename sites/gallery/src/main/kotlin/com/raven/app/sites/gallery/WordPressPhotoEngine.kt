@@ -75,8 +75,12 @@ class WordPressPhotoEngine(
     override val isDirectorySearch: Boolean
         get() = config.directoryConfig?.isDirectorySearch == true
 
+    /** GalleryEpic author names resolve through the cosers directory instead of keyword search. */
     override fun isDirectorySearch(scope: SearchScope): Boolean =
-        isDirectorySearch && scope == SearchScope.ALL
+        isDirectorySearch && (
+            scope == SearchScope.ALL ||
+                (config.routeScheme is PhotoRouteScheme.GalleryEpicRoutes && scope == SearchScope.AUTHOR)
+            )
 
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
         supportedSorts(FeedRequest(siteId = descriptor.id, query = "search", scope = scope))

@@ -124,10 +124,29 @@ internal object GalleryUrlUtils {
         GalleryChallengeDetector.isChallengeHtml(body, cfMitigatedHeader)
 }
 
-/** A single decoded archive slug, never a path supplied by a search term or a shared link. */
+/**
+ * A single decoded archive slug, never a path supplied by a search term or a shared link.
+ *
+ * Dots stay legal inside a title (`Vol.1`, `Dr. Stone`); only standalone `.`/`..` path segments
+ * and the URL-hostile characters are rejected.
+ */
 internal fun gallerySlug(value: String): String? = value.trim()
-    .takeIf { it.length in 1..160 && it.none { ch -> ch.isISOControl() || ch in "/\\?#%." } }
+    .takeIf { slug ->
+        slug.length in 1..160 && slug != "." && slug != ".." &&
+            slug.none { ch -> ch.isISOControl() || ch in "/\\?#%" }
+    }
     ?.let(HtmlUrlCleaner::encodePathSegment)
 
-internal fun archiveSlug(term: String): String? =
-    gallerySlug(term.lowercase().split(' ').filter(String::isNotBlank).joinToString("-"))
+/** Lowercases and hyphenates a search term into the site's archive slug shape. */
+internal fun archiveSlug(term: String): String? {
+    val slug = term.lowercase()
+        .split(SLUG_SEPARATORS)
+        .map { it.trim('.', '-') }
+        .filter(String::isNotBlank)
+        .joinToString("-")
+        .replace(SLUG_DASH_RUN, "-")
+    return gallerySlug(slug)
+}
+
+private val SLUG_SEPARATORS = Regex("[\\s/\\\\?#%]+")
+private val SLUG_DASH_RUN = Regex("-{2,}")

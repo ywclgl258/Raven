@@ -764,11 +764,11 @@ class GallerySitesPluginsTest {
     fun galleryEpicScopesDirectorySearchOnlyToAllExtractsWpCardTagsAndEmitsChineseErrorsWithoutUrls() = runTest {
         val fakeHttp = FakeHttpClientAdapter()
 
-        // 1. GalleryEpic isDirectorySearch(scope): true only for ALL, false for AUTHOR / CHARACTER
+        // 1. GalleryEpic isDirectorySearch(scope): ALL and AUTHOR names use the directory; CHARACTER stays a feed
         val epic = GalleryEpicSitePlugin(fakeHttp)
         assertTrue(epic.searchSource.isDirectorySearch)
         assertTrue(epic.searchSource.isDirectorySearch(SearchScope.ALL))
-        assertFalse(epic.searchSource.isDirectorySearch(SearchScope.AUTHOR))
+        assertTrue(epic.searchSource.isDirectorySearch(SearchScope.AUTHOR))
         assertFalse(epic.searchSource.isDirectorySearch(SearchScope.CHARACTER))
 
         // 2. WordPress card tag-* / category-* classes & a[rel=tag] are safely extracted into MediaItem.tags
@@ -1015,7 +1015,11 @@ class GallerySitesPluginsTest {
               <a href="/en/coser/291/1"><img src="https://static.galleryepic.xyz/image/aaaaaaaa-1111-4111-8111-111111111111" /><h3>Sample Cosplayer</h3></a>
               <a href="/en/coser/292/1"><h3>Second Cosplayer</h3></a>
               <a href="https://example.invalid/en/coser/1/1"><h3>Foreign entry</h3></a>
-            </div><nav><a href="/en/cosers/1">1</a><a href="/en/cosers/2">2</a><a href="/en/cosers/22">22</a></nav></body></html>
+            </div><nav>
+              <a href="/en/cosers/1?coserName=sample%3Amodel">1</a>
+              <a href="/en/cosers/2?coserName=sample%3Amodel">2</a>
+              <a href="/en/cosers/22?coserName=sample%3Amodel">22</a>
+            </nav></body></html>
         """.trimIndent()
 
         private val GALLERYEPIC_SERIES_HTML = """

@@ -44,6 +44,7 @@ internal object CosersloveParsers {
     private const val UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     private val ALBUM_PATH = Regex("/album/($UUID)(?:/\\d+)?/?")
     private val VIDEO_PATH = Regex("/video/($UUID)/?")
+    private val COSER_PATH = Regex("/coser/($UUID)(?:/page/(\\d+))?/?")
     private val LEGACY_STREAM = Regex("https://img\\.coserslove\\.com/videos/($UUID)/[A-Za-z0-9_-]+/master\\.m3u8")
     private val STREAM_SEGMENT = Regex("[A-Za-z0-9_~-][A-Za-z0-9_.~-]*")
     private val IMAGE_PATH = Regex("https://img\\.coserslove\\.com/pic/($UUID)/($UUID)/(?:md|lg|xl)\\.avif")
@@ -55,6 +56,22 @@ internal object CosersloveParsers {
     fun albumId(url: String): String? = pathOf(url)?.let { path ->
         ALBUM_PATH.matchEntire(path)?.groupValues?.get(1)
     }
+
+    fun coserId(url: String): String? = pathOf(url)?.let { path ->
+        COSER_PATH.matchEntire(path)?.groupValues?.get(1)
+    }
+
+    fun coserPage(url: String): Int = pathOf(url)?.let { path ->
+        COSER_PATH.matchEntire(path)?.groupValues?.get(2)?.toIntOrNull()
+    }?.takeIf { it > 0 } ?: 1
+
+    /** True when a search term is a coser/album UUID rather than a human-readable keyword. */
+    fun isUuid(value: String): Boolean = ALBUM_ID.matches(value.trim())
+
+    fun canonicalCoserUrl(coserId: String): String = "$COSERSLOVE_BASE_URL/coser/$coserId"
+
+    fun coserFeedUrl(coserId: String, page: Int): String =
+        if (page <= 1) canonicalCoserUrl(coserId) else canonicalCoserUrl(coserId) + "/page/" + page
 
     fun videoId(url: String): String? = pathOf(url)?.let { path ->
         VIDEO_PATH.matchEntire(path)?.groupValues?.get(1)

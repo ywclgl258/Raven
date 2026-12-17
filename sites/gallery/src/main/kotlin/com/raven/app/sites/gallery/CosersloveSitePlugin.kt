@@ -73,11 +73,16 @@ class CosersloveSitePlugin(
 
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val section = request.section?.trim().orEmpty().ifBlank { COSERSLOVE_LATEST_SECTION }
+        val page = request.page.coerceAtLeast(1)
+        if (section == COSERSLOVE_COSER_SECTION) {
+            val coserId = request.category?.trim()?.takeIf(CosersloveParsers::isUuid)
+                ?: throw SiteException.Unsupported("CosersLove 模特频道不可用", id)
+            return loadCoserFeed(coserId, page)
+        }
         val matchingCategory = section == COSERSLOVE_VIDEO_SECTION && request.category == section
         if (!request.query.isNullOrBlank() || (!request.category.isNullOrBlank() && !matchingCategory) || request.scope != SearchScope.ALL) {
             throw SiteException.Unsupported("CosersLove 仅支持最新图集与视频频道", id)
         }
-        val page = request.page.coerceAtLeast(1)
         if (section == COSERSLOVE_VIDEO_SECTION && request.cursor != ALBUM_CURSOR) {
             try {
                 val (items, more) = videoSitemap.pageSlice(videoSitemap.loadVideos(), page)
@@ -112,10 +117,15 @@ class CosersloveSitePlugin(
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
         if (query.isEmpty()) return FeedPage(items = emptyList(), title = SEARCH_TITLE)
-        if (request.scope != SearchScope.ALL) {
+        val page = request.page.coerceAtLeast(1)
+        // A clicked author carries the coser UUID, which keyword search cannot answer (0 results).
+        // Open the coser's own album feed instead; anything else searches by the readable name.
+        if (request.scope == SearchScope.AUTHOR && CosersloveParsers.isUuid(query)) {
+            return loadCoserFeed(query, page)
+        }
+        if (request.scope !in setOf(SearchScope.ALL, SearchScope.AUTHOR)) {
             throw SiteException.Unsupported("CosersLove 仅支持关键词搜索", id)
         }
-        val page = request.page.coerceAtLeast(1)
         val keyword = HtmlUrlCleaner.encodeQueryParam(query)
         val suffix = if (page > 1) "&page=$page" else ""
         val body = withRetry { fetchText("$COSERSLOVE_BASE_URL/api/search.json?q=$keyword$suffix", SiteRequestKind.API) }
@@ -282,6 +292,16 @@ class CosersloveSitePlugin(
 
     override fun resolve(url: String): ResolvedLink? {
         val path = CosersloveParsers.pathOf(url) ?: return null
+        CosersloveParsers.coserId(url)?.let { coserId ->
+            return ResolvedLink.Feed(
+                FeedRequest(
+                    siteId = id,
+                    section = COSERSLOVE_COSER_SECTION,
+                    category = coserId,
+                    page = CosersloveParsers.coserPage(url),
+                ),
+            )
+        }
         CosersloveParsers.albumId(url)?.let { albumId ->
             return ResolvedLink.Gallery(id, albumId, CosersloveParsers.canonicalAlbumUrl(albumId))
         }
@@ -297,11 +317,29 @@ class CosersloveSitePlugin(
     override fun canonicalize(url: String): String? = when (val link = resolve(url)) {
         is ResolvedLink.Gallery -> link.canonicalUrl
         is ResolvedLink.Video -> link.canonicalUrl
-        is ResolvedLink.Feed -> {
+        is ResolvedLink.Feed -> if (link.request.section == COSERSLOVE_COSER_SECTION) {
+            link.request.category?.let { CosersloveParsers.coserFeedUrl(it, link.request.page) }
+        } else {
             val path = CosersloveParsers.feedPath(link.request.section, link.request.page).orEmpty()
             if (path.isBlank()) COSERSLOVE_BASE_URL + "/" else COSERSLOVE_BASE_URL + "/" + path
         }
         else -> null
+    }
+
+    /** Coser pages reuse the same masonry album grid as the home feed. */
+    private suspend fun loadCoserFeed(coserId: String, page: Int): FeedPage {
+        val doc = Jsoup.parse(
+            fetchText(CosersloveParsers.coserFeedUrl(coserId, page)),
+            COSERSLOVE_BASE_URL,
+        )
+        val items = CosersloveParsers.parseCards(doc)
+        val hasMore = doc.selectFirst("a[rel=next], a[aria-label='Next page']") != null
+        return FeedPage(
+            items = items,
+            nextPage = if (hasMore) page + 1 else null,
+            hasMore = hasMore,
+            title = "Coser",
+        )
     }
 
     private suspend fun resolveVideoAlbum(url: String): String? {
@@ -334,8 +372,10 @@ class CosersloveSitePlugin(
 internal fun SiteHttpResponse.cosersloveText(optional: Boolean = false): String {
     val id = SiteId.COSERSLOVE
     val text = bodyText()
+    val jsonBody = header("Content-Type")?.contains("json", ignoreCase = true) == true ||
+        text.trimStart().let { it.startsWith("{") || it.startsWith("[") }
     val challenge = header("cf-mitigated").equals("challenge", ignoreCase = true) ||
-        text.take(4096).contains("Just a moment", ignoreCase = true)
+        (!jsonBody && text.take(4096).contains("Just a moment", ignoreCase = true))
     if (challenge || code == 403) throw SiteException.Forbidden(challenge, "CosersLove 访问受限", id)
     if (isSuccessful) return text
     if (optional && code == 404) return ""
