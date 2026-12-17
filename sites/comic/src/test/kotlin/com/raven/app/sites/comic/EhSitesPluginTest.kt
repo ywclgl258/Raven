@@ -668,7 +668,7 @@ class EhSitesPluginTest {
 
         val request = FeedRequest(
             siteId = SiteId.EHENTAI,
-            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("big-breasts", "guro")),
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("big breasts", "guro")),
         )
         val results = eh.searchSource.search(request)
         val searchUrl = ComicUrl.requireParse(http.recordedRequests.last().url)

@@ -402,7 +402,7 @@ class HitomiSitePluginTest {
         val search = HitomiSitePlugin(http).searchSource
         val request = FeedRequest(
             siteId = SiteId.HITOMI,
-            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("female:sole-female")),
+            advancedFilters = AdvancedSearchFilters(excludeTags = listOf("female:sole_female")),
         )
         val expected = (listOf(708, 709) + (707 downTo 701) + (699 downTo 696)).map(Int::toString)
 
@@ -481,14 +481,14 @@ class HitomiSitePluginTest {
             ),
             excludeTags = listOf("big breasts", "dark-skin", "female:sole-female"),
         )
-        assertEquals("elf -big_breasts -dark_skin -female:sole_female", built)
+        assertEquals("elf -big_breasts -dark-skin -female:sole-female", built)
         val parsed = HitomiSitePlugin.parseTerms(built)
         assertEquals(
             listOf(
                 HitomiSitePlugin.SearchTerm(false, "elf"),
                 HitomiSitePlugin.SearchTerm(true, "big breasts"),
-                HitomiSitePlugin.SearchTerm(true, "dark skin"),
-                HitomiSitePlugin.SearchTerm(true, "female:sole female"),
+                HitomiSitePlugin.SearchTerm(true, "dark-skin"),
+                HitomiSitePlugin.SearchTerm(true, "female:sole-female"),
             ),
             parsed,
         )

@@ -120,7 +120,7 @@ class HitomiSitePlugin @JvmOverloads constructor(
         internal val SHA256_HASH_REGEX = Regex("""^[0-9a-f]{64}$""")
         internal val GALLERY_PATH_REGEX = Regex("""^/(?:galleries/(\d+)|(?:doujinshi|manga|cg|gamecg|artistcg|imageset)/[^/]+-(\d+))\.html$""")
         internal val READER_PATH_REGEX = Regex("""^/reader/(\d+)\.html$""")
-        internal val HITOMI_TERM_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
+        internal val HITOMI_TERM_SEPARATOR_REGEX = Regex("[_\\s]+")
 
         internal val POPULAR_SECTION_PERIODS: Map<String, String> = mapOf(
             "popular_today" to "today",

@@ -99,6 +99,7 @@ internal fun jmcomicSearchSource(plugin: JmcomicSitePlugin): SearchSource = obje
         SearchScope.ALL,
         SearchScope.TAG,
         SearchScope.AUTHOR,
+        SearchScope.CHARACTER,
     )
 
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = JmcomicSitePlugin.SEARCH_SORTS

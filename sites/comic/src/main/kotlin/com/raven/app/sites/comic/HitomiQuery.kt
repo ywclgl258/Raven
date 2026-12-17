@@ -17,9 +17,9 @@ internal fun HitomiSitePlugin.buildQuery(request: FeedRequest, excludeTags: List
     }
     if (raw.isNotEmpty()) {
         val formatted = when (request.scope) {
-            SearchScope.AUTHOR -> if (raw.contains(':')) raw else "artist:${raw.replace(' ', '_')}"
-            SearchScope.CHARACTER -> if (raw.contains(':')) raw else "character:${raw.replace(' ', '_')}"
-            SearchScope.TAG -> if (raw.contains(':')) raw else "tag:${raw.replace(' ', '_')}"
+            SearchScope.AUTHOR -> scopedHitomiQuery("artist", raw)
+            SearchScope.CHARACTER -> scopedHitomiQuery("character", raw)
+            SearchScope.TAG -> scopedHitomiQuery("tag", raw)
             SearchScope.ALL -> raw
         }
         parts.add(formatted)
@@ -31,6 +31,24 @@ internal fun HitomiSitePlugin.buildQuery(request: FeedRequest, excludeTags: List
     excludeTags.mapNotNull { formatHitomiTerm(it, exclude = true) }.forEach(parts::add)
     return parts.distinct().joinToString(" ")
 }
+
+private fun scopedHitomiQuery(defaultPrefix: String, raw: String): String {
+    val trimmed = raw.trim()
+    val colonIdx = trimmed.indexOf(':')
+    if (colonIdx > 0 && colonIdx < trimmed.lastIndex) {
+        val field = trimmed.substring(0, colonIdx).trim().lowercase()
+        val value = trimmed.substring(colonIdx + 1).trim()
+        if (field in VALID_FACET_FIELDS) {
+            val normalized = value.replace(SPACE_SEPARATOR_REGEX, "_").trim('_')
+            if (normalized.isNotEmpty()) return "$field:$normalized"
+        } else {
+            return "$defaultPrefix:${trimmed.replace(SPACE_SEPARATOR_REGEX, "_")}"
+        }
+    }
+    return "$defaultPrefix:${trimmed.replace(SPACE_SEPARATOR_REGEX, "_")}"
+}
+
+private val SPACE_SEPARATOR_REGEX = Regex("""\s+""")
 
 internal fun HitomiSitePlugin.formatHitomiTerm(raw: String, exclude: Boolean): String? {
     val cleaned = raw.trim()

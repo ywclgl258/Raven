@@ -68,9 +68,12 @@ internal fun WnacgSitePlugin.canonicalGalleryUrl(raw: String): String? {
     return "${descriptor.baseUrl}/photos-index-aid-$aid.html"
 }
 
+internal fun WnacgSitePlugin.isSearchFeedPath(path: String): Boolean =
+    path == "/search/index.php" || path == "/search/" || path == "/search"
+
 internal fun WnacgSitePlugin.parseFeedLink(raw: String): FeedRequest? {
     val parsed = ComicUrl.parse(raw)?.takeIf { isSiteUrl(it) } ?: return null
-    if (parsed.encodedPath == "/search/index.php") {
+    if (isSearchFeedPath(parsed.encodedPath)) {
         val query = parsed.queryParameter("q")?.takeIf { it.isNotBlank() } ?: return null
         val page = parsed.queryParameter("p")?.let { pStr ->
             pStr.toIntOrNull()?.takeIf { it > 0 } ?: return null
@@ -80,7 +83,7 @@ internal fun WnacgSitePlugin.parseFeedLink(raw: String): FeedRequest? {
     val singleSegment = parsed.pathSegments.singleOrNull()?.let { "/$it" } ?: return null
     WnacgSitePlugin.TAG_PATH_REGEX.matchEntire(singleSegment)?.let { m ->
         val page = m.groupValues[1].ifEmpty { "1" }.toIntOrNull()?.takeIf { it > 0 } ?: return null
-        val tag = m.groupValues[2].trim()
+        val tag = m.groupValues[2].replace('+', ' ').trim()
         if (tag.isEmpty()) return null
         return FeedRequest(siteId = SiteId.WNACG, query = tag, page = page, scope = SearchScope.TAG)
     }

@@ -4,6 +4,7 @@ import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.GalleryDetail
 import com.raven.app.core.model.SiteDescriptor
 import com.raven.app.core.model.SiteException
@@ -41,17 +42,14 @@ internal class JmcomicHtmlParser(
 
     fun parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage {
         val base = ComicUrl.requireParse(doc.location(), SiteId.JMCOMIC)
-        val isEmptySearch = base.encodedPath == SEARCH_PATH &&
-            doc.select("span.text-danger").any { it.text().trim() == "查無A漫." } &&
-            doc.select("h3").any { text ->
-                val t = text.text().trim()
-                t.startsWith("找不到和") && t.endsWith("相符的內容")
-            }
+        val cards = parseCards(doc)
+        val isEmptySearch = base.encodedPath.trimEnd('/') == SEARCH_PATH &&
+            (cards.isEmpty() || hasEmptySearchMarker(doc))
 
         val entries = if (isEmptySearch) {
             emptyList()
         } else {
-            parseCards(doc).map { card ->
+            cards.map { card ->
                 buildJmMediaItem(
                     identity = card.identity,
                     title = card.title,
@@ -75,7 +73,8 @@ internal class JmcomicHtmlParser(
             doc.select(".pagination a[href], .pagination option[value]").any { el ->
                 val attr = if (el.tagName().equals("option", ignoreCase = true)) "value" else "href"
                 val target = base.resolve(el.attr(attr)) ?: return@any false
-                parseFeedLink(target) == activeFeed.copy(page = nextPage)
+                val targetFeed = parseFeedLink(target) ?: return@any false
+                sameJmPaginationFeed(targetFeed, activeFeed.copy(page = nextPage))
             }
 
         return FeedPage(
@@ -87,6 +86,19 @@ internal class JmcomicHtmlParser(
     }
 
     fun hasCards(doc: Document): Boolean = parseCards(doc).isNotEmpty()
+
+    private fun hasEmptySearchMarker(doc: Document): Boolean {
+        val text = doc.text()
+        return EMPTY_SEARCH_MARKERS.any { text.contains(it) }
+    }
+
+    private fun sameJmPaginationFeed(target: FeedRequest, expected: FeedRequest): Boolean {
+        if (target == expected) return true
+        val relevanceAlias =
+            (target.sort == FeedSort.RELEVANCE && expected.sort == FeedSort.NEWEST) ||
+                (target.sort == FeedSort.NEWEST && expected.sort == FeedSort.RELEVANCE)
+        return relevanceAlias && target.copy(sort = expected.sort) == expected
+    }
 
     private fun parseCards(doc: Document, containerSelector: String = ".list-col"): List<Card> {
         val base = ComicUrl.parse(doc.location()) ?: return emptyList()
@@ -165,6 +177,7 @@ internal class JmcomicHtmlParser(
             descriptor,
             doc.select("span[data-type=actor] a, span[data-type=works] a"),
             namespace = "character",
+            mainTag = "0",
         )
         val likes = doc.selectFirst("#albim_likes_$expectedId, span[id^=albim_likes_]")
             ?.text()?.let(::parseJmCompactCount)
@@ -248,5 +261,8 @@ internal class JmcomicHtmlParser(
 
     private companion object {
         private const val SEARCH_PATH = "/search/photos"
+        private val EMPTY_SEARCH_MARKERS = listOf(
+            "查无A漫", "查無A漫", "找不到", "没有找到", "沒有找到", "暂无", "暫無",
+        )
     }
 }

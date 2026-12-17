@@ -121,6 +121,7 @@ class JmcomicSitePlugin @JvmOverloads constructor(
         internal const val CATALOGUE_PATH = "/albums"
         internal const val SEARCH_PATH = "/search/photos"
         internal const val MAX_REDIRECTS = 3
+        internal val CHALLENGE_STATUS_CODES: Set<Int> = setOf(403, 503)
         internal const val MAX_DOCUMENT_BYTES = 4 * 1024 * 1024
         internal const val MIRROR_TIMEOUT_MS = 5_000L
 
@@ -213,7 +214,7 @@ class JmcomicSitePlugin @JvmOverloads constructor(
                     add(SiteSectionSpec(id = key, title = title, category = key, defaultSort = FeedSort.NEWEST))
                 }
             },
-            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+            searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR, SearchScope.CHARACTER),
             networkProfile = SiteNetworkProfile(
                 userAgent = SiteNetworkProfile.DEFAULT_MOBILE_UA,
                 referer = "https://${ALL_HOSTS.first()}/",

@@ -89,7 +89,7 @@ internal fun EhHtmlParser.ehParseFeed(
         ) to languageTags
     }.distinctBy { it.first.id }
 
-    if (parsed.isEmpty()) validateEmptyFeed(if (personal) doc.body().text() else body)
+    if (parsed.isEmpty()) validateEmptyFeed(doc)
 
     val nextCursor = ehExtractNextCursor(doc, baseUrl, descriptor)
     if (personal && nextCursor != null) {
@@ -125,13 +125,29 @@ internal fun EhHtmlParser.validateAccountAccess(doc: Document) {
     }
 }
 
-private fun EhHtmlParser.validateEmptyFeed(text: String) {
-    if (text.contains("No hits found", ignoreCase = true) || text.contains("No unfiltered results", ignoreCase = true)) return
+private fun EhHtmlParser.validateEmptyFeed(doc: Document) {
+    val visibleText = doc.body().text()
+    val searchNotices = doc.select(".searchtext").map { it.text().trim() }
+    val emptyNotice = isEhEmptyNotice(visibleText) ||
+        searchNotices.any { it.isEmpty() || isEhEmptyNotice(it) }
+    if (emptyNotice) return
     if (requiresAuthGate) {
         throw SiteException.AuthRequired("ExHentai 未返回画廊，请检查本站会话和账号权限", siteId = siteId)
     }
     throw SiteException.ParseError("原站未返回可识别的画廊列表，请稍后重试", siteId = siteId)
 }
+
+private val EH_EMPTY_NOTICE_MARKERS = listOf(
+    "No hits found",
+    "No unfiltered results",
+    "You do not have any favorites",
+    "No results found",
+    "Nothing found",
+    "Found 0 results",
+)
+
+private fun isEhEmptyNotice(text: String): Boolean =
+    EH_EMPTY_NOTICE_MARKERS.any { text.contains(it, ignoreCase = true) }
 
 private fun parseListingTags(row: Element, categoryText: String): List<TagRef> {
     val result = ArrayList<TagRef>()

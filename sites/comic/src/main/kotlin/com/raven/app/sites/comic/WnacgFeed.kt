@@ -28,8 +28,23 @@ internal suspend fun WnacgSitePlugin.executeFeed(request: FeedRequest): FeedPage
             return mergeDualLanguageCategories(request, pair.first, pair.second)
         }
     }
-    val url = resolveFeedUrl(request)
-    val html = fetchDesktopHtml(url)
+    val initialUrl = resolveFeedUrl(request)
+    var url = initialUrl
+    val html = try {
+        fetchDesktopHtml(initialUrl)
+    } catch (error: SiteException.NotFound) {
+        val initialPath = ComicUrl.parse(initialUrl)?.encodedPath.orEmpty()
+        if (isSearchFeedPath(initialPath)) {
+            return emptyFeedPage(request)
+        }
+        if (request.scope != SearchScope.TAG && !query.contains('/')) throw error
+        url = resolveSearchFeedUrl(request)
+        try {
+            fetchDesktopHtml(url)
+        } catch (_: SiteException.NotFound) {
+            return emptyFeedPage(request)
+        }
+    }
     val result = parseFeed(html, url, request, feedHeading(request))
     val category = resolveBaseCategory(request)
     val language = if (query.isEmpty()) categoryLanguage(resolveEffectiveCategory(request)) else null
@@ -107,6 +122,18 @@ internal suspend fun WnacgSitePlugin.mergeDualLanguageCategories(
     )
 }
 
+internal fun WnacgSitePlugin.emptyFeedPage(request: FeedRequest): FeedPage =
+    FeedPage(items = emptyList(), title = feedHeading(request))
+
+internal fun WnacgSitePlugin.resolveSearchFeedUrl(request: FeedRequest): String {
+    val base = ComicUrl.requireParse(descriptor.baseUrl, SiteId.WNACG)
+    return base.addPathSegments("search/index.php")
+        .addQueryParameter("s", "create_time_DESC")
+        .addQueryParameter("q", request.query?.trim().orEmpty())
+        .addQueryParameter("p", request.page.toString())
+        .toString()
+}
+
 internal fun WnacgSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     if (request.page <= 0) {
         throw SiteException.ParseError("页码无效：${request.page}", siteId = SiteId.WNACG)
@@ -118,13 +145,7 @@ internal fun WnacgSitePlugin.resolveFeedUrl(request: FeedRequest): String {
             SearchScope.TAG -> {
                 base.addPathSegment("albums-index-page-${request.page}-tag-$query.html").toString()
             }
-            SearchScope.ALL, SearchScope.AUTHOR, SearchScope.CHARACTER -> {
-                base.addPathSegments("search/index.php")
-                    .addQueryParameter("s", "create_time_DESC")
-                    .addQueryParameter("q", query)
-                    .addQueryParameter("p", request.page.toString())
-                    .toString()
-            }
+            SearchScope.ALL, SearchScope.AUTHOR, SearchScope.CHARACTER -> resolveSearchFeedUrl(request)
         }
     }
 

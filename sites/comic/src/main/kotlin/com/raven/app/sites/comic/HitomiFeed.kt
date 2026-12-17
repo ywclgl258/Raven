@@ -33,6 +33,9 @@ internal suspend fun HitomiSitePlugin.executeFeed(
     val oldest = !popular && request.sort == FeedSort.OLDEST
     val languages = request.language.languageKeys()
     val terms = if (query.isBlank()) emptyList() else HitomiSitePlugin.parseTerms(query)
+    if (query.isNotBlank() && terms.isEmpty()) {
+        return@coroutineScope FeedPage(items = emptyList(), title = feedHeading(request))
+    }
     val singlePositiveFacet = terms.singleOrNull()?.takeIf { !it.excluded && it.value.contains(':') }?.value
 
     val pageIds: List<Int>
@@ -48,10 +51,18 @@ internal suspend fun HitomiSitePlugin.executeFeed(
         hasMore = merged.hasMore
         totalPages = null
     } else if ((languages.isEmpty() && (query.isBlank() || singlePositiveFacet != null)) ||
-        (query.isBlank() && languages.size == 1)
+        (query.isBlank() && languages.size == 1) ||
+        (singlePositiveFacet != null && languages.size == 1 && !popular)
     ) {
-        val facet = languages.singleOrNull()?.let { "language:$it" } ?: singlePositiveFacet.orEmpty()
-        val url = HitomiProtocol.nozomiUrl(facet, popular, popularPeriod)
+        val facet = when {
+            singlePositiveFacet != null && languages.size <= 1 -> singlePositiveFacet
+            languages.size == 1 -> "language:${languages.single()}"
+            else -> singlePositiveFacet.orEmpty()
+        }
+        val facetLanguage = singlePositiveFacet
+            ?.takeIf { languages.size == 1 && !popular }
+            ?.let { languages.single() }
+        val url = HitomiProtocol.nozomiUrl(facet, popular, popularPeriod, facetLanguage)
         if (oldest) {
             val probe = fetchBinary(url = url, offset = 0L, length = 4, allowMissing = true)
             val totalBytes = probe.totalBytes

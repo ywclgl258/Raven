@@ -43,10 +43,16 @@ internal class EhFeedQuery(
         }
         val cursorRaw = request.cursor?.trim().orEmpty()
         if (cursorRaw.isNotEmpty()) {
-            val cursor = ComicUrl.parseStrictHttps(cursorRaw)
-                ?.takeIf { it.matchesEhFeed(descriptor, request.section) && it.matchesFavoriteGroup(request) }
-                ?: throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
-            return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
+            val cursor = ehParseCursorUrl(cursorRaw)
+            if (cursor != null) {
+                if (!cursor.matchesEhFeed(descriptor, request.section) || !cursor.matchesFavoriteGroup(request)) {
+                    throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
+                }
+                return applyFiltersAndLanguage(cursor, request, fromCursor = true, allowTagExclusions = allowTagExclusions)
+            }
+            if (cursorRaw.length <= EH_MAX_URL_LENGTH) {
+                throw SiteException.ParseError("原站翻页地址无效，请刷新列表", siteId = siteId)
+            }
         }
 
         var builder = ComicUrl.requireParse(descriptor.baseUrl, siteId)
@@ -180,19 +186,20 @@ internal class EhFeedQuery(
         if (!exclude && cleaned.contains('"')) return cleaned
 
         val colonIdx = cleaned.indexOf(':')
-        val hasNs = colonIdx > 0 && colonIdx < cleaned.lastIndex
-        val ns = if (hasNs) cleaned.substring(0, colonIdx).trim().lowercase() else ""
-        val rawValue = if (hasNs) cleaned.substring(colonIdx + 1).trim() else cleaned
-        val normalized = if (exclude) normalizeTagValue(rawValue.removeSurrounding("\"")) else rawValue
+        val candidateNs = if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
+            cleaned.substring(0, colonIdx).trim().lowercase()
+        } else {
+            ""
+        }
+        val ns = candidateNs.takeIf { it in EH_SEARCH_NAMESPACES }.orEmpty()
+        val rawValue = if (ns.isNotEmpty()) cleaned.substring(colonIdx + 1).trim() else cleaned
+        val normalized = if (exclude) normalizeTagValue(rawValue.removeSurrounding("\"")) else rawValue.removeSurrounding("\"")
         if (normalized.isEmpty()) return null
 
         val suffix = if (exclude && !normalized.endsWith('$')) "$" else ""
         val valueWithSuffix = "$normalized$suffix"
-        val formattedValue = if (normalized.any(Char::isWhitespace)) {
-            "\"$valueWithSuffix\""
-        } else {
-            valueWithSuffix
-        }
+        val needsQuote = valueWithSuffix.any(Char::isWhitespace) || valueWithSuffix.contains(':')
+        val formattedValue = if (needsQuote) "\"$valueWithSuffix\"" else valueWithSuffix
         return if (ns.isNotEmpty()) {
             "$prefix$ns:$formattedValue"
         } else {
@@ -212,13 +219,20 @@ internal class EhFeedQuery(
         if (query.isEmpty()) return ""
         return when (request.scope) {
             SearchScope.AUTHOR -> {
-                if (query.startsWith("uploader:", ignoreCase = true)) query
-                else "uploader:\"${query.replace("\"", "\\\"")}\""
+                val lower = query.lowercase()
+                val hasExplicitPrefix = AUTHOR_PREFIXES.any { lower.startsWith(it) }
+                if (hasExplicitPrefix) {
+                    formatSearchTag(query, exclude = false) ?: query
+                } else {
+                    "artist:\"${query.replace("\"", "\\\"")}\""
+                }
             }
             SearchScope.TAG -> formatSearchTag(query, exclude = false) ?: query
             SearchScope.CHARACTER -> {
-                val withNs = if (query.contains(':') || query.contains('"')) query else "character:$query"
-                formatSearchTag(withNs, exclude = false) ?: withNs
+                val colonIdx = query.indexOf(':')
+                val prefix = if (colonIdx > 0) query.substring(0, colonIdx).trim().lowercase() else ""
+                val formatted = formatSearchTag(query, exclude = false) ?: query
+                if (prefix in EH_SEARCH_NAMESPACES) formatted else "character:$formatted"
             }
             SearchScope.ALL -> query
         }
@@ -242,7 +256,13 @@ internal class EhFeedQuery(
     }
 
     private companion object {
-        private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"[^"]*")+""")
-        private val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
+        private val SEARCH_TOKEN_REGEX = Regex("""-?(?:[^\s"]|"(?:[^"\\]|\\.)*")+""")
+        private val TAG_SEPARATOR_REGEX = Regex("[_\\s]+")
+        private val AUTHOR_PREFIXES = listOf("artist:", "group:", "uploader:")
+        private val EH_SEARCH_NAMESPACES = setOf(
+            "artist", "group", "cosplayer", "character", "female", "male", "mixed", "other",
+            "parody", "reclass", "language", "studio", "circle", "uploader", "tag", "category",
+            "pages", "rating",
+        )
     }
 }
