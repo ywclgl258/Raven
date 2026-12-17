@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -14,16 +15,20 @@ internal fun buildTrendingTags(
     cachedTagsByKey: Map<String, List<TagRef>>,
     translateTags: Boolean,
     tagDictionary: TagDictionary,
+    defaultLanguage: ComicLanguage = ComicLanguage.ALL,
 ): List<SearchTrendingTag> {
     val counts = LinkedHashMap<String, Int>()
     val labels = LinkedHashMap<String, String>()
     val namespaces = LinkedHashMap<String, String>()
+    val slugs = LinkedHashMap<String, String>()
 
     fun recordTag(slugRaw: String, labelRaw: String, nsRaw: String, weight: Int) {
         val slug = slugRaw.trim()
         if (slug.isEmpty()) return
         val key = slug.lowercase()
         counts[key] = (counts[key] ?: 0) + weight
+        // Never lowercase the emitted slug: some sites' tag slugs are case-sensitive.
+        slugs.putIfAbsent(key, slug)
         labels.putIfAbsent(key, labelRaw.ifBlank { slug })
         if (nsRaw.isNotBlank()) namespaces.putIfAbsent(key, nsRaw)
     }
@@ -48,7 +53,8 @@ internal fun buildTrendingTags(
     }
 
     val observedKeys = counts.keys.toSet()
-    if (counts.size < SearchViewModel.MAX_TRENDING_TAGS) {
+    // Built-in English hentai slugs are irrelevant padding for non-English sites.
+    if (counts.size < SearchViewModel.MAX_TRENDING_TAGS && defaultLanguage == ComicLanguage.ALL) {
         val fallback = tagDictionary.builtInTagEntries(limit = SearchViewModel.MAX_TRENDING_TAGS)
         fallback.forEachIndexed { idx, sug ->
             val weight = (SearchViewModel.MAX_TRENDING_TAGS - idx).coerceAtLeast(1)
@@ -68,16 +74,17 @@ internal fun buildTrendingTags(
         .mapIndexed { idx, entry ->
             val key = entry.key
             val ns = namespaces[key].orEmpty()
-            val rawLabel = labels[key] ?: key
+            val slug = slugs[key] ?: key
+            val rawLabel = labels[key] ?: slug
             val localized = if (translateTags) {
                 tagDictionary.translate(key, ns)
                     ?: tagDictionary.translate(rawLabel, ns)
                     ?: rawLabel
             } else {
-                key
+                slug
             }
             SearchTrendingTag(
-                slug = key,
+                slug = slug,
                 localizedName = localized,
                 count = entry.value,
                 rank = idx + 1,

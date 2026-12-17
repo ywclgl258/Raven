@@ -1,0 +1,340 @@
+package com.raven.app.feature.browse
+
+import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.common.SearchQueryTerms
+import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.model.AdvancedSearchFilters
+import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedSort
+import com.raven.app.core.model.MediaKind
+import com.raven.app.core.model.SavedSearch
+import com.raven.app.core.model.SearchScope
+import com.raven.app.core.model.SiteDescriptor
+import com.raven.app.core.model.SiteException
+import com.raven.app.core.model.SiteId
+import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.SiteRegistry
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class WaveBBatch1BFixesTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    @Test
+    fun `setMode to cross site drops single-site scope filters language and incompatible sort`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val site = comicSite(SiteId.NHENTAI)
+            harness.preferencesRepository.sites.setActiveSiteId(site.id)
+            harness.preferencesRepository.sites.setSiteLanguage(site.id, ComicLanguage.CHINESE)
+            val vm = harness.searchViewModel(listOf(site))
+            observeUi(vm)
+            vm.updateQuery("solo")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(1, site.searchRequests.size)
+
+            vm.selectScope(SearchScope.TAG)
+            vm.applyAdvancedFilters(
+                AdvancedSearchFilters(
+                    includeTags = listOf("tag-a"), category = "doujin", year = 2022, month = 4, minPages = 5,
+                    publishedFrom = "2024-01-01",
+                ),
+                ComicLanguage.JAPANESE,
+                autoSubmit = false,
+            )
+            vm.selectSort(FeedSort.POPULAR)
+            advanceUntilIdle()
+            assertEquals(SearchScope.TAG, vm.uiState.value.scope)
+            assertEquals(ComicLanguage.JAPANESE, vm.uiState.value.comicLanguage)
+
+            vm.setMode(SearchMode.CROSS_SITE)
+            advanceUntilIdle()
+
+            val cross = vm.uiState.value
+            assertEquals(SearchScope.ALL, cross.scope)
+            assertTrue(cross.advancedFilters.includeTags.isEmpty())
+            assertNull(cross.advancedFilters.category)
+            assertNull(cross.advancedFilters.year)
+            assertNull(cross.advancedFilters.month)
+            assertNull(cross.advancedFilters.minPages)
+            // The client-side date range survives because cross-site runs still apply it locally.
+            assertEquals("2024-01-01", cross.advancedFilters.publishedFrom)
+            // The explicit Japanese override is dropped; the site default takes over again.
+            assertEquals(ComicLanguage.CHINESE, cross.comicLanguage)
+            // POPULAR is shared by cross-site runs, so the compatible sort is preserved.
+            assertEquals(FeedSort.POPULAR, cross.sort)
+            // VIEWS_TODAY only exists for single-site runs and degenerates to RELEVANCE.
+            assertEquals(FeedSort.RELEVANCE, FeedSort.VIEWS_TODAY.crossSiteCompatibleSort())
+            assertEquals(FeedSort.POPULAR, FeedSort.POPULAR.crossSiteCompatibleSort())
+        }
+
+    @Test
+    fun `scope sort and date range only resubmit an executed single-site search`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val site = comicSite(SiteId.NHENTAI)
+            harness.preferencesRepository.sites.setActiveSiteId(site.id)
+            val vm = harness.searchViewModel(listOf(site))
+            observeUi(vm)
+
+            vm.selectScope(SearchScope.TAG)
+            vm.selectSort(FeedSort.POPULAR)
+            vm.setDateRange("2024-01-01", "2024-02-01")
+            advanceUntilIdle()
+            assertTrue(site.searchRequests.isEmpty())
+            assertEquals("2024-01-01", vm.uiState.value.advancedFilters.publishedFrom)
+
+            vm.updateQuery("solo")
+            vm.submitSearch()
+            advanceUntilIdle()
+            assertEquals(1, site.searchRequests.size)
+
+            vm.selectScope(SearchScope.AUTHOR)
+            advanceUntilIdle()
+            assertEquals(SearchScope.AUTHOR, site.searchRequests.last().scope)
+
+            vm.selectSort(FeedSort.NEWEST)
+            advanceUntilIdle()
+            assertEquals(FeedSort.NEWEST, site.searchRequests.last().sort)
+
+            vm.setDateRange("2024-03-01", "2024-04-01")
+            advanceUntilIdle()
+            assertEquals("2024-03-01", site.searchRequests.last().advancedFilters.publishedFrom)
+            val executed = site.searchRequests.size
+
+            vm.setDateRange("2024-03-01", "2024-04-01")
+            advanceUntilIdle()
+            assertEquals(executed, site.searchRequests.size)
+        }
+
+    @Test
+    fun `saved search replays only the filters the target site declares`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+            val target = comicSite(SiteId.NHENTAI, supportedFilters = setOf(AdvancedFilterField.LANGUAGE))
+            val vm = harness.searchViewModel(listOf(target))
+            val recipe = SavedSearch(
+                id = "filters", name = "Year plus range", siteIds = listOf(target.id), scope = SearchScope.TAG,
+                filters = AdvancedSearchFilters(year = 2024, publishedFrom = "2024-01-01"),
+            )
+
+            vm.applySavedSearch(recipe)
+            advanceUntilIdle()
+
+            val request = target.searchRequests.single()
+            assertNull(request.advancedFilters.year)
+            assertEquals("2024-01-01", request.advancedFilters.publishedFrom)
+        }
+
+    @Test
+    fun `buildSearchRequest strips unsupported year while keeping the date range`() {
+        val plugin = comicSite(SiteId.NHENTAI, supportedFilters = setOf(AdvancedFilterField.LANGUAGE))
+        val source = requireNotNull(plugin.searchSource)
+
+        val request = buildSearchRequest(
+            plugin,
+            source,
+            SearchQueryTerms(query = "solo", excludeTags = emptyList()),
+            SearchInputState(
+                query = "solo",
+                advancedFilters = AdvancedSearchFilters(year = 2024, publishedFrom = "2024-01-01"),
+            ),
+            ComicLanguage.ALL,
+        )
+
+        assertNull(request.advancedFilters.year)
+        assertEquals("2024-01-01", request.advancedFilters.publishedFrom)
+    }
+
+    @Test
+    fun `suggestion tokens quote multi-word exclusions and keep typed namespaces`() {
+        assertEquals("\"big breasts\"", applySuggestionToken("", "big breasts"))
+        assertEquals("-\"big breasts\"", applySuggestionToken("-", "big breasts"))
+        assertEquals("female:\"big breasts\"", applySuggestionToken("female:", "big breasts"))
+        assertEquals("solo female:\"big breasts\"", applySuggestionToken("solo female:", "big breasts"))
+        assertEquals("solo -female:\"big breasts\"", applySuggestionToken("solo -female:", "big breasts"))
+        assertEquals("blonde", applySuggestionToken("", "blonde"))
+        assertEquals("solo blonde", applySuggestionToken("solo ", "blonde"))
+    }
+
+    @Test
+    fun `single-site runner progresses past a plugin-filtered empty page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val siteId = SiteId.NHENTAI
+            val plugin = FakeSitePlugin(
+                descriptor = comicDescriptor(siteId),
+                searchHandler = { request ->
+                    when (request.page) {
+                        1 -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "first", MediaKind.COMIC)),
+                            nextPage = 2,
+                            hasMore = true,
+                        )
+                        2 -> FeedPage(items = emptyList(), nextPage = 3, hasMore = true)
+                        else -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "second", MediaKind.COMIC)),
+                            nextPage = null,
+                            hasMore = false,
+                        )
+                    }
+                },
+            )
+            val runner = SingleSiteSearchRunner(
+                scope = this,
+                dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                currentGeneration = { 0L },
+            )
+
+            runner.start(
+                targetSiteId = siteId,
+                terms = SearchQueryTerms(query = "tag", excludeTags = emptyList()),
+                inputSnapshot = SearchInputState(mode = SearchMode.SINGLE_SITE, query = "tag", scope = SearchScope.TAG),
+                siteLanguage = ComicLanguage.ALL,
+                generation = 0L,
+            )
+            advanceUntilIdle()
+
+            runner.loadNextPage()
+            advanceUntilIdle()
+
+            val state = runner.state.value
+            assertEquals(listOf("first", "second"), state.rawItems.map { it.id })
+            assertEquals(3, state.currentPage)
+            assertFalse(state.hasMore)
+        }
+
+    @Test
+    fun `cross-site load more keeps hasMore after a plugin-filtered empty page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val siteId = SiteId.NHENTAI
+            val plugin = FakeSitePlugin(
+                descriptor = comicDescriptor(siteId),
+                searchHandler = { request ->
+                    when (request.page) {
+                        1 -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "first", MediaKind.COMIC)),
+                            nextPage = 2,
+                            hasMore = true,
+                        )
+                        else -> FeedPage(items = emptyList(), nextPage = 3, hasMore = true)
+                    }
+                },
+            )
+            val runner = CrossSiteSearchRunner(
+                scope = this,
+                dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                currentGeneration = { 0L },
+                sessionStore = null,
+                networkConnected = null,
+                onFallback = {},
+            )
+
+            runner.start(
+                selection = CrossSearchSelection(listOf(siteId)),
+                input = SearchInputState(mode = SearchMode.CROSS_SITE, query = "tag", scope = SearchScope.TAG),
+                siteLanguages = emptyMap(),
+                generation = 0L,
+            )
+            advanceUntilIdle()
+            assertTrue(runner.state.value.bucketsBySite.getValue(siteId).hasMore)
+
+            runner.loadMore(siteId)
+            advanceUntilIdle()
+
+            val bucket = runner.state.value.bucketsBySite.getValue(siteId)
+            assertEquals(listOf("first"), bucket.items.map { it.id })
+            assertEquals(2, bucket.currentPage)
+            assertEquals(3, bucket.nextPage)
+            assertTrue(bucket.hasMore)
+        }
+
+    @Test
+    fun `trending tags do not backfill English dictionary tags on non-English sites`() {
+        val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
+        val siteId = SiteId.NHENTAI
+        val works = listOf(
+            sampleMediaItem(
+                siteId,
+                "1",
+                MediaKind.COMIC,
+                tags = listOf(TagRef(slug = "chinese-only", label = "中文标签")),
+            ),
+        )
+
+        val nonEnglish = buildTrendingTags(
+            siteId = siteId,
+            works = works,
+            cachedTagsByKey = emptyMap(),
+            translateTags = false,
+            tagDictionary = harness.runtimeDictionary,
+            defaultLanguage = ComicLanguage.CHINESE,
+        )
+        assertEquals(listOf("chinese-only"), nonEnglish.map { it.slug })
+
+        val neutral = buildTrendingTags(
+            siteId = siteId,
+            works = works,
+            cachedTagsByKey = emptyMap(),
+            translateTags = false,
+            tagDictionary = harness.runtimeDictionary,
+            defaultLanguage = ComicLanguage.ALL,
+        )
+        assertTrue(neutral.size > nonEnglish.size)
+        assertEquals("chinese-only", neutral.first().slug)
+    }
+
+    @Test
+    fun `truncated catalogs and HTTP 5xx stay recoverable without a connection issue`() {
+        val truncated = SiteException.TruncatedCatalog("catalog incomplete").toBrowseFailure()
+        assertEquals("站点内容目录不完整，部分内容可能未加载", truncated.message)
+        assertFalse(truncated.connectionIssue)
+        assertFalse(truncated.authRequired)
+
+        val http = SiteException.Network("HTTP 503 for https://nhentai.example/search").toBrowseFailure(
+            deviceConnected = false,
+        )
+        assertEquals("站点响应异常（HTTP 503），请稍后重试", http.message)
+        assertFalse(http.connectionIssue)
+        assertFalse(http.authRequired)
+    }
+
+    /** Keeps [SearchViewModel.uiState] subscribed so `stateIn(WhileSubscribed)` computes values. */
+    private fun TestScope.observeUi(vm: SearchViewModel) {
+        backgroundScope.launch { vm.uiState.collect() }
+        advanceUntilIdle()
+    }
+
+    private fun comicDescriptor(siteId: SiteId) = SiteDescriptor(
+        siteId,
+        siteId.value,
+        primaryKind = MediaKind.COMIC,
+        defaultHost = "${siteId.value}.example",
+        searchScopes = listOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR),
+        supportedFilters = setOf(AdvancedFilterField.LANGUAGE, AdvancedFilterField.YEAR),
+    )
+
+    private fun comicSite(
+        siteId: SiteId,
+        supportedFilters: Set<AdvancedFilterField> = setOf(AdvancedFilterField.LANGUAGE, AdvancedFilterField.YEAR),
+    ) = FakeSitePlugin(
+        descriptor = comicDescriptor(siteId).copy(supportedFilters = supportedFilters),
+        supportedSearchSortsProvider = { listOf(FeedSort.NEWEST, FeedSort.POPULAR) },
+        searchHandler = { FeedPage(emptyList()) },
+    )
+}

@@ -19,7 +19,9 @@ import com.raven.app.core.designsystem.component.RavenWorkDetailLayout
 import com.raven.app.core.designsystem.component.RavenWorkDetailList
 import com.raven.app.core.designsystem.component.RavenWorkLoading
 import com.raven.app.core.designsystem.component.ravenWorkSections
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.WorkLayout
 import com.raven.app.core.model.WorkSection
@@ -28,7 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
 @Composable
 internal fun AudioWorkBody(
     actions: AudioWorkActions,
-    onOpenSearch: (String) -> Unit,
+    onOpenTag: (TagRef) -> Unit,
+    onOpenAuthor: (AuthorRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     ui: AudioWorkUiState,
     playbackProgress: StateFlow<AudioProgressSnapshot>,
@@ -48,7 +51,7 @@ internal fun AudioWorkBody(
             val panelLimit = maxHeight * 0.7f
             Column(Modifier.fillMaxSize()) {
                 AudioWorkContent(
-                    ui, actions, layout, onOpenSearch, onOpenMedia, onOpenSheet, canDownloadAudio,
+                    ui, actions, layout, onOpenTag, onOpenAuthor, onOpenMedia, onOpenSheet, canDownloadAudio,
                     modifier = Modifier.weight(1f),
                 )
                 AudioPlaybackPanel(
@@ -79,7 +82,8 @@ private fun AudioWorkContent(
     ui: AudioWorkUiState,
     actions: AudioWorkActions,
     layout: RavenWorkDetailLayout,
-    onOpenSearch: (String) -> Unit,
+    onOpenTag: (TagRef) -> Unit,
+    onOpenAuthor: (AuthorRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onOpenSheet: (AudioWorkSheet) -> Unit,
     canDownloadAudio: Boolean,
@@ -100,7 +104,7 @@ private fun AudioWorkContent(
         layout = layout,
         modifier = modifier,
         overview = {
-            AudioWorkOverview(ui, actions, onOpenSearch, onOpenSheet, canDownloadAudio)
+            AudioWorkOverview(ui, actions, onOpenTag, onOpenAuthor, onOpenSheet, canDownloadAudio)
             if (layout.twoPane) {
                 supplementary.forEach { (section, content) -> key(section) { content() } }
             }

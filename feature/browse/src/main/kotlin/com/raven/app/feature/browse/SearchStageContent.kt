@@ -50,6 +50,8 @@ internal fun ColumnScope.SearchStageContent(
                         onSelectTagSlug = { slug ->
                             focus.clearFocus()
                             keyboard?.hide()
+                            // Trending/ranked tags must not inherit a stale AUTHOR/CHARACTER scope.
+                            actions.tags.onSelectTagScope(uiState.tagClickScope())
                             actions.query.onQueryChange(slug)
                             actions.query.onSubmitSearch()
                         },

@@ -118,6 +118,13 @@ internal class SearchHistoryActions(
         val supportsExcludeTags = targetMode == SearchMode.SINGLE_SITE &&
             source?.supportsExcludeTags(savedSearch.scope) == true
         val query = if (supportsExcludeTags) savedSearch.query else parseSearchTagExclusions(savedSearch.query).query
+        val targetFilters = savedSearch.filters.withExcludeTagSupport(supportsExcludeTags).let { filters ->
+            if (targetMode == SearchMode.SINGLE_SITE && source != null) {
+                filters.restrictToFilters(source.supportedFilters)
+            } else {
+                filters
+            }
+        }
         session.resetResults(targetMode, validSites.firstOrNull())
         if (targetMode == SearchMode.SINGLE_SITE && validSites.size == 1) {
             sites.overrideSite(validSites.first())
@@ -133,7 +140,7 @@ internal class SearchHistoryActions(
                 languageOverride = savedSearch.language.takeUnless {
                     it == ComicLanguage.ALL && savedSearch.filters.siteLanguages.isNotEmpty()
                 },
-                advancedFilters = savedSearch.filters,
+                advancedFilters = targetFilters,
                 crossSiteFilterSiteId = null,
             ).withSearchKind(savedSearch.mediaKind.takeIf { targetMode == SearchMode.SINGLE_SITE })
         }

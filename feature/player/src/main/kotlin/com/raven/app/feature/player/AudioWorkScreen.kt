@@ -24,7 +24,9 @@ import com.raven.app.core.designsystem.component.RavenSnackbarHost
 import com.raven.app.core.designsystem.component.RavenWorkDetailScaffold
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.media.download.PlaybackQueueSession
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.TagRef
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -40,7 +42,8 @@ import kotlinx.coroutines.flow.collectLatest
 fun AudioWorkScreen(
     viewModel: AudioWorkViewModel,
     onBack: () -> Unit,
-    onOpenSearch: (String) -> Unit,
+    onOpenTag: (TagRef) -> Unit,
+    onOpenAuthor: (AuthorRef) -> Unit,
     onOpenMedia: (MediaItem) -> Unit,
     onOpenQueueItem: (MediaItem, String) -> Unit,
     showDownloadOptions: Boolean = false,
@@ -64,26 +67,19 @@ fun AudioWorkScreen(
         onOpen = { activeSheet = AudioWorkSheet.Downloads },
     )
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(viewModel) {
-        viewModel.messages.collectLatest { message ->
-            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
-        }
-    }
+    AudioWorkMessageEffect(viewModel, snackbarHostState)
 
     RavenWorkDetailScaffold(
         item = ui.detail?.item,
         onBack = onBack,
         actions = {
-            if (queue?.hasNext == true) {
-                RavenIconButton(onClick = { actions.transport.advanceQueue(onOpenQueueItem) }, contentDescription = "播放队列下一项") {
-                    Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-            }
+            AudioQueueNextAction(queue?.hasNext == true) { actions.transport.advanceQueue(onOpenQueueItem) }
         },
     ) { layout ->
         AudioWorkBody(
             actions = actions,
-            onOpenSearch = onOpenSearch,
+            onOpenTag = onOpenTag,
+            onOpenAuthor = onOpenAuthor,
             onOpenMedia = onOpenMedia,
             ui = ui,
             playbackProgress = viewModel.playbackProgress,
@@ -114,6 +110,25 @@ fun AudioWorkScreen(
             onSeek = viewModel::seekTo,
             onDismiss = viewModel::closeLyrics,
         )
+    }
+}
+
+/** 队列有下一项时才显示跳转按钮，避免长期占用标题栏。 */
+@Composable
+private fun AudioQueueNextAction(hasNext: Boolean, onAdvance: () -> Unit) {
+    if (!hasNext) return
+    RavenIconButton(onClick = onAdvance, contentDescription = "播放队列下一项") {
+        Icon(RavenIcons.Filled.SkipNext, contentDescription = null, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** 把 ViewModel 的一次性提示转成 Snackbar，离开页面即随组合销毁。 */
+@Composable
+private fun AudioWorkMessageEffect(viewModel: AudioWorkViewModel, snackbarHostState: SnackbarHostState) {
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collectLatest { message ->
+            snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
+        }
     }
 }
 

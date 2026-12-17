@@ -27,6 +27,7 @@ private val errorFallbacks = mapOf(
     SiteException.QuotaExceeded::class to "站点配额已达上限，请稍后再试",
     SiteException.TlsError::class to TlsFailureMessage,
     SiteException.ParseError::class to "页面解析异常，站点结构可能已更新",
+    SiteException.TruncatedCatalog::class to "站点内容目录不完整，部分内容可能未加载",
     SiteException.Unsupported::class to "当前站点不支持此操作",
     SiteException.Network::class to "网络连接失败，请检查网络或代理设置",
 )
@@ -90,6 +91,14 @@ internal fun Throwable.toBrowseFailure(deviceConnected: Boolean? = null): Browse
 
 private fun Throwable.networkFailure(error: SiteException.Network, deviceConnected: Boolean?): BrowseFailure {
     if (SiteHttpErrorMapper.isTlsFailure(error)) return BrowseFailure(TlsFailureMessage, connectionIssue = true)
+    // A mapped HTTP status error (5xx) has no transport cause: the server answered, so keep the status
+    // message instead of claiming the device cannot reach the site.
+    if (error.cause == null) {
+        val text = error.message.trim()
+        val status = rawHttpUrlError.matchEntire(text)?.groupValues?.get(1)
+        val message = if (status != null) "站点响应异常（HTTP $status），请稍后重试" else text.ifBlank { GenericFailureMessage }
+        return BrowseFailure(message)
+    }
     val causes = generateSequence(error.cause) { it.cause }.take(12).toList()
     val transportFailure = causes.any { it is IOException || it is TimeoutException }
     if (!transportFailure && error.cause === this) return BrowseFailure(GenericFailureMessage)

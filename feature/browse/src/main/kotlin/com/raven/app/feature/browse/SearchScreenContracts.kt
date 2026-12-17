@@ -19,6 +19,7 @@ import com.raven.app.core.model.SiteDescriptor
 @Immutable
 internal data class SearchScreenActions(
     val query: SearchQueryActions,
+    val tags: SearchTagActions,
     val sites: SearchSiteActions,
     val saved: SavedSearchActions,
     val pagination: SearchPaginationActions,

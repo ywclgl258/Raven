@@ -72,6 +72,7 @@ internal fun SearchSaveSheet(
 @Composable
 internal fun SearchMediaSheet(
     queryActions: SearchQueryActions,
+    tagActions: SearchTagActions,
     media: BrowseCardActions,
     uiState: SearchUiState,
     pluginResolver: (SiteId) -> SitePlugin?,
@@ -88,6 +89,7 @@ internal fun SearchMediaSheet(
         onDismiss = { overlays.actionTargetItem = null },
         onOpen = { navigator.openSearchResultItem(pluginResolver(it.siteId), it) },
         onSearchSimilar = { slug ->
+            tagActions.onSelectTagScope(uiState.tagClickScope())
             queryActions.onQueryChange(slug)
             queryActions.onSubmitSearch()
         },

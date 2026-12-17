@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SiteId
@@ -64,11 +65,12 @@ internal fun LazyStaggeredGridScope.directoryResultItems(
                         title = "在 ${bucket.site.displayName} 查看全部 ${bucket.items.size} 条目录结果",
                         subtitle = "关键词：${uiState.submittedQuery}",
                         onClick = {
+                            val terms = parseSearchTagExclusions(uiState.submittedQuery)
                             navigator.openSiteFeed(
                                 RavenRoute.SiteFeed(
                                     siteId = bucket.site.id.value,
-                                    query = uiState.submittedQuery,
-                                    title = "${bucket.site.shortName} · ${uiState.submittedQuery}",
+                                    query = terms.query.takeIf { it.isNotBlank() },
+                                    title = "${bucket.site.shortName} · ${terms.query}",
                                 ),
                             )
                         },

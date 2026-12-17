@@ -114,6 +114,7 @@ private fun buildSearchScreenActions(
         onResetAdvancedFilters = { viewModel.clearAdvancedFilters(autoSubmit = false) },
         onResetAllFilters = { viewModel.resetAllFilters(autoSubmit = true) },
     ),
+    tags = SearchTagActions(onSelectTagScope = viewModel::selectTagSearchScope),
     sites = SearchSiteActions(
         onSelectActiveSite = viewModel::selectActiveSite,
         onTogglePinSite = viewModel::togglePinnedSite,
@@ -188,6 +189,12 @@ internal class SearchQueryActions(
     val onApplyDateRange: (String?, String?) -> Unit,
     val onResetAdvancedFilters: () -> Unit,
     val onResetAllFilters: () -> Unit = {},
+)
+
+/** Tag-chip scope handoffs kept apart from the main query callbacks. */
+@Immutable
+internal class SearchTagActions(
+    val onSelectTagScope: (SearchScope) -> Unit,
 )
 
 @Immutable

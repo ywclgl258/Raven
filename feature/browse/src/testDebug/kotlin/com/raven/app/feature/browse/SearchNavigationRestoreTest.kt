@@ -148,6 +148,7 @@ class SearchNavigationRestoreTest {
 
     private companion object {
         val SearchTestActions = SearchScreenActions(
+            tags = SearchTagActions(onSelectTagScope = {}),
             query = SearchQueryActions(
                 onSetMode = {}, onQueryChange = {}, onClearQuery = {}, onSubmitSearch = {},
                 onApplySuggestion = {}, onSelectScope = {}, onSelectMediaKind = {}, onSelectSort = {},

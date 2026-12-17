@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.MediaDateParser
 import com.raven.app.core.common.SearchQueryTerms
+import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -76,6 +77,45 @@ internal fun SearchSource?.resolveSearchScope(requested: SearchScope): SearchSco
 internal fun AdvancedSearchFilters.withExcludeTagSupport(supported: Boolean): AdvancedSearchFilters =
     if (supported || excludeTags.isEmpty()) this else copy(excludeTags = emptyList())
 
+/** Cross-site search only carries the date range; every other advanced field is site-specific. */
+internal fun AdvancedSearchFilters.crossSiteCompatibleFilters(): AdvancedSearchFilters = copy(
+    includeTags = emptyList(),
+    excludeTags = emptyList(),
+    category = null,
+    brand = null,
+    year = null,
+    month = null,
+    minDurationMinutes = null,
+    maxDurationMinutes = null,
+    minPages = null,
+    maxPages = null,
+    minRating = null,
+    siteLanguages = emptyMap(),
+)
+
+/** Cross-site runs accept only the shared sort set; anything else degenerates to RELEVANCE. */
+internal fun FeedSort.crossSiteCompatibleSort(): FeedSort =
+    if (this in SearchViewModel.CROSS_SITE_SORTS) this else FeedSort.RELEVANCE
+
+/** Keeps only advanced fields the target site declares; the date range survives (client-side filter). */
+internal fun AdvancedSearchFilters.restrictToFilters(supported: Set<AdvancedFilterField>): AdvancedSearchFilters = copy(
+    includeTags = includeTags.takeIf { AdvancedFilterField.INCLUDE_TAGS in supported }.orEmpty(),
+    excludeTags = excludeTags.takeIf { AdvancedFilterField.EXCLUDE_TAGS in supported }.orEmpty(),
+    category = category.takeIf { AdvancedFilterField.CATEGORY in supported },
+    brand = brand.takeIf { AdvancedFilterField.BRAND in supported },
+    year = year.takeIf { AdvancedFilterField.YEAR in supported },
+    month = month.takeIf { AdvancedFilterField.MONTH in supported },
+    minDurationMinutes = minDurationMinutes.takeIf { AdvancedFilterField.DURATION in supported },
+    maxDurationMinutes = maxDurationMinutes.takeIf { AdvancedFilterField.DURATION in supported },
+    minPages = minPages.takeIf { AdvancedFilterField.PAGES in supported },
+    maxPages = maxPages.takeIf { AdvancedFilterField.PAGES in supported },
+    minRating = minRating.takeIf { AdvancedFilterField.RATING in supported },
+)
+
+/** Tag chips search as tags; sites that do not declare TAG scope fall back to ALL. */
+internal fun SearchUiState.tagClickScope(): SearchScope =
+    if (SearchScope.TAG in supportedScopes) SearchScope.TAG else SearchScope.ALL
+
 internal fun FeedRequest.hasSearchCriteria(input: SearchInputState): Boolean =
     query != null || !advancedFilters.isEmpty ||
         (language != ComicLanguage.ALL && input.hasLanguageFilter(siteId))
@@ -142,8 +182,12 @@ internal fun buildSearchRequest(
     val nativeSorts = SearchViewModel.resolveNativeSearchSorts(plugin, effectiveScope)
     val requestedSort = if (inputSnapshot.sort == FeedSort.DEFAULT) nativeSorts.first() else inputSnapshot.sort
     val effectiveSort = SearchViewModel.resolveCompatibleServerSort(nativeSorts, requestedSort)
-    val supportsExcludeTags = searchSource.supportsExcludeTags(effectiveScope)
-    val filters = inputSnapshot.advancedFilters.withExcludeTagSupport(supportsExcludeTags)
+    // Exclude tags are a single-site capability; cross-site results must not differ per site.
+    val supportsExcludeTags = inputSnapshot.mode == SearchMode.SINGLE_SITE &&
+        searchSource.supportsExcludeTags(effectiveScope)
+    val filters = inputSnapshot.advancedFilters
+        .withExcludeTagSupport(supportsExcludeTags)
+        .restrictToFilters(searchSource.supportedFilters)
     val effectiveFilters = if (supportsExcludeTags && terms.excludeTags.isNotEmpty()) {
         filters.copy(excludeTags = (filters.excludeTags + terms.excludeTags).distinct())
     } else {

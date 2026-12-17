@@ -45,6 +45,14 @@ internal class SearchSession(
     val single = SingleSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation }, sessionStore = sessionStore,
         networkConnected = networkConnected,
+        onDiscoveryFallback = {
+            // Exclude-only query on a site without exclude support returns to discovery: drop the
+            // stale submitted query so the search field no longer claims a search ran.
+            input.update { current ->
+                val terms = parseSearchTagExclusions(current.submittedQuery.trim())
+                if (terms.query.isBlank() && terms.excludeTags.isNotEmpty()) current.copy(submittedQuery = "") else current
+            }
+        },
     )
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation },
@@ -118,7 +126,7 @@ internal class SearchSession(
                     selection = sites.selection(settings, allowed, overrideIds = overrideCrossSiteIds).first(),
                     input = snapshot.copy(
                         mode = mode, mediaKind = null, query = executionQuery,
-                        sort = snapshot.sort.takeUnless { it == FeedSort.DEFAULT } ?: FeedSort.RELEVANCE,
+                        sort = snapshot.sort.crossSiteCompatibleSort(),
                     ),
                     siteLanguages = settings.siteLanguages,
                     generation = submittedGeneration,

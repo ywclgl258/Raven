@@ -7,7 +7,9 @@ import com.raven.app.core.model.RavenRoute
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.model.toSiteFeedRoute
 import com.raven.app.core.sitespi.ResolvedLink
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SiteRegistry
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -124,19 +126,15 @@ object MainActivityIntentContract {
             siteRegistry.get(siteId)?.linkResolver?.takeIf { it.canHandle(url) }?.resolve(url)
         }
         if (resolved is ResolvedLink.Feed) {
-            return RavenRoute.SiteFeed(
-                siteId = resolved.request.siteId.value,
-                section = resolved.request.section,
-                category = resolved.request.category,
-                query = resolved.request.query,
-                scope = resolved.request.scope.name,
-                title = label,
-            )
+            // toSiteFeedRoute keeps sort/page/mediaKind/includeTags (e.g. Iwara PHOTO tag feeds).
+            return resolved.request.toSiteFeedRoute(label)
         }
+        val characterScope = tag.namespace.equals("character", ignoreCase = true) &&
+            siteRegistry.get(siteId)?.searchSource.supportsScope(SearchScope.CHARACTER)
         return RavenRoute.SiteFeed(
             siteId = siteId.value,
             query = tag.slug.ifBlank { label },
-            scope = SearchScope.TAG.name,
+            scope = if (characterScope) SearchScope.CHARACTER.name else SearchScope.TAG.name,
             title = label,
         )
     }
@@ -151,14 +149,7 @@ object MainActivityIntentContract {
             siteRegistry.get(siteId)?.linkResolver?.takeIf { it.canHandle(url) }?.resolve(url)
         }
         if (resolved is ResolvedLink.Feed) {
-            return RavenRoute.SiteFeed(
-                siteId = resolved.request.siteId.value,
-                section = resolved.request.section,
-                category = resolved.request.category,
-                query = resolved.request.query,
-                scope = resolved.request.scope.name,
-                title = display,
-            )
+            return resolved.request.toSiteFeedRoute(display)
         }
         return RavenRoute.SiteFeed(
             siteId = siteId.value,
@@ -168,6 +159,9 @@ object MainActivityIntentContract {
         )
     }
 }
+
+private fun SearchSource?.supportsScope(scope: SearchScope): Boolean =
+    this != null && scope in supportedScopes
 
 internal fun mainLaunchProof(kind: String, content: String = ""): ByteArray =
     MessageDigest.getInstance("SHA-256").apply {

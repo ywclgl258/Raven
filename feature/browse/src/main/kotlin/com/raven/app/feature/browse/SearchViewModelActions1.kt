@@ -44,6 +44,8 @@ internal fun SearchViewModel.selectMediaKind(kind: MediaKind) = input.selectMedi
 
 internal fun SearchViewModel.selectScope(scope: SearchScope) = input.selectScope(scope)
 
+internal fun SearchViewModel.selectTagSearchScope(scope: SearchScope) = input.selectTagSearchScope(scope)
+
 internal fun SearchViewModel.selectSort(sort: FeedSort) = input.selectSort(sort)
 
 internal fun SearchViewModel.applyAdvancedFilters(filters: AdvancedSearchFilters, language: ComicLanguage, autoSubmit: Boolean = true) =

@@ -81,7 +81,7 @@ fun RavenAppShell(
                 navController, visibilityState, latestSafeCoverMode, latestToggleSafeCoverMode,
                 browseNavigator, libraryNavigator, reselectBus,
             )
-            mediaDestinations(navController, visibilityState, hostActions, openSearchRoute, browseNavigator, libraryNavigator, readerNavigator)
+            mediaDestinations(navController, visibilityState, hostActions, browseNavigator, libraryNavigator, readerNavigator)
             libraryDestinations(navController, visibilityState, libraryNavigator)
             settingsDestinations(navController, visibilityState, settingsNavigator)
         }

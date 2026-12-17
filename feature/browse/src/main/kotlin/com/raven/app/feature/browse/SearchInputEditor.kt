@@ -8,6 +8,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.update
@@ -33,14 +34,21 @@ internal class SearchInputEditor(
         } else if (mode == SearchMode.SINGLE_SITE && staleSubmitted) {
             session.single.reset(activeSite())
         }
-        input.update {
-            it.copy(
-                mode = mode, mediaKind = null, crossSiteFilterSiteId = null,
-                submittedQuery = if (query.isEmpty()) "" else it.submittedQuery,
-            )
-        }
-        if (query.isNotEmpty() || (mode == SearchMode.SINGLE_SITE && !snapshot.advancedFilters.isEmpty)) session.submit()
+    val crossMode = mode == SearchMode.CROSS_SITE
+    input.update {
+        it.copy(
+            mode = mode, mediaKind = null, crossSiteFilterSiteId = null,
+            submittedQuery = if (query.isEmpty()) "" else it.submittedQuery,
+            // Cross-site never inherits single-site-only state; stale people scopes, tag filters and
+            // language overrides would silently leak into sites that cannot honor them.
+            scope = if (crossMode) SearchScope.ALL else it.scope,
+            advancedFilters = if (crossMode) it.advancedFilters.crossSiteCompatibleFilters() else it.advancedFilters,
+            languageOverride = if (crossMode) null else it.languageOverride,
+            sort = if (crossMode) it.sort.crossSiteCompatibleSort() else it.sort,
+        )
     }
+    if (query.isNotEmpty() || (mode == SearchMode.SINGLE_SITE && !snapshot.advancedFilters.isEmpty)) session.submit()
+}
 
     fun selectActiveSite(siteId: SiteId, currentSiteId: SiteId?) {
         if (sites.selectedSiteId(currentSiteId) == siteId || sites.browse.visible().none { it.id == siteId }) return
@@ -98,10 +106,22 @@ internal class SearchInputEditor(
         if (autoSubmit) session.submit()
     }
 
-    fun selectScope(scope: SearchScope) {
+    /** Quiet scope setter for tag-chip handoffs; the caller updates the query and submits once itself. */
+    fun selectTagSearchScope(scope: SearchScope) {
         if (input.value.scope == scope) return
         input.update { it.copy(scope = scope) }
-        if (input.value.mode == SearchMode.SINGLE_SITE && (input.value.query.isNotBlank() || !input.value.advancedFilters.isEmpty)) {
+    }
+
+    fun selectScope(scope: SearchScope) {
+        val current = input.value
+        if (current.scope == scope) return
+        val single = session.single.current()
+        val plugin = if (current.mode == SearchMode.SINGLE_SITE) single.siteId?.let(registry::get) else null
+        val keepSort = current.sort == FeedSort.DEFAULT || plugin == null ||
+            sortSupportedAtScope(plugin, scope, current.sort)
+        input.update { it.copy(scope = scope, sort = if (keepSort) it.sort else FeedSort.DEFAULT) }
+        val hasCriteria = current.query.isNotBlank() || !current.advancedFilters.isEmpty || current.hasLanguageFilter()
+        if (current.mode == SearchMode.SINGLE_SITE && hasCriteria && single.hasSearched) {
             session.submit()
         }
     }
@@ -110,20 +130,25 @@ internal class SearchInputEditor(
         val current = input.value
         if (current.sort == sort) return
         input.update { it.copy(sort = sort) }
-        val hasQuery = current.query.isNotBlank()
         when (current.mode) {
             SearchMode.SINGLE_SITE -> {
-                if (!hasQuery && current.advancedFilters.isEmpty) return
                 val single = session.single.current()
-                val plugin = single.siteId?.let(registry::get)
-                if (single.hasSearched && plugin != null) {
-                    val nativeSorts = nativeSearchSorts(plugin, current.scope)
-                    if (single.fetchedSort == resolveSearchServerSort(nativeSorts, sort)) return
-                }
+                val plugin = single.siteId?.let(registry::get) ?: return
+                // Sorting refines an executed search; drafts that were never submitted stay untouched.
+                if (!single.hasSearched) return
+                val nativeSorts = nativeSearchSorts(plugin, plugin.searchSource.resolveSearchScope(current.scope))
+                if (single.fetchedSort == resolveSearchServerSort(nativeSorts, sort)) return
                 session.submit()
             }
             SearchMode.CROSS_SITE -> {
-                if (hasQuery && session.cross.state.value.hasSearched) session.submit()
+                val cross = session.cross.state.value
+                // The default cross-site run already submitted RELEVANCE; re-clicking it must not refetch.
+                if (current.sort == FeedSort.DEFAULT && sort == FeedSort.RELEVANCE &&
+                    cross.fetchedSort == FeedSort.RELEVANCE
+                ) {
+                    return
+                }
+                if (cross.hasSearched) session.submit()
             }
         }
     }
@@ -171,8 +196,17 @@ internal class SearchInputEditor(
     fun setDateRange(publishedFrom: String?, publishedTo: String?) {
         val cleanFrom = publishedFrom?.trim()?.takeIf { it.isNotEmpty() }
         val cleanTo = publishedTo?.trim()?.takeIf { it.isNotEmpty() }
+        val snapshot = input.value
+        val unchanged = snapshot.advancedFilters.publishedFrom == cleanFrom &&
+            snapshot.advancedFilters.publishedTo == cleanTo
         input.update { current ->
             current.copy(advancedFilters = current.advancedFilters.copy(publishedFrom = cleanFrom, publishedTo = cleanTo))
+        }
+        if (unchanged) return
+        // Resubmit so pagination rebuilds its submitted request instead of carrying stale date filters.
+        when (snapshot.mode) {
+            SearchMode.SINGLE_SITE -> if (session.single.current().hasSearched) session.submit()
+            SearchMode.CROSS_SITE -> if (session.cross.state.value.hasSearched) session.submit()
         }
     }
 
@@ -181,5 +215,10 @@ internal class SearchInputEditor(
             val next = if (current.crossSiteFilterSiteId == siteId) null else siteId
             current.copy(crossSiteFilterSiteId = next)
         }
+    }
+
+    private fun sortSupportedAtScope(plugin: SitePlugin, scope: SearchScope, sort: FeedSort): Boolean {
+        val native = nativeSearchSorts(plugin, scope)
+        return sort in native || sort in localSearchFallbackSorts(plugin.descriptor.primaryKind, native)
     }
 }

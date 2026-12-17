@@ -112,6 +112,7 @@ internal fun buildSearchUiState(
         cachedTagsByKey = db.cachedTagsByKey,
         translateTags = translateTags,
         tagDictionary = tagDictionary,
+        defaultLanguage = activeDescriptor?.defaultLanguage ?: ComicLanguage.ALL,
     )
 
     val activeFilterSite = input.crossSiteFilterSiteId?.takeIf { filterId ->

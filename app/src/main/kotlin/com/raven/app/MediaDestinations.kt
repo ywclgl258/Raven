@@ -34,7 +34,6 @@ internal fun NavGraphBuilder.mediaDestinations(
     navController: NavHostController,
     visibilityState: State<PrivateLibraryVisibility?>,
     hostActions: MainActivityHostActions,
-    openSearchRoute: (RavenRoute.Search) -> Unit,
     browseNavigator: BrowseNavigator,
     libraryNavigator: LibraryNavigator,
     readerNavigator: ReaderNavigator,
@@ -76,7 +75,8 @@ internal fun NavGraphBuilder.mediaDestinations(
             viewModel = viewModel,
             onOpenQueueItem = { item, token -> libraryNavigator.openMedia(item, queueToken = token) },
             onBack = { navController.popBackStack() },
-            onOpenSearch = { query -> openSearchRoute(RavenRoute.Search(initialQuery = query, sourceSiteId = route.siteId)) },
+            onOpenTag = { tag -> readerNavigator.openTagFeed(SiteId.of(route.siteId), tag) },
+            onOpenAuthor = { author -> readerNavigator.openAuthorFeed(SiteId.of(route.siteId), author) },
             onOpenMedia = { media -> browseNavigator.openMedia(media) },
             showDownloadOptions = route.showDownloadOptions,
         )
