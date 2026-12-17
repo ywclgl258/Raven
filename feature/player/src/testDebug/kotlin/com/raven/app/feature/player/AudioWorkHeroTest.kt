@@ -54,7 +54,8 @@ class AudioWorkHeroTest {
                 AudioWorkOverview(
                     ui = audioWorkState(route = audioWorkRoute(title = "路由标题")),
                     actions = noopAudioWorkActions(),
-                    onOpenSearch = {},
+                    onOpenTag = {},
+                    onOpenAuthor = {},
                     onOpenSheet = {},
                     canDownloadAudio = false,
                 )
@@ -71,7 +72,8 @@ class AudioWorkHeroTest {
                 AudioWorkOverview(
                     ui = audioWorkState(route = audioWorkRoute(title = "")),
                     actions = noopAudioWorkActions(),
-                    onOpenSearch = {},
+                    onOpenTag = {},
+                    onOpenAuthor = {},
                     onOpenSheet = {},
                     canDownloadAudio = false,
                 )
@@ -85,7 +87,7 @@ class AudioWorkHeroTest {
     fun `creator chips render nothing harmful without a loaded detail`() {
         compose.setContent {
             RavenTheme {
-                AudioCreatorChips(ui = audioWorkState(), onSearchQuery = {})
+                AudioCreatorChips(ui = audioWorkState(), onOpenAuthor = {})
             }
         }
 

@@ -36,7 +36,8 @@ class AudioWorkBodyTest {
                 ) { layout ->
                     AudioWorkBody(
                         actions = noopAudioWorkActions(),
-                        onOpenSearch = {},
+                        onOpenTag = {},
+                        onOpenAuthor = {},
                         onOpenMedia = {},
                         ui = ui,
                         playbackProgress = MutableStateFlow(
