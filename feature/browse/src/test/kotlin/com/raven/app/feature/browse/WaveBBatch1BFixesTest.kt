@@ -265,6 +265,151 @@ class WaveBBatch1BFixesTest {
         }
 
     @Test
+    fun `cross-site load more keeps EMPTY status when merged items remain empty`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val siteId = SiteId.NHENTAI
+            val plugin = FakeSitePlugin(
+                descriptor = comicDescriptor(siteId),
+                searchHandler = { request ->
+                    FeedPage(items = emptyList(), nextPage = request.page + 1, hasMore = true)
+                },
+            )
+            val runner = CrossSiteSearchRunner(
+                scope = this,
+                dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                currentGeneration = { 0L },
+                sessionStore = null,
+                networkConnected = null,
+                onFallback = {},
+            )
+
+            runner.start(
+                selection = CrossSearchSelection(listOf(siteId)),
+                input = SearchInputState(mode = SearchMode.CROSS_SITE, query = "missing"),
+                siteLanguages = emptyMap(),
+                generation = 0L,
+            )
+            advanceUntilIdle()
+            val afterStart = runner.state.value.bucketsBySite.getValue(siteId)
+            assertEquals(CrossSiteStatus.EMPTY, afterStart.status)
+            assertEquals(1, afterStart.currentPage)
+            assertEquals(2, afterStart.nextPage)
+            assertTrue(afterStart.hasMore)
+
+            runner.loadMore(siteId)
+            advanceUntilIdle()
+
+            val bucket = runner.state.value.bucketsBySite.getValue(siteId)
+            assertEquals(CrossSiteStatus.EMPTY, bucket.status)
+            assertTrue(bucket.items.isEmpty())
+            assertEquals(2, bucket.currentPage)
+            assertEquals(3, bucket.nextPage)
+            assertTrue(bucket.hasMore)
+        }
+
+    @Test
+    fun `cross-site first page leaves plugin-filtered empty page loadable without auto-fetching page 2`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val siteId = SiteId.NHENTAI
+            val plugin = FakeSitePlugin(
+                descriptor = comicDescriptor(siteId),
+                searchHandler = { request ->
+                    when (request.page) {
+                        1 -> FeedPage(items = emptyList(), nextPage = 2, hasMore = true)
+                        else -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "p2", MediaKind.COMIC)),
+                            hasMore = false,
+                        )
+                    }
+                },
+            )
+            val runner = CrossSiteSearchRunner(
+                scope = this,
+                dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                currentGeneration = { 0L },
+                sessionStore = null,
+                networkConnected = null,
+                onFallback = {},
+            )
+
+            runner.start(
+                selection = CrossSearchSelection(listOf(siteId)),
+                input = SearchInputState(mode = SearchMode.CROSS_SITE, query = "tag"),
+                siteLanguages = emptyMap(),
+                generation = 0L,
+            )
+            advanceUntilIdle()
+
+            val afterStart = runner.state.value.bucketsBySite.getValue(siteId)
+            assertEquals(CrossSiteStatus.EMPTY, afterStart.status)
+            assertEquals(1, afterStart.currentPage)
+            assertTrue(afterStart.hasMore)
+            assertEquals(1, plugin.searchRequests.size)
+
+            runner.loadMore(siteId)
+            advanceUntilIdle()
+
+            val state = runner.state.value
+            val bucket = state.bucketsBySite.getValue(siteId)
+            assertEquals(CrossSiteStatus.SUCCESS, bucket.status)
+            assertEquals(listOf("p2"), bucket.items.map { it.id })
+            assertEquals(2, bucket.currentPage)
+            assertTrue(bucket.items.single().browseKey in state.resultOrder)
+        }
+
+    @Test
+    fun `cross-site first page auto-skips date-filtered empty page`() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val siteId = SiteId.NHENTAI
+            val plugin = FakeSitePlugin(
+                descriptor = comicDescriptor(siteId),
+                searchHandler = { request ->
+                    when (request.page) {
+                        1 -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "old", MediaKind.COMIC, dateLabel = "2020-01-01")),
+                            nextPage = 2,
+                            hasMore = true,
+                        )
+                        else -> FeedPage(
+                            items = listOf(sampleMediaItem(siteId, "recent", MediaKind.COMIC, dateLabel = "2024-06-01")),
+                            hasMore = false,
+                        )
+                    }
+                },
+            )
+            val runner = CrossSiteSearchRunner(
+                scope = this,
+                dispatchers = CustomAppDispatchers(mainDispatcherRule.dispatcher),
+                siteRegistry = SiteRegistry(listOf(plugin)),
+                currentGeneration = { 0L },
+                sessionStore = null,
+                networkConnected = null,
+                onFallback = {},
+            )
+
+            runner.start(
+                selection = CrossSearchSelection(listOf(siteId)),
+                input = SearchInputState(
+                    mode = SearchMode.CROSS_SITE,
+                    query = "tag",
+                    advancedFilters = AdvancedSearchFilters(publishedFrom = "2024-01-01"),
+                ),
+                siteLanguages = emptyMap(),
+                generation = 0L,
+            )
+            advanceUntilIdle()
+
+            val state = runner.state.value
+            val bucket = state.bucketsBySite.getValue(siteId)
+            assertEquals(CrossSiteStatus.SUCCESS, bucket.status)
+            assertEquals(2, bucket.currentPage)
+            assertEquals(listOf("old", "recent"), bucket.items.map { it.id })
+            assertTrue(bucket.items.map { it.browseKey }.all { it in state.resultOrder })
+        }
+
+    @Test
     fun `trending tags do not backfill English dictionary tags on non-English sites`() {
         val harness = BrowseTestHarness(mainDispatcherRule.dispatcher)
         val siteId = SiteId.NHENTAI

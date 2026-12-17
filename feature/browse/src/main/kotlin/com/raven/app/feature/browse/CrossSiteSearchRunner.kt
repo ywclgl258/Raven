@@ -2,8 +2,10 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteId
+import com.raven.app.core.sitespi.SearchSource
 import com.raven.app.core.sitespi.SitePlugin
 import com.raven.app.core.sitespi.SiteRegistry
 import com.raven.app.core.sitespi.SiteSessionStore
@@ -97,8 +99,8 @@ internal class CrossSiteSearchRunner(
                 val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > nextPage } == true
                 val progressed = merged.size > existing.items.size || emptyPageHasNext ||
                     (page.nextCursor != null && page.nextCursor != existing.nextCursor)
-                updateBucket(existing.copy(
-                    status = CrossSiteStatus.SUCCESS,
+                val bucket = existing.copy(
+                    status = if (merged.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
                     items = merged,
                     currentPage = nextPage,
                     nextPage = page.nextPage,
@@ -106,7 +108,8 @@ internal class CrossSiteSearchRunner(
                     hasMore = page.hasMore && progressed,
                     isLoadingMore = false,
                     errorMessage = null,
-                ))
+                )
+                updateBucket(bucket, appendOnly = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -159,20 +162,7 @@ internal class CrossSiteSearchRunner(
         val epoch = initial.authEpoch
         launchSite(plugin, generation, epoch) {
             val bucket = try {
-                val page = requests.page(
-                    plugin, input, epoch,
-                    defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
-                    checkAuthentication = true,
-                ) ?: return@launchSite
-                val items = page.items.distinctBy { it.browseKey }
-                initial.copy(
-                    status = if (items.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
-                    isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), items),
-                    items = items,
-                    nextPage = page.nextPage,
-                    nextCursor = page.nextCursor,
-                    hasMore = page.hasMore,
-                )
+                collectFirstPages(plugin, source, input, initial, epoch, generation) ?: return@launchSite
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -187,9 +177,62 @@ internal class CrossSiteSearchRunner(
             }
             ensureActive()
             if (!isCurrent(plugin, generation, epoch)) return@launchSite
-            updateBucket(bucket)
+            updateBucket(bucket, appendOnly = false)
             if (bucket.failed && fallback != null && fallback !in _state.value.bucketsBySite) onFallback(fallback)
         }
+    }
+
+    /** Loads page 1 and skips filtered-empty pages up to [MAX_AUTO_SKIP_FILTERED_PAGES], matching single-site. */
+    private suspend fun CoroutineScope.collectFirstPages(
+        plugin: SitePlugin,
+        source: SearchSource,
+        input: SearchInputState,
+        initial: CrossSiteBucketState,
+        epoch: Long,
+        generation: Long,
+    ): CrossSiteBucketState? {
+        val defaultLang = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL
+        var currentItems = emptyList<MediaItem>()
+        var currentPageNum = 1
+        var nextPageNum: Int? = 1
+        var nextCursor: String? = null
+        var hasMore = false
+        var autoSkipped = 0
+
+        while (true) {
+            val pageToLoad = nextPageNum ?: (currentPageNum + 1)
+            val page = requests.page(
+                plugin, input, epoch, defaultLanguage = defaultLang,
+                page = pageToLoad, cursor = nextCursor, checkAuthentication = pageToLoad == 1,
+            ) ?: return null
+            ensureActive()
+            if (!isCurrent(plugin, generation, epoch)) return null
+
+            val merged = mergeUniqueMediaItems(currentItems, page.items)
+            val emptyPageHasNext = page.items.isEmpty() && page.nextPage?.let { it > pageToLoad } == true
+            val progressed = merged.size > currentItems.size || emptyPageHasNext ||
+                (page.nextCursor != null && page.nextCursor != nextCursor)
+            val dateFilteredEmpty = input.advancedFilters.hasDateFilter && merged.isNotEmpty() &&
+                merged.none { it.matchesSearchDate(input.advancedFilters) }
+            val canSkip = page.hasMore && progressed && autoSkipped < MAX_AUTO_SKIP_FILTERED_PAGES && dateFilteredEmpty
+            currentItems = merged
+            currentPageNum = pageToLoad
+            nextPageNum = page.nextPage
+            nextCursor = page.nextCursor
+            hasMore = page.hasMore && progressed
+            if (!canSkip) break
+            autoSkipped++
+        }
+
+        return initial.copy(
+            status = if (currentItems.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
+            isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), currentItems),
+            items = currentItems,
+            currentPage = currentPageNum,
+            nextPage = nextPageNum,
+            nextCursor = nextCursor,
+            hasMore = hasMore,
+        )
     }
 
     private fun launchSite(
@@ -216,14 +259,14 @@ internal class CrossSiteSearchRunner(
         }
     }
 
-    private fun updateBucket(bucket: CrossSiteBucketState) {
+    private fun updateBucket(bucket: CrossSiteBucketState, appendOnly: Boolean = false) {
         _state.update { current ->
             val before = current.bucketsBySite[bucket.site.id]?.items.orEmpty()
             val order = current.resultOrder
             // Preserve the reading position as slower sites and additional pages arrive.
             val nextOrder = when {
                 before === bucket.items || bucket.isDirectorySearch -> order
-                bucket.currentPage > 1 -> order + bucket.items.drop(before.size).map { it.browseKey }
+                appendOnly -> order + bucket.items.drop(before.size).map { it.browseKey }
                 else -> (order - before.map { it.browseKey }.toSet()) + bucket.items.map { it.browseKey }
             }
             current.copy(
