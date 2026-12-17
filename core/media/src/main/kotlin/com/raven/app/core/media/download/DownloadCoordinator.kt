@@ -6,6 +6,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.download.file.FileDownloadSpec
 import com.raven.app.core.media.reader.GalleryAudit
 import com.raven.app.core.media.storage.StorageMigrationResult
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -99,17 +100,28 @@ class DownloadCoordinator(
         }
     }
 
-    fun enqueueVideo(item: MediaItem, stream: VideoStream, groupName: String = "", priority: Int = 0): String =
-        engines.video.enqueue(item, stream, groupName = groupName, priority = priority)
+    fun enqueueVideo(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String = "",
+        priority: Int = 0,
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String = engines.video.enqueue(item, stream, groupName = groupName, priority = priority, authors = authors, description = description)
 
-    suspend fun enqueueVideoWithPreferredQuality(item: MediaItem, groupName: String = ""): String = withContext(dispatchers.io) {
+    suspend fun enqueueVideoWithPreferredQuality(
+        item: MediaItem,
+        groupName: String = "",
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String = withContext(dispatchers.io) {
         require(item.kind.isVideo) { "仅支持视频加入离线下载队列" }
         val source = siteRegistryProvider().require(item.siteId).videoSource
             ?: error("站点 ${item.siteId.value} 不支持视频下载")
         val candidates = videoDownloadOptions(source.refreshDownloadStreams(item.url))
         val preferred = infrastructure.settingsDataStore.currentSettings().preferredQuality
         val chosen = preferredVideoDownloadOption(candidates, preferred) ?: error("没有可下载的视频流")
-        enqueueVideo(item, chosen, groupName = groupName)
+        enqueueVideo(item, chosen, groupName = groupName, authors = authors, description = description)
     }
 
     suspend fun enqueueGallery(

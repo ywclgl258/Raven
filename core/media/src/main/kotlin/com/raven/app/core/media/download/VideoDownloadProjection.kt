@@ -190,6 +190,8 @@ internal class VideoDownloadProjection(
             sourceRoot = rootPath,
             isSiteDownload = meta.isSiteDownload,
             tags = meta.tags.ifEmpty { existing?.tags.orEmpty() },
+            authors = meta.authors.ifEmpty { existing?.authors.orEmpty() },
+            description = meta.description.ifEmpty { existing?.description.orEmpty() },
         )
         val unchanged = existing?.copy(
             updatedAt = record.updatedAt,

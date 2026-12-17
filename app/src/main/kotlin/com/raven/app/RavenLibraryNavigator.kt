@@ -70,6 +70,7 @@ private class RavenLibraryNavigator(
         title: String,
         coverUrl: String,
         queueToken: String?,
+        offlineOnly: Boolean,
     ) {
         navController.navigate(
             RavenRoute.AudioWork(
@@ -79,15 +80,16 @@ private class RavenLibraryNavigator(
                 title = title,
                 coverUrl = coverUrl,
                 queueToken = queueToken,
+                offlineOnly = offlineOnly,
             ),
         ) {
             launchSingleTop = true
         }
     }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) {
         navController.navigate(
-            RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url),
+            RavenRoute.GalleryDetail(siteId = siteId.value, mediaId = mediaId, url = url, offlineOnly = offlineOnly),
         )
     }
 
@@ -98,6 +100,7 @@ private class RavenLibraryNavigator(
         title: String,
         coverUrl: String,
         notice: String,
+        offlineOnly: Boolean,
     ) {
         navController.navigate(
             RavenRoute.NovelDetail(
@@ -107,6 +110,7 @@ private class RavenLibraryNavigator(
                 title = title,
                 coverUrl = coverUrl,
                 notice = notice,
+                offlineOnly = offlineOnly,
             ),
         ) {
             launchSingleTop = true

@@ -101,6 +101,7 @@ internal fun NavGraphBuilder.mediaDestinations(
                         chapterUrl = chapter.url,
                         novelTitle = detail.item.title,
                         coverUrl = detail.item.coverUrl,
+                        offlineOnly = route.offlineOnly,
                     ),
                 ) { launchSingleTop = true }
             },

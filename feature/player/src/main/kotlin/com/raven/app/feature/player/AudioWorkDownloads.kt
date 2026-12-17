@@ -11,6 +11,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import com.raven.app.core.common.UrlSanitizer
+import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.reader.GalleryExporter
@@ -133,8 +134,7 @@ internal class AudioWorkDownloads(
         val work = detail ?: return null
         val tracks = options(work)
         if (tracks.isEmpty()) return null
-        val workTags = (work.tags + work.characters + work.categories + work.item.tags)
-            .distinctBy { "${it.namespace.trim().lowercase(Locale.ROOT)}:${it.slug.trim().lowercase(Locale.ROOT)}" }
+        val workTags = WorkTagSnapshot.distinctByIdentity(work.tags + work.characters + work.categories + work.item.tags)
         return com.raven.app.core.media.download.file.FileDownloadSpec(
             siteId = siteId,
             mediaId = work.item.id,
@@ -143,12 +143,15 @@ internal class AudioWorkDownloads(
             coverUrl = work.item.coverUrl,
             url = work.item.url,
             tags = workTags,
+            authors = work.authors.ifEmpty { listOfNotNull(work.item.author) },
+            description = work.description,
             units = tracks.map { track ->
                 com.raven.app.core.media.download.file.FileUnit(
                     key = track.listKey,
                     fileName = track.fileName(work.item.title),
                     url = track.stream.url,
                     headers = track.stream.headers,
+                    label = track.stream.label,
                 )
             },
         )

@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadRequest
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.model.VideoStream
@@ -32,6 +33,8 @@ data class VideoDownloadMeta(
     /** Legacy requests have no recorded method. */
     val isSiteDownload: Boolean? = null,
     val tags: List<TagRef> = emptyList(),
+    val authors: List<AuthorRef> = emptyList(),
+    val description: String = "",
 )
 
 internal class VideoDownloadMetadata(private val transport: MediaTransportDataSourceFactory) {

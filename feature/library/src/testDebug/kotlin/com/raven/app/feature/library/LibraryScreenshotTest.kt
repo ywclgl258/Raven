@@ -64,7 +64,7 @@ class LibraryScreenshotTest : RavenScreenshotTest() {
 }
 
 private object ScreenshotLibraryNavigator : LibraryNavigator {
-    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?) = Unit
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?, offlineOnly: Boolean) = Unit
 
     override fun openVideo(
         siteId: SiteId,
@@ -77,9 +77,9 @@ private object ScreenshotLibraryNavigator : LibraryNavigator {
         startPositionMs: Long?,
     ) = Unit
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) = Unit
 
-    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = Unit
+    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String, offlineOnly: Boolean) = Unit
 
     override fun openNovelReader(
         siteId: SiteId,

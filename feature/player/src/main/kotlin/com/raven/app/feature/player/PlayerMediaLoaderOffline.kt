@@ -89,10 +89,18 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
     val placeholderItem = MediaItem(
         siteId = args.siteId,
         id = args.mediaId,
-        url = args.url,
+        url = args.url.ifBlank { handle.url },
         kind = MediaKind.VIDEO,
-        title = args.title.ifBlank { args.mediaId },
-        coverUrl = args.coverUrl,
+        title = args.title.ifBlank { handle.title }.ifBlank { args.mediaId },
+        coverUrl = args.coverUrl.ifBlank { handle.coverUrl },
+        author = handle.authors.firstOrNull(),
+        tags = handle.tags,
+    )
+    val offlineDetail = VideoDetail(
+        item = placeholderItem,
+        description = handle.description,
+        tags = handle.tags,
+        authors = handle.authors,
     )
     try {
         playback.loadOffline(
@@ -110,7 +118,7 @@ internal suspend fun PlayerMediaLoader.loadOfflineVideo(
             it.copy(
                 ui = it.ui.copy(
                     isLoadingDetail = false,
-                    detail = VideoDetail(item = placeholderItem),
+                    detail = offlineDetail,
                     loadError = null,
                     resumedFromMs = resumePositionMs.takeIf { pos -> pos > 0L },
                 ),

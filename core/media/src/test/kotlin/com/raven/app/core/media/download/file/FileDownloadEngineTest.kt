@@ -7,6 +7,7 @@ import com.raven.app.core.database.repository.DownloadStateRepository
 import com.raven.app.core.media.download.isRunnableGalleryTask
 import com.raven.app.core.media.download.toGalleryMediaItem
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadErrorCategory
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
@@ -223,6 +224,46 @@ class FileDownloadEngineTest {
         assertEquals("https://copynovel.example/book/9", saved?.url)
         assertEquals(tags, saved?.tags)
         scope.cancel()
+    }
+
+    @Test
+    fun `manifest persists work authors description and unit labels for offline detail`() = runBlocking {
+        val dao = FakeDao()
+        val repo = DownloadStateRepository(dao)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val engine = FileDownloadEngine(storage(), repo, scope, listOf(RecordingSource(DownloadKind.AUDIO)))
+        val authors = listOf(AuthorRef("a1", "Author One"))
+        val spec = FileDownloadSpec(
+            siteId = SiteId.of("asmr100"),
+            mediaId = "audio-meta",
+            kind = DownloadKind.AUDIO,
+            title = "音声",
+            url = "https://asmr100.example/work/1",
+            description = "作品简介",
+            authors = authors,
+            tags = listOf(TagRef("romance", "Romance", "tag")),
+            units = listOf(FileUnit("t1", "01.mp3", url = "https://asmr100.example/t/1", label = "第一轨")),
+        )
+        val item = engine.enqueue(spec)
+        waitFor { dao.rows[item.id]?.status == DownloadStatus.COMPLETED }
+        val manifest = readOfflineFileManifest(repo.getById(item.id)?.localPath)
+        assertEquals("音声", manifest?.title)
+        assertEquals("作品简介", manifest?.description)
+        assertEquals(authors, manifest?.authors)
+        assertEquals(listOf("第一轨"), manifest?.units?.map { it.label })
+        scope.cancel()
+    }
+
+    @Test
+    fun `legacy file manifest without new fields decodes with empty metadata`() {
+        val folder = tempFolder.newFolder("legacy-manifest")
+        File(folder, "raven-download.json").writeText(
+            """{"siteId":"copynovel","mediaId":"old","kind":"NOVEL","title":"旧书","units":[{"key":"c1","fileName":"ch1.json","url":"https://example/1"}]}""",
+        )
+        val manifest = readOfflineFileManifest(folder.absolutePath)
+        assertEquals("旧书", manifest?.title)
+        assertTrue(manifest?.authors.isNullOrEmpty())
+        assertTrue(manifest?.units?.single()?.label.isNullOrEmpty())
     }
 
     private suspend fun waitFor(condition: () -> Boolean) {

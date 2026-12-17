@@ -34,12 +34,14 @@ interface LibraryNavigator {
         title: String = "",
         coverUrl: String = "",
         queueToken: String? = null,
+        offlineOnly: Boolean = false,
     )
 
     fun openGallery(
         siteId: SiteId,
         mediaId: String,
         url: String,
+        offlineOnly: Boolean = false,
     )
 
     fun openNovel(
@@ -49,6 +51,7 @@ interface LibraryNavigator {
         title: String = "",
         coverUrl: String = "",
         notice: String = "",
+        offlineOnly: Boolean = false,
     ) {}
 
     fun openNovelReader(

@@ -4,6 +4,7 @@ import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.media.storage.LocalBook
 import com.raven.app.core.media.storage.LocalLibraryImporter
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -21,9 +22,20 @@ interface PlayerOfflinePort {
 
     suspend fun findOfflineHandle(siteId: SiteId, mediaId: String, kind: MediaKind): OfflineMediaHandle?
 
-    fun enqueueVideo(item: MediaItem, stream: VideoStream, groupName: String = ""): String
+    fun enqueueVideo(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String = "",
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String
 
-    suspend fun enqueueVideoWithPreferredQuality(item: MediaItem, groupName: String = ""): String
+    suspend fun enqueueVideoWithPreferredQuality(
+        item: MediaItem,
+        groupName: String = "",
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String
 
     fun getLocalBook(bookId: String): LocalBook?
 
@@ -45,11 +57,25 @@ class CoordinatorPlayerOfflinePort(
         kind: MediaKind,
     ): OfflineMediaHandle? = downloadCoordinator.findOfflineHandle(siteId, mediaId, kind)
 
-    override fun enqueueVideo(item: MediaItem, stream: VideoStream, groupName: String): String =
-        downloadCoordinator.enqueueVideo(item, stream, groupName = groupName)
+    override fun enqueueVideo(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String,
+        authors: List<AuthorRef>,
+        description: String,
+    ): String = downloadCoordinator.enqueueVideo(item, stream, groupName = groupName, authors = authors, description = description)
 
-    override suspend fun enqueueVideoWithPreferredQuality(item: MediaItem, groupName: String): String =
-        downloadCoordinator.enqueueVideoWithPreferredQuality(item, groupName = groupName)
+    override suspend fun enqueueVideoWithPreferredQuality(
+        item: MediaItem,
+        groupName: String,
+        authors: List<AuthorRef>,
+        description: String,
+    ): String = downloadCoordinator.enqueueVideoWithPreferredQuality(
+        item,
+        groupName = groupName,
+        authors = authors,
+        description = description,
+    )
 
     override fun getLocalBook(bookId: String): LocalBook? = localLibraryImporter.getBook(bookId)
 

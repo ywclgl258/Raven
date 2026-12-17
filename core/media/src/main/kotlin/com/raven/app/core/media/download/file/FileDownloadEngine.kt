@@ -13,7 +13,6 @@ import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.StorageLocation
 import com.raven.app.core.model.SiteId
-import com.raven.app.core.model.TagRef
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -28,25 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-
-/** A unit entry persisted next to a download manifest so resume does not need the original spec. */
-@Serializable
-private data class ManifestUnit(val key: String, val fileName: String, val url: String = "", val expectedBytes: Long? = null)
-
-@Serializable
-private data class FileManifest(
-    val siteId: String,
-    val mediaId: String,
-    val kind: String,
-    val title: String,
-    val coverUrl: String = "",
-    val groupName: String = "",
-    val url: String = "",
-    val tags: List<TagRef> = emptyList(),
-    val units: List<ManifestUnit> = emptyList(),
-)
 
 /**
  * Sequential unit downloader for audio tracks and novel chapters. Produces normal
@@ -240,7 +221,7 @@ class FileDownloadEngine(
     private fun writeManifest(spec: FileDownloadSpec, location: StorageLocation) {
         val layout = storage.ensure(location)
         val folder = folderFor(spec.siteId, spec.mediaId, spec.kind, layout).apply { mkdirs() }
-        val manifest = FileManifest(
+        val manifest = OfflineFileManifest(
             siteId = spec.siteId.value,
             mediaId = spec.mediaId,
             kind = spec.kind.name,
@@ -248,11 +229,13 @@ class FileDownloadEngine(
             coverUrl = spec.coverUrl,
             groupName = spec.groupName,
             url = spec.url,
+            description = spec.description,
+            authors = spec.authors,
             tags = spec.tags,
-            units = spec.units.map { ManifestUnit(it.key, it.fileName, it.url, it.expectedBytes) },
+            units = spec.units.map { OfflineFileUnit(it.key, it.fileName, it.url, it.label, it.expectedBytes) },
         )
         val file = File(folder, "raven-download.json")
-        storage.atomicWriteText(file, json.encodeToString(FileManifest.serializer(), manifest))
+        storage.atomicWriteText(file, json.encodeToString(OfflineFileManifest.serializer(), manifest))
     }
 
     private fun validName(name: String): Boolean =
@@ -265,7 +248,7 @@ class FileDownloadEngine(
         val file = manifestFile(item.siteId, item.mediaId, kind, layout)
         if (!file.isFile) return null
         val manifest = runCatching {
-            json.decodeFromString(FileManifest.serializer(), file.readText())
+            json.decodeFromString(OfflineFileManifest.serializer(), file.readText())
         }.onFailure { RavenLog.w("FileDownload", "Unable to read download manifest", it) }.getOrNull() ?: return null
         if (manifest.siteId != item.siteId.value || manifest.mediaId != item.mediaId ||
             manifest.kind != kind.name || manifest.units.isEmpty() || manifest.units.any { !validName(it.fileName) }
@@ -279,7 +262,9 @@ class FileDownloadEngine(
             groupName = manifest.groupName,
             url = manifest.url,
             tags = manifest.tags,
-            units = manifest.units.map { FileUnit(it.key, it.fileName, it.url, expectedBytes = it.expectedBytes) },
+            authors = manifest.authors,
+            description = manifest.description,
+            units = manifest.units.map { FileUnit(it.key, it.fileName, it.url, expectedBytes = it.expectedBytes, label = it.label) },
         )
     }
 }

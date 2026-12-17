@@ -133,6 +133,7 @@ sealed interface RavenRoute {
         val coverUrl: String = "",
         val queueToken: String? = null,
         val showDownloadOptions: Boolean = false,
+        val offlineOnly: Boolean = false,
     ) : RavenRoute
 
     /** 轻小说详情与目录页。 */
@@ -144,6 +145,7 @@ sealed interface RavenRoute {
         val title: String = "",
         val coverUrl: String = "",
         val notice: String = "",
+        val offlineOnly: Boolean = false,
     ) : RavenRoute
 
     /** 轻小说阅读器页。 */
@@ -156,6 +158,7 @@ sealed interface RavenRoute {
         val chapterUrl: String,
         val novelTitle: String = "",
         val coverUrl: String = "",
+        val offlineOnly: Boolean = false,
     ) : RavenRoute
 
     // Library Sub-Routes

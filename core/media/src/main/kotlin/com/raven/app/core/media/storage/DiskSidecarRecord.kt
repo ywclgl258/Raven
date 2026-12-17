@@ -1,5 +1,6 @@
 package com.raven.app.core.media.storage
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.SiteId
@@ -32,6 +33,8 @@ data class DiskSidecarRecord(
     val detail: String = "",
     val versionCode: Int = 0,
     val tags: List<TagRef> = emptyList(),
+    val authors: List<AuthorRef> = emptyList(),
+    val description: String = "",
     @Transient val sourceRoot: String = "",
     @Transient val intactSelection: List<Int> = emptyList(),
     /** Pages the user explicitly picked, even when not all of them are on disk yet. */

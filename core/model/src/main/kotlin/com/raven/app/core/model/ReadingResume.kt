@@ -71,6 +71,7 @@ fun RavenRoute.NovelReader.toDirectoryRoute(notice: String = ""): RavenRoute.Nov
     title = novelTitle,
     coverUrl = coverUrl,
     notice = notice,
+    offlineOnly = offlineOnly,
 )
 
 fun ReadingProgress.toResumeRecord(): ReadingResumeRecord = ReadingResumeRecord(

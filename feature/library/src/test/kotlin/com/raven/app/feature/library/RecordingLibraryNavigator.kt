@@ -24,7 +24,12 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         val queueToken: String?,
     )
 
-    data class GalleryOpen(val siteId: SiteId, val mediaId: String, val url: String)
+    data class GalleryOpen(
+        val siteId: SiteId,
+        val mediaId: String,
+        val url: String,
+        val offlineOnly: Boolean = false,
+    )
 
     data class NovelOpen(
         val siteId: SiteId,
@@ -33,6 +38,7 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         val title: String,
         val coverUrl: String,
         val notice: String = "",
+        val offlineOnly: Boolean = false,
     )
 
     val videoOpens = mutableListOf<VideoOpen>()
@@ -44,8 +50,16 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
     val downloadsOpens = mutableListOf<SiteId?>()
     var localLibraryOpens: Int = 0
     var audioRoute: RavenRoute.AudioWork? = null
-    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?) {
-        audioRoute = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, queueToken)
+    override fun openAudioWork(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+        queueToken: String?,
+        offlineOnly: Boolean,
+    ) {
+        audioRoute = RavenRoute.AudioWork(siteId.value, mediaId, url, title, coverUrl, queueToken, offlineOnly = offlineOnly)
     }
 
     var historyCount: Int = 0
@@ -117,8 +131,16 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         videoOpens += VideoOpen(siteId, mediaId, url, title, coverUrl, offlineOnly, queueToken, startPositionMs)
     }
 
-    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) {
-        novelOpens += NovelOpen(siteId, mediaId, url, title, coverUrl, notice)
+    override fun openNovel(
+        siteId: SiteId,
+        mediaId: String,
+        url: String,
+        title: String,
+        coverUrl: String,
+        notice: String,
+        offlineOnly: Boolean,
+    ) {
+        novelOpens += NovelOpen(siteId, mediaId, url, title, coverUrl, notice, offlineOnly)
     }
 
     override fun openNovelReader(
@@ -135,8 +157,8 @@ internal class RecordingLibraryNavigator : LibraryNavigator {
         )
     }
 
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) {
-        galleryOpens += GalleryOpen(siteId, mediaId, url)
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) {
+        galleryOpens += GalleryOpen(siteId, mediaId, url, offlineOnly)
     }
 
     override fun openReader(

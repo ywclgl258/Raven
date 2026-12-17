@@ -1,5 +1,6 @@
 package com.raven.app.core.media.download.file
 
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadKind
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
@@ -11,6 +12,8 @@ data class FileUnit(
     val url: String = "",
     val headers: Map<String, String> = emptyMap(),
     val expectedBytes: Long? = null,
+    /** Human-readable chapter or track title shown on offline detail pages. */
+    val label: String = "",
 )
 
 /** Declarative description used to enqueue an audio/novel download into the shared download system. */
@@ -25,6 +28,8 @@ data class FileDownloadSpec(
     /** Canonical work page URL; [FileUnit.url] may be a chapter or stream URL. */
     val url: String = "",
     val tags: List<TagRef> = emptyList(),
+    val authors: List<AuthorRef> = emptyList(),
+    val description: String = "",
 )
 
 /** Fetches one unit into [target]; returns false to mark the whole download failed. */

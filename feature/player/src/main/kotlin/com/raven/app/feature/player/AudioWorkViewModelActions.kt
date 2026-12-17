@@ -3,6 +3,7 @@ package com.raven.app.feature.player
 import androidx.lifecycle.viewModelScope
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.WorkTagSnapshot
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.HistoryRepository
 import com.raven.app.core.media.download.DownloadCoordinator
 import com.raven.app.core.media.download.OfflineMediaHandle
@@ -19,7 +20,6 @@ import com.raven.app.core.model.VideoDetail
 import com.raven.app.core.model.VideoStream
 import com.raven.app.core.model.WatchProgress
 import com.raven.app.core.sitespi.SiteRegistry
-import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,10 +41,7 @@ internal fun AudioWorkViewModel.loadContent() {
                 val layout = siteRegistry.get(siteId)?.workFeatures()?.layout
                 if (layout != null) contentState.update { it.copy(workLayout = layout) }
             }
-            val remoteDetail = withContext(dispatchers.io) {
-                loadAudioWorkDetail(siteRegistry, siteId, route)
-            }
-            val detail = withContext(dispatchers.io) { libraryDownload.offlineDetail(remoteDetail, siteId) }
+            val detail = withContext(dispatchers.io) { resolveAudioWorkDetail() }
             val resolvedMediaId = detail.item.id.ifBlank { route.mediaId }
             val emptyStreamError = if (detail.streams.isEmpty()) "该作品暂无可播放的音频轨" else null
             // 音声详情默认保持待播/浏览态（绝不自动起播），仅预读历史听音进度供用户显式点击播放时续播。
@@ -79,6 +76,24 @@ internal fun AudioWorkViewModel.loadContent() {
             }
         }
     }
+}
+
+private suspend fun AudioWorkViewModel.resolveAudioWorkDetail(): VideoDetail {
+    if (route.offlineOnly) {
+        return libraryDownload.offlineWorkDetail(siteId, route) ?: error("该作品尚无完整离线下载")
+    }
+    val remote = try {
+        loadAudioWorkDetail(siteRegistry, siteId, route)
+    } catch (error: Throwable) {
+        if (error is CancellationException) throw error
+        val offline = libraryDownload.offlineWorkDetail(siteId, route)
+        if (offline != null) {
+            RavenLog.w("AudioWorkVM", "Using offline audio detail after remote failure", error)
+            return offline
+        }
+        throw error
+    }
+    return libraryDownload.offlineDetail(remote, siteId)
 }
 
 private suspend fun AudioWorkViewModel.isIncognitoNow(): Boolean {
@@ -336,14 +351,16 @@ internal class AudioWorkLibraryDownload(
         val handle = coordinator.findOfflineHandle(siteId, detail.item.id, MediaKind.AUDIO)
             as? OfflineMediaHandle.OfflineAudio ?: return detail
         if (handle.files.isEmpty()) return detail
-        return detail.copy(streams = handle.files.map { path ->
-            val file = File(path)
-            VideoStream(
-                quality = file.extension.lowercase().ifBlank { "audio" },
-                label = file.nameWithoutExtension,
-                url = android.net.Uri.fromFile(file).toString(),
-            )
-        })
+        return detail.copy(streams = offlineAudioStreams(handle))
+    }
+
+    /** Builds the work detail from persisted download metadata when no site request is possible. */
+    suspend fun offlineWorkDetail(siteId: SiteId, route: RavenRoute.AudioWork): VideoDetail? {
+        val coordinator = coordinatorProvider?.invoke() ?: return null
+        val handle = coordinator.findOfflineHandle(siteId, route.mediaId, MediaKind.AUDIO)
+            as? OfflineMediaHandle.OfflineAudio ?: return null
+        if (handle.files.isEmpty()) return null
+        return buildOfflineAudioDetail(route, siteId, handle)
     }
 
     fun enqueue() {

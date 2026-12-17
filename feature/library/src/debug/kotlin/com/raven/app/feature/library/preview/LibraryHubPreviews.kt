@@ -68,7 +68,7 @@ private fun previewHubState() = com.raven.app.feature.library.LibraryHubUiState(
 )
 
 private object PreviewLibraryNavigator : LibraryNavigator {
-    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?) = Unit
+    override fun openAudioWork(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, queueToken: String?, offlineOnly: Boolean) = Unit
     override fun openVideo(
         siteId: SiteId,
         mediaId: String,
@@ -79,8 +79,8 @@ private object PreviewLibraryNavigator : LibraryNavigator {
         queueToken: String?,
         startPositionMs: Long?,
     ) = Unit
-    override fun openGallery(siteId: SiteId, mediaId: String, url: String) = Unit
-    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String) = Unit
+    override fun openGallery(siteId: SiteId, mediaId: String, url: String, offlineOnly: Boolean) = Unit
+    override fun openNovel(siteId: SiteId, mediaId: String, url: String, title: String, coverUrl: String, notice: String, offlineOnly: Boolean) = Unit
     override fun openNovelReader(
         siteId: SiteId,
         mediaId: String,

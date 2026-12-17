@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.offline.DownloadService
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.media.playback.PlayerSessionController
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoStream
 import java.util.concurrent.ConcurrentHashMap
@@ -35,7 +36,14 @@ internal class VideoDownloadRequests(
         submittedIds.remove(id)
     }
 
-    fun enqueue(item: MediaItem, stream: VideoStream, groupName: String, priority: Int): String {
+    fun enqueue(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String,
+        priority: Int,
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String {
         val meta = VideoDownloadMeta(
             siteId = item.siteId,
             mediaId = item.id,
@@ -50,6 +58,8 @@ internal class VideoDownloadRequests(
             headers = stream.headers,
             isSiteDownload = stream.isSiteDownload,
             tags = item.tags,
+            authors = authors.ifEmpty { listOfNotNull(item.author) },
+            description = description,
         )
         return submit(meta, stream, expectedGeneration = null)
     }

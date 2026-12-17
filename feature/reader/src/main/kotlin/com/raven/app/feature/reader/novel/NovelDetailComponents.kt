@@ -111,20 +111,22 @@ private fun NovelTags(tags: List<TagRef>, onClick: ((TagRef) -> Unit)?) {
 @Composable
 private fun NovelDetailActionBar(detail: NovelDetail, state: NovelDetailUiState, actions: NovelDetailActions) {
     var showMore by rememberSaveable(detail.item.compositeKey) { mutableStateOf(false) }
-    val web = !detail.item.siteId.isLocal && UrlSanitizer.isSafeHttpUrl(detail.item.url, allowHttp = true)
+    val web = !state.offlineOnly && !detail.item.siteId.isLocal && UrlSanitizer.isSafeHttpUrl(detail.item.url, allowHttp = true)
     val caching = state.cachingLabel != null
     val canClear = !caching && state.cachedChapterIds.isNotEmpty()
     val items = buildList {
         add(ravenFavoriteAction(state.isFavorite, actions.onToggleFavorite))
-        add(
-            RavenDetailActionItem(
-                id = "cache",
-                label = if (caching) "停止" else "缓存全书",
-                icon = if (caching) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Download,
-                active = caching,
-                onClick = if (caching) actions.onCancelCaching else actions.onCacheAll,
-            ),
-        )
+        if (!state.offlineOnly) {
+            add(
+                RavenDetailActionItem(
+                    id = "cache",
+                    label = if (caching) "停止" else "缓存全书",
+                    icon = if (caching) RavenIcons.Outlined.StopCircle else RavenIcons.Outlined.Download,
+                    active = caching,
+                    onClick = if (caching) actions.onCancelCaching else actions.onCacheAll,
+                ),
+            )
+        }
         if (web || canClear) {
             add(RavenDetailActionItem("more", stringResource(R.string.novel_more), RavenIcons.Outlined.MoreVert, onClick = { showMore = true }))
         }

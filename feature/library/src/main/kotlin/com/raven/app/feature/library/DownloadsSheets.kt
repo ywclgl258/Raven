@@ -212,12 +212,9 @@ internal fun DownloadItemActionSheet(
     }
 }
 
-internal fun openDownloadedItem(
-    navigator: LibraryNavigator,
-    item: DownloadItem,
-) {
-    when (item.kind) {
-        DownloadKind.VIDEO -> navigator.openVideo(
+private val offlineDownloadOpeners: Map<DownloadKind, (LibraryNavigator, DownloadItem) -> Unit> = mapOf(
+    DownloadKind.VIDEO to { navigator, item ->
+        navigator.openVideo(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,
@@ -225,18 +222,35 @@ internal fun openDownloadedItem(
             coverUrl = item.coverUrl,
             offlineOnly = true,
         )
-        DownloadKind.AUDIO -> navigator.openAudioWork(
+    },
+    DownloadKind.AUDIO to { navigator, item ->
+        navigator.openAudioWork(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,
             title = item.title,
             coverUrl = item.coverUrl,
+            offlineOnly = true,
         )
-        else -> navigator.openReader(
+    },
+    DownloadKind.NOVEL to { navigator, item ->
+        navigator.openNovel(
             siteId = item.siteId,
             mediaId = item.mediaId,
             url = item.url,
+            title = item.title,
+            coverUrl = item.coverUrl,
             offlineOnly = true,
         )
-    }
+    },
+    DownloadKind.COMIC to { navigator, item ->
+        navigator.openGallery(siteId = item.siteId, mediaId = item.mediaId, url = item.url, offlineOnly = true)
+    },
+    DownloadKind.PHOTO to { navigator, item ->
+        navigator.openGallery(siteId = item.siteId, mediaId = item.mediaId, url = item.url, offlineOnly = true)
+    },
+)
+
+internal fun openDownloadedItem(navigator: LibraryNavigator, item: DownloadItem) {
+    offlineDownloadOpeners.getValue(item.kind)(navigator, item)
 }

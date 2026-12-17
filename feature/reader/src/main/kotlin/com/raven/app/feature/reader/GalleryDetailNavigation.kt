@@ -35,7 +35,13 @@ internal class GalleryDetailNavigation(
         val bound = if (!copy && item.id == uiState.workSeriesId) {
             uiState.chapters.boundSerialChapter(item, uiState.workSeriesId)
         } else null
-        read(bound ?: item, page, copy)
+        val downloaded = uiState.downloadedPages
+        val targetPage = if (uiState.offlineOnly && downloaded.isNotEmpty() && page !in downloaded) {
+            downloaded.first()
+        } else {
+            page
+        }
+        read(bound ?: item, targetPage, copy)
     }
 
     fun openPrimary() {

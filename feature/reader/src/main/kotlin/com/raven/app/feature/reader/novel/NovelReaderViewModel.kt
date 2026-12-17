@@ -157,6 +157,7 @@ class NovelReaderViewModel(
         else siteRegistry.require(siteId).novelSource
 
     private fun loadCatalog() {
+        if (route.offlineOnly) return
         viewModelScope.launch {
             suspendRunCatching {
                 val source = resolveNovelSource() ?: return@suspendRunCatching
@@ -220,9 +221,13 @@ class NovelReaderViewModel(
                 val cached = if (!forceNetwork && cacheId != null) {
                     withContext(dispatchers.io) { novelChapterCache.readChapter(siteId, route.mediaId, cacheId) }
                 } else null
-                val content = cached ?: withContext(dispatchers.io) {
-                    val source = resolveNovelSource() ?: error("站点 ${siteId.value} 不支持轻小说读取")
-                    source.loadChapterContent(chapterUrl)
+                val content = cached ?: if (route.offlineOnly) {
+                    error("该章节尚未离线缓存")
+                } else {
+                    withContext(dispatchers.io) {
+                        val source = resolveNovelSource() ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                        source.loadChapterContent(chapterUrl)
+                    }
                 }
                 ensureActive()
                 if (expectedId != null && !novelChapterAddressMatches(expectedId, content.chapterId)) {
@@ -255,7 +260,7 @@ class NovelReaderViewModel(
                 }
                 ensureActiveVolumeLoaded()
                 progressDelegate.persistInitial(content, startPercent, startBlock, privateAtStart)
-                if (!privateAtStart) prefetch.prefetchNext(content)
+                if (!privateAtStart && !route.offlineOnly) prefetch.prefetchNext(content)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Exception) {

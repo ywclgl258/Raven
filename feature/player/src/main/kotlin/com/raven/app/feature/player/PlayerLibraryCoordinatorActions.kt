@@ -120,13 +120,15 @@ internal fun PlayerLibraryCoordinator.enqueueDownload(stream: VideoStream? = nul
     }
     val detail = session.localState.value.ui.detail
     val taggedItem = item.copy(tags = collectPlayerWorkTags(detail, item))
+    val authors = detail?.authors.orEmpty().ifEmpty { listOfNotNull(item.author) }
+    val description = detail?.description.orEmpty()
     session.scope.launch {
         runCatching {
             val chosen = stream ?: preferredPlayerVideoDownloadOption(taggedItem, session, playback)
             if (chosen != null) {
-                offline.enqueueVideo(taggedItem, chosen, groupName = groupName.trim())
+                offline.enqueueVideo(taggedItem, chosen, groupName = groupName.trim(), authors = authors, description = description)
             } else {
-                offline.enqueueVideoWithPreferredQuality(taggedItem, groupName = groupName.trim())
+                offline.enqueueVideoWithPreferredQuality(taggedItem, groupName = groupName.trim(), authors = authors, description = description)
             }
         }.onSuccess {
             session.sideEffects.tryEmit(PlayerSideEffect.ShowMessage("已加入下载队列"))

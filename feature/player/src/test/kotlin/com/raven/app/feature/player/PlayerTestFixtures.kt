@@ -534,12 +534,23 @@ internal class FakePlayerOfflinePort : PlayerOfflinePort {
         kind: MediaKind,
     ): OfflineMediaHandle? = handles["${siteId.value}:$mediaId"]
 
-    override fun enqueueVideo(item: MediaItem, stream: VideoStream, groupName: String): String {
+    override fun enqueueVideo(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String,
+        authors: List<com.raven.app.core.model.AuthorRef>,
+        description: String,
+    ): String {
         enqueuedVideos += Triple(item, stream, groupName)
         return "${item.siteId.value}:${item.id}:${stream.quality}"
     }
 
-    override suspend fun enqueueVideoWithPreferredQuality(item: MediaItem, groupName: String): String {
+    override suspend fun enqueueVideoWithPreferredQuality(
+        item: MediaItem,
+        groupName: String,
+        authors: List<com.raven.app.core.model.AuthorRef>,
+        description: String,
+    ): String {
         enqueuedVideos += Triple(item, null, groupName)
         return "${item.siteId.value}:${item.id}:auto"
     }

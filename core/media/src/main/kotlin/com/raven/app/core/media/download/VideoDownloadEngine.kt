@@ -15,6 +15,7 @@ import com.raven.app.core.media.playback.DownloadCaches
 import com.raven.app.core.media.playback.HlsDownloadSupport
 import com.raven.app.core.media.playback.MediaTransportDataSourceFactory
 import com.raven.app.core.media.storage.StorageRootManager
+import com.raven.app.core.model.AuthorRef
 import com.raven.app.core.model.DownloadStatus
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.VideoStream
@@ -142,8 +143,14 @@ class VideoDownloadEngine(
         applicationScope.launch(dispatchers.main) { manager.resumeDownloads() }
     }
 
-    fun enqueue(item: MediaItem, stream: VideoStream, groupName: String = "", priority: Int = 0): String =
-        requests.enqueue(item, stream, groupName, priority)
+    fun enqueue(
+        item: MediaItem,
+        stream: VideoStream,
+        groupName: String = "",
+        priority: Int = 0,
+        authors: List<AuthorRef> = emptyList(),
+        description: String = "",
+    ): String = requests.enqueue(item, stream, groupName, priority, authors, description)
 
     suspend fun setPaused(id: String, paused: Boolean) = withContext(dispatchers.main) {
         if (!paused) storageRootManager.checkDownloadsAllowed()

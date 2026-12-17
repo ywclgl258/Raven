@@ -125,8 +125,8 @@ class DownloadsScreenActionsTest {
                 status = DownloadStatus.COMPLETED,
             )
             actions.item.openPrimary(completed)
-            assertEquals("c1", navigator.readerOpens.single().mediaId)
-            assertTrue(navigator.readerOpens.single().offlineOnly)
+            assertEquals("c1", navigator.galleryOpens.single().mediaId)
+            assertTrue(navigator.galleryOpens.single().offlineOnly)
 
             actions.item.openPrimary(sampleDownload(id = "q1", status = DownloadStatus.QUEUED))
             advanceUntilIdle()
@@ -252,5 +252,23 @@ class DownloadsScreenActionsTest {
             assertFalse(expectMostRecentItem().selectionMode)
             cancelAndIgnoreRemainingEvents()
         }
+    }
+
+    @Test
+    fun `completed downloads open each work detail offline`() {
+        val navigator = RecordingLibraryNavigator()
+
+        openDownloadedItem(navigator, sampleDownload("v1", kind = DownloadKind.VIDEO, status = DownloadStatus.COMPLETED))
+        openDownloadedItem(navigator, sampleDownload("a1", kind = DownloadKind.AUDIO, status = DownloadStatus.COMPLETED))
+        openDownloadedItem(navigator, sampleDownload("n1", kind = DownloadKind.NOVEL, status = DownloadStatus.COMPLETED))
+        openDownloadedItem(navigator, sampleDownload("c1", kind = DownloadKind.COMIC, status = DownloadStatus.COMPLETED))
+        openDownloadedItem(navigator, sampleDownload("p1", kind = DownloadKind.PHOTO, status = DownloadStatus.COMPLETED))
+
+        assertTrue(navigator.videoOpens.single().offlineOnly)
+        assertEquals(true, navigator.audioRoute?.offlineOnly)
+        assertTrue(navigator.novelOpens.single().offlineOnly)
+        assertEquals(listOf("c1", "p1"), navigator.galleryOpens.map { it.mediaId })
+        assertTrue(navigator.galleryOpens.all { it.offlineOnly })
+        assertTrue(navigator.readerOpens.isEmpty())
     }
 }

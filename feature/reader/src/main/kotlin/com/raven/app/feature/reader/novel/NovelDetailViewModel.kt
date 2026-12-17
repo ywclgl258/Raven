@@ -7,8 +7,10 @@ import com.raven.app.core.common.WorkTagSnapshot
 import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.database.repository.FavoriteRepository
 import com.raven.app.core.database.repository.HistoryRepository
+import com.raven.app.core.media.download.OfflineMediaHandle
 import com.raven.app.core.model.FavoriteItem
 import com.raven.app.core.model.FavoriteKind
+import com.raven.app.core.model.MediaKind
 import com.raven.app.core.model.NovelChapterRef
 import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.RavenRoute
@@ -42,6 +44,7 @@ data class NovelDetailUiState(
     val isOrderReversed: Boolean = false,
     val cachingLabel: String? = null,
     val actionMessage: String? = null,
+    val offlineOnly: Boolean = false,
 ) {
     private val historyChapterId = history?.let { record ->
         record.seriesId?.let { id -> record.mediaId.takeIf { it.startsWith("$id:") }?.removePrefix("$id:") }
@@ -82,22 +85,24 @@ class NovelDetailViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null, volumeErrors = emptyMap()) }
             try {
-                val plugin = if (siteId.isLocal) null else siteRegistry.require(siteId)
-                val source = if (siteId.isLocal) {
-                    localNovelSource() ?: error("本地小说不存在，请重新导入")
+                val detail = if (route.offlineOnly) {
+                    withContext(dispatchers.io) { loadOfflineDetail() } ?: error("该作品尚无完整离线下载")
                 } else {
-                    plugin?.novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
+                    loadRemoteOrOfflineDetail()
                 }
+                val plugin = if (route.offlineOnly || siteId.isLocal) null else siteRegistry.get(siteId)
                 val canBrowse = plugin != null &&
                     (plugin.searchSource != null || plugin.descriptor.hasCapability(SiteCapability.SEARCH))
-                val detail = withContext(dispatchers.io) { source.loadNovelDetail(route.url) }
                 _uiState.update { state ->
                     state.copy(
-                        isLoading = false, detail = detail, supportsTagAndAuthorBrowse = canBrowse,
+                        isLoading = false,
+                        detail = detail,
+                        supportsTagAndAuthorBrowse = canBrowse,
+                        offlineOnly = route.offlineOnly,
                     )
                 }
                 refreshLocalState()
-                ensureVolumeLoaded(_uiState.value.resumeVolumeIndex)
+                if (!route.offlineOnly) ensureVolumeLoaded(_uiState.value.resumeVolumeIndex)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (error: Throwable) {
@@ -108,7 +113,32 @@ class NovelDetailViewModel(
         }
     }
 
+    private suspend fun loadRemoteOrOfflineDetail(): NovelDetail {
+        val plugin = if (siteId.isLocal) null else siteRegistry.get(siteId) ?: error("站点不可用：${route.siteId}")
+        val source = if (siteId.isLocal) {
+            localNovelSource() ?: error("本地小说不存在，请重新导入")
+        } else {
+            plugin?.novelSource ?: error("站点 ${siteId.value} 不支持轻小说读取")
+        }
+        return try {
+            withContext(dispatchers.io) { source.loadNovelDetail(route.url) }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            val offline = withContext(dispatchers.io) { loadOfflineDetail() } ?: throw error
+            RavenLog.w("NovelDetailVM", "Using offline novel detail after remote failure", error)
+            offline
+        }
+    }
+
+    private suspend fun loadOfflineDetail(): NovelDetail? {
+        val handle = downloadCoordinator?.findOfflineHandle(siteId, route.mediaId, MediaKind.NOVEL)
+            as? OfflineMediaHandle.OfflineNovel ?: return null
+        val cached = novelChapterCache.cachedChapterIds(siteId, route.mediaId).toList()
+        return buildOfflineNovelDetail(route, siteId, handle.manifest, cached)
+    }
+
     fun ensureVolumeLoaded(volumeIndex: Int) {
+        if (route.offlineOnly) return
         val volume = _uiState.value.detail?.volumes?.getOrNull(volumeIndex) ?: return
         if (!volume.lazyChapters || volume.chapters.isNotEmpty() || volume.detailUrl.isBlank()) return
         val volKey = volume.id.ifBlank { volumeIndex.toString() }
@@ -153,6 +183,10 @@ class NovelDetailViewModel(
     }
 
     private fun cacheIndices(volumeIndices: List<Int>) {
+        if (route.offlineOnly) {
+            _uiState.update { it.copy(actionMessage = "离线详情不会重新缓存章节") }
+            return
+        }
         cacheJob?.cancel()
         cacheJob = viewModelScope.launch {
             try {
@@ -173,6 +207,8 @@ class NovelDetailViewModel(
                         withContext(dispatchers.io) {
                             enqueueNovelDownload(
                                 coordinator, siteId, route.mediaId, item.title, item.coverUrl, item.url, workTags, pending,
+                                workAuthors = detail.authors.ifEmpty { listOfNotNull(item.author) },
+                                workDescription = detail.description,
                             )
                         }
                     }

@@ -174,6 +174,8 @@ internal suspend fun recoverVideoDownloadMeta(
             quality = record.quality.ifBlank { quality },
             isSiteDownload = dbItem?.isSiteDownload ?: record.isSiteDownload,
             tags = record.tags.ifEmpty { dbItem?.tags.orEmpty() },
+            authors = record.authors,
+            description = record.description,
         )
     }
     if (dbItem == null) return null
