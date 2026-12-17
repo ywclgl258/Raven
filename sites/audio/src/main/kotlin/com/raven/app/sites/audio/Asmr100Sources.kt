@@ -1,6 +1,8 @@
 package com.raven.app.sites.audio
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -179,6 +181,7 @@ internal fun asmrFeedSource(plugin: Asmr100SitePlugin): FeedSource = object : Fe
 }
 
 internal fun asmrSearchSource(plugin: Asmr100SitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.JAPANESE)
     override suspend fun search(request: FeedRequest): FeedPage =
         plugin.executeFeed(request, allowTagExclusions = supportsExcludeTags(request.scope))
 

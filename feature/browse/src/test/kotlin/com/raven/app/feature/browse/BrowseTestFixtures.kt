@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.raven.app.core.common.CustomAppDispatchers
+import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.database.DatabaseTransactionRunner
 import com.raven.app.core.database.dao.BrowsePositionDao
@@ -221,6 +222,7 @@ internal class FakeSitePlugin(
     var isAuthenticated: Boolean = !requiresAuthGateFlag,
     var authUsername: String? = null,
     private val searchKinds: Set<MediaKind> = emptySet(),
+    searchQueryProfile: SearchQueryProfile = SearchQueryProfile(),
 ) : SitePlugin {
 
     val homeRequests = mutableListOf<ComicLanguage>()
@@ -263,6 +265,7 @@ internal class FakeSitePlugin(
                 isDirectorySearchByScope?.invoke(scope) ?: isDirectorySearchFlag
             override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
                 supportedSearchSortsProvider?.invoke(scope) ?: emptyList()
+            override val searchQueryProfile: SearchQueryProfile = searchQueryProfile
         }
     } else {
         null

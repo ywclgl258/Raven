@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.sitespi.pageUriOrNull
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -23,6 +25,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
     private val engine = WordPressPhotoEngine(buildFoamGirlConfig(), httpClient)
 
     override val descriptor: SiteDescriptor = engine.descriptor
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
 

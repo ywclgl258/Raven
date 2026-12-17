@@ -1,9 +1,20 @@
 package com.raven.app.feature.browse
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.raven.app.core.designsystem.component.RavenEmptyState
+import com.raven.app.core.designsystem.theme.LocalRavenColors
 import com.raven.app.core.designsystem.icon.RavenIcons
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.MediaKind
@@ -98,6 +109,18 @@ internal fun SingleSiteEmptyResults(
             onActionClick = onLoadMore,
         )
     }
+}
+
+/** 轻量说明：本次结果由模糊回退（改写查询/简繁转换/去噪）命中时展示改写标签。 */
+@Composable
+internal fun FuzzyMatchHint(hint: String?, modifier: Modifier = Modifier) {
+    if (hint == null) return
+    Text(
+        text = stringResource(R.string.browse_search_fuzzy_hint, hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = LocalRavenColors.current.inkSecondary,
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 /** 搜索结果主体：单站结果、加载态与跨站结果分组。 */

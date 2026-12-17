@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
@@ -148,6 +150,7 @@ class R34vSitePlugin @JvmOverloads constructor(
     }
 
     override val searchSource: SearchSource = object : SearchSource {
+        override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
 
         override val supportedScopes: Set<SearchScope> = setOf(

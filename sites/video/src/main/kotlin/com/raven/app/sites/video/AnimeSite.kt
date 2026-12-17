@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -71,6 +73,7 @@ internal abstract class AnimeSite(
     ),
 ), SitePlugin, FeedSource, SearchSource, VideoSource {
     protected val base = descriptor.baseUrl
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override val feedSource: FeedSource get() = this
     override val searchSource: SearchSource get() = this
     override val videoSource: VideoSource get() = this

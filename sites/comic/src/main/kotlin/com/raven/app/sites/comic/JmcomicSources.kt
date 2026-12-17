@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -93,6 +95,7 @@ internal fun jmcomicFeedSource(plugin: JmcomicSitePlugin): FeedSource = object :
 }
 
 internal fun jmcomicSearchSource(plugin: JmcomicSitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANS)
     override suspend fun search(request: FeedRequest): FeedPage = plugin.executeFeed(request)
 
     override val supportedScopes: Set<SearchScope> = setOf(

@@ -2,6 +2,7 @@ package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
 import com.raven.app.core.common.SearchQueryTerms
+import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.AdvancedSearchFilters
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -36,8 +37,10 @@ internal class SingleSiteSearchRunner(
     private val sessionStore: SiteSessionStore? = null,
     private val networkConnected: StateFlow<Boolean>? = null,
     private val onDiscoveryFallback: () -> Unit = {},
+    private val tagDictionary: TagDictionary = TagDictionary.default,
 ) {
     private val _state = MutableStateFlow(SingleSiteResultState())
+    private val fallback = AdaptiveSearchFallback(sessionStore, tagDictionary)
     val state: StateFlow<SingleSiteResultState> = _state.asStateFlow()
     private var searchJob: Job? = null
     private var paginateJob: Job? = null
@@ -211,14 +214,17 @@ internal class SingleSiteSearchRunner(
                 val outcome = collectSearchPages(plugin, searchSource, baseRequest, generation, epoch) ?: return@launch
                 ensureActive()
                 if (!isCurrent(plugin, generation, epoch)) return@launch
+                val resolved = resolveFallback(plugin, searchSource, baseRequest, outcome, generation, epoch)
+                if (!isCurrent(plugin, generation, epoch)) return@launch
                 _state.value = initial.copy(
-                    rawItems = outcome.rawItems,
+                    rawItems = resolved.rawItems,
                     fetchedSort = baseRequest.sort,
-                    isDirectoryResults = outcome.isDirectoryResults,
-                    currentPage = outcome.currentPage,
-                    nextPage = outcome.nextPage,
-                    nextCursor = outcome.nextCursor,
-                    hasMore = outcome.hasMore,
+                    isDirectoryResults = resolved.isDirectoryResults,
+                    currentPage = resolved.currentPage,
+                    nextPage = resolved.nextPage,
+                    nextCursor = resolved.nextCursor,
+                    hasMore = resolved.hasMore,
+                    fallbackHint = resolved.fallbackHint,
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -245,6 +251,37 @@ internal class SingleSiteSearchRunner(
         if (auth.isAuthenticated) return true
         _state.value = initial.copy(authRequired = true)
         return false
+    }
+
+    /**
+     * Layer-1 fallback: retries rewritten queries only when the exact search finished genuinely empty,
+     * then locks the matched request so pagination keeps the same variant.
+     */
+    private suspend fun resolveFallback(
+        plugin: SitePlugin,
+        searchSource: SearchSource,
+        baseRequest: FeedRequest,
+        outcome: SearchPageOutcome,
+        generation: Long,
+        epoch: Long,
+    ): SearchPageOutcome {
+        if (outcome.rawItems.isNotEmpty() || outcome.hasMore) return outcome
+        val profile = searchSource.searchQueryProfile
+        val attempt = fallback.resolve(
+            plugin, searchSource, baseRequest.copy(page = 1, cursor = null), profile,
+            SearchFallbackMode.SINGLE_SITE, epoch,
+        ) ?: return outcome
+        if (!isCurrent(plugin, generation, epoch)) return outcome
+        activeSubmittedRequest = attempt.effectiveRequest
+        return SearchPageOutcome(
+            rawItems = attempt.page.items,
+            currentPage = 1,
+            nextPage = attempt.page.nextPage,
+            nextCursor = attempt.page.nextCursor,
+            hasMore = attempt.page.hasMore,
+            isDirectoryResults = resolveDirectoryResults(searchSource, baseRequest.scope, attempt.page.items),
+            fallbackHint = attempt.fallbackHint,
+        )
     }
 
     /** Fetches search pages, auto-skipping filtered-empty pages up to [MAX_AUTO_SKIP_FILTERED_PAGES]. */
@@ -313,6 +350,7 @@ internal class SingleSiteSearchRunner(
         val nextCursor: String?,
         val hasMore: Boolean,
         val isDirectoryResults: Boolean,
+        val fallbackHint: String? = null,
     )
 
     private class PaginationContext(

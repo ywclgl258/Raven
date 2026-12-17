@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage

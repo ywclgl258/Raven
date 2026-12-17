@@ -76,4 +76,59 @@ object ChineseScriptNormalizer {
         }
         return out?.toString() ?: text
     }
+
+    /**
+     * Simplified -> Traditional is NOT bijective (发/髮, 后/後, 里/裡 ...). This reverse table
+     * picks one preferred Traditional form per Simplified character; [SIMP_TO_TRAD_PHRASES]
+     * corrects frequent ambiguous compounds. The result is always only one rewrite candidate.
+     */
+    private val SIMP_TO_TRAD: Map<Char, Char> = run {
+        val mutable = HashMap<Char, Char>(TRAD_TO_SIMP.size * 2)
+        for ((trad, simp) in TRAD_TO_SIMP) {
+            if (trad != simp && !mutable.containsKey(simp)) mutable[simp] = trad
+        }
+        mutable
+    }
+
+    // "simp=trad" pairs, separated by spaces; compounds whose Simplified char maps to several forms.
+    private val PHRASE_PAIRS = (
+        "头发=頭髮 长发=長髮 短发=短髮 白发=白髮 金发=金髮 黑发=黑髮 红发=紅髮 发色=髮色 发型=髮型 " +
+            "后宫=後宮 以后=以後 之后=之後 后面=後面 后来=後來 后悔=後悔 后方=後方 " +
+            "里面=裡面 这里=這裡 那里=那裡 心里=心裡 家里=家裡 关系=關係 联系=聯繫 系带=繫帶 " +
+            "复杂=複雜 重复=重複 复制=複製 复合=複合 恢复=恢復 回复=回復 " +
+            "干净=乾淨 干脆=乾脆 干燥=乾燥 干渴=乾渴 饼干=餅乾 干活=幹活 干部=幹部 树干=樹幹 主干=主幹 " +
+            "一只=一隻 两只=兩隻 台湾=臺灣 台风=颱風 面条=麵條 面包=麵包 面粉=麵粉 钟表=鐘錶 手表=手錶 " +
+            "放松=放鬆 轻松=輕鬆 松开=鬆開 松树=松樹 " +
+            "萝莉=蘿莉 丝袜=絲襪 触手=觸手 调教=調教 纯爱=純愛 无修正=無修正 汉化=漢化 " +
+            "漫画=漫畫 动画=動畫 写真=寫真 恋物=戀物 束缚=束縛 兽耳=獸耳 兽人=獸人 女仆=女僕 " +
+            "泳装=泳裝 内衣=內衣 内裤=內褲 护士=護士 医生=醫生 老师=老師 学生=學生 " +
+            "妈妈=媽媽 魔法=魔法 战场=戰場 战士=戰士 战斗=戰鬥 战争=戰爭 恋爱=戀愛 爱恋=愛戀 爱情=愛情 可爱=可愛 " +
+            "视频=視頻 电影=電影 图片=圖片 画廊=畫廊 图库=圖庫 游戏=遊戲 剧情=劇情 剧本=劇本 喜剧=喜劇 悲剧=悲劇 " +
+            "读者=讀者 读书=讀書 阅读=閱讀 恶魔=惡魔 邪恶=邪惡 厌恶=厭惡 恶劣=惡劣"
+        ).split(' ').map { pair ->
+        val split = pair.indexOf('=')
+        pair.substring(0, split) to pair.substring(split + 1)
+    }
+
+    /**
+     * Converts Simplified Chinese characters in [text] to Traditional Chinese.
+     * Best-effort: ambiguous compounds come from [PHRASE_PAIRS]; ASCII-only input allocates nothing.
+     */
+    fun toTraditional(text: String): String {
+        if (text.none { it.code >= 0x3400 }) return text
+        var result = text
+        for ((simp, trad) in PHRASE_PAIRS) {
+            if (result.contains(simp)) result = result.replace(simp, trad)
+        }
+        var out: StringBuilder? = null
+        for (i in result.indices) {
+            val ch = result[i]
+            val mapped = if (ch.code >= 0x3400) SIMP_TO_TRAD[ch] else null
+            if (mapped != null && out == null) {
+                out = StringBuilder(result.length).append(result, 0, i)
+            }
+            out?.append(mapped ?: ch)
+        }
+        return out?.toString() ?: result
+    }
 }

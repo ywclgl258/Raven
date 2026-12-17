@@ -37,6 +37,10 @@ data class CrossSiteBucketState(
     val errorMessage: String? = null,
     internal val authEpoch: Long = 0L,
     internal val connectionIssue: Boolean = false,
+    /** Rewritten query locked for paging once the layer-1 fallback matched; null keeps the submitted query. */
+    internal val effectiveQuery: String? = null,
+    /** Label of the rewritten query that produced these items; null for the exact query. */
+    val fallbackHint: String? = null,
 )
 
 data class SearchUiState(
@@ -81,6 +85,8 @@ data class SearchUiState(
     val singleSiteAuthRequired: Boolean = false,
     val singleSiteError: String? = null,
     val singleSitePaginationError: String? = null,
+    /** Layer-1 fallback label for the single-site results; null when the exact query matched. */
+    val singleSiteFallbackHint: String? = null,
     val hasSearchedSingleSite: Boolean = false,
     val singleSiteFilteredOutCount: Int = 0,
     // Cross-site search state

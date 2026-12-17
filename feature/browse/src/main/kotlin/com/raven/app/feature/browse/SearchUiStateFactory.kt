@@ -172,6 +172,7 @@ internal fun buildSearchUiState(
         singleSiteError = if (singleSlice.aligned) single.errorMessage else null,
         singleSiteConnectionIssue = singleSlice.aligned && single.connectionIssue,
         singleSitePaginationError = if (singleSlice.aligned) single.paginationErrorMessage else null,
+        singleSiteFallbackHint = single.fallbackHint?.takeIf { singleSlice.aligned },
         hasSearchedSingleSite = singleSlice.aligned && single.hasSearched,
         singleSiteFilteredOutCount = singleSlice.filteredOutCount,
         selectedCrossSiteIds = selectedCrossIds,

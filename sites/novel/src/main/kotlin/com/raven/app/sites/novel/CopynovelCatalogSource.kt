@@ -1,5 +1,7 @@
 package com.raven.app.sites.novel
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -30,6 +32,7 @@ internal class CopynovelCatalogSource(
     private val api: CopynovelApiClient,
     clockMs: () -> Long,
 ) : FeedSource, SearchSource, DirectorySource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANS)
 
     private val themesCache = LruCache<String, List<DirectoryEntry>>(
         maxEntries = 4,

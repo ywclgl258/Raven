@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedRequest
@@ -28,11 +30,14 @@ import com.raven.app.core.sitespi.SiteSessionStore
  * and `?nl=` reload recovery.
  */
 class EhSharedEngine(
+
     val descriptor: SiteDescriptor,
     internal val httpClient: HttpClientAdapter,
     internal val sessionStore: SiteSessionStore,
     override val requiresAuthGate: Boolean,
 ) : FeedSource, GallerySource, SearchSource, AuthProvider, LinkResolver {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
+
 
     internal val siteId: SiteId = descriptor.id
     internal val discussion = galleryDiscussion(galleryComments())

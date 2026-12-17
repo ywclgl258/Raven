@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -38,6 +40,7 @@ class CospieSitePlugin(
     private val sessions: SiteSessionStore,
 ) : SitePlugin, FeedSource, SearchSource, VideoSource, LinkResolver {
     override val descriptor = DESCRIPTOR
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
     override val videoSource: VideoSource = this

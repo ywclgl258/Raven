@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -20,10 +22,13 @@ import org.jsoup.Jsoup
  * Feed, search, and chapter-list sources for the 瓜子漫画 plugin.
  */
 internal class GuaziFeedSource(
+
     private val api: GuaziApi,
     private val parser: GuaziParser,
     private val routing: GuaziRouting,
 ) : FeedSource, SearchSource, SeriesSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
+
 
     override suspend fun loadChapters(seriesId: String): List<MediaItem> {
         val cleanId = seriesId.trim()

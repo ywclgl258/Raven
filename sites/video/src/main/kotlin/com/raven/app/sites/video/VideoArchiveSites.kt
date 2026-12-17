@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ExternalPlayerLink
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -214,6 +216,7 @@ private object XasiatRoutes : VideoRoutes(
 private class VideoArchive(private val http: HttpClientAdapter, override val linkResolver: VideoRoutes) :
     SitePlugin, FeedSource, SearchSource, VideoSource {
     override val descriptor = linkResolver.descriptor
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
     override val videoSource: VideoSource = this

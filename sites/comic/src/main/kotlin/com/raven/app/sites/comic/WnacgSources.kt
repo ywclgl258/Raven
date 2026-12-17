@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -75,6 +77,7 @@ internal fun wnacgFeedSource(plugin: WnacgSitePlugin): FeedSource = object : Fee
 }
 
 internal fun wnacgSearchSource(plugin: WnacgSitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override suspend fun search(request: FeedRequest): FeedPage = plugin.executeFeed(request)
 
     override val supportedScopes: Set<SearchScope> = setOf(

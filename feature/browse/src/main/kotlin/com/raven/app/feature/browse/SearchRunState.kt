@@ -94,6 +94,8 @@ internal data class SingleSiteResultState(
     val nextPage: Int? = null,
     val nextCursor: String? = null,
     val hasMore: Boolean = false,
+    /** Label of the rewritten query the layer-1 fallback settled on; null when the exact query matched. */
+    val fallbackHint: String? = null,
 )
 
 internal data class CrossSiteResultState(

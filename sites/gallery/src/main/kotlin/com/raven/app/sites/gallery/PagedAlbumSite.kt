@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.sitespi.SearchSource
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -67,6 +69,7 @@ internal open class PagedAlbumSite(
 ) : SitePlugin, FeedSource, GallerySource, SearchSource {
     override suspend fun workFeatures() = slideshowFeatures
     final override val descriptor = linkResolver.descriptor
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.MIXED)
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
     override val supportedScopes = descriptor.searchScopes.toSet()

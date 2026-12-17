@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -25,10 +27,13 @@ import kotlinx.serialization.json.JsonObject
 
 /** CopyManga work metadata, chapter lists and browse surfaces shared by both API transports. */
 internal class CopyCatalogSource(
+
     private val descriptor: SiteDescriptor,
     clockMs: () -> Long,
     private val apiCopyOrHot: suspend (String, List<Pair<String, String>>) -> JsonObject,
 ) : FeedSource, SearchSource, SeriesSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANS)
+
     private val feeds = CopyCatalogFeedRequests(descriptor, apiCopyOrHot)
     private val detailApi = CopyCatalogDetailApi(descriptor, clockMs, apiCopyOrHot)
 

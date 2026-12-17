@@ -1,6 +1,7 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.database.PrivateLibraryAccess
 import com.raven.app.core.database.repository.PreferencesRepository
@@ -31,6 +32,7 @@ internal class SearchSession(
     sessionStore: SiteSessionStore?,
     networkConnected: StateFlow<Boolean>?,
     private val homeSearch: HomeSearchContext? = null,
+    private val tagDictionary: TagDictionary = TagDictionary.default,
 ) {
     val input = MutableStateFlow(
         SearchInputState(
@@ -53,11 +55,12 @@ internal class SearchSession(
                 if (terms.query.isBlank() && terms.excludeTags.isNotEmpty()) current.copy(submittedQuery = "") else current
             }
         },
+        tagDictionary = tagDictionary,
     )
     val cross = CrossSiteSearchRunner(
         scope, dispatchers, registry, currentGeneration = { generation },
         sessionStore = sessionStore, networkConnected = networkConnected,
-        onFallback = ::retryCrossSite,
+        onFallback = ::retryCrossSite, tagDictionary = tagDictionary,
     )
 
     fun rememberHomeQuery(overrideSingleSiteId: SiteId? = null) {

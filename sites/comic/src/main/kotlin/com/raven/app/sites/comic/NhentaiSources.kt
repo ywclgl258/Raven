@@ -1,6 +1,8 @@
 package com.raven.app.sites.comic
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -74,6 +76,7 @@ internal fun nhentaiFeedSource(plugin: NhentaiSitePlugin): FeedSource = object :
 }
 
 internal fun nhentaiSearchSource(plugin: NhentaiSitePlugin): SearchSource = object : SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override suspend fun search(request: FeedRequest): FeedPage {
         val excludeTags = if (supportsExcludeTags(request.scope)) request.advancedFilters.excludeTags else emptyList()
         return plugin.executeFeed(request, excludeTags)

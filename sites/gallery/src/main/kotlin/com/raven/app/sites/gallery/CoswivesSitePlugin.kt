@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSection
@@ -36,6 +38,7 @@ class CoswivesSitePlugin(
 ) : SitePlugin, FeedSource, SearchSource, LinkResolver {
 
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val feedSource: FeedSource = this
     override suspend fun workFeatures() = slideshowFeatures
     override val gallerySource: GallerySource = CoswivesGallerySource(http, DESCRIPTOR)

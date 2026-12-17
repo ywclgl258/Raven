@@ -1,5 +1,7 @@
 package com.raven.app.tools.sitecanary
 
+import com.raven.app.core.common.SearchQueryRewriter
+import com.raven.app.core.common.TagDictionary
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.CatalogSite
@@ -119,6 +121,17 @@ object SiteWorker {
         "home" to operation { requireNotNull(feedSource).loadHome(request(it).language) },
         "feed" to operation { requireNotNull(feedSource).loadFeed(request(it)) },
         "search" to operation { requireNotNull(searchSource).search(request(it)) },
+        // Layer-1 fuzzy sampling: exact search first, then one rewritten candidate (same budget as the app).
+        "search-fuzzy" to operation {
+            val request = request(it)
+            val source = requireNotNull(searchSource)
+            val profile = source.searchQueryProfile
+            val exact = source.search(request)
+            if (!profile.enabled || exact.items.isNotEmpty()) return@operation exact
+            val candidate = SearchQueryRewriter.candidates(request, profile, TagDictionary.default).firstOrNull()
+                ?: return@operation exact
+            source.search(candidate.request)
+        },
         "directory" to operation {
             val query = request(it)
             requireNotNull(directorySource).loadDirectory(requireNotNull(query.section), query.page, query.query)

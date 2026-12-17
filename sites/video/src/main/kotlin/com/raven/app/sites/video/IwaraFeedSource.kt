@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
@@ -32,6 +34,7 @@ internal class IwaraFeedSource(
     private val api: IwaraApi,
     private val session: IwaraSession,
 ) : FeedSource, SearchSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val supportedHomeKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
     override val supportedMediaKinds = setOf(MediaKind.VIDEO, MediaKind.PHOTO)
     override val supportedScopes: Set<SearchScope> = DESCRIPTOR.searchScopes.toSet()

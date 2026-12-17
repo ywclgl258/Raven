@@ -1,5 +1,6 @@
 package com.raven.app.core.sitespi
 
+import com.raven.app.core.common.SearchQueryProfile
 import com.raven.app.core.model.AdvancedFilterField
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.DirectoryEntry
@@ -124,6 +125,8 @@ interface SearchSource {
     val isDirectorySearch: Boolean get() = false
     fun isDirectorySearch(scope: SearchScope): Boolean = isDirectorySearch
     fun supportedSearchSorts(scope: SearchScope = SearchScope.ALL): List<FeedSort> = emptyList()
+    /** Opt-in fuzzy profile consumed by the layer-1 fallback rewriter; default is disabled. */
+    val searchQueryProfile: SearchQueryProfile get() = SearchQueryProfile()
 }
 
 interface DirectorySource {

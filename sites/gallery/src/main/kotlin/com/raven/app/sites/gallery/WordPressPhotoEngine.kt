@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -44,6 +46,7 @@ class WordPressPhotoEngine(
     override val feedSource: FeedSource get() = this
     override val gallerySource: GallerySource get() = this
     override val linkResolver: LinkResolver get() = this
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT, strictAllTermsAnd = true)
     override val searchSource: SearchSource? get() = takeIf { supportedScopes.isNotEmpty() }
     override val directorySource: DirectorySource? get() = optionalDirectorySource
     override val descriptor: SiteDescriptor get() = config.descriptor

@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.AdvancedFilterField
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
 import com.raven.app.core.model.FeedSort
@@ -47,6 +49,7 @@ class RouvideoSitePlugin @JvmOverloads constructor(
     override val feedSource: FeedSource = RouvideoFeedSource(http, rateLimitBackoffMs)
 
     override val searchSource: SearchSource = object : SearchSource {
+        override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
         override suspend fun search(request: FeedRequest): FeedPage =
             feedSource.loadFeed(request)
         override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG)

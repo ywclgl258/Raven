@@ -1,5 +1,7 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -29,6 +31,8 @@ import org.jsoup.Jsoup
 internal class HipmhFeedSource(
     private val site: HipmhSitePlugin,
 ) : FeedSource, SearchSource, SeriesSource {
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
+
 
     override suspend fun loadChapters(seriesId: String): List<MediaItem> =
         site.loadChapterFeed(seriesId.trim()).items

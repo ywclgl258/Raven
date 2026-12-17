@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.common.log.RavenLog
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -50,6 +52,7 @@ class CosersloveSitePlugin(
     override val videoSource: VideoSource = cosersloveVideoSource(videoSitemap)
 
     override val descriptor: SiteDescriptor = buildCosersloveDescriptor()
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.MIXED)
     override val feedSource: FeedSource = this
     override suspend fun workFeatures() = mixedAlbumFeatures
     override val gallerySource: GallerySource = this

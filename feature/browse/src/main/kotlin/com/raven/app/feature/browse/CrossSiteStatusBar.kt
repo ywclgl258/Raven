@@ -164,9 +164,11 @@ private fun CrossSiteStatusRow(
         )
         else -> count.takeUnless { bucket.status == CrossSiteStatus.LOADING }
     }
+    val subtitle = bucket.errorMessage?.takeIf { it.isNotBlank() && it != commonError }
+        ?: bucket.fallbackHint?.let { stringResource(R.string.browse_search_fuzzy_hint, it) }
     RavenGroupedRow(
         title = bucket.site.shortName,
-        subtitle = bucket.errorMessage?.takeIf { it.isNotBlank() && it != commonError },
+        subtitle = subtitle,
         value = label,
         icon = RavenIcons.Outlined.Check.takeIf { selected },
         iconTint = LocalRavenColors.current.crimson,

@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -33,6 +35,7 @@ import org.jsoup.nodes.Document
 class JavMenuSitePlugin(private val http: HttpClientAdapter) :
     SitePlugin, FeedSource, SearchSource, VideoSource, LinkResolver, DirectorySource {
     override val descriptor = DESCRIPTOR
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
     override val feedSource: FeedSource = this
     override val videoSource: VideoSource = this
     override val searchSource: SearchSource = this

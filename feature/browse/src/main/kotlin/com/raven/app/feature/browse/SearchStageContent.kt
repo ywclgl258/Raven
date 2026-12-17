@@ -1,7 +1,9 @@
 package com.raven.app.feature.browse
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -10,8 +12,36 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.raven.app.core.designsystem.component.ravenDismissImeOnScroll
+import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SitePlugin
+
+/** Single-site results plus the layer-1 fuzzy hint strip; the grid keeps the remaining height. */
+@Composable
+private fun SingleSiteStage(
+    uiState: SearchUiState,
+    activePlugin: SitePlugin?,
+    navigator: BrowseNavigator,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    onItemLongClick: (MediaItem) -> Unit,
+    onAtTopChange: (Boolean) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        FuzzyMatchHint(uiState.singleSiteFallbackHint, Modifier.fillMaxWidth())
+        Box(Modifier.weight(1f)) {
+            SingleSiteResultsBody(
+                uiState = uiState,
+                activePlugin = activePlugin,
+                navigator = navigator,
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
+                onItemLongClick = onItemLongClick,
+                onAtTopChange = onAtTopChange,
+            )
+        }
+    }
+}
 
 @Composable
 internal fun ColumnScope.SearchStageContent(
@@ -60,7 +90,7 @@ internal fun ColumnScope.SearchStageContent(
                     )
                 }
                 "single_results" -> {
-                    SingleSiteResultsBody(
+                    SingleSiteStage(
                         uiState = uiState,
                         activePlugin = layout.activeSite?.id?.let(pluginResolver),
                         navigator = navigator,

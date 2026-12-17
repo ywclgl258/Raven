@@ -1,6 +1,8 @@
 package com.raven.app.feature.browse
 
 import com.raven.app.core.common.AppDispatchers
+import com.raven.app.core.common.TagDictionary
+import com.raven.app.core.common.parseSearchTagExclusions
 import com.raven.app.core.model.ComicLanguage
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SearchScope
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 /**
  * Cross-site search pipeline: one concurrent bucket per searchable site (at most
@@ -36,7 +39,9 @@ internal class CrossSiteSearchRunner(
     private val sessionStore: SiteSessionStore?,
     private val networkConnected: StateFlow<Boolean>?,
     private val onFallback: (SiteId) -> Unit,
+    tagDictionary: TagDictionary = TagDictionary.default,
 ) {
+    private val fuzzyFallback = AdaptiveSearchFallback(sessionStore, tagDictionary)
     private val _state = MutableStateFlow(CrossSiteResultState())
     val state: StateFlow<CrossSiteResultState> = _state.asStateFlow()
 
@@ -68,8 +73,10 @@ internal class CrossSiteSearchRunner(
     }
 
     fun loadMore(siteId: SiteId) {
-        val input = submittedInput ?: return
         val existing = _state.value.bucketsBySite[siteId] ?: return
+        // Paging stays on the variant that produced the bucket (layer-1 fallback lock).
+        val input = submittedInput ?: return
+        val effectiveInput = existing.effectiveQuery?.let { input.copy(query = it) } ?: input
         val canContinue = existing.status == CrossSiteStatus.SUCCESS || existing.status == CrossSiteStatus.EMPTY
         if (!canContinue || !existing.hasMore || existing.isLoadingMore) return
         val plugin = siteRegistry.get(siteId) ?: return
@@ -81,7 +88,7 @@ internal class CrossSiteSearchRunner(
             val nextPage = existing.nextPage ?: (existing.currentPage + 1)
             try {
                 val page = requests.page(
-                    plugin, input, epoch,
+                    plugin, effectiveInput, epoch,
                     defaultLanguage = submittedSiteLanguages[plugin.id] ?: ComicLanguage.ALL,
                     page = nextPage, cursor = existing.nextCursor,
                 )
@@ -224,6 +231,10 @@ internal class CrossSiteSearchRunner(
             autoSkipped++
         }
 
+        if (currentItems.isEmpty() && !hasMore) {
+            fallbackBucket(plugin, source, input, defaultLang, initial, epoch)?.let { return it }
+        }
+
         return initial.copy(
             status = if (currentItems.isEmpty()) CrossSiteStatus.EMPTY else CrossSiteStatus.SUCCESS,
             isDirectorySearch = resolveDirectoryResults(source, source.resolveSearchScope(input.scope), currentItems),
@@ -232,6 +243,39 @@ internal class CrossSiteSearchRunner(
             nextPage = nextPageNum,
             nextCursor = nextCursor,
             hasMore = hasMore,
+        )
+    }
+
+    /**
+     * Layer-1 fallback for one empty bucket: one rewritten attempt at most, locked into
+     * [CrossSiteBucketState.effectiveInput] so "load more" keeps the matched variant.
+     */
+    private suspend fun fallbackBucket(
+        plugin: SitePlugin,
+        source: SearchSource,
+        input: SearchInputState,
+        defaultLanguage: ComicLanguage,
+        initial: CrossSiteBucketState,
+        epoch: Long,
+    ): CrossSiteBucketState? {
+        coroutineContext.ensureActive()
+        val baseRequest = buildSearchRequest(plugin, source, parseSearchTagExclusions(input.query), input, defaultLanguage)
+        val attempt = fuzzyFallback.resolve(
+            plugin, source, baseRequest.copy(page = 1, cursor = null), source.searchQueryProfile,
+            SearchFallbackMode.CROSS_SITE, epoch,
+        ) ?: return null
+        coroutineContext.ensureActive()
+        if (!isCurrent(plugin, currentGeneration(), epoch)) return null
+        val effectiveQuery = attempt.effectiveRequest?.query ?: input.query
+        return initial.copy(
+            status = CrossSiteStatus.SUCCESS,
+            items = attempt.page.items,
+            currentPage = 1,
+            nextPage = attempt.page.nextPage,
+            nextCursor = attempt.page.nextCursor,
+            hasMore = attempt.page.hasMore,
+            effectiveQuery = effectiveQuery,
+            fallbackHint = attempt.fallbackHint,
         )
     }
 

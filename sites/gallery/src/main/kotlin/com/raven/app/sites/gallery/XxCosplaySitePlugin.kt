@@ -1,6 +1,8 @@
 package com.raven.app.sites.gallery
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -34,6 +36,7 @@ class XxCosplaySitePlugin(
     private val httpClient: HttpClientAdapter,
 ) : SitePlugin, FeedSource, SearchSource, GallerySource, DirectorySource {
     override val descriptor: SiteDescriptor = DESCRIPTOR
+    override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ENGLISH_DOMINANT)
     override val feedSource: FeedSource = this
     override val searchSource: SearchSource = this
     override suspend fun workFeatures() = mixedAlbumFeatures

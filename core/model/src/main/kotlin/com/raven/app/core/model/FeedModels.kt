@@ -60,6 +60,8 @@ data class FeedPage(
     val totalPages: Int? = null,
     val title: String? = null,
     val fromCache: Boolean = false,
+    /** Optional plugin-side fuzzy label (layer 2); null when the exact query was used. */
+    val fallbackHint: String? = null,
 )
 
 @Serializable

@@ -1,6 +1,8 @@
 package com.raven.app.sites.video
 
 import com.raven.app.core.model.ComicLanguage
+import com.raven.app.core.common.SearchQueryProfile
+import com.raven.app.core.common.SearchScriptHint
 import com.raven.app.core.model.DirectoryEntry
 import com.raven.app.core.model.FeedPage
 import com.raven.app.core.model.FeedRequest
@@ -75,6 +77,7 @@ class HohojSitePlugin(private val http: HttpClientAdapter) : SitePlugin {
     }
 
     override val searchSource: SearchSource = object : SearchSource {
+        override val searchQueryProfile = SearchQueryProfile(enabled = true, scriptHint = SearchScriptHint.ZH_HANT)
         override suspend fun search(request: FeedRequest): FeedPage = feedSource.loadFeed(request)
         override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> =
             listOf(FeedSort.DEFAULT, FeedSort.NEWEST)
