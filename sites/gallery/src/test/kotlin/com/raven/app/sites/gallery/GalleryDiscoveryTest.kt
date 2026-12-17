@@ -47,9 +47,9 @@ class GalleryDiscoveryTest {
         assertTrue(directory.loadDirectory("models", query = "Unknown").isEmpty())
         http.stubHtml("$hub/models/page/3/", "missing", code = 404)
         assertTrue(directory.loadDirectory("models", page = 3).isEmpty())
+        // Page 2 redirecting back to page 1 is the end of the directory, not a broken page.
         http.stubHtml(models, card(model), finalUrl = "$hub/models/")
-        val error = suspendRunCatching { directory.loadDirectory("models", page = 2) }.exceptionOrNull()
-        assertTrue(error is SiteException.ParseError)
+        assertTrue(directory.loadDirectory("models", page = 2).isEmpty())
     }
 
     @Test

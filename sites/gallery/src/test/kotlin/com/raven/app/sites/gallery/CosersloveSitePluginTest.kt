@@ -250,18 +250,65 @@ class CosersloveSitePluginTest {
     }
 
     @Test
-    fun `search rejects scopes the json endpoint cannot filter`() = runBlocking {
-        val http = FakeHttp(emptyMap())
+    fun `author scope opens the coser feed by UUID or searches the readable name`() = runBlocking {
+        val coserId = "65ae2025-e828-4665-b9f1-855c179e8d33"
+        val coserPage = """
+            <article class="masonry-item">
+              <img src="https://img.coserslove.com/pic/$albumId/$imageA/md.avif" alt="Album One">
+            </article>
+        """.trimIndent()
+        val http = FakeHttp(
+            mapOf(
+                "$COSERSLOVE_BASE_URL/api/search.json?q=album+one" to searchJson,
+                "$COSERSLOVE_BASE_URL/coser/$coserId" to coserPage,
+            ),
+        )
+        val site = CosersloveSitePlugin(http)
+
+        // A clicked author carries the raw coser UUID: open the coser feed instead of a 0-result search.
+        val byId = site.searchSource.search(
+            FeedRequest(siteId = SiteId.COSERSLOVE, query = coserId, scope = SearchScope.AUTHOR),
+        )
+        assertEquals("Album One", byId.items.single().title)
+        assertEquals(
+            ResolvedLink.Feed(
+                FeedRequest(siteId = SiteId.COSERSLOVE, section = "coser", category = coserId, page = 1),
+            ),
+            site.linkResolver.resolve("$COSERSLOVE_BASE_URL/coser/$coserId"),
+        )
+
+        // A readable coser name still uses the keyword endpoint.
+        val named = site.searchSource.search(
+            FeedRequest(siteId = SiteId.COSERSLOVE, query = "album one", scope = SearchScope.AUTHOR),
+        )
+        assertEquals(2, named.items.size)
 
         try {
-            CosersloveSitePlugin(http).searchSource.search(
-                FeedRequest(siteId = SiteId.COSERSLOVE, query = "x", scope = SearchScope.AUTHOR),
-            )
+            site.searchSource.search(FeedRequest(siteId = SiteId.COSERSLOVE, query = "x", scope = SearchScope.CHARACTER))
             throw AssertionError("expected Unsupported")
         } catch (error: SiteException.Unsupported) {
             assertEquals("CosersLove 仅支持关键词搜索", error.message)
         }
-        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `json search payloads that mention the challenge phrase stay valid`() {
+        val json = """{"data":[{"id":"$albumId","title":"Just a moment later"}]}"""
+        val response = SiteHttpResponse(
+            code = 200,
+            finalUrl = "$COSERSLOVE_BASE_URL/api/search.json?q=just",
+            headers = mapOf("Content-Type" to listOf("application/json; charset=utf-8")),
+            body = json.toByteArray(),
+        )
+        assertEquals(json, response.cosersloveText())
+
+        val interstitial = SiteHttpResponse(
+            code = 200,
+            finalUrl = "$COSERSLOVE_BASE_URL/",
+            body = "Just a moment".toByteArray(),
+        )
+        val error = runCatching { interstitial.cosersloveText() }.exceptionOrNull() as SiteException.Forbidden
+        assertTrue(error.isChallenge)
     }
 
     @Test

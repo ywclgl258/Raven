@@ -107,7 +107,11 @@ internal object PixiBBRoutes : AlbumRoutes(
     }
 
     override fun isEmptySearch(doc: Document) =
-        doc.selectFirst(".featured__post.magezix-main-blog-wrap") != null && doc.selectFirst(".featured__post-single") == null
+        doc.selectFirst(".no-results, .wp-block-query-no-results") != null ||
+            (
+                doc.selectFirst(".featured__post.magezix-main-blog-wrap") != null &&
+                    doc.selectFirst(".featured__post-single") == null
+                )
 
     private inline fun <T> cards(doc: Document, build: (ResolvedLink, String, String) -> T?): List<T> =
         doc.select(".featured__post-single, article:has(.post-title)").mapNotNull { card ->
@@ -200,7 +204,13 @@ private class PixiBBArchive(private val client: HttpClientAdapter) :
             RavenLog.w(TAG, "PixiBB 模特目录第 $page 页不存在，按无更多数据返回 (" + error.javaClass.simpleName + ")")
             return emptyList()
         }
-        if (linkResolver.canonicalize(doc.location()) != url) throw SiteException.ParseError("模特目录页码不符", id)
+        if (linkResolver.canonicalize(doc.location()) != url) {
+            // Requesting past the last page redirects to page 1: that is the end of the directory.
+            if (page > 1 && linkResolver.canonicalize(doc.location()) == PixiBBRoutes.directoryUrl(1)) {
+                return emptyList()
+            }
+            throw SiteException.ParseError("模特目录页码不符", id)
+        }
         return PixiBBRoutes.models(doc).ifEmpty { throw SiteException.ParseError("未找到模特目录", id) }
     }
 

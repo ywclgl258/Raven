@@ -16,6 +16,7 @@ import com.raven.app.core.sitespi.HttpClientAdapter
 import com.raven.app.core.sitespi.LinkResolver
 import com.raven.app.core.sitespi.ResolvedLink
 import com.raven.app.core.sitespi.SitePlugin
+import org.jsoup.nodes.Document
 
 /** FoamGirl's photo archive and paginated WordPress galleries. */
 class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource, SearchSource, LinkResolver {
@@ -49,8 +50,7 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         if (foamArchive(doc.location()) != foamArchive(url)) {
             throw SiteException.ParseError("FoamGirl 返回了其他搜索条件或页码", id)
         }
-        val count = doc.selectFirst(".filter-tag .fl_list span")?.text().orEmpty()
-        if (!request.query.isNullOrBlank() && count.startsWith("A total of 0 articles were found", ignoreCase = true)) {
+        if (!request.query.isNullOrBlank() && foamGirlEmptyResult(doc)) {
             return FeedPage(emptyList(), title = request.query, fromCache = fromCache)
         }
         return engine.parseFeedDocument(doc, request, fromCache)
@@ -62,6 +62,13 @@ class FoamGirlSitePlugin(httpClient: HttpClientAdapter) : SitePlugin, FeedSource
         is ResolvedLink.Gallery -> link.canonicalUrl
         is ResolvedLink.Feed -> foamGirlArchiveUrl(link.request.page, link.request.query)
         else -> null
+    }
+
+    private fun foamGirlEmptyResult(doc: Document): Boolean {
+        val count = doc.selectFirst(".filter-tag .fl_list span")?.text().orEmpty()
+        return count.contains("A total of 0", ignoreCase = true) ||
+            count.contains("0 articles", ignoreCase = true) ||
+            engine.looksEmpty(doc)
     }
 
     override fun resolve(url: String): ResolvedLink? {

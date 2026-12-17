@@ -103,6 +103,10 @@ class XxCosplaySitePluginTest {
         assertTrue(empty.items.isEmpty())
         assertFalse(empty.hasMore)
         assertEquals(listOf(search, "$ORIGIN/search?q=missing"), http.recordedRequests.map { it.url })
+        // Scopes the keyword endpoint cannot filter are rejected before any request.
+        val scoped = runCatching { plugin.search(FeedRequest(plugin.id, query = "forest", scope = SearchScope.TAG)) }
+        assertTrue(scoped.exceptionOrNull() is SiteException.Unsupported)
+        assertEquals(2, http.recordedRequests.size)
     }
 
     @Test

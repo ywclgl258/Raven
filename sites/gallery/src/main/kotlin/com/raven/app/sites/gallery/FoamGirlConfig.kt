@@ -17,7 +17,7 @@ private const val MEDIA_HOST = "cdn.foamgirl.net"
 private const val UPLOADS_URL = "https://$MEDIA_HOST/wp-content/uploads/"
 private const val ORIGIN_PATTERN = "https://foamgirl\\.net"
 private const val POSITIVE_NUMBER = "[1-9][0-9]*"
-private const val ARCHIVE_PAGE_PATTERN = "/page/($POSITIVE_NUMBER)"
+private const val ARCHIVE_PAGE_PATTERN = "/page/($POSITIVE_NUMBER)/?"
 internal val FOAMGIRL_ARCHIVE_PAGE_PATH = Regex(ARCHIVE_PAGE_PATTERN)
 internal val FOAMGIRL_POST_PATH = Regex("""/($POSITIVE_NUMBER)(?:_($POSITIVE_NUMBER))?\.html""")
 internal val FOAMGIRL_LATEST_SECTION = SiteSectionSpec("latest", "最新写真", mediaKind = MediaKind.PHOTO)
@@ -56,9 +56,8 @@ internal fun foamArchive(url: String): FeedRequest? {
     else FOAMGIRL_ARCHIVE_PAGE_PATH.matchEntire(path)?.groupValues?.get(1)?.toIntOrNull() ?: return null
     val params = GalleryUrlUtils.queryParameters(uri)
     val query = params["s"]?.trim()?.takeIf(String::isNotBlank)
-    if (!uri.rawQuery.isNullOrBlank() &&
-        (query == null || params["post_type"] != "post" || params.size != 2)
-    ) return null
+    // Extra query params (utm, tracking) do not change the archive listing.
+    if (!uri.rawQuery.isNullOrBlank() && (query == null || params["post_type"] != "post")) return null
     return FeedRequest(DESCRIPTOR.id, section = FOAMGIRL_LATEST_SECTION.id, page = page, query = query)
 }
 

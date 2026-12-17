@@ -14,6 +14,7 @@ internal const val COSERSLOVE_MEDIA_HOST = "img.coserslove.com"
 internal const val COSERSLOVE_VIDEOS_SITEMAP_URL = "https://coserslove.com/sitemaps/videos.xml"
 internal const val COSERSLOVE_LATEST_SECTION = "latest"
 internal const val COSERSLOVE_VIDEO_SECTION = "videos"
+internal const val COSERSLOVE_COSER_SECTION = "coser"
 
 private val COSERSLOVE_SECTIONS = listOf(
     SiteSectionSpec(id = COSERSLOVE_LATEST_SECTION, title = "最新图集"),
@@ -42,7 +43,7 @@ internal fun buildCosersloveDescriptor(): SiteDescriptor = SiteDescriptor(
         SiteCapability.ORIGINAL_IMAGES,
         SiteCapability.CHALLENGE_VERIFICATION,
     ),
-    searchScopes = listOf(SearchScope.ALL),
+    searchScopes = listOf(SearchScope.ALL, SearchScope.AUTHOR),
     accessNote = "图集详情受 Cloudflare 安全验证保护，遇到验证时会自动打开官方验证页。",
     sections = COSERSLOVE_SECTIONS,
     networkProfile = SiteNetworkProfile(

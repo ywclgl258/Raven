@@ -65,15 +65,29 @@ class XxCosplaySitePlugin(
         return XxCosplayParser.feed(document, request, fromCache)
     }
 
-    override suspend fun search(request: FeedRequest): FeedPage =
-        if (request.query.isNullOrBlank()) FeedPage(items = emptyList()) else loadFeed(request)
+    override suspend fun search(request: FeedRequest): FeedPage {
+        if (request.query.isNullOrBlank()) return FeedPage(items = emptyList())
+        if (request.scope !in supportedScopes) {
+            throw SiteException.Unsupported("XXCosplay 不支持此搜索范围", id)
+        }
+        return try {
+            loadFeed(request)
+        } catch (error: SiteException.NotFound) {
+            FeedPage(items = emptyList(), title = request.query)
+        }
+    }
 
     override fun filterLoadedPages(section: String) = true
 
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         val url = XxCosplayRoutes.directoryUrl(section, page)
             ?: throw SiteException.Unsupported("XXCosplay 目录分区不可用", id)
-        val (document, _) = fetchDocument(url)
+        val (document, _) = try {
+            fetchDocument(url)
+        } catch (error: SiteException.NotFound) {
+            if (page > 1) return emptyList()
+            throw error
+        }
         val entries = XxCosplayParser.directory(document, section)
         val filter = query?.trim().orEmpty()
         return entries.filter { it.title.contains(filter, ignoreCase = true) || it.id.contains(filter, ignoreCase = true) }

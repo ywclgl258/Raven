@@ -8,6 +8,7 @@ import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.numberedFeedPage
+import java.net.URI
 import java.util.Locale
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -48,8 +49,9 @@ internal class WordPressPhotoCardParser(
         val scopedRoot = spec.primaryContainerSelector
             ?.takeIf { it.isNotBlank() }
             ?.let { doc.selectFirst(it) }
-        val scopedCards = scopedRoot?.let { collectCards(it, baseUrl) }.orEmpty()
-        if (scopedCards.isNotEmpty()) return scopedCards
+        // A declared container is authoritative: header/footer slider cards outside it must never
+        // be mistaken for results (e.g. Cosplaytele empty search returned fake slider items).
+        if (scopedRoot != null) return collectCards(scopedRoot, baseUrl)
         return collectCards(doc, baseUrl)
     }
 
@@ -171,29 +173,67 @@ internal class WordPressPhotoCardParser(
     fun parseTotalPages(doc: Document): Int? {
         config.cardSpec.totalPagesExtractor?.let { return it(doc) }
         val links = doc.select(config.cardSpec.pagerLinkSelector)
+        val current = doc.location().takeIf { it.isNotBlank() }?.let(GalleryUrlUtils::parseUri)
         return links.mapNotNull { anchor ->
-            val href = anchor.attr("href")
-            val dataPaged = anchor.attr("data-paged").trim()
-            dataPaged.toIntOrNull()
-                ?: PAGE_NUMBER_ATTR_REGEX.find(href)?.groupValues?.get(1)?.toIntOrNull()
+            if (current != null && !anchorTargetsCurrentListing(anchor, current, doc.location())) {
+                return@mapNotNull null
+            }
+            anchor.attr("data-paged").trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: PAGE_NUMBER_ATTR_REGEX.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
                 ?: anchor.text().trim().replace(",", "").toIntOrNull()
         }.filter { it > 0 }.maxOrNull()
     }
 
+    /** Rejects stray `page/` links that belong to other lists, tags, or post content pages. */
+    private fun anchorTargetsCurrentListing(anchor: Element, current: URI, baseUrl: String): Boolean {
+        val rawHref = anchor.absUrl("href").ifBlank { anchor.attr("href") }
+        val resolved = GalleryUrlUtils.resolveAbsoluteUrl(rawHref, baseUrl) ?: return false
+        val uri = GalleryUrlUtils.parseUri(resolved) ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        if (!descriptor.matchesHost(host)) return false
+        if (paginationBasePath(uri) != paginationBasePath(current)) return false
+        return queryWithoutPaging(uri) == queryWithoutPaging(current)
+    }
+
+    private fun paginationBasePath(uri: URI): String {
+        val segments = GalleryUrlUtils.pathSegments(uri)
+        val pageIdx = segments.indexOfLast { it.equals("page", ignoreCase = true) }
+        val base = if (pageIdx >= 0 && pageIdx + 1 < segments.size && segments[pageIdx + 1].toIntOrNull() != null) {
+            segments.subList(0, pageIdx)
+        } else {
+            segments
+        }
+        return base.joinToString("/").lowercase(Locale.ROOT)
+    }
+
+    private fun queryWithoutPaging(uri: URI): Map<String, String> =
+        GalleryUrlUtils.queryParameters(uri)
+            .filterKeys { it.lowercase(Locale.ROOT) !in PAGINATION_QUERY_KEYS }
+            .mapValues { it.value.lowercase(Locale.ROOT) }
+
     fun looksEmpty(doc: Document): Boolean {
+        if (doc.selectFirst(EMPTY_BLOCK_SELECTOR) != null) return true
         val text = doc.text()
-        return text.contains("Nothing Found", ignoreCase = true) ||
-            text.contains("no results", ignoreCase = true) ||
-            text.contains("no data", ignoreCase = true) ||
-            text.contains("没有找到", ignoreCase = true) ||
-            text.contains("沒有找到", ignoreCase = true) ||
-            text.contains("sorry, but nothing matched", ignoreCase = true)
+        return EMPTY_PHRASES.any { text.contains(it, ignoreCase = true) }
     }
 
     companion object {
         private const val LOG_TAG = "PhotoEngine"
         private val IGNORED_WP_TAG_CLASSES: Set<String> = setOf("cloud", "link", "list", "links", "item")
         private val PAGE_NUMBER_ATTR_REGEX = Regex("(?:page/|query-3-page=|paged=\"?)(\\d+)")
+        private val PAGINATION_QUERY_KEYS = setOf("paged", "page", "query-3-page")
+        private const val EMPTY_BLOCK_SELECTOR =
+            ".wp-block-query-no-results, .no-results, .search-no-results, .nothing-found"
+        private val EMPTY_PHRASES = listOf(
+            "nothing found",
+            "no posts were found",
+            "no results",
+            "no data",
+            "sorry, but nothing matched",
+            "没有找到",
+            "沒有找到",
+            "找不到",
+        )
         private val TITLE_PHOTO_COUNT_REGEX = Regex(
             "(?:(\\d+)\\s*(?:photos?|pics?|images?|张|張)|(?:\\[|\\(|\\s)(\\d+)\\s*P(?:\\]|\\)|\\b))",
             RegexOption.IGNORE_CASE,

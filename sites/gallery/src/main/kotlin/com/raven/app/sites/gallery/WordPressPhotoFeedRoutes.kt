@@ -5,6 +5,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.HtmlUrlCleaner
+import java.util.Locale
 
 /** Feed URL construction and feed titles for [WordPressPhotoRoutes]. */
 internal fun WordPressPhotoRoutes.resolveFeedUrl(request: FeedRequest): String {
@@ -45,7 +46,7 @@ private fun WordPressPhotoRoutes.wordpressPathUrl(
 
     return when {
         request.scope == SearchScope.TAG && query.isNotEmpty() ->
-            paged("tag/${HtmlUrlCleaner.encodePathSegment(query)}", "")
+            paged("tag/${tagPathSlug(query)}", "")
         query.isNotEmpty() ->
             paged("", "${scheme.searchQueryParam}=${HtmlUrlCleaner.encodePathSegment(query)}")
         category.isNotEmpty() -> {
@@ -93,12 +94,10 @@ private fun WordPressPhotoRoutes.queryParamPathUrl(
         if (page <= 1) pathUrl else "$pathUrl?${scheme.pageQueryParam}=$page"
 
     return when {
-        request.scope == SearchScope.TAG && query.isNotEmpty() -> {
-            val encoded = HtmlUrlCleaner.encodePathSegment(query)
-            queryPaged("$base/tag/$encoded")
-        }
+        request.scope == SearchScope.TAG && query.isNotEmpty() ->
+            queryPaged("$base/tag/${tagPathSlug(query)}")
         query.isNotEmpty() -> {
-            val encoded = HtmlUrlCleaner.encodePathSegment(query)
+            val encoded = searchPathSlug(query)
             if (page <= 1) {
                 "$base${scheme.searchPathPrefix}$encoded"
             } else {
@@ -143,9 +142,10 @@ private fun WordPressPhotoRoutes.galleryEpicUrl(
         val id = requirePositiveNumericId(category.substringAfter(':'))
         "$base/en/coser/$id/$page"
     }
+    // Character names are not numeric: browse the shared characters directory and match by name.
     request.scope == SearchScope.CHARACTER -> {
-        val id = requirePositiveNumericId(query.ifBlank { category })
-        "$base/en/character/$id"
+        val raw = query.ifBlank { category }.trim()
+        if (PHOTO_ROUTE_NUMERIC_REGEX.matches(raw)) "$base/en/character/$raw" else "$base/en/characters/$page"
     }
     section == "character" && category.isNotEmpty() -> {
         val id = requirePositiveNumericId(category)
@@ -172,6 +172,18 @@ private fun WordPressPhotoRoutes.galleryEpicUrl(
         "$base/en/cosers/$page"
     else -> "$base/en/cosplays/$page"
 }
+
+/** Tag archives use lowercase hyphenated slugs on every WordPress route (`/tag/bunny-girl/`). */
+private fun tagPathSlug(query: String): String =
+    HtmlUrlCleaner.encodePathSegment(
+        query.trim().lowercase(Locale.ROOT)
+            .replace(TAG_SLUG_SEPARATORS, "-")
+            .trim('-'),
+    )
+
+/** Path-segment search (`/search/<q>/`) cannot carry a slash; fold it into a space. */
+private fun searchPathSlug(query: String): String =
+    HtmlUrlCleaner.encodePathSegment(query.trim().replace(SEARCH_PATH_SEPARATORS, " ").trim())
 
 internal fun WordPressPhotoRoutes.feedTitle(request: FeedRequest): String {
     val query = request.query?.trim().orEmpty()
@@ -204,3 +216,5 @@ private fun WordPressPhotoRoutes.requirePositiveNumericId(raw: String): String {
 }
 
 private val PHOTO_ROUTE_NUMERIC_REGEX = Regex("^[1-9]\\d*$")
+private val TAG_SLUG_SEPARATORS = Regex("[\\s/\\\\?#%]+")
+private val SEARCH_PATH_SEPARATORS = Regex("[/\\\\?#]+")

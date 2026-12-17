@@ -32,9 +32,7 @@ internal object XxCosplayParser {
 
     fun feed(document: Document, request: FeedRequest, fromCache: Boolean): FeedPage {
         val albums = cards(document, "main $ALBUM_CARD")
-        val isEmptySearch = !request.query.isNullOrBlank() &&
-            document.select("main > p").any { it.ownText() == "No results found." }
-        if (albums.isEmpty() && !isEmptySearch) {
+        if (albums.isEmpty() && !isEmptyResult(document, request)) {
             throw SiteException.ParseError("XXCosplay 未找到可识别的作品列表", siteId)
         }
         val title = if (request.query.isNullOrBlank() && request.category.isNullOrBlank()) {
@@ -224,13 +222,27 @@ internal object XxCosplayParser {
     private fun lastPage(document: Document): Int? {
         val current = XxCosplayRoutes.siteUri(document.location()) ?: return null
         val query = GalleryUrlUtils.queryParameter(current, "q")
+        val currentPath = current.rawPath.orEmpty().trimEnd('/')
         return document.select("main nav.pagy.series-nav a[href]").mapNotNull { link ->
             val uri = XxCosplayRoutes.siteUri(link.absUrl("href")) ?: return@mapNotNull null
-            if (uri.rawPath != current.rawPath || GalleryUrlUtils.queryParameter(uri, "q") != query) {
+            if (uri.rawPath.orEmpty().trimEnd('/') != currentPath ||
+                GalleryUrlUtils.queryParameter(uri, "q") != query
+            ) {
                 return@mapNotNull null
             }
             GalleryUrlUtils.queryParameter(uri, "page")?.toIntOrNull()
         }.maxOrNull()
+    }
+
+    /**
+     * A scoped search or artist/tag collection page legitimately renders no album cards;
+     * the unscoped latest feed must still fail loudly when the markup changes.
+     */
+    private fun isEmptyResult(document: Document, request: FeedRequest): Boolean {
+        val scoped = !request.query.isNullOrBlank() || !request.category.isNullOrBlank()
+        if (!scoped) return false
+        if (document.select("main > p").any { it.ownText().contains("No results", ignoreCase = true) }) return true
+        return document.selectFirst("main h1") != null
     }
 
     private fun count(label: String?): Int? = label?.substringBefore(' ')?.replace(",", "")?.toIntOrNull()
