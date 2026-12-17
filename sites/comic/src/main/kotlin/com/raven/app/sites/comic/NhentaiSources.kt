@@ -244,7 +244,7 @@ internal fun nhentaiQueryScope(query: String): SearchScope {
 private fun isSingleNhentaiFilterValue(value: String): Boolean {
     if (value.isEmpty()) return false
     val quoted = value.startsWith('"') || value.endsWith('"')
-    if (!quoted) return value.none { it.isWhitespace() }
+    if (!quoted) return value.none { it.isWhitespace() || it == '"' }
     if (value.length < 3 || !value.startsWith('"') || !value.endsWith('"')) return false
     val inner = value.substring(1, value.length - 1)
     return inner.isNotBlank() && '"' !in inner

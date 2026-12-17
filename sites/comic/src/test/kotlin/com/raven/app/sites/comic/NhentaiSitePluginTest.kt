@@ -425,6 +425,9 @@ class NhentaiSitePluginTest {
 
         val emptyValueFeed = resolver.resolve("https://nhentai.net/search/?q=tag%3A%22%22") as ResolvedLink.Feed
         assertEquals(SearchScope.ALL, emptyValueFeed.request.scope)
+
+        val malformedFeed = resolver.resolve("https://nhentai.net/search/?q=tag%3Aa%22b") as ResolvedLink.Feed
+        assertEquals(SearchScope.ALL, malformedFeed.request.scope)
     }
 
     @Test
