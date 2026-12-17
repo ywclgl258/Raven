@@ -6,6 +6,7 @@ import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.util.Locale
 import com.raven.app.core.sitespi.safeInt
 import com.raven.app.core.sitespi.safeLong
@@ -33,6 +34,14 @@ internal suspend fun Asmr100SitePlugin.executeFeed(
         recommenderUuidProvider = asmrAuthProvider::resolveRecommenderUuid,
     )
     val responseText = when (plan) {
+        is Asmr100FeedPlan.Empty -> return FeedPage(
+            items = emptyList(),
+            nextPage = null,
+            hasMore = false,
+            totalCount = 0,
+            title = Asmr100SitePlugin.feedTitle(feedRequest),
+            fromCache = false,
+        )
         is Asmr100FeedPlan.WorksGet -> this.getApiJson(plan.url)
         is Asmr100FeedPlan.PopularPost -> this.postApiJson(
             path = "/api/recommender/popular",
@@ -66,31 +75,52 @@ internal suspend fun Asmr100SitePlugin.executeSearchPlan(
         cursor = null,
         query = request.query?.trim()?.lowercase(Locale.ROOT),
     )
-    if (fallbackBody != null && page > 1 && authorCircleFallbackCache.get(cacheKey) == true) {
-        return this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false)
+    if (fallbackBody != null && page > 1) {
+        if (authorCircleFallbackCache.get(cacheKey) == true) {
+            return this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false)
+        }
+        val primaryText = this.postApiJson("/api/search/", plan.body.toString(), allowCache = false)
+        if (!this.isEmptySearchPayload(primaryText)) {
+            authorCircleFallbackCache.put(cacheKey, false)
+            return primaryText
+        }
+        // Cache miss (expired/evicted/direct page jump): probe page 1 of `$va:` before assuming circle.
+        val probeBody = JsonObject(plan.body + ("page" to JsonPrimitive(1)))
+        val probeText = suspendRunCatching {
+            this.postApiJson("/api/search/", probeBody.toString(), allowCache = false)
+        }.getOrNull()
+        if (probeText == null || !this.isEmptySearchPayload(probeText)) return primaryText
+        val fallbackText = suspendRunCatching {
+            this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false)
+        }.getOrNull()
+        if (fallbackText != null && !this.isEmptySearchPayload(fallbackText)) {
+            authorCircleFallbackCache.put(cacheKey, true)
+            return fallbackText
+        }
+        return primaryText
     }
     val primaryText = this.postApiJson("/api/search/", plan.body.toString(), allowCache = false)
     if (fallbackBody == null || page != 1) return primaryText
 
-    val primaryRoot = this.parseJsonObject(primaryText)
-    val primaryWorks = primaryRoot.safeArray("works")
-    val primaryCount = primaryRoot.safeObject("pagination")?.safeLong("totalCount") ?: 0L
-    if (primaryWorks != null && primaryWorks.isEmpty() && primaryCount == 0L) {
+    if (this.isEmptySearchPayload(primaryText)) {
         val fallbackText = suspendRunCatching {
             this.postApiJson("/api/search/", fallbackBody.toString(), allowCache = false)
         }.getOrNull()
-        if (fallbackText != null) {
-            val fallbackRoot = runCatching { this.parseJsonObject(fallbackText) }.getOrNull()
-            val fallbackWorks = fallbackRoot?.safeArray("works")
-            if (fallbackWorks != null && fallbackWorks.isNotEmpty()) {
-                authorCircleFallbackCache.put(cacheKey, true)
-                return fallbackText
-            }
+        if (fallbackText != null && !this.isEmptySearchPayload(fallbackText)) {
+            authorCircleFallbackCache.put(cacheKey, true)
+            return fallbackText
         }
     } else {
         authorCircleFallbackCache.put(cacheKey, false)
     }
     return primaryText
+}
+
+private fun Asmr100SitePlugin.isEmptySearchPayload(text: String): Boolean {
+    val root = runCatching { this.parseJsonObject(text) }.getOrNull() ?: return false
+    val works = root.safeArray("works") ?: return false
+    val count = root.safeObject("pagination")?.safeLong("totalCount") ?: 0L
+    return works.isEmpty() && count == 0L
 }
 
 internal fun Asmr100SitePlugin.parseFeedResponse(

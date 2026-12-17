@@ -121,10 +121,10 @@ internal object CopynovelDescriptor {
         ),
     )
 
-    fun resolveThemeSlug(raw: String?): String? {
+    fun resolveThemeSlug(raw: String?, dynamicThemes: List<Pair<String, String>> = emptyList()): String? {
         val cleaned = raw?.trim()?.removePrefix("theme_")?.trim().orEmpty()
         if (cleaned.isEmpty()) return null
-        THEMES.firstOrNull {
+        (THEMES + dynamicThemes).firstOrNull {
             it.first.equals(cleaned, ignoreCase = true) || it.second.equals(cleaned, ignoreCase = true)
         }?.let { return it.first }
         val lower = cleaned.lowercase(Locale.ROOT)

@@ -558,10 +558,10 @@ class Asmr100FeaturesTest {
         )
         for ((otherSearch, token) in differentSearches) {
             val beforeCount = http.requests.size
-            assertTrue(plugin.searchSource.search(otherSearch).items.isEmpty())
-            assertEquals(beforeCount + 1, http.requests.size)
+            assertEquals(listOf("RJ06002"), plugin.searchSource.search(otherSearch).items.map { it.id })
+            assertEquals(beforeCount + 3, http.requests.size)
             val body = http.requests.last().body?.toString(Charsets.UTF_8).orEmpty()
-            assertTrue(body.contains("\$va:072LABO\$"))
+            assertTrue(body.contains("\$circle:072LABO\$"))
             assertTrue(body.contains(token))
         }
 

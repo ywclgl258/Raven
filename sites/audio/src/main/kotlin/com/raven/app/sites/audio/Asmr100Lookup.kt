@@ -8,7 +8,6 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteRequestKind
 import com.raven.app.core.sitespi.suspendRunCatching
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -102,9 +101,6 @@ internal suspend fun Asmr100SitePlugin.resolveNumericWorkId(workId: String): Int
             )
             if (!response.isSuccessful) {
                 lastError = this.toSiteException(response)
-                if (response.code == 429 && rateLimitBackoffMs > 0L) {
-                    delay(this.computeRetryDelayMs(response.retryAfterSeconds))
-                }
                 continue
             }
             val text = response.bodyText()

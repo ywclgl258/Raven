@@ -115,7 +115,7 @@ class Asmr100SitePlugin @JvmOverloads constructor(
     }
 
     private suspend fun playlistWorks(folder: String, request: FeedRequest, epoch: Long): FeedPage {
-        val key = HtmlUrlCleaner.encodePathSegment(folder)
+        val key = HtmlUrlCleaner.encodeQueryParam(folder)
         val data = accountData("/api/playlist/get-playlist-works?id=$key&page=${request.page}&pageSize=12", epoch)
         return parseFeedResponse(data, request, request.page, null, false, personal = true)
     }

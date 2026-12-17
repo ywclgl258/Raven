@@ -5,6 +5,9 @@ import com.raven.app.core.model.FeedSort
 import kotlinx.serialization.json.JsonObject
 
 internal sealed interface Asmr100FeedPlan {
+    /** User supplied an empty/blank DSL query (e.g. `$$$` or `$tag:$`); return an empty page without network I/O. */
+    data object Empty : Asmr100FeedPlan
+
     /** Cacheable `GET /api/works?...` for plain catalog listings without DSL tokens. */
     data class WorksGet(val url: String) : Asmr100FeedPlan
 
@@ -111,11 +114,15 @@ internal object Asmr100FeedPlanBuilder {
         val isRecommendation = request.section == Asmr100Constants.SECTION_RECOMMENDER ||
             request.section == Asmr100Constants.SECTION_RECOMMEND
         val extraTokens = Asmr100FilterTokens.buildFilterTokens(request, allowTagExclusions = !isRecommendation)
+        val (primaryQueryToken, fallbackCircleToken) =
+            Asmr100FilterTokens.buildScopeTokens(rawQuery, request.scope)
+        if (rawQuery.isNotEmpty() && primaryQueryToken == null) {
+            return Asmr100FeedPlan.Empty
+        }
 
         // Official `/api/recommender/popular` (热门作品) and `/api/recommender/recommend-for-user` (推荐作品)
         // both natively accept Kikoeru DSL tokens in `keyword` and `subtitle=1`.
         if (isRecommendation) {
-            val (primaryQueryToken, _) = Asmr100FilterTokens.buildScopeTokens(rawQuery, request.scope)
             val combinedTokens = buildList {
                 if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
                 addAll(extraTokens)
@@ -150,8 +157,6 @@ internal object Asmr100FeedPlanBuilder {
 
         val effectiveSort = resolveEffectiveSort(request)
         val (order, sort) = orderSortFor(effectiveSort, request.section)
-        val (primaryQueryToken, fallbackCircleToken) =
-            Asmr100FilterTokens.buildScopeTokens(rawQuery, request.scope)
         val primaryTokens = buildList {
             if (!primaryQueryToken.isNullOrBlank()) add(primaryQueryToken)
             addAll(extraTokens)

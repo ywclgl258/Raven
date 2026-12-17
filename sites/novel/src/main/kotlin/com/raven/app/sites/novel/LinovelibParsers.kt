@@ -9,6 +9,7 @@ import com.raven.app.core.model.NovelDetail
 import com.raven.app.core.model.NovelVolume
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.TagRef
+import com.raven.app.core.sitespi.HtmlUrlCleaner
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 
@@ -17,6 +18,10 @@ internal object LinovelibParsers {
     private val CATALOG_ID_REGEX = Regex("""^/novel/(\d+)/catalog/?$""")
     private val CHAPTER_LINK_REGEX = Regex("""^/novel/(\d+)/(\d+)\.html$""")
     private val CHAPTER_SUBPAGE_REGEX = Regex("""^/novel/(\d+)/(\d+)_(\d+)\.html$""")
+    private val PAGE_NUMBER_REGEX = Regex("""/(\d+)\.html(?:[?#].*)?$""")
+    private val PAGINATION_SELECTORS = listOf(
+        "div.pages", "div.page", "div.pagination", "ul.pagination", "div#page", "div.pagelist", "div.page_box",
+    )
     private const val PLACEHOLDER_COVER = "book-cover-no.svg"
 
     internal data class ParsedPageFragment(
@@ -58,7 +63,7 @@ internal object LinovelibParsers {
                 title = title,
                 coverUrl = cover,
                 author = authorName.takeIf { it.isNotEmpty() }?.let {
-                    AuthorRef(id = it, name = it, url = "${LinovelibDescriptor.BASE_URL}/authorarticle/$it.html")
+                    AuthorRef(id = it, name = it, url = authorProfileUrl(it))
                 },
                 tags = tags,
                 extra = buildMap {
@@ -91,7 +96,7 @@ internal object LinovelibParsers {
         val volumes = parseCatalog(novelId, catalogHtml)
         val canonicalUrl = "${LinovelibDescriptor.BASE_URL}/novel/$novelId.html"
         val authorRef = authorName.takeIf { it.isNotEmpty() }?.let {
-            AuthorRef(id = it, name = it, url = authorUrl)
+            AuthorRef(id = it, name = it, url = authorUrl.ifBlank { authorProfileUrl(it) })
         }
         val item = MediaItem(
             siteId = SiteId.LINOVELIB,
@@ -157,6 +162,23 @@ internal object LinovelibParsers {
         return ParsedPageFragment(title = title, blocks = blocks, prevHref = prevHref, nextHref = nextHref)
     }
 
+    /** Returns true/false when the page exposes pagination markup, or null when no pagination markup exists. */
+    fun hasNextPageLink(html: String, currentPage: Int): Boolean? {
+        if (html.isBlank()) return null
+        val doc = Jsoup.parse(html, LinovelibDescriptor.BASE_URL)
+        val container = PAGINATION_SELECTORS.firstNotNullOfOrNull { doc.selectFirst(it) } ?: return null
+        val anchors = container.select("a[href]")
+        if (anchors.isEmpty()) return false
+        return anchors.any { anchor ->
+            val text = anchor.text().trim()
+            if (text.contains("下一页") || text.contains("下一頁") || text == ">" || text == "›" || text == "»") {
+                return@any true
+            }
+            val pageNumber = PAGE_NUMBER_REGEX.find(anchor.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+            pageNumber != null && pageNumber > currentPage
+        }
+    }
+
     fun isSameChapterSubpage(novelId: String, chapterId: String, path: String?): Boolean {
         val match = path?.let { CHAPTER_SUBPAGE_REGEX.matchEntire(it) } ?: return false
         return match.groupValues[1] == novelId && match.groupValues[2] == chapterId
@@ -215,6 +237,9 @@ internal object LinovelibParsers {
             out += NovelContentBlock.Image(url = url, referer = "${LinovelibDescriptor.BASE_URL}/")
         }
     }
+
+    private fun authorProfileUrl(name: String): String =
+        "${LinovelibDescriptor.BASE_URL}/authorarticle/${HtmlUrlCleaner.encodePathSegment(name)}.html"
 
     private fun isBrokenNotice(text: String): Boolean =
         text.contains("內容加載失敗") || text.contains("内容加载失败")

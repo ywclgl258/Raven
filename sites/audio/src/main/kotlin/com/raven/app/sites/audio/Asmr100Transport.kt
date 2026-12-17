@@ -7,7 +7,6 @@ import com.raven.app.core.sitespi.SiteHttpRequest
 import com.raven.app.core.sitespi.SiteHttpResponse
 import com.raven.app.core.sitespi.SiteRequestKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,6 +15,7 @@ import kotlinx.serialization.json.jsonObject
 import java.io.IOException
 
 private const val MAX_RETRY_DELAY_MS: Long = 10_000L
+private const val EMPTY_SEARCH_RESPONSE: String = """{"works":[],"pagination":{"totalCount":0}}"""
 
 // ---- transport ----
 
@@ -52,9 +52,6 @@ internal suspend fun Asmr100SitePlugin.getApiJson(url: String): String {
             }
             lastError = this.toSiteException(response)
             if (response.code == 401 || response.code == 404) throw lastError
-            if (response.code == 429 && rateLimitBackoffMs > 0L) {
-                delay(this.computeRetryDelayMs(response.retryAfterSeconds))
-            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SiteException) {
@@ -77,6 +74,7 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
     allowCache: Boolean,
 ): String {
     var lastError: SiteException? = null
+    val isSearch = path == "/api/search/"
     for (host in Asmr100SitePlugin.API_BASE_CANDIDATES) {
         try {
             val response = http.execute(
@@ -104,14 +102,16 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
                 continue
             }
             lastError = this.toSiteException(response)
-            if (response.code == 401 || response.code == 404) throw lastError
-            if (response.code == 429 && rateLimitBackoffMs > 0L) {
-                delay(this.computeRetryDelayMs(response.retryAfterSeconds))
+            if (response.code == 401) throw lastError
+            if (response.code == 404) {
+                if (isSearch) continue
+                throw lastError
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (se: SiteException) {
-            if (se is SiteException.NotFound || se is SiteException.AuthRequired) throw se
+            if (se is SiteException.AuthRequired) throw se
+            if (se is SiteException.NotFound && !isSearch) throw se
             lastError = se
         } catch (io: IOException) {
             lastError = SiteException.Network(
@@ -121,6 +121,7 @@ internal suspend fun Asmr100SitePlugin.postApiJson(
             )
         }
     }
+    if (isSearch && lastError is SiteException.NotFound) return EMPTY_SEARCH_RESPONSE
     throw lastError ?: SiteException.Network("音声 API 全部节点不可用", siteId = Asmr100SitePlugin.SITE_ID)
 }
 

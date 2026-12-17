@@ -26,11 +26,14 @@ internal object Asmr100FilterTokens {
 
         val effectiveLang = filters.siteLanguages[Asmr100Constants.SITE_ID]?.takeIf { it != ComicLanguage.ALL }
             ?: request.language
-        when (effectiveLang) {
-            ComicLanguage.CHINESE -> if ("\$lang:CHI\$" !in tokens) tokens.add("\$lang:CHI\$")
-            ComicLanguage.JAPANESE -> tokens.add("\$lang:JPN\$")
-            ComicLanguage.CHINESE_AND_JAPANESE -> tokens.add("\$-lang:ENG\$")
-            ComicLanguage.ALL -> Unit
+        if (effectiveLang != ComicLanguage.ALL) {
+            tokens.removeAll { it.startsWith("\$lang:", ignoreCase = true) }
+            when (effectiveLang) {
+                ComicLanguage.CHINESE -> tokens.add("\$lang:CHI\$")
+                ComicLanguage.JAPANESE -> tokens.add("\$lang:JPN\$")
+                ComicLanguage.CHINESE_AND_JAPANESE -> tokens.add("\$-lang:ENG\$")
+                ComicLanguage.ALL -> Unit
+            }
         }
 
         filters.includeTags.forEach { rawTag ->
@@ -68,10 +71,15 @@ internal object Asmr100FilterTokens {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return null to null
         return when (scope) {
-            SearchScope.ALL -> trimmed to null
+            SearchScope.ALL -> if (isEmptyDslQuery(trimmed)) null to null else trimmed to null
             SearchScope.TAG -> {
-                if (trimmed.startsWith("\$tag:") && trimmed.endsWith("\$")) {
-                    trimmed to null
+                if (trimmed.startsWith("\$tag:", ignoreCase = true) && trimmed.endsWith("\$")) {
+                    val inner = trimmed.substring(5, trimmed.length - 1)
+                    if (!inner.contains('\$')) {
+                        sanitizeDslValue(inner)?.let { "\$tag:$it\$" } to null
+                    } else {
+                        sanitizeDslValue(trimmed)?.let { "\$tag:$it\$" } to null
+                    }
                 } else {
                     sanitizeDslValue(trimmed)?.let { "\$tag:$it\$" } to null
                 }
@@ -92,7 +100,18 @@ internal object Asmr100FilterTokens {
                     if (clean == null) null to null else "\$va:$clean\$" to "\$circle:$clean\$"
                 }
             }
-            SearchScope.CHARACTER -> trimmed to null
+            SearchScope.CHARACTER -> if (sanitizeDslValue(trimmed) == null) null to null else trimmed to null
+        }
+    }
+
+    private fun isEmptyDslQuery(query: String): Boolean {
+        if (sanitizeDslValue(query) == null) return true
+        if (!query.endsWith("\$")) return false
+        return listOf("\$tag:", "\$va:", "\$circle:").any { prefix ->
+            query.startsWith(prefix, ignoreCase = true) &&
+                query.substring(prefix.length, query.length - 1).let { inner ->
+                    !inner.contains('\$') && sanitizeDslValue(inner) == null
+                }
         }
     }
 

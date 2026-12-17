@@ -216,9 +216,11 @@ internal fun asmrDirectorySource(plugin: Asmr100SitePlugin): DirectorySource = o
             }
         }
         val safePage = page.coerceAtLeast(1)
-        val fromIndex = (safePage - 1) * Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
-        if (fromIndex >= filtered.size) return emptyList()
-        val toIndex = (fromIndex + Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE).coerceAtMost(filtered.size)
+        val pageSize = Asmr100QueryBuilder.DIRECTORY_PAGE_SIZE
+        val fromIndexLong = (safePage.toLong() - 1L) * pageSize
+        if (fromIndexLong >= filtered.size) return emptyList()
+        val fromIndex = fromIndexLong.toInt()
+        val toIndex = (fromIndex + pageSize).coerceAtMost(filtered.size)
         return filtered.subList(fromIndex, toIndex)
     }
 

@@ -157,6 +157,13 @@ class CopynovelSitePlugin @JvmOverloads constructor(
             val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
             val host = uri.host?.lowercase() ?: return null
             if (!descriptor.matchesHost(host)) return null
+            parseBooksParams(uri)?.let { (theme, author) ->
+                return when {
+                    theme != null -> "${CopynovelDescriptor.BASE_URL}/books?theme=$theme"
+                    author != null -> "${CopynovelDescriptor.BASE_URL}/books?author=${HtmlUrlCleaner.encodeQueryParam(author)}"
+                    else -> null
+                }
+            }
             val target = CopynovelModels.parseBookPath(uri.rawPath) ?: return null
             return if (target.volumeId != null) {
                 val suffix = when {
@@ -170,19 +177,27 @@ class CopynovelSitePlugin @JvmOverloads constructor(
             }
         }
 
+        private fun parseBooksParams(uri: URI): Pair<String?, String?>? {
+            val path = uri.rawPath.orEmpty()
+            if (!path.trim('/').equals("books", ignoreCase = true)) return null
+            val params = HtmlUrlCleaner.parseQueryPairs(uri.rawQuery).toMap()
+            val theme = CopynovelDescriptor.resolveThemeSlug(params["theme"])
+            val author = params["author"]?.trim()?.takeIf { it.isNotEmpty() }
+            return theme to author
+        }
+
         override fun resolve(url: String): ResolvedLink? {
             val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
             val host = uri.host?.lowercase() ?: return null
             if (!descriptor.matchesHost(host)) return null
-            val path = uri.rawPath.orEmpty()
-            if (path.trim('/').equals("books", ignoreCase = true)) {
-                val params = HtmlUrlCleaner.parseQueryPairs(uri.rawQuery).toMap()
-                CopynovelDescriptor.resolveThemeSlug(params["theme"])?.let { theme ->
+            parseBooksParams(uri)?.let { (theme, author) ->
+                if (theme != null) {
                     return ResolvedLink.Feed(FeedRequest(SiteId.COPYNOVEL, section = "theme_$theme", category = theme))
                 }
-                params["author"]?.trim()?.takeIf { it.isNotEmpty() }?.let { author ->
+                if (author != null) {
                     return ResolvedLink.Feed(FeedRequest(SiteId.COPYNOVEL, query = author, scope = SearchScope.AUTHOR))
                 }
+                return null
             }
             val canonical = canonicalize(url) ?: return null
             val target = CopynovelModels.parseBookPath(URI(canonical).rawPath) ?: return null
