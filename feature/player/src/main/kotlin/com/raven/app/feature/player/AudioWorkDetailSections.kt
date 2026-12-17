@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.raven.app.core.common.TagDisplayText
 import com.raven.app.core.designsystem.component.RAVEN_DEFAULT_COLLAPSED_TAG_COUNT
 import com.raven.app.core.designsystem.component.RavenCollapsibleTagSection
 import com.raven.app.core.designsystem.component.RavenDetailTag
@@ -39,6 +40,12 @@ import com.raven.app.core.designsystem.theme.tabular
 import com.raven.app.core.model.CommentItem
 import com.raven.app.core.model.MediaItem
 import com.raven.app.core.model.TagRef
+
+/** Display-only normalization: language names stay intact, tags lose `#` and use Simplified Chinese. */
+internal fun audioTagDisplayLabel(tag: TagRef): String {
+    val raw = tag.label.ifBlank { tag.slug }
+    return if (tag.namespace == "language") raw else TagDisplayText.display(raw)
+}
 
 internal fun collectAudioDisplayTags(ui: AudioWorkUiState): List<TagRef> {
     val detail = ui.detail
@@ -62,7 +69,7 @@ internal fun ExpandableTagChips(
         horizontalPadding = 0.dp,
         key = { "${it.namespace}:${it.slug}:${it.label}" },
     ) { tag ->
-        RavenDetailTag(tag) { onTagClick(tag) }
+        RavenDetailTag(tag, label = audioTagDisplayLabel(tag)) { onTagClick(tag) }
     }
 }
 

@@ -3,6 +3,7 @@ package com.raven.app.feature.player
 import com.raven.app.core.media.playback.AudioRepeatMode
 import com.raven.app.core.media.playback.AudioSleepTimerState
 import com.raven.app.core.model.RavenRoute
+import com.raven.app.core.model.TagRef
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -67,6 +68,14 @@ class AudioFolderAndDlsiteTest {
         )
         assertEquals(listOf(1, 2), filterAudioTracks(tracks, "本編").map { it.index })
         assertEquals(3, filterAudioTracks(tracks, null).size)
+    }
+
+    @Test
+    fun `audio tag display labels strip hash prefix and simplify traditional Chinese`() {
+        assertEquals("同性爱者", audioTagDisplayLabel(TagRef(slug = "同性愛者", label = "#同性愛者", namespace = "tag")))
+        assertEquals("男无", audioTagDisplayLabel(TagRef(slug = "男無", label = "男無", namespace = "tag")))
+        assertEquals("日本語", audioTagDisplayLabel(TagRef(slug = "\$lang:JPN\$", label = "日本語", namespace = "language")))
+        assertEquals("无", audioTagDisplayLabel(TagRef(slug = "#無", label = "")))
     }
 
     // ---- DLsite ----
