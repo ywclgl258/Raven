@@ -61,8 +61,12 @@ internal class HipmhLinkResolver(
 
 internal val hipArchives = setOf("author", "genre", "tag")
 
+/**
+ * Archive slugs are path segments: control chars, separators and URL delimiters stay forbidden
+ * (`.` 例外允许 `Dr.Stone` / `A.B` 这类带点标题)，但纯 `.` / `..` 仍是相对路径遍历。
+ */
 internal fun validHipSlug(raw: String) =
-    raw.length in 1..160 && raw.none { it.isISOControl() || it in "/\\?#%." }
+    raw.length in 1..160 && raw.none { it.isISOControl() || it in "/\\?#%" } && raw != "." && raw != ".."
 
 internal fun HipmhSitePlugin.archiveUrl(request: FeedRequest): String? {
     val section = request.section ?: return null

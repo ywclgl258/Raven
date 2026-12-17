@@ -67,6 +67,12 @@ class RelamanhuaSitePlugin @JvmOverloads constructor(
         clockMs = clockMs,
     )
 
+    internal val copySearch = CopyHotSearchFlow(
+        pageSize = PAGE_SIZE,
+        api = { path, params -> api(path, params) },
+        parseList = { array -> parseSummaryList(array) },
+    )
+
     override val descriptor: SiteDescriptor = DESCRIPTOR
 
     override val hostRouter: HostRouter = apiRouter

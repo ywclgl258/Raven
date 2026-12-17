@@ -20,6 +20,18 @@ internal suspend fun BaozimhSitePlugin.loadNewReleasesFeed(): FeedPage = withMir
     FeedPage(items = items, hasMore = false, nextPage = null, title = "最新上架")
 }
 
+internal suspend fun BaozimhSitePlugin.loadCategoryList(slug: String): FeedPage = withMirror { host ->
+    val html = executeTextChecked("https://$host/list/$slug", host, SiteRequestKind.PAGE)
+    val doc = Jsoup.parse(html, "https://$host")
+    val items = parser.parseCardElements(doc, host)
+    FeedPage(
+        items = items,
+        hasMore = false,
+        nextPage = null,
+        title = BaozimhFilters.label(slug).ifBlank { slug },
+    )
+}
+
 internal suspend fun BaozimhSitePlugin.searchComics(query: String): FeedPage = withMirror { host ->
     val url = ComicUrl.requireParse("https://$host/search", siteId = SiteId.BAOZIMH)
         .addQueryParameter("q", query)

@@ -115,8 +115,10 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
             if (isFinish) add("top" to "finish")
         }
         val results = plugin.api("comics", params)
-        val items = plugin.parseSummaryList(results.safeArray("list"))
-        if (items.isEmpty()) {
+        val rawList = results.safeArray("list")
+        val items = plugin.parseSummaryList(rawList)
+        // 空数组是真实空页（末页 / 冷门题材）；list 键缺失或条目形状全变才是结构变化。
+        if (rawList == null || (items.isEmpty() && rawList.isNotEmpty())) {
             throw SiteException.ParseError("热辣漫画列表结构不可识别", siteId = SiteId.RELAMANHUA)
         }
         val total = results.safeInt("total") ?: 0
@@ -141,10 +143,14 @@ internal fun relamanhuaFeedSource(plugin: RelamanhuaSitePlugin): FeedSource = ob
 internal fun relamanhuaSearchSource(plugin: RelamanhuaSitePlugin): SearchSource = object : SearchSource {
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
+        val page = request.page.coerceAtLeast(1)
         if (query.isEmpty()) {
-            throw SiteException.ParseError("热辣漫画搜索关键词不能为空", siteId = SiteId.RELAMANHUA)
+            // 空关键词 + 分类筛选：路由到题材列表 `/api/v3/comics?theme=`，让 CATEGORY 过滤真正生效。
+            val theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
+                ?: throw SiteException.ParseError("热辣漫画搜索关键词不能为空", siteId = SiteId.RELAMANHUA)
+            return plugin.loadThemeFeed(theme, page, request.sort)
         }
-        return plugin.searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
+        return plugin.searchComics(query, page, request.scope, request.sort)
     }
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)

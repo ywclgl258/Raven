@@ -52,6 +52,10 @@ internal class GuaziRouting(
         return "${descriptor.baseUrl}/category.php?${dimension}sort=$sort&page=$page"
     }
 
+    /**
+     * 服务端分页链接可能省略或附加默认参数（`sort=update`、`cid=0` 等），因此只对比两侧
+     * 显式可比较的键：共同键必须等值，但单侧新增/缺失的默认参数不能截断分页。
+     */
     fun hasNextPage(doc: org.jsoup.nodes.Document, url: String, page: Int): Boolean {
         val current = ComicUrl.parse(url) ?: return false
         val filters = current.queryParams.filterNot { it.first == "page" }.toMap()
@@ -59,9 +63,21 @@ internal class GuaziRouting(
             val next = ComicUrl.parseStrictHttps(link.absUrl("href")) ?: return@any false
             next.host == current.host && next.encodedPath == current.encodedPath &&
                 next.queryParameter("page")?.toIntOrNull() == page + 1 &&
-                next.queryParams.filterNot { it.first == "page" }.toMap() == filters
+                filtersCompatible(filters, next.queryParams.filterNot { it.first == "page" }.toMap())
         }
     }
+
+    private fun filtersCompatible(left: Map<String, String>, right: Map<String, String>): Boolean =
+        (left.keys + right.keys).all { key ->
+            val a = left[key]
+            val b = right[key]
+            if (a != null && b != null) {
+                a == b
+            } else {
+                val present = a ?: b ?: ""
+                present.isEmpty() || present == "0" || (key == "sort" && present == "update")
+            }
+        }
 
     private val dimensions = mapOf("tid" to "tid", "cid" to "cid", "city" to "city", "aud" to "audience", "end" to "is_end")
 
@@ -137,9 +153,13 @@ internal class GuaziRouting(
 private val EMPTY_STATE_MARKERS = listOf(
     "暂无漫画",
     "暂无内容",
+    "暂无数据",
+    "空空如也",
     "无结果",
     "没有找到",
     "沒有找到",
+    "没有相关",
+    "沒有相關",
     "无相关漫画",
     "Nothing Found",
     "no results",

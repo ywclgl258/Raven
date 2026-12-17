@@ -126,6 +126,19 @@ internal class HipmhParser(
         )
     }
 
+    /** Author archives with no works render an empty list container / "暫無作品" copy. */
+    fun looksLikeArchiveEmpty(doc: Document): Boolean {
+        if (doc.select("#manga-list-container .manga-item, #manga-list-container a[href*=/works/]").isNotEmpty()) {
+            return false
+        }
+        val text = doc.text()
+        return text.contains("暫無", ignoreCase = true) ||
+            text.contains("暂无", ignoreCase = true) ||
+            text.contains("沒有", ignoreCase = true) ||
+            text.contains("没有", ignoreCase = true) ||
+            text.contains("no results", ignoreCase = true)
+    }
+
     fun parseRelatedWorks(doc: Document, selfMid: String, authorPage: Boolean = false): List<MediaItem> {
         val seen = LinkedHashMap<String, MediaItem>()
         val selector = if (authorPage) "a.manga-card-link[href^=/works/]" else "a[href^=/works/]"

@@ -149,10 +149,16 @@ internal class CopyCatalogSource(
 
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
+        val page = request.page.coerceAtLeast(1)
         if (query.isEmpty()) {
-            throw SiteException.ParseError("拷贝漫画搜索关键词不能为空", siteId = SiteId.MANGACOPY)
+            // 空关键词 + 分类筛选：路由到题材列表 `/api/v3/comics?theme=`，让 CATEGORY 过滤真正生效。
+            val theme = CopyHotApiSupport.resolveThemeSlug(request.category ?: request.advancedFilters.category)
+                ?: throw SiteException.ParseError("拷贝漫画搜索关键词不能为空", siteId = SiteId.MANGACOPY)
+            val ordering = if (request.sort == FeedSort.POPULAR) "-popular" else "-datetime_updated"
+            val title = CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
+            return feeds.loadComicsFeed(page, ordering, theme, top = null, title = title)
         }
-        return feeds.searchComics(query, request.page.coerceAtLeast(1), request.scope, request.sort)
+        return feeds.searchComics(query, page, request.scope, request.sort)
     }
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG, SearchScope.AUTHOR)

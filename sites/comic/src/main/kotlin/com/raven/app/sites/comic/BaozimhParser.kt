@@ -52,7 +52,9 @@ internal class BaozimhParser(
             val href = poster.attr("href").takeIf { it.isNotBlank() }
                 ?: COMIC_ONCLICK_REGEX.find(poster.attr("onclick"))?.let { "/comic/${it.groupValues[1]}" }
                 ?: return@mapNotNull null
-            val comicId = extractComicId("https://$host$href") ?: return@mapNotNull null
+            val comicId = (href.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?.let { extractComicId(it) }
+                ?: extractComicId("https://$host$href")) ?: return@mapNotNull null
             val rawCover = card.selectFirst("amp-img, img")?.let { img ->
                 listOf("data-src", "src").firstNotNullOfOrNull { attr ->
                     img.attr(attr).takeIf { it.isNotBlank() }
