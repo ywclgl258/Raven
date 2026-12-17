@@ -74,8 +74,9 @@ class LinovelibSitePlugin(
         override suspend fun loadFeed(request: FeedRequest): FeedPage {
             val section = resolveSection(request)
             val page = request.page.coerceAtLeast(1)
-            val items = fetchTopSection(section.id, page)
-            val hasMore = items.size >= PAGE_THRESHOLD
+            val html = fetchTopSectionHtml(section.id, page)
+            val items = LinovelibParsers.parseTopList(html)
+            val hasMore = LinovelibParsers.hasNextPageLink(html, page) ?: (items.size >= PAGE_THRESHOLD)
             return FeedPage(
                 title = section.title,
                 items = items,
@@ -150,14 +151,15 @@ class LinovelibSitePlugin(
         override fun canHandle(url: String): Boolean {
             val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
             val host = uri.host?.lowercase() ?: return false
-            return descriptor.matchesHost(host) && uri.scheme?.equals("https", ignoreCase = true) != false
+            val scheme = uri.scheme?.lowercase() ?: return false
+            return descriptor.matchesHost(host) && (scheme == "https" || scheme == "http")
         }
 
         override fun canonicalize(url: String): String? {
             val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
             val host = uri.host?.lowercase() ?: return null
             if (!descriptor.matchesHost(host)) return null
-            val scheme = uri.scheme?.lowercase() ?: "https"
+            val scheme = uri.scheme?.lowercase() ?: return null
             if (scheme != "https" && scheme != "http") return null
             val path = uri.rawPath ?: return null
             LinovelibParsers.parseNovelPath(path) ?: return null
@@ -178,16 +180,17 @@ class LinovelibSitePlugin(
         }
     }
 
-    private suspend fun fetchTopSection(sectionId: String, page: Int): List<com.raven.app.core.model.MediaItem> {
+    private suspend fun fetchTopSectionHtml(sectionId: String, page: Int): String {
         val path = if (sectionId == "full") "topfull/allvisit" else "top/$sectionId"
-        return LinovelibParsers.parseTopList(getPageText("${LinovelibDescriptor.BASE_URL}/$path/$page.html"))
+        return getPageText("${LinovelibDescriptor.BASE_URL}/$path/$page.html")
     }
 
     private fun resolveSection(request: FeedRequest): SiteSectionSpec {
         val sections = descriptor.sections
         val selected = sections.firstOrNull { it.id == request.section }
-        if (selected != null && (request.sort == FeedSort.DEFAULT || request.sort == selected.defaultSort)) {
-            return selected
+        if (selected != null) {
+            if (request.sort == FeedSort.DEFAULT || request.sort == selected.defaultSort) return selected
+            if (request.sort == FeedSort.NEWEST && selected.id in NEWEST_COMPATIBLE_SECTIONS) return selected
         }
         return sections.firstOrNull { it.defaultSort == request.sort } ?: sections.first()
     }
@@ -197,8 +200,8 @@ class LinovelibSitePlugin(
         return LinovelibParsers.parseNovelPath(URI(canonical).rawPath)?.first
     }
 
-    private suspend fun getPageText(url: String): String =
-        http.getText(
+    private suspend fun getPageText(url: String): String {
+        val response = http.getText(
             url = url,
             siteId = SiteId.LINOVELIB,
             headers = mapOf(
@@ -206,10 +209,44 @@ class LinovelibSitePlugin(
                 "Referer" to "${LinovelibDescriptor.BASE_URL}/",
                 "Accept-Language" to "zh-CN,zh;q=0.9",
             ),
-        ).bodyText()
+        )
+        val html = response.bodyText()
+        val challenge = response.header("cf-mitigated") != null || isChallengeHtml(html)
+        if (!response.isSuccessful) {
+            throw when (response.code) {
+                403 -> SiteException.Forbidden(
+                    isChallenge = challenge,
+                    message = "哔哩轻小说拒绝访问 (HTTP 403)",
+                    siteId = SiteId.LINOVELIB,
+                )
+                404 -> SiteException.NotFound("轻小说页面不存在 (HTTP 404)", siteId = SiteId.LINOVELIB)
+                429 -> SiteException.RateLimited(
+                    retryAfterSeconds = response.retryAfterSeconds,
+                    message = "哔哩轻小说请求过于频繁 (HTTP 429)",
+                    siteId = SiteId.LINOVELIB,
+                )
+                503 -> SiteException.Network("哔哩轻小说服务暂不可用 (HTTP 503)", siteId = SiteId.LINOVELIB)
+                else -> SiteException.Network("哔哩轻小说请求失败 (HTTP ${response.code})", siteId = SiteId.LINOVELIB)
+            }
+        }
+        if (challenge) {
+            throw SiteException.Forbidden(
+                isChallenge = true,
+                message = "哔哩轻小说触发人机验证，请稍后重试",
+                siteId = SiteId.LINOVELIB,
+            )
+        }
+        return html
+    }
+
+    private fun isChallengeHtml(html: String): Boolean =
+        html.contains("Just a moment", ignoreCase = true) ||
+            html.contains("Checking your browser", ignoreCase = true) ||
+            html.contains("cf-mitigated", ignoreCase = true)
 
     private companion object {
         const val PAGE_THRESHOLD = 20
         const val MAX_SUBPAGES = 20
+        val NEWEST_COMPATIBLE_SECTIONS = setOf("lastupdate", "postdate", "full")
     }
 }

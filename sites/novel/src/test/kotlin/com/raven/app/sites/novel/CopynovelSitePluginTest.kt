@@ -324,6 +324,6 @@ class CopynovelSitePluginTest {
         val blockedPlugin = CopynovelSitePlugin(blockedHttp) { 1_700_000_000_000L }
         val err210 = runCatching { blockedPlugin.feedSource.loadHome(ComicLanguage.ALL) }.exceptionOrNull()
         assertTrue(err210 is SiteException.Forbidden && err210.isChallenge)
-        assertTrue(blockedHttp.requests.size > 1)
+        assertEquals(1, blockedHttp.requests.size)
     }
 }

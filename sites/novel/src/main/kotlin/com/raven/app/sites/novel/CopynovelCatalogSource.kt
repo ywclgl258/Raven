@@ -64,18 +64,19 @@ internal class CopynovelCatalogSource(
     override suspend fun loadFeed(request: FeedRequest): FeedPage {
         val page = request.page.coerceAtLeast(1)
         val query = request.query?.trim().orEmpty()
-        if (query.isNotEmpty()) return searchBooks(query, page, request.scope, request.sort)
+        val category = categoryRaw(request)
+        if (query.isNotEmpty()) return searchBooks(query, page, request.scope, request.sort, category)
 
         val section = request.section?.trim()?.lowercase().orEmpty()
-        val theme = section.removePrefix("theme_").takeIf { section.startsWith("theme_") }
-            ?: CopynovelDescriptor.resolveThemeSlug(request.category ?: request.advancedFilters.category)
+        val sectionTheme = section.removePrefix("theme_").takeIf { section.startsWith("theme_") }
+        val theme = sectionTheme ?: resolveTheme(category)
         val ordering = if (section == "popular" || request.sort == FeedSort.POPULAR) {
             "-popular"
         } else {
             "-datetime_updated"
         }
         val title = when {
-            theme != null -> CopynovelDescriptor.THEMES.firstOrNull { it.first == theme }?.second ?: theme
+            theme != null -> themeTitle(theme, category)
             ordering == "-popular" -> "人气热门"
             else -> "最近更新"
         }
@@ -96,15 +97,24 @@ internal class CopynovelCatalogSource(
 
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
-        if (query.isEmpty()) throw SiteException.ParseError("拷贝轻小说搜索关键词不能为空", siteId = SiteId.COPYNOVEL)
-        return searchBooks(query, request.page.coerceAtLeast(1), request.scope, request.sort)
+        val page = request.page.coerceAtLeast(1)
+        val category = categoryRaw(request)
+        if (query.isEmpty()) {
+            val theme = resolveTheme(category)
+                ?: throw SiteException.ParseError("拷贝轻小说搜索关键词不能为空", siteId = SiteId.COPYNOVEL)
+            return fetchBooksPage(page, orderingFor(request.sort), theme = theme, author = null, title = themeTitle(theme, category))
+        }
+        return searchBooks(query, page, request.scope, request.sort, category)
     }
+
+    override fun loadedOnly(section: String): Boolean =
+        section.trim().equals("themes", ignoreCase = true)
 
     override fun directorySections(): List<SiteSectionSpec> = listOf(CopynovelDescriptor.THEMES_SECTION)
 
     override suspend fun loadDirectory(section: String, page: Int, query: String?): List<DirectoryEntry> {
         if (page > 1) return emptyList()
-        val all = themesCache.getOrPutSuspend("themes") { fetchAllThemes() }
+        val all = loadThemes()
         val filter = query?.trim()?.takeIf { it.isNotEmpty() } ?: return all
         return all.filter { it.title.contains(filter, ignoreCase = true) || it.id.contains(filter, ignoreCase = true) }
     }
@@ -131,21 +141,95 @@ internal class CopynovelCatalogSource(
         return offsetFeedPage(items, page, offset, total, title)
     }
 
-    private suspend fun searchBooks(query: String, page: Int, scope: SearchScope, sort: FeedSort): FeedPage {
+    private suspend fun searchBooks(
+        query: String,
+        page: Int,
+        scope: SearchScope,
+        sort: FeedSort,
+        categoryRaw: String?,
+    ): FeedPage {
+        val ordering = orderingFor(sort)
+        val categoryTheme = resolveTheme(categoryRaw)
+        if (scope == SearchScope.AUTHOR) {
+            val authorPage = fetchBooksPage(page, ordering, theme = categoryTheme, author = query, title = query)
+            if (authorPage.items.isNotEmpty() || (authorPage.totalCount ?: 0) > 0) {
+                return applyCategoryFilter(authorPage, categoryTheme, categoryRaw)
+            }
+            val qTypePage = searchBooksEndpoint(query, page, qType = "author", title = query, categoryTheme, categoryRaw)
+            if (qTypePage.items.isNotEmpty() || (qTypePage.totalCount ?: 0) > 0) return qTypePage
+            return searchBooksEndpoint(query, page, qType = "", title = query, categoryTheme, categoryRaw)
+        }
+        if (scope == SearchScope.TAG) {
+            val resolvedTheme = resolveTheme(query)
+            if (resolvedTheme != null) {
+                val themePage = fetchBooksPage(page, ordering, theme = resolvedTheme, author = null, title = query)
+                if (themePage.items.isNotEmpty() || (themePage.totalCount ?: 0) > 0) {
+                    return applyCategoryFilter(themePage, categoryTheme, categoryRaw)
+                }
+            }
+        }
+        return searchBooksEndpoint(query, page, qType = "", title = query, categoryTheme, categoryRaw)
+    }
+
+    private suspend fun searchBooksEndpoint(
+        query: String,
+        page: Int,
+        qType: String,
+        title: String,
+        categoryTheme: String?,
+        categoryRaw: String?,
+    ): FeedPage {
         val offset = pageOffset(page, PAGE_SIZE)
-        val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
-        if (scope == SearchScope.AUTHOR) return fetchBooksPage(page, ordering, theme = null, author = query, title = query)
-        val resolvedTheme = if (scope == SearchScope.TAG) CopynovelDescriptor.resolveThemeSlug(query) else null
-        if (resolvedTheme != null) return fetchBooksPage(page, ordering, theme = resolvedTheme, author = null, title = query)
-        val results = api.request(
-            "search/books",
-            listOf("q" to query, "q_type" to "", "limit" to PAGE_SIZE.toString(), "offset" to offset.toString()),
-        )
+        val params = buildList {
+            add("q" to query)
+            add("q_type" to qType)
+            if (!categoryTheme.isNullOrBlank()) add("theme" to categoryTheme)
+            add("limit" to PAGE_SIZE.toString())
+            add("offset" to offset.toString())
+        }
+        val results = api.request("search/books", params)
         val items = results.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(CopynovelParsers::parseBookSummary) }
         val total = results.safeInt("total") ?: 0
         val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-        return offsetFeedPage(items, page, resolvedOffset, total, query)
+        val pageResult = offsetFeedPage(items, page, resolvedOffset, total, title)
+        return applyCategoryFilter(pageResult, categoryTheme, categoryRaw)
     }
+
+    private fun applyCategoryFilter(page: FeedPage, theme: String?, rawCategory: String?): FeedPage {
+        if (theme.isNullOrBlank() && rawCategory.isNullOrBlank()) return page
+        val keys = listOfNotNull(theme, rawCategory?.trim()?.removePrefix("theme_"))
+            .filter { it.isNotBlank() }
+        if (keys.isEmpty()) return page
+        val filtered = page.items.filter { item ->
+            item.tags.any { tag ->
+                keys.any { key -> tag.slug.equals(key, ignoreCase = true) || tag.label.equals(key, ignoreCase = true) }
+            }
+        }
+        return page.copy(items = filtered)
+    }
+
+    private suspend fun loadThemes(): List<DirectoryEntry> =
+        themesCache.getOrPutSuspend("themes") { fetchAllThemes() }
+
+    private suspend fun resolveTheme(raw: String?): String? {
+        val cleaned = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        CopynovelDescriptor.resolveThemeSlug(cleaned)?.let { return it }
+        val dynamicThemes = loadThemes().map { it.id to it.title }
+        return CopynovelDescriptor.resolveThemeSlug(cleaned, dynamicThemes)
+    }
+
+    private suspend fun themeTitle(slug: String, fallback: String?): String =
+        CopynovelDescriptor.THEMES.firstOrNull { it.first == slug }?.second
+            ?: themesCache.get("themes")?.firstOrNull { it.id == slug }?.title
+            ?: fallback?.trim()?.takeIf { it.isNotEmpty() }
+            ?: slug
+
+    private fun categoryRaw(request: FeedRequest): String? =
+        request.category?.trim()?.takeIf { it.isNotEmpty() }
+            ?: request.advancedFilters.category?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun orderingFor(sort: FeedSort): String =
+        if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
 
     private suspend fun fetchAllThemes(): List<DirectoryEntry> {
         val out = mutableListOf<DirectoryEntry>()

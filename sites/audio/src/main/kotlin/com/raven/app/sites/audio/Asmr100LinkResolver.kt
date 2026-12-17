@@ -11,9 +11,9 @@ import java.util.Locale
 /** Work-ID extraction and share-link resolution for ASMR Online URLs. */
 internal object Asmr100LinkResolver {
 
-    private val dslTagRegex = Regex("^\\\$tag:(.+)\\\$$", RegexOption.IGNORE_CASE)
-    private val dslVaRegex = Regex("^\\\$va:(.+)\\\$$", RegexOption.IGNORE_CASE)
-    private val dslCircleRegex = Regex("^\\\$circle:(.+)\\\$$", RegexOption.IGNORE_CASE)
+    private val dslTagRegex = Regex("^\\\$tag:([^\\\$]+)\\\$$", RegexOption.IGNORE_CASE)
+    private val dslVaRegex = Regex("^\\\$va:([^\\\$]+)\\\$$", RegexOption.IGNORE_CASE)
+    private val dslCircleRegex = Regex("^\\\$circle:([^\\\$]+)\\\$$", RegexOption.IGNORE_CASE)
 
     private const val RELEASE_ORDER_PARAM = "release"
 

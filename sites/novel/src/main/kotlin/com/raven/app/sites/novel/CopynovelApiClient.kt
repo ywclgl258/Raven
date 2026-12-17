@@ -118,10 +118,16 @@ internal class CopynovelApiClient(
                 throw ce
             } catch (error: Throwable) {
                 if (error is SiteException.Cancelled) throw error
+                if (error.isTerminalApiError()) throw error
                 lastError = hostSelector.recordFailure(host, routeKey, lastError, error)
             }
         }
         throw lastError ?: SiteException.Network("拷贝轻小说接口节点均不可用", siteId = SiteId.COPYNOVEL)
+    }
+
+    private fun Throwable.isTerminalApiError(): Boolean = when (this) {
+        is SiteException.AuthRequired, is SiteException.NotFound, is SiteException.Forbidden -> true
+        else -> false
     }
 
     /** Isolated CDN byte fetch: zero credentials, zero cookies, zero redirects. */
@@ -231,25 +237,32 @@ internal class CopynovelApiClient(
 
     private fun parseEnvelope(response: SiteHttpResponse): JsonObject {
         val bodyText = response.bodyText()
-        if (response.code == 210) {
-            CopyAppProtocol.parseApiErrorOrNull(210, bodyText, SiteId.COPYNOVEL)?.let { throw it }
-        }
+        if (response.code == 210) throw mapApiError(210, bodyText.take(200), response)
         val root = runCatching { json.parseToJsonElement(bodyText).jsonObject }.getOrNull()
         if (root == null) {
-            when (response.code) {
-                401 -> throw SiteException.AuthRequired("登录已过期，请重新登录 (HTTP 401)", siteId = SiteId.COPYNOVEL)
-                404 -> throw SiteException.NotFound("目标轻小说或分卷不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
-                429 -> throw SiteException.RateLimited(response.retryAfterSeconds, siteId = SiteId.COPYNOVEL)
-            }
+            if (!response.isSuccessful) throw mapApiError(response.code, bodyText.take(200), response)
             throw SiteException.ParseError("拷贝轻小说接口数据格式异常", siteId = SiteId.COPYNOVEL)
         }
         val code = root.safeInt("code") ?: response.code
         if (!response.isSuccessful || code != 200) {
             val detail = root.safeObject("results")?.get("detail")?.let { (it as? JsonPrimitive)?.content }
             val plainMessage = detail ?: (root["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-            CopyAppProtocol.parseApiErrorOrNull(code, plainMessage, SiteId.COPYNOVEL)?.let { throw it }
+            val effectiveCode = if (!response.isSuccessful) response.code else code
+            throw mapApiError(effectiveCode, plainMessage, response)
         }
         return root
+    }
+
+    private fun mapApiError(code: Int, message: String, response: SiteHttpResponse): SiteException {
+        val detail = message.ifBlank { "HTTP $code" }
+        return when (code) {
+            401 -> SiteException.AuthRequired("登录已过期，请重新登录：$detail", siteId = SiteId.COPYNOVEL)
+            403 -> SiteException.Forbidden(isChallenge = false, message = "访问被拒绝：$detail", siteId = SiteId.COPYNOVEL)
+            404 -> SiteException.NotFound("目标轻小说或分卷不存在 (HTTP 404)", siteId = SiteId.COPYNOVEL)
+            429 -> SiteException.RateLimited(response.retryAfterSeconds, siteId = SiteId.COPYNOVEL)
+            else -> CopyAppProtocol.parseApiErrorOrNull(code, message, SiteId.COPYNOVEL)
+                ?: SiteException.ParseError("接口返回 $code：$detail", siteId = SiteId.COPYNOVEL)
+        }
     }
 
     val accountWriter = copyShelfWriter(
