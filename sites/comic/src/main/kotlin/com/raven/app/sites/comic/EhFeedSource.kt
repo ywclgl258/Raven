@@ -114,10 +114,10 @@ private fun EhSharedEngine.validateFeedResponse(response: SiteHttpResponse, url:
     if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
         throw SiteException.Forbidden(true, "原站要求完成浏览器验证", siteId = siteId)
     }
-    // An encoded search can exceed the external URL limit. Only our own unchanged first-page
-    // request can drop its generated query. Redirects and site-supplied cursors stay strict.
-    val target = ComicUrl.parseStrictHttps(response.finalUrl)
-        ?: if (response.finalUrl == url && request.cursor.isNullOrBlank()) {
+    // An encoded search can exceed the external URL limit. Our own unchanged request (including
+    // long-search cursors) may drop its generated f_search query; redirects stay strict.
+    val target = ehParseCursorUrl(response.finalUrl)
+        ?: if (response.finalUrl == url) {
             ComicUrl.parseStrictHttps(url.substringBefore('?'))
         } else null
     if (target?.queryParameter("act").equals("Login", ignoreCase = true)) {

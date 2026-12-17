@@ -16,7 +16,7 @@ import java.security.MessageDigest
  */
 internal object HitomiProtocol {
     const val MAX_INDEX_BYTES = 16 * 1024 * 1024
-    private const val MAX_INDEX_IDS = 500_000
+    private const val MAX_INDEX_IDS = 2_500_000
 
     val VALID_FACET_FIELDS = setOf(
         "artist", "group", "series", "character", "tag", "language", "type", "female", "male",
@@ -153,22 +153,51 @@ internal object HitomiProtocol {
         MessageDigest.getInstance("SHA-256").digest(term.toByteArray(Charsets.UTF_8)).copyOf(4)
 
     fun parseTerms(query: String): List<HitomiSitePlugin.SearchTerm> {
-        return QUERY_TERM_REGEX.findAll(query.lowercase()).map { match ->
+        val terms = ArrayList<HitomiSitePlugin.SearchTerm>()
+        for (match in QUERY_TERM_REGEX.findAll(query.lowercase())) {
             val raw = match.value
             val excluded = raw.startsWith('-')
             val cleaned = raw.removePrefix("-").replace("\"", "").replace('_', ' ').trim()
-            if (cleaned.isEmpty() || cleaned.length > 200 || cleaned.contains('/') || cleaned.contains('#')) {
-                throw SiteException.ParseError("Hitomi 查询格式无效：$raw", siteId = SiteId.HITOMI)
+            if (cleaned.isEmpty()) continue
+            val colonIdx = cleaned.indexOf(':')
+            val facetField = if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
+                cleaned.substring(0, colonIdx).trim()
+            } else {
+                ""
             }
-            HitomiSitePlugin.SearchTerm(excluded = excluded, value = cleaned)
-        }.distinct().toList().ifEmpty {
-            throw SiteException.ParseError("请输入查询词，带空格的标签可用下划线连接", siteId = SiteId.HITOMI)
+            if (facetField in VALID_FACET_FIELDS && '/' !in cleaned && '#' !in cleaned) {
+                val value = cleaned.substring(colonIdx + 1).trim()
+                if (value.isNotEmpty() && value.length <= 200) {
+                    terms.add(HitomiSitePlugin.SearchTerm(excluded = excluded, value = "$facetField:$value"))
+                }
+                continue
+            }
+            val sanitized = cleaned.replace(INVALID_TERM_CHARS_REGEX, " ")
+            val words = if (cleaned.any { it == '/' || it == '#' || it == ':' }) {
+                sanitized.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+            } else {
+                listOf(sanitized.trim()).filter { it.isNotEmpty() }
+            }
+            for (word in words) {
+                if (word.length <= 200) {
+                    terms.add(HitomiSitePlugin.SearchTerm(excluded = excluded, value = word))
+                }
+            }
         }
+        return terms.distinct()
     }
+
+    private val INVALID_TERM_CHARS_REGEX = Regex("""[/#:]+""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     private val VALID_POPULAR_PERIODS = setOf("today", "week", "month", "year")
 
-    fun nozomiUrl(facet: String, popular: Boolean = false, period: String = "year"): String {
+    fun nozomiUrl(
+        facet: String,
+        popular: Boolean = false,
+        period: String = "year",
+        language: String? = null,
+    ): String {
         val safePeriod = period.lowercase().takeIf { it in VALID_POPULAR_PERIODS } ?: "year"
         val base = ComicUrl.requireParse(HitomiSitePlugin.CDN_BASE, SiteId.HITOMI)
         if (facet.isBlank()) {
@@ -193,7 +222,8 @@ internal object HitomiProtocol {
             val dir = if (field == "female" || field == "male") "tag" else field
             var builder = base.addPathSegment(dir)
             if (popular) builder = builder.addPathSegments("popular/$safePeriod")
-            val fileName = "${if (field == "female" || field == "male") facet else value}-all.nozomi"
+            val suffix = if (!popular && !language.isNullOrBlank()) language.lowercase() else "all"
+            val fileName = "${if (field == "female" || field == "male") facet else value}-$suffix.nozomi"
             builder.addPathSegment(fileName).toString()
         }
     }

@@ -68,7 +68,20 @@ class NhentaiSitePlugin @JvmOverloads constructor(
         internal const val DUAL_STREAM_CACHE_TTL_MS = 3 * 60 * 1000L
         internal const val DUAL_MERGE_PAGE_SIZE = 24
         internal const val MAX_CDN_ROTATION_ATTEMPTS = 3
-        internal val TAG_SEPARATOR_REGEX = Regex("[_\\-\\s]+")
+        internal val TAG_SEPARATOR_REGEX = Regex("[_\\s]+")
+        internal val CATEGORY_ALIASES: Map<String, String> = mapOf(
+            "artistcg" to "artist cg",
+            "artist-cg" to "artist cg",
+            "gamecg" to "game cg",
+            "game-cg" to "game cg",
+            "imageset" to "image set",
+            "image-set" to "image set",
+        )
+
+        internal fun normalizeCategory(raw: String): String {
+            val lower = raw.trim().lowercase()
+            return CATEGORY_ALIASES[lower] ?: lower
+        }
         internal val NHENTAI_NAMESPACES = setOf(
             "tag", "artist", "character", "parody", "group", "language", "category", "pages", "uploaded",
         )

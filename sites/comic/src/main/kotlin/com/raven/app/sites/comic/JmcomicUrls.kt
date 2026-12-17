@@ -8,6 +8,11 @@ import com.raven.app.core.sitespi.FeedTitles
 
 internal fun JmcomicSitePlugin.isRedirectAllowed(initial: ComicUrl, target: ComicUrl): Boolean {
     if (!isSiteUrl(target) || target.fragment != null) return false
+    if (initial.encodedPath == JmcomicSitePlugin.SEARCH_PATH) {
+        val album = parseIdentity(target)
+        val searchId = initial.queryParameter("search_query")?.trim()
+        if (album?.kind == "album" && searchId == album.id) return true
+    }
     val identity = parseIdentity(initial)
     return if (identity != null) {
         parseIdentity(target) == identity && target.rawQuery == initial.rawQuery
@@ -24,6 +29,7 @@ internal fun JmcomicSitePlugin.parseFeedLink(url: ComicUrl): FeedRequest? {
             val query = url.queryParameter("search_query")?.takeIf { it.isNotBlank() } ?: return null
             val sort = JmcomicSitePlugin.parseSortQueryParam(url.queryParameter("o")) ?: FeedSort.RELEVANCE
             val scope = when (url.queryParameter("main_tag")) {
+                "0" -> SearchScope.CHARACTER
                 "2" -> SearchScope.AUTHOR
                 "3" -> SearchScope.TAG
                 else -> SearchScope.ALL

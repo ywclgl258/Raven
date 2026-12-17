@@ -123,7 +123,10 @@ internal suspend fun JmcomicSitePlugin.fetchDocument(
             )
         }
 
-        if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
+        val isChallenge = response.header("cf-mitigated").equals("challenge", ignoreCase = true) ||
+            (response.code in JmcomicSitePlugin.CHALLENGE_STATUS_CODES &&
+                JM_CHALLENGE_MARKERS.any { response.bodyText().contains(it, ignoreCase = true) })
+        if (isChallenge) {
             throw SiteException.Forbidden(
                 isChallenge = true,
                 message = "禁漫天堂要求完成浏览器验证",
@@ -179,3 +182,11 @@ internal suspend fun JmcomicSitePlugin.fetchDocument(
 
     throw SiteException.Network("禁漫天堂页面跳转次数过多", siteId = SiteId.JMCOMIC)
 }
+
+private val JM_CHALLENGE_MARKERS = listOf(
+    "Just a moment",
+    "cf-challenge",
+    "challenge-platform",
+    "Checking your browser",
+    "DDoS-Guard",
+)

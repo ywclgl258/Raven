@@ -158,7 +158,7 @@ class NhentaiSitePluginTest {
                 siteId = SiteId.NHENTAI,
                 query = "elf",
                 advancedFilters = AdvancedSearchFilters(
-                    excludeTags = listOf("big-breasts", "female:\"sole female\"", "tag:dark skin"),
+                    excludeTags = listOf("big breasts", "female:\"sole female\"", "tag:dark skin"),
                 ),
             ),
         )

@@ -19,10 +19,13 @@ internal fun WnacgSitePlugin.parseFeed(
     val doc = Jsoup.parse(body, url)
     val entries = parseGalleryCards(doc, base)
 
-    val isExplicitEmptySearch = (base.encodedPath == "/search/index.php" &&
+    val isSearchPath = isSearchFeedPath(base.encodedPath)
+    val isExplicitEmptySearch = (isSearchPath &&
         doc.select("#bodywrap .result > b")
             .any { it.text().replace(",", "").trim().toLongOrNull() == 0L }) ||
-        WnacgSitePlugin.EMPTY_STATE_MARKERS.any { body.contains(it, ignoreCase = true) }
+        WnacgSitePlugin.EMPTY_STATE_MARKERS.any { body.contains(it, ignoreCase = true) } ||
+        (entries.isEmpty() && WnacgSitePlugin.TAG_PATH_REGEX.matches(base.encodedPath) &&
+            WnacgSitePlugin.isWnacgPageShell(doc, body))
 
     if (entries.isEmpty() && !isExplicitEmptySearch) {
         throw SiteException.ParseError("WNACG 未返回可识别的画廊列表", siteId = SiteId.WNACG)
@@ -34,18 +37,15 @@ internal fun WnacgSitePlugin.parseFeed(
     val hasNext = entries.isNotEmpty() && nextPage != null &&
         doc.select("span.thispage + a[href]").any { anchor ->
             val target = base.resolve(anchor.attr("href"))?.takeIf { isSiteUrl(it) } ?: return@any false
-            when (base.encodedPath) {
-                "/search/index.php" -> target.encodedPath == "/search/index.php" &&
+            if (isSearchPath) {
+                isSearchFeedPath(target.encodedPath) &&
                     target.queryParameter("p")?.toIntOrNull() == nextPage &&
                     target.queryParameter("q").let { it == null || it == base.queryParameter("q") }
-                else -> {
-                    if (currentLink != null) {
-                        parseFeedLink(target.toString()) == currentLink.copy(page = nextPage)
-                    } else {
-                        WnacgSitePlugin.CATALOG_PATH_REGEX.matchEntire(target.encodedPath)
-                            ?.groupValues?.get(1)?.toIntOrNull() == nextPage
-                    }
-                }
+            } else if (currentLink != null) {
+                parseFeedLink(target.toString()) == currentLink.copy(page = nextPage)
+            } else {
+                WnacgSitePlugin.CATALOG_PATH_REGEX.matchEntire(target.encodedPath)
+                    ?.groupValues?.get(1)?.toIntOrNull() == nextPage
             }
         }
     val totalPages = extractPaginatorTotalPages(doc, currentPage, hasNext)

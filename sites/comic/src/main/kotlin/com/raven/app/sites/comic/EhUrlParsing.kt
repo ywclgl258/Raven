@@ -5,21 +5,39 @@ import org.jsoup.nodes.Document
 
 /** E-Hentai URL 解析（纯函数，供 `EhSharedEngine` 复用）。 */
 
+internal const val EH_MAX_URL_LENGTH: Int = 4096
+
+/**
+ * Parses an EH feed URL or cursor. Over-long search URLs drop their generated `f_search` query
+ * (which the request rebuilds) so long searches remain followable instead of failing URL limits.
+ */
+internal fun ehParseCursorUrl(raw: String): ComicUrl? {
+    val trimmed = raw.trim()
+    ComicUrl.parseStrictHttps(trimmed)?.let { return it }
+    if (trimmed.length <= EH_MAX_URL_LENGTH) return null
+    val base = trimmed.substringBefore('?')
+    val query = trimmed.substringAfter('?', "")
+    val kept = query.split('&').filter { it.isNotEmpty() && !it.startsWith("f_search=", ignoreCase = true) }
+    val compact = if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
+    return ComicUrl.parseStrictHttps(compact)
+}
+
+private fun ehNormalizeCursor(candidate: String, descriptor: SiteDescriptor): String? {
+    val parsed = ehParseCursorUrl(candidate) ?: return null
+    if (!descriptor.matchesHost(parsed.host)) return null
+    return if (candidate.length <= EH_MAX_URL_LENGTH) candidate else parsed.toString()
+}
+
 internal fun ehExtractNextCursor(doc: Document, baseUrl: String, descriptor: SiteDescriptor): String? {
         doc.selectFirst("a#unext[href]")?.absUrl("href")?.let { candidate ->
-            val parsed = ComicUrl.parseStrictHttps(candidate)
-            if (parsed != null && descriptor.matchesHost(parsed.host)) {
-                return candidate
-            }
+            ehNormalizeCursor(candidate, descriptor)?.let { return it }
         }
         return doc.select(".ptt a[href]")
             .lastOrNull()
             ?.takeIf { it.text().contains('>') }
             ?.absUrl("href")
-            ?.takeIf { candidate ->
-                candidate != baseUrl &&
-                    ComicUrl.parseStrictHttps(candidate)?.let { descriptor.matchesHost(it.host) } == true
-            }
+            ?.takeIf { it != baseUrl }
+            ?.let { ehNormalizeCursor(it, descriptor) }
     }
 
 internal fun ehCanonicalGalleryUrl(raw: String, descriptor: SiteDescriptor): String? {

@@ -13,12 +13,25 @@ internal suspend fun JmcomicSitePlugin.executeFeed(request: FeedRequest): FeedPa
     val canonicalUrl = resolveFeedUrl(request)
     return withMirror { host ->
         val doc = fetchDocument(canonicalUrl, host)
-        if (isChaptersRequest(request)) {
-            val albumId = extractChaptersAlbumId(request)
-                ?: throw SiteException.ParseError("无法识别禁漫天堂漫画编号", siteId = SiteId.JMCOMIC)
-            buildChapterFeed(parseAlbum(doc, albumId))
-        } else {
-            parseFeed(doc, request, feedHeading(request))
+        val redirectedAlbumId = searchRedirectAlbumId(request, doc)
+        when {
+            isChaptersRequest(request) -> {
+                val albumId = extractChaptersAlbumId(request)
+                    ?: throw SiteException.ParseError("无法识别禁漫天堂漫画编号", siteId = SiteId.JMCOMIC)
+                buildChapterFeed(parseAlbum(doc, albumId))
+            }
+            redirectedAlbumId != null -> {
+                val album = parseAlbum(doc, redirectedAlbumId)
+                FeedPage(
+                    items = listOf(album.item),
+                    nextPage = null,
+                    hasMore = false,
+                    totalCount = 1,
+                    totalPages = 1,
+                    title = feedHeading(request),
+                )
+            }
+            else -> parseFeed(doc, request, feedHeading(request))
         }
     }
 }
@@ -57,6 +70,7 @@ internal fun JmcomicSitePlugin.resolveFeedUrl(request: FeedRequest): String {
         when (request.scope) {
             SearchScope.AUTHOR -> builder = builder.addQueryParameter("main_tag", "2")
             SearchScope.TAG -> builder = builder.addQueryParameter("main_tag", "3")
+            SearchScope.CHARACTER -> builder = builder.addQueryParameter("main_tag", "0")
             else -> Unit
         }
         if (sortParam != null) builder = builder.addQueryParameter("o", sortParam)
@@ -75,6 +89,13 @@ internal fun JmcomicSitePlugin.resolveFeedUrl(request: FeedRequest): String {
     builder = builder.addQueryParameter("o", order)
     if (request.page > 1) builder = builder.addQueryParameter("page", request.page.toString())
     return builder.toString()
+}
+
+internal fun JmcomicSitePlugin.searchRedirectAlbumId(request: FeedRequest, doc: Document): String? {
+    val query = request.query?.trim().orEmpty()
+    if (!isValidId(query)) return null
+    val identity = parseIdentity(doc.location()) ?: return null
+    return identity.id.takeIf { identity.kind == "album" }
 }
 
 internal fun JmcomicSitePlugin.parseFeed(doc: Document, request: FeedRequest, heading: String): FeedPage =

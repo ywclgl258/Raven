@@ -27,7 +27,12 @@ internal suspend fun NhentaiSitePlugin.executeFeed(
         return loadDualLanguageFeed(request, excludeTags)
     }
     val url = resolveApiUrl(request, excludeTags)
-    val element = fetchJson(url)
+    val element = try {
+        fetchJson(url)
+    } catch (error: SiteException.NotFound) {
+        if (isSearchApiUrl(url)) return FeedPage(items = emptyList(), title = feedHeading(request))
+        throw error
+    }
     val cdn = fetchCdn(forceRefresh = false)
     return parseFeed(element, request.page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
 }
@@ -58,7 +63,12 @@ internal suspend fun NhentaiSitePlugin.loadDualLanguageFeed(
         }
         val finalUrl = url.toString()
         dualStreamPageCache.get(finalUrl)?.let { return it }
-        val element = fetchJson(finalUrl)
+        val element = try {
+            fetchJson(finalUrl)
+        } catch (error: SiteException.NotFound) {
+            if (isSearchApiUrl(finalUrl)) return StreamSlice(items = emptyList(), hasNext = false)
+            throw error
+        }
         val cdn = fetchCdn(forceRefresh = false)
         val parsed = parseFeed(element, page, cdn, feedHeading(request)).withPageRange(request.advancedFilters)
         val slice = StreamSlice(items = parsed.items, hasNext = parsed.hasMore)
@@ -101,7 +111,10 @@ internal fun NhentaiSitePlugin.resolveApiUrl(request: FeedRequest, excludeTags: 
 
     val terms = buildList {
         if (primaryQuery.isNotEmpty()) add(primaryQuery)
-        if (categoryValue != null) add("category:${categoryValue.lowercase()}")
+        if (categoryValue != null) {
+            val normalizedCategory = NhentaiSitePlugin.normalizeCategory(categoryValue)
+            add(formatNhentaiTag("category:$normalizedCategory", exclude = false) ?: "category:$normalizedCategory")
+        }
         if (languageTerm.isNotEmpty()) add(languageTerm)
         filters.includeTags.mapNotNull { formatNhentaiTag(it, exclude = false) }.forEach(::add)
         excludeTags.mapNotNull { formatNhentaiTag(it, exclude = true) }.forEach(::add)
@@ -172,13 +185,21 @@ internal fun NhentaiSitePlugin.buildQueryTerm(request: FeedRequest): String {
 internal fun NhentaiSitePlugin.formatScopedQuery(defaultPrefix: String, raw: String): String {
     val cleaned = raw.replace("\"", "").trim()
     val colonIdx = cleaned.indexOf(':')
-    if (colonIdx > 0) {
-        val ns = cleaned.substring(0, colonIdx).trim()
+    if (colonIdx > 0 && colonIdx < cleaned.lastIndex) {
+        val ns = cleaned.substring(0, colonIdx).trim().lowercase()
         val value = cleaned.substring(colonIdx + 1).trim()
-        return if (value.any(Char::isWhitespace)) "$ns:\"$value\"" else "$ns:$value"
+        if (ns in NhentaiSitePlugin.NHENTAI_NAMESPACES) {
+            return if (value.any(Char::isWhitespace)) "$ns:\"$value\"" else "$ns:$value"
+        }
+        if (ns == "female" || ns == "male") {
+            return "tag:\"$value\""
+        }
     }
     return "$defaultPrefix:\"$cleaned\""
 }
+
+internal fun NhentaiSitePlugin.isSearchApiUrl(url: String): Boolean =
+    ComicUrl.parse(url)?.encodedPath?.trimEnd('/')?.endsWith("/api/v2/search") == true
 
 internal fun NhentaiSitePlugin.isPopularSection(request: FeedRequest): Boolean =
     request.section.equals("popular", ignoreCase = true)

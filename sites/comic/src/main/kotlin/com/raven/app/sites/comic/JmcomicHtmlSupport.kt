@@ -16,6 +16,7 @@ internal fun parseJmTagAnchors(
     descriptor: SiteDescriptor,
     elements: Elements,
     namespace: String = "",
+    mainTag: String = "3",
 ): List<TagRef> {
     val result = ArrayList<TagRef>()
     val seen = HashSet<String>()
@@ -27,7 +28,7 @@ internal fun parseJmTagAnchors(
             val searchUrl = ComicUrl.requireParse(descriptor.baseUrl, SiteId.JMCOMIC)
                 .addPathSegments("search/photos")
                 .addQueryParameter("search_query", label)
-                .addQueryParameter("main_tag", "3")
+                .addQueryParameter("main_tag", mainTag)
                 .toString()
             result.add(TagRef(slug = label, label = label, namespace = namespace, url = searchUrl))
         }

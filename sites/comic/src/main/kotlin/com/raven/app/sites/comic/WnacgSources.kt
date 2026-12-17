@@ -83,10 +83,7 @@ internal fun wnacgSearchSource(plugin: WnacgSitePlugin): SearchSource = object :
         SearchScope.AUTHOR,
     )
 
-    override val supportedFilters: Set<AdvancedFilterField> = setOf(
-        AdvancedFilterField.CATEGORY,
-        AdvancedFilterField.LANGUAGE,
-    )
+    override val supportedFilters: Set<AdvancedFilterField> = emptySet()
 
     override fun supportedSearchSorts(scope: SearchScope): List<FeedSort> = listOf(FeedSort.NEWEST)
 }
