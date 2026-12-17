@@ -50,8 +50,11 @@ object HtmlUrlCleaner {
     /**
      * Percent-encodes a URL path segment (using `%20` for spaces, matching browser URL path encoding).
      */
-    fun encodePathSegment(raw: String): String =
-        encodeQueryParam(raw).replace("+", "%20")
+    fun encodePathSegment(raw: String): String = when (raw) {
+        "." -> "%2E"
+        ".." -> "%2E%2E"
+        else -> encodeQueryParam(raw).replace("+", "%20")
+    }
 
     /**
      * Encodes a form/query parameter using standard UTF-8 `application/x-www-form-urlencoded`.

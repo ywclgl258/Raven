@@ -77,6 +77,9 @@ class SiteKitExtractionTest {
         // Prevent double-decoding &amp;#60; -> &#60; -> <
         assertEquals("&#60;script>", HtmlUrlCleaner.decodeBasicHtmlEntities("&amp;#60;script&gt;"))
         assertEquals("hello%20world", HtmlUrlCleaner.encodePathSegment("hello world"))
+        assertEquals("%2E", HtmlUrlCleaner.encodePathSegment("."))
+        assertEquals("%2E%2E", HtmlUrlCleaner.encodePathSegment(".."))
+        assertEquals("a.b", HtmlUrlCleaner.encodePathSegment("a.b"))
         assertEquals("https://i.nhentai.net/galleries/123/1.webp?v=1", HtmlUrlCleaner.deduplicateImageExtension("https://i.nhentai.net/galleries/123/1.webp.webp?v=1"))
         assertEquals("https://hitomi.la/reader/123.html", HtmlUrlCleaner.stripFragment("https://hitomi.la/reader/123.html#5"))
     }

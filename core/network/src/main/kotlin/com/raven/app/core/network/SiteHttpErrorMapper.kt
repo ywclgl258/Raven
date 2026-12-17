@@ -5,6 +5,7 @@ import com.raven.app.core.model.SiteId
 import com.raven.app.core.sitespi.SiteAuthCancelledException
 import com.raven.app.core.sitespi.SiteHttpResponse
 import java.security.cert.CertificateException
+import java.util.Locale
 import javax.net.ssl.SSLException
 
 /**
@@ -15,9 +16,30 @@ object SiteHttpErrorMapper {
         "article-fulltext",
         "items-row",
         "entry-title",
+        "entry-content",
         "generate-columns",
         "post-thumbnail",
         "wp-content",
+        "wp-block-post",
+        "rt-holder",
+        "post-item",
+        "gallery-1",
+        "gallery-item",
+        "gallery-thumbs",
+        "image-list",
+        "photo-list",
+        "__next_f",
+        "chapter-list",
+        "chapter-item",
+        "book-list",
+        "book-item",
+        "novel-content",
+        "reader-content",
+        "directory-list",
+        "directory-item",
+        "listing-item",
+        "item-list",
+        "catalog-list",
         "<main",
         "<article",
         "id=\"content",
@@ -27,17 +49,30 @@ object SiteHttpErrorMapper {
         "video-img-box",
         "pcVideoListItem",
         "thumbnail group",
+        "no results",
+        "nothing found",
+        "search-empty",
+        "empty-state",
+        "暂无结果",
+        "暂无内容",
+        "没有找到",
     )
 
-    fun isChallengeHtml(body: String): Boolean {
-        if (body.contains("Checking your browser", ignoreCase = true)) return true
-        if (body.contains("Just a moment", ignoreCase = true)) return true
-        if (body.contains("cf-mitigated", ignoreCase = true)) return true
-        if (isCloudflareBlockPage(body)) return true
-        if (body.contains("DDoS-Guard", ignoreCase = true) && !body.contains("class=\"thumbs")) return true
-        if (body.contains("challenge-platform", ignoreCase = true) && !hasPageContent(body)) return true
-        return false
-    }
+    private val challengeDomMarkers = listOf(
+        "cf-browser-verification",
+        "challenge-platform",
+        "cf_chl_opt",
+        "turnstile",
+        "DDoS-Guard",
+    )
+
+    private val titleRegex = Regex(
+        "<title[^>]*>(.*?)</title>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    fun isChallengeHtml(body: String): Boolean =
+        looksLikeHtml(body) && isChallengeHtmlFragment(body)
 
     /**
      * Cloudflare's hard block page (`Attention Required!`) offers no interactive challenge, but a
@@ -50,10 +85,43 @@ object SiteHttpErrorMapper {
             body.contains("you have been blocked", ignoreCase = true)
     }
 
+    private fun isChallengeHtmlFragment(body: String): Boolean {
+        if (hasPageContent(body)) return false
+        if (hasChallengeTitle(body)) return true
+        if (isCloudflareBlockPage(body)) return true
+        return challengeDomMarkers.any { body.contains(it, ignoreCase = true) }
+    }
+
+    private fun hasChallengeTitle(body: String): Boolean {
+        val title = titleRegex.find(body)?.groupValues?.getOrNull(1) ?: return false
+        return title.contains("Just a moment", ignoreCase = true) ||
+            title.contains("Checking your browser", ignoreCase = true)
+    }
+
     fun isChallengeResponse(response: SiteHttpResponse, bodyText: String = response.bodyText()): Boolean {
         if (response.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true) return true
-        return isChallengeHtml(bodyText)
+        val contentType = response.header("Content-Type")?.lowercase(Locale.ROOT).orEmpty()
+        if (isBinaryContentType(contentType) || "json" in contentType) return false
+        if (response.isSuccessful) {
+            if (isJsonBody(bodyText)) return false
+            if ("html" !in contentType && !looksLikeHtml(bodyText)) return false
+        }
+        return isChallengeHtmlFragment(bodyText)
     }
+
+    private fun looksLikeHtml(body: String): Boolean =
+        !isJsonBody(body) && (body.contains("<html", ignoreCase = true) || body.contains("<!doctype", ignoreCase = true))
+
+    private fun isJsonBody(body: String): Boolean {
+        val trimmed = body.trimStart()
+        return trimmed.startsWith("{") || trimmed.startsWith("[")
+    }
+
+    private fun isBinaryContentType(contentType: String): Boolean =
+        contentType.startsWith("image/") ||
+            contentType.startsWith("video/") ||
+            contentType.startsWith("audio/") ||
+            contentType.startsWith("application/octet-stream")
 
     fun fromResponse(
         response: SiteHttpResponse,

@@ -82,6 +82,13 @@ class SiteAdapterUtilitiesTest {
         assertEquals("/items?tag=a%2Bb&tag=x&page=3#top", appendPageQuery(base, 3))
         assertEquals("/items?page=3#top?x", appendPageQuery("/items#top?x", 3))
         assertEquals("/items?page=3", appendPageQuery("/items?", 3))
+        assertEquals("/items?page=3", appendPageQuery("/items?page=2", 3))
+        assertEquals("/items?page=3#top", appendPageQuery("/items?page=2#top", 3))
+        assertEquals("/items?page=3&tag=a%2Bb&tag=x", appendPageQuery("/items?page=2&tag=a%2Bb&tag=x", 3))
+        assertEquals("/items?tag=x&page=3", appendPageQuery("/items?tag=x&page=2&page=4", 3))
+        assertEquals("/items", appendPageQuery("/items?page=2", 1))
+        assertEquals("/items?tag=a%2Bb&tag=x", appendPageQuery("/items?page=2&tag=a%2Bb&tag=x", 1))
+        assertEquals("/items#top", appendPageQuery("/items?page=2#top", 1))
     }
 
     @Test

@@ -60,19 +60,19 @@ class ChallengeFallbackHttpClient(
                 val fetched = transportProvider()?.fetch(browserRequest)
                 if (fetched != null) {
                     val fallback = fetched.toSiteHttpResponse()
-                    if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) return fallback
+                    if (!isChallengeResponse(request, fallback)) return fallback
                     clearStaleSession(siteId, prefKey, carried, url)
                     return fallback
                 }
             }
 
             val response = delegate.execute(request)
-            if (!SiteHttpErrorMapper.isChallengeResponse(response)) return response
+            if (!isChallengeResponse(request, response)) return response
 
             val fetched = transportProvider()?.fetch(browserRequest)
             if (fetched != null) {
                 val fallback = fetched.toSiteHttpResponse()
-                if (!SiteHttpErrorMapper.isChallengeResponse(fallback)) {
+                if (!isChallengeResponse(request, fallback)) {
                     browserPreferredSession[prefKey] = carried.updatedAt
                     return fallback
                 }
@@ -82,7 +82,7 @@ class ChallengeFallbackHttpClient(
         }
 
         val response = delegate.execute(request)
-        if (!SiteHttpErrorMapper.isChallengeResponse(response)) return response
+        if (!isChallengeResponse(request, response)) return response
         if (siteId != null && carried != null && url != null && matchesIssuingOrigin(carried, url)) {
             sessionStore.clearChallengeSessionIfUnchanged(siteId, carried.updatedAt, carried.clearanceCookie)
         }
@@ -100,6 +100,13 @@ class ChallengeFallbackHttpClient(
             sessionStore.clearChallengeSessionIfUnchanged(siteId, carried.updatedAt, carried.clearanceCookie)
         }
     }
+
+    private fun isChallengeResponse(request: SiteHttpRequest, response: SiteHttpResponse): Boolean =
+        if (request.kind == SiteRequestKind.PAGE || request.kind == SiteRequestKind.API) {
+            SiteHttpErrorMapper.isChallengeResponse(response)
+        } else {
+            SiteHttpErrorMapper.isChallengeResponse(response, bodyText = "")
+        }
 
     private fun eligible(request: SiteHttpRequest, url: HttpUrl, descriptor: SiteDescriptor): Boolean {
         if (!descriptor.hasCapability(SiteCapability.CHALLENGE_VERIFICATION)) return false

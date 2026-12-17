@@ -283,6 +283,85 @@ class ChallengeFallbackHttpClientTest {
     }
 
     @Test
+    fun `http 200 json mentioning challenge markers preserves the valid session`() = runTest {
+        val store = storeWithSession()
+        val delegate = RecordingDelegate(
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = "https://$host/api/list",
+                headers = mapOf("Content-Type" to listOf("application/json")),
+                body = """{"message":"Just a moment","cf-mitigated":"challenge","html":"challenge-platform"}""".toByteArray(),
+            ),
+        )
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/api/list", "browser"))
+        val result = client(delegate, store, transport).execute(request(kind = SiteRequestKind.API))
+
+        assertEquals(200, result.code)
+        assertNotNull(store.getChallengeSession(site))
+        assertEquals(emptyList<String>(), transport.calls)
+    }
+
+    @Test
+    fun `http 200 html with real content and passive challenge script preserves the session`() = runTest {
+        val store = storeWithSession()
+        val body = """
+            <html><head><title>Just a moment...</title></head>
+            <body><article class="entry-title">Real page</article>
+            <script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></body></html>
+        """.trimIndent()
+        val delegate = RecordingDelegate(
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = "https://$host/album/a",
+                headers = mapOf("Content-Type" to listOf("text/html")),
+                body = body.toByteArray(),
+            ),
+        )
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/album/a", "browser"))
+        val result = client(delegate, store, transport).execute(request())
+
+        assertEquals(200, result.code)
+        assertNotNull(store.getChallengeSession(site))
+        assertEquals(emptyList<String>(), transport.calls)
+    }
+
+    @Test
+    fun `binary media responses are not decoded as challenge text`() = runTest {
+        val store = storeWithSession()
+        val body = "<html><title>Just a moment...</title></html>"
+        val delegate = RecordingDelegate(
+            SiteHttpResponse(code = 200, finalUrl = "https://$host/media/1", body = body.toByteArray()),
+        )
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/media/1", "browser"))
+        val result = client(delegate, store, transport).execute(request(url = "https://$host/media/1", kind = SiteRequestKind.MEDIA))
+
+        assertEquals(200, result.code)
+        assertEquals(body, result.bodyText())
+        assertNotNull(store.getChallengeSession(site))
+        assertEquals(emptyList<String>(), transport.calls)
+    }
+
+    @Test
+    fun `http 200 html challenge still falls back to the browser`() = runTest {
+        val store = storeWithSession()
+        val delegate = RecordingDelegate(
+            SiteHttpResponse(
+                code = 200,
+                finalUrl = "https://$host/album/a",
+                headers = mapOf("Content-Type" to listOf("text/html")),
+                body = "<html><head><title>Just a moment...</title></head></html>".toByteArray(),
+            ),
+        )
+        val transport = RecordingTransport(ChallengeHtmlFetch(200, "https://$host/album/a", "browser"))
+        val result = client(delegate, store, transport).execute(request())
+
+        assertEquals(200, result.code)
+        assertEquals("browser", result.bodyText())
+        assertEquals(listOf("https://$host/album/a"), transport.calls)
+        assertNotNull(store.getChallengeSession(site))
+    }
+
+    @Test
     fun `currentRouteKey is delegated`() {
         val delegate = RecordingDelegate(SiteHttpResponse(code = 200, finalUrl = origin))
         assertEquals("route-2", client(delegate, InMemorySiteSessionStore(), null).currentRouteKey(listOf("a", "b")))

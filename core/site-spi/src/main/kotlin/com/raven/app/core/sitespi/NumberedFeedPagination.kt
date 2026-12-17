@@ -9,16 +9,40 @@ fun pageOffset(page: Int, pageSize: Int): Long {
     return (page.coerceAtLeast(1) - 1).toLong() * pageSize
 }
 
-/** Append the page to a base route that has no page parameter; page one uses the original URL. */
+/**
+ * Sets the page query parameter on a route, replacing any existing `page=` entries and preserving
+ * the remaining query parameters and fragment. Page one removes stale page parameters.
+ */
 fun appendPageQuery(url: String, page: Int): String {
-    if (page <= 1) return url
-    val base = url.substringBefore('#')
-    val separator = when {
-        '?' !in base -> "?"
-        base.endsWith('?') || base.endsWith('&') -> ""
-        else -> "&"
+    val fragmentIndex = url.indexOf('#')
+    val withoutFragment = if (fragmentIndex >= 0) url.substring(0, fragmentIndex) else url
+    val fragment = if (fragmentIndex >= 0) url.substring(fragmentIndex) else ""
+    val queryIndex = withoutFragment.indexOf('?')
+    val base = if (queryIndex >= 0) withoutFragment.substring(0, queryIndex) else withoutFragment
+    val query = if (queryIndex >= 0) withoutFragment.substring(queryIndex + 1) else ""
+    val segments = query.split('&').filter { it.isNotEmpty() }
+    val hasPage = segments.any { it.substringBefore('=') == "page" }
+    if (page <= 1 && !hasPage) return url
+    val updated = if (page <= 1) {
+        segments.filterNot { it.substringBefore('=') == "page" }
+    } else {
+        val result = mutableListOf<String>()
+        var replaced = false
+        segments.forEach { segment ->
+            if (segment.substringBefore('=') == "page") {
+                if (!replaced) {
+                    result += "page=$page"
+                    replaced = true
+                }
+            } else {
+                result += segment
+            }
+        }
+        if (!replaced) result += "page=$page"
+        result
     }
-    return "$base${separator}page=$page" + url.substring(base.length)
+    val queryString = if (updated.isEmpty()) "" else "?" + updated.joinToString("&")
+    return base + queryString + fragment
 }
 
 /** Use the upstream last page even if local filtering removed every item on this page. */

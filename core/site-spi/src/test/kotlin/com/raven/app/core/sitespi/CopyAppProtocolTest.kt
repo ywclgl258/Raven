@@ -48,7 +48,36 @@ class CopyAppProtocolTest {
     fun errorsDistinguishExpiredSessionAndBlockedRequests() {
         assertNull(protocol.parseApiErrorOrNull(200, "", site))
         assertTrue(protocol.parseApiErrorOrNull(401, "", site) is SiteException.AuthRequired)
+        assertTrue(protocol.parseApiErrorOrNull(403, "", site) is SiteException.Forbidden)
+        assertTrue(protocol.parseApiErrorOrNull(404, "", site) is SiteException.NotFound)
+        assertTrue(protocol.parseApiErrorOrNull(429, "", site) is SiteException.RateLimited)
         assertTrue(protocol.parseApiErrorOrNull(210, "", site) is SiteException.Forbidden)
-        assertTrue(protocol.parseApiErrorOrNull(500, "bad response", site) is SiteException.ParseError)
+        assertTrue(protocol.parseApiErrorOrNull(500, "bad response", site) is SiteException.Network)
+        assertTrue(protocol.parseApiErrorOrNull(503, "", site) is SiteException.Network)
+        assertTrue(protocol.parseApiErrorOrNull(418, "", site) is SiteException.ParseError)
+    }
+
+    @Test
+    fun code210NeverLeaksRawJsonBodyInUserMessage() {
+        val body = """{"code":210,"message":"secret-body-marker"}"""
+        val error = protocol.parseApiErrorOrNull(210, body, site)
+        assertTrue(error is SiteException.Forbidden)
+        assertTrue((error as SiteException.Forbidden).isChallenge)
+        assertFalse(error.message.contains("secret-body-marker"))
+        assertFalse(error.message.contains("{\"code\""))
+    }
+
+    @Test
+    fun responseStatusOverridesJsonCode200AndMapsHttpErrors() {
+        val ok = SiteHttpResponse(200, "https://api.example.test/list", body = """{"code":200}""".toByteArray())
+        assertNull(protocol.parseApiErrorOrNull(ok, 200, "", site))
+        val notFound = SiteHttpResponse(404, "https://api.example.test/list", body = """{"code":200}""".toByteArray())
+        assertTrue(protocol.parseApiErrorOrNull(notFound, 200, "", site) is SiteException.NotFound)
+        val limited = SiteHttpResponse(429, "https://api.example.test/list", body = """{"code":200}""".toByteArray())
+        assertTrue(protocol.parseApiErrorOrNull(limited, 200, "", site) is SiteException.RateLimited)
+        val serverError = SiteHttpResponse(500, "https://api.example.test/list", body = """{"code":200}""".toByteArray())
+        assertTrue(protocol.parseApiErrorOrNull(serverError, 200, "", site) is SiteException.Network)
+        val challenge = SiteHttpResponse(200, "https://api.example.test/list", body = """{"code":210}""".toByteArray())
+        assertTrue(protocol.parseApiErrorOrNull(challenge, 210, "", site) is SiteException.Forbidden)
     }
 }

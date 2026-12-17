@@ -196,14 +196,53 @@ object CopyAppProtocol {
         if (code == 401) {
             return SiteException.AuthRequired("登录已过期，请重新登录：${message.ifBlank { "HTTP 401" }}", siteId = siteId)
         }
+        if (code == 403) {
+            return SiteException.Forbidden(
+                isChallenge = false,
+                message = "接口访问被拒绝 (HTTP 403)：${message.ifBlank { "无权访问" }}",
+                siteId = siteId,
+            )
+        }
+        if (code == 404) {
+            return SiteException.NotFound(
+                message = "接口目标不存在 (HTTP 404)：${message.ifBlank { "资源不存在或已移除" }}",
+                siteId = siteId,
+            )
+        }
+        if (code == 429) {
+            return SiteException.RateLimited(
+                message = "接口请求过于频繁 (HTTP 429)：${message.ifBlank { "请稍后重试" }}",
+                siteId = siteId,
+            )
+        }
+        if (code in 500..599) {
+            return SiteException.Network(
+                message = "接口服务异常 (HTTP $code)：${message.ifBlank { "请稍后重试" }}",
+                siteId = siteId,
+            )
+        }
         if (isIpOrClientBlocked210(code, message)) {
             return SiteException.Forbidden(
                 isChallenge = true,
-                message = "上游风控限制 ($code)：${message.ifBlank { "当前网络/客户端暂受限制，请切换节点或稍后重试" }}",
+                message = "上游风控限制 ($code)：当前网络/客户端暂受限制，请切换节点或稍后重试",
                 siteId = siteId,
             )
         }
         return SiteException.ParseError("接口返回 $code：${message.ifBlank { "未知错误" }}", siteId = siteId)
+    }
+
+    /**
+     * Maps a Copy API response using the HTTP status whenever the transport rejected the call,
+     * even if the JSON envelope still carries `"code": 200`.
+     */
+    fun parseApiErrorOrNull(
+        response: SiteHttpResponse,
+        code: Int? = null,
+        message: String = "",
+        siteId: SiteId,
+    ): SiteException? {
+        val effectiveCode = if (response.isSuccessful) code ?: 200 else response.code
+        return parseApiErrorOrNull(effectiveCode, message, siteId)
     }
 
     fun isValidDiscoveredHost(host: String): Boolean {
