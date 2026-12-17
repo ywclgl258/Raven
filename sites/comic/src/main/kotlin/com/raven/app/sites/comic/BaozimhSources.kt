@@ -113,10 +113,15 @@ internal fun baozimhFeedSource(plugin: BaozimhSitePlugin): FeedSource = object :
 internal fun baozimhSearchSource(plugin: BaozimhSitePlugin): SearchSource = object : SearchSource {
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
-        if (query.isEmpty()) {
-            throw SiteException.ParseError("包子漫畫搜索关键词不能为空", siteId = SiteId.BAOZIMH)
+        if (query.isNotEmpty()) {
+            return plugin.searchComics(query)
         }
-        return plugin.searchComics(query)
+        // 空关键词 + CATEGORY：路由到 `/list/<value>` 题材列表，让分类筛选真正生效。
+        val params = BaozimhFilters.parameters(request)
+        val value = params.entries.singleOrNull()?.value
+            ?: BaozimhFilters.routeSlug(request.advancedFilters.category ?: request.category)
+            ?: throw SiteException.ParseError("包子漫畫搜索关键词不能为空", siteId = SiteId.BAOZIMH)
+        return plugin.loadCategoryList(value)
     }
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL)

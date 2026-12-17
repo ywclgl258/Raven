@@ -37,47 +37,27 @@ internal suspend fun RelamanhuaSitePlugin.searchComics(
     page: Int,
     scope: SearchScope,
     sort: FeedSort = FeedSort.DEFAULT,
-): FeedPage {
+): FeedPage = copySearch.search(query, page, scope, sort)
+
+internal suspend fun RelamanhuaSitePlugin.loadThemeFeed(theme: String, page: Int, sort: FeedSort): FeedPage {
     val offset = pageOffset(page, RelamanhuaSitePlugin.PAGE_SIZE)
-    val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
-    val resolvedTheme = if (scope == SearchScope.TAG) CopyHotApiSupport.resolveThemeSlug(query) else null
-    val results = when {
-        scope == SearchScope.AUTHOR -> api(
-            path = "comics",
-            query = listOf(
-                "free_type" to "1",
-                "ordering" to ordering,
-                "author" to query,
-                "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
-                "offset" to offset.toString(),
-            ),
-        )
-        resolvedTheme != null -> api(
-            path = "comics",
-            query = listOf(
-                "free_type" to "1",
-                "ordering" to ordering,
-                "theme" to resolvedTheme,
-                "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
-                "offset" to offset.toString(),
-            ),
-        )
-        else -> api(
-            path = "search/comic",
-            query = listOf(
-                "platform" to "3",
-                "q" to query,
-                "q_type" to "",
-                "free_type" to "1",
-                "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
-                "offset" to offset.toString(),
-            ),
-        )
-    }
+    val ordering = if (sort == FeedSort.POPULAR) "-popular" else "-datetime_updated"
+    val results = api(
+        path = "comics",
+        query = listOf(
+            "free_type" to "1",
+            "ordering" to ordering,
+            "theme" to theme,
+            "limit" to RelamanhuaSitePlugin.PAGE_SIZE.toString(),
+            "offset" to offset.toString(),
+            "platform" to "3",
+        ),
+    )
     val items = parseSummaryList(results.safeArray("list"))
     val total = results.safeInt("total") ?: 0
     val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
-    return offsetFeedPage(items, page, resolvedOffset, total, query)
+    val title = CopyHotApiSupport.THEMES.firstOrNull { it.first == theme }?.second ?: theme
+    return offsetFeedPage(items, page, resolvedOffset, total, title)
 }
 
 internal fun RelamanhuaSitePlugin.parseSummaryList(array: JsonArray?): List<MediaItem> =

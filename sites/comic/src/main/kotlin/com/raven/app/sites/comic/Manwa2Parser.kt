@@ -46,7 +46,9 @@ internal class Manwa2Parser(
         val seen = LinkedHashMap<String, MediaItem>()
         doc.select("a[href*=/comic/]").forEach { anchor ->
             val href = anchor.attr("href").trim()
-            val comicId = extractComicId("https://$host$href") ?: return@forEach
+            val comicId = (href.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?.let { extractComicId(it) }
+                ?: extractComicId("https://$host$href")) ?: return@forEach
             val img = anchor.selectFirst("img") ?: anchor.parent()?.selectFirst("img")
             val rawCover = img?.attr("data-src")?.takeIf { it.isNotBlank() }
                 ?: img?.attr("data-original")?.takeIf { it.isNotBlank() }

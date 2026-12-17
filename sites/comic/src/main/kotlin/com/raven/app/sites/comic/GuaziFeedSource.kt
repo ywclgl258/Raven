@@ -83,11 +83,12 @@ internal class GuaziFeedSource(
         val html = api.fetchHtml(url)
         val doc = Jsoup.parse(html, url)
         val rank = request.section in guaziRanks
-        val items = parser.parseComicCards(doc, rank)
+        // 先识别显式空状态再扫描正文卡片：空页侧栏的推荐卡片绝不能被当成结果。
+        val emptyState = routing.looksLikeEmptyState(doc, html)
+        val items = if (emptyState) emptyList() else parser.parseComicCards(doc, rank)
         if (items.isEmpty()) {
             // An explicit site empty-state is a genuine zero-result; anything else means the
             // markup no longer matches the parser and MUST surface as an error, not as "0 条".
-            val emptyState = routing.looksLikeEmptyState(doc, html)
             if (emptyState) {
                 return FeedPage(
                     items = emptyList(),

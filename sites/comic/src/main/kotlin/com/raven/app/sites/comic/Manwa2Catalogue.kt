@@ -59,6 +59,9 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
 
     val actualHost = resolveActualHost()
     val heading = tag.ifBlank { sectionTitle(section) }
+    val constrained = tag.isNotBlank() || statusCode != 0 || areaId != 0 || section == "popular" ||
+        sort == com.raven.app.core.model.FeedSort.POPULAR
+    var postError: Throwable? = null
     val postResult = runCatching {
         val resp = httpClient.postJson(
             url = "https://$actualHost/api/cate",
@@ -83,10 +86,19 @@ internal suspend fun Manwa2SitePlugin.loadCategoryFeed(
             totalCount = total,
             title = heading,
         )
-    }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+    }.onFailure {
+        if (it is CancellationException) throw it
+        postError = it
+    }.getOrNull()
 
-    if (postResult != null && (postResult.items.isNotEmpty() || tag.isNotBlank())) {
-        return postResult
+    if (postResult != null) {
+        // 带筛选（标签 / 地区 / 状态 / 人气排序）时 `/cate?page=` HTML 兜底无法复现约束，
+        // 直接返回 API 结果（哪怕是空页），绝不静默降级成未过滤列表。
+        if (postResult.items.isNotEmpty() || constrained) {
+            return postResult
+        }
+    } else if (constrained) {
+        throw requireNotNull(postError)
     }
 
     // HTML fallback: `/cate?page=<N>`
@@ -119,8 +131,9 @@ internal suspend fun Manwa2SitePlugin.searchComics(query: String, page: Int): Fe
         .addQueryParameter("pageSize", Manwa2SitePlugin.SEARCH_PAGE_SIZE.toString())
         .addQueryParameter("keyword", query)
         .toString()
+    // code==200 且 data 为 null / 数组 / 缺失都是真实空结果；仅对象形状异常才报结构错误。
     val data = fetchApiData(url, actualHost) as? JsonObject
-        ?: throw SiteException.ParseError("漫蛙2搜索结果格式异常", siteId = SiteId.MANWA2)
+        ?: return FeedPage(items = emptyList(), hasMore = false, nextPage = null, totalCount = 0, title = query)
     val items = data.safeArray("list").orEmpty().mapNotNull { (it as? JsonObject)?.let(parser::parseSearchComic) }
     val total = data.safeInt("total") ?: items.size
     return FeedPage(

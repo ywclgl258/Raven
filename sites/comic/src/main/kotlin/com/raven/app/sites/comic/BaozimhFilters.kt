@@ -76,6 +76,22 @@ internal object BaozimhFilters {
         return FeedRequest(SiteId.BAOZIMH, section, category = parts.joinToString("+").ifBlank { null }, page = page)
     }
 
+    /** Maps a saved section id / `key_value` token / raw label back to the `classify` value. */
+    fun routeSlug(raw: String?): String? {
+        val token = raw?.trim()?.lowercase().orEmpty()
+        if (token.isEmpty()) return null
+        byId[token]?.let { return it.value }
+        byName[token]?.let { return it.value }
+        val value = token.substringAfter('_', "")
+        return if (value.isNotBlank() && filters.any { it.key == token.substringBefore('_', "") && it.value == value }) {
+            value
+        } else {
+            null
+        }
+    }
+
+    fun label(value: String): String = filters.firstOrNull { it.value == value }?.labels?.first().orEmpty()
+
     fun parameters(request: FeedRequest): Map<String, String> {
         val section = request.section.orEmpty().lowercase()
         val raw = request.category?.takeIf(String::isNotBlank) ?: request.advancedFilters.category.orEmpty()

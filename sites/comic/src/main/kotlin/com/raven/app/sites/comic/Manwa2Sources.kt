@@ -86,15 +86,21 @@ internal fun manwa2FeedSource(plugin: Manwa2SitePlugin): FeedSource = object : F
 internal fun manwa2SearchSource(plugin: Manwa2SitePlugin): SearchSource = object : SearchSource {
     override suspend fun search(request: FeedRequest): FeedPage {
         val query = request.query?.trim().orEmpty()
-        if (query.isEmpty()) {
+        val page = request.page.coerceAtLeast(1)
+        if (request.scope == SearchScope.TAG) {
+            return plugin.loadCategoryFeed(section = "", page = page, sort = request.sort, tag = query)
+        }
+        if (query.isNotEmpty()) {
+            return plugin.searchComics(query, page)
+        }
+        // 空关键词：CATEGORY / INCLUDE_TAGS 筛选路由到 /api/cate 标签约束，不再抛「关键词不能为空」。
+        val tag = request.advancedFilters.category?.trim().orEmpty().ifEmpty {
+            request.advancedFilters.includeTags.firstOrNull()?.trim().orEmpty()
+        }
+        if (tag.isEmpty()) {
             throw SiteException.ParseError("漫蛙2搜索关键词不能为空", siteId = SiteId.MANWA2)
         }
-        val page = request.page.coerceAtLeast(1)
-        return if (request.scope == SearchScope.TAG) {
-            plugin.loadCategoryFeed(section = "", page = page, sort = request.sort, tag = query)
-        } else {
-            plugin.searchComics(query, page)
-        }
+        return plugin.loadCategoryFeed(section = "", page = page, sort = request.sort, tag = tag)
     }
 
     override val supportedScopes: Set<SearchScope> = setOf(SearchScope.ALL, SearchScope.TAG)

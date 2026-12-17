@@ -1,15 +1,27 @@
 package com.raven.app.sites.comic
 
+import com.raven.app.core.common.log.RavenLog
 import com.raven.app.core.model.AuthorRef
+import com.raven.app.core.model.FeedPage
+import com.raven.app.core.model.FeedSort
 import com.raven.app.core.model.MediaItem
+import com.raven.app.core.model.SearchScope
 import com.raven.app.core.model.SiteException
 import com.raven.app.core.model.SiteId
 import com.raven.app.core.model.SiteNetworkProfile
 import com.raven.app.core.model.SiteSectionSpec
 import com.raven.app.core.model.TagRef
 import com.raven.app.core.sitespi.CopyAppProtocol
+import com.raven.app.core.sitespi.LruCache
 import com.raven.app.core.sitespi.SiteSessionStore
+import com.raven.app.core.sitespi.offsetFeedPage
+import com.raven.app.core.sitespi.pageOffset
+import com.raven.app.core.sitespi.safeArray
+import com.raven.app.core.sitespi.safeInt
+import com.raven.app.core.sitespi.safeString
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -186,4 +198,117 @@ internal object CopyHotApiSupport {
         message: String,
         siteId: SiteId,
     ): SiteException? = CopyAppProtocol.parseApiErrorOrNull(code, message, siteId)
+}
+
+/**
+ * Shared CopyManga / HotManga search pipeline.
+ *
+ * - AUTHOR: 先探测 `search/comic?q_type=author` 拿作者真实 slug（列表页的 author.path_word 常是
+ *   显示名本身，`comics?author=<显示名>` 必然 0 条）；无精确同名作者时退回分页的作者向检索，
+ *   绝不把原始显示名当过滤器。
+ * - TAG: 命中题材目录时路由到 `comics?theme=<slug>`；第 1 页 0 条（ASCII 猜测 slug 无真实题材）
+ *   时退回全文检索并记住偏好，保证分页一致。
+ * - stopOnEmpty 让真实空页不再继续翻页。
+ */
+internal class CopyHotSearchFlow(
+    private val pageSize: Int,
+    private val api: suspend (String, List<Pair<String, String>>) -> JsonObject,
+    private val parseList: (JsonArray?) -> List<MediaItem>,
+) {
+    private val authorSlugCache = LruCache<String, String>(CACHE_ENTRIES, CACHE_TTL_MS)
+    private val tagTextFallback = LruCache<String, Boolean>(CACHE_ENTRIES, CACHE_TTL_MS)
+
+    suspend fun search(
+        query: String,
+        page: Int,
+        scope: SearchScope,
+        sort: FeedSort = FeedSort.DEFAULT,
+    ): FeedPage {
+        val offset = pageOffset(page, pageSize)
+        val ordering = if (sort == FeedSort.NEWEST) "-datetime_updated" else "-popular"
+        val results = when (scope) {
+            SearchScope.AUTHOR -> searchAuthor(query, offset, ordering)
+            SearchScope.TAG -> searchTag(query, page, offset, ordering)
+            else -> api("search/comic", textParams(query, offset))
+        }
+        val items = parseList(results.safeArray("list"))
+        val total = results.safeInt("total") ?: 0
+        val resolvedOffset = results.safeInt("offset")?.toLong() ?: offset
+        return offsetFeedPage(items, page, resolvedOffset, total, query, stopOnEmpty = true)
+    }
+
+    private suspend fun searchAuthor(query: String, offset: Long, ordering: String): JsonObject {
+        resolveAuthorSlug(query)?.let { slug ->
+            return api("comics", filterParams("author", slug, ordering, offset))
+        }
+        return api("search/comic", textParams(query, offset, qType = "author"))
+    }
+
+    private suspend fun searchTag(query: String, page: Int, offset: Long, ordering: String): JsonObject {
+        if (tagTextFallback.get(query) != true) {
+            CopyHotApiSupport.resolveThemeSlug(query)?.let { theme ->
+                val themed = api("comics", filterParams("theme", theme, ordering, offset))
+                if (page > 1 || parseList(themed.safeArray("list")).isNotEmpty()) return themed
+                tagTextFallback.put(query, true)
+            }
+        }
+        return api("search/comic", textParams(query, offset))
+    }
+
+    /**
+     * 按作者筛选只认 slug；这里先按名字检索一次，从命中条目里取出该作者的真实 slug
+     * （能取到就缓存，后续分页不再重复检索）。
+     */
+    private suspend fun resolveAuthorSlug(query: String): String? {
+        authorSlugCache.get(query)?.let { return it }
+        val results: JsonObject = try {
+            api("search/comic", textParams(query, 0L, qType = "author", limit = AUTHOR_PROBE_LIMIT))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (error: Throwable) {
+            // 探测失败时退回作者向检索（可排查），不把原始显示名当过滤器。
+            RavenLog.w("CopyHotSearch", "作者 slug 解析失败：${error.javaClass.simpleName}")
+            return null
+        }
+        val slug = results.safeArray("list").orEmpty()
+            .mapNotNull { (it as? JsonObject)?.let(CopyHotParsers::comicObject) }
+            .firstNotNullOfOrNull { comic -> matchedAuthorSlug(comic, query) }
+            ?: return null
+        authorSlugCache.put(query, slug)
+        return slug
+    }
+
+    /** 同一份检索结果会带出名字相近的其它作者，必须按名字精确命中才认这个 slug。 */
+    private fun matchedAuthorSlug(comic: JsonObject, query: String): String? =
+        comic.safeArray("author").orEmpty().firstNotNullOfOrNull { element ->
+            val author = element as? JsonObject ?: return@firstNotNullOfOrNull null
+            if (!author.safeString("name").trim().equals(query.trim(), ignoreCase = true)) {
+                return@firstNotNullOfOrNull null
+            }
+            author.safeString("path_word").takeIf(String::isNotBlank)
+        }
+
+    private fun filterParams(key: String, value: String, ordering: String, offset: Long) = listOf(
+        "free_type" to "1",
+        "ordering" to ordering,
+        key to value,
+        "limit" to pageSize.toString(),
+        "offset" to offset.toString(),
+        "platform" to "3",
+    )
+
+    private fun textParams(query: String, offset: Long, qType: String = "", limit: Int = pageSize) = listOf(
+        "platform" to "3",
+        "q" to query,
+        "q_type" to qType,
+        "free_type" to "1",
+        "limit" to limit.toString(),
+        "offset" to offset.toString(),
+    )
+
+    private companion object {
+        private const val AUTHOR_PROBE_LIMIT = 5
+        private const val CACHE_ENTRIES = 64
+        private const val CACHE_TTL_MS = 60 * 60 * 1_000L
+    }
 }

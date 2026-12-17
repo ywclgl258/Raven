@@ -84,6 +84,10 @@ internal class HipmhFeedSource(
         val container = doc.selectFirst("#manga-list-container")
         if (kind == "author" && container == null) {
             val items = site.parser.parseRelatedWorks(doc, "", authorPage = true)
+            // 空作者档案（作者无作品或归档页为空）是合法空结果，不是解析失败。
+            if (items.isEmpty() && page == 1 && site.parser.looksLikeArchiveEmpty(doc)) {
+                return numberedFeedPage(emptyList(), page, null, request.query)
+            }
             if (items.isEmpty()) throw SiteException.ParseError("未找到作者作品列表", site.id)
             val total = doc.select("a[href*='page=']").mapNotNull {
                 val link = site.linkResolver.resolve(it.absUrl("href")) as? ResolvedLink.Feed
@@ -105,7 +109,7 @@ internal class HipmhFeedSource(
             ?: throw SiteException.ParseError("嬉皮漫畫列表数据为空", siteId = SiteId.HIPMH)
         val entries = data.safeArray("items") ?: throw SiteException.ParseError("嬉皮漫畫未返回作品列表", site.id)
         if ((data.safeInt("page") ?: page) != page) throw SiteException.ParseError("嬉皮漫畫返回的页码不符", site.id)
-        if (entries.isEmpty() && data.safeInt("total") == 0) return FeedPage(emptyList(), title = title)
+        if (entries.isEmpty()) return FeedPage(emptyList(), title = title)
         val items = entries.mapNotNull { element ->
             (element as? JsonObject)?.let(site.parser::parseMangaSummary)
         }

@@ -85,6 +85,12 @@ class NewSerialComicSitesPluginTest {
                 """{"code":200,"results":{"total":1,"offset":0,"list":[{"name":"ByAuthor","path_word":"by-author","cover":"https://img.example.com/a.jpg"}]}}""",
             )
         }
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":1,"list":[{"name":"Probe","path_word":"probe-work","author":[{"name":"Tester","path_word":"tester"}]}]}}""",
+            )
+        }
         http.onMatch({ req -> req.url.contains("/api/v3/comic2/demo-work") }) { req ->
             jsonResp(
                 req,
@@ -553,6 +559,12 @@ class NewSerialComicSitesPluginTest {
             jsonResp(
                 req,
                 """{"code":200,"results":{"total":1,"offset":0,"list":[{"name":"HotAuthorHit","path_word":"hot-hit","cover":""}]}}""",
+            )
+        }
+        http.onMatch({ req -> req.url.contains("/api/v3/search/comic") }) { req ->
+            jsonResp(
+                req,
+                """{"code":200,"results":{"total":1,"list":[{"name":"Probe","path_word":"probe-work","author":[{"name":"RelaAuthor","path_word":"rela-author"}]}]}}""",
             )
         }
         http.onMatch({ req -> req.url.contains("/api/v3/comic2/hot-work") }) { req ->
