@@ -57,6 +57,10 @@ internal class ProbeTrace(val descriptor: SiteDescriptor) : AbstractCoroutineCon
         requests++
     }
 
+    /** Requests actually issued, including ones that timed out before a response arrived. */
+    @Synchronized
+    fun issuedRequests(): Int = requests
+
     @Synchronized
     fun record(host: String, status: Int) {
         responses += HttpObservation(host, status)

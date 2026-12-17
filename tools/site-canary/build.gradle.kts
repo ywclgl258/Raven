@@ -65,6 +65,15 @@ tasks.register<JavaExec>("bundleSites") {
     )
 }
 
+tasks.register<JavaExec>("fuzzyCompare") {
+    group = "verification"
+    description = "Compare exact search against the layer-1 rewritten search across all live sites"
+    classpath(tasks.jar, configurations.runtimeClasspath)
+    mainClass.set("com.raven.app.tools.sitecanary.FuzzyCompareKt")
+    // Slow sites otherwise count as timeouts instead of real zero-result samples.
+    systemProperty("raven.canary.requestTimeoutMs", providers.gradleProperty("canaryRequestTimeoutMs").orNull ?: "25000")
+}
+
 val baseFolder = layout.buildDirectory.dir("site-base")
 tasks.register<JavaExec>("bundleSiteBase") {
     group = "distribution"

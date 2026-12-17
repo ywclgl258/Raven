@@ -48,9 +48,14 @@ internal fun canaryClient(localProxyPort: Int? = null): OkHttpClient {
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .readTimeout(MAX_PAGE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        .callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .connectTimeout(requestTimeoutMs(), TimeUnit.MILLISECONDS)
+        .callTimeout(requestTimeoutMs(), TimeUnit.MILLISECONDS)
         .build()
 }
+
+/** Per-call timeout; the fuzzy comparison raises it so slow sites are not counted as empty. */
+private fun requestTimeoutMs(): Long =
+    System.getProperty("raven.canary.requestTimeoutMs")?.toLongOrNull() ?: REQUEST_TIMEOUT_MS
 
 private const val REQUEST_TIMEOUT_MS = 10_000L
 private const val MAX_PAGE_TIMEOUT_MS = 40_000L
